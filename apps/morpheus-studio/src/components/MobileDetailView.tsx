@@ -8,9 +8,9 @@ import { OutlineReview } from './OutlineReview';
 import { OutputTab } from './OutputTab';
 import { ShotListView } from './ShotListView';
 import {
-  PROJECT_TABS,
   isReferenceUploadCheckpoint,
   isTabUnlocked,
+  projectTabsForScopes,
   REFERENCE_UPLOAD_TAB_IDS,
 } from '../lib/projectTabs';
 
@@ -26,6 +26,7 @@ type TabPopCtx = {
   props: Array<unknown>;
   storyboardFrames: Array<{ imageUrl?: string | null; thumbnailUrl?: string | null }>;
   timelineFrames: Array<{ imageUrl?: string | null; videoUrl?: string | null }>;
+  comicPages: Array<{ imageUrl?: string | null }>;
   finalExport: string | null | undefined;
 };
 
@@ -52,6 +53,9 @@ function isMobileTabPopulated(tabId: TabType, ctx: TabPopCtx): boolean {
       return ctx.storyboardFrames.length > 0;
     case 'video':
       return Boolean(ctx.finalExport) || ctx.timelineFrames.some((f) => f.videoUrl);
+    case 'pages':
+      // Same rule as the desktop strip: a page counts once it has been drawn.
+      return ctx.comicPages.some((page) => Boolean(page.imageUrl));
     case 'output':
       return (
         Boolean(ctx.finalExport) ||
@@ -62,8 +66,6 @@ function isMobileTabPopulated(tabId: TabType, ctx: TabPopCtx): boolean {
       return true;
   }
 }
-
-const tabs = PROJECT_TABS;
 
 interface FocusTarget {
   type: string;
@@ -277,6 +279,7 @@ export function MobileDetailView() {
     scriptText,
     dialogueBlocks,
     timelineFrames,
+    comicPages,
     reports,
     currentProject,
     setMobileView,
@@ -289,9 +292,15 @@ export function MobileDetailView() {
   // green-highlight the Cast / Locations / Props tabs and surface a compact
   // "Upload references (optional)" nudge.
   const referenceUploadWindow = isReferenceUploadCheckpoint(currentProject?.status);
-  const visibleActiveTab = isTabUnlocked(activeTabState, currentProject?.status)
-    ? activeTabState
-    : 'outline';
+  // Scope-shaped, like the desktop strip. This was the module-level film
+  // default, so it could not have followed the scope even in principle: a
+  // comic got Frames and Video on mobile and no way to reach its pages.
+  const tabs = projectTabsForScopes(currentProject?.projectScopes);
+  const visibleActiveTab =
+    isTabUnlocked(activeTabState, currentProject?.status)
+    && tabs.some((tab) => tab.id === activeTabState)
+      ? activeTabState
+      : 'outline';
   // See LeftPanel.tsx — cast panel includes per-state-tag variant rows.
   const cast = entities.filter(
     (e): e is Entity & { type: 'cast' | 'cast_variant' } =>
@@ -440,6 +449,63 @@ export function MobileDetailView() {
           </div>
         );
 
+      case 'pages': {
+        // The comic's deliverable, drawn whole. Panel counts come from the
+        // page's own `frameIds` -- the panels Story Atom's `pages` phase wired
+        // onto it -- so the card says what the page is made of, matching the
+        // desktop Pages tab rather than counting frame renders that a comic
+        // never produces.
+        const rendered = comicPages.filter((page) => page.imageUrl);
+        if (!rendered.length) {
+          return (
+            <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-secondary)' }}>
+              <p>Comic pages appear here once the page render finishes.</p>
+            </div>
+          );
+        }
+        return (
+          <div
+            style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px' }}
+            data-testid="mobile-comic-pages-grid"
+          >
+            {rendered.map((page, index) => (
+              <div
+                key={page.id}
+                style={{
+                  position: 'relative',
+                  borderRadius: '10px',
+                  overflow: 'hidden',
+                  border: '1px solid var(--border-subtle)',
+                }}
+              >
+                {/* A drawn page is portrait, not a 16:10 shot -- same 3:4 the
+                    page render and the desktop strip use. */}
+                <div style={{ aspectRatio: '3/4' }}>
+                  <OverflowMediaImage
+                    src={page.thumbnailUrl || page.imageUrl}
+                    alt={`Comic page ${page.number}`}
+                    eager={index < MOBILE_CARD_PRELOAD_LIMIT}
+                  />
+                </div>
+                <div style={{
+                  position: 'absolute',
+                  bottom: 0,
+                  left: 0,
+                  right: 0,
+                  padding: '10px',
+                  background: 'linear-gradient(to top, rgba(0,0,0,0.9), transparent)',
+                }}>
+                  <span style={{ fontSize: '12px' }}>
+                    Page {page.number} · {page.frameIds.length} panel
+                    {page.frameIds.length === 1 ? '' : 's'}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      }
+
       case 'output':
         return <OutputTab />;
 
@@ -518,6 +584,7 @@ export function MobileDetailView() {
             props,
             storyboardFrames,
             timelineFrames,
+            comicPages,
             finalExport: reports?.finalExport ?? null,
           });
           const isReferenceUploadTarget =

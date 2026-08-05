@@ -287,11 +287,21 @@ export function DetailPanel() {
   const showReferenceUploadNudge =
     referenceUploadWindow && populatedReferenceUploadTargets.length > 0;
 
+  // A tab has to be both unlocked AND part of this project's strip. The scope
+  // arrives after the tab does -- a summary served off the durable row opens
+  // the workspace film-shaped and a later snapshot corrects it to comic -- so
+  // Frames or Video can be the active tab at the moment the strip stops
+  // offering it, leaving the panel parked on a surface a comic never fills and
+  // the strip with nothing lit.
   useEffect(() => {
-    if (!isTabUnlocked(activeTab, currentProject?.status)) {
+    const available = projectTabsForScopes(currentProject?.projectScopes);
+    if (
+      !isTabUnlocked(activeTab, currentProject?.status)
+      || !available.some((tab) => tab.id === activeTab)
+    ) {
       setActiveTab('outline');
     }
-  }, [activeTab, currentProject?.status, setActiveTab]);
+  }, [activeTab, currentProject?.projectScopes, currentProject?.status, setActiveTab]);
   const selectedTimelineFrame = selectedFrameId
     ? timelineFrames.find((frame) => frame.id === selectedFrameId) ?? null
     : null;

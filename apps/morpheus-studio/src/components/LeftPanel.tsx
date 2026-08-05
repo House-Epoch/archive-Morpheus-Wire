@@ -10,7 +10,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import type { Entity } from '../types';
-import { PROJECT_TABS, isTabPopulated, isTabUnlocked, tabUnlockHint } from '../lib/projectTabs';
+import { isTabPopulated, isTabUnlocked, projectTabsForScopes, tabUnlockHint } from '../lib/projectTabs';
 
 type CastPanelEntity = Entity & { type: 'cast' | 'cast_variant' };
 
@@ -62,11 +62,21 @@ export function LeftPanel() {
     entities,
     storyboardFrames,
     timelineFrames,
+    comicPages,
     scriptText,
     currentProject,
     skeletonPlan,
     reports,
   } = useMorpheusStore();
+
+  // The strip a comic actually needs: Pages, and no Frames or Video. This read
+  // the film-shaped PROJECT_TABS default, so every project got the film strip
+  // no matter what it ships -- a comic was offered a Frames tab its pipeline
+  // never renders into and a Video tab reading `timelineFrames[].videoUrl`
+  // that a comic never populates, while Pages, the only thing it makes, had no
+  // tab at all. DetailPanel has derived its strip from the scopes since the
+  // Pages tab existed; this panel and MobileDetailView were left behind.
+  const tabs = projectTabsForScopes(currentProject?.projectScopes);
 
   const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');
   // Cast panel includes both base cast members and their per-state-tag
@@ -495,7 +505,7 @@ export function LeftPanel() {
       </div>
       
       <div className="tabs-container">
-        {PROJECT_TABS.map((tab) => {
+        {tabs.map((tab) => {
           const Icon = tab.icon;
           // Tabs whose upstream phase hasn't produced content yet
           // render muted AND disabled, so the user can see the
@@ -513,6 +523,7 @@ export function LeftPanel() {
             props,
             storyboardFrames,
             timelineFrames,
+            comicPages,
             finalExport: reports?.finalExport ?? null,
           });
           const isActive = activeTab === tab.id;

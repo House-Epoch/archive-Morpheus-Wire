@@ -121,8 +121,18 @@ export function projectTabsForScopes(scopes: readonly ProjectScope[] | null | un
   ];
 }
 
-/** Film-shaped default. Prefer projectTabsForScopes when scopes are known. */
-export const PROJECT_TABS: ProjectTabDef[] = projectTabsForScopes(null);
+// There is deliberately no exported film-shaped constant here.
+//
+// `PROJECT_TABS = projectTabsForScopes(null)` used to sit at this line as a
+// convenience default, and it read as the obvious thing to iterate: LeftPanel
+// and MobileDetailView both took it and so could never follow a project's
+// scope. A comic showed a Frames tab its pipeline renders nothing into and a
+// Video tab reading clips it never produces, while Pages -- the only thing it
+// makes -- had no tab at all on either surface.
+//
+// A caller with genuinely unknown scopes calls `projectTabsForScopes(null)`
+// and gets the same film-shaped fallback, but has to say so at the call site
+// rather than reaching for a constant that hides the question.
 
 /**
  * Whether a scope mix's Story Atom stage 1 authors scene containers.
