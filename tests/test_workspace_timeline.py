@@ -252,3 +252,48 @@ def test_authored_frames_group_by_semantic_beat_and_persist_one_hero(tmp_path):
             "ready": True,
         }
     ]
+
+
+def test_comic_page_thumbnails_are_portrait_not_the_frame_tile_shape(tmp_path):
+    """A page is drawn 9:16; the 16:9 timeline-tile default would crop it.
+
+    project_thumbnail_url defaults to 200x113 `cover` -- the frame-tile policy.
+    Applied to a comic page that is exactly the wrong aspect, so every page in
+    the strip would be a letterboxed middle band of the real drawing.
+    """
+    # The projection reads the legacy mirror the v5 dual-write produces
+    # (persistence/graph_snapshots.py), which is where `pages` reaches Studio.
+    _write_json(
+        tmp_path / "graph/narrative_graph.json",
+        {
+            "schema_version": 5,
+            "project": {
+                "project_id": tmp_path.name,
+                "scope": "comic",
+                "pipeline_engine": "ensemble_v0_2_1",
+            },
+            "pages": [
+                {
+                    "page_id": "page_001",
+                    "scene_id": "scene_001",
+                    "number": 1,
+                    "beat_ids": ["beat_1"],
+                    "frame_ids": ["frame_1"],
+                    "media_artifact_id": "comic/pages/page_001.png",
+                    "render_status": "complete",
+                }
+            ],
+        },
+    )
+    (tmp_path / "comic/pages").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "comic/pages/page_001.png").write_bytes(b"png")
+
+    pages = workspace_timeline._build_comic_pages(tmp_path)
+
+    assert len(pages) == 1
+    thumb = pages[0]["thumbnailUrl"]
+    assert "w=180" in thumb and "h=320" in thumb, thumb
+    # The frame-tile default must not survive here.
+    assert "w=200" not in thumb and "h=113" not in thumb, thumb
+    # The full-size page still points at the real file (plus its cache-buster).
+    assert "/file/comic/pages/page_001.png" in pages[0]["imageUrl"]

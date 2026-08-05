@@ -731,25 +731,12 @@ export const MEDIA_PREVIEW_TRANSFORM: MediaTransformOptions = {
   quality: 80,
   format: 'webp',
 };
-// A comic page is drawn and printed 9:16 (RESOLUTION_SPECS "comic_page"), so
-// it needs portrait transforms. Running a page through the 16:9 frame
-// transforms above would crop the top and bottom of every page off — the same
-// reason ComicPageStrip sizes its tiles from the page aspect rather than the
-// frame one. Heights are ~2x the expanded strip tile (156px) for retina.
-export const MEDIA_COMIC_PAGE_THUMBNAIL_TRANSFORM: MediaTransformOptions = {
-  width: 180,
-  height: 320,
-  resize: 'cover',
-  quality: 70,
-  format: 'webp',
-};
-export const MEDIA_COMIC_PAGE_PREVIEW_TRANSFORM: MediaTransformOptions = {
-  width: 720,
-  height: 1280,
-  resize: 'contain',
-  quality: 80,
-  format: 'webp',
-};
+// NOTE: comic pages are sized SERVER-side, not through these transforms.
+// `comic/pages/` is not in MEDIA_KIND_PREFIXES, so parseProjectMediaSource
+// returns null for a page and resolveProjectMediaUrl falls back to the plain
+// routed URL — a transform passed for a page would be silently ignored. The
+// portrait sizing therefore lives at the one place that does take effect:
+// project_thumbnail_url's call in web/workspace_timeline.py.
 export const MEDIA_ENTITY_PREVIEW_TRANSFORM: MediaTransformOptions = {
   width: 640,
   height: 640,
@@ -1355,18 +1342,18 @@ async function normalizeTimelineFrameAsync(frame: TimelineFrame): Promise<Timeli
 }
 
 async function normalizeComicPageAsync(page: ComicPage): Promise<ComicPage> {
-  const imageUrl = normalizeAssetUrl(page.imageUrl);
-  const [resolvedImage, resolvedThumb] = await Promise.all([
-    resolveProjectMediaUrl(imageUrl, MEDIA_COMIC_PAGE_PREVIEW_TRANSFORM),
-    resolveProjectMediaUrl(
-      normalizeAssetUrl(page.thumbnailUrl) || imageUrl,
-      MEDIA_COMIC_PAGE_THUMBNAIL_TRANSFORM,
-    ),
+  // No transform argument: see the MEDIA_KIND_PREFIXES note above — a page is
+  // not a resolvable media kind, so the server's own portrait thumbnail is the
+  // sizing, and what this adds is the runtime base + access token every other
+  // media list already gets.
+  const [imageUrl, thumbnailUrl] = await Promise.all([
+    resolveProjectMediaUrl(page.imageUrl),
+    resolveProjectMediaUrl(page.thumbnailUrl || page.imageUrl),
   ]);
   return {
     ...page,
-    imageUrl: resolvedImage ?? null,
-    thumbnailUrl: resolvedThumb ?? null,
+    imageUrl: imageUrl ?? null,
+    thumbnailUrl: thumbnailUrl ?? null,
   };
 }
 
