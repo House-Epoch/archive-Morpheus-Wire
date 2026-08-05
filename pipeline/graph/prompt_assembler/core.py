@@ -4161,17 +4161,95 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
-def assemble_cast_identity_prompt(graph: NarrativeGraph, cast_id: str, *, age_tag: str = "default") -> dict:
-    """Build an identity-only cast reference prompt for one age tier."""
+# Statuses that mean "this composite is a supplied image, not a render this
+# assembler may reinterpret" — the operator dropped a photograph on the card,
+# or an agent locked one in on their behalf.
+_LOCKED_COMPOSITE_STATUSES = {"user_uploaded", "user-upload", "uploaded", "agent_locked"}
+
+# The upload branch mirrors EnsembleMediaRuntime's contract for the same case:
+# the supplied image is the identity, so every graph-derived physical
+# descriptor is a competing instruction rather than a reinforcing one, and the
+# lock covers anatomy only — never the medium the plate renders in.
+_UPLOAD_EDIT_PREAMBLE = (
+    "Edit image: produce a new plate of the entity in the supplied reference "
+    "image, keeping that individual and replacing background, pose, framing, "
+    "and lighting with the studio identity setup described below."
+)
+_UPLOAD_IDENTITY_LOCK = (
+    "Identity lock: the supplied reference image is the ONLY source of truth "
+    "for WHO this entity is. Carry over the face and its proportions, head "
+    "shape, hair, fur, skin tone, eye colour, markings, species features, "
+    "build, and height exactly as pictured — do not idealise, correct, age, or "
+    "re-interpret any of them, and do not substitute a different individual. No "
+    "physical description is supplied on purpose. The lock covers identity "
+    "only, never medium: render that same individual in the media style this "
+    "prompt opens with, even when the reference was shot in a different one."
+)
+
+
+def cast_uploaded_reference_path(cast: Any) -> str:
+    """Project-relative supplied identity image for a cast node, if any.
+
+    Graph-v5 records the drop explicitly on ``uploaded_base_identity``. Older
+    nodes carry no such field, so a locked ``composite_status`` plus a
+    ``composite_path`` is the same statement in the shape those graphs have.
+
+    Accepts a node model or the plain dict shape the workspace graph serves,
+    because the two graph shapes disagree about which fields exist and callers
+    hold whichever one their layer loads.
+    """
+
+    def _field(name: str) -> str:
+        value = cast.get(name) if isinstance(cast, Mapping) else getattr(cast, name, "")
+        return str(value or "").strip()
+
+    declared = _field("uploaded_base_identity")
+    if declared:
+        return declared
+    if _field("composite_status").lower() in _LOCKED_COMPOSITE_STATUSES:
+        return _field("composite_path")
+    return ""
+
+
+def assemble_cast_identity_prompt(
+    graph: NarrativeGraph,
+    cast_id: str,
+    *,
+    age_tag: str = "default",
+    uploaded_reference: str = "",
+) -> dict:
+    """Build an identity-only cast reference prompt for one age tier.
+
+    When the cast carries a supplied identity image — an operator upload or an
+    agent-locked one — the prompt becomes an EDIT of that image and the
+    returned payload names it under ``reference_images``. This assembler used
+    to have no upload awareness at all, so agent-side regeneration rebuilt the
+    cast from genotype/phenotype prose and shipped no reference image: the
+    operator's drop was silently discarded and the render came back as a
+    different person. ``uploaded_reference`` lets a caller that already
+    resolved the path (against disk, or against a graph shape this one cannot
+    see) pass it in; absent, it is read off the node.
+    """
     cast = graph.cast.get(cast_id)
     if not cast:
         raise KeyError(f"Cast {cast_id} not found")
 
     style_prefix = _resolve_style_prefix(graph)
+    upload_rel = str(uploaded_reference or "").strip() or cast_uploaded_reference_path(cast)
+    requested_age_tag = str(age_tag or "").strip() or "default"
+    if upload_rel:
+        return _assemble_uploaded_cast_identity_prompt(
+            graph,
+            cast,
+            cast_id,
+            age_tag=requested_age_tag,
+            style_prefix=style_prefix,
+            upload_rel=upload_rel,
+        )
 
     identity = cast.identity
     prompt_node = getattr(graph, "cast_prompt_nodes", {}).get(cast_id) if getattr(graph, "cast_prompt_nodes", None) else None
-    requested_age = str(age_tag or "").strip() or "default"
+    requested_age = requested_age_tag
     active_age_variant = None if requested_age == "default" else (cast.age_variants or {}).get(requested_age)
 
     def _clean(value: object) -> str:
@@ -4346,14 +4424,91 @@ def assemble_cast_identity_prompt(graph: NarrativeGraph, cast_id: str, *, age_ta
     }
 
 
-def assemble_composite_prompt(graph: NarrativeGraph, cast_id: str) -> dict:
+def _assemble_uploaded_cast_identity_prompt(
+    graph: NarrativeGraph,
+    cast: CastNode,
+    cast_id: str,
+    *,
+    age_tag: str,
+    style_prefix: str,
+    upload_rel: str,
+) -> dict:
+    """Identity prompt for a cast whose identity is a supplied image.
+
+    Nothing physical about the subject is described — the reference answers it.
+    What ships is the style envelope, the edit instruction, the identity lock,
+    the age period the plate is for, and the studio framing every identity
+    plate uses.
+    """
+    name = str(
+        getattr(cast, "display_name", "") or getattr(cast, "name", "") or cast_id
+    ).strip()
+    parts = [
+        style_prefix,
+        _UPLOAD_EDIT_PREAMBLE,
+    ]
+    if name:
+        parts.append(f"Subject: {name} — exactly as pictured in the reference image.")
+    parts.append(_UPLOAD_IDENTITY_LOCK)
+
+    # Age is the one physical shift an upload may take, and only as an age
+    # shift of the person pictured. The authored age-variant descriptors
+    # (height/build/hair) are deliberately NOT sent: they restate anatomy and
+    # are exactly the drift the lock exists to prevent.
+    if age_tag != "default":
+        variant = (cast.age_variants or {}).get(age_tag)
+        label = str(getattr(variant, "summary", "") or "").strip() if variant else ""
+        descriptor = f"{age_tag} ({label})" if label else age_tag
+        parts.append(
+            f"Age period: {descriptor}. Show the SAME individual at this age — "
+            "apply only the ageing or de-ageing this age period implies, and "
+            "change nothing else about them."
+        )
+
+    parts.append(
+        "Identity pass only: no authored wardrobe state, costume variant, injury, "
+        "dirt, wetness, blood, carried prop, held object, or scene action. Use an "
+        "undergarment-clothed, plain neutral coverage look only as needed to show "
+        "the full-body identity."
+    )
+    parts.append(
+        "Portrait-format full-body plate of exactly one subject, centered and "
+        "standing alone, head to toe visible, neutral background, soft key light, "
+        "natural standing pose."
+    )
+    parts.append(
+        "Output one subject only. No companions, duplicate bodies, turnarounds, "
+        "contact sheets, reference sheets, split panels, poster layout, nameplate, "
+        "caption, typography, logo, watermark, or readable text."
+    )
+
+    return {
+        "cast_id": cast_id,
+        "age_tag": age_tag,
+        "prompt": " ".join(part.strip() for part in parts if part and part.strip()),
+        "size": "portrait_9_16",
+        "out_path": cast_age_identity_path(cast_id, age_tag),
+        "media_style": graph.project.media_style or "live_clear",
+        # The supplied identity, for the caller to ship as an image input. An
+        # upload-conditioned prompt with no image attached is worse than the
+        # graph-derived prompt it replaced.
+        "reference_images": [upload_rel],
+        "uploaded_reference": upload_rel,
+    }
+
+
+def assemble_composite_prompt(
+    graph: NarrativeGraph, cast_id: str, *, uploaded_reference: str = ""
+) -> dict:
     """Build the default-age CastIdentity reference prompt.
 
     The historical function name is kept for callers, but the prompt is now
     identity-only. CastStateVariant images are generated as a second pass from
     the matching age identity reference.
     """
-    return assemble_cast_identity_prompt(graph, cast_id, age_tag="default")
+    return assemble_cast_identity_prompt(
+        graph, cast_id, age_tag="default", uploaded_reference=uploaded_reference
+    )
 
 
 # Common unrenderable-script phrases that diffusion image models botch

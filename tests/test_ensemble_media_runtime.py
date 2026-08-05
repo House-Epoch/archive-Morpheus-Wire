@@ -519,17 +519,26 @@ def test_user_reference_state_prompt_ships_wardrobe_and_drops_physical_descripti
     runtime = _runtime(pipeline)
     prompt = runtime._cast_prompt(cast, state, kind="state", user_reference=True)
 
-    # An uploaded reference makes the render an EDIT of that image: the edit
-    # instruction leads and the wardrobe still applies...
-    assert prompt.startswith(
+    # An uploaded reference makes the render an EDIT of that image. The media
+    # style still LEADS — the edit instruction used to be written ahead of it,
+    # so the prefix did not lead the prompt at all and the runtime's backstop
+    # prepended a second copy of the envelope.
+    lines = prompt.splitlines()
+    assert lines[0] == "cinematic live action"
+    assert lines[1] == (
         "Edit image: get a new image of this entity, maintain its identity but "
         "replace background, outfit, pose and get new angle to set to a full "
         "body portrait head to feet standing in front of a gradient grey "
         "background."
     )
+    assert "Identity lock: the uploaded image is the ONLY source of truth" in prompt
+
+    # The state's own CONTENT ships — what the character is wearing and what
+    # happened to them. Dropping these alongside the physical descriptors meant
+    # every state of an uploaded cast rendered as the same clean studio plate.
     assert "black silk coat" in prompt
     assert "silver boots" in prompt
-    assert "Identity lock: the uploaded image is the ONLY source of truth" in prompt
+    assert "fresh scar across the cheek" in prompt
 
     # ...but NO graph-derived physical description ships, because the editor
     # model performs those descriptors as edits and returns a different person.
@@ -544,7 +553,6 @@ def test_user_reference_state_prompt_ships_wardrobe_and_drops_physical_descripti
         "fur-covered",
         "Erect ears",
         "Honor this anatomy",
-        "fresh scar across the cheek",
     ):
         assert leaked not in prompt, leaked
 

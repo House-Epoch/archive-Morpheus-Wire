@@ -10,6 +10,7 @@ from PIL import Image
 from pipeline import project_cover as project_cover_module
 from pipeline.project_cover import (
     MIN_VALID_SIZE,
+    PROJECT_COVER_REFERENCE_QUOTA,
     ProjectCoverContext,
     build_project_cover_context,
     ensure_project_cover_art,
@@ -17,6 +18,7 @@ from pipeline.project_cover import (
     project_cover_entity_candidates,
     project_cover_reference_image_paths,
     project_cover_generation_lock_path,
+    select_project_cover_entities,
 )
 import web.sidecar_app as server
 import web.gateway_app as web_gateway
@@ -1145,3 +1147,167 @@ def test_workspace_counts_cloud_prompt_artifacts_after_phase_three(tmp_path: Pat
     assert stats["frameCount"] == 2
     assert stats["imagePromptCount"] == 2
     assert stats["videoPromptCount"] == 2
+
+
+# ── reference-image selection ────────────────────────────────────────
+#
+# The poster used to take `candidates[:3]` BEFORE checking whether any of
+# those three had artwork on disk, and picked cast plates with an unseeded
+# `random.choice` that ran twice per cover. Three failures fell out of that:
+# slots went to entities that could never fill them, the plate recorded in the
+# summary was not the plate sent to the model, and "prefer most-frame-appearing
+# cast states" — which the prompt promises in so many words — was untrue.
+
+
+def _cover_project(tmp_path: Path, graph: dict) -> Path:
+    (tmp_path / "graph").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "graph" / "narrative_graph.v5.json").write_text(
+        json.dumps({"schema_version": 5, **graph}), encoding="utf-8"
+    )
+    return tmp_path
+
+
+def _touch(project_dir: Path, rel: str) -> None:
+    path = project_dir / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"reference image bytes")
+
+
+def _cast_with_states(cast_id: str, *state_ids: str) -> dict:
+    return {
+        "cast_id": cast_id,
+        "name": cast_id.replace("cast_", "").title(),
+        "identity": {},
+        "states": [
+            {
+                "state_id": state_id,
+                "reference_artifact_ids": [f"cast/variants/{cast_id}_{state_id}.png"],
+            }
+            for state_id in state_ids
+        ],
+    }
+
+
+def test_cover_candidates_skip_entities_with_no_artwork(tmp_path: Path) -> None:
+    project = _cover_project(
+        tmp_path,
+        {
+            "cast": [_cast_with_states("cast_ada", "storm")],
+            # Two locations outrank the cast on frame count and neither has
+            # rendered. They used to claim two of the three slots and then drop
+            # out, shipping a one-reference cover.
+            "locations": [{"location_id": "loc_dock"}, {"location_id": "loc_hall"}],
+            "props": [{"prop_id": "prop_lantern"}],
+            "frames": [
+                {
+                    "frame_id": f"f{index}",
+                    "location_id": "loc_dock" if index <= 6 else "loc_hall",
+                    "visible_entity_ids": ["cast_ada", "prop_lantern"],
+                    "bound_states": [{"entity_id": "cast_ada", "state_id": "storm"}],
+                }
+                for index in range(1, 11)
+            ],
+        },
+    )
+    _touch(project, "cast/variants/cast_ada_storm.png")
+    _touch(project, "props/generated/prop_lantern.png")
+
+    candidates = project_cover_entity_candidates(project)
+
+    assert [item["entityId"] for item in candidates] == ["cast_ada", "prop_lantern"]
+    assert all(item["imagePath"] for item in candidates)
+
+
+def test_cover_selection_honours_the_per_kind_quota(tmp_path: Path) -> None:
+    cast = [_cast_with_states(f"cast_{n}", "storm") for n in range(7)]
+    project = _cover_project(
+        tmp_path,
+        {
+            "cast": cast,
+            "locations": [{"location_id": f"loc_{n}"} for n in range(3)],
+            "props": [{"prop_id": f"prop_{n}"} for n in range(3)],
+            "frames": [
+                {
+                    "frame_id": f"f{n}",
+                    "location_id": f"loc_{n % 3}",
+                    "visible_entity_ids": [f"cast_{n % 7}", f"prop_{n % 3}"],
+                    "bound_states": [
+                        {"entity_id": f"cast_{n % 7}", "state_id": "storm"}
+                    ],
+                }
+                for n in range(21)
+            ],
+        },
+    )
+    for n in range(7):
+        _touch(project, f"cast/variants/cast_{n}_storm.png")
+    for n in range(3):
+        _touch(project, f"locations/primary/loc_{n}.png")
+        _touch(project, f"props/generated/prop_{n}.png")
+
+    selected = select_project_cover_entities(project_cover_entity_candidates(project))
+
+    kinds = [item["entityType"] for item in selected]
+    assert kinds.count("cast") == PROJECT_COVER_REFERENCE_QUOTA["cast"] == 5
+    assert kinds.count("location") == PROJECT_COVER_REFERENCE_QUOTA["location"] == 2
+    assert kinds.count("prop") == PROJECT_COVER_REFERENCE_QUOTA["prop"] == 2
+    # One image per cast member — never two plates of the same character.
+    cast_ids = [item["entityId"] for item in selected if item["entityType"] == "cast"]
+    assert len(cast_ids) == len(set(cast_ids))
+    assert len(project_cover_reference_image_paths(project, selected)) == 9
+
+
+def _weighted_state_project(tmp_path: Path) -> Path:
+    project = _cover_project(
+        tmp_path,
+        {
+            "cast": [_cast_with_states("cast_ada", "calm", "storm", "ruined")],
+            "locations": [],
+            "props": [],
+            "frames": [
+                {
+                    "frame_id": f"f{index}",
+                    "visible_entity_ids": ["cast_ada"],
+                    "bound_states": [
+                        {
+                            "entity_id": "cast_ada",
+                            # storm 5 frames, calm 2, ruined 0.
+                            "state_id": "calm" if index <= 2 else "storm",
+                        }
+                    ],
+                }
+                for index in range(1, 8)
+            ],
+        },
+    )
+    for state_id in ("calm", "storm", "ruined"):
+        _touch(project, f"cast/variants/cast_ada_{state_id}.png")
+    return project
+
+
+def test_cover_picks_the_most_frame_appearing_cast_state(tmp_path: Path) -> None:
+    # The poster prompt tells the model to "prefer most-frame-appearing cast
+    # states". Selection was a uniform random draw, so it did not.
+    project = _weighted_state_project(tmp_path)
+
+    candidate = project_cover_entity_candidates(project)[0]
+
+    assert candidate["stateTag"] == "storm"
+    assert candidate["imagePath"] == "cast/variants/cast_ada_storm.png"
+
+
+def test_cover_records_the_reference_it_actually_sends(tmp_path: Path) -> None:
+    # Two independent random draws — one while ranking, one while collecting
+    # paths — meant project_cover_summary.md named a plate the model never saw.
+    project = _weighted_state_project(tmp_path)
+
+    for _ in range(5):
+        selected = select_project_cover_entities(
+            project_cover_entity_candidates(project)
+        )
+        recorded = [item["imagePath"] for item in selected]
+        sent = [
+            str(Path(path).relative_to(project))
+            for path in project_cover_reference_image_paths(project, selected)
+        ]
+        assert recorded == sent == ["cast/variants/cast_ada_storm.png"]

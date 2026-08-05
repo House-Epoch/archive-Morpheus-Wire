@@ -31,6 +31,7 @@ from pathlib import Path
 from PIL import Image
 
 from media.paths import cast_composite_path
+from pipeline.media_style import lead_with_media_style_prefix, resolve_media_style_prefix
 
 from .base import BaseHandler, _replicate_cost_shape, classify_replicate_error
 from .models import (
@@ -51,6 +52,39 @@ except Exception:  # noqa: BLE001 - ledger capture is optional observability
         yield
 
 logger = logging.getLogger("pipeline.handlers.cast_image")
+
+
+def _media_style_led_prompt(inp: CastImageInput) -> str:
+    """Return ``inp.prompt`` guaranteed to lead with the media-style envelope.
+
+    The enforcement used to live in ``EnsembleMediaRuntime._generate_reference``,
+    one layer above this handler — which covered the ensemble's own eight
+    ``CastImageInput`` call sites and nothing else. Every other lane into this
+    handler (the sidecar's ``/internal/generate-image`` and its batch sibling,
+    and the agent tools that post to them) assembles its own prompt and never
+    passed through that guard, so a Studio- or agent-driven reference render
+    went to the provider with no style envelope at all and came back in the
+    default house style. A prompt missing the envelope is still a perfectly
+    valid prompt, so nothing reported it.
+
+    Resolution goes through ``media_style_prefix`` before ``media_style`` so a
+    caller that already resolved a prefix (the ensemble runtime stamps the one
+    it led with) re-derives the identical text and this is a no-op rather than
+    a second, different envelope.
+
+    A payload carrying NEITHER field is left alone: leading it with the
+    ``live_clear`` fallback would stamp "live action, modern digital
+    photography" onto an anime project's prompt, which is worse than the
+    missing envelope this exists to fix.
+    """
+    prompt = str(getattr(inp, "prompt", "") or "")
+    declared = str(getattr(inp, "media_style_prefix", "") or "").strip()
+    slug = str(getattr(inp, "media_style", "") or "").strip()
+    if not prompt.strip() or not (declared or slug):
+        return prompt
+    return lead_with_media_style_prefix(
+        prompt, resolve_media_style_prefix(declared, slug)
+    )
 
 
 def _normalize_png_output(path: Path) -> None:
@@ -78,6 +112,9 @@ class CastImageHandler(BaseHandler):
     async def generate(self, inp: CastImageInput) -> CastImageOutput:
         t0 = time.monotonic()
         route_key = self.handler_name
+        # Single choke point for the media-style lead: every lane into this
+        # handler passes here, the ensemble's and the sidecar's alike.
+        prompt = _media_style_led_prompt(inp)
 
         # Build output path. State variants pass an explicit target so they
         # never overwrite the base composite they are conditioned on.
@@ -100,7 +137,7 @@ class CastImageHandler(BaseHandler):
         resolution_override = str(getattr(inp, "resolution", "") or "").strip()
         default_spec = RESOLUTION_SPECS[self.handler_name]
         pred_input: dict = {
-            "prompt": inp.prompt,
+            "prompt": prompt,
             "aspect_ratio": aspect_override or default_spec.aspect_ratio,
         }
         if resolution_override or default_spec.resolution:
@@ -151,7 +188,7 @@ class CastImageHandler(BaseHandler):
         try:
             with generation_ledger(
                 input_assets=ledger_assets,
-                prompt_text=inp.prompt,
+                prompt_text=prompt,
                 output_asset_path=rel_output,
             ):
                 prediction, model_used = await self._run_model_chain(

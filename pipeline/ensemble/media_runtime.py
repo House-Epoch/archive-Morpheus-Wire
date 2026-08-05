@@ -255,18 +255,35 @@ class EnsembleMediaRuntime:
         passes through. ``lead_with_media_style_prefix`` is idempotent and
         case-insensitive, so the assemblers that already lead correctly are
         untouched; this only catches the ones that drop it.
+
+        ``CastImageHandler`` now runs the same guard one layer lower, so the
+        lanes that never reach this runtime (the sidecar and agent tools) are
+        covered too. This method therefore also stamps the prefix it resolved
+        onto payloads that carry ``media_style_prefix``: the handler resolves
+        through that field first, so a project whose onboarding supplied a
+        custom prefix gets the SAME text back instead of the table entry its
+        slug maps to — which would read as a missing envelope and stack a
+        second, different one on the prompt.
         """
         prompt = getattr(payload, "prompt", None)
         if not isinstance(prompt, str) or not prompt.strip():
             return payload
         _, style = self._style()
+        update: dict[str, Any] = {}
         led = lead_with_media_style_prefix(prompt, style)
-        if led == prompt:
+        if led != prompt:
+            update["prompt"] = led
+        if hasattr(payload, "media_style_prefix") and not str(
+            getattr(payload, "media_style_prefix", "") or ""
+        ).strip():
+            update["media_style_prefix"] = style
+        if not update:
             return payload
         try:
-            return payload.model_copy(update={"prompt": led})
+            return payload.model_copy(update=update)
         except AttributeError:
-            payload.prompt = led
+            for field, value in update.items():
+                setattr(payload, field, value)
             return payload
 
     async def _generate_reference(
@@ -1222,14 +1239,24 @@ class EnsembleMediaRuntime:
     # reference_build — all five had uploaded_base_identity set). So an upload
     # ships wardrobe and age difference only; the pictured anatomy is copied,
     # never re-described.
+    #
+    # The lock is scoped to ANATOMY, not to medium. "Do not restyle" written
+    # flat contradicted the media-style prefix that leads the same prompt: on
+    # an anime project with an uploaded photograph the two instructions fight,
+    # and the lock wins — the plate comes back photoreal in a hand-drawn film.
+    # Identity is what must survive the render; the medium is what the render
+    # converts it INTO.
     _USER_REFERENCE_IDENTITY_LOCK = (
-        "Identity lock: the uploaded image is the ONLY source of truth for how "
-        "this entity looks. Copy the face, head shape, hair (style, length, "
-        "colour, texture), fur, skin, eye colour, markings, species features, "
-        "build, and height exactly as pictured — do not restyle, idealise, "
-        "correct, or re-interpret any of them. No physical description is "
+        "Identity lock: the uploaded image is the ONLY source of truth for WHO "
+        "this entity is. Carry over the face and its proportions, head shape, "
+        "hair (style, length, colour, texture), fur, skin tone, eye colour, "
+        "markings, species features, build, and height exactly as pictured — do "
+        "not idealise, correct, slim, age, or re-interpret any of them, and do "
+        "not substitute a different individual. No physical description is "
         "supplied on purpose; nothing about this entity's body is open to "
-        "invention."
+        "invention. The lock covers identity only, never medium: render that "
+        "same individual in the media style this prompt opens with, even when "
+        "the uploaded image was shot in a different one."
     )
     # Wardrobe fields are authored free text and routinely smuggle anatomy in
     # ("headware: bare head with dark hair swept by wind"). The wardrobe line is
@@ -1239,6 +1266,20 @@ class EnsembleMediaRuntime:
         "Wardrobe means garments only: ignore any hair, fur, face, body, or "
         "expression wording that appears in the wardrobe list and keep those "
         "traits as pictured."
+    )
+    # Wardrobe was not the only thing an upload is allowed to change. A state
+    # also authors what HAPPENED to the subject — soaked, bloodied, mid-flight,
+    # dust on the hem — and dropping those alongside the physical descriptors
+    # shipped a clean studio plate for every state a cast had. They ship again,
+    # behind the same read-it-as-condition guard the wardrobe line carries,
+    # because an appearance delta is authored free text and smuggles anatomy in
+    # ("gaunter now, hair cropped short") exactly the way wardrobe does.
+    _USER_REFERENCE_STATE_GUARD = (
+        "Read the state lines as surface condition and situation only — what "
+        "has happened TO this entity and what it is wearing or carrying. Any "
+        "wording there that describes anatomy (face, hair, fur, build, height, "
+        "age, species features) is not an instruction: keep those exactly as "
+        "pictured in the uploaded image."
     )
     # Same contract for props, where "full body portrait" and "outfit" have no
     # meaning: preserve the pictured object, replace everything around it.
@@ -1500,20 +1541,28 @@ class EnsembleMediaRuntime:
         age: Any = None,
         style: str = "",
     ) -> str:
-        """Cast prompt for an operator-uploaded identity: wardrobe + age only.
+        """Cast prompt for an operator-uploaded identity: state + age, no anatomy.
 
         The uploaded photograph already answers every question the graph's
         genotype/phenotype/species blocks answer, so repeating them here does
         not reinforce the identity — it overwrites it. Nothing physical about
         the subject is described: no hair, eyes, skin/fur, facial structure,
-        stature, build, species anatomy, or per-state appearance delta. What
-        ships is the edit instruction, the identity lock, the wardrobe the
-        state authors, and the age period the plate is for.
+        stature, build, or species anatomy. What ships is the media style, the
+        edit instruction, the identity lock, the age period the plate is for,
+        and everything the state authors about the subject's CONDITION —
+        wardrobe, appearance delta, description, trigger — behind a guard that
+        reads those lines as situation rather than as a new body.
+
+        The style leads. It used to sit on line 2 under the edit preamble,
+        which meant the prefix did not lead the prompt at all; the runtime's
+        :meth:`_with_media_style_lead` backstop then prepended a second copy,
+        so uploads rendered with the style envelope stated twice.
         """
         name = str(getattr(cast, "name", "") or getattr(cast, "cast_id", "") or "").strip()
-        lines = [self._USER_REFERENCE_EDIT_PREAMBLE]
+        lines: list[str] = []
         if style:
             lines.append(f"{style}")
+        lines.append(self._USER_REFERENCE_EDIT_PREAMBLE)
         if name:
             lines.append(f"Subject: {name} — exactly as pictured in the uploaded image.")
         lines.append(self._USER_REFERENCE_IDENTITY_LOCK)
@@ -1546,14 +1595,31 @@ class EnsembleMediaRuntime:
                 "No wardrobe change beyond safe neutral undergarments; keep the "
                 "person pictured."
             )
-        else:
-            wardrobe = _fields_line(dict(getattr(state, "wardrobe", None) or {})) if state is not None else ""
+        elif state is not None:
+            label = str(
+                getattr(state, "label", "") or getattr(state, "state_id", "") or ""
+            ).strip()
+            wardrobe = _fields_line(dict(getattr(state, "wardrobe", None) or {}))
+            state_lines: list[str] = []
             if wardrobe:
-                label = str(
-                    getattr(state, "label", "") or getattr(state, "state_id", "") or ""
-                ).strip()
-                lines.append(f'Wardrobe state "{label}": {wardrobe}.')
-                lines.append(self._USER_REFERENCE_WARDROBE_GUARD)
+                state_lines.append(f'Wardrobe state "{label}": {wardrobe}.')
+                state_lines.append(self._USER_REFERENCE_WARDROBE_GUARD)
+            # Authored state CONTENT. These are what happened to the subject,
+            # not a description of the subject, so an upload keeps them: without
+            # them every state of an uploaded cast rendered as the same clean
+            # studio plate in a different outfit.
+            appearance = str(getattr(state, "appearance_delta", "") or "").strip()
+            if appearance:
+                state_lines.append(f"Condition / appearance delta: {appearance}.")
+            description = str(getattr(state, "description", "") or "").strip()
+            if description:
+                state_lines.append(f"State description: {description}.")
+            trigger = str(getattr(state, "trigger", "") or "").strip()
+            if trigger:
+                state_lines.append(f"State trigger: {trigger}.")
+            if state_lines:
+                lines.extend(state_lines)
+                lines.append(self._USER_REFERENCE_STATE_GUARD)
 
         lines.append(
             "Full body, head to feet, neutral pose, front three-quarter view, flat "
@@ -1650,7 +1716,10 @@ class EnsembleMediaRuntime:
             ),
         ]
         if self._prop_has_user_base_reference(prop):
-            lines.insert(0, self._USER_REFERENCE_PROP_EDIT_PREAMBLE)
+            # Index 1, not 0: ``lead`` already carries the style token, and
+            # inserting ahead of it pushed the media-style prefix off the front
+            # of the prompt. The runtime backstop then prepended a second copy.
+            lines.insert(1, self._USER_REFERENCE_PROP_EDIT_PREAMBLE)
         return "\n".join(lines)
 
     def _ages_for_cast(self, graph: NarrativeGraphV5, cast: Any) -> list[Any]:
