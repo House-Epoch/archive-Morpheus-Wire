@@ -257,6 +257,14 @@ def is_renderable_image(data: bytes | None) -> bool:
     handing it to the strict writer and losing every other frame with it.
     Decompression bombs answer False for the same reason: one hostile or
     corrupt frame should cost that frame, not the whole export.
+
+    Decodes with ``load()`` rather than ``verify()`` on purpose. ``verify()``
+    only checks integrity — for a PNG, the chunk CRCs — and never decompresses
+    the pixels, so an image whose CRCs agree but whose compressed stream is
+    corrupt passes it and then fails inside the writer, which is the exact
+    whole-board failure this predicate exists to prevent. ``load()`` is also
+    what actually raises on a decompression bomb, since that check fires when
+    the pixels are allocated.
     """
     from io import BytesIO
 
@@ -266,8 +274,17 @@ def is_renderable_image(data: bytes | None) -> bool:
         return False
     try:
         with Image.open(BytesIO(data)) as image:
-            image.verify()
-    except Exception:  # noqa: bare-except-ok - any decode failure means "not renderable"
+            image.load()
+    except (
+        # UnidentifiedImageError subclasses OSError, as does the truncated-file
+        # error; the rest cover malformed headers and short reads. Named rather
+        # than a blind `except Exception` so a genuine bug still surfaces.
+        OSError,
+        ValueError,
+        EOFError,
+        SyntaxError,
+        Image.DecompressionBombError,
+    ):
         return False
     return True
 

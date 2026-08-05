@@ -191,6 +191,50 @@ def test_is_renderable_image_separates_decodable_bytes_from_the_rest() -> None:
     assert is_renderable_image(None) is False
 
 
+def _crc_valid_but_undecodable_png() -> bytes:
+    """A PNG whose chunk CRCs agree but whose pixel stream is corrupt.
+
+    This is the case ``Image.verify()`` cannot catch: it checks integrity, not
+    decodability, so it never decompresses the IDAT stream. Scramble the
+    compressed bytes and recompute the CRC over them and the file looks intact
+    right up until something actually decodes it.
+    """
+    import struct
+    import zlib
+
+    from PIL import Image
+
+    buffer = BytesIO()
+    Image.new("RGB", (400, 400), (200, 30, 30)).save(buffer, format="PNG")
+    data = bytearray(buffer.getvalue())
+    position = 8  # past the PNG signature
+    while position < len(data):
+        length = struct.unpack(">I", data[position : position + 4])[0]
+        chunk_type = bytes(data[position + 4 : position + 8])
+        start = position + 8
+        if chunk_type == b"IDAT":
+            for index in range(start + 5, min(start + 40, start + length)):
+                data[index] ^= 0xFF
+            crc = zlib.crc32(bytes(data[position + 4 : start + length])) & 0xFFFFFFFF
+            data[start + length : start + length + 4] = struct.pack(">I", crc)
+            break
+        position = start + length + 4
+    return bytes(data)
+
+
+def test_is_renderable_image_rejects_bytes_that_only_fail_on_pixel_decode() -> None:
+    from PIL import Image
+
+    payload = _crc_valid_but_undecodable_png()
+
+    # Precondition: verify() is genuinely fooled, so this test cannot pass for
+    # the wrong reason if the predicate ever regresses to verify().
+    with Image.open(BytesIO(payload)) as image:
+        image.verify()
+
+    assert is_renderable_image(payload) is False
+
+
 def test_is_renderable_image_rejects_a_decompression_bomb() -> None:
     from PIL import Image
 
