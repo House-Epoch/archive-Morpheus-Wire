@@ -297,3 +297,96 @@ def test_comic_page_thumbnails_are_portrait_not_the_frame_tile_shape(tmp_path):
     assert "w=200" not in thumb and "h=113" not in thumb, thumb
     # The full-size page still points at the real file (plus its cache-buster).
     assert "/file/comic/pages/page_001.png" in pages[0]["imageUrl"]
+
+
+def test_comic_page_panel_count_falls_back_to_its_beats(tmp_path):
+    """A beats-authored page reports the panels it is actually drawn from.
+
+    `page_panel_frame_ids` -- the single definition of what a page renders and
+    what the pages spend plan prices -- falls back to the page's beats'
+    timeline-curated frames when `frame_ids` is empty. The read model emitted
+    the raw `frame_ids` field instead, so such a page reached the studio with
+    `frameIds: []` and its card read "0 panels" under a page that had just been
+    drawn from three of them.
+    """
+    _write_json(
+        tmp_path / "graph/narrative_graph.json",
+        {
+            "schema_version": 5,
+            "project": {
+                "project_id": tmp_path.name,
+                "scope": "comic",
+                "pipeline_engine": "ensemble_v0_2_1",
+            },
+            "beats": [
+                {
+                    "beat_id": "beat_1",
+                    "frame_ids": ["frame_a", "frame_b"],
+                    "timeline_slot": {"frames": [{"frame_id": "frame_a"}, {"frame_id": "frame_b"}]},
+                },
+                {
+                    "beat_id": "beat_2",
+                    "frame_ids": ["frame_c"],
+                    "timeline_slot": {"frames": [{"frame_id": "frame_c"}]},
+                },
+            ],
+            "pages": [
+                {
+                    "page_id": "page_001",
+                    "scene_id": "scene_001",
+                    "number": 1,
+                    "beat_ids": ["beat_1", "beat_2"],
+                    # No authored frame_ids: the panels come from the beats.
+                    "frame_ids": [],
+                    "media_artifact_id": "comic/pages/page_001.png",
+                    "render_status": "complete",
+                }
+            ],
+        },
+    )
+    (tmp_path / "comic/pages").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "comic/pages/page_001.png").write_bytes(b"png")
+
+    pages = workspace_timeline._build_comic_pages(tmp_path)
+
+    assert [page["frameIds"] for page in pages] == [["frame_a", "frame_b", "frame_c"]]
+
+
+def test_comic_page_authored_panels_still_win(tmp_path):
+    # The fallback must stay a fallback: an authored panel list is the page's
+    # own composition and must not be widened by its beats.
+    _write_json(
+        tmp_path / "graph/narrative_graph.json",
+        {
+            "schema_version": 5,
+            "project": {
+                "project_id": tmp_path.name,
+                "scope": "comic",
+                "pipeline_engine": "ensemble_v0_2_1",
+            },
+            "beats": [
+                {
+                    "beat_id": "beat_1",
+                    "frame_ids": ["frame_a", "frame_b"],
+                    "timeline_slot": {"frames": [{"frame_id": "frame_a"}, {"frame_id": "frame_b"}]},
+                }
+            ],
+            "pages": [
+                {
+                    "page_id": "page_001",
+                    "scene_id": "scene_001",
+                    "number": 1,
+                    "beat_ids": ["beat_1"],
+                    "frame_ids": ["frame_b"],
+                    "media_artifact_id": "comic/pages/page_001.png",
+                    "render_status": "complete",
+                }
+            ],
+        },
+    )
+    (tmp_path / "comic/pages").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "comic/pages/page_001.png").write_bytes(b"png")
+
+    pages = workspace_timeline._build_comic_pages(tmp_path)
+
+    assert [page["frameIds"] for page in pages] == [["frame_b"]]
