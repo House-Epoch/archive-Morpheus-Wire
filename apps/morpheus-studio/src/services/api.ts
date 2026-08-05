@@ -8,6 +8,7 @@ import type {
   Entity,
   StoryboardFrame,
   TimelineFrame,
+  ComicPage,
   BeatFrameSet,
   DialogueBlock,
   WorkerStatus,
@@ -730,6 +731,25 @@ export const MEDIA_PREVIEW_TRANSFORM: MediaTransformOptions = {
   quality: 80,
   format: 'webp',
 };
+// A comic page is drawn and printed 9:16 (RESOLUTION_SPECS "comic_page"), so
+// it needs portrait transforms. Running a page through the 16:9 frame
+// transforms above would crop the top and bottom of every page off — the same
+// reason ComicPageStrip sizes its tiles from the page aspect rather than the
+// frame one. Heights are ~2x the expanded strip tile (156px) for retina.
+export const MEDIA_COMIC_PAGE_THUMBNAIL_TRANSFORM: MediaTransformOptions = {
+  width: 180,
+  height: 320,
+  resize: 'cover',
+  quality: 70,
+  format: 'webp',
+};
+export const MEDIA_COMIC_PAGE_PREVIEW_TRANSFORM: MediaTransformOptions = {
+  width: 720,
+  height: 1280,
+  resize: 'contain',
+  quality: 80,
+  format: 'webp',
+};
 export const MEDIA_ENTITY_PREVIEW_TRANSFORM: MediaTransformOptions = {
   width: 640,
   height: 640,
@@ -1334,11 +1354,35 @@ async function normalizeTimelineFrameAsync(frame: TimelineFrame): Promise<Timeli
   };
 }
 
+async function normalizeComicPageAsync(page: ComicPage): Promise<ComicPage> {
+  const imageUrl = normalizeAssetUrl(page.imageUrl);
+  const [resolvedImage, resolvedThumb] = await Promise.all([
+    resolveProjectMediaUrl(imageUrl, MEDIA_COMIC_PAGE_PREVIEW_TRANSFORM),
+    resolveProjectMediaUrl(
+      normalizeAssetUrl(page.thumbnailUrl) || imageUrl,
+      MEDIA_COMIC_PAGE_THUMBNAIL_TRANSFORM,
+    ),
+  ]);
+  return {
+    ...page,
+    imageUrl: resolvedImage ?? null,
+    thumbnailUrl: resolvedThumb ?? null,
+  };
+}
+
 async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<WorkspaceSnapshot> {
   if (!snapshot || typeof snapshot !== 'object' || !isProjectLike((snapshot as Partial<WorkspaceSnapshot>).project)) {
     throw new Error('Workspace payload is invalid or incomplete. The active runtime may not be selected yet.');
   }
-  const [project, creativeConcept, entities, storyboardFrames, timelineFrames, reports] = await Promise.all([
+  const [
+    project,
+    creativeConcept,
+    entities,
+    storyboardFrames,
+    timelineFrames,
+    comicPages,
+    reports,
+  ] = await Promise.all([
     normalizeProjectAsync(snapshot.project),
     snapshot.creativeConcept
       ? normalizeCreativeConceptAsync(snapshot.creativeConcept)
@@ -1346,6 +1390,12 @@ async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<Workspac
     Promise.all((snapshot.entities || []).map(normalizeEntityAsync)),
     Promise.all((snapshot.storyboardFrames || []).map(normalizeStoryboardFrameAsync)),
     Promise.all((snapshot.timelineFrames || []).map(normalizeTimelineFrameAsync)),
+    // Pages were the one media list that skipped this, so their URLs reached
+    // the DOM as bare `/api/projects/...` paths with no runtime base and no
+    // access token: every page in a finished 30-page issue rendered as a
+    // broken image (live 2026-08-05), while cast, locations and frames — which
+    // all go through the same helper — loaded fine.
+    Promise.all((snapshot.comicPages || []).map(normalizeComicPageAsync)),
     snapshot.reports
       ? Promise.all(
           Object.entries(snapshot.reports).map(async ([key, value]) => [key, await resolveProjectMediaUrl(value)] as const)
@@ -1367,6 +1417,7 @@ async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<Workspac
     entities,
     storyboardFrames,
     timelineFrames,
+    comicPages,
     beatFrameSets,
     timelineBeatSlots: snapshot.timelineBeatSlots || [],
     messages: (snapshot.messages || []).map(normalizeAgentMessage),
