@@ -1695,6 +1695,27 @@ export const WorkflowAPI = {
 // Entities API (Cast, Locations, Props)
 // ============================================================================
 
+/** Outcome of applying one uploaded image to one additional entity state. */
+export interface AppliedStateResult {
+  stateTag: string;
+  applied: boolean;
+  label?: string;
+  path?: string;
+  imageUrl?: string;
+  /** Filename the state's previous image was versioned aside to, if any. */
+  replaced?: string;
+  error?: string;
+}
+
+export interface EntityUploadResult {
+  imageUrl: string;
+  cancelledJobs?: string[];
+  /** Present only when applyStateTags was sent. */
+  appliedStates?: AppliedStateResult[];
+  appliedStateCount?: number;
+  failedStates?: AppliedStateResult[];
+}
+
 export const EntitiesAPI = {
   // GET /api/projects/:id/entities - List all entities
   //
@@ -1732,7 +1753,20 @@ export const EntitiesAPI = {
   // Pass stateTag ("state_id" or "age_id:state_id") to target one specific
   // entity state instead of the base reference — the server writes the file
   // to that state's canonical variant path so reference generation skips it.
-  uploadImage: (projectId: string, entityId: string, file: File, label?: string, stateTag?: string): Promise<{ imageUrl: string }> => {
+  //
+  // applyStateTags occupies additional states with the SAME image, so one
+  // photograph can fill a whole age branch in a single action. Cast and prop
+  // only. The response names every target and its outcome; a state that could
+  // not be written comes back under failedStates rather than failing the call,
+  // because the primary upload has already landed by then.
+  uploadImage: (
+    projectId: string,
+    entityId: string,
+    file: File,
+    label?: string,
+    stateTag?: string,
+    applyStateTags?: string[],
+  ): Promise<EntityUploadResult> => {
     const formData = new FormData();
     formData.append('image', file);
     if (label?.trim()) {
@@ -1741,11 +1775,15 @@ export const EntitiesAPI = {
     if (stateTag?.trim()) {
       formData.append('state_tag', stateTag.trim());
     }
-    return fetchApi<{ imageUrl: string }>(`/api/projects/${projectId}/entities/${entityId}/upload`, {
+    const fanOut = (applyStateTags || []).map((tag) => tag.trim()).filter(Boolean);
+    if (fanOut.length > 0) {
+      formData.append('apply_state_tags', JSON.stringify(fanOut));
+    }
+    return fetchApi<EntityUploadResult>(`/api/projects/${projectId}/entities/${entityId}/upload`, {
       method: 'POST',
       body: formData,
       headers: {},
-    }).then((result) => ({ imageUrl: normalizeAssetUrl(result.imageUrl) || result.imageUrl }));
+    }).then((result) => ({ ...result, imageUrl: normalizeAssetUrl(result.imageUrl) || result.imageUrl }));
   },
 
   // POST /api/projects/:id/entities/:entityId/generate - Generate AI image

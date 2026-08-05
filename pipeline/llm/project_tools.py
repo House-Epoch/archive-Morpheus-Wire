@@ -4178,12 +4178,92 @@ def make_project_tool_executor(
         Added so the agent's execute mode can finish wardrobe-edit punch
         lists without bouncing the user out to "click Continue on Phase 4".
         """
-        from pipeline.graph.prompt_assembler import assemble_composite_prompt
+        from pipeline.graph.prompt_assembler import (
+            assemble_composite_prompt,
+            cast_uploaded_reference_path,
+        )
         graph = _load_graph_store()
-        prompt_payload = assemble_composite_prompt(graph, cast_id)
+
+        def _readable(rel: str) -> Path | None:
+            """Absolute path for a graph-declared reference, or None.
+
+            A stale or out-of-sandbox pointer degrades to "no reference" — it
+            must not raise out of a regeneration that used to send none at all.
+            """
+            if not str(rel or "").strip():
+                return None
+            try:
+                resolved = _resolve_read_path(rel)
+            except ValueError:
+                return None
+            return resolved if resolved.exists() else None
+
+        # The v5 workspace node carries `uploaded_base_identity`; the legacy
+        # CastNode this GraphStore loads has no such field, so resolve the
+        # supplied identity from the richer shape and hand it to the assembler.
+        node = get_graph_node(project_root, "cast", cast_id) or {}
+        upload_rel = cast_uploaded_reference_path(node)
+        # Only claim a supplied identity this render can actually attach. The
+        # upload branch assembles "edit the supplied photograph" AND drops the
+        # physical descriptors, on the premise that the pixels carry them — so
+        # a recorded pointer that is not readable here (stale or cloud-backed
+        # workspace) would send that prompt with `reference_images: []` and
+        # render an unconstrained new person. Falling back to the descriptor
+        # prompt is the weaker result; inventing someone is the wrong one.
+        if upload_rel and _readable(upload_rel) is None:
+            logging.getLogger("pipeline.llm.project_tools").warning(
+                "cast_regenerate_upload_unreadable cast_id=%s uploaded_base_identity=%s",
+                cast_id,
+                upload_rel,
+            )
+            upload_rel = ""
+        # upload_resolved: this caller has a project root and has just checked
+        # the file, so its answer stands even when empty — otherwise the
+        # assembler would fall back to the node and re-claim the same
+        # unreadable upload this just rejected.
+        prompt_payload = assemble_composite_prompt(
+            graph, cast_id, uploaded_reference=upload_rel, upload_resolved=True
+        )
         output_rel = str(prompt_payload.get("out_path") or cast_composite_path(cast_id))
         output_abs = _resolve_write_path(output_rel)
         prompt_path = project_root / "cast" / "prompts" / f"{cast_id}_composite.json"
+
+        # The supplied identity usually LIVES at the composite path this render
+        # is about to write. Version it aside first (project convention:
+        # `_replaced_{stamp}`) so the operator's pixels survive the rebuild, and
+        # condition the render on the preserved copy — regenerating over an
+        # upload with no reference attached is how the drop got discarded.
+        reference_images = [
+            str(path)
+            for path in (
+                _readable(ref) for ref in (prompt_payload.get("reference_images") or [])
+            )
+            if path is not None
+        ]
+        preserved_rel = ""
+        preserved_abs: Path | None = None
+        restore_to: Path | None = None
+        if reference_images:
+            upload_abs = _readable(upload_rel)
+            if upload_abs is not None and upload_abs.resolve() == output_abs.resolve():
+                stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+                preserved = upload_abs.with_name(
+                    f"{upload_abs.stem}_replaced_{stamp}{upload_abs.suffix}"
+                )
+                counter = 1
+                while preserved.exists():
+                    preserved = upload_abs.with_name(
+                        f"{upload_abs.stem}_replaced_{stamp}_{counter}{upload_abs.suffix}"
+                    )
+                    counter += 1
+                shutil.move(str(upload_abs), str(preserved))
+                preserved_rel = _project_relative(preserved)
+                preserved_abs = preserved
+                restore_to = upload_abs
+                reference_images = [str(preserved)]
+        prompt_payload["reference_images"] = [
+            _project_relative(Path(ref)) for ref in reference_images
+        ]
         _save_prompt_json(prompt_path, prompt_payload)
 
         if force and output_abs.exists():
@@ -4197,20 +4277,53 @@ def make_project_tool_executor(
                     "size": prompt_payload.get("size") or "portrait_9_16",
                     "output_path": str(output_abs),
                     "output_format": output_abs.suffix.lstrip(".") or "png",
-                    "reference_images": [],
+                    "reference_images": reference_images,
                     "frame_id": f"composite_{cast_id}",
                 },
                 timeout=1800.0,
             )
         )
+
+        # `_post_internal_api` reports a timeout, refused connection, or 5xx as
+        # {"ok": false} rather than raising, so a failed render arrives here
+        # with nothing written. Patching composite_path now would point the
+        # card at a file that does not exist — and because the upload LIVED at
+        # that path, versioning it aside means a transient sidecar hiccup
+        # blanks the operator's reference. Put it back and report the failure.
+        if response.get("ok") is False or not output_abs.exists():
+            if preserved_abs is not None and restore_to is not None and preserved_abs.exists():
+                shutil.move(str(preserved_abs), str(restore_to))
+            logging.getLogger("pipeline.llm.project_tools").warning(
+                "cast_regenerate_render_failed cast_id=%s restored_upload=%s error=%s",
+                cast_id,
+                preserved_abs is not None,
+                response.get("error") or "render produced no output",
+            )
+            response.setdefault("ok", False)
+            response["cast_id"] = cast_id
+            response["prompt_path"] = _project_relative(prompt_path)
+            return json.dumps(response, ensure_ascii=False, indent=2)
+
         rel_output = _project_relative(output_abs)
         # Update the cast node's composite_path so timeline/frame references
         # pick up the new image. Mirrors the frame-image persist path.
+        node_updates: dict[str, Any] = {
+            "composite_path": rel_output,
+            "composite_status": "agent_locked",
+        }
+        if preserved_rel:
+            # Re-point the supplied identity at where it now lives, so the next
+            # regeneration (and the ensemble's own upload detection) still finds
+            # it instead of reading the render that replaced it.
+            node_updates["uploaded_base_identity"] = preserved_rel
+            mark_project_file_change(
+                project_root, preserved_rel, source="morpheus_regenerate_cast"
+            )
         patch_graph_node(
             project_root,
             "cast",
             cast_id,
-            {"composite_path": rel_output, "composite_status": "agent_locked"},
+            node_updates,
             modified_by="morpheus_apply_mode",
         )
         mark_project_file_change(project_root, rel_output, source="morpheus_regenerate_cast")

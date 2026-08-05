@@ -1,13 +1,24 @@
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
+import shutil
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
+
+# An operator uploading one photograph usually means it for more than one card:
+# the same actor is the same person in every wardrobe state of an age branch.
+# Uploading once per state meant re-picking the same file five times, and any
+# state they got bored before reaching rendered a generated interpretation of a
+# person whose photograph was already on file.
+MAX_APPLY_STATE_TARGETS = 64
 
 
 class UIEntityCreateRequest(BaseModel):
@@ -49,6 +60,165 @@ class EntityRouteDependencies:
     log: Callable[..., None]
     log_exception: Callable[..., None]
     log_event: Callable[..., None]
+
+
+def _parse_apply_state_tags(raw: str | None) -> list[str]:
+    """Parse the multipart ``apply_state_tags`` field into ordered tags.
+
+    Accepts a JSON array (what the Studio modal sends) or a comma-separated
+    list, so the endpoint stays usable by hand. Order is preserved and
+    duplicates collapse — the caller applies one image per state and a repeated
+    tag would otherwise version the previous write aside for no reason.
+    """
+    text = str(raw or "").strip()
+    if not text:
+        return []
+    values: list[Any]
+    if text.startswith("["):
+        try:
+            parsed = json.loads(text)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400, detail=f"apply_state_tags is not valid JSON: {exc}"
+            ) from exc
+        if not isinstance(parsed, list):
+            raise HTTPException(
+                status_code=400, detail="apply_state_tags must be a JSON array of tags"
+            )
+        values = parsed
+    else:
+        values = text.split(",")
+
+    tags: list[str] = []
+    for value in values:
+        tag = str(value or "").strip()
+        # A state tag addresses a graph node, never a path. Reject separators
+        # outright rather than relying on the resolver downstream to notice.
+        if not tag or "/" in tag or "\\" in tag or ".." in tag:
+            continue
+        if tag not in tags:
+            tags.append(tag)
+    if len(tags) > MAX_APPLY_STATE_TARGETS:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"apply_state_tags carries {len(tags)} targets; "
+                f"the maximum is {MAX_APPLY_STATE_TARGETS}"
+            ),
+        )
+    return tags
+
+
+def _version_aside(target: Path) -> str:
+    """Move a superseded upload target to a versioned sibling (never delete).
+
+    Mirrors ``EnsembleMediaRuntime._version_aside``. Applying an upload across
+    an age branch can land on states that already carry an image, and the
+    operator's previous pick is not this feature's to destroy.
+    """
+    if not target.exists():
+        return ""
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+    sibling = target.with_name(f"{target.stem}_replaced_{stamp}{target.suffix}")
+    counter = 1
+    while sibling.exists():
+        sibling = target.with_name(
+            f"{target.stem}_replaced_{stamp}_{counter}{target.suffix}"
+        )
+        counter += 1
+    shutil.move(str(target), str(sibling))
+    return sibling.name
+
+
+async def _apply_upload_to_states(
+    deps: EntityRouteDependencies,
+    project_dir: Path,
+    *,
+    entity_type: str,
+    entity_id: str,
+    raw_bytes: bytes,
+    state_tags: list[str],
+    already_applied: set[str],
+) -> list[dict[str, Any]]:
+    """Write one uploaded image onto each additional state, reporting per target.
+
+    A failure on one state does NOT abort the rest: the primary upload has
+    already succeeded by the time this runs, and losing four good writes
+    because the fifth state was renamed out from under the request would be
+    worse than a partial apply the response names precisely.
+    """
+    results: list[dict[str, Any]] = []
+    for tag in state_tags:
+        if tag in already_applied or tag in {"", "base", "default"}:
+            continue
+        already_applied.add(tag)
+        entry: dict[str, Any] = {"stateTag": tag, "applied": False}
+        try:
+            resolved = deps.resolve_entity_state_upload(
+                project_dir, entity_type, entity_id, tag
+            )
+            if resolved is None:
+                entry["error"] = "state not found"
+                results.append(entry)
+                continue
+            rel_path, state_label = resolved
+
+            def _write_state() -> Path:
+                """Version aside, decode, re-encode and tag — all blocking."""
+                replaced = _version_aside(project_dir / rel_path)
+                if replaced:
+                    # Record the rename the moment it succeeds. If the write
+                    # below then raises, this is the only name under which the
+                    # operator's previous image still exists — reporting just
+                    # the error would leave them unable to find it.
+                    entry["replaced"] = replaced
+                written = deps.save_entity_state_upload_as_png(
+                    project_dir, rel_path, raw_bytes
+                )
+                deps.attach_entity_state_image(
+                    project_dir,
+                    entity_type,
+                    entity_id,
+                    tag,
+                    written,
+                    modified_by="ui_upload",
+                )
+                try:
+                    from media.image_tagger import tag_image
+
+                    tag_image(written, state_label, project_dir, force=True)
+                except Exception as exc:  # noqa: BLE001 - tagging is advisory
+                    deps.log(
+                        "ImageTagger", f"Inline tag failed for upload {written.name}: {exc}"
+                    )
+                return written
+
+            # PIL decode/re-encode plus tagging, up to MAX_APPLY_STATE_TARGETS
+            # times, would otherwise stall the event loop for the whole fan-out.
+            # Still sequential: the versioned filenames and the tag manifest are
+            # shared state, and racing them is how two states collide on one.
+            target = await asyncio.to_thread(_write_state)
+            await deps.sync_project_asset_if_needed(
+                project_dir, target.relative_to(project_dir)
+            )
+            entry.update(
+                {
+                    "applied": True,
+                    "label": state_label,
+                    "path": rel_path,
+                    "imageUrl": deps.project_file_url(target.relative_to(project_dir)),
+                }
+            )
+        except (ValueError, KeyError) as exc:
+            entry["error"] = str(exc) or type(exc).__name__
+        except Exception as exc:  # noqa: BLE001 - one bad state must not sink the rest
+            entry["error"] = f"{type(exc).__name__}: {exc}"
+            deps.log_exception(
+                "EntityStateUpload",
+                f"apply-to-state failed for {entity_id}:{tag}",
+            )
+        results.append(entry)
+    return results
 
 
 async def _cancel_downstream_jobs_for_reference_upload(
@@ -272,6 +442,9 @@ def create_entity_router(deps: EntityRouteDependencies) -> APIRouter:
         image: UploadFile = File(...),
         label: str | None = Form(None),
         state_tag: str | None = Form(None),
+        # Additional states this one image should occupy — the Studio
+        # apply-to-states popup sends the branch the operator ticked.
+        apply_state_tags: str | None = Form(None),
     ) -> dict[str, Any]:
         project_dir = deps.assert_project(project_id)
         entity = deps.project_entity_by_id(project_id, entity_id)
@@ -297,6 +470,12 @@ def create_entity_router(deps: EntityRouteDependencies) -> APIRouter:
             entity = deps.project_entity_by_id(project_id, parent_id)
 
         raw_bytes = await image.read()
+        fan_out_tags = _parse_apply_state_tags(apply_state_tags)
+        if fan_out_tags and entity_type not in {"cast", "prop"}:
+            raise HTTPException(
+                status_code=400,
+                detail=f"apply_state_tags is only supported for cast and prop entities, not '{entity_type}'",
+            )
         is_state_upload = target_state_tag not in {"", "base", "default"}
         if is_state_upload:
             resolved = deps.resolve_entity_state_upload(
@@ -362,6 +541,19 @@ def create_entity_router(deps: EntityRouteDependencies) -> APIRouter:
                 storage_object_path=str((asset_row or {}).get("storage_object_path") or "") or None,
                 storage_bucket=str((asset_row or {}).get("storage_bucket") or "") or None,
             )
+        # Fan the same bytes out to the other states the operator ticked. This
+        # runs after the primary write so a rejected fan-out target can never
+        # cost them the upload they actually dropped.
+        applied_states = await _apply_upload_to_states(
+            deps,
+            project_dir,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            raw_bytes=raw_bytes,
+            state_tags=fan_out_tags,
+            already_applied={target_state_tag} if is_state_upload else set(),
+        )
+
         cancelled_jobs = await _cancel_downstream_jobs_for_reference_upload(deps, project_id, request)
         if cancelled_jobs:
             deps.log_event(
@@ -375,9 +567,21 @@ def create_entity_router(deps: EntityRouteDependencies) -> APIRouter:
             )
         await deps.sync_context_review_if_needed()
         await deps.ensure_pipeline_catchup(project_id)
-        return {
+        response: dict[str, Any] = {
             "imageUrl": deps.project_file_url(target.relative_to(project_dir)),
             "cancelledJobs": cancelled_jobs,
         }
+        if fan_out_tags:
+            # Name every target and its outcome. A partial apply that reported
+            # only a count would read as success while a state the operator
+            # ticked quietly kept its generated plate.
+            response["appliedStates"] = applied_states
+            response["appliedStateCount"] = sum(
+                1 for item in applied_states if item.get("applied")
+            )
+            failures = [item for item in applied_states if not item.get("applied")]
+            if failures:
+                response["failedStates"] = failures
+        return response
 
     return router

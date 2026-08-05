@@ -217,6 +217,13 @@ class CastImageInput(HandlerInput):
     cast_id: str
     prompt: str  # Full assembled prompt including media-style prefix
     media_style: str  # e.g. "live_clear" — triggers upscale when live-action
+    # Resolved prefix TEXT, when the caller already resolved one. The handler
+    # guarantees the prompt leads with the media-style envelope, and resolves
+    # that envelope through this field first so a project carrying an
+    # onboarding-supplied prefix is led with THAT text rather than the table
+    # entry its slug maps to — two different envelopes stacked on one prompt.
+    # Empty -> resolve from ``media_style``.
+    media_style_prefix: str = ""
     output_dir: Path  # Handler writes to {output_dir}/cast/composites/
     # Approved base composite to condition this render on (img2img). Absent
     # or missing on disk -> the text-to-image chain above, unchanged.

@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest';
+import type { CastStateVariant } from '../types';
+import { branchApplyCandidates, variantLabel } from './applyReferenceToStates';
+
+function variant(
+  tag: string,
+  ageTag: string,
+  overrides: Partial<CastStateVariant> = {},
+): CastStateVariant {
+  return {
+    tag,
+    ageTag,
+    stateTag: tag.includes(':') ? tag.split(':')[1] : tag,
+    status: 'pending',
+    imageUrl: null,
+    ...overrides,
+  };
+}
+
+const OLD_BRANCH = [
+  variant('age_old:on_duty', 'age_old'),
+  variant('age_old:storm', 'age_old', { status: 'ready', imageUrl: '/x/storm.png' }),
+  variant('age_old:ruined', 'age_old'),
+];
+const YOUNG_BRANCH = [
+  variant('age_young:cadet', 'age_young'),
+  variant('age_young:first_flight', 'age_young'),
+];
+
+describe('branchApplyCandidates', () => {
+  it('offers the dropped state’s siblings and never the state itself', () => {
+    const candidates = branchApplyCandidates(OLD_BRANCH, 'age_old:on_duty');
+    expect(candidates.map((item) => item.tag)).toEqual([
+      'age_old:storm',
+      'age_old:ruined',
+    ]);
+  });
+
+  it('never crosses into another age branch', () => {
+    // Age branches are different physiologies of the same person, so a
+    // photograph of them at 40 is not a reference for their teenage plate.
+    const candidates = branchApplyCandidates(
+      [...OLD_BRANCH, ...YOUNG_BRANCH],
+      'age_old:on_duty',
+    );
+    expect(candidates.every((item) => item.ageTag === 'age_old')).toBe(true);
+    expect(candidates.map((item) => item.tag)).not.toContain('age_young:cadet');
+  });
+
+  it('marks states that already carry an image', () => {
+    const candidates = branchApplyCandidates(OLD_BRANCH, 'age_old:on_duty');
+    const byTag = Object.fromEntries(candidates.map((item) => [item.tag, item.hasImage]));
+    expect(byTag['age_old:storm']).toBe(true);
+    expect(byTag['age_old:ruined']).toBe(false);
+  });
+
+  it('offers the first branch for a base-portrait drop with no state of its own', () => {
+    const candidates = branchApplyCandidates([...OLD_BRANCH, ...YOUNG_BRANCH], null);
+    expect(candidates.map((item) => item.tag)).toEqual([
+      'age_old:on_duty',
+      'age_old:storm',
+      'age_old:ruined',
+    ]);
+  });
+
+  it('handles legacy flat states that carry no age at all', () => {
+    const flat = [variant('on_duty', ''), variant('storm', '')];
+    expect(branchApplyCandidates(flat, 'on_duty').map((item) => item.tag)).toEqual(['storm']);
+  });
+
+  it('returns nothing when the entity has no other states', () => {
+    expect(branchApplyCandidates([], null)).toEqual([]);
+    expect(branchApplyCandidates(undefined, null)).toEqual([]);
+    expect(branchApplyCandidates([variant('age_old:solo', 'age_old')], 'age_old:solo')).toEqual([]);
+  });
+});
+
+describe('variantLabel', () => {
+  it('reads the state out of a composite tag', () => {
+    expect(variantLabel(variant('age_old:on_duty', 'age_old'))).toBe('on duty');
+  });
+
+  it('falls back to the bare tag when no state tag is set', () => {
+    expect(variantLabel({ tag: 'storm', status: 'pending' } as CastStateVariant)).toBe('storm');
+  });
+});
+
+describe('branchApplyCandidates — mixed legacy and age-tagged graphs', () => {
+  it('binds to the primary’s own branch even when that branch is flat', () => {
+    // A found primary always decides the branch. Falling through to the first
+    // variant here would offer age_old's plates for a drop on a flat state.
+    const mixed = [
+      variant('age_old:on_duty', 'age_old'),
+      variant('storm', ''),
+      variant('ruined', ''),
+    ];
+    const candidates = branchApplyCandidates(mixed, 'storm');
+    expect(candidates.map((item) => item.tag)).toEqual(['ruined']);
+    expect(candidates.every((item) => item.ageTag === '')).toBe(true);
+  });
+});

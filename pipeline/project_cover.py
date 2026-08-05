@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import random
 import subprocess
 import sys
 import time
@@ -30,6 +29,24 @@ MIN_VALID_SIZE = 10240
 PROJECT_COVER_REFRESHABLE_STATUSES = {"fallback", "healed_fallback"}
 PROJECT_COVER_GENERATED_STATUSES = {"generated", "generated_with_warning"}
 PROJECT_COVER_LOCK_STALE_SECONDS = 60 * 60 * 2
+
+# How many reference images the poster may take from each entity kind. One
+# image per entity, and never two for the same cast member.
+#
+# This replaced a flat ``candidates[:3]`` that was taken BEFORE checking
+# whether an entity had any artwork at all: the three highest frame counts
+# claimed the slots, and any of them with an unrendered image simply dropped
+# out later, so a cover routinely shipped one reference while fully rendered
+# plates sat unused further down the ranking. Selection is now per-kind and
+# only ever considers entities that can actually contribute an image.
+PROJECT_COVER_REFERENCE_QUOTA: dict[str, int] = {
+    "cast": 5,
+    "location": 2,
+    "prop": 2,
+}
+# How many entities the poster prompt NAMES as focus subjects. The reference
+# list is wider than the sentence describing it.
+PROJECT_COVER_FOCUS_ENTITIES = 3
 
 
 @dataclass(frozen=True)
@@ -223,20 +240,56 @@ def _iter_variant_items(variants: Any) -> list[tuple[str, dict[str, Any]]]:
     return []
 
 
-def _frame_cast_state_tags(graph: dict[str, Any], cast_id: str) -> set[str]:
-    tags: set[str] = set()
+def _frame_cast_state_counts(graph: dict[str, Any], cast_id: str) -> dict[str, int]:
+    """How many frames/beats show each authored state tag for one cast member.
+
+    The cover prompt promises to "prefer most-frame-appearing cast states" —
+    this is the data that makes the promise true. Selection used to be
+    ``random.choice`` over the tags, so a one-frame bloodied plate was as
+    likely to become the poster's identity source as the state that carries
+    the film.
+    """
+    counts: dict[str, int] = {}
+
+    def bump(tag: str) -> None:
+        tag = str(tag or "").strip()
+        if tag:
+            counts[tag] = counts.get(tag, 0) + 1
+
     for frame in (graph.get("frames") or {}).values():
         if not isinstance(frame, dict):
             continue
+        # One frame is one appearance. Collect this cast's tags for the frame
+        # and count them once at the end: a frame can carry the same state on
+        # BOTH `bound_states` and `cast_visible`, and double-counting it would
+        # outrank a state that a project happens to author only one way.
+        frame_tags: set[str] = set()
+        # Graph-v5 pins per-frame state on `bound_states`; the projected
+        # `cast_visible` this module synthesizes carries only a role, so
+        # counting that alone found zero usage on every v5 project and the
+        # weighting silently fell through to its tiebreakers.
+        for binding in frame.get("bound_states") or []:
+            if not isinstance(binding, dict):
+                continue
+            if str(binding.get("entity_id") or "").strip() != cast_id:
+                continue
+            tag = str(binding.get("state_id") or "").strip()
+            if tag:
+                frame_tags.add(tag)
         for state in frame.get("cast_visible") or []:
             if not isinstance(state, dict):
                 continue
             if str(state.get("cast_id") or "").strip() != cast_id:
                 continue
+            # One frame counts once for this cast even when several synonymous
+            # keys carry the same tag.
             for key in ("active_state_tag", "state_tag", "state", "clothing_state"):
                 tag = str(state.get(key) or "").strip()
                 if tag:
-                    tags.add(tag)
+                    frame_tags.add(tag)
+                    break
+        for tag in frame_tags:
+            bump(tag)
     beats = graph.get("beats") or {}
     beat_values = beats.values() if isinstance(beats, dict) else beats
     for beat in beat_values:
@@ -248,15 +301,43 @@ def _frame_cast_state_tags(graph: dict[str, Any], cast_id: str) -> set[str]:
             entity_id = str(state.get("entity_id") or state.get("cast_id") or "").strip()
             if entity_id != cast_id:
                 continue
-            tag = str(
+            bump(
                 state.get("state_id")
                 or state.get("state_tag")
                 or state.get("state")
                 or ""
-            ).strip()
-            if tag:
-                tags.add(tag)
-    return tags
+            )
+    return counts
+
+
+def _frame_cast_state_tags(graph: dict[str, Any], cast_id: str) -> set[str]:
+    return set(_frame_cast_state_counts(graph, cast_id))
+
+
+def _select_cast_state_reference(
+    state_refs: list[dict[str, Any]], state_counts: dict[str, int]
+) -> dict[str, Any] | None:
+    """Pick the state plate that appears in the most frames.
+
+    Deterministic all the way down: ties break on the image path, so the same
+    project selects the same plate on every run. The old ``random.choice`` ran
+    TWICE per cover — once while ranking entities and again while collecting
+    reference paths — so the plate recorded in the cover summary was, in
+    practice, never the plate sent to the model.
+    """
+    if not state_refs:
+        return None
+    return max(
+        state_refs,
+        key=lambda ref: (
+            state_counts.get(str(ref.get("stateTag") or "").strip(), 0),
+            # Prefer an explicitly authored tag over the "base"/payload
+            # placeholders the candidate builder synthesizes.
+            str(ref.get("stateTag") or "") not in ("", "base", "payload"),
+            # Stable, reversed so the smallest path wins the tie.
+            [-ord(ch) for ch in str(ref.get("imagePath") or "")],
+        ),
+    )
 
 
 def _cast_state_reference_candidates(
@@ -442,6 +523,62 @@ def _cast_identity_reference_candidates(
     return candidates
 
 
+def _non_cast_reference_candidate_paths(
+    graph: dict[str, Any], entity_type: str, entity_id: str
+) -> list[str]:
+    """Ordered image paths a location or prop may contribute to the cover.
+
+    Shared by the candidate builder and the reference-path resolver so both
+    agree about which image a given entity means. They used to carry two
+    copies of this list, which is how they drifted apart in the first place.
+    """
+    entity_id = str(entity_id or "").strip()
+    if not entity_id:
+        return []
+    registry_name = {"location": "locations", "prop": "props"}.get(entity_type, "")
+    if not registry_name:
+        return []
+    registry = graph.get(registry_name) or {}
+    id_field = "location_id" if entity_type == "location" else "prop_id"
+    if isinstance(registry, dict):
+        node = registry.get(entity_id) or {}
+    else:
+        node = next(
+            (
+                candidate
+                for candidate in registry
+                if isinstance(candidate, dict)
+                and str(candidate.get(id_field) or "") == entity_id
+            ),
+            {},
+        )
+    if not isinstance(node, dict):
+        node = {}
+
+    paths = [str(node.get("uploaded_base_identity") or "")]
+    if entity_type == "location":
+        paths.extend(location_primary_path(entity_id, suffix) for suffix in (".png", ".jpg"))
+        paths.extend(
+            str(view.get("asset_path") or "")
+            for view in (node.get("camera_views") or [])
+            if isinstance(view, dict)
+        )
+        paths.extend(
+            str(path)
+            for path in (node.get("spatial") or {}).get("grid_artifact_ids") or []
+        )
+    else:
+        paths.extend(prop_image_path(entity_id, suffix) for suffix in (".png", ".jpg"))
+        paths.extend(str(path) for path in node.get("reference_artifact_ids") or [])
+        paths.extend(
+            str(path)
+            for state in node.get("states") or []
+            if isinstance(state, dict)
+            for path in state.get("reference_artifact_ids") or []
+        )
+    return [path for path in paths if path]
+
+
 def _mapping_values(value: Any) -> list[dict[str, Any]]:
     values = value.values() if isinstance(value, dict) else value or []
     return [item for item in values if isinstance(item, dict)]
@@ -599,14 +736,24 @@ def project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
                 cast_node=node,
                 graph=graph,
             )
-            selected_state_ref = random.choice(state_refs) if state_refs else None
-            identity_refs = _cast_identity_reference_candidates(
-                project_dir,
-                entity_id,
-                cast_node=node,
-                graph=graph,
+            selected_state_ref = _select_cast_state_reference(
+                state_refs, _frame_cast_state_counts(graph, entity_id)
             )
-            selected_identity_ref = identity_refs[0] if identity_refs else None
+            # State plates are what the poster wants: they carry the wardrobe
+            # and condition the story actually put the character in. The
+            # identity composite is a last resort for a cast whose states have
+            # not rendered yet — the cover runs after reference_build, so in a
+            # complete run this does not fire, but the earlier pre-frame and
+            # pre-beat rungs can still reach here.
+            selected_identity_ref = None
+            if selected_state_ref is None:
+                identity_refs = _cast_identity_reference_candidates(
+                    project_dir,
+                    entity_id,
+                    cast_node=node,
+                    graph=graph,
+                )
+                selected_identity_ref = identity_refs[0] if identity_refs else None
             selected_cast_ref = selected_state_ref or selected_identity_ref
             image_rel = selected_cast_ref["imagePath"] if selected_cast_ref else None
         elif entity_type == "location":
@@ -626,17 +773,7 @@ def project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
             )
             image_rel = find_existing_rel_path(
                 project_dir,
-                [
-                    str(node.get("uploaded_base_identity") or ""),
-                    location_primary_path(entity_id, ".png"),
-                    location_primary_path(entity_id, ".jpg"),
-                    *[
-                        str(view.get("asset_path") or "")
-                        for view in (node.get("camera_views") or [])
-                        if isinstance(view, dict)
-                    ],
-                    *[str(path) for path in (node.get("spatial") or {}).get("grid_artifact_ids") or []],
-                ],
+                _non_cast_reference_candidate_paths(graph, "location", entity_id),
             )
         else:
             registry = graph.get("props") or {}
@@ -649,19 +786,14 @@ def project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
             )
             image_rel = find_existing_rel_path(
                 project_dir,
-                [
-                    str(node.get("uploaded_base_identity") or ""),
-                    prop_image_path(entity_id, ".png"),
-                    prop_image_path(entity_id, ".jpg"),
-                    *[str(path) for path in node.get("reference_artifact_ids") or []],
-                    *[
-                        str(path)
-                        for state in node.get("states") or []
-                        if isinstance(state, dict)
-                        for path in state.get("reference_artifact_ids") or []
-                    ],
-                ],
+                _non_cast_reference_candidate_paths(graph, "prop", entity_id),
             )
+
+        # An entity with no image on disk cannot contribute a reference. It
+        # used to be ranked in anyway and then silently dropped downstream,
+        # spending a slot it could never fill.
+        if not image_rel:
+            continue
 
         counts.append(
             {
@@ -700,7 +832,65 @@ def project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
     return counts
 
 
-def project_cover_reference_image_paths(project_dir: Path, top_entities: list[dict[str, Any]]) -> list[str]:
+def select_project_cover_entities(
+    candidates: list[dict[str, Any]],
+    *,
+    quota: dict[str, int] | None = None,
+) -> list[dict[str, Any]]:
+    """Take the highest-ranked candidates, up to a per-kind quota.
+
+    Every candidate reaching here already carries a resolved ``imagePath``, so
+    a taken slot is a reference image that ships. One entity contributes one
+    image, and an entity id is never taken twice — the cover must not spend two
+    of its five cast slots on two plates of the same character.
+
+    Order is preserved from the ranking, so the poster prompt's focus names and
+    the reference list agree about who matters most.
+    """
+    limits = dict(PROJECT_COVER_REFERENCE_QUOTA if quota is None else quota)
+    taken: dict[str, int] = {}
+    seen_entities: set[tuple[str, str]] = set()
+    seen_paths: set[str] = set()
+    selected: list[dict[str, Any]] = []
+    for item in candidates:
+        if not isinstance(item, dict):
+            continue
+        rel = str(item.get("imagePath") or "").strip()
+        if not rel:
+            continue
+        entity_type = str(item.get("entityType") or "").strip().lower()
+        key = (entity_type, str(item.get("entityId") or "").strip())
+        if key in seen_entities or rel in seen_paths:
+            continue
+        limit = limits.get(entity_type, 0)
+        if taken.get(entity_type, 0) >= limit:
+            continue
+        taken[entity_type] = taken.get(entity_type, 0) + 1
+        seen_entities.add(key)
+        seen_paths.add(rel)
+        selected.append(item)
+    return selected
+
+
+def project_cover_reference_image_paths(
+    project_dir: Path, top_entities: list[dict[str, Any]]
+) -> list[str]:
+    """Absolute paths of the reference images this cover ships, in rank order.
+
+    Resolution is DETERMINISTIC and shares ``_select_cast_state_reference``
+    with ``project_cover_entity_candidates``, so an entity that came from the
+    candidate builder resolves to the exact plate that builder recorded. It
+    used to run its own ``random.choice`` over the same candidates — a second,
+    independent draw — which is why the plate named in
+    ``project_cover_summary.md`` was reliably NOT the plate handed to the
+    poster model.
+
+    Re-resolution stays, rather than trusting ``imagePath`` outright, because a
+    payload can arrive from outside the candidate builder — an injected
+    summary, a cached meta, a stale entry naming another cast's plate — and
+    this is where a wrong path is corrected instead of shipped. Each entity
+    contributes at most one image and the same path is never sent twice.
+    """
     graph = _project_cover_graph(project_dir)
     graph = graph if isinstance(graph, dict) else {}
     cast_registry = graph.get("cast") or {}
@@ -716,18 +906,14 @@ def project_cover_reference_image_paths(project_dir: Path, top_entities: list[di
             entity_id = str(item.get("entityId") or "").strip()
             state_refs: list[dict[str, Any]] = []
             identity_refs: list[dict[str, Any]] = []
+            cast_node = (
+                cast_registry.get(entity_id) if isinstance(cast_registry, dict) else {}
+            )
             if entity_id:
                 state_refs = _cast_state_reference_candidates(
                     project_dir,
                     entity_id,
-                    cast_node=cast_registry.get(entity_id) if isinstance(cast_registry, dict) else {},
-                    graph=graph,
-                    payload_image_path=image_path,
-                )
-                identity_refs = _cast_identity_reference_candidates(
-                    project_dir,
-                    entity_id,
-                    cast_node=cast_registry.get(entity_id) if isinstance(cast_registry, dict) else {},
+                    cast_node=cast_node,
                     graph=graph,
                     payload_image_path=image_path,
                 )
@@ -737,25 +923,40 @@ def project_cover_reference_image_paths(project_dir: Path, top_entities: list[di
                     "",
                     payload_image_path=image_path,
                 )
-            elif _path_is_cast_identity_reference(image_path):
-                identity_refs = _cast_identity_reference_candidates(
-                    project_dir,
-                    "",
-                    payload_image_path=image_path,
-                )
-            if state_refs:
-                selected = random.choice(state_refs)
+            selected = _select_cast_state_reference(
+                state_refs, _frame_cast_state_counts(graph, entity_id)
+            )
+            if selected is None:
+                # State plates are what the poster wants. The identity
+                # composite is the last resort for a cast whose states have not
+                # rendered — the cover runs after reference_build, so a
+                # complete run does not reach here.
+                if entity_id:
+                    identity_refs = _cast_identity_reference_candidates(
+                        project_dir,
+                        entity_id,
+                        cast_node=cast_node,
+                        graph=graph,
+                        payload_image_path=image_path,
+                    )
+                elif _path_is_cast_identity_reference(image_path):
+                    identity_refs = _cast_identity_reference_candidates(
+                        project_dir,
+                        "",
+                        payload_image_path=image_path,
+                    )
+            if selected is not None:
                 rel = selected["imagePath"]
                 item["imagePath"] = rel
                 item["imageKind"] = "cast_state"
                 item["stateTag"] = selected.get("stateTag")
                 item["ageTag"] = selected.get("ageTag")
             elif identity_refs:
-                selected = identity_refs[0]
-                rel = selected["imagePath"]
+                identity = identity_refs[0]
+                rel = identity["imagePath"]
                 item["imagePath"] = rel
                 item["imageKind"] = "cast_identity"
-                item["ageTag"] = selected.get("ageTag")
+                item["ageTag"] = identity.get("ageTag")
                 item.pop("stateTag", None)
             else:
                 item.pop("imagePath", None)
@@ -764,55 +965,20 @@ def project_cover_reference_image_paths(project_dir: Path, top_entities: list[di
         else:
             rel = _existing_project_rel_path(project_dir, image_path)
             if not rel:
-                registry_name = {
-                    "location": "locations",
-                    "prop": "props",
-                }.get(entity_type, "")
-                registry = graph.get(registry_name) or {}
-                node = (
-                    registry.get(str(item.get("entityId") or ""), {})
-                    if isinstance(registry, dict)
-                    else next(
-                        (
-                            candidate
-                            for candidate in registry
-                            if isinstance(candidate, dict)
-                            and str(
-                                candidate.get(
-                                    "location_id" if entity_type == "location" else "prop_id"
-                                )
-                                or ""
-                            )
-                            == str(item.get("entityId") or "")
-                        ),
-                        {},
-                    )
+                rel = find_existing_rel_path(
+                    project_dir,
+                    _non_cast_reference_candidate_paths(graph, entity_type, str(item.get("entityId") or "")),
                 )
-                candidate_paths = [str(node.get("uploaded_base_identity") or "")]
-                if entity_type == "location":
-                    candidate_paths.extend(
-                        [location_primary_path(str(item.get("entityId") or ""), suffix) for suffix in (".png", ".jpg")]
-                    )
-                elif entity_type == "prop":
-                    candidate_paths.extend(
-                        [prop_image_path(str(item.get("entityId") or ""), suffix) for suffix in (".png", ".jpg")]
-                    )
-                    candidate_paths.extend(
-                        str(path)
-                        for state in node.get("states") or []
-                        if isinstance(state, dict)
-                        for path in state.get("reference_artifact_ids") or []
-                    )
-                rel = find_existing_rel_path(project_dir, candidate_paths)
             if not rel:
                 continue
+            item["imagePath"] = rel
 
         if rel in seen:
             continue
         seen.add(rel)
         ref_images.append(str(project_dir / rel))
 
-    return ref_images[:5]
+    return ref_images
 
 
 def build_project_cover_summary(
@@ -828,7 +994,9 @@ def build_project_cover_summary(
     skeleton_md = skeleton_path.read_text(encoding="utf-8") if skeleton_path.exists() else ""
     creative_md = creative_path.read_text(encoding="utf-8") if creative_path.exists() else ""
 
-    top_entities = project_cover_entity_candidates(project_dir)[:3]
+    top_entities = select_project_cover_entities(
+        project_cover_entity_candidates(project_dir)
+    )
     project_name = manifest.get("projectName") or onboarding.get("projectName") or project_dir.name
     media_style = onboarding.get("mediaStyle") or "live_clear"
     # Fall back to the canonical table when onboarding only carries the slug,
@@ -845,7 +1013,7 @@ def build_project_cover_summary(
         creative_excerpt = creative_excerpt[:1100].strip() + "\n...\n" + creative_excerpt[-500:].strip()
 
     top_entity_lines = []
-    for index, item in enumerate(top_entities, start=1):
+    for index, item in enumerate(top_entities[:PROJECT_COVER_FOCUS_ENTITIES], start=1):
         raw_desc = str(item.get("description") or "").strip()
         # Entity descriptions from graph-v5 can be multi-page location prose.
         if len(raw_desc) > 280:
@@ -871,7 +1039,7 @@ def build_project_cover_summary(
             "",
             f"Title: {project_name}",
             f"Media style: {media_style}",
-            "Top 3 most used entities:",
+            f"Top {PROJECT_COVER_FOCUS_ENTITIES} most used entities:",
             *(top_entity_lines or ["1. No entity counts available"]),
             "",
             "Outline excerpt:",
@@ -945,9 +1113,11 @@ def write_project_cover_summary(project_dir: Path, payload: dict[str, Any]) -> P
     ]
     if payload.get("tagline"):
         lines.extend(["## Tagline", "", payload["tagline"], ""])
-    lines.append("## Top 3 Most Used Entities")
-    lines.append("")
     top_entities = payload.get("topEntities") or []
+    # The list is as long as the selection quota allows, which is no longer 3 —
+    # a fixed heading would have the report contradict its own rows.
+    lines.append(f"## Top {len(top_entities) or PROJECT_COVER_FOCUS_ENTITIES} Most Used Entities")
+    lines.append("")
     if top_entities:
         for item in top_entities:
             desc = f" — {item['description']}" if item.get("description") else ""
@@ -1145,7 +1315,9 @@ def project_cover_needs_reference_refresh(project_dir: Path) -> bool:
         for path in meta.get("referenceImagePaths") or []
         if str(path or "").strip()
     }
-    candidates = project_cover_entity_candidates(project_dir)[:3]
+    candidates = select_project_cover_entities(
+        project_cover_entity_candidates(project_dir)
+    )
     current = {
         _reference_path_text(Path(path).relative_to(project_dir))
         if Path(path).is_absolute() and Path(path).is_relative_to(project_dir)
@@ -1156,8 +1328,9 @@ def project_cover_needs_reference_refresh(project_dir: Path) -> bool:
         return True
     # Existing covers may already have location/prop inputs while carrying no
     # cast input because composites were previously rejected. Refresh exactly
-    # once when a cast plate becomes available; do not compare individual
-    # randomly selected state paths or every later run could rebill.
+    # once when a cast plate becomes available; comparing individual state
+    # paths would rebill a cover every time a later render changed which plate
+    # ranked highest.
     previous_has_cast = any(
         _path_is_cast_identity_reference(path)
         or _path_is_cast_state_reference(path)
@@ -1387,8 +1560,21 @@ def generate_project_cover_art(
             else str(path)
             for path in ref_images
         ]
+        # Say what actually shipped. A one-reference cover and a nine-reference
+        # cover used to be indistinguishable in the logs, so a reference-starved
+        # poster looked exactly like a healthy one.
+        context.log(
+            f"Project cover references: {len(ref_images)} shipped "
+            f"from {len(top_entities)} ranked entities "
+            f"({', '.join(sorted({str(item.get('entityType') or '?') for item in top_entities})) or 'none'})"
+        )
 
-        focus_names = ", ".join(item["name"] for item in top_entities[:3]) or "the core cast and world"
+        focus_names = (
+            ", ".join(
+                item["name"] for item in top_entities[:PROJECT_COVER_FOCUS_ENTITIES]
+            )
+            or "the core cast and world"
+        )
         summary = payload.get("summary", "").strip()
         media_prefix = resolve_media_style_prefix(
             payload.get("mediaStylePrefix", ""), payload.get("mediaStyle", "")
@@ -1402,7 +1588,10 @@ def generate_project_cover_art(
             "get image of a movie poster like composition inspired by the events or "
             "thematic peak or most flavorable expanding characters, to construct a "
             "emotionally directed composition for the film cover. You are to show the "
-            "name and use the reference images optionally to make a high confident "
+            # "optionally" used to sit here, and it landed AFTER the clause above
+            # that calls the references the visual source of truth — so the last
+            # thing the model read about them said they could be ignored.
+            "name and use the supplied reference images to make a high confident "
             "cover image that showcase the theme, name, and aesthetic of the story. "
             "Choose freely across poster styles: action hero composition, romantic "
             "two-shot, atmospheric stylized landscape, intimate character close-up, "

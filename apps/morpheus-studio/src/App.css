@@ -21998,3 +21998,117 @@ button.outline-section-item {
   color: var(--text-muted);
   font-size: 12px;
 }
+
+/* ── Apply-reference-to-states modal ───────────────────────────────────
+   Inherits the edit-media modal chrome (backdrop, header, footer); only
+   the body — preview strip, state checklist, bulk row — is new. */
+.apply-reference-modal {
+  width: 460px;
+}
+.apply-reference-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.apply-reference-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.apply-reference-preview-image,
+.apply-reference-preview-empty {
+  width: 56px;
+  height: 56px;
+  flex: 0 0 auto;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.04);
+}
+.apply-reference-preview-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+}
+.apply-reference-preview-caption {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.apply-reference-preview-caption strong {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+.apply-reference-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+  padding: 6px;
+}
+.apply-reference-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+.apply-reference-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.apply-reference-row input {
+  accent-color: var(--accent, #6ea8fe);
+  cursor: pointer;
+}
+.apply-reference-row-label {
+  flex: 1 1 auto;
+  text-transform: capitalize;
+}
+/* An occupied state reads as a warning, not as disabled — it is still
+   tickable, and ticking it replaces the image already there. */
+.apply-reference-row-occupied .apply-reference-row-label {
+  color: var(--text-secondary);
+}
+.apply-reference-row-note {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #d8a657;
+  white-space: nowrap;
+}
+.apply-reference-bulk {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.apply-reference-bulk-button {
+  min-height: 30px;
+  padding: 0 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  color: var(--text-primary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+.apply-reference-bulk-button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+}
+.apply-reference-bulk-button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}

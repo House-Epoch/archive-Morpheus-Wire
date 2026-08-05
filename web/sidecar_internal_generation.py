@@ -305,6 +305,7 @@ async def generate_image(req: Any, *, deps: InternalGenerationHandlerDependencie
                 cast_id=cast_id,
                 prompt=req.prompt,
                 media_style=req.media_style or "",
+                media_style_prefix=getattr(req, "media_style_prefix", "") or "",
                 output_dir=temp_output_dir,
                 seed=req.seed,
                 run_id=req.run_id,
@@ -1552,6 +1553,7 @@ async def batch_generate_image(
                 cast_id=cast_id,
                 prompt=item.prompt,
                 media_style=item.media_style or "",
+                media_style_prefix=getattr(item, "media_style_prefix", "") or "",
                 output_dir=deps.current_project_dir(),
                 seed=item.seed,
             ))
