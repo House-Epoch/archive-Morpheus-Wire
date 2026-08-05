@@ -16,6 +16,7 @@ from pipeline.ensemble.media_plan import (
     FRAME_RENDER_SCOPES,
     comic_render_scope_active,
     comic_page_render_set,
+    frame_render_scope_active,
     narrative_beat_order,
     scoped_render_plan,
     video_render_scope_active,
@@ -560,7 +561,14 @@ def job_spend_plans(
     if normalized == "reference_build":
         stages.append("references")
     elif normalized == "frame_generation":
-        stages.append("frames")
+        # Same inactive-scope guard the video_generation branch below already
+        # applies. A comic's frame_generation *authors* its panels and renders
+        # nothing, so `_expected` returns () for the stage and build_spend_plan
+        # raises -- which the spawn handler turns into "Cannot price the
+        # complete frame_generation plan" and a 409, blocking the job that was
+        # never going to spend anything.
+        if frame_render_scope_active(graph, project_dir):
+            stages.append("frames")
     elif normalized == "video_generation":
         if video_render_scope_active(graph, project_dir):
             stages.append("clips")

@@ -1,0 +1,192 @@
+"""A comic's phase 5 authors panels; it renders no frame images.
+
+Phase 5 does two things and only one of them is universal. Every scope
+*authors* frames -- the shot/panel records Story Atom writes to
+``graph/frames.json``. Only a frame-rendering scope then draws each one as an
+image: ``MediaRuntime.render_frames`` returns early for a comic-only mix
+because a comic's render unit is the whole page, composed from the panel prose.
+
+Three places treated the frame lane as universal, and each one refused a comic:
+
+* ``POST /approve`` at the script gate always authorized ``frames`` spend, so
+  ``build_spend_plan`` raised "frames plan has no payable items" and the route
+  409'd. PR #280 added this skip to ``GET /media-spend-plans/{stage}``, which
+  the Studio calls best-effort inside a try/catch -- the approve that actually
+  refuses was never unblocked.
+* ``job_spend_plans`` always priced ``frames`` for ``frame_generation``, so the
+  job could not even be spawned ("Cannot price the complete frame_generation
+  plan").
+* ``_graph_facts`` required an ``image_artifact_id`` on every authored frame,
+  so ``frames_rendered`` was unreachable for a comic: the job failed its own
+  gate contract, ``ensemble_next_operation`` re-queued it forever, and the
+  ladder could never reach the timeline gate.
+
+Live on 2026-08-04, `Interknotted ep 1` sat at Script Approval with 30 pages,
+30 beats, and 0 frames on the graph -- every Accept refused, and no page could
+ever be drawn.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+
+import pytest
+
+import web.sidecar_app as server
+from pipeline.ensemble.spend import (
+    SpendAuthorizationError,
+    build_spend_plan,
+    job_spend_plans,
+)
+from pipeline.graph.v5.models import NarrativeGraphV5
+from web.workspace_progress_v5 import _graph_facts, ensemble_next_operation
+
+
+FIXTURE = (
+    Path(__file__).resolve().parent / "fixtures" / "graph_v5" / "smoke_project_graph.v5.json"
+)
+
+
+def _graph(scope: str) -> NarrativeGraphV5:
+    graph = NarrativeGraphV5.model_validate_json(FIXTURE.read_text(encoding="utf-8"))
+    return graph.model_copy(
+        update={"project": graph.project.model_copy(update={"scope": scope})}
+    )
+
+
+def _project(tmp_path: Path, scope: str) -> Path:
+    (tmp_path / "graph").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "graph" / "narrative_graph.v5.json").write_text(
+        _graph(scope).model_dump_json(), encoding="utf-8"
+    )
+    (tmp_path / "source_files").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"projectScope": scope, "projectScopes": [scope]}), encoding="utf-8"
+    )
+    return tmp_path
+
+
+def _facts_graph(scope: str, *, frames: int, stamped: bool) -> dict:
+    """The live shape: authored panels carrying no image stamp."""
+    payload = json.loads(_graph(scope).model_dump_json())
+    payload["frames"] = [
+        {**frame, "image_artifact_id": f"frames/{frame['frame_id']}.png" if stamped else ""}
+        for frame in payload["frames"][:frames]
+    ]
+    return payload
+
+
+# ── the script gate ────────────────────────────────────────────────────────
+
+
+def _run_script_gate(tmp_path: Path, scope: str, monkeypatch) -> list[str]:
+    """Approve the script gate and return the stages it authorized spend for."""
+    project_dir = _project(tmp_path, scope)
+    charged: list[str] = []
+
+    async def _record(_project_dir, stage, *, gate_name):
+        charged.append(stage)
+
+    async def _noop_async(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(server, "_assert_project", lambda _pid: project_dir)
+    monkeypatch.setattr(server, "_workspace_state", lambda: {})
+    monkeypatch.setattr(server, "_authorize_paid_stage_spend", _record)
+    monkeypatch.setattr(server, "_apply_gate_approval", lambda _state, _gate: {})
+    monkeypatch.setattr(server, "_sync_checkpoint_state_to_supabase", _noop_async)
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", _noop_async)
+    monkeypatch.setattr(server, "_pipeline_spawn_kwargs", lambda *_a, **_k: {})
+    monkeypatch.setattr(server, "_workspace_snapshot_async", _noop_async)
+
+    asyncio.run(server._continue_workflow_gate("p", "script"))
+    return charged
+
+
+def test_the_script_gate_does_not_charge_a_comic_for_frames(tmp_path, monkeypatch) -> None:
+    # The live refusal: authorizing this stage raises, and the approve route
+    # turns that into a 409 the Studio shows as a failed Accept.
+    assert _run_script_gate(tmp_path, "comic", monkeypatch) == []
+
+
+@pytest.mark.parametrize("scope", ["film", "short_story", "trailer"])
+def test_a_frame_rendering_scope_is_still_charged_at_the_script_gate(
+    tmp_path, monkeypatch, scope: str
+) -> None:
+    # The skip must be narrow: the gate is what authorizes the frame render,
+    # so every scope that renders frames must still pay here.
+    assert _run_script_gate(tmp_path, scope, monkeypatch) == ["frames"]
+
+
+# ── spawning the job ───────────────────────────────────────────────────────
+
+
+def test_building_a_comic_frames_plan_really_does_raise(tmp_path) -> None:
+    # The precondition both skips exist for. Without it the tests below could
+    # pass for the wrong reason.
+    project_dir = _project(tmp_path, "comic")
+    with pytest.raises(SpendAuthorizationError, match="frames plan has no payable items"):
+        build_spend_plan(_graph("comic"), "frames", project_dir=project_dir)
+
+
+def test_a_comic_frame_generation_job_prices_nothing(tmp_path) -> None:
+    project_dir = _project(tmp_path, "comic")
+    assert job_spend_plans(_graph("comic"), "frame_generation", project_dir=project_dir) == ()
+
+
+def test_a_film_frame_generation_job_is_still_priced(tmp_path) -> None:
+    project_dir = _project(tmp_path, "film")
+    plans = job_spend_plans(_graph("film"), "frame_generation", project_dir=project_dir)
+    assert [plan.stage for plan in plans] == ["frames"]
+    assert plans[0].estimated_max_usd > 0
+
+
+# ── the phase-5 gate fact ──────────────────────────────────────────────────
+
+
+def test_authored_comic_panels_satisfy_the_frame_gate_without_images(tmp_path) -> None:
+    project_dir = _project(tmp_path, "comic")
+    facts = _graph_facts(_facts_graph("comic", frames=6, stamped=False), project_dir=project_dir)
+    assert facts["frames_rendered"] is True
+
+
+def test_a_comic_with_no_authored_panels_still_owes_phase_5(tmp_path) -> None:
+    # `bool(frames)` still gates the lane: an empty frame set means stage 4 has
+    # not lifted graph/frames.json onto the graph yet, which is exactly what
+    # keeps frame_generation queued. Relaxing that too would park the comic at
+    # the timeline gate with no panels and 409 the pages plan instead.
+    project_dir = _project(tmp_path, "comic")
+    facts = _graph_facts(_facts_graph("comic", frames=0, stamped=False), project_dir=project_dir)
+    assert facts["frames_rendered"] is False
+
+
+@pytest.mark.parametrize("scope", ["film", "short_story", "trailer"])
+def test_a_frame_rendering_scope_still_owes_its_images(tmp_path, scope: str) -> None:
+    project_dir = _project(tmp_path, scope)
+    unstamped = _graph_facts(_facts_graph(scope, frames=6, stamped=False), project_dir=project_dir)
+    stamped = _graph_facts(_facts_graph(scope, frames=6, stamped=True), project_dir=project_dir)
+    assert unstamped["frames_rendered"] is False
+    assert stamped["frames_rendered"] is True
+
+
+def test_the_ladder_leaves_the_frame_lane_once_a_comic_has_panels(tmp_path) -> None:
+    project_dir = _project(tmp_path, "comic")
+    approvals = {
+        "skeletonApprovedAt": "2026-08-04T00:00:00+00:00",
+        "preAssetsApprovedAt": "2026-08-04T00:00:00+00:00",
+        "referencesApprovedAt": "2026-08-04T00:00:00+00:00",
+        "scriptApprovedAt": "2026-08-04T00:00:00+00:00",
+    }
+    before = ensemble_next_operation(
+        _facts_graph("comic", frames=0, stamped=False), approvals, project_dir=project_dir
+    )
+    after = ensemble_next_operation(
+        _facts_graph("comic", frames=6, stamped=False), approvals, project_dir=project_dir
+    )
+    # Authoring is still owed, so phase 5 runs. Once the panels are on the
+    # graph the ladder moves on instead of re-queueing a job that can never
+    # make frames_rendered true -- and because the fixture's timeline gate is
+    # already approved, "moves on" is the page render itself.
+    assert before == ("frame_generation", 5)
+    assert after == ("video_generation", 6)

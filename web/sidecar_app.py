@@ -2433,6 +2433,20 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             return True
         return video_render_scope_active(graph, project_dir)
 
+    def _frame_render_scope_active() -> bool:
+        """Legacy projects (no v5 graph) always render frame images in phase 5."""
+        graph_path = project_dir / "graph" / "narrative_graph.v5.json"
+        if not graph_path.is_file():
+            return True
+        from pipeline.ensemble.media_plan import frame_render_scope_active
+        from pipeline.graph.v5.models import NarrativeGraphV5
+
+        try:
+            graph = NarrativeGraphV5.model_validate_json(graph_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return True
+        return frame_render_scope_active(graph, project_dir)
+
     def _comic_render_scope_active() -> bool:
         """Legacy projects (no v5 graph) never ship the comic deliverable."""
         graph_path = project_dir / "graph" / "narrative_graph.v5.json"
@@ -2489,7 +2503,21 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             display_name="Spatial Scene Plan",
         )
     elif normalized_gate in {"script", "script_review"}:
-        await require_media_spend("frames")
+        # Same inactive-scope skip the timeline gate above applies to clips and
+        # pages, and the one this gate was missing. A comic renders no frame
+        # images, so `spend._expected` returns () for the stage and
+        # build_spend_plan raises "frames plan has no payable items" -- which
+        # this route turns into a 409 and the Studio into a failed Accept, with
+        # no server-side error event to find it by. Every comic was therefore
+        # pinned at Script Approval no matter how often Accept was clicked
+        # (`Interknotted ep 1`, live 2026-08-04).
+        #
+        # PR #280 added this skip to GET /media-spend-plans/{stage}, which the
+        # Studio calls best-effort inside a try/catch -- it never unblocked the
+        # approve that actually refuses. An ACTIVE frame-rendering scope with
+        # nothing to price still 409s below.
+        if _frame_render_scope_active():
+            await require_media_spend("frames")
         approvals = _apply_gate_approval(state, gate)
         await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
         await _spawn_pipeline_phase_job(
