@@ -530,6 +530,86 @@ def spoken_text(resolved: str) -> tuple[str, int]:
     return " ".join(stripped.split()), voices
 
 
+def dialogue_candidates(grid: SourceGrid) -> list[dict[str, Any]]:
+    """Every source line that carries speech, with the coordinates to point at it.
+
+    Why compute this instead of asking
+    ----------------------------------
+    The scene phase is handed the whole grid and asked to record the dialogue in
+    it. On a 1,128-line teleplay holding 468 spoken lines, a comic run recorded
+    15 of them and another recorded 39 — three and eight percent. The phase is
+    segmenting a long source into sequences and summarising each; finding and
+    transcribing several hundred individual lines while doing that is a different
+    job, and it loses.
+
+    But finding them is not a judgement call. A speaker tag and a quoted span are
+    both mechanical, and the same regexes that repair a resolved line will locate
+    one. So the list is computed once and handed over, and the agent's job
+    becomes assignment — which scene each line belongs to — rather than
+    discovery. That is the same move `units` made: stop asking a model to
+    re-derive something already determinate.
+
+    Detection is deliberately generous. A screenplay marks speech with a tag, a
+    novel marks it with quotes, and a line missing from this list cannot be
+    routed by anyone downstream — so a false positive the agent declines to use
+    costs a row, and a false negative costs a line of the story.
+    """
+    found: list[dict[str, Any]] = []
+    for gl in grid.lines:
+        text = (gl.text or "").strip()
+        if not text:
+            continue
+        tag = _SPEAKER_TAG.match(text)
+        quoted = _QUOTED_SPAN.findall(text)
+        if not tag and not quoted:
+            continue
+        said, _ = spoken_text(text)
+        if not said:
+            continue
+        found.append(
+            {
+                "line": gl.line,
+                "speaker": tag.group(0).rstrip(": ").strip() if tag else None,
+                "said": said,
+                "excerpt": {"in": [gl.line, gl.indent], "out": [gl.line, gl.indent]},
+            }
+        )
+    return found
+
+
+def format_dialogue_index(candidates: list[dict[str, Any]], *, max_chars: int = 90_000) -> str:
+    """The index as a prompt block: one row per spoken line, with its coordinates.
+
+    Rows carry the words so the agent can tell who is speaking to whom and route
+    on sense rather than on line numbers alone. Truncation is stated rather than
+    silent — a list that quietly stops halfway reads as a source that runs out of
+    dialogue halfway.
+    """
+    if not candidates:
+        return ""
+    rows = [
+        "L%s | %s | %s" % (c["line"], c["speaker"] or "-", c["said"][:160])
+        for c in candidates
+    ]
+    body = "\n".join(rows)
+    note = ""
+    if len(body) > max_chars:
+        kept = body[:max_chars].rsplit("\n", 1)[0]
+        shown = kept.count("\n") + 1
+        note = (
+            f"\n[... {len(candidates) - shown} further lines omitted from this listing; "
+            f"they are still in the grid above and still have to be routed ...]"
+        )
+        body = kept
+    return (
+        f"\n## DIALOGUE INDEX ({len(candidates)} spoken lines found in the source)\n"
+        "Every line the source speaks, already located for you. `L<n>` is the grid line — point at it "
+        "with `{\"in\": [n, indent], \"out\": [n, indent]}` and the words are filled in for you.\n"
+        "This is the checklist: every row belongs to exactly one scene. Route them all.\n"
+        f"{body}{note}\n"
+    )
+
+
 def fill_dialogue_lines(obj: Any, grid: SourceGrid) -> int:
     """Resolve `line` from the excerpt wherever the agent gave coords and no text.
 

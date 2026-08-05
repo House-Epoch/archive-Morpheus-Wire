@@ -23,7 +23,12 @@ from storyatom.graph.dialogue_coverage import (
     line_key,
     unresolved_excerpts,
 )
-from storyatom.ingest.excerpts import fill_dialogue_lines, spoken_text
+from storyatom.ingest.excerpts import (
+    dialogue_candidates,
+    fill_dialogue_lines,
+    format_dialogue_index,
+    spoken_text,
+)
 from storyatom.ingest.grid import SourceGrid
 
 SOURCE = """The fog had come in early.
@@ -85,6 +90,62 @@ class FillFromCoordinatesTests(unittest.TestCase):
             ]
         }
         self.assertEqual(fill_dialogue_lines(doc, _grid()), 2)
+
+
+class DialogueIndexTests(unittest.TestCase):
+    """Locating speech is mechanical, so the phase should not be asked to do it.
+
+    A comic run recorded 15 of the source's 468 spoken lines, and another 39.
+    The scene phase is segmenting a long source and summarising each sequence;
+    transcribing several hundred individual lines while doing that is a second
+    job, and it loses. A speaker tag and a quoted span are both regexes.
+    """
+
+    def test_it_finds_tagged_and_quoted_speech(self):
+        grid = SourceGrid()
+        grid.add_text(
+            "s.txt",
+            "The hall was loud.\n"
+            'KIRYA:  “I told you.”\n'
+            'She said, “and I meant it.”\n'
+            "Nobody answered.\n",
+        )
+        found = dialogue_candidates(grid)
+        self.assertEqual([c["line"] for c in found], [2, 3])
+        self.assertEqual(found[0]["speaker"], "KIRYA")
+        self.assertIsNone(found[1]["speaker"], "a quoted line need not name its speaker")
+
+    def test_an_index_entry_points_at_its_own_line(self):
+        """The coordinates it hands out must resolve back to the same words."""
+        grid = SourceGrid()
+        grid.add_text("s.txt", "Narration.\nLYRA:  “Yeah!”\n")
+        entry = dialogue_candidates(grid)[0]
+        block = [{"speaker_id": "cast_1", "excerpt": entry["excerpt"]}]
+        fill_dialogue_lines(block, grid)
+        self.assertEqual(block[0]["line"], entry["said"])
+
+    def test_prose_without_speech_yields_nothing(self):
+        grid = SourceGrid()
+        grid.add_text("s.txt", "The fog came in early.\nHe waited.\n")
+        self.assertEqual(dialogue_candidates(grid), [])
+        self.assertEqual(format_dialogue_index([]), "")
+
+    def test_the_block_states_its_own_truncation(self):
+        """A list that quietly stops reads as a source that runs out of speech."""
+        many = [
+            {"line": n, "speaker": "A", "said": "x" * 100, "excerpt": {}}
+            for n in range(1, 200)
+        ]
+        block = format_dialogue_index(many, max_chars=2000)
+        self.assertIn("further lines omitted", block)
+        self.assertIn("still have to be routed", block)
+
+    def test_the_block_names_the_total(self):
+        grid = SourceGrid()
+        grid.add_text("s.txt", 'A:  “one”\nB:  “two”\n')
+        block = format_dialogue_index(dialogue_candidates(grid))
+        self.assertIn("2 spoken lines found", block)
+        self.assertIn("exactly one scene", block)
 
 
 class DeliveryAccuracyTests(unittest.TestCase):

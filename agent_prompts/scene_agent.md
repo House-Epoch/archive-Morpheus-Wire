@@ -91,6 +91,10 @@ You are the first phase to see the source, so the dialogue you record is the dia
 A spoken line you do not capture here is not quiet — it does not exist for the beat, page or cut
 phase, and none of them can go back and find it.
 
+- **The `DIALOGUE INDEX` in your context is the checklist.** Every spoken line in the source is
+  already located for you, with the coordinates to point at it. You are not searching for dialogue;
+  you are routing it. Every row belongs to exactly one scene, and a row you do not route reaches no
+  beat, no panel and no frame. Work through the index scene by scene and account for all of it.
 - **Capture every spoken line in the source range**, each edged to its speaker's `cast_age_state`.
   Miss one and it is gone from the finished piece.
 - **A `dg` excerpt covers the spoken words and nothing else.** Not the attribution tag, not the

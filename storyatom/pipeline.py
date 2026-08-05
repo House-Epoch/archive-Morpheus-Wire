@@ -268,6 +268,27 @@ class PipelineOrchestrator:
         self.project.write_json(P.SOURCE_EXCERPTS, reg.to_dict())
         return out[0] if len(out) == 1 else out
 
+    def _dialogue_candidates(self) -> list[dict[str, Any]]:
+        """Every spoken line the source holds, located mechanically. Cached per run."""
+        from storyatom.ingest.excerpts import dialogue_candidates
+
+        cached = getattr(self, "_dialogue_index_cache", None)
+        if cached is not None:
+            return cached
+        grid = getattr(self, "source_grid", None)
+        found = dialogue_candidates(grid) if grid is not None else []
+        self._dialogue_index_cache = found
+        return found
+
+    def _dialogue_index_block(self) -> str:
+        """The index as a prompt block, or nothing when the source has no speech."""
+        from storyatom.ingest.excerpts import format_dialogue_index
+
+        found = self._dialogue_candidates()
+        if found:
+            log.info("SCENES dialogue index: %s spoken line(s) located in source", len(found))
+        return format_dialogue_index(found)
+
     def _resolve_dialogue_text(self, doc: Any, *, phase: str) -> Any:
         """Fill spoken text from excerpt coordinates, for lines the source supplies.
 
@@ -1142,6 +1163,13 @@ class PipelineOrchestrator:
             f"the ceiling, which would make this a different scope. Count your scenes before "
             f"closing the JSON; if you are over {ceiling}, merge the least distinct containers "
             "rather than handing back an over-long list.\n"
+            # The dialogue, already located. This phase was being asked to
+            # segment a long source *and* find several hundred spoken lines
+            # inside it while doing so; measured, the second job lost — a comic
+            # recorded 15 of 468 and another 39. Finding them is mechanical, so
+            # it is done here and the agent is left with the part that is not:
+            # deciding which scene each line belongs to.
+            + self._dialogue_index_block()
         )
 
         collected: list[dict[str, Any]] = []
@@ -1276,6 +1304,40 @@ class PipelineOrchestrator:
 
         ledger = knowledge_ledger(collected)
         structure_remarks.extend(knowledge_flags(collected, ledger))
+
+        # Capture, measured against the index the phase was handed.
+        #
+        # Every other dialogue check in this pipeline looks at speech *after* it
+        # enters the graph, so a phase that recorded three percent of the source
+        # reported nothing wrong — the lines it did place travelled perfectly. A
+        # comic issue read as a silent film with title cards and the fault was
+        # attributed to the page phase, which could only letter what it was
+        # given.
+        candidates = self._dialogue_candidates()
+        if candidates:
+            declared = sum(
+                len(scene.get("dialogue") or scene.get("dialogue_block") or [])
+                for scene in collected
+            )
+            rate = declared / len(candidates)
+            log.info(
+                "SCENES dialogue capture: %s of %s located lines routed (%.0f%%)",
+                declared, len(candidates), rate * 100,
+            )
+            if rate < 0.75:
+                structure_remarks.append(
+                    {
+                        "code": "dialogue_capture_low",
+                        "path": "scenes",
+                        "message": (
+                            f"{declared} of {len(candidates)} spoken lines in the source were "
+                            f"routed to a scene ({rate:.0%}). The index lists every one of them "
+                            "with its coordinates; a line not routed here reaches no beat, no "
+                            "panel and no frame, and is absent from the finished piece"
+                        ),
+                        "severity": "error",
+                    }
+                )
 
         out = {
             "scenes": collected,
