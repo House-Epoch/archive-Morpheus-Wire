@@ -11341,6 +11341,62 @@ button.nav-project-spend:hover {
   color: var(--text-secondary);
 }
 
+/* Comic page card (Pages tab).
+   The frames grid uses .storyboard-panel; a page is a different object —
+   portrait 9:16 rather than 16:9, and captioned with its page number and
+   panel count rather than a shot description — so it has its own card, the
+   same reasoning that gave the comic its own ComicPageStrip.
+   These rules did not exist: the markup referenced .storyboard-card* class
+   names that were never added to any stylesheet, so the card was an unstyled
+   button and the nested sub-label ran inline straight after the page number.
+   "Page 1" followed by "1 panels" read as "Page 11 panels" — which looks like
+   a wrong page number rather than two labels with no separation. */
+.storyboard-card {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border-radius: 22px;
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.03);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.28);
+  cursor: pointer;
+  transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+
+.storyboard-card:hover {
+  border-color: var(--accent-border);
+  transform: translateY(-1px);
+}
+
+.storyboard-card img {
+  width: 100%;
+  /* The proportions the page was drawn and will be printed at
+     (RESOLUTION_SPECS "comic_page"). `contain` because a page is the finished
+     artwork — cropping it to fill a tile cuts panels off. */
+  aspect-ratio: 9 / 16;
+  object-fit: contain;
+  background: rgba(0, 0, 0, 0.24);
+  display: block;
+}
+
+.storyboard-card-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.storyboard-card-sub {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
 .skeleton-viewer {
   display: flex;
   flex-direction: column;
