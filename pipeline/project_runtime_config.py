@@ -7,7 +7,16 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from core.morpheuswire_contracts import derive_output_size_from_frame_budget, normalize_frame_budget
+from core.morpheuswire_contracts import (
+    derive_output_size_from_frame_budget,
+    normalize_frame_budget,
+    # Re-exported: these live in core because `persistence` restores the
+    # selection during hydration and may only import persistence or core
+    # (tests/test_module_boundaries). Pipeline callers keep importing them
+    # from here, next to the other onboarding-config readers.
+    onboarding_selection_recorded,  # noqa: F401
+    reconcile_project_selection,  # noqa: F401
+)
 
 # Stage-1/stage-3 story authoring engines the ensemble runner can delegate to.
 STORY_ENGINE_ENSEMBLE = "ensemble"

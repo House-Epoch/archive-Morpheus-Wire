@@ -9,7 +9,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from pipeline.project_runtime_config import project_scopes_from_config
+from pipeline.project_runtime_config import (
+    project_scopes_from_config,
+    reconcile_project_selection,
+)
 from web.workspace_graph_v5 import direct_script_status, load_graph_v5
 
 from fastapi import HTTPException
@@ -368,7 +371,13 @@ def build_project_summary_from_dir(
     deps: GatewayProjectSummaryDependencies,
 ) -> dict[str, Any]:
     manifest = read_json_if_exists(project_dir / "project_manifest.json", {})
-    onboarding = read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {})
+    # This pod's replica may predate the wizard; the durable row does not. See
+    # reconcile_project_selection — without this a comic whose row reads comic
+    # is summarized as film and gets the film tab strip.
+    onboarding = reconcile_project_selection(
+        read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {}),
+        (user_project_row or {}).get("concept"),
+    )
     cover_meta = read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
     graph = read_json_if_exists(project_dir / "graph" / "narrative_graph.json", {})
     workspace_state = workspace_state_with_user_project_row(

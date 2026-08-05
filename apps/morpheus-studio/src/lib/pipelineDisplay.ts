@@ -53,6 +53,11 @@ export const WORKFLOW_GATE_LABELS: Record<WorkflowGate, string> = {
 const SCOPE_STATUS_LABELS: Record<string, Partial<Record<ProjectStatus, string>>> = {
   comic: {
     generating_frames: 'Authoring the Issue',
+    // A comic has no timeline: its stage-5 gate reviews the page layout and
+    // its panels, and the checkpoint body already says so ("The page layout
+    // is ready ... accept it to draw the issue"). Only the heading still read
+    // "Timeline Approval", over a strip captioned "0 of 11 pages drawn".
+    timeline_review: 'Page Layout Approval',
     generating_video: 'Rendering Comic Pages',
     video_review: 'Page Approval',
   },
@@ -71,6 +76,9 @@ const SCOPE_STATUS_LABELS: Record<string, Partial<Record<ProjectStatus, string>>
 
 const SCOPE_GATE_LABELS: Record<string, Partial<Record<WorkflowGate, string>>> = {
   comic: {
+    // The authored layout, before any of it is drawn. The `video` gate below
+    // approves the drawn pages; two different things to look at, so two names.
+    timeline: 'Page Layout Approval',
     video: 'Page Review',
   },
   trailer: {
@@ -106,7 +114,7 @@ export function gateLabelForScopes(
 }
 
 export const PIPELINE_WORKER_NAMES = {
-  /** Story Atom stages 1–4 (world → story → enrich → scenes). */
+  /** Story Atom stage 1. The phase set is per-scope; see adapter.stage_phases. */
   creativeOutline: 'Atom Outline',
   atomOutline: 'Atom Outline',
   creativeBuild: 'Spatial Scene Plan',
@@ -136,8 +144,15 @@ export function pipelineOperationCopy(value: string | null | undefined): string 
     .replace(/Running spatial scene plan/gi, 'Building spatial scene plan')
     .replace(/Running Stage 2/gi, 'Building the spatial scene plan')
     .replace(/Building the shot list/gi, 'Solving the spatial scene graph')
-    .replace(/Drafting the story outline/gi, 'Running Story Atom outline (world → story → enrich → scenes)')
-    .replace(/Drafting the scene outline/gi, 'Running Story Atom outline (world → story → enrich → scenes)')
+    // No phase list here: this rewrite is scope-blind, and stage 1 is not the
+    // same set for every scope (adapter._SCOPE_STAGE_PHASES). A trailer stops
+    // after `enrich` -- its containers come from the stage-3 `cut` -- so naming
+    // `scenes` told a live trailer it was running a phase its plan excludes,
+    // which reads as a lost scope during exactly the checks meant to catch one.
+    // The backend renders the accurate list when it knows the scope
+    // (sidecar_pipeline_jobs.atom_outline_phase_list).
+    .replace(/Drafting the story outline/gi, 'Running Story Atom outline')
+    .replace(/Drafting the scene outline/gi, 'Running Story Atom outline')
     .replace(/Outline Generation/g, 'Atom Outline')
     .replace(/Creative Outline/g, 'Atom Outline')
     .replace(/skeleton_generation/g, 'atom_outline')

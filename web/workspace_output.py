@@ -139,40 +139,48 @@ def build_workspace_output(
             )
         )
 
-    image_count = sum(
-        1
-        for frame in snapshot.get("storyboardFrames") or []
-        if frame.get("imageUrl") or frame.get("thumbnailUrl")
-    )
-    outputs.append(
-        _output_item(
-            item_id="images-zip",
-            form="images",
-            scope=None,
-            kind="archive",
-            label="Frame images + prompts ZIP",
-            description=(
-                "All approved frame images in story order, each paired with a .txt of its "
-                "prompt, plus a frame_index.json manifest."
-            ),
-            url=f"/api/projects/{project_id}/storyboard/images.zip" if image_count else None,
-            count=image_count,
+    # Both image deliverables read frame images, and a comic renders none: its
+    # `pages` phase replaced beats and frames, so the panels stay prose the page
+    # render consumes (FRAME_RENDER_SCOPES, and the Frames tab a comic is not
+    # offered either). Listing them anyway put two rows on a comic's Output tab
+    # that were pending on 11 drawn pages and could never become anything else.
+    from pipeline.ensemble.media_plan import FRAME_RENDER_SCOPES
+
+    if FRAME_RENDER_SCOPES & set(scopes):
+        image_count = sum(
+            1
+            for frame in snapshot.get("storyboardFrames") or []
+            if frame.get("imageUrl") or frame.get("thumbnailUrl")
         )
-    )
-    outputs.append(
-        _output_item(
-            item_id="storyboard-pdf",
-            form="images",
-            scope=None,
-            kind="document",
-            label="Storyboard PDF",
-            description="Paged storyboard — six captioned frames per sheet, in story order.",
-            url=(
-                f"/api/projects/{project_id}/storyboard/storyboard.pdf" if image_count else None
-            ),
-            count=image_count,
+        outputs.append(
+            _output_item(
+                item_id="images-zip",
+                form="images",
+                scope=None,
+                kind="archive",
+                label="Frame images + prompts ZIP",
+                description=(
+                    "All approved frame images in story order, each paired with a .txt of its "
+                    "prompt, plus a frame_index.json manifest."
+                ),
+                url=f"/api/projects/{project_id}/storyboard/images.zip" if image_count else None,
+                count=image_count,
+            )
         )
-    )
+        outputs.append(
+            _output_item(
+                item_id="storyboard-pdf",
+                form="images",
+                scope=None,
+                kind="document",
+                label="Storyboard PDF",
+                description="Paged storyboard — six captioned frames per sheet, in story order.",
+                url=(
+                    f"/api/projects/{project_id}/storyboard/storyboard.pdf" if image_count else None
+                ),
+                count=image_count,
+            )
+        )
 
     if "comic" in scopes:
         rels = comic_export_rels(project_dir)

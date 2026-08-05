@@ -633,12 +633,62 @@ async def assemble_comic_pages_zip(
     )
 
 
+# Print resolution for a page embedded in the comic PDF, and the JPEG quality
+# it is encoded at.
+#
+# The pages went in at whatever the renderer produced, and fpdf2 embeds a PNG
+# losslessly — so an 11-page issue assembled to one PDF exceeded the Storage
+# bucket's per-object cap and the whole export died on the upload:
+# `PUT .../project_..._comic.pdf -> 413 EntityTooLarge` (live 2026-08-05). The
+# pages themselves had all rendered; only the deliverable was lost, and no
+# retry could have helped because the size was deterministic.
+#
+# Measured on that issue: each page is 3584x4800 and ~20 MB of PNG, so the PDF
+# carried ~223 MB of art against a 50 MB cap. The resize is what closes that —
+# 200 DPI over the 7.5x10in printable area is ~1500x2000, a ~5.7x linear
+# reduction on a page that is only ever printed at sheet size — and the JPEG
+# encode takes what is left down again.
+_PDF_PAGE_DPI = 200
+_PDF_PAGE_JPEG_QUALITY = 85
+_MM_PER_INCH = 25.4
+
+
+def _pdf_page_image(image: Any, draw_w_mm: float, draw_h_mm: float) -> Any:
+    """One page downsampled to its printed size and JPEG-encoded.
+
+    Returns a BytesIO fpdf2 embeds directly. Never upscales: a page rendered
+    below print resolution is embedded as-is rather than interpolated up.
+    """
+    from io import BytesIO
+
+    from PIL import Image
+
+    target_w = max(1, round(draw_w_mm / _MM_PER_INCH * _PDF_PAGE_DPI))
+    target_h = max(1, round(draw_h_mm / _MM_PER_INCH * _PDF_PAGE_DPI))
+    # JPEG has no alpha; flatten onto white so a transparent gutter does not
+    # come out black.
+    if image.mode in {"RGBA", "LA", "P"}:
+        rgba = image.convert("RGBA")
+        flattened = Image.new("RGB", rgba.size, (255, 255, 255))
+        flattened.paste(rgba, mask=rgba.split()[-1])
+    else:
+        flattened = image.convert("RGB")
+    if flattened.width > target_w or flattened.height > target_h:
+        flattened = flattened.resize((target_w, target_h), Image.LANCZOS)
+    buffer = BytesIO()
+    flattened.save(buffer, format="JPEG", quality=_PDF_PAGE_JPEG_QUALITY, optimize=True)
+    buffer.seek(0)
+    return buffer
+
+
 def write_comic_pdf(
     project_dir: Path,
     pages: Sequence[PageNode],
     pdf_path: Path,
 ) -> Path:
     """Full-bleed-within-margins comic PDF: one US-Letter sheet per rendered page."""
+    from io import BytesIO
+
     from PIL import Image
 
     from core.pdf_report import StandardReportPDF
@@ -660,14 +710,15 @@ def write_comic_pdf(
         try:
             with Image.open(image_path) as image:
                 width, height = image.size
+                scale = min(pdf.epw / width, pdf.eph / height)
+                draw_w = width * scale
+                draw_h = height * scale
+                sheet = _pdf_page_image(image, draw_w, draw_h)
         except OSError as exc:
             raise ExportArchiveError(f"page {page.page_id} image is unreadable: {exc}") from exc
         pdf.add_page()
-        scale = min(pdf.epw / width, pdf.eph / height)
-        draw_w = width * scale
-        draw_h = height * scale
         pdf.image(
-            str(image_path),
+            sheet,
             x=pdf.l_margin + (pdf.epw - draw_w) / 2,
             y=pdf.t_margin + (pdf.eph - draw_h) / 2,
             w=draw_w,
