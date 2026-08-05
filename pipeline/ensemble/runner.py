@@ -117,6 +117,8 @@ from pipeline.storyatom.adapter import (
     storyatom_authors_pages,
 )
 from pipeline.storyatom.translate import (
+    dialogue_coverage_losses,
+    load_dialogue_coverage,
     translate_stage1,
     translate_stage3,
     translate_stage4,
@@ -1036,6 +1038,7 @@ class EnsemblePipeline:
         )
         self._save_graph(phase=3)
         self._harvest_storyatom_observability(stage="stage3")
+        self._report_storyatom_dialogue_coverage(result.sandbox_dir, stage="stage3")
         self._package_storyatom_wiki()
         return self._graph()
 
@@ -1072,6 +1075,7 @@ class EnsemblePipeline:
         )
         self._save_graph(phase=4)
         self._harvest_storyatom_observability(stage="stage4")
+        self._report_storyatom_dialogue_coverage(result.sandbox_dir, stage="stage4")
         return self._graph()
 
     def _harvest_storyatom_observability(self, *, stage: str) -> None:
@@ -1090,6 +1094,58 @@ class EnsemblePipeline:
             summary.get("skipped"),
             summary.get("usagePath") or summary.get("status"),
         )
+
+    def _report_storyatom_dialogue_coverage(
+        self, sandbox_dir: Path, *, stage: str
+    ) -> None:
+        """Say what Story Atom's line count found, and write it down.
+
+        Every other authoring fault leaves something visibly wrong in the
+        artifact. A dropped line does not: a silent panel and a panel that lost
+        its balloon are the same picture, so the run finishes green and the
+        piece reads quieter than it was written. Story Atom counts the lines hop
+        by hop for exactly that reason, and the count only does its job if
+        somebody is told — so this logs it and persists it beside the other
+        stage evidence.
+
+        Never fatal. A coverage number is a report about the authoring, not a
+        gate on it, and a run that has already produced its beats should not die
+        over the arithmetic that describes them.
+        """
+        try:
+            coverage = load_dialogue_coverage(sandbox_dir)
+            if not coverage:
+                return
+            losses = dialogue_coverage_losses(coverage)
+            stages = ", ".join(
+                f"{item.get('name')}={item.get('lines')}"
+                for item in coverage.get("stages") or []
+                if isinstance(item, dict)
+            )
+            logger.info(
+                "story-atom dialogue coverage (%s, %s phase): %s",
+                stage,
+                coverage.get("phase") or "unknown",
+                stages or "no stages reported",
+            )
+            for loss in losses:
+                logger.warning("story-atom dialogue coverage %s: %s", stage, loss)
+            report_path = (
+                self.project_dir / "reports" / "storyatom_dialogue_coverage.json"
+            )
+            report_path.parent.mkdir(parents=True, exist_ok=True)
+            report_path.write_text(
+                json.dumps(
+                    {"schemaVersion": 1, "stage": stage, "losses": losses, **coverage},
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+        except Exception as exc:  # noqa: BLE001 - a count must not fail the phase
+            logger.warning(
+                "story-atom dialogue coverage report failed for %s: %s", stage, exc
+            )
 
     def _package_storyatom_wiki(self) -> None:
         """Best-effort wiki harvest: a wiki failure never fails the phase."""

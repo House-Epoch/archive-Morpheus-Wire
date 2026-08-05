@@ -132,6 +132,91 @@ def load_intake_manifest(sandbox_dir: Path | str) -> dict[str, Any]:
     return _load_json(sandbox_dir, "intake/manifest.json") or {}
 
 
+# Story Atom's stage-3 phase outputs, newest authority first. A comic runs
+# `pages`, a trailer `cut`, everything else `beats`; only one of these exists in
+# any sandbox.
+_STAGE3_PHASE_OUTPUTS = (
+    ("pages", "agents/phase_05_pages/output.json"),
+    ("beats", "agents/phase_05_beats/output.json"),
+    ("cut", "agents/phase_04_cut/output.json"),
+)
+
+
+def load_dialogue_coverage(sandbox_dir: Path | str) -> dict[str, Any]:
+    """Story Atom's hop-by-hop count of the spoken lines that survived.
+
+    A dropped line is the one authoring fault that leaves no trace in the
+    artifact: a silent panel and a panel that lost its balloon are the same
+    picture, so nothing downstream notices and the piece simply reads quieter
+    than it was written. Story Atom counts the lines mechanically at each hop —
+    scene to panel, panel to frame — and writes the result beside the phase it
+    checked. Reading it here is what turns that count into something the run can
+    report; left on disk it says nothing to anyone.
+
+    Empty when the sandbox predates the check or the phase wrote no coverage.
+    """
+    for phase, relative in _STAGE3_PHASE_OUTPUTS:
+        payload = _load_json(sandbox_dir, relative)
+        if not isinstance(payload, dict):
+            continue
+        coverage = payload.get("dialogue_coverage")
+        if isinstance(coverage, dict) and coverage:
+            return {"phase": phase, **coverage}
+    return {}
+
+
+def dialogue_coverage_losses(coverage: dict[str, Any]) -> list[str]:
+    """One human sentence per hop that lost lines, worst hop first.
+
+    Severity is story-atom's call, not the wire's: a comic re-voicing a supplied
+    line at a permissive tier is a warning, the same drop at a tier that forbids
+    authoring is a fault, and panel-to-frame is always an error because nothing
+    in that hop has an author in it.
+    """
+    out: list[str] = []
+    for hop in coverage.get("hops") or []:
+        if not isinstance(hop, dict):
+            continue
+        name = hop.get("name") or "an unnamed hop"
+        severity = hop.get("severity") or "error"
+        # Counts, not set sizes: a line written twice and placed once is a drop
+        # of one, and a line placed twice is as wrong as a line placed never.
+        lost = sum(
+            int(row.get("authored") or 0) - int(row.get("placed") or 0)
+            for row in hop.get("dropped") or []
+            if isinstance(row, dict)
+        )
+        repeated = sum(
+            int(row.get("placed") or 0) - int(row.get("authored") or 0)
+            for row in hop.get("duplicated") or []
+            if isinstance(row, dict)
+        )
+        if lost > 0:
+            out.append(
+                f"{severity}: {lost} line(s) lost at {name} "
+                f"({hop.get('placed')} placed of {hop.get('authored')})"
+            )
+        if repeated > 0:
+            out.append(f"{severity}: {repeated} line(s) placed more than once at {name}")
+    orphaned = int(coverage.get("orphaned_above_container") or 0)
+    if orphaned:
+        out.append(
+            f"error: {orphaned} line(s) placed above a panel, where nothing letters them"
+        )
+    unresolved = int(coverage.get("unresolved_excerpts") or 0)
+    if unresolved:
+        out.append(
+            f"error: {unresolved} excerpt(s) point at source that holds no speech"
+        )
+    multi_voice = int(coverage.get("multi_voice_excerpts") or 0)
+    if multi_voice:
+        out.append(
+            f"warning: {multi_voice} excerpt(s) span more than one speaker; "
+            "only the line each starts on survives"
+        )
+    return out
+
+
 def load_source_grid(sandbox_dir: Path | str) -> dict[int, str]:
     """Line number -> text map from the sandbox source grid."""
     payload = _load_json(sandbox_dir, "source/source_grid.json") or {}
@@ -187,6 +272,64 @@ def _grid_text(grid: dict[int, str], span: tuple[int, int] | None) -> str:
         return ""
     parts = [grid[line].strip() for line in range(span[0], span[1] + 1) if grid.get(line, "").strip()]
     return " ".join(parts)
+
+
+# A screenplay speaker tag at the head of a resolved source line — ``KIRYA:``,
+# ``ELDERLY DANCER:``. Mirrors story-atom's ``ingest.excerpts._SPEAKER_TAG``:
+# anchored, upper-case and colon-terminated, so ordinary prose cannot match.
+_SPEAKER_TAG = re.compile(r"^[A-ZÀ-Þ][A-ZÀ-Þ0-9 .'\-]{0,38}:\s*", re.MULTILINE)
+_QUOTED_SPAN = re.compile(r"[“\"]([^“”\"]{1,600})[”\"]")
+_QUOTE_CHARS = "“”‘’\"'"
+_WHITESPACE = re.compile(r"\s+")
+
+
+def _spoken_text(resolved: str) -> tuple[str, int]:
+    """The words said inside a resolved grid range, and how many voices it holds.
+
+    Excerpt coordinates are line-granular — the second element of ``[line,
+    indent]`` is the indent, not a column — so a range always brings back whole
+    source lines: the speaker tag, any narration between them, and every other
+    voice the range swept up.  Writing that into a balloon letters a character
+    name and somebody else's dialogue.
+
+    Story Atom's ``ingest.excerpts.spoken_text`` extracts the speech before it
+    fills a line in, so this is the same extraction on the wire's side of the
+    boundary.  Without it the story-level ``graph.dialogue[].text`` carried raw
+    source lines while the beat and panel lines carried clean speech, and the
+    two shapes of the same line never compared equal.
+
+    The voice count rides along because a range holding more than one speaker
+    tag is too coarse to attribute — only the line it starts on survives.
+    """
+    if not resolved.strip():
+        return "", 0
+    voices = len(_SPEAKER_TAG.findall(resolved))
+    quoted = _QUOTED_SPAN.findall(resolved)
+    if quoted:
+        # The range starts on the line that was pointed at, so the first span is
+        # the one it meant; later spans belong to lines it swept up.
+        return quoted[0].strip(), voices
+    stripped = _SPEAKER_TAG.sub("", resolved).strip()
+    return " ".join(stripped.split()), voices
+
+
+def spoken_key(speaker_id: str, text: str) -> str:
+    """One spoken line's identity, stable across the phase that wrote it.
+
+    Two phases can point at the same line and resolve different text because
+    they bracket it differently — the scene phase edges the whole source line
+    and picks up ``KIRYA:  "I told you…"``, the page phase points at the speech
+    alone.  Both are the same line.  Comparing them literally makes them two,
+    which is how a correctly-routed piece read as having lost a quarter of its
+    dialogue.
+
+    Mirrors story-atom's ``graph.dialogue_coverage.line_key``: strip the tag and
+    the surrounding quotes, fold case and whitespace, and nothing inside the
+    speech is touched — so a *reworded* line is still a different line.
+    """
+    body = _SPEAKER_TAG.sub("", text.strip()).strip().strip(_QUOTE_CHARS)
+    body = _WHITESPACE.sub(" ", body).strip().strip(_QUOTE_CHARS).strip().lower()
+    return f"{speaker_id}|{body}"
 
 
 def _join_traits(value: Any) -> str:
@@ -928,11 +1071,19 @@ def _dialogue_lines(
     lines: list[DialogueLine] = []
     for dialogue_id, span, item in _dialogue_ranges(story):
         speaker = _safe_id(item.get("cast_id"), "cast_") if item.get("cast_id") else ""
+        # The line the agent authored wins over the range it points at: story-atom
+        # resolves an excerpt-only entry before it writes the doc, and a line
+        # written out in full under creative freedom has no range to resolve.
+        text = str(item.get("line") or "").strip()
+        if not text:
+            # Whole grid lines come back with the speaker tag and whatever else
+            # the range swept up — extract the speech rather than lettering that.
+            text, _ = _spoken_text(_grid_text(grid, span))
         lines.append(
             DialogueLine(
                 dialogue_id=dialogue_id,
                 speaker_id=speaker if speaker in cast_ids else "",
-                text=_grid_text(grid, span),
+                text=text,
                 delivery=str(item.get("note") or ""),
             )
         )
@@ -947,6 +1098,8 @@ def _speaker_blocked_lines(
     existing_ids: set[str],
     cast_by_name: dict[str, str] | None = None,
     seen_bodies: set[str] | None = None,
+    grid: dict[int, str] | None = None,
+    index: dict[str, str] | None = None,
 ) -> list[DialogueLine]:
     """Materialize Story Atom speaker-blocked ``dialogue_block`` rows.
 
@@ -967,12 +1120,27 @@ def _speaker_blocked_lines(
     deduped by speaker+text — which in turn silently dropped a line a
     character legitimately says twice. Collapsing here lets those layers key
     on the id alone.
+
+    ``grid`` resolves a line given as coordinates alone. Under story-atom's
+    dialogue contract a supplied line is *pointed at* rather than retyped —
+    ``{"speaker_id": …, "excerpt": {"in": [12, 0], "out": [12, 48]}}`` with no
+    ``line`` at all — because coordinates cannot drift the way a retyped clause
+    can. Story Atom fills the text in before it writes the doc, so this is the
+    fallback for the case where that resolution did not happen: a sandbox
+    written before the contract, or a pointer resolved against a grid the phase
+    did not have. Without it those entries fail the ``if not text: continue``
+    below and the line is dropped silently, which is exactly the loss the
+    contract exists to prevent.
+
+    ``index`` collects ``spoken key -> dialogue_id`` for everything this call
+    materializes, so the panel that speaks a line can point at the same record
+    the beat carries instead of minting a second one for the same words.
     """
     if not isinstance(blocks, list):
         return []
     cast_by_name = cast_by_name or {}
     out: list[DialogueLine] = []
-    for index, raw in enumerate(blocks):
+    for position, raw in enumerate(blocks):
         speaker = ""
         text = ""
         delivery = ""
@@ -990,6 +1158,15 @@ def _speaker_blocked_lines(
                     text = tail.strip()
         elif isinstance(raw, dict):
             text = str(raw.get("line") or raw.get("text") or "").strip()
+            if not text and grid:
+                # Coordinates without text: resolve the words rather than lose
+                # the line. See the ``grid`` note in the docstring.
+                text, _ = _spoken_text(
+                    _grid_text(
+                        grid,
+                        _line_range(raw.get("excerpt") or raw.get("source_excerpt")),
+                    )
+                )
             delivery = str(raw.get("direction") or raw.get("note") or "").strip()
             for key in ("speaker_id", "cast_id", "speaker"):
                 if raw.get(key):
@@ -1014,17 +1191,23 @@ def _speaker_blocked_lines(
             continue
         if not text:
             continue
+        # Normalized rather than a plain casefold: the same line reaches this
+        # function bracketed two ways (the scene phase keeps the speaker tag and
+        # the quotes, the panel points at the speech alone), and comparing those
+        # literally makes one line into two.
+        body_key = spoken_key(speaker, text)
         if seen_bodies is not None:
-            body_key = f"{speaker}|{text.casefold()}"
             if body_key in seen_bodies:
                 continue
             seen_bodies.add(body_key)
-        dialogue_id = f"dlg_{beat_id}_{index + 1:03d}"
+        dialogue_id = f"dlg_{beat_id}_{position + 1:03d}"
         serial = 2
         while dialogue_id in existing_ids:
-            dialogue_id = f"dlg_{beat_id}_{index + 1:03d}_{serial}"
+            dialogue_id = f"dlg_{beat_id}_{position + 1:03d}_{serial}"
             serial += 1
         existing_ids.add(dialogue_id)
+        if index is not None:
+            index.setdefault(body_key, dialogue_id)
         out.append(
             DialogueLine(
                 dialogue_id=dialogue_id,
@@ -1034,6 +1217,78 @@ def _speaker_blocked_lines(
             )
         )
     return out
+
+
+def _panel_dialogue(
+    container: Any,
+    *,
+    cast_ids: set[str],
+    cast_by_name: dict[str, str],
+    grid: dict[int, str] | None,
+    index: dict[str, str],
+) -> list[dict[str, Any]]:
+    """One panel's or shot's lettering, resolved onto the beat's dialogue ids.
+
+    Story Atom's page projection writes the same ``dialogue_block`` rows onto
+    the event, onto the frame, and rolled up onto the beat, so the words are
+    already materialized by the time this runs — what is missing downstream is
+    *which panel says them*. That binding is the whole point of the phase: a
+    line placed on the container above its moment is not slightly wrong, it is
+    unplaceable, and the renderer has to guess which panel speaks it.
+
+    So this resolves rather than materializes. Rows are matched into ``index``
+    by the same normalized key the beat pass wrote, and a row that matches
+    nothing is reported by returning no ``dialogue_id`` for it — that is a line
+    the panel holds and the beat does not, which is a story-atom-side loss the
+    wire should surface rather than paper over with a second record.
+    """
+    if not isinstance(container, dict):
+        return []
+    rows: list[dict[str, Any]] = []
+    for raw in container.get("dialogue_block") or []:
+        if not isinstance(raw, dict):
+            continue
+        text = str(raw.get("line") or raw.get("text") or "").strip()
+        if not text and grid:
+            text, _ = _spoken_text(
+                _grid_text(
+                    grid, _line_range(raw.get("excerpt") or raw.get("source_excerpt"))
+                )
+            )
+        if not text:
+            continue
+        speaker = ""
+        for key in ("speaker_id", "cast_id", "speaker"):
+            if raw.get(key):
+                candidate = _safe_id(raw.get(key), "cast_")
+                if candidate in cast_ids:
+                    speaker = candidate
+                    break
+        cas = raw.get("cast_age_state")
+        if not speaker and isinstance(cas, dict) and cas.get("cast_id"):
+            candidate = _safe_id(cas.get("cast_id"), "cast_")
+            if candidate in cast_ids:
+                speaker = candidate
+        if not speaker:
+            for key in ("speaker_name", "speaker", "name"):
+                name = str(raw.get(key) or "").strip().casefold()
+                if name and name in cast_by_name:
+                    speaker = cast_by_name[name]
+                    break
+        rows.append(
+            {
+                "dialogue_id": index.get(spoken_key(speaker, text), ""),
+                "speaker": speaker,
+                "speaker_name": str(raw.get("speaker_name") or "").strip(),
+                "line": text,
+                # The lettering decision, not a stylistic note: `caption`,
+                # `off-panel` and `thought` say the speaker is not talking in
+                # this panel, and a page drawn without them puts a tail on a
+                # mouth that is not there.
+                "style": str(raw.get("style") or "").strip().lower() or "balloon",
+            }
+        )
+    return rows
 
 
 def _scene_nodes(
@@ -1332,6 +1587,10 @@ def translate_stage3(
     by_scene = load_beats(sandbox)
     raw_frames = load_frames(sandbox) if include_frame_descriptions else []
     story = load_story(sandbox)
+    # Needed here, not only at stage 1: under story-atom's dialogue contract a
+    # supplied line is pointed at by coordinates instead of retyped, so a beat
+    # or panel row can arrive with an ``excerpt`` and no ``line``.
+    grid = load_source_grid(sandbox)
 
     cast_ids = {item.cast_id for item in graph.cast}
     # Display name -> cast id, for the speaker Story Atom names but does not
@@ -1469,6 +1728,9 @@ def translate_stage3(
             # events or rolled them up to the beat. Shared so the same line
             # arriving both ways is materialized once, with one id.
             beat_line_bodies: set[str] = set()
+            # ``spoken key -> dialogue_id`` for this beat, so the panel that
+            # speaks a line can point at the record the beat already holds.
+            beat_line_index: dict[str, str] = {}
 
             for event in events:
                 _ingest_entity_bag(event.get("entities") or {})
@@ -1489,6 +1751,8 @@ def translate_stage3(
                     existing_ids=dialogue_ids,
                     cast_by_name=cast_by_name,
                     seen_bodies=beat_line_bodies,
+                    grid=grid,
+                    index=beat_line_index,
                 ):
                     extra_dialogue.append(line)
                     beat_dialogue.append(line.dialogue_id)
@@ -1500,6 +1764,8 @@ def translate_stage3(
                 existing_ids=dialogue_ids,
                 cast_by_name=cast_by_name,
                 seen_bodies=beat_line_bodies,
+                grid=grid,
+                index=beat_line_index,
             ):
                 if line.dialogue_id not in beat_dialogue:
                     extra_dialogue.append(line)
@@ -1529,6 +1795,11 @@ def translate_stage3(
                 and str(frame.get("parent_beat_id") or "") == raw_beat_id
             ]
             beat_frames: list[FrameNode] = []
+            # Panel/shot -> the lines it speaks, in reading order. Filled from
+            # the frames when there are frames, and from the events otherwise —
+            # a comic's pages are translated at stage 3, before frames are read,
+            # and its page still has to know which panel says what.
+            panel_lettering: list[tuple[str, list[dict[str, Any]]]] = []
             if include_frame_descriptions:
                 for frame_index, shot in enumerate(shot_frames, start=1):
                     raw_frame_id = str(
@@ -1654,9 +1925,28 @@ def translate_stage3(
                     frame_atmosphere = _atmosphere_text(
                         shot.get("atmosphere") or item.get("atmosphere") or ""
                     )
+                    # The lines this shot speaks. Story Atom places every line on
+                    # the moment that speaks it — a comic panel, a cut's shot —
+                    # and the beat rollup is built from those, not the other way
+                    # round. Reading only the rollup left the wire knowing what a
+                    # beat said and not which picture said it, so the renderer
+                    # picked the first panel and the rest of the page drew mute.
+                    frame_lettering = _panel_dialogue(
+                        shot,
+                        cast_ids=cast_ids,
+                        cast_by_name=cast_by_name,
+                        grid=grid,
+                        index=beat_line_index,
+                    )
+                    panel_lettering.append((frame_id, frame_lettering))
                     beat_frames.append(
                         FrameNode(
                             frame_id=frame_id,
+                            dialogue_ids=[
+                                row["dialogue_id"]
+                                for row in frame_lettering
+                                if row["dialogue_id"]
+                            ],
                             beat_id=beat_id,
                             scene_id=scene_id,
                             camera_ordinal=None,
@@ -1680,6 +1970,26 @@ def translate_stage3(
                     )
             frames.extend(beat_frames)
 
+            if not panel_lettering:
+                # No frames read yet — a comic's pages are translated at stage
+                # 3, and story-atom's page projection writes the same rows onto
+                # the event as onto the frame, so the events carry the panel
+                # split just as well. Ordinal panel numbers stand in for frame
+                # ids until stage 4 fills them.
+                panel_lettering = [
+                    (
+                        "",
+                        _panel_dialogue(
+                            event,
+                            cast_ids=cast_ids,
+                            cast_by_name=cast_by_name,
+                            grid=grid,
+                            index=beat_line_index,
+                        ),
+                    )
+                    for event in events
+                ]
+
             # A comic's `pages` phase authors the whole issue at once and
             # projects each page onto one beat, carrying the page geometry in
             # `layout`. Panel count, panel size and the page turn are one
@@ -1698,6 +2008,21 @@ def translate_stage3(
                         number=page_number,
                         beat_ids=[beat_id],
                         frame_ids=[frame.frame_id for frame in beat_frames],
+                        # The page's lettering, panel by panel, in reading
+                        # order. A page has no lettering of its own — every
+                        # line belongs to one panel — so this is a map, not a
+                        # list: what the renderer draws in each balloon and
+                        # where. Left empty, `_page_dialogue_lines` fell back
+                        # to the beat rollup, which knows the words and not the
+                        # panel, and the page was drawn with its dialogue
+                        # guessed onto the first frame.
+                        dialogue_map=[
+                            {"panel": position, "frame_id": frame_id, **row}
+                            for position, (frame_id, rows) in enumerate(
+                                panel_lettering, start=1
+                            )
+                            for row in rows
+                        ],
                     )
                 )
 
@@ -1844,7 +2169,9 @@ def write_spatial_degraded_report(
 
 
 __all__ = [
+    "dialogue_coverage_losses",
     "load_beats",
+    "load_dialogue_coverage",
     "load_entities",
     "load_frames",
     "load_intake_manifest",

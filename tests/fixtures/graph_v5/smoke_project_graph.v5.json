@@ -1,8 +1,8 @@
 {
   "schema_version": 5,
   "revision": 1,
-  "content_hash": "6c24698ac877b6ce804182f85d764abbfcce0e507bbf9ae111eb915d48fd75fa",
-  "authoring_hash": "ae372327a760a0d62fe65c949ae47bf023356582a02a20bab396ac0da81ae164",
+  "content_hash": "8b2640b4a25b489f122911e536eea6325ce421dcdca654aa3d77c8ad05f1bc84",
+  "authoring_hash": "8bd5b321231ccfe945f56a7e8c6d0a7fd523d900259ffc62cb13199c2940187f",
   "project": {
     "project_id": "testbed_hash-stability-fixture",
     "title": "Pipeline Testbed Smoke",
@@ -811,6 +811,7 @@
           "base_reset": false
         }
       ],
+      "dialogue_ids": [],
       "authored_camera": {
         "angle": "",
         "focus": "",
@@ -943,6 +944,7 @@
           "base_reset": false
         }
       ],
+      "dialogue_ids": [],
       "authored_camera": {
         "angle": "",
         "focus": "",
@@ -1075,6 +1077,7 @@
           "base_reset": false
         }
       ],
+      "dialogue_ids": [],
       "authored_camera": {
         "angle": "",
         "focus": "",
@@ -1207,6 +1210,7 @@
           "base_reset": false
         }
       ],
+      "dialogue_ids": [],
       "authored_camera": {
         "angle": "",
         "focus": "",
@@ -1339,6 +1343,7 @@
           "base_reset": false
         }
       ],
+      "dialogue_ids": [],
       "authored_camera": {
         "angle": "",
         "focus": "",
@@ -1470,6 +1475,7 @@
           "base_reset": false
         }
       ],
+      "dialogue_ids": [],
       "authored_camera": {
         "angle": "",
         "focus": "",

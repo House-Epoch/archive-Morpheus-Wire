@@ -562,6 +562,11 @@ class FrameNode(_Strict):
     sublocation_id: str = ""
     visible_entity_ids: list[str] = Field(default_factory=list)
     bound_states: list[EntityStateBinding] = Field(default_factory=list)
+    # The lines this frame speaks. Story Atom places every spoken line on the
+    # moment that speaks it — a comic panel, a cut's shot — and builds the beat
+    # rollup from those. A beat says what was said; only the frame says which
+    # picture says it, and without that the renderer guesses the first one.
+    dialogue_ids: list[str] = Field(default_factory=list)
     # Story Atom phase-6 structured shot detail (single frame per event).
     authored_camera: FrameAuthoredCamera = Field(default_factory=FrameAuthoredCamera)
     cast_blocking: list[FrameCastBlocking] = Field(default_factory=list)
@@ -787,6 +792,7 @@ class NarrativeGraphV5(_Strict):
                 raise ValueError(f"frame {frame.frame_id} references unknown beat {frame.beat_id}")
             if frame.scene_id not in scene_ids:
                 raise ValueError(f"frame {frame.frame_id} references unknown scene {frame.scene_id}")
+            _require_subset(frame.dialogue_ids, dialogue_ids, f"frame {frame.frame_id} dialogue")
             frames_by_beat.setdefault(frame.beat_id, []).append(frame)
         # Frame cardinality is authored by Story Atom. A beat may have zero
         # frames during script review, or any number after phase 6; neither

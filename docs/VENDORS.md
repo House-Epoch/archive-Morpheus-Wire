@@ -110,12 +110,21 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Branch pin: **`morpheus`** @ `e6a6cb29248b3ad342dd94db49607780c2c68e89`
-  (*Merge morpheus into main* — per-scope phase plans, the trailer `cut` phase,
-  the comic `pages` phase, reference images as graph nodes, and `atmosphere`
-  widened from prose to a channel object). Bump only via deliberate submodule
-  update + MW translate tests. Must match `STORY_ATOM_REF` in `Dockerfile` and
-  the default in `scripts/restore_story_atom.sh` for Railway.
+- Branch pin: **`morpheus`** @ `1349dfcceedeef6268a23204a3c08b25992e0a78`
+  (*Merge pull request #21 from houseepoch/main* — authored units and knowledge
+  state, plus the dialogue contract: a supplied line is pointed at by `excerpt`
+  rather than retyped, resolved to the words actually said, placed on the panel
+  or shot that speaks it, and counted hop by hop so a dropped line is reported
+  instead of read as silence). Bump only via deliberate submodule update + MW
+  translate tests. Must match `STORY_ATOM_REF` in `Dockerfile` and the default
+  in `scripts/restore_story_atom.sh` for Railway.
+- **Railway carries no `STORY_ATOM_REF` service variable.** `railway.json`
+  builds the Dockerfile, so the `ARG` default above is what deploys; a variable
+  set in the Railway dashboard would silently override it and pin the image to
+  an older vendor than this repo's submodule. `core.vendor_pins` compares the
+  installed stamp against `STORY_ATOM_PINNED_REF` at runtime and the phase-1
+  evidence check fails on drift, so an override shows up as a `vendor lineage`
+  failure naming both shas rather than as mismatched output.
 - **Runtime dependency for the default story engine:** the ensemble runner
   spawns ``python -m storyatom`` with ``cwd=vendors/story_atom`` (subprocess;
   no Python import of the package). Deploy images and local checkouts must

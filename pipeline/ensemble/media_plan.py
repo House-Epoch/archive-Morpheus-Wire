@@ -248,10 +248,22 @@ def _clip_prompt(graph: NarrativeGraphV5, beat_id: str, frame_ids: list[str]) ->
                 + [item.entity_id for item in beat.cast_states]
             )
         )
+    # Everyone who speaks in this beat, in the order the frames show them. The
+    # frames carry the line-to-shot binding a beat rollup cannot, so a two-hander
+    # names the character who opens the exchange first; the rollup follows as the
+    # mop-up for any line no frame claimed. The words themselves are NOT put in
+    # this prompt — the handler prefixes `dialogue_text` ahead of the motion
+    # prompt and slims a DIALOGUE section back out of it, so naming the lines
+    # here would ship every one of them twice.
+    speaker_ids = [
+        dialogue_id
+        for frame_id in frame_ids
+        for dialogue_id in (frames[frame_id].dialogue_ids if frame_id in frames else [])
+    ] + list(beat.dialogue_ids)
     speakers = list(
         dict.fromkeys(
             cast_names.get(dialogue[item_id].speaker_id, dialogue[item_id].speaker_id)
-            for item_id in beat.dialogue_ids
+            for item_id in speaker_ids
             if item_id in dialogue and dialogue[item_id].speaker_id
         )
     )
