@@ -218,9 +218,15 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
             onboarding["dialogueWorkflow"] = default_dialogue_workflow()
 
         from pipeline.graph.prompt_assembler import MEDIA_STYLE_PREFIX as _STYLE_PREFIX_TABLE
+        from pipeline.media_style import default_media_style_for_scope
 
         if not onboarding.get("mediaStyle"):
-            onboarding["mediaStyle"] = "live_clear"
+            # Runs after the scope block above, so the project's own form picks
+            # the starting style: a comic is drawn, and defaulting it to
+            # live-action photography rendered every page photographic.
+            onboarding["mediaStyle"] = default_media_style_for_scope(
+                onboarding.get("projectScope")
+            )
         if not onboarding.get("mediaStylePrefix"):
             style_slug = onboarding["mediaStyle"]
             onboarding["mediaStylePrefix"] = _STYLE_PREFIX_TABLE.get(

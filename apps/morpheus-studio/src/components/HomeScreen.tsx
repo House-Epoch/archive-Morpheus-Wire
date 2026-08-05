@@ -425,8 +425,11 @@ export function HomeScreen() {
         // No scope here: the onboarding wizard's scope step is the authority
         // and submits the full projectScopes multi-select; the backend
         // defaults new projects to film until then.
+        //
+        // No mediaStyle either, for the same reason. Sending one meant every
+        // project was created live-action regardless of what it turned out to
+        // be; the wizard submits the style alongside the scope that picks it.
         beatBudget: 'auto',
-        mediaStyle: 'live_clear',
       });
       if (!created) {
         setActionError('Project creation returned no project. Restart Morpheus and try again.');
