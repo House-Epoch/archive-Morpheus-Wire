@@ -366,9 +366,9 @@ export function LeftPanel() {
                 return (
                   <div
                     key={prop.id}
-                    className={`entity-card ${hasImage ? 'has-image' : 'no-image'}`.trim()}
+                    className={`entity-card entity-card-prop ${hasImage ? 'has-image' : 'no-image'}`.trim()}
                   >
-                    <div className="entity-card-image">
+                    <div className="entity-card-image prop">
                       {hasImage ? (
                         <img src={prop.thumbnailUrl || prop.imageUrl} alt={prop.name} loading="lazy" />
                       ) : (

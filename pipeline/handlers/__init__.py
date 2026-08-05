@@ -28,6 +28,7 @@ from .frame import FrameHandler
 from .location_grid import LocationGridHandler
 from .models import (
     MODEL_ROUTES,
+    PROP_REFERENCE_ASPECT_RATIO,
     RESOLUTION_SPECS,
     BatchResult,
     CastImageInput,
@@ -126,5 +127,6 @@ __all__ = [
     "ResolutionSpec",
     "MODEL_ROUTES",
     "RESOLUTION_SPECS",
+    "PROP_REFERENCE_ASPECT_RATIO",
     "is_live_action",
 ]

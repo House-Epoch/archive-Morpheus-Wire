@@ -669,6 +669,52 @@ async def test_generate_image_publishes_success_and_emits_event(tmp_path: Path) 
     }
 
 
+@pytest.mark.parametrize(
+    ("output_path", "expected_aspect"),
+    [
+        # Operator-uploaded hero regeneration and the all-states grid are both
+        # prop references: square, never the cast lane's 9:16 default. The
+        # grid lives under props/variants/, which carries no asset-kind
+        # descriptor, so the path is what has to identify it.
+        ("props/generated/prop_lantern.png", "1:1"),
+        ("props/variants/prop_lantern_state_grid.png", "1:1"),
+        # Cast keeps the empty override so the handler's own 9:16 stands.
+        ("cast/composites/cast_nova_ref.png", ""),
+    ],
+)
+@pytest.mark.asyncio
+async def test_generate_image_requests_square_for_props_only(
+    tmp_path: Path,
+    output_path: str,
+    expected_aspect: str,
+) -> None:
+    handler = FakeLocationGridHandler(
+        SimpleNamespace(
+            success=True,
+            image_path=tmp_path / "tmp/generated.png",
+            model_used="p-image",
+            upscaled=False,
+            error="",
+            error_detail=None,
+        )
+    )
+
+    await generate_image(
+        SimpleNamespace(
+            output_path=output_path,
+            cast_id=None,
+            prompt="reference",
+            media_style="cinematic",
+            seed=None,
+            run_id="run_1",
+            phase="phase_4",
+        ),
+        deps=_location_deps(tmp_path, handler=handler, expected_handler="cast_image"),
+    )
+
+    assert handler.inputs[0].aspect_ratio == expected_aspect
+
+
 @pytest.mark.asyncio
 async def test_generate_image_emits_failure_and_raises_http_error(tmp_path: Path) -> None:
     handler = FakeLocationGridHandler(

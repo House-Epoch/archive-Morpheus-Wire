@@ -136,6 +136,15 @@ RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
 }
 
 
+# Props ride the cast_image lane but are NOT portraits. A prop renders one
+# image — the all-states grid — and a grid of equal cells wants a square
+# canvas: 9:16 gave every cell a tall letterbox around an object that is
+# rarely tall, and the Studio prop card is a 1:1 box, so the portrait was
+# then centre-cropped on top of that. Callers pass this as the lane's
+# ``aspect_ratio`` override; cast keeps 9:16.
+PROP_REFERENCE_ASPECT_RATIO = "1:1"
+
+
 # ── Live-Action Detection ─────────────────────────────────────────
 
 LIVE_ACTION_STYLES: frozenset[str] = frozenset(

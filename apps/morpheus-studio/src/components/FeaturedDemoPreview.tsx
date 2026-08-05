@@ -1266,6 +1266,7 @@ function DemoEntityProjectCard({
   const shouldShowImage = hasImage || isReceivingUpload;
   const isCast = kind === 'cast';
   const isWide = kind === 'location';
+  const isProp = kind === 'prop';
   const Icon = kind === 'cast' ? Users : kind === 'location' ? MapPin : Package;
   const name = entity?.name || typeLabel;
   const description = entity?.description || entity?.role || 'Reference asset';
@@ -1273,13 +1274,13 @@ function DemoEntityProjectCard({
   return (
     <article
       className={`entity-card ${isCast ? 'entity-card-cast' : ''} ${isWide ? 'entity-card-wide' : ''} ${
-        shouldShowImage ? 'has-image' : 'no-image'
-      } ${isDragTarget ? 'is-drag-over' : ''} ${isReceivingUpload ? 'featured-demo-card-receiving' : ''} ${
+        isProp ? 'entity-card-prop' : ''
+      } ${shouldShowImage ? 'has-image' : 'no-image'} ${isDragTarget ? 'is-drag-over' : ''} ${isReceivingUpload ? 'featured-demo-card-receiving' : ''} ${
         isGenerating ? 'featured-demo-card-generating' : ''
       }`.trim()}
       style={isGenerating ? ({ '--featured-demo-generation-delay': `${generationIndex * 0.34}s` } as CSSProperties) : undefined}
     >
-      <div className={`entity-card-image ${isCast ? 'cast' : ''} ${isWide ? 'wide' : ''}`.trim()}>
+      <div className={`entity-card-image ${isCast ? 'cast' : ''} ${isWide ? 'wide' : ''} ${isProp ? 'prop' : ''}`.trim()}>
         <button type="button" className="entity-card-upload-btn" aria-label={`Upload reference image for ${name}`}>
           <Upload size={15} />
         </button>
