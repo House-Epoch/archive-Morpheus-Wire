@@ -31,6 +31,7 @@ from storyatom.graph.dialogue_coverage import (
     normalize_line_text,
     panel_lines,
     scene_lines,
+    route_unassigned_dialogue,
     unplaced_from_scene,
 )
 from storyatom.graph.normalize import normalize_beats_for_scene
@@ -363,6 +364,89 @@ class RoutingTests(unittest.TestCase):
             )
 
 
+class RangeRoutingTests(unittest.TestCase):
+    """Assignment is arithmetic, so it stops being asked for.
+
+    Asking the agent to record the dialogue lost 92% of it. Handing it the
+    located list and asking it to route made that worse — 376 lines became 34,
+    because "already located for you" reads as "already handled". A scene
+    declares the source range it covers, so a line at L13 belongs to whichever
+    range contains L13.
+    """
+
+    def _scene(self, sid, start, end, dialogue=None):
+        return {
+            "id": sid,
+            "excerpts": {"scene": {"in": [start, 0], "out": [end, 0]}},
+            **({"dialogue": dialogue} if dialogue else {}),
+        }
+
+    def _cand(self, line, speaker, said):
+        return {
+            "line": line,
+            "speaker": speaker,
+            "said": said,
+            "excerpt": {"in": [line, 0], "out": [line, 0]},
+        }
+
+    def test_a_line_lands_in_the_scene_whose_range_holds_it(self):
+        scenes = [self._scene("scene_001", 1, 20), self._scene("scene_002", 21, 40)]
+        routed, _ = route_unassigned_dialogue(
+            scenes, [self._cand(13, "KIRYA", "I told you."), self._cand(30, "LYRA", "Yeah!")], {}
+        )
+        self.assertEqual(routed, 2)
+        self.assertEqual(scenes[0]["dialogue"][0]["line"], "I told you.")
+        self.assertEqual(scenes[1]["dialogue"][0]["line"], "Yeah!")
+
+    def test_what_the_agent_declared_is_never_overwritten(self):
+        """A declared line carries an attribution the index cannot supply."""
+        mine = {
+            "excerpt": {"in": [13, 0], "out": [13, 48]},
+            "cast_age_state": {"cast_id": "cast_1", "age_id": "age_1", "state_id": "state_1"},
+        }
+        scenes = [self._scene("scene_001", 1, 20, dialogue=[mine])]
+        routed, _ = route_unassigned_dialogue(scenes, [self._cand(13, "KIRYA", "I told you.")], {})
+        self.assertEqual(routed, 0)
+        self.assertEqual(len(scenes[0]["dialogue"]), 1)
+        self.assertEqual(scenes[0]["dialogue"][0]["cast_age_state"]["state_id"], "state_1")
+
+    def test_a_line_in_a_gap_joins_the_scene_that_was_running(self):
+        """A gap means the segmentation skipped source, not that speech left it."""
+        scenes = [self._scene("scene_001", 1, 20), self._scene("scene_002", 40, 60)]
+        routed, _ = route_unassigned_dialogue(scenes, [self._cand(30, "BOK", "What?")], {})
+        self.assertEqual(routed, 1)
+        self.assertEqual(scenes[0]["dialogue"][0]["line"], "What?")
+        self.assertNotIn("dialogue", scenes[1])
+
+    def test_a_known_speaker_gains_a_cast_pointer(self):
+        scenes = [self._scene("scene_001", 1, 20)]
+        route_unassigned_dialogue(
+            scenes, [self._cand(13, "KIRYA", "I told you.")], {"Kirya": "cast_kirya"}
+        )
+        self.assertEqual(scenes[0]["dialogue"][0]["cast_age_state"]["cast_id"], "cast_kirya")
+        self.assertTrue(scenes[0]["dialogue"][0]["auto_routed"])
+
+    def test_an_unknown_speaker_is_routed_but_reported(self):
+        scenes = [self._scene("scene_001", 1, 20)]
+        _routed, remarks = route_unassigned_dialogue(
+            scenes, [self._cand(13, "FISH COOK", "Lyra!")], {"Kirya": "cast_kirya"}
+        )
+        self.assertNotIn("cast_age_state", scenes[0]["dialogue"][0])
+        codes = {r["code"] for r in remarks}
+        self.assertIn("dialogue_auto_routed_without_speaker", codes)
+
+    def test_scenes_with_no_ranges_cannot_route_and_say_so(self):
+        routed, remarks = route_unassigned_dialogue(
+            [{"id": "scene_001"}], [self._cand(13, "A", "x")], {}
+        )
+        self.assertEqual(routed, 0)
+        self.assertEqual(remarks[0]["code"], "dialogue_unroutable_no_ranges")
+        self.assertEqual(remarks[0]["severity"], "error")
+
+    def test_nothing_located_means_nothing_to_do(self):
+        self.assertEqual(route_unassigned_dialogue([self._scene("s", 1, 9)], [], {}), (0, []))
+
+
 class SpanNormalisationTests(unittest.TestCase):
     """Two phases pointing at one line may resolve different text.
 
@@ -496,3 +580,4 @@ class CoverageArithmeticTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

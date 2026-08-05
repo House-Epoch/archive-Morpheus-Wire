@@ -144,8 +144,11 @@ class DialogueIndexTests(unittest.TestCase):
         grid = SourceGrid()
         grid.add_text("s.txt", 'A:  “one”\nB:  “two”\n')
         block = format_dialogue_index(dialogue_candidates(grid))
-        self.assertIn("2 spoken lines found", block)
-        self.assertIn("exactly one scene", block)
+        self.assertIn("2 spoken lines", block)
+        # It must ask for the pointer only it can supply, and must not read as
+        # "already handled" — that framing cost 92% of a run's dialogue.
+        self.assertIn("cast_age_state", block)
+        self.assertNotIn("already located", block)
 
 
 class HandoffTests(unittest.TestCase):

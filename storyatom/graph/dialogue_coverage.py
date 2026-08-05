@@ -124,6 +124,148 @@ def line_key(line: Any) -> str | None:
     return f"{speaker}::{coords}" if coords else None
 
 
+def _declared_lines(scene: dict[str, Any]) -> set[int]:
+    """Source line numbers this scene already points at."""
+    seen: set[int] = set()
+    for entry in (scene.get("dialogue") or []) + (scene.get("dialogue_block") or []):
+        if not isinstance(entry, dict):
+            continue
+        excerpt = entry.get("excerpt") or entry.get("source_excerpt")
+        if isinstance(excerpt, dict) and isinstance(excerpt.get("in"), list) and excerpt["in"]:
+            try:
+                seen.add(int(excerpt["in"][0]))
+            except (TypeError, ValueError):
+                continue
+    return seen
+
+
+def _scene_span(scene: dict[str, Any]) -> tuple[int, int] | None:
+    exc = (scene.get("excerpts") or {}).get("scene") or {}
+    start, end = exc.get("in"), exc.get("out")
+    try:
+        if isinstance(start, list) and isinstance(end, list) and start and end:
+            return int(start[0]), int(end[0])
+    except (TypeError, ValueError):
+        return None
+    return None
+
+
+def route_unassigned_dialogue(
+    scenes: list[dict[str, Any]],
+    candidates: list[dict[str, Any]],
+    cast_by_name: dict[str, str] | None = None,
+) -> tuple[int, list[dict[str, Any]]]:
+    """Attach every located line to the scene whose source range holds it.
+
+    Why this is not the agent's job
+    -------------------------------
+    Asking it to record the dialogue lost 92% of it. Handing it the located list
+    and asking it to route made that worse, not better — 376 lines became 34,
+    because "already located for you" reads as "already handled" and the sense of
+    an obligation to emit them went with the burden of finding them.
+
+    But the assignment was never a judgement call either. A scene declares the
+    source range it covers, and a line at L13 belongs to whichever scene's range
+    contains L13. That is arithmetic, and it is the third time in this pipeline
+    that a model was being asked to re-derive something already determinate.
+
+    So the agent keeps the part that needs reading — which character is speaking,
+    in what state — and everything it did not attribute is routed here. Its own
+    entries are never overwritten: a declared line has an attribution the index
+    cannot supply, and an auto-routed one is marked so the difference stays
+    visible.
+
+    Lines falling in a gap between two ranges attach to the scene that was
+    running, because a gap means the segmentation skipped source, not that the
+    speech happened outside the story.
+    """
+    if not candidates or not scenes:
+        return 0, []
+
+    spans: list[tuple[int, int, dict[str, Any]]] = []
+    for scene in scenes:
+        span = _scene_span(scene)
+        if span:
+            spans.append((span[0], span[1], scene))
+    if not spans:
+        return 0, [
+            {
+                "code": "dialogue_unroutable_no_ranges",
+                "path": "scenes",
+                "message": (
+                    "no scene declares the source range it covers, so located dialogue cannot be "
+                    "routed to one. Every scene needs `excerpts.scene`"
+                ),
+                "severity": "error",
+            }
+        ]
+    spans.sort()
+
+    declared: set[int] = set()
+    for scene in scenes:
+        declared |= _declared_lines(scene)
+
+    names = {k.strip().lower(): v for k, v in (cast_by_name or {}).items()}
+    routed = 0
+    unattributed = 0
+
+    for candidate in candidates:
+        at = candidate["line"]
+        if at in declared:
+            continue
+        target = None
+        for start, end, scene in spans:
+            if start <= at <= end:
+                target = scene
+                break
+        if target is None:
+            # In a gap, or past the last range: the scene that was running.
+            preceding = [s for start, _e, s in spans if start <= at]
+            target = preceding[-1] if preceding else spans[0][2]
+
+        entry: dict[str, Any] = {
+            "excerpt": dict(candidate["excerpt"]),
+            "line": candidate["said"],
+            "auto_routed": True,
+        }
+        speaker = names.get((candidate.get("speaker") or "").strip().lower())
+        if speaker:
+            entry["cast_age_state"] = {"cast_id": speaker, "age_id": None, "state_id": None}
+        else:
+            unattributed += 1
+        target.setdefault("dialogue", []).append(entry)
+        routed += 1
+
+    remarks: list[dict[str, Any]] = []
+    if routed:
+        remarks.append(
+            {
+                "code": "dialogue_auto_routed",
+                "path": "scenes",
+                "message": (
+                    f"{routed} located line(s) the scene phase did not record were routed to the "
+                    "scene whose source range holds them. They carry the words and the "
+                    "coordinates; a downstream phase can place them"
+                ),
+                "severity": "info",
+            }
+        )
+    if unattributed:
+        remarks.append(
+            {
+                "code": "dialogue_auto_routed_without_speaker",
+                "path": "scenes",
+                "message": (
+                    f"{unattributed} auto-routed line(s) name a speaker the world has no cast id "
+                    "for, so they carry words but no attribution. A phase placing one has to "
+                    "decide who says it"
+                ),
+                "severity": "warning",
+            }
+        )
+    return routed, remarks
+
+
 def multi_voice_excerpts(obj: Any) -> int:
     """Dialogue entries whose coordinate range swept up more than one speaker.
 

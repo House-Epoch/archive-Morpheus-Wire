@@ -602,10 +602,14 @@ def format_dialogue_index(candidates: list[dict[str, Any]], *, max_chars: int = 
         )
         body = kept
     return (
-        f"\n## DIALOGUE INDEX ({len(candidates)} spoken lines found in the source)\n"
-        "Every line the source speaks, already located for you. `L<n>` is the grid line — point at it "
-        "with `{\"in\": [n, indent], \"out\": [n, indent]}` and the words are filled in for you.\n"
-        "This is the checklist: every row belongs to exactly one scene. Route them all.\n"
+        f"\n## DIALOGUE INDEX ({len(candidates)} spoken lines in the source)\n"
+        "Where the speech is, so you do not have to hunt for it. `L<n>` is the grid line — point at "
+        "it with `{\"in\": [n, indent], \"out\": [n, indent]}` and the words are filled in for you.\n"
+        "**Record these in each scene's `dialogue`, edged to the speaker's `cast_age_state`.** The "
+        "pointer is what you add and nothing else can: this listing knows which line was spoken and "
+        "not which character id says it, nor what age or state they are in when they do. A line you "
+        "leave out is still attached to a scene by its coordinates, but it arrives with no speaker "
+        "pointer and the phase placing it has to guess.\n"
         f"{body}{note}\n"
     )
 

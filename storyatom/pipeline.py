@@ -16,6 +16,7 @@ from storyatom.graph.coalesce import coalesce
 from storyatom.graph.dialogue_coverage import (
     coverage_flags,
     coverage_report,
+    route_unassigned_dialogue,
     unplaced_from_scene,
 )
 from storyatom.graph.knowledge import (
@@ -1372,9 +1373,36 @@ class PipelineOrchestrator:
         # given.
         candidates = self._dialogue_candidates()
         if candidates:
+            declared_before = sum(
+                len(scene.get("dialogue") or scene.get("dialogue_block") or [])
+                for scene in collected
+            )
+            # Whatever the agent did not record is routed by range. Handing it the
+            # located list made recording *worse* — 376 lines became 34, because
+            # "already located for you" reads as "already handled". The
+            # assignment was never a judgement call, so it stops being asked for.
+            cast_by_name = {
+                (c.get("name") or "").strip(): c.get("id")
+                for c in (world.get("cast") or [])
+                if c.get("id") and c.get("name")
+            }
+            routed, routing_remarks = route_unassigned_dialogue(
+                collected, candidates, cast_by_name
+            )
+            structure_remarks.extend(routing_remarks)
+            if routed:
+                self._resolve_dialogue_text(collected, phase="scenes")
+                log.info(
+                    "SCENES dialogue routed by range: %s line(s) the agent did not record",
+                    routed,
+                )
             declared = sum(
                 len(scene.get("dialogue") or scene.get("dialogue_block") or [])
                 for scene in collected
+            )
+            log.info(
+                "SCENES dialogue authored=%s auto_routed=%s total=%s",
+                declared_before, routed, declared,
             )
             rate = declared / len(candidates)
             log.info(
