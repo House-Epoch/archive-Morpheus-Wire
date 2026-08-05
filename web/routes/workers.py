@@ -175,29 +175,34 @@ def _promote_event_trace_fields(row: dict[str, Any]) -> dict[str, Any]:
 def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
     router = APIRouter()
 
-    # Worker job keys that spend provider budget when retried. Mirrors
-    # PAID_STAGE_BY_WORKER in the Studio client, which until now was the ONLY
-    # place retry spend consent was recorded.
-    _PAID_STAGE_BY_WORKER = {
-        "reference_build": "references",
-        "frame_generation": "frames",
-        "video_generation": "clips",
-    }
-
     async def _authorize_retry_spend(project_dir: Path, worker_id: str) -> None:
         """Record spend consent for a paid retry before the job is spawned.
 
-        Retrying a paid worker IS the spend yes for that stage -- the client
-        already says so. But the retry endpoint spawned the job directly, so the
-        only record came from the Studio calling the media-spend endpoint first,
-        and that endpoint wrote no gate voucher. Every retry therefore produced
-        a plan-bound authorization with nothing to rebind against once the job
-        re-authored its frames and moved the plan hash.
+        Retrying a paid worker IS the spend yes for the stages it renders -- the
+        client already says so. But the retry endpoint spawned the job directly,
+        so the only record came from the Studio calling the media-spend endpoint
+        first, and that endpoint wrote no gate voucher. Every retry therefore
+        produced a plan-bound authorization with nothing to rebind against once
+        the job re-authored its frames and moved the plan hash.
+
+        The stages are asked for per project, not looked up in a constant map.
+        A job does not map to a fixed stage: `video_generation` renders clips
+        for a film, PAGES for a comic, and both for a comic+trailer mix. The old
+        map answered "clips" for every video_generation, so retrying a comic
+        priced a lane it does not render -- `build_spend_plan` raised "clips
+        plan has no payable items", the endpoint 409'd, and the Studio showed
+        "Could not retry project". Live 2026-08-05 on `Interknotted ep 1`, which
+        could not be restarted at all.
+
+        See pipeline.ensemble.spend.paid_stages_for_job -- the same definition
+        the spawn handler and the gate use.
         """
-        stage = _PAID_STAGE_BY_WORKER.get(str(worker_id or "").strip())
-        if stage is None or deps.authorize_paid_stage_spend is None:
+        if deps.authorize_paid_stage_spend is None:
             return
-        await deps.authorize_paid_stage_spend(project_dir, stage)
+        from pipeline.ensemble.spend import paid_stages_for_project_job
+
+        for stage in paid_stages_for_project_job(project_dir, worker_id):
+            await deps.authorize_paid_stage_spend(project_dir, stage)
 
     async def _clear_circuit_breaker_for_retry(
         project_id: str, worker_id: str, row: dict[str, Any]
