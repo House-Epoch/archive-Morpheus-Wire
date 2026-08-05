@@ -1834,6 +1834,7 @@ class PipelineOrchestrator:
                     scenes=scenes,
                     pages=data.get("pages") or [],
                     frames=projected[2].get("frames") or [],
+                    freedom=policy.freedom,
                 )
             )
             blocking = [
@@ -1857,7 +1858,10 @@ class PipelineOrchestrator:
         # on a page rather than inside one of its panels are read by nothing at
         # all — the same silent drop as the beat one, with a different cause.
         coverage = coverage_report(
-            scenes=scenes, pages=data.get("pages") or [], frames=frames_doc.get("frames") or []
+            scenes=scenes,
+            pages=data.get("pages") or [],
+            frames=frames_doc.get("frames") or [],
+            freedom=policy.freedom,
         )
         remarks = list(remarks) + coverage_flags(coverage)
         data["dialogue_coverage"] = coverage
@@ -2477,7 +2481,7 @@ class PipelineOrchestrator:
         # the piece is simply quieter than it was written to be. Counted here,
         # against the two stages upstream, so the loss is a number instead.
         coverage = coverage_report(
-            scenes=scenes, by_scene=by_scene, frames=frames
+            scenes=scenes, by_scene=by_scene, frames=frames, freedom=self.policy().freedom
         )
         coverage_remarks = coverage_flags(coverage)
         out = {"frames": frames, "dialogue_coverage": coverage}

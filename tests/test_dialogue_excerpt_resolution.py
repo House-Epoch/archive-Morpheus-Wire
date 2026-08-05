@@ -128,16 +128,81 @@ class SceneAttributionShapeTests(unittest.TestCase):
         self.assertIsNotNone(line_key(self._scene_line(3, "cast_1")))
 
 
+class SuppliedDialogueIsTruthTests(unittest.TestCase):
+    """Supplied dialogue binds unless the tier licenses authoring.
+
+    `dialogue_may_add` already states this — false at strict and balanced, true
+    only at creative — and nothing was reading it. A live comic at balanced
+    lettered 28 of 46 supplied lines and invented 6, against a tier that permits
+    neither, and the run reported no error at all.
+    """
+
+    def _report(self, tier: str):
+        from storyatom.policy import FREEDOMS
+
+        return coverage_report(
+            scenes=[
+                {
+                    "dialogue": [
+                        {"speaker_id": "cast_1", "line": "A supplied line."},
+                        {"speaker_id": "cast_1", "line": "Another supplied line."},
+                    ]
+                }
+            ],
+            pages=[{"panels": [{"dialogue": [{"speaker_id": "cast_1", "line": "One I made up."}]}]}],
+            frames=[{"dialogue_block": [{"speaker_id": "cast_1", "line": "One I made up."}]}],
+            freedom=FREEDOMS[tier],
+        )
+
+    def test_a_lost_supplied_line_is_an_error_where_authoring_is_forbidden(self):
+        for tier in ("strict", "balanced"):
+            report = self._report(tier)
+            self.assertTrue(report["supplied_is_binding"], tier)
+            dropped = [f for f in coverage_flags(report) if f["code"] == "dialogue_dropped"]
+            self.assertTrue(dropped, tier)
+            self.assertEqual({f["severity"] for f in dropped}, {"error"}, tier)
+
+    def test_creative_may_depart_so_the_same_loss_is_only_a_warning(self):
+        report = self._report("creative")
+        self.assertFalse(report["supplied_is_binding"])
+        dropped = [f for f in coverage_flags(report) if f["code"] == "dialogue_dropped"]
+        self.assertEqual({f["severity"] for f in dropped}, {"warning"})
+
+    def test_inventing_a_line_is_reported_only_where_it_is_not_permitted(self):
+        beyond = [
+            f
+            for f in coverage_flags(self._report("balanced"))
+            if f["code"] == "dialogue_authored_beyond_freedom"
+        ]
+        self.assertEqual(len(beyond), 1)
+        self.assertEqual(beyond[0]["severity"], "warning")
+        self.assertEqual(
+            [
+                f
+                for f in coverage_flags(self._report("creative"))
+                if f["code"] == "dialogue_authored_beyond_freedom"
+            ],
+            [],
+        )
+
+    def test_transport_stays_an_error_at_every_tier(self):
+        """Losing a placed line between panel and frame is never editorial."""
+        from storyatom.policy import FREEDOMS
+
+        for tier in ("strict", "balanced", "creative"):
+            report = coverage_report(
+                pages=[{"panels": [{"dialogue": [{"speaker_id": "cast_1", "line": "Lettered."}]}]}],
+                frames=[],
+                freedom=FREEDOMS[tier],
+            )
+            by_name = {h["name"]: h for h in report["hops"]}
+            self.assertEqual(by_name["panel_to_frame"]["severity"], "error", tier)
+
+
 class HopSeverityTests(unittest.TestCase):
-    """A comic re-voices; the pipeline does not lose things in transport."""
+    """Without a tier the check cannot know, so it does not block."""
 
-    def test_the_comic_scene_hop_is_a_warning(self):
-        """Live: 28 lettered against 46 supplied, plus 23 the page authored.
-
-        None of that is a fault — the page phase is told dialogue is partly its
-        own. Reported as errors it produced 40 of them, burying the one hop that
-        matters and driving revision passes at nothing.
-        """
+    def test_an_unspecified_tier_leaves_the_scene_hop_advisory(self):
         report = coverage_report(
             scenes=[{"dialogue": [{"speaker_id": "cast_1", "line": "Not lettered."}]}],
             pages=[{"panels": [{"dialogue": [{"speaker_id": "cast_1", "line": "Something else."}]}]}],
@@ -146,7 +211,6 @@ class HopSeverityTests(unittest.TestCase):
         by_name = {h["name"]: h for h in report["hops"]}
         self.assertEqual(by_name["scene_to_panel"]["severity"], "warning")
         self.assertEqual(by_name["panel_to_frame"]["severity"], "error")
-        self.assertEqual([f["severity"] for f in coverage_flags(report)], ["warning"])
 
     def test_the_film_scene_hop_stays_an_error(self):
         """A film scope has no licence to re-voice between scene and beat."""

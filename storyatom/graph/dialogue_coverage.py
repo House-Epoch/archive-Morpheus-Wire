@@ -275,6 +275,7 @@ def coverage_report(
     by_scene: dict[str, Any] | None = None,
     pages: list[dict[str, Any]] | None = None,
     frames: list[dict[str, Any]] | None = None,
+    freedom: Any = None,
 ) -> dict[str, Any]:
     """Coverage hop by hop, so a loss says where it happened.
 
@@ -300,21 +301,37 @@ def coverage_report(
     # and would have driven revision passes chasing nothing. It is a warning:
     # worth reading, never blocking.
     #
-    # From the scene into beats it stays an error. A film scope has no licence
-    # to re-voice at that step; beats place what the scene supplies.
+    # Out of a scene, the severity is the freedom tier's call, not the medium's.
+    #
+    # `dialogue_may_add` already states whether this run may put words in a
+    # character's mouth that the source did not: false at strict and balanced,
+    # true only at creative. That makes it the same question as "is supplied
+    # dialogue binding", so it is read rather than a second knob invented beside
+    # it that could disagree with the matrix printed in the agent's own prompt.
+    #
+    # This was previously a flat warning for a comic on the reasoning that a
+    # comic re-voices. Measured, it does not: a live issue at balanced lettered
+    # its supplied lines verbatim and left 18 of them out. Omission is the
+    # failure, not paraphrase, and at a tier that forbids authoring it is a
+    # fault rather than a note.
+    supplied_is_binding = bool(freedom is not None and not getattr(freedom, "dialogue_may_add", True))
+    from_scene = "error" if supplied_is_binding else "warning"
+
     if pages is not None:
         on_panels, above_panels = panel_lines(pages)
         stages.append({"name": "panels", "lines": sum(on_panels.values())})
         stages.append({"name": "above_panels", "lines": sum(above_panels.values())})
         hops = [("panel_to_frame", on_panels, placed, "error")]
         if scenes:
-            hops.insert(0, ("scene_to_panel", scene_lines(scenes), on_panels, "warning"))
+            hops.insert(0, ("scene_to_panel", scene_lines(scenes), on_panels, from_scene))
         orphaned = above_panels
     else:
         beats = beat_lines(by_scene)
         stages.append({"name": "beats", "lines": sum(beats.values())})
         hops = [("beat_to_frame", beats, placed, "error")]
         if scenes:
+            # A film scope never had a licence to re-voice here, so this stays an
+            # error even when the tier is silent about it.
             hops.insert(0, ("scene_to_beat", scene_lines(scenes), beats, "error"))
         orphaned = Counter()
 
@@ -327,6 +344,7 @@ def coverage_report(
         ],
         "orphaned_above_container": sum(orphaned.values()),
         "unresolved_excerpts": unresolved_excerpts(pages if pages is not None else by_scene),
+        "supplied_is_binding": supplied_is_binding,
     }
 
 
@@ -356,11 +374,29 @@ def coverage_flags(report: dict[str, Any]) -> list[dict[str, Any]]:
                 }
             )
         # A line placed that nothing upstream supplied is new dialogue, not a
-        # duplicate — and on a hop where authoring is licensed it is the phase
-        # doing its job. Only report the case that is actually a repetition:
-        # something supplied once and placed more than once.
+        # duplicate. Whether that is the phase doing its job or exceeding its
+        # licence is the freedom tier's call — `dialogue_may_add` is false at
+        # strict and balanced, and a run at those tiers that invents speech has
+        # departed from the source it was told to hold to.
+        #
+        # A warning rather than an error: an invented line is usable output, and
+        # the bar for blocking a pass is output the projection could not use. The
+        # loss of a supplied line clears that bar; an extra one does not.
         for entry in hop.get("duplicated") or []:
             if not entry["authored"]:
+                if report.get("supplied_is_binding"):
+                    flags.append(
+                        {
+                            "code": "dialogue_authored_beyond_freedom",
+                            "path": hop["name"],
+                            "message": (
+                                "a line was placed that the source never supplied, at a freedom "
+                                "tier where new dialogue is not permitted: "
+                                f"{entry['line'].split('::', 1)[-1][:90]!r}"
+                            ),
+                            "severity": "warning",
+                        }
+                    )
                 continue
             extra = entry["placed"] - entry["authored"]
             flags.append(

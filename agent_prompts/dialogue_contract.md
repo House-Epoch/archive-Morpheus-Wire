@@ -58,6 +58,18 @@ event or another panel.
 Dialogue the source provides is **not yours to decline.** The scene phase has already edged each line
 to a speaker; a later phase that does not place one has not trimmed it, it has lost it.
 
+**Supplied dialogue is truth.** The directive block above carries your tier's dialogue matrix —
+`add new lines`, `reword existing lines`, `fidelity`. Read it, because it binds:
+
+- Where **`reword existing lines: no`**, a supplied line goes down exactly as the source has it.
+  Point at it with coordinates and the words come across untouched; that is the easiest way to
+  comply and the only way that cannot drift.
+- Where **`add new lines: no`**, speech that is not in the source must not appear at all. Not a
+  reaction, not a beat of banter, not a line the panel seems to want. Inventing one is departing from
+  the source at a tier that told you to hold to it.
+- Only the most permissive tier lifts these. Until it does, your job with dialogue is placement and
+  lettering, not writing.
+
 This failure is invisible in the artifact. A silent shot and a shot that lost its line are the same
 picture, so nothing downstream notices, no error is raised, and the piece simply reads quieter than
 it was written. That is why the count is checked mechanically and why a drop is an error.
