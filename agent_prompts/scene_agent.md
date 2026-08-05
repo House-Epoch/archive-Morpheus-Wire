@@ -85,6 +85,34 @@ Point into enriched geography for where the scene primarily stages:
 - Put spoken lines in `excerpts.dialogue` (`dg`) and also edge them under `dialogue` with `cast_age_state`.
 - Fill lore (`lr`) / description (`ds`) arrays when applicable.
 
+## Dialogue: you are the register every later phase works from
+
+You are the first phase to see the source, so the dialogue you record is the dialogue the piece has.
+A spoken line you do not capture here is not quiet — it does not exist for the beat, page or cut
+phase, and none of them can go back and find it.
+
+- **The `DIALOGUE INDEX` in your context is the checklist.** Every spoken line in the source is
+  already located for you, with the coordinates to point at it. You are not searching for dialogue;
+  you are routing it. Every row belongs to exactly one scene, and a row you do not route reaches no
+  beat, no panel and no frame. Work through the index scene by scene and account for all of it.
+- **Capture every spoken line in the source range**, each edged to its speaker's `cast_age_state`.
+  Miss one and it is gone from the finished piece.
+- **A `dg` excerpt covers the spoken words and nothing else.** Not the attribution tag, not the
+  action around it. `Bok asked.` · `Bok caught her wrist.` · `Bok said from behind her.` are
+  narration; edged as dialogue they become balloons of stage direction on the page. Where the source
+  writes `Bok caught her wrist. “Don't go,” he said.`, the dialogue is `Don't go,` — the rest is
+  description and belongs in `ds`, not `dg`.
+- **One line, one excerpt.** Do not emit two overlapping ranges over the same speech; the second is
+  counted as a line that was never placed.
+- **Give coordinates, not text.** A source line is `{"speaker_id": ..., "excerpt": {"in": [...],
+  "out": [...]}}` with no `line` field — the pipeline resolves the words. Write `line` out in full
+  only for dialogue you author yourself under creative freedom, where there is nothing to point at.
+- **Where you declare `units`, put each line on the unit that speaks it** as well. That is what lets
+  the beat or page phase place it without re-deciding which moment it belongs to.
+- Narrated speech is still speech. "She refuses him", "they argue about the price" — a summary that
+  reports talking is a scene with dialogue in it, and your freedom tier decides whether you quote
+  what the source states or write what it only reports. What you must not do is record neither.
+
 OUTPUT JSON shape:
 {
   "scenes": [{
@@ -142,3 +170,68 @@ and a scene that omits it renders as an empty room. Beats inherit this and only 
 moment changes it, so setting it once here furnishes every shot in the scene.
 
 Empty is a real answer and often the stronger one; state it rather than leaving the field off.
+
+## The moments this scene contains (`units`)
+
+You are the only call that reads the source itself. Every phase after you works from your summary,
+so a moment you do not record is a moment that cannot be recovered — the next phase can only
+re-segment what survived the summarising, and it will guess where you knew.
+
+So write `units`: the moments this scene actually contains, in the order they play. One unit is
+**one subject doing one thing in one context**. When the subject changes, the action changes, or the
+place changes, that is the next unit.
+
+    "units": [
+      {"role": "establishment", "image": "Dusk through the lattice, striped shadow across the floorboards.", "view": "north"},
+      {"role": "action", "image": "Mei rises from the stool; the silk pools off her lap.", "cast_age_state": [{"cast_id": "cast_1", "age_id": "age_1", "state_id": "state_2"}]},
+      {"role": "dialogue", "image": "She speaks without turning, hands still on the sill.", "dialogue": [{"speaker_id": "cast_1", "line": "The lamp went out at four."}]},
+      {"role": "reaction", "image": "Lin stops mid-pour. The tea keeps running over the rim."}
+    ]
+
+Rules that decide whether the units are usable:
+
+- **One image per unit.** "She rises, crosses the room and looks down at the shop" is three units, not
+  one. Compound moments get split downstream anyway; splitting them here is how you keep control of
+  where the cuts fall.
+- **Never two `dialogue` units in a row.** Speech back to back renders as talking heads. Put the
+  listener's face, a gesture, or a held moment between them — that is what `reaction` and `weight`
+  are for.
+- **Lead a scene with `establishment`.** The space before the figures. Otherwise every later image
+  has to carry its own context.
+- **Vary `view` across consecutive units.** Pointing the camera the same way five times running
+  flattens the space. In a two-hander, alternate — each speaker gets a different background.
+- **`role` is the job the moment does**, not a shot size. `dialogue` means *this moment exists
+  because someone speaks*.
+- **`source_span`** carries the verbatim source text a unit came from, where the source has one.
+  Nothing downstream can recover it.
+
+Declaring `units` is optional and partial coverage is fine — a scene without them is segmented
+downstream as before. But a scene you have read closely enough to summarise is a scene you already
+know the shape of, and writing it down is cheaper than having it guessed.
+
+## What the parties know (`knowledge`)
+
+Wardrobe and injury are already tracked. What a character *understands* is not, and it is the axis
+most scenes actually turn on: a reveal, a lie, a secret, a misunderstanding and a piece of dramatic
+irony are all one structure — two parties holding different information.
+
+Declare `knowledge` **only where information moves**. A scene that shifts nobody's understanding has
+nothing to state, and stating it anyway is noise.
+
+    "knowledge": {
+      "entry": [{"cast_id": "cast_2", "ignorant_of": ["the lamp was never lit"]}],
+      "reveals": [{"fact": "the lamp was never lit", "to": ["cast_2", "reader"], "how": "he sees the dry wick when he lifts the glass"}],
+      "exit":  [{"cast_id": "cast_2", "knows": ["the lamp was never lit"]}]
+    }
+
+- **`reader` is a party.** Where the reader knows something a character does not, that gap *is* the
+  scene, and downstream staging can only serve it if you say it is there.
+- **Three axes, not one.** `knows` is held as true. `ignorant_of` is *shown* not to have it — say it
+  where the not-knowing is load-bearing. `believes_false` is holding the wrong thing, which is what
+  most plots run on. Leaving a fact out entirely means only that nobody has established it either way.
+- **Knowledge carries forward** between scenes without restating it, unlike wardrobe. State it when
+  it changes.
+- **Every gain needs a `reveals` that puts it there.** A character who knows something at the start
+  of a scene and did not at the end of the last one, with nothing accounting for it, is flagged as
+  knowledge gained off-page — either stage the moment they learn it or declare the reveal.
+- Use the same wording for a fact each time you name it. A paraphrase becomes a second, separate fact.

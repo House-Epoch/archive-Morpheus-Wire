@@ -446,13 +446,38 @@ def map_frame_from_parents(
         # unambiguous: a beat holding a single event has nowhere else to put it.
         beat_events = beat.get("events")
         single_event_beat = not isinstance(beat_events, list) or len(beat_events) <= 1
+        # Refusing the rollup stopped one line printing across six shots. It also
+        # opened the opposite hole: when the agent writes dialogue on the beat and
+        # on none of its events, no event qualifies and every line is dropped
+        # outright. Measured on this repo — a three-event beat carrying three
+        # authored lines placed zero of them, and nothing reported the loss,
+        # because a frame with no dialogue is indistinguishable from a silent one.
+        #
+        # A rollup no event claims is unassigned, not absent. It lands on the
+        # beat's first event, which is the wrong staging and the right count:
+        # over-placing on one shot is a note an author can fix, and a vanished
+        # line is one they cannot see. `dialogue_assignment` marks it so the
+        # coverage pass can say where the guess was made.
+        orphaned = bool(beat.get("dialogue_block")) and not any(
+            (ev.get("dialogue_block") or (ev.get("edges") or {}).get("dialogue"))
+            for ev in (beat_events if isinstance(beat_events, list) else [])
+            if isinstance(ev, dict)
+        )
+        first_event_id = None
+        if isinstance(beat_events, list) and beat_events:
+            first = beat_events[0]
+            first_event_id = first.get("id") if isinstance(first, dict) else None
+        claims_orphans = orphaned and (single_event_beat or event.get("id") == first_event_id)
+
         src_dg = (
             event.get("dialogue_block")
             or edges.get("dialogue")
-            or (beat.get("dialogue_block") if single_event_beat else None)
+            or (beat.get("dialogue_block") if single_event_beat or claims_orphans else None)
             or []
         )
         out["dialogue_block"] = normalize_dialogue_block(src_dg)
+        if claims_orphans and not single_event_beat and out["dialogue_block"]:
+            out["dialogue_assignment"] = "beat_fallback"
     out["dialogue_edges"] = out.get("dialogue_block") or []
 
     if not out.get("description_edges") and edges.get("description"):

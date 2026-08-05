@@ -467,6 +467,208 @@ def expand_excerpts_in_obj(
     return obj
 
 
+def _looks_like_a_spoken_line(obj: dict[str, Any]) -> bool:
+    """A dialogue line, as opposed to any other object carrying an excerpt.
+
+    Deliberately narrow. Excerpt coordinates hang off descriptions, scene ranges
+    and lore too, and resolving prose into a `line` field on one of those would
+    invent dialogue nobody wrote.
+    """
+    if not obj.get("excerpt") and not obj.get("source_excerpt"):
+        return False
+    # `cast_age_state` is how the scene phase attributes a line, and it is the
+    # only marker those records carry — no `speaker_id`, no `line`, just the
+    # pointer and the speaker. Omitting it from this list meant every quoted
+    # line a scene edged was skipped by the resolver and reached the page phase
+    # with no text at all. Measured on a live comic run: 46 supplied lines, none
+    # of them resolved.
+    return any(
+        key in obj
+        for key in ("speaker_id", "speaker_name", "style", "order", "cast_age_state")
+    )
+
+
+_SPEAKER_TAG = re.compile(r"^[A-ZÀ-Þ][A-ZÀ-Þ0-9 .'\-]{0,38}:\s*", re.MULTILINE)
+_QUOTED_SPAN = re.compile(r"[“\"]([^“”\"]{1,600})[”\"]")
+
+
+def spoken_text(resolved: str) -> tuple[str, int]:
+    """The words actually said inside a resolved source block, and how many voices it holds.
+
+    Why this is not just the resolved text
+    -------------------------------------
+    Excerpt coordinates are line-granular: `excerpt_line_bounds` reads `in[0]`
+    and `out[0]` only — the second element is the line's *indent*, not a column —
+    so a range always delivers whole source lines. A screenplay line carries its
+    speaker tag, and a range covering several lines carries the narration and the
+    other speakers between them. Measured on a live comic, one entry attributed
+    to a single character resolved to:
+
+        LYRA:  "This place is great!"
+        Lyra cried.
+        Kirya laughed.
+        KIRYA:  "You say that about anywhere with food and drums."
+
+    Written into `line` unchanged, that is a balloon containing a character name,
+    two stage directions and somebody else's dialogue.
+
+    So the spoken words are extracted rather than assumed. Quoted spans are the
+    reliable signal in this format; where there are none, the tag is stripped and
+    the remainder stands. The count of speaker tags is returned alongside,
+    because a block holding more than one is a range too coarse to attribute and
+    the caller should say so rather than silently keep the first voice.
+    """
+    if not resolved.strip():
+        return "", 0
+    voices = len(_SPEAKER_TAG.findall(resolved))
+    quoted = _QUOTED_SPAN.findall(resolved)
+    if quoted:
+        # The range starts on the line the agent pointed at, so the first span is
+        # the one it meant. Later spans belong to lines it swept up.
+        return quoted[0].strip(), voices
+    stripped = _SPEAKER_TAG.sub("", resolved).strip()
+    return " ".join(stripped.split()), voices
+
+
+def dialogue_candidates(grid: SourceGrid) -> list[dict[str, Any]]:
+    """Every source line that carries speech, with the coordinates to point at it.
+
+    Why compute this instead of asking
+    ----------------------------------
+    The scene phase is handed the whole grid and asked to record the dialogue in
+    it. On a 1,128-line teleplay holding 468 spoken lines, a comic run recorded
+    15 of them and another recorded 39 — three and eight percent. The phase is
+    segmenting a long source into sequences and summarising each; finding and
+    transcribing several hundred individual lines while doing that is a different
+    job, and it loses.
+
+    But finding them is not a judgement call. A speaker tag and a quoted span are
+    both mechanical, and the same regexes that repair a resolved line will locate
+    one. So the list is computed once and handed over, and the agent's job
+    becomes assignment — which scene each line belongs to — rather than
+    discovery. That is the same move `units` made: stop asking a model to
+    re-derive something already determinate.
+
+    Detection is deliberately generous. A screenplay marks speech with a tag, a
+    novel marks it with quotes, and a line missing from this list cannot be
+    routed by anyone downstream — so a false positive the agent declines to use
+    costs a row, and a false negative costs a line of the story.
+    """
+    found: list[dict[str, Any]] = []
+    for gl in grid.lines:
+        text = (gl.text or "").strip()
+        if not text:
+            continue
+        tag = _SPEAKER_TAG.match(text)
+        quoted = _QUOTED_SPAN.findall(text)
+        if not tag and not quoted:
+            continue
+        said, _ = spoken_text(text)
+        if not said:
+            continue
+        found.append(
+            {
+                "line": gl.line,
+                "speaker": tag.group(0).rstrip(": ").strip() if tag else None,
+                "said": said,
+                "excerpt": {"in": [gl.line, gl.indent], "out": [gl.line, gl.indent]},
+            }
+        )
+    return found
+
+
+def format_dialogue_index(candidates: list[dict[str, Any]], *, max_chars: int = 90_000) -> str:
+    """The index as a prompt block: one row per spoken line, with its coordinates.
+
+    Rows carry the words so the agent can tell who is speaking to whom and route
+    on sense rather than on line numbers alone. Truncation is stated rather than
+    silent — a list that quietly stops halfway reads as a source that runs out of
+    dialogue halfway.
+    """
+    if not candidates:
+        return ""
+    rows = [
+        "L%s | %s | %s" % (c["line"], c["speaker"] or "-", c["said"][:160])
+        for c in candidates
+    ]
+    body = "\n".join(rows)
+    note = ""
+    if len(body) > max_chars:
+        kept = body[:max_chars].rsplit("\n", 1)[0]
+        shown = kept.count("\n") + 1
+        note = (
+            f"\n[... {len(candidates) - shown} further lines omitted from this listing; "
+            f"they are still in the grid above and still have to be routed ...]"
+        )
+        body = kept
+    return (
+        f"\n## DIALOGUE INDEX ({len(candidates)} spoken lines in the source)\n"
+        "Where the speech is, so you do not have to hunt for it. `L<n>` is the grid line — point at "
+        "it with `{\"in\": [n, indent], \"out\": [n, indent]}` and the words are filled in for you.\n"
+        "**Record these in each scene's `dialogue`, edged to the speaker's `cast_age_state`.** The "
+        "pointer is what you add and nothing else can: this listing knows which line was spoken and "
+        "not which character id says it, nor what age or state they are in when they do. A line you "
+        "leave out is still attached to a scene by its coordinates, but it arrives with no speaker "
+        "pointer and the phase placing it has to guess.\n"
+        f"{body}{note}\n"
+    )
+
+
+def fill_dialogue_lines(obj: Any, grid: SourceGrid) -> int:
+    """Resolve `line` from the excerpt wherever the agent gave coords and no text.
+
+    Why this exists
+    ---------------
+    A quoted line was being paid for twice: once as coordinates into the source
+    grid, and again as the full text retyped into the completion. On a feature
+    that is the single largest repeated payload in the run, and the copy is the
+    less trustworthy of the two — a model retyping a paragraph of speech can
+    drop a clause or normalise a contraction, and the pipeline forbids exactly
+    that ("the full spoken text, never a paraphrase") precisely because it kept
+    happening.
+
+    Coordinates cannot drift. Where the source supplies the line, the agent
+    points at it and this fills the text in mechanically, so the output is
+    verbatim by construction rather than by instruction. Dialogue authored under
+    creative freedom has no coordinates to point at and is written out in full
+    as before.
+
+    Returns the number of lines filled. Mutates in place, because it runs over
+    whole phase documents and copying them to change one field per line is
+    wasteful at feature scale.
+    """
+    filled = 0
+    if isinstance(obj, dict):
+        if _looks_like_a_spoken_line(obj):
+            text = obj.get("line")
+            if not isinstance(text, str) or not text.strip():
+                excerpt = obj.get("excerpt") or obj.get("source_excerpt")
+                resolved = ""
+                try:
+                    resolved = (grid.resolve_excerpt(excerpt) or "").strip()
+                except Exception:
+                    # A coordinate that does not land is a broken pointer, not a
+                    # reason to fail the phase. It stays empty and the coverage
+                    # pass reports it as a line that never arrived.
+                    resolved = ""
+                if resolved:
+                    said, voices = spoken_text(resolved)
+                    if said:
+                        obj["line"] = said
+                        filled += 1
+                    if voices > 1:
+                        # Kept on the node rather than raised here, because this
+                        # function walks whole phase documents and has no remark
+                        # channel. The coverage pass reads it and reports.
+                        obj["excerpt_voices"] = voices
+        for value in obj.values():
+            filled += fill_dialogue_lines(value, grid)
+    elif isinstance(obj, list):
+        for item in obj:
+            filled += fill_dialogue_lines(item, grid)
+    return filled
+
+
 def harvest_and_stamp(
     obj: Any,
     registry: ExcerptRegistry | None = None,

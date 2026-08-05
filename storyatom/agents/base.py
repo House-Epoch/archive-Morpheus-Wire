@@ -128,6 +128,14 @@ class AgentBase:
                 # on while writing a single scene.
                 effective.directive_block(),
                 self.read_prompt("atmosphere_contract.md"),
+                # Every phase that can carry a spoken line gets the same three
+                # rules — point at source rather than retyping it, place a line
+                # on the moment that speaks it, lose none of them. Kept as one
+                # contract in the stable prefix rather than copied into the
+                # scene, beat, page and cut prompts, because four copies of a
+                # rule is four places for it to drift, and the beat prompt
+                # drifting from the pipeline is exactly what dropped dialogue.
+                self.read_prompt("dialogue_contract.md"),
                 self.read_prompt("context_contract.md"),
                 format_excerpt_system_help(),
                 role_prompt.strip(),
@@ -194,14 +202,26 @@ class AgentBase:
                     + "\n```\n"
                 )
         system = self.build_system(role_prompt, freedom, scope, effective_policy)
-        user = ""
+        # Source grid first, slice second — ordered for the prompt cache, not for
+        # reading order.
+        #
+        # Providers cache on a matching *prefix*. The source grid is the same
+        # text for every call in a run; the slice is rebuilt per call and is
+        # different every time. With the slice in front, the first token of the
+        # user message differed on every call, so nothing after it could ever
+        # match a cached prefix — including the grid, which is the largest and
+        # most stable block we send. A pages call runs into six figures of
+        # characters and paid full price for that grid on every pass while
+        # `conv_id` was already set for caching.
+        #
+        # Nothing about the instruction changes: the OUTPUT INSTRUCTION below
+        # still names which block binds and which is read-only, and the agent is
+        # told what it is looking at either way.
+        user = f"## {source_label}\n" + source_grid + "\n\n"
         if context_block.strip():
             user += "## GRAPH / AGENT CONTEXT\n" + context_block.strip() + "\n\n"
         user += (
-            f"## {source_label}\n"
-            + source_grid
-            + "\n\n"
-            + "## OUTPUT INSTRUCTION\n"
+            "## OUTPUT INSTRUCTION\n"
             + "Return ONE complete JSON object now. Prefer fuller lists and richer prose fields "
             + "over short stubs when creative freedom/scope allow. Close all brackets.\n"
             + "Honor DIRECT TARGET only when a slice is provided; use ANCESTORS / "
