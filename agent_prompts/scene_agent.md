@@ -142,3 +142,68 @@ and a scene that omits it renders as an empty room. Beats inherit this and only 
 moment changes it, so setting it once here furnishes every shot in the scene.
 
 Empty is a real answer and often the stronger one; state it rather than leaving the field off.
+
+## The moments this scene contains (`units`)
+
+You are the only call that reads the source itself. Every phase after you works from your summary,
+so a moment you do not record is a moment that cannot be recovered — the next phase can only
+re-segment what survived the summarising, and it will guess where you knew.
+
+So write `units`: the moments this scene actually contains, in the order they play. One unit is
+**one subject doing one thing in one context**. When the subject changes, the action changes, or the
+place changes, that is the next unit.
+
+    "units": [
+      {"role": "establishment", "image": "Dusk through the lattice, striped shadow across the floorboards.", "view": "north"},
+      {"role": "action", "image": "Mei rises from the stool; the silk pools off her lap.", "cast_age_state": [{"cast_id": "cast_1", "age_id": "age_1", "state_id": "state_2"}]},
+      {"role": "dialogue", "image": "She speaks without turning, hands still on the sill.", "dialogue": [{"speaker_id": "cast_1", "line": "The lamp went out at four."}]},
+      {"role": "reaction", "image": "Lin stops mid-pour. The tea keeps running over the rim."}
+    ]
+
+Rules that decide whether the units are usable:
+
+- **One image per unit.** "She rises, crosses the room and looks down at the shop" is three units, not
+  one. Compound moments get split downstream anyway; splitting them here is how you keep control of
+  where the cuts fall.
+- **Never two `dialogue` units in a row.** Speech back to back renders as talking heads. Put the
+  listener's face, a gesture, or a held moment between them — that is what `reaction` and `weight`
+  are for.
+- **Lead a scene with `establishment`.** The space before the figures. Otherwise every later image
+  has to carry its own context.
+- **Vary `view` across consecutive units.** Pointing the camera the same way five times running
+  flattens the space. In a two-hander, alternate — each speaker gets a different background.
+- **`role` is the job the moment does**, not a shot size. `dialogue` means *this moment exists
+  because someone speaks*.
+- **`source_span`** carries the verbatim source text a unit came from, where the source has one.
+  Nothing downstream can recover it.
+
+Declaring `units` is optional and partial coverage is fine — a scene without them is segmented
+downstream as before. But a scene you have read closely enough to summarise is a scene you already
+know the shape of, and writing it down is cheaper than having it guessed.
+
+## What the parties know (`knowledge`)
+
+Wardrobe and injury are already tracked. What a character *understands* is not, and it is the axis
+most scenes actually turn on: a reveal, a lie, a secret, a misunderstanding and a piece of dramatic
+irony are all one structure — two parties holding different information.
+
+Declare `knowledge` **only where information moves**. A scene that shifts nobody's understanding has
+nothing to state, and stating it anyway is noise.
+
+    "knowledge": {
+      "entry": [{"cast_id": "cast_2", "ignorant_of": ["the lamp was never lit"]}],
+      "reveals": [{"fact": "the lamp was never lit", "to": ["cast_2", "reader"], "how": "he sees the dry wick when he lifts the glass"}],
+      "exit":  [{"cast_id": "cast_2", "knows": ["the lamp was never lit"]}]
+    }
+
+- **`reader` is a party.** Where the reader knows something a character does not, that gap *is* the
+  scene, and downstream staging can only serve it if you say it is there.
+- **Three axes, not one.** `knows` is held as true. `ignorant_of` is *shown* not to have it — say it
+  where the not-knowing is load-bearing. `believes_false` is holding the wrong thing, which is what
+  most plots run on. Leaving a fact out entirely means only that nobody has established it either way.
+- **Knowledge carries forward** between scenes without restating it, unlike wardrobe. State it when
+  it changes.
+- **Every gain needs a `reveals` that puts it there.** A character who knows something at the start
+  of a scene and did not at the end of the last one, with nothing accounting for it, is flagged as
+  knowledge gained off-page — either stage the moment they learn it or declare the reveal.
+- Use the same wording for a fact each time you name it. A paraphrase becomes a second, separate fact.

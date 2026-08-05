@@ -193,6 +193,7 @@ came from. A line you wrote yourself has no coordinate; omit the field rather th
 | `image` | one concrete visual moment, present tense. Required on every shot. |
 | `source_event_id` | the key event in the supplied graph this image is drawn from — where in the **story** it comes from, which is not where it sits in the **cut**. Required on every shot; it is what makes the reordering checkable. |
 | `pace` | one term from `still · suspended · slow · measured · deliberate · building · quick · urgent · breakneck`. The escalation must reach `quick` or faster. |
+| `role` | the job the moment does: `establishment · motion · action · dialogue · reaction · weight · transition`. Not a shot size — `dialogue` means *this shot exists because someone speaks*. Never two `dialogue` shots in a row; the listener's face or a held beat belongs between them. A cut with no `weight` shot never stops, and a cut that never stops has no turn. |
 | `montage_run` | `true` groups a shot with its neighbours into one compressed run. At least one run in the escalation must carry several shots — that run *is* the montage. |
 | `main_location_id` / `sub_location` | must already exist in the supplied graph. |
 | `cast[].sector` / `facing` | six directions only: `northwest · north · northeast · southeast · south · southwest`. Where they stand and where they look. Downstream shots inherit this and never re-decide it, so it must be right here. |
@@ -209,3 +210,21 @@ came from. A line you wrote yourself has no coordinate; omit the field rather th
 - Place cast against fixtures the sub_location's directional views actually describe.
 - Give a shot the `time_of_day` its image needs, not the story's.
 - `assumptions` records anything you inferred that the graph did not state. Leave it `[]` if nothing.
+
+## State the information decision (`knowledge`)
+
+*It withholds* and *it sells a question* are the same decision seen from two sides, and until it is
+written down it cannot be checked — only admired or regretted after the fact. So name both halves:
+
+    "knowledge": {
+      "discloses": ["a woman is hunting the man who raised her", "the town is already emptying"],
+      "withholds": ["that he knows she is coming", "which of them survives the bridge"]
+    }
+
+- **`discloses`** is what the viewer walks away holding. This is the promise; it is why they watch.
+- **`withholds`** is what the piece contains and this cut keeps — the turn, the identity, the cost.
+
+A fact cannot sit on both sides. A cut with nothing in `withholds` has shown the piece and left no
+reason to see it; a cut with nothing in `discloses` has promised nothing and given no reason either.
+Naming both is what turns "does it give too much away" from a matter of taste into something the run
+can report on.

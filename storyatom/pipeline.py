@@ -13,6 +13,13 @@ from storyatom.agents.base import AgentBase
 from storyatom.config import Config
 from storyatom.graph.atmosphere import atmosphere_prompt_block, world_atmosphere
 from storyatom.graph.coalesce import coalesce
+from storyatom.graph.knowledge import (
+    knowledge_flags,
+    knowledge_ledger,
+    knowledge_summary,
+    normalize_scene_knowledge,
+)
+from storyatom.graph.units import normalize_units, unit_flags
 from storyatom.ingest.grid import SourceGrid
 from storyatom.ingest.multi import load_grid
 from storyatom.policy import RunPolicy, ScopePolicy, resolve_policy
@@ -1201,6 +1208,49 @@ class PipelineOrchestrator:
         # No truncation here either — the loop simply stops asking. Overage is
         # reported by scope adherence at package time.
         collected = normalize_scene_ids(collected)
+
+        # Units and knowledge are cleaned here, in the phase that authored them,
+        # rather than in whichever phase later reads them.
+        #
+        # Both are optional declarations, so the only thing this can do is clean
+        # what arrived and report what did not survive. Normalising downstream
+        # instead would mean the comic path and the two film paths each did it
+        # separately, which is how two copies of one rule drift apart — and the
+        # remarks would surface against `pages` or `beats`, blaming the phase
+        # that read the declaration rather than the one that wrote it.
+        structure_remarks: list[dict[str, Any]] = []
+        for scene in collected:
+            scene_path = scene.get("id") or "scene"
+            declared = normalize_units(
+                scene.get("units"),
+                remarks=structure_remarks,
+                path=f"{scene_path}.units",
+            )
+            if declared:
+                scene["units"] = declared
+                structure_remarks.extend(
+                    unit_flags(declared, container_id=scene_path, scope_key=scope)
+                )
+            else:
+                # An absent declaration is not a defect — it is a scene authored
+                # the way every scene was authored before this existed, and the
+                # structural phase still derives its own atoms downstream. Drop
+                # the empty key so nothing reads `units: []` as "declared none".
+                scene.pop("units", None)
+
+            block = normalize_scene_knowledge(
+                scene.get("knowledge"),
+                remarks=structure_remarks,
+                path=f"{scene_path}.knowledge",
+            )
+            if block:
+                scene["knowledge"] = block
+            else:
+                scene.pop("knowledge", None)
+
+        ledger = knowledge_ledger(collected)
+        structure_remarks.extend(knowledge_flags(collected, ledger))
+
         out = {
             "scenes": collected,
             "assumptions": assumptions,
@@ -1208,10 +1258,70 @@ class PipelineOrchestrator:
             "scene_ceiling": ceiling,
             "passes": pass_i + 1,
         }
+        if any(scene.get("knowledge") for scene in collected):
+            # Only carried when something was declared. An empty ledger in the
+            # graph would read as "no information moves in this story", which is
+            # a claim about the story rather than about what was written down.
+            out["knowledge_ledger"] = ledger
+            out["knowledge_summary"] = knowledge_summary(ledger)
+        if structure_remarks:
+            out["structure_remarks"] = structure_remarks
+            for remark in structure_remarks:
+                log.info(
+                    "SCENES structure %s %s: %s",
+                    remark.get("severity", "info"),
+                    remark.get("code", ""),
+                    remark.get("message", ""),
+                )
         out = self._harvest_excerpts(out)
         self.agents.dump_phase("scenes", out, P.GRAPH_SCENES)
         self.project.update_status(progress_pct=68)
         return out
+
+    @staticmethod
+    def _authored_structure_directive(scenes: list[dict[str, Any]], scope_key: str) -> str:
+        """Tell a structural phase how to treat boundaries the author already set.
+
+        The point of the declaration is that the phase reading it stops deciding
+        where moments begin. Without this block the units arrive as one more
+        field to weigh, and the phase re-segments anyway — which is the behaviour
+        the declaration exists to replace, now costing an extra payload.
+
+        Silent when nothing was declared, so a scope or a run that never used
+        this reads exactly as it did before.
+        """
+        from storyatom.graph.units import unit_noun
+
+        declared = [s for s in scenes if s.get("units")]
+        if not declared:
+            return ""
+
+        noun = unit_noun(scope_key)
+        plural = unit_noun(scope_key, plural=True)
+        total = sum(len(s["units"]) for s in declared)
+        block = (
+            f"\n## AUTHORED MOMENTS ({total} across {len(declared)} sequences)\n"
+            f"These sequences carry `units` — the moments their author already decided on, in "
+            f"order. They are boundaries, not suggestions: one unit becomes one {noun}. Do not "
+            f"merge two, split one, reorder them, or add a {noun} between them. The writing call "
+            "held the source text when it drew these lines; you are reading a summary of that "
+            "same material, so re-segmenting here can only lose what the summary dropped.\n"
+            f"Your job on a declared unit is everything it did not fix: staging, framing, the "
+            "state pointers, lighting, how it sits with its neighbours. Where a unit names a "
+            "`view` or a `sub_location`, honour it.\n"
+            f"Sequences with no `units` are undeclared — segment those yourself as you always "
+            f"have, and keep your {plural} consistent in density with the declared ones.\n"
+        )
+
+        if any(s.get("knowledge") for s in scenes):
+            block += (
+                "`knowledge` states what each party understands at that sequence's edges, and "
+                "'reader' is one of the parties. Where a sequence reveals something, the moment "
+                "that delivers it is the one to give weight to — a reveal cut small reads as a "
+                "restatement. Where the reader knows what a character does not, that gap is the "
+                "point of the scene and the staging should let it show.\n"
+            )
+        return block
 
     @staticmethod
     def _cut_shape_brief(policy, key_events: int = 0) -> str:
@@ -1555,11 +1665,18 @@ class PipelineOrchestrator:
                         "summary": s.get("summary"),
                         "atmosphere": s.get("atmosphere"),
                         "entities": s.get("entities"),
+                        # Carried only when the sequence declared them. The keys
+                        # are dropped rather than sent empty, because `units: []`
+                        # would read as "this sequence contains no moments"
+                        # instead of "nobody wrote any down".
+                        **({"units": s.get("units")} if s.get("units") else {}),
+                        **({"knowledge": s.get("knowledge")} if s.get("knowledge") else {}),
                     }
                     for s in scenes
                 ],
                 ensure_ascii=False,
             )[:90_000]
+            + self._authored_structure_directive(scenes, policy.scope.key)
             + self._cast_pointer_block(entities)
             + "\n## SUB_LOCATION GEOGRAPHY (place panels against fixtures these views describe)\n"
             + json.dumps(thin_location_enrichments(entities, location_ids), ensure_ascii=False)[:40_000]
@@ -1836,6 +1953,11 @@ class PipelineOrchestrator:
                         )
                         + f"## ADJACENT CONTINUITY\n{json.dumps(self._adjacent_scenes(scenes, scene_index), ensure_ascii=False)}\n"
                         + (f"\n## COMMITTED BEAT IDS\n{[b.get('id') for b in committed]}\n" if committed else "")
+                        # DIRECT TARGET already carries this scene's `units`, so
+                        # the data is present either way. What it does not carry
+                        # is that they bind — and a field the agent is left to
+                        # weigh is a field it re-segments around.
+                        + self._authored_structure_directive([sc], policy.scope.key)
                     )
                     data = await self.agents.run_json(
                         role=f"BEAT:{sid}:p{pass_i}",

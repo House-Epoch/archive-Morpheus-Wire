@@ -106,12 +106,115 @@
           },
           "line": "It's pulling under the third piling."
         }
-      ]
+      ],
+      "units": [
+        {
+          "role": "establishment",
+          "image": "Fog sits on the pier boards; the pilings go down into water that shows nothing.",
+          "view": "north",
+          "sub_location": {
+            "id": "subloc_pier_face",
+            "name": "pier face"
+          },
+          "source_span": "The fog had come in early and the pier ended in it."
+        },
+        {
+          "role": "motion",
+          "image": "Lila comes up the boards, coat streaming, one hand flat over the compass in her pocket.",
+          "cast_age_state": [
+            {
+              "cast_id": "cast_1",
+              "age_id": "age_1",
+              "state_id": "state_on_duty"
+            }
+          ],
+          "view": "south"
+        },
+        {
+          "role": "dialogue",
+          "image": "She stops beside Marco without looking at him, eyes on the water.",
+          "cast_age_state": [
+            {
+              "cast_id": "cast_1",
+              "age_id": "age_1",
+              "state_id": "state_on_duty"
+            },
+            {
+              "cast_id": "cast_2",
+              "age_id": "age_2",
+              "state_id": "state_on_duty"
+            }
+          ],
+          "view": "south",
+          "dialogue": [
+            {
+              "speaker_id": "cast_1",
+              "line": "It's pulling under the third piling."
+            }
+          ]
+        },
+        {
+          "role": "reaction",
+          "image": "Marco's jaw sets. He does not ask how she knows.",
+          "cast_age_state": [
+            {
+              "cast_id": "cast_2",
+              "age_id": "age_2",
+              "state_id": "state_on_duty"
+            }
+          ],
+          "view": "north"
+        },
+        {
+          "role": "action",
+          "image": "The compass needle swings hard and holds, pointing down through the boards.",
+          "prop_state": [
+            {
+              "prop_id": "prop_1",
+              "state_id": "state_compass_active"
+            }
+          ]
+        },
+        {
+          "role": "weight",
+          "image": "Neither of them moves. Below, something takes the light and gives none back.",
+          "view": "south"
+        }
+      ],
+      "knowledge": {
+        "entry": [
+          {
+            "cast_id": "cast_2",
+            "ignorant_of": [
+              "the compass answers to Lila and not to him"
+            ]
+          }
+        ],
+        "reveals": [
+          {
+            "fact": "the compass answers to Lila and not to him",
+            "to": [
+              "reader"
+            ],
+            "how": "the needle moves before she has drawn it from her pocket"
+          }
+        ],
+        "exit": [
+          {
+            "cast_id": "cast_2",
+            "believes_false": [
+              "the compass answers to whoever carries it"
+            ]
+          }
+        ]
+      }
     }
   ],
   "assumptions": [
     "When sn scene range is supplied, summary may still debrief; when sn is absent, summary is required",
-    "When dg dialogue is not supplied, write dialogue under creative freedom and edge speakers to cast_age_state"
+    "When dg dialogue is not supplied, write dialogue under creative freedom and edge speakers to cast_age_state",
+    "units are the moments this scene contains, in order — one subject, one action, one context each; downstream renders one unit as one event, panel or shot depending on scope",
+    "knowledge is declared only where information moves; the reader is a party, and the gap between what the reader holds and what a character holds is the scene's irony"
   ],
   "has_more": false
 }

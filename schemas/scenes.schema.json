@@ -245,6 +245,146 @@
                 }
               }
             }
+          },
+          "units": {
+            "type": "array",
+            "description": "The renderable atoms this scene contains, in the order they play. Optional: a scene that declares none is derived downstream exactly as before. Declaring them moves the boundary decision into the call that still has the source in front of it, so the structural phase enriches what you wrote instead of re-deciding it. One unit = one subject doing one thing in one context. Your scope renders these as events (film), panels (comic) or shots (trailer).",
+            "items": {
+              "type": "object",
+              "required": [
+                "image"
+              ],
+              "properties": {
+                "image": {
+                  "type": "string",
+                  "description": "What is seen. One moment, not a compound of two."
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "establishment",
+                    "motion",
+                    "action",
+                    "dialogue",
+                    "reaction",
+                    "weight",
+                    "transition"
+                  ],
+                  "description": "The job this moment does. Not a shot type: 'dialogue' means the moment exists because someone speaks. Never stack two dialogue units back to back — the listener's face or a gesture belongs between them."
+                },
+                "cast_age_state": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "cast_id"
+                    ],
+                    "properties": {
+                      "cast_id": {
+                        "type": "string"
+                      },
+                      "age_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "state_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "prop_state": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "prop_id"
+                    ],
+                    "properties": {
+                      "prop_id": {
+                        "type": "string"
+                      },
+                      "state_id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "sub_location": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "view": {
+                  "type": "string",
+                  "description": "Which of the sub_location's directional views this moment faces. Vary it across consecutive units — pointing the camera the same way for five moments running flattens the space."
+                },
+                "dialogue": {
+                  "type": "array",
+                  "description": "Lines spoken in this moment, each naming a speaker present in this unit's cast."
+                },
+                "source_span": {
+                  "type": "string",
+                  "description": "The verbatim source text this moment was drawn from. Only this call still has the source in front of it; downstream the span is unrecoverable."
+                }
+              }
+            }
+          },
+          "knowledge": {
+            "type": "object",
+            "description": "What the parties to this scene understand. Declare it only where information moves — a scene that shifts nobody's understanding has nothing to state. 'reader' is a valid holder alongside cast_* ids, because the gap between what the reader holds and what a character holds is what makes a scene ironic, suspenseful or a reveal.",
+            "properties": {
+              "entry": {
+                "$ref": "#/$defs/knowledge_holding"
+              },
+              "exit": {
+                "$ref": "#/$defs/knowledge_holding"
+              },
+              "reveals": {
+                "type": "array",
+                "description": "Information that moves during this scene. A fact a character holds without a reveal that put it there reads as knowledge gained off-page.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "fact",
+                    "to"
+                  ],
+                  "properties": {
+                    "fact": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "cast_* ids, and/or 'reader'"
+                    },
+                    "how": {
+                      "type": "string",
+                      "description": "What in the scene delivers it — the line, the object, the thing witnessed."
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -256,6 +396,45 @@
       "type": "array",
       "items": {
         "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "knowledge_holding": {
+      "type": "array",
+      "description": "What each party holds at this boundary. The three axes are distinct on purpose: an empty knows cannot tell 'nobody has said' from 'shown not to know' from 'believes the opposite', and collapsing them makes every lie read as a continuity break.",
+      "items": {
+        "type": "object",
+        "required": [
+          "cast_id"
+        ],
+        "properties": {
+          "cast_id": {
+            "type": "string",
+            "description": "A cast_* id, or 'reader' for the audience."
+          },
+          "knows": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Facts held as true. Knowledge carries forward between scenes unless something removes it — unlike wardrobe, you do not need to restate it every scene."
+          },
+          "ignorant_of": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Facts this party is shown not to have. Say it where the not-knowing is load-bearing; leaving it out means only that nobody has established it either way."
+          },
+          "believes_false": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Facts this party holds wrongly. A false belief is not absent knowledge — it is what most plots actually run on."
+          }
+        }
       }
     }
   }
