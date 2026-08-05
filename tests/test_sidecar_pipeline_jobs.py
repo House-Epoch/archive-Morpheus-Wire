@@ -195,6 +195,25 @@ def test_build_pipeline_job_command_schedules_comic_pages_for_comic_scopes(tmp_p
     assert "--comic-pages" not in no_graph
 
 
+def test_build_pipeline_job_command_reads_the_scope_selection_without_a_graph(
+    tmp_path: Path,
+) -> None:
+    """A comic selection routes the phase-6 ladder with no graph on this pod.
+
+    The command is built on the web pod, which may hold a replica that never
+    hydrated `graph/narrative_graph.v5.json` (the worker pod runs the phases).
+    The missing scalar used to default the primary to film and get prepended to
+    the selection, so a comic-only project was handed `--compat-through-export`
+    and the clip render lane -- the film pipeline, for a project whose only
+    deliverable is a printed page.
+    """
+    comic_only = _phase6_command(
+        _ensemble_project(tmp_path / "comic", scope=None, project_scopes=["comic"])
+    )
+    assert "--comic-pages" in comic_only
+    assert "--compat-through-export" not in comic_only
+
+
 def test_build_pipeline_job_command_accepts_v31_migration_alias(tmp_path: Path) -> None:
     project = tmp_path / "project_1"
     source_dir = project / "source_files"

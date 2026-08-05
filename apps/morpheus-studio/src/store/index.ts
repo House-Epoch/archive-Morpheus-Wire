@@ -3,6 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { SkeletonAPI, precacheWorkspaceMedia } from '../services/api';
 import type {
   Project,
+  ProjectScope,
   ProjectStatus,
   CreativeConcept,
   SkeletonPlan,
@@ -146,6 +147,7 @@ interface MorpheusState {
   selectProject: (project: Project | null) => void;
   updateProjectStatus: (projectId: string, status: ProjectStatus) => void;
   updateProjectProgress: (projectId: string, progress: number) => void;
+  updateProjectScopes: (projectId: string, scopes: ProjectScope[]) => void;
   // True when the user explicitly clicked "back to projects". Persisted so
   // page reloads don't undo the user's intent. The bridge reconciliation
   // effect in App.tsx checks this flag before auto-selecting the active
@@ -476,6 +478,25 @@ export const useMorpheusStore = create<MorpheusState>()(
           currentProject: { ...currentProject, progress },
           projects: get().projects.map((p) =>
             p.id === projectId ? { ...p, progress } : p
+          ),
+        });
+      },
+      // The scope the backend just accepted. The wizard is where a project's
+      // scope is chosen, but the summary that carries it into the workspace
+      // (tab strip, page strip vs video timeline, gate copy) is fetched before
+      // that choice exists -- and a summary served off the durable row is
+      // whatever creation defaulted to. Without this the studio ran the film
+      // shell over a comic until a workspace snapshot happened to correct it.
+      updateProjectScopes: (projectId, scopes) => {
+        const { currentProject } = get();
+        if (!currentProject) return;
+        if (currentProject.id !== projectId) return;
+        if (!scopes.length) return;
+        const patch = { projectScope: scopes[0], projectScopes: scopes };
+        set({
+          currentProject: { ...currentProject, ...patch },
+          projects: get().projects.map((p) =>
+            p.id === projectId ? { ...p, ...patch } : p
           ),
         });
       },
@@ -1025,6 +1046,7 @@ export const useProjectSlice = () =>
     selectProject: s.selectProject,
     updateProjectStatus: s.updateProjectStatus,
     updateProjectProgress: s.updateProjectProgress,
+    updateProjectScopes: s.updateProjectScopes,
     userDismissedAutoSelect: s.userDismissedAutoSelect,
     setUserDismissedAutoSelect: s.setUserDismissedAutoSelect,
   }));

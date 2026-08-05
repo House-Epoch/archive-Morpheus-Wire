@@ -151,13 +151,19 @@ def _renders_frame_images(
     Same shape as :func:`ensemble_renders_video` / :func:`ensemble_renders_comic`,
     with a short-circuit on the graph's scalar primary scope first: this runs on
     every status poll, and only a comic-primary project reaches the config read.
+
+    The short-circuit requires a scope the graph actually carries. An absent
+    one is not evidence of film -- a graph that has not been stamped (or a
+    replica that has not hydrated it) says nothing about the scope, and
+    defaulting it to film here answered "yes, render frames" for a comic
+    without ever reading the selection that says otherwise.
     """
     from pipeline.ensemble.media_plan import FRAME_RENDER_SCOPES
     from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
 
     project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
-    primary = str(project.get("scope") or "").strip().lower() or "film"
-    if primary in FRAME_RENDER_SCOPES:
+    primary = str(project.get("scope") or "").strip().lower()
+    if primary and primary in FRAME_RENDER_SCOPES:
         return True
     config = read_onboarding_config(Path(project_dir)) if project_dir is not None else {}
     return bool(FRAME_RENDER_SCOPES & set(active_project_scopes(config, primary)))
