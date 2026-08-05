@@ -57,6 +57,7 @@ PROJECT_SCOPES = ("film", "short_story", "comic", "trailer")
 # renderer's _resolve_style_prefix actually uses — keeping a second copy here
 # let the same media_style slug produce a different prefix per creation path.
 from pipeline.graph.prompt_assembler import MEDIA_STYLE_PREFIX
+from pipeline.media_style import default_media_style_for_scope
 
 # Display name → slug mapping for UI/CLI
 MEDIA_STYLE_DISPLAY = {
@@ -95,7 +96,10 @@ def create_project(
     beat_budget: int | str | None = None,
     project_scope: str = "film",
     project_scopes: list[str] | tuple[str, ...] | None = None,
-    media_style: str = "live_clear",
+    # None -> the scope's own default. A literal here would have to be one
+    # medium, and it was live-action photography for every scope including
+    # comic (see media_style.DEFAULT_MEDIA_STYLE_BY_SCOPE).
+    media_style: str | None = None,
     pipeline_type: str = "story_upload",
 ) -> Path:
     project_dir = PROJECTS_DIR / project_id
@@ -139,6 +143,10 @@ def create_project(
     # Internal v1 readers still consume frameBudget during the cutover. Keep a
     # mechanical six-frames-per-beat alias; BeatBudget is the public authority.
     normalized_budget = None if normalized_beat_budget is None else normalized_beat_budget * 6
+
+    # Resolved after the scopes are validated, so the primary scope picks it.
+    if not media_style:
+        media_style = default_media_style_for_scope(scopes[0])
 
     # Validate media style
     if media_style not in MEDIA_STYLE_PREFIX:
@@ -278,9 +286,10 @@ def main():
         choices=list(PROJECT_SCOPES),
         help="Active project scopes (multi-select); overrides --project-scope when given",
     )
-    parser.add_argument("--media-style", default="live_clear",
+    parser.add_argument("--media-style", default=None,
                         choices=list(MEDIA_STYLE_PREFIX.keys()),
-                        help="Media style determines image generation prefix")
+                        help="Media style determines image generation prefix "
+                             "(default: the scope's own — western_comic for a comic)")
     parser.add_argument("--pipeline-type", default="story_upload",
                         choices=["story_upload", "pitch_idea", "music_video"],
                         help="Pipeline entry type")

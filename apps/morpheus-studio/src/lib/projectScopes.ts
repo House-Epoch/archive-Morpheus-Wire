@@ -14,7 +14,7 @@
 
 import { BookOpen, BookText, Clapperboard, Film } from 'lucide-react';
 
-import type { ProjectScope } from '../types';
+import type { MediaStyle, ProjectScope } from '../types';
 
 // The card carries the scope name and nothing else. The blurbs that used to
 // sit under each name described pipeline internals — panel batching, beat
@@ -53,6 +53,32 @@ export function showsComicPageStrip(
     .map((scope) => String(scope || '').trim().toLowerCase())
     .filter(Boolean);
   return active.length > 0 && active.every((scope) => scope === 'comic');
+}
+
+/**
+ * The style a project of this scope starts on, before the user picks one.
+ *
+ * Mirrors pipeline/media_style.DEFAULT_MEDIA_STYLE_BY_SCOPE — asserted by
+ * projectScopes.test.ts against the Python table, the same way the scope
+ * vocabulary itself is kept in step.
+ *
+ * `live_clear` is live-action photography, and it was the default for every
+ * scope. A comic is drawn, so it came out photographic rather than inked, and
+ * `live_clear` additionally puts it through live-action upscaling. Only scopes
+ * whose medium contradicts the default appear here — a film, a short story and
+ * a trailer are all shot, so they keep it.
+ */
+const DEFAULT_MEDIA_STYLE_BY_SCOPE: Partial<Record<ProjectScope, MediaStyle>> = {
+  comic: 'western_comic',
+};
+
+export const DEFAULT_MEDIA_STYLE: MediaStyle = 'live_clear';
+
+export function defaultMediaStyleForScope(
+  scope: ProjectScope | string | null | undefined,
+): MediaStyle {
+  const key = String(scope || '').trim().toLowerCase() as ProjectScope;
+  return DEFAULT_MEDIA_STYLE_BY_SCOPE[key] ?? DEFAULT_MEDIA_STYLE;
 }
 
 /**

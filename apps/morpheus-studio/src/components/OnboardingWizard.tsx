@@ -19,7 +19,7 @@ import {
 import type { CreativityLevel, MediaStyle, ProjectScope, SourceDocument, VisualReferenceSeed, VisualReferenceType } from '../types';
 import { MEDIA_STYLES } from '../types';
 import { PIPELINE_WORKER_NAMES } from '../lib/pipelineDisplay';
-import { PROJECT_SCOPE_OPTIONS } from '../lib/projectScopes';
+import { PROJECT_SCOPE_OPTIONS, defaultMediaStyleForScope } from '../lib/projectScopes';
 import { getPaymentConfigQuiet } from '../lib/economyApi';
 
 const creativityLevels: { 
@@ -159,7 +159,6 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
   // from onboarding_config.initialDescription), and the wizard's submit
   // overwrites this with the real concept text.
   const [ideaText, setIdeaText] = useState(() => currentProject?.description ?? '');
-  const [selectedMediaStyle, setSelectedMediaStyle] = useState<MediaStyle>('live_clear');
   // A project is one scope. Stored as a list because legacy rows carry
   // several and every backend reader is written against a list.
   const [projectScopes, setProjectScopes] = useState<ProjectScope[]>(() =>
@@ -167,6 +166,16 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
       ? currentProject.projectScopes
       : [currentProject?.projectScope ?? 'film'],
   );
+  const [selectedMediaStyle, setSelectedMediaStyle] = useState<MediaStyle>(() =>
+    defaultMediaStyleForScope(
+      currentProject?.projectScopes?.[0] ?? currentProject?.projectScope,
+    ),
+  );
+  // Visual language is chosen on step 1, the scope on step 2 — so the style
+  // default cannot read the scope when it is first shown. Track whether the
+  // user actually picked a style: while they have not, the scope they choose
+  // next sets it, and once they have, nothing overrides them.
+  const [mediaStyleTouched, setMediaStyleTouched] = useState(false);
   const [showMediaStylePicker, setShowMediaStylePicker] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -323,6 +332,12 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
   // Selection just stops producing more than one.
   const selectProjectScope = (scopeId: ProjectScope) => {
     setProjectScopes([scopeId]);
+    // The scope is the project's medium, so it owns the starting style — a
+    // comic that kept the live-action default rendered every page as
+    // photography. An explicit pick is never overwritten.
+    if (!mediaStyleTouched) {
+      setSelectedMediaStyle(defaultMediaStyleForScope(scopeId));
+    }
   };
 
   const handleNext = async () => {
@@ -736,6 +751,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
                             data-testid={`media-style-${style.id}`}
                             onClick={() => {
                               setSelectedMediaStyle(style.id);
+                              setMediaStyleTouched(true);
                               setShowMediaStylePicker(false);
                             }}
                             className={`media-style-option ${selectedMediaStyle === style.id ? 'selected' : ''}`}
