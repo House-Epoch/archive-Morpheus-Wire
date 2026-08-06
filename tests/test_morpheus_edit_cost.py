@@ -205,6 +205,31 @@ def test_narrowing_re_derives_clips_and_pages_from_surviving_frames() -> None:
     assert scope.page_ids == ()
 
 
+def test_scene_filter_accepts_a_real_scene_id_not_just_a_beat_id() -> None:
+    """v5 frames carry scene_id and beat_id as distinct fields.
+
+    The legacy sweep's `scene_id` argument was beat-keyed, so filtering only on
+    beat_id meant a caller passing an actual scene id priced zero frames and
+    read it as "nothing to do" rather than "wrong key". A live project has 2
+    scenes across 7 beats, so the two are not interchangeable.
+    """
+    graph = build_graph()
+
+    by_beat = resolve_edit_scope(
+        graph, kind="entity", target_id="cast_nova", scene_id="beat_1"
+    )
+    by_scene = resolve_edit_scope(
+        graph, kind="entity", target_id="cast_nova", scene_id="scene_1"
+    )
+
+    assert by_beat.frame_ids, "beat-keyed filter must keep working"
+    assert by_scene.frame_ids == by_beat.frame_ids
+    # And a genuinely unknown key still narrows to nothing.
+    assert resolve_edit_scope(
+        graph, kind="entity", target_id="cast_nova", scene_id="scene_absent"
+    ).frame_ids == ()
+
+
 def test_state_tag_matching_nothing_yields_zero_frames_and_a_note() -> None:
     graph = build_graph()
     scope = resolve_edit_scope(

@@ -290,7 +290,18 @@ def resolve_edit_scope(
 
     scene_filter = str(scene_id or "").strip()
     if scene_filter:
-        frame_ids = [fid for fid in frame_ids if frames_by_id[fid].beat_id == scene_filter]
+        # Match either key. The legacy sweep's `scene_id` argument was always
+        # beat-keyed, and the propagate tool still documents it that way, but on
+        # v5 a frame carries a real `scene_id` distinct from `beat_id` (a live
+        # project has 2 scenes across 7 beats). Comparing against beat_id alone
+        # meant a caller passing an actual scene id silently priced zero frames
+        # and read it as "nothing to do" rather than "wrong key".
+        frame_ids = [
+            fid
+            for fid in frame_ids
+            if frames_by_id[fid].beat_id == scene_filter
+            or frames_by_id[fid].scene_id == scene_filter
+        ]
 
     deferred: tuple[str, ...] = ()
     if max_frames is not None and max_frames >= 0 and len(frame_ids) > max_frames:

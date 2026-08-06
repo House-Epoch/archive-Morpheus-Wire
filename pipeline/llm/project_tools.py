@@ -5108,7 +5108,15 @@ def make_project_tool_executor(
                         for frame in model.frames
                         if frame.frame_id in frame_records
                         and frame_records[frame.frame_id].source_id == target
-                        and (not scene_only or frame.beat_id == scene_only)
+                        and (
+                            not scene_only
+                            # Beat-keyed by legacy contract, but a v5 frame's
+                            # scene_id is a distinct real field — accept either
+                            # so a genuine scene id does not silently match
+                            # nothing.
+                            or frame.beat_id == scene_only
+                            or frame.scene_id == scene_only
+                        )
                         and (
                             not wanted
                             or any(
