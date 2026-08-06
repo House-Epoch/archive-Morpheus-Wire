@@ -11,6 +11,8 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from web.sidecar_pipeline_jobs import target_phase_is_user_stoppable
+
 
 DEPLOY_WORKER_ORIGIN_ALIASES = {"deploy", "deploy-hermetic-v2"}
 WORKER_HEALTH_TABLE = "worker_health_signals"
@@ -297,7 +299,8 @@ def local_project_workers_payload(
                 "targetPhase": int(job.get("targetPhase") or 0),
                 "activePhase": int(job.get("activePhase") or 0) or None,
                 "cancellable": bool(
-                    int(job.get("targetPhase") or 0) >= 4 and job.get("status") == "running"
+                    target_phase_is_user_stoppable(int(job.get("targetPhase") or 0))
+                    and job.get("status") == "running"
                 ),
                 "subStage": None,
                 "currentActivity": None,
@@ -447,7 +450,15 @@ def supabase_job_to_worker_payload(
         "message": message,
         "targetPhase": target_phase,
         "activePhase": int(row.get("active_phase") or 0) or None,
-        "cancellable": bool(status == "running" and target_phase >= 4 and not bool(row.get("cancel_requested"))),
+        # Same predicate the cancel route uses. Inlining the phase rule here is
+        # how the button came to be offered for a phase the route then skipped.
+        "cancellable": bool(
+            status == "running"
+            and target_phase_is_user_stoppable(
+                target_phase, str(row.get("job_key") or "")
+            )
+            and not bool(row.get("cancel_requested"))
+        ),
         "subStage": sub_stage if isinstance(sub_stage, dict) else None,
         "currentActivity": current_activity if isinstance(current_activity, dict) else None,
         "lastCompleted": last_completed if isinstance(last_completed, dict) else None,

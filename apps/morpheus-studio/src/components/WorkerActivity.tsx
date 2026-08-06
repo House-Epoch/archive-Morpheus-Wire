@@ -89,10 +89,18 @@ export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
     const projectId = currentProject.id;
     let primaryError: unknown = null;
     try {
-      await API.workers.cancelAll(projectId);
+      const result = await API.workers.cancelAll(projectId);
+      // A 200 carrying an empty `cancelled` list is the runtime declining, not
+      // obeying: it walks the project's active jobs and skips the ones it does
+      // not consider stoppable. Treating that as success is how Stop came to
+      // do nothing at all while reporting that it had worked — take the same
+      // fallback a thrown error takes, which flags every active row directly.
+      if (!result?.cancelled?.length) {
+        throw new Error('The runtime cancelled no jobs.');
+      }
     } catch (error) {
       primaryError = error;
-      console.warn('Runtime cancel failed, falling back to bridge:', error);
+      console.warn('Runtime cancel did not take, falling back to bridge:', error);
       try {
         await bridgeService.cancelProjectJobsViaBridge(projectId);
       } catch (fallbackError) {

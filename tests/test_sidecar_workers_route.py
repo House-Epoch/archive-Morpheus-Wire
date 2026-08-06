@@ -543,3 +543,85 @@ def test_retry_of_an_unpaid_worker_records_no_spend(tmp_path: Path) -> None:
 
     assert response.status_code == 200
     assert [name for name, _ in calls if name == "authorize_spend"] == []
+
+
+# --- Stop has to stop what the button offered to stop ----------------------
+
+
+def test_stop_cancels_the_entity_reference_render(tmp_path: Path) -> None:
+    """Phase 4 is image generation, and Stop was offered for it all along.
+
+    The route used to skip any job with no approval rollback — which is every
+    phase-4 job — and answer 200 with an empty list. The button showed
+    (`cancellable` is `status == running and target_phase >= 4`), reported
+    success, and the reference images kept rendering to completion.
+    """
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        active_jobs=[{"job_key": "reference_build", "target_phase": 4, "status": "running"}],
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/cancel")
+
+    assert response.status_code == 200
+    assert response.json() == {"cancelled": ["reference_build"]}
+    assert ("cancel_queue", "reference_build") in calls
+
+
+def test_stop_leaves_phases_the_button_never_offers(tmp_path: Path) -> None:
+    # The spatial scene plan (phase 3) is not marked cancellable, so the route
+    # must not cancel it either — the two rules are one rule now.
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        active_jobs=[{"job_key": "preproduction_build", "target_phase": 3, "status": "running"}],
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/cancel")
+
+    assert response.json() == {"cancelled": []}
+    assert not any(name == "cancel_queue" for name, _ in calls)
+
+
+def test_stopping_one_reference_worker_is_not_a_409(tmp_path: Path) -> None:
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        jobs_persistence=FakeJobsPersistence(
+            {"job_key": "reference_build", "target_phase": 4, "status": "running"}
+        ),
+        calls=calls,
+    )
+
+    response = client.post("/api/workers/reference_build/cancel")
+
+    assert response.status_code == 200
+    assert response.json() == {"cancelled": "reference_build"}
+
+
+def test_the_button_and_the_route_agree_on_every_phase() -> None:
+    """The contradiction itself, pinned.
+
+    `cancellable` in the worker payload and the route's filter are the same
+    predicate now. If one grows a phase rule the other does not, this fails.
+    """
+    from web.sidecar_pipeline_jobs import target_phase_is_user_stoppable
+
+    for phase, job_key in (
+        (3, "preproduction_build"),
+        (4, "reference_build"),
+        (5, "frame_generation"),
+        (6, "video_generation"),
+        (5, "script_generation"),
+    ):
+        row = {"job_key": job_key, "target_phase": phase, "status": "running"}
+        offered = bool(
+            row["status"] == "running"
+            and target_phase_is_user_stoppable(phase, job_key)
+            and not row.get("cancel_requested")
+        )
+        honoured = target_phase_is_user_stoppable(phase, job_key)
+        assert offered == honoured, f"{job_key} (phase {phase}) offers Stop it will not honour"

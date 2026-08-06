@@ -9,6 +9,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
+from web.sidecar_pipeline_jobs import target_phase_is_user_stoppable
 from web.sidecar_worker_payloads import WORKER_HEALTH_TABLE, positive_int_env
 
 
@@ -331,7 +332,16 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
         cancelled_ids: list[str] = []
         if deps.queue_execution_enabled():
             for job in await deps.active_queue_jobs(project_id):
-                if deps.queue_job_stop_phase_and_approvals(job) is None:
+                # Stoppable, not rewindable. This used to skip every job with
+                # no approval rollback — which is all of phase 4, the entity
+                # reference render — and answer 200 with an empty list, so the
+                # client had no error to fall back on and the images kept
+                # coming. cancel_queue_job already treats "nothing to roll
+                # back" as a no-op and still writes cancel_requested, which is
+                # what the worker polls to kill its subprocess tree.
+                if not target_phase_is_user_stoppable(
+                    int(job.get("target_phase") or 0), str(job.get("job_key") or "")
+                ):
                     continue
                 await deps.cancel_queue_job(job, request=request)
                 cancelled_ids.append(str(job.get("job_key") or ""))
@@ -352,7 +362,9 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             if job is None:
                 raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
             status = str(job.get("status") or "")
-            if status not in {"queued", "running"} or deps.queue_job_stop_phase_and_approvals(job) is None:
+            if status not in {"queued", "running"} or not target_phase_is_user_stoppable(
+                int(job.get("target_phase") or 0), str(job.get("job_key") or "")
+            ):
                 raise HTTPException(status_code=409, detail=f"Worker '{worker_id}' cannot be stopped")
             await deps.cancel_queue_job(job, request=request)
             return {"cancelled": worker_id}
@@ -360,7 +372,10 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
         job = deps.ui_pipeline_jobs.get(worker_id)
         if job is None:
             raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
-        if job.get("status") != "running" or deps.queue_job_stop_phase_and_approvals(job) is None:
+        if job.get("status") != "running" or not target_phase_is_user_stoppable(
+            int(job.get("targetPhase") or job.get("target_phase") or 0),
+            str(job.get("job_key") or ""),
+        ):
             raise HTTPException(status_code=409, detail=f"Worker '{worker_id}' cannot be stopped")
         await deps.cancel_ui_pipeline_job(job)
         return {"cancelled": worker_id}
