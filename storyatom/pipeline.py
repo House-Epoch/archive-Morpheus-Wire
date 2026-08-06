@@ -2011,6 +2011,7 @@ class PipelineOrchestrator:
         from storyatom.graph.cut import (
             dedupe_shots,
             order_movements,
+            pointer_only,
             synthesise_containers,
         )
 
@@ -2035,7 +2036,12 @@ class PipelineOrchestrator:
                 ctx += (
                     f"\n## YOUR OWN CUT, RETURNED TO YOU — {shots} shots against a floor of "
                     f"{shot_floor}\n"
-                    + json.dumps(data, ensure_ascii=False)[:60_000]
+                    # Echoed as pointers, not as resolved text. The resolver fills
+                    # `line` in place, so this block used to hand the model the id
+                    # *and* the words — the exact pair the prompt tells it never
+                    # to send — and a reworded copy then survived, because
+                    # `fill_dialogue_lines` only fills text that is missing.
+                    + json.dumps(pointer_only(data), ensure_ascii=False)[:60_000]
                     + f"\n\nREVISION pass {pass_i}. This cut is thin: {shots} shots where the form "
                     f"needs {shot_floor}–{shot_ceiling}. Return the **complete cut again**, not a "
                     "list of additions — this response replaces the one above.\n"
@@ -2077,6 +2083,13 @@ class PipelineOrchestrator:
             # grid, so this runs before anything counts, dedupes or projects the
             # cut — a line still holding an id and no text reads as silence to
             # every one of them.
+            #
+            # `pointer_only` first, so the id is authoritative rather than merely
+            # preferred: a response that sends the id *and* text has the text
+            # dropped and re-derived here. Otherwise the resolver leaves whatever
+            # was typed alone — it only fills a line that is missing — and a
+            # stinger the viewer is promised verbatim ships as a paraphrase.
+            revised = pointer_only(revised)
             self._resolve_dialogue_text(revised, phase="cut")
             revised, dropped = dedupe_shots(revised)
             if dropped:

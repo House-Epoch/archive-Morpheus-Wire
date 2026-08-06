@@ -545,6 +545,95 @@ class CutOutputSlotsTests(unittest.TestCase):
             ["appearance_state_jump"],
         )
 
+    def test_an_untraced_shot_does_not_launder_a_wardrobe_break(self):
+        """The licence needs positive evidence, not the absence of it.
+
+        A shot with no `source_event_id` establishes no jump, so licensing one
+        would let a real inconsistency past the sweep by omitting a field —
+        strictly worse than not declaring at all.
+        """
+        from storyatom.graph.continuity import appearance_continuity_flags
+
+        for label, first, second in (
+            ("both untraced", None, None),
+            ("second untraced", "ke_2", None),
+            ("first untraced", None, "ke_7"),
+        ):
+            with self.subTest(case=label):
+                shots = []
+                for state, source in (("state_workclothes", first), ("state_bloodied", second)):
+                    shot = self._shot("Marco moves.", state, source or "")
+                    if source is None:
+                        shot.pop("source_event_id")
+                    shots.append(shot)
+                beats_doc, by_id, frames = self._frames(self._movement(*shots))
+                declared = [
+                    c
+                    for beat in beats_doc["by_scene"]["scene_001"]["beats"]
+                    for c in beat["state_changes"]
+                ]
+                self.assertEqual(declared, [])
+                self.assertEqual(
+                    [f["code"] for f in appearance_continuity_flags(frames, beats_by_id=by_id)],
+                    ["appearance_state_jump"],
+                )
+
+    def test_an_id_naming_no_key_event_is_not_provenance(self):
+        """Ids are not validated on the way in, so membership is checked here."""
+        from storyatom.graph.continuity import appearance_continuity_flags
+
+        cut = self._movement(
+            self._shot("Marco pulls the chain.", "state_workclothes", "ke_invented"),
+            self._shot("Marco drops the lamp.", "state_bloodied", "ke_also_invented"),
+        )
+        _, beats_doc, _ = synthesise_containers(cut, policy(), ["ke_2", "ke_7"])
+        by_id, frames = {}, []
+        for scene_beats in beats_doc["by_scene"].values():
+            for beat in scene_beats["beats"]:
+                by_id[beat["id"]] = beat
+                self.assertEqual(beat["state_changes"], [])
+                for event in beat["events"]:
+                    frames.append(
+                        {
+                            "parent_scene_id": beat["parent_scene_id"],
+                            "parent_beat_id": beat["id"],
+                            "event_id": event["id"],
+                            "visible": {
+                                "cast_age_state": event["entities"]["present"]["cast_age_state"]
+                            },
+                        }
+                    )
+        self.assertEqual(
+            [f["code"] for f in appearance_continuity_flags(frames, beats_by_id=by_id)],
+            ["appearance_state_jump"],
+        )
+
+    def test_real_key_events_still_license_the_jump(self):
+        """The check tightened; the case it exists for still passes."""
+        from storyatom.graph.continuity import appearance_continuity_flags
+
+        cut = self._movement(
+            self._shot("Marco pulls the chain.", "state_workclothes", "ke_2"),
+            self._shot("Marco drops the lamp.", "state_bloodied", "ke_7"),
+        )
+        _, beats_doc, _ = synthesise_containers(cut, policy(), ["ke_2", "ke_7"])
+        by_id, frames = {}, []
+        for scene_beats in beats_doc["by_scene"].values():
+            for beat in scene_beats["beats"]:
+                by_id[beat["id"]] = beat
+                for event in beat["events"]:
+                    frames.append(
+                        {
+                            "parent_scene_id": beat["parent_scene_id"],
+                            "parent_beat_id": beat["id"],
+                            "event_id": event["id"],
+                            "visible": {
+                                "cast_age_state": event["entities"]["present"]["cast_age_state"]
+                            },
+                        }
+                    )
+        self.assertEqual(appearance_continuity_flags(frames, beats_by_id=by_id), [])
+
     def test_a_state_that_holds_declares_nothing(self):
         cut = self._movement(
             self._shot("Marco pulls the chain.", "state_workclothes", "ke_2"),
@@ -584,6 +673,89 @@ class CutOutputSlotsTests(unittest.TestCase):
         event = beats_doc["by_scene"]["scene_001"]["beats"][0]["events"][0]
         self.assertIsNone(event["interior"])
         self.assertIsNone(event["exterior"])
+
+
+class PointerOnlyTests(unittest.TestCase):
+    """Where a line carries a pointer, the pointer is the line.
+
+    The resolver fills `line` in place, so the cut echoed into a revision pass
+    held both the id and the words — the exact pair the prompt tells the agent
+    never to send. `fill_dialogue_lines` only fills text that is *missing*, so a
+    reworded copy then survived re-resolution and a stinger promised verbatim
+    shipped as a paraphrase.
+    """
+
+    def _cut(self, line):
+        return {
+            "movements": [
+                {
+                    "movement": "escalation",
+                    "title": "Under the pier",
+                    "shots": [
+                        {"image": "The couplings snap taut.", "pace": "breakneck",
+                         "source_event_id": "ke_1", "line": line}
+                    ],
+                }
+            ],
+            "assumptions": [],
+        }
+
+    def _line(self, cut):
+        return cut["movements"][0]["shots"][0]["line"]
+
+    def test_text_beside_an_id_is_dropped(self):
+        from storyatom.graph.cut import pointer_only
+
+        cut = self._cut(
+            {
+                "speaker_id": "cast_marco",
+                "dlg_id": "dlg_00002",
+                "line": "Get him off the tracks.",
+                "excerpt": {"in": [2, 0], "out": [2, 0], "cat": "dg"},
+            }
+        )
+        line = self._line(pointer_only(cut))
+        self.assertEqual(line, {"speaker_id": "cast_marco", "dlg_id": "dlg_00002"})
+
+    def test_an_authored_line_is_left_alone(self):
+        """No pointer means the text is the record, with nothing to re-derive it."""
+        from storyatom.graph.cut import pointer_only
+
+        authored = {"speaker_id": "cast_marco", "speaker_name": "Marco", "line": "Don't."}
+        self.assertEqual(self._line(pointer_only(self._cut(authored))), authored)
+
+    def test_it_does_not_mutate_the_cut_it_is_given(self):
+        from storyatom.graph.cut import pointer_only
+
+        cut = self._cut({"speaker_id": "cast_marco", "dlg_id": "dlg_00002", "line": "Wrong."})
+        pointer_only(cut)
+        self.assertEqual(self._line(cut)["line"], "Wrong.")
+
+    def test_a_silent_shot_and_a_malformed_movement_survive(self):
+        from storyatom.graph.cut import pointer_only
+
+        cut = {"movements": ["a bare string", {"movement": "hook", "title": "A red sky",
+               "shots": [{"image": "A red sky.", "pace": "still"}]}]}
+        out = pointer_only(cut)
+        self.assertEqual(out["movements"][0], "a bare string")
+        self.assertNotIn("line", out["movements"][1]["shots"][0])
+
+    def test_a_miscopied_quote_is_corrected_rather_than_kept(self):
+        """End to end: the id wins over the text typed beside it."""
+        from storyatom.graph.cut import pointer_only
+        from storyatom.ingest.excerpts import fill_dialogue_lines
+        from storyatom.ingest.grid import SourceGrid
+
+        grid = SourceGrid()
+        grid.add_text("story.txt", "The yard was quiet.\nMARCO: Get him off the track.\nNobody moved.\n")
+
+        drifted = self._cut(
+            {"speaker_id": "cast_marco", "dlg_id": "dlg_00002", "line": "Get him off the tracks."}
+        )
+        # What the phase does: reduce to the pointer, then resolve from the grid.
+        repaired = pointer_only(drifted)
+        fill_dialogue_lines(repaired, grid)
+        self.assertEqual(self._line(repaired)["line"], "Get him off the track.")
 
 
 class CutContextTests(unittest.TestCase):

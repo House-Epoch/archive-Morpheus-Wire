@@ -167,10 +167,24 @@
         "line": {
           "type": "object",
           "description": "A stinger, not coverage. Omit entirely on a silent shot rather than emitting null. A line the source holds is POINTED AT, not retyped: give `dlg_id` and the pipeline fills in the words, the coordinates and the speaker cue before anything reads the cut. `line` is written out only for speech authored under creative freedom, which has no id because it is in no source.",
-          "anyOf": [
-            {"required": ["line"]},
-            {"required": ["dlg_id"]},
-            {"required": ["excerpt"]}
+          "allOf": [
+            {
+              "anyOf": [
+                {"required": ["line"]},
+                {"required": ["dlg_id"]},
+                {"required": ["excerpt"]}
+              ],
+              "$comment": "A stinger is either pointed at or written out. Neither is not a line."
+            },
+            {
+              "not": {
+                "allOf": [
+                  {"required": ["line"]},
+                  {"anyOf": [{"required": ["dlg_id"]}, {"required": ["excerpt"]}]}
+                ]
+              },
+              "$comment": "Never both. Sending a pointer AND the text is the one case where the two copies can disagree, and the retyped copy is the untrustworthy one — a clause goes missing, a contraction normalises. The pipeline resolves the pointer into `line` on the way through, so a response carrying both has retyped speech it was told to point at."
+            }
           ],
           "properties": {
             "speaker_id": {"type": "string"},
