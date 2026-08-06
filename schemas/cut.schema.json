@@ -162,13 +162,25 @@
         },
         "line": {
           "type": "object",
-          "description": "A stinger, not coverage. Omit entirely on a silent shot rather than emitting null.",
-          "required": ["line"],
+          "description": "A stinger, not coverage. Omit entirely on a silent shot rather than emitting null. A line the source holds is POINTED AT, not retyped: give `dlg_id` and the pipeline fills in the words, the coordinates and the speaker cue before anything reads the cut. `line` is written out only for speech authored under creative freedom, which has no id because it is in no source.",
+          "anyOf": [
+            {"required": ["line"]},
+            {"required": ["dlg_id"]},
+            {"required": ["excerpt"]}
+          ],
           "properties": {
             "speaker_id": {"type": "string"},
             "speaker_name": {"type": "string"},
             "age_id": {"type": "string"},
             "state_id": {"type": "string"},
+            "dlg_id": {
+              "type": "string",
+              "description": "The id of a line in the supplied DIALOGUE INDEX. Treat it AS the sentence it names: send the id and no text, and the words arrive verbatim by construction rather than by careful retyping."
+            },
+            "excerpt": {
+              "type": "object",
+              "description": "Where in the grid this line is, when it is quoted by coordinate rather than by id. Same `dg` form the scene phase uses: {\"in\": [line, indent], \"out\": [line, indent], \"cat\": \"dg\"}."
+            },
             "line": {"type": "string", "minLength": 1}
           }
         }

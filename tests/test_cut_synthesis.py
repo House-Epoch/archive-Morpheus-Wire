@@ -6,7 +6,9 @@ has to produce containers that are indistinguishable, structurally, from the
 ones the scene and beat agents would have written.
 """
 
+import tempfile
 import unittest
+from pathlib import Path
 
 from storyatom.graph.adherence import scope_adherence
 from storyatom.graph.cut import (
@@ -435,6 +437,189 @@ class ChronologyTests(unittest.TestCase):
         _, beats_doc, _ = synthesise_containers(cut, policy(), self.STORY)
         event = beats_doc["by_scene"]["scene_001"]["beats"][0]["events"][0]
         self.assertEqual(event["source_event_id"], "ke_4")
+
+
+class CutContextTests(unittest.TestCase):
+    """What the cut agent is handed, asserted without a model call.
+
+    The cut replaces the scene *and* beat phases, so it is supposed to receive
+    what either of them receives. It did not: the beat agent gets
+    `## PARTICIPATING ENTITIES` carrying the enrichment behind its scene's
+    entities, and the cut got that map's **keys** — a list of ids with nothing
+    under them. It emitted `prop_state` pointers and was shown no prop states,
+    and it wrote the one line a viewer hears verbatim with no dialogue index to
+    quote from. Each of those is a way for a cut to invent what it was not given.
+    """
+
+    WORLD = {
+        "cast": [{"id": "cast_marco", "name": "Marco"}],
+        "locations": [{"id": "loc_crossing", "name": "Level crossing"}],
+        "props": [{"id": "prop_coupling", "name": "Coupling chain"}],
+    }
+    STORY = {
+        "logline": "A freight train stops in open country and nobody gets off.",
+        "key_events": [{"id": "ke_the_wheat_stops", "summary": "The wheat stops moving."}],
+    }
+    ENTITIES = {
+        "cast": {
+            "cast_marco": {
+                "ages": [
+                    {
+                        "age_id": "age_marco_adult",
+                        "states": [
+                            {
+                                "id": "state_marco_workclothes",
+                                "name": "work clothes",
+                                "wardrobe": {"torso": "canvas jacket gone pale at the shoulders"},
+                            }
+                        ],
+                    }
+                ]
+            }
+        },
+        "props": {
+            "prop_coupling": {
+                "appearance": {
+                    "summary": "a forged steel knuckle the size of a fist",
+                    "states": [
+                        {"id": "state_coupling_locked", "label": "locked"},
+                        {"id": "state_coupling_snapped_taut", "label": "snapped taut"},
+                    ],
+                },
+                "operation": "the knuckle drops shut under load and will not open again",
+            }
+        },
+        "locations": {
+            "loc_crossing": {
+                "interior": {"sub_locations": [{"id": "subloc_level_crossing", "name": "level crossing"}]}
+            }
+        },
+    }
+
+    def _context(self, root: Path) -> str:
+        from storyatom.config import Config
+        from storyatom.ingest.grid import SourceGrid
+        from storyatom.pipeline import PipelineOrchestrator
+        from storyatom.sandbox import paths as P
+        from storyatom.sandbox.project import SandboxProject
+
+        project = SandboxProject.create(root / "sandboxes", "cut", project_id="cut")
+        cfg = Config(
+            xai_api_key="test",
+            xai_base_url="https://example.invalid/v1",
+            xai_model="grok-latest",
+            xai_service_tier="standard",
+            deepseek_api="test",
+            deepseek_base_url="https://example.invalid/v1",
+            deepseek_model="deepseek-v4-flash",
+            host="127.0.0.1",
+            port=8787,
+            sandbox_root=root / "sandboxes",
+            creative_freedom="balanced",
+            scope="trailer",
+            max_concurrency=2,
+            max_upload_mb=25,
+            prompts_dir=Path(__file__).resolve().parents[1] / "agent_prompts",
+            workspace_root=Path(__file__).resolve().parents[1],
+        )
+        orch = PipelineOrchestrator(cfg, project)
+        grid = SourceGrid()
+        grid.add_text(
+            "story.txt",
+            "The train had been there since Tuesday.\n"
+            'MARCO: It\'s been there since Tuesday.\n'
+            "Nobody walked the length of it.\n",
+        )
+        project.write_json(P.SOURCE_GRID_JSON, grid.to_dict())
+        orch.source_grid = grid
+        project.write_json(P.GRAPH_WORLD, self.WORLD)
+        project.write_json(P.GRAPH_STORY, self.STORY)
+        project.write_json(P.GRAPH_ENTITIES, self.ENTITIES)
+        return orch._cut_context(self.WORLD, self.STORY, self.ENTITIES, policy())
+
+    def test_the_enrichment_arrives_as_content_not_as_a_list_of_keys(self):
+        """`## ENRICHMENT KEYS` named the ids and carried none of the answers.
+
+        A cut that cannot read what an object is or how it fails writes its
+        images from the object's name, which is exactly the invention this
+        phase is not supposed to be doing.
+        """
+        with tempfile.TemporaryDirectory() as td:
+            ctx = self._context(Path(td))
+        self.assertIn("## PARTICIPATING ENTITIES", ctx)
+        self.assertIn("a forged steel knuckle the size of a fist", ctx)
+        self.assertIn("the knuckle drops shut under load", ctx)
+        self.assertIn("canvas jacket gone pale at the shoulders", ctx)
+
+    def test_prop_state_pointers_reach_the_phase_that_emits_them(self):
+        """`prop_state` was required of the cut and its ids were shipped nowhere."""
+        with tempfile.TemporaryDirectory() as td:
+            ctx = self._context(Path(td))
+        self.assertIn("## PROP STATE POINTERS", ctx)
+        self.assertIn("state_coupling_snapped_taut", ctx)
+
+    def test_the_cast_state_pointers_are_still_there(self):
+        with tempfile.TemporaryDirectory() as td:
+            ctx = self._context(Path(td))
+        self.assertIn("## CAST AGE / STATE POINTERS", ctx)
+        self.assertIn("state_marco_workclothes", ctx)
+
+    def test_the_located_dialogue_reaches_the_cut(self):
+        """A trailer's stinger is the one line heard verbatim, so it is quoted.
+
+        The scene phase gets the index and the beat and page phases get their
+        container's worklist. The cut replaces the scene phase outright and was
+        given neither, so it had nothing to point at and wrote its own lines.
+        """
+        with tempfile.TemporaryDirectory() as td:
+            ctx = self._context(Path(td))
+        self.assertIn("DIALOGUE INDEX", ctx)
+        self.assertIn("dlg_", ctx)
+        self.assertIn("It's been there since Tuesday.", ctx)
+
+    def test_the_geography_and_the_story_are_unchanged(self):
+        """The blocks that were already right stay right."""
+        with tempfile.TemporaryDirectory() as td:
+            ctx = self._context(Path(td))
+        self.assertIn("## SUB_LOCATION GEOGRAPHY", ctx)
+        self.assertIn("subloc_level_crossing", ctx)
+        self.assertIn("## STORY", ctx)
+        self.assertIn("ke_the_wheat_stops", ctx)
+        self.assertIn("## WORLD", ctx)
+
+    def test_every_block_the_prompt_names_is_a_block_the_pipeline_ships(self):
+        """The rule and the heading it points at must not drift apart.
+
+        `cut_agent.md` now tells the agent *where* each answer is, by heading.
+        A rule pointing at a block the pipeline stopped sending — or never
+        sent — is worse than no rule: it reads as a complete instruction and
+        sends the agent to an empty shelf.
+        """
+        import re
+
+        prompt = (
+            Path(__file__).resolve().parents[1] / "agent_prompts" / "cut_agent.md"
+        ).read_text(encoding="utf-8")
+        named = sorted(set(re.findall(r"`(## [A-Z][A-Z_ /]+)`", prompt)))
+        self.assertTrue(named, "the prompt names no context block at all")
+        with tempfile.TemporaryDirectory() as td:
+            ctx = self._context(Path(td))
+        for block in named:
+            with self.subTest(block=block):
+                self.assertIn(block, ctx)
+
+    def test_locations_are_not_sent_twice(self):
+        """PARTICIPATING ENTITIES skips locations for the reason the beat does.
+
+        `## SUB_LOCATION GEOGRAPHY` carries the enriched locations already, and
+        one live beat call measured 15,343 characters of the same view prose
+        under two headings.
+        """
+        with tempfile.TemporaryDirectory() as td:
+            ctx = self._context(Path(td))
+        head, _, geography = ctx.partition("## SUB_LOCATION GEOGRAPHY")
+        self.assertNotIn("subloc_level_crossing", head.split("## PARTICIPATING ENTITIES")[-1])
+        self.assertIn("subloc_level_crossing", geography)
 
 
 class CutAdherenceTests(unittest.TestCase):

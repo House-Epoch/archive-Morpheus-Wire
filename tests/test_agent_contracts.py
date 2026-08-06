@@ -1219,6 +1219,34 @@ class FieldOwnershipIsStatedWhereItIsBrokenTests(unittest.TestCase):
         # And a prop state is caused, the rule cast states already carried.
         self.assertIn("that state does not exist", text)
 
+    def test_the_cut_names_people_rather_than_describing_them(self) -> None:
+        """A shot's `image` says what happens; the pointer says what is seen.
+
+        The rule used to be stated as a limit — describe *what the shot shows
+        of* the appearance — which reads as permission to describe some of it,
+        and a cut that describes some of it has still written a second answer
+        to a question the cast phase already answered.
+        """
+        text = (PROMPTS / "cut_agent.md").read_text(encoding="utf-8")
+        self.assertIn("Name the person; do not describe them", text)
+        self.assertNotIn("Describe what the shot *shows of* the", text)
+
+    def test_the_cut_is_told_it_selects_rather_than_invents(self) -> None:
+        text = (PROMPTS / "cut_agent.md").read_text(encoding="utf-8")
+        self.assertIn("Everything in the cut already exists", text)
+        # And it is told where each answer is, by the heading the pipeline
+        # actually ships — a rule pointing at a block that is not in the prompt
+        # is the failure this was written to end.
+        for block in (
+            "## PARTICIPATING ENTITIES",
+            "## CAST AGE / STATE POINTERS",
+            "## PROP STATE POINTERS",
+            "## SUB_LOCATION GEOGRAPHY",
+            "## DIALOGUE INDEX",
+        ):
+            with self.subTest(block=block):
+                self.assertIn(block, text)
+
 
 if __name__ == "__main__":
     unittest.main()

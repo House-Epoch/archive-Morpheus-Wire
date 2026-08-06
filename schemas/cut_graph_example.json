@@ -39,7 +39,7 @@
       },
       "shots": [
         {
-          "image": "A boy sits on a fence rail with a stick of chalk, adding a mark to a rail already crowded with marks.",
+          "image": "Kito sits on a fence rail with a stick of chalk, adding a mark to a rail already crowded with marks.",
           "source_event_id": "ke_the_chalk_marks",
           "pace": "measured",
           "montage_run": false,
@@ -83,7 +83,7 @@
           "line": {
             "speaker_id": "cast_marco",
             "speaker_name": "Marco",
-            "line": "It's been there since Tuesday."
+            "dlg_id": "dlg_00047"
           }
         }
       ]
@@ -99,7 +99,7 @@
       },
       "shots": [
         {
-          "image": "A hand grips a coupling chain and pulls; the whole car answers with a groan.",
+          "image": "Marco grips a coupling chain and pulls; the whole car answers with a groan.",
           "source_event_id": "ke_the_coupling_pull",
           "pace": "quick",
           "montage_run": true,
@@ -128,7 +128,7 @@
           ]
         },
         {
-          "image": "A boy rolls under a wheel truck, gravel spraying from his shoulders.",
+          "image": "Kito rolls under a wheel truck, gravel spraying from his shoulders.",
           "source_event_id": "ke_under_the_wheel_truck",
           "pace": "quick",
           "montage_run": true,
@@ -152,7 +152,7 @@
           "props": []
         },
         {
-          "image": "A woman runs the length of the train, counting cars aloud, losing count.",
+          "image": "Marco runs the length of the train, counting cars aloud, losing count.",
           "source_event_id": "ke_counting_the_cars",
           "pace": "urgent",
           "montage_run": true,
@@ -196,7 +196,7 @@
           "line": {
             "speaker_id": "cast_marco",
             "speaker_name": "Marco",
-            "line": "Get him off the track."
+            "dlg_id": "dlg_00112"
           }
         }
       ]
@@ -236,7 +236,9 @@
   "assumptions": [
     "the drought is stated in the source; the stalled train's cargo is not, and is left unnamed",
     "role names the job each shot does, in the vocabulary the other scopes use for their units — never two dialogue shots running, and at least one weight shot so the cut stops before its button",
-    "knowledge states the information decision explicitly: what the viewer leaves holding, and what this cut keeps back"
+    "knowledge states the information decision explicitly: what the viewer leaves holding, and what this cut keeps back",
+    "every image names its people and says what they do, and describes what none of them look like — wardrobe, hair, face and build belong to the state_id the shot points at",
+    "both stingers are dlg_id and no text, because the source holds those lines; the pipeline fills in the words verbatim before anything reads the cut"
   ],
   "knowledge": {
     "discloses": [

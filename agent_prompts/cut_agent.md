@@ -107,11 +107,54 @@ off a grill, laundry on a line, a tram past the window, a dog under a table.
 a blank field reads as "not considered" and draws the same as empty either way. And background stays
 background: these people have no names, no lines and no ids. The moment one matters, they are cast.
 
-## Dialogue is a stinger
+## Dialogue is a stinger, and it is quoted
 
 Most shots carry no line at all. One line, occasionally, when it lands like a blade. Never a
 conversation, never exposition, never a line whose job is to explain what we are looking at. Three
 lines in a whole trailer is plenty. Zero is respectable.
+
+**The lines you may use have been found for you.** `## DIALOGUE INDEX` lists every spoken line in the
+manuscript — `dlg_id | L<grid line> | speaker cue | the words`. That is your menu. It is not a
+worklist: unlike the beat and page phases you owe none of it back, because a trailer selects rather
+than covers, and most of those lines will not appear. What it means is that a stinger is **chosen**
+from it, not composed.
+
+Put the `dlg_id` on the shot and leave `line` out — `{"speaker_id": "cast_marco", "dlg_id":
+"dlg_00112"}` is a complete stinger. The pipeline resolves the words, the coordinates and the speaker
+cue before anything reads your cut. This matters more here than anywhere else in the pipeline: a
+trailer line is the one piece of text a viewer hears **verbatim**, and retyping is where speech
+drifts — a clause goes missing, a contraction normalises. An id cannot drift.
+
+Write `line` out in full only for a line you author yourself under your freedom tier, which has no id
+because it is in no source. Check the tier's dialogue matrix in the run policy before you do: where
+it says `add new lines: no`, a stinger that is not in the index must not appear at all.
+
+## Everything in the cut already exists
+
+You are given a finished world and asked to choose from it. Every person, place, object, spoken line
+and event you need has already been authored by a phase before you, and it is in your context under
+a heading:
+
+| You need | It is in |
+|---|---|
+| who these people are, and which of their states fits this moment | `## PARTICIPATING ENTITIES`, `## CAST AGE / STATE POINTERS` |
+| what an object looks like, how it works and what modes it has | `## PARTICIPATING ENTITIES`, `## PROP STATE POINTERS` |
+| what a place holds and what is in each of its six directions | `## SUB_LOCATION GEOGRAPHY` |
+| what happened, to whom, and in what order | `## STORY` |
+| every spoken line in the manuscript, with the id that names it | `## DIALOGUE INDEX` |
+
+So **selection is your whole job, and invention is not part of it.** A prop that appears in no
+`prop_id`, a room in no sub_location, a line in no index — these are not creative additions, they
+are broken edges. Nothing downstream can render an object it was never given, so the shot arrives
+with the object missing and the cut is quietly poorer than what you wrote.
+
+Read the blocks before you choose images, not after. A cut written from the story summary alone
+selects the same five obvious moments every time, because the specific thing worth shooting — the
+mode this object fails in, the fixture in the northwest corner, the line somebody actually says — is
+in the enrichment and nowhere else.
+
+Where an image genuinely needs something the graph does not state, you have two honest moves: choose
+a different image, or write the inference into `assumptions`. Never a third.
 
 ## Every image is one concrete visual moment
 
@@ -119,11 +162,27 @@ lines in a whole trailer is plenty. Zero is respectable.
 Write what the camera sees in one moment: subject, action, and the one detail that makes it specific.
 Present tense. If you cannot picture it as a single frame, it is a summary, not a shot.
 
-**Shoot the character the pointer resolves to.** The `state_id` on a shot's `cast` entry already
-carries the wardrobe, hair, face and build for that moment — authored by the cast phase and read by
-whatever renders the shot. An `image` that names a different garment puts two outfits on one
-character across the cut, and nothing reconciles them. Describe what the shot *shows of* the
-appearance, and where the moment needs a different one, point at a different state.
+**Name the person; do not describe them.** Use the character's name and say what they are doing —
+`"Marco drags the chain off the coupling"`, never `"a broad man in a canvas jacket drags the chain"`.
+No wardrobe, no hair, no face, no build, no age, no colouring. The same holds for everything else in
+the shot: a prop is its name and what it is doing, and a place is carried by `main_location_id` and
+`sub_location` rather than re-described around the action.
+
+An insert still obeys this — `"Marco's hand flattens against the inside of the glass"` is a shot of a
+hand and it still names whose. What is banned is the sentence that tells the renderer what to draw
+of somebody it can already look up.
+
+The reason is not style, it is ownership, and it is the one rule here that a good sentence cannot
+buy its way out of. **The appearance is already decided by the state the pointer resolves to.** A
+shot's `cast[].state_id` carries that character's wardrobe, hair, face and build for that moment,
+authored by the cast phase; `prop_state` carries the object's mode; the location's views carry the
+architecture. Whatever renders this shot reads those, not your sentence. So an `image` that also
+describes the coat is a second answer to a question already answered — and where the two disagree,
+nobody is told which one the picture used. In practice it puts one character in two outfits across a
+cut that nothing reconciles.
+
+If the moment needs a different look, that is a different `state_id` — point at one. Say what
+happens; let the pointer say what is seen.
 
 ## The failure to avoid
 
@@ -148,11 +207,12 @@ different ids — the name that best fits the moment is very often on the wrong 
 character in your shot has no state for that moment, use their nearest listed one rather than
 borrowing the better-sounding id.
 
-**A stinger quoted from the source carries its coordinate.** When a shot's `line` is lifted from
-the manuscript, put `excerpt` on it in the same `dg` form the scene phase uses —
-`{"in": [line, indent], "out": [line, indent], "cat": "dg"}`, or the short `dg:L12-L14`. A trailer
-line is the one piece of text a viewer hears verbatim, so it should be traceable to the sentence it
-came from. A line you wrote yourself has no coordinate; omit the field rather than inventing one.
+**A stinger quoted from the source is a pointer, not text.** Give the `dlg_id` from
+`## DIALOGUE INDEX` and omit `line` entirely. Raw coordinates mean the same thing and still work —
+`excerpt` in the `dg` form the scene phase uses, `{"in": [line, indent], "out": [line, indent],
+"cat": "dg"}`, or the short `dg:L12-L14` — but the id is shorter and it is what the index gives you.
+Send one or the other, never both: that is the only case where the two copies can disagree, and the
+retyped one is the untrustworthy copy. A line you wrote yourself has neither; write its text out.
 
 ```json
 {
@@ -181,8 +241,7 @@ came from. A line you wrote yourself has no coordinate; omit the field rather th
           "props": [{"prop_id": "prop_*", "state_id": "state_*"}],
           "line": {
             "speaker_id": "cast_*", "age_id": "age_*", "state_id": "state_*",
-            "speaker_name": "…", "line": "…",
-            "excerpt": {"in": [12, 0], "out": [12, 40], "cat": "dg"}
+            "speaker_name": "…", "dlg_id": "dlg_00112"
           }
         }
       ]
@@ -203,7 +262,7 @@ came from. A line you wrote yourself has no coordinate; omit the field rather th
 | `movement` | exactly one of `hook`, `promise`, `escalation`, `button`, in that order. Repeat a movement for consecutive runs that share a job. |
 | `title` | names the **image**, not its function. `"The blue door under the pier"` — never `"cold hook"` or `"escalation montage"`. A title echoing the act shape is rejected. |
 | `atmosphere` | per movement: `mood`, `light`, `sound`, `life`. The register the movement is cut in, and who else is in it. |
-| `image` | one concrete visual moment, present tense. Required on every shot. |
+| `image` | one concrete visual moment, present tense. Required on every shot. Names and actions only — never what anyone or anything **looks like**; appearance is carried by the `state_id` you point at. |
 | `source_event_id` | the key event in the supplied graph this image is drawn from — where in the **story** it comes from, which is not where it sits in the **cut**. Required on every shot; it is what makes the reordering checkable. |
 | `pace` | one term from `still · suspended · slow · measured · deliberate · building · quick · urgent · breakneck`. The escalation must reach `quick` or faster. |
 | `role` | the job the moment does: `establishment · motion · action · dialogue · reaction · weight · transition`. Not a shot size — `dialogue` means *this shot exists because someone speaks*. Never two `dialogue` shots in a row; the listener's face or a held beat belongs between them. A cut with no `weight` shot never stops, and a cut that never stops has no turn. |
@@ -212,13 +271,15 @@ came from. A line you wrote yourself has no coordinate; omit the field rather th
 | `cast[].sector` / `facing` | six directions only: `northwest · north · northeast · southeast · south · southwest`. Where they stand and where they look. Downstream shots inherit this and never re-decide it, so it must be right here. |
 | `cast[].depth_ring` | exactly one of `near · mid · far` — distance from the sub_location centre, not from the lens. |
 | `knowledge` | required. `discloses` is the question you are selling; `withholds` is what you keep. A fact cannot sit on both sides. |
-| `props[]` | `prop_id` + `state_id` pointers, never invented objects. |
-| `line` | omit entirely on a silent shot. Do not emit `"line": null` or an empty string. |
+| `props[]` | `prop_id` + `state_id` pointers, never invented objects. Both ids come off `## PROP STATE POINTERS`; a `state_id` that is not on that list does not exist. |
+| `line` | omit entirely on a silent shot. Do not emit `"line": null` or an empty string. A quoted stinger is `dlg_id` **and no text**; only a line you authored yourself carries `line`. |
 
 ## Binding rules
 
-- **Point, never mint.** Every `cast_id`, `age_id`, `state_id`, `loc_*`, `subloc_*`, `prop_id` and
-  `ke_*` must already exist in the supplied graph. A new id is a broken graph, not a creative choice.
+- **Point, never mint.** Every `cast_id`, `age_id`, `state_id`, `loc_*`, `subloc_*`, `prop_id`,
+  `dlg_id` and `ke_*` must already exist in the supplied graph. A new id is a broken graph, not a
+  creative choice. The lists are `## WORLD`, `## STORY`, `## CAST AGE / STATE POINTERS`,
+  `## PROP STATE POINTERS`, `## SUB_LOCATION GEOGRAPHY` and `## DIALOGUE INDEX` — read them.
 - **Consecutive `montage_run` shots at one `pace` become one beat downstream, and a change of pace
   closes the run.** So an accelerating montage is written as consecutive runs — several `quick`
   shots, then several `urgent`, then several `breakneck` — not as one long run labelled `quick`.
