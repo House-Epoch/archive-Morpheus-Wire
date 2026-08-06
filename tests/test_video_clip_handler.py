@@ -6,12 +6,39 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+from typing import Any
+
 from pipeline.handlers.models import VideoClipInput
 from pipeline.handlers.video_clip import (
     VideoClipHandler,
     _slim_motion_prompt,
     video_prompt_sheet_overflow,
 )
+
+
+def _capture_xai_calls(handler: VideoClipHandler, sink: list[dict]):
+    """Stub the one API this lane calls, recording the request body.
+
+    All video goes through xAI's reference-to-video endpoint, so the request
+    these tests inspect is the native payload — `reference_images` as
+    `[{"url": ...}]`, not Replicate's flat list of URIs.
+    """
+
+    async def xai_video_generate(**kwargs: Any) -> tuple[dict, dict]:
+        payload = VideoClipHandler.xai_video_payload(
+            model=kwargs["model"],
+            prompt=kwargs["prompt"],
+            reference_uris=kwargs["reference_uris"],
+            duration=kwargs["duration"],
+        )
+        sink.append(payload)
+        return payload, {
+            "request_id": "req_1",
+            "status": "done",
+            "video": {"url": "https://example/video.mp4", "duration": kwargs["duration"]},
+        }
+
+    handler._xai_video_generate = xai_video_generate  # type: ignore[method-assign]
 
 
 def test_video_prompt_sheet_overflow_is_exact_complement_of_slimming() -> None:
@@ -44,23 +71,16 @@ def test_video_prompt_sheet_overflow_empty_when_nothing_overflows() -> None:
 
 
 @pytest.mark.asyncio
-async def test_video_clip_handler_quotes_dialogue_in_replicate_prompt(tmp_path: Path) -> None:
+async def test_video_clip_handler_quotes_dialogue_in_the_video_prompt(tmp_path: Path) -> None:
     frame_path = tmp_path / "frames" / "f_001.png"
     frame_path.parent.mkdir(parents=True)
     Image.new("RGB", (32, 18), color=(10, 20, 30)).save(frame_path)
 
-    handler = VideoClipHandler(replicate_token="rep-token")
+    handler = VideoClipHandler(replicate_token="rep-token", xai_key="xai-key")
     pred_inputs: list[dict] = []
 
     async def upload_many(paths: list[Path]) -> list[str]:
         return [f"data:image/png;base64,{path.name.encode().hex()}" for path in paths]
-
-    async def replicate_predict(model: str, pred_input: dict, *, extra_headers: dict | None = None) -> dict:
-        pred_inputs.append(pred_input)
-        return {"id": "pred_1", "status": "succeeded", "output": "https://example/video.mp4"}
-
-    async def resolve_prediction(prediction: dict, *, extra_headers: dict | None = None) -> dict:
-        return prediction
 
     async def download_output(url: str, output_path: Path) -> Path:
         output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -68,9 +88,8 @@ async def test_video_clip_handler_quotes_dialogue_in_replicate_prompt(tmp_path: 
         return output_path
 
     handler.upload_many = upload_many  # type: ignore[method-assign]
-    handler._replicate_predict = replicate_predict  # type: ignore[method-assign]
-    handler._resolve_prediction = resolve_prediction  # type: ignore[method-assign]
     handler.download_output = download_output  # type: ignore[method-assign]
+    _capture_xai_calls(handler, pred_inputs)
 
     result = await handler.generate(
         VideoClipInput(
@@ -90,11 +109,23 @@ async def test_video_clip_handler_quotes_dialogue_in_replicate_prompt(tmp_path: 
     assert "\n\nCamera holds steady." in pred_inputs[0]["prompt"]
     assert pred_inputs[0]["duration"] == 1
 
+    # One call, one audit entry: there is no second provider to fall through
+    # to, so a clip that renders was rendered by exactly this request.
     audit_log = tmp_path / "logs" / "video_api_inputs" / "video_api_inputs.jsonl"
-    audit_entry = json.loads(audit_log.read_text(encoding="utf-8").splitlines()[0])
-    assert audit_entry["event"] == "replicate_r2v_prediction_input"
+    entries = [
+        json.loads(line)
+        for line in audit_log.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    assert [entry["event"] for entry in entries] == ["xai_r2v_request_input"]
+    assert entries[0]["payload"]["provider"] == "xai"
+    assert entries[0]["payload"]["endpoint"].endswith("/videos/generations")
+
+    audit_entry = entries[-1]
     assert audit_entry["payload"]["input"]["prompt"] == pred_inputs[0]["prompt"]
-    assert audit_entry["payload"]["input"]["reference_images"][0]["kind"] == "data_uri"
+    assert audit_entry["payload"]["input"]["reference_images"][0]["url"]["kind"] == "data_uri"
+    assert result.model_used == "grok-imagine-video-1.5"
+    assert result.resolution == "480p"
 
 
 @pytest.mark.asyncio
@@ -103,18 +134,11 @@ async def test_video_clip_handler_drops_duplicate_dialogue_sections_when_prefixi
     frame_path.parent.mkdir(parents=True)
     Image.new("RGB", (32, 18), color=(10, 20, 30)).save(frame_path)
 
-    handler = VideoClipHandler(replicate_token="rep-token")
+    handler = VideoClipHandler(replicate_token="rep-token", xai_key="xai-key")
     pred_inputs: list[dict] = []
 
     async def upload_many(paths: list[Path]) -> list[str]:
         return [f"data:image/png;base64,{path.name.encode().hex()}" for path in paths]
-
-    async def replicate_predict(model: str, pred_input: dict, *, extra_headers: dict | None = None) -> dict:
-        pred_inputs.append(pred_input)
-        return {"id": "pred_1", "status": "succeeded", "output": "https://example/video.mp4"}
-
-    async def resolve_prediction(prediction: dict, *, extra_headers: dict | None = None) -> dict:
-        return prediction
 
     async def download_output(url: str, output_path: Path) -> Path:
         output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -122,9 +146,8 @@ async def test_video_clip_handler_drops_duplicate_dialogue_sections_when_prefixi
         return output_path
 
     handler.upload_many = upload_many  # type: ignore[method-assign]
-    handler._replicate_predict = replicate_predict  # type: ignore[method-assign]
-    handler._resolve_prediction = resolve_prediction  # type: ignore[method-assign]
     handler.download_output = download_output  # type: ignore[method-assign]
+    _capture_xai_calls(handler, pred_inputs)
 
     result = await handler.generate(
         VideoClipInput(
@@ -178,19 +201,14 @@ async def test_video_clip_handler_keeps_state_prop_and_location_refs_not_cast_co
         path.parent.mkdir(parents=True, exist_ok=True)
         Image.new("RGB", (32, 32), color=(20 + index, 30, 40)).save(path)
 
-    handler = VideoClipHandler(replicate_token="rep-token")
+    handler = VideoClipHandler(replicate_token="rep-token", xai_key="xai-key")
     normalized_sources: list[str] = []
     uploaded_paths: list[Path] = []
+    pred_inputs: list[dict] = []
 
     async def upload_many(paths: list[Path]) -> list[str]:
         uploaded_paths.extend(paths)
         return [f"data:image/png;base64,{path.name.encode().hex()}" for path in paths]
-
-    async def replicate_predict(model: str, pred_input: dict, *, extra_headers: dict | None = None) -> dict:
-        return {"id": "pred_1", "status": "succeeded", "output": "https://example/video.mp4"}
-
-    async def resolve_prediction(prediction: dict, *, extra_headers: dict | None = None) -> dict:
-        return prediction
 
     async def download_output(url: str, output_path: Path) -> Path:
         output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -205,10 +223,9 @@ async def test_video_clip_handler_keeps_state_prop_and_location_refs_not_cast_co
         return out
 
     handler.upload_many = upload_many  # type: ignore[method-assign]
-    handler._replicate_predict = replicate_predict  # type: ignore[method-assign]
-    handler._resolve_prediction = resolve_prediction  # type: ignore[method-assign]
     handler.download_output = download_output  # type: ignore[method-assign]
     handler._normalize_reference_to_16x9 = normalize_ref  # type: ignore[method-assign]
+    _capture_xai_calls(handler, pred_inputs)
 
     result = await handler.generate(
         VideoClipInput(

@@ -178,6 +178,41 @@ class FakeLocationGridHandler:
         self.closed = True
 
 
+class FakeXAIVideoClient:
+    """Records the xAI video submit and serves scripted poll bodies.
+
+    Video extension is an asynchronous two-step call — POST returns only a
+    ``request_id`` and the clip arrives on ``GET /v1/videos/{request_id}`` —
+    so a fake has to model both halves for the lane to be exercised at all.
+    """
+
+    def __init__(self, poll_bodies: list[dict[str, Any]] | None = None) -> None:
+        self.posts: list[dict[str, Any]] = []
+        self.gets: list[str] = []
+        self._poll_bodies = list(
+            poll_bodies or [{"status": "done", "video": {"url": "https://example/ext.mp4"}}]
+        )
+
+    class _Response:
+        def __init__(self, payload: Any) -> None:
+            self._payload = payload
+
+        def json(self) -> Any:
+            return self._payload
+
+        def raise_for_status(self) -> None:
+            return None
+
+    async def post(self, url: str, *, json: dict[str, Any], headers: dict[str, str]) -> Any:
+        self.posts.append({"url": url, "json": json, "headers": headers})
+        return self._Response({"request_id": "req_ext_1"})
+
+    async def get(self, url: str, *, headers: dict[str, str]) -> Any:
+        self.gets.append(url)
+        body = self._poll_bodies.pop(0) if self._poll_bodies else {"status": "pending"}
+        return self._Response(body)
+
+
 def _location_deps(
     project_dir: Path,
     *,
@@ -198,6 +233,7 @@ def _location_deps(
     download_calls: list[dict[str, Any]] | None = None,
     replicate_result: dict[str, Any] | None = None,
     poll_result: dict[str, Any] | None = None,
+    xai_client: Any = None,
 ) -> InternalGenerationHandlerDependencies:
     def entity_locked(_project_dir: Path, _entity_type: str, _entity_id: str, _output: Path) -> bool:
         return locked
@@ -294,7 +330,7 @@ def _location_deps(
     return InternalGenerationHandlerDependencies(
         project_dir=lambda: project_dir,
         current_project_dir=lambda: project_dir,
-        get_http_client=lambda: "client",
+        get_http_client=lambda: xai_client if xai_client is not None else "client",
         replicate_api_token=lambda: "rep-token",
         xai_api_key=lambda: "xai-key",
         resolve_output=lambda output_path: project_dir / output_path,
@@ -1345,15 +1381,22 @@ async def test_extend_video_requires_existing_video(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_extend_video_predicts_polls_downloads_and_emits_success(tmp_path: Path) -> None:
+async def test_extend_video_predicts_polls_downloads_and_emits_success(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "web.sidecar_internal_generation.XAI_VIDEO_POLL_INTERVAL_S", 0
+    )
     source_video = tmp_path / "video/clips/f_001.mp4"
     source_video.parent.mkdir(parents=True)
     source_video.write_bytes(b"source")
     upload_calls: list[Path] = []
-    replicate_calls: list[dict[str, Any]] = []
-    poll_calls: list[dict[str, Any]] = []
     download_calls: list[dict[str, Any]] = []
     events: list[dict[str, Any]] = []
+    client = FakeXAIVideoClient([
+        {"status": "pending"},
+        {"status": "done", "video": {"url": "https://example/ext.mp4"}},
+    ])
 
     result = await extend_video(
         SimpleNamespace(
@@ -1369,42 +1412,29 @@ async def test_extend_video_predicts_polls_downloads_and_emits_success(tmp_path:
         deps=_location_deps(
             tmp_path,
             upload_calls=upload_calls,
-            replicate_calls=replicate_calls,
-            poll_calls=poll_calls,
             download_calls=download_calls,
-            replicate_result={"id": "pred_1", "status": "processing"},
-            poll_result={"id": "pred_1", "status": "succeeded", "output": ["https://example/ext.mp4"]},
             events=events,
+            xai_client=client,
         ),
     )
 
     assert upload_calls == [source_video]
-    assert replicate_calls == [
-        {
-            "model": "xai/grok-imagine-video-extension",
-            "pred_input": {
-                "video": "data://f_001.mp4",
-                "duration": 6,
-                "prompt": "extend the move",
-                "camera": "pan",
-            },
-            "headers": {
-                "Authorization": "Bearer rep-token",
-                "Content-Type": "application/json",
-                "Prefer": "wait",
-            },
-        }
-    ]
-    assert poll_calls == [
-        {
-            "prediction_id": "pred_1",
-            "headers": {
-                "Authorization": "Bearer rep-token",
-                "Content-Type": "application/json",
-                "Prefer": "wait",
-            },
-        }
-    ]
+    # xAI's own extension endpoint, not Replicate's proxy: `video` is an
+    # object and model/prompt sit at the top level rather than inside an
+    # `input` envelope.
+    assert len(client.posts) == 1
+    assert client.posts[0]["url"].endswith("/videos/extensions")
+    assert client.posts[0]["json"] == {
+        "model": "grok-imagine-video",
+        "video": {"url": "data://f_001.mp4"},
+        "duration": 6,
+        "prompt": "extend the move",
+        "camera": "pan",
+    }
+    assert client.posts[0]["headers"]["Authorization"] == "Bearer xai-key"
+    # Polled until done rather than abandoned on the first pending body.
+    assert client.gets == ["https://api.x.ai/v1/videos/req_ext_1"] * 2
+
     assert download_calls == [
         {"url": "https://example/ext.mp4", "output": tmp_path / "video/clips/f_001_ext.mp4"}
     ]
@@ -1412,15 +1442,15 @@ async def test_extend_video_predicts_polls_downloads_and_emits_success(tmp_path:
     assert events[0]["event"] == "video_extended"
     assert events[0]["details"] == {
         "path": str(tmp_path / "video/clips/f_001_ext.mp4"),
-        "model": "xai/grok-imagine-video-extension",
+        "model": "grok-imagine-video",
         "duration": 6,
         "source": str(source_video),
     }
     assert result == {
         "success": True,
         "path": str(tmp_path / "video/clips/f_001_ext.mp4"),
-        "prediction_id": "pred_1",
-        "model": "xai/grok-imagine-video-extension",
+        "prediction_id": "req_ext_1",
+        "model": "grok-imagine-video",
         "duration": 6,
     }
     audit_rows = [
@@ -1431,14 +1461,20 @@ async def test_extend_video_predicts_polls_downloads_and_emits_success(tmp_path:
     ]
     assert [row["event"] for row in audit_rows] == [
         "sidecar_extend_video_request",
-        "replicate_video_extension_prediction_input",
+        "xai_video_extension_request_input",
     ]
     assert [row["frame_id"] for row in audit_rows] == ["f_001", "f_001"]
     assert audit_rows[1]["payload"]["input"]["prompt"] == "extend the move"
+    assert audit_rows[1]["payload"]["provider"] == "xai"
 
 
 @pytest.mark.asyncio
-async def test_extend_video_rejects_failed_prediction(tmp_path: Path) -> None:
+async def test_extend_video_rejects_failed_prediction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "web.sidecar_internal_generation.XAI_VIDEO_POLL_INTERVAL_S", 0
+    )
     source_video = tmp_path / "video/clips/f_001.mp4"
     source_video.parent.mkdir(parents=True)
     source_video.write_bytes(b"source")
@@ -1456,15 +1492,24 @@ async def test_extend_video_rejects_failed_prediction(tmp_path: Path) -> None:
             ),
             deps=_location_deps(
                 tmp_path,
-                replicate_result={"id": "pred_1", "status": "failed", "error": "blocked"},
+                xai_client=FakeXAIVideoClient([
+                    {
+                        "status": "failed",
+                        "error": {"code": "invalid_argument", "message": "blocked"},
+                    }
+                ]),
             ),
         )
 
     assert exc_info.value.status_code == 502
     assert exc_info.value.detail == {
         "error": "Video extension generation failed",
-        "prediction_id": "pred_1",
+        "prediction_id": "req_ext_1",
         "provider_status": "failed",
+        # The provider's own code survives — invalid_argument means fix the
+        # request, service_unavailable means retry, and a generic failure
+        # message would lose that distinction.
+        "provider_error": {"code": "invalid_argument", "message": "blocked"},
     }
 
 

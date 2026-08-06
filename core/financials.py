@@ -99,11 +99,12 @@ MODEL_COSTS: dict[str, dict[str, Any]] = {
     "grok-imagine-image-pro":     {"unit": "image",  "usd": 0.05,   "use": "xAI image rescue"},
     "bytedance/seedream-4.5":     {"unit": "image",  "usd": 0.04,   "use": "Image (alt SKU)"},
     "xai/grok-imagine-r2v":       {"unit": "second", "usd": 0.05,   "use": "Reference-to-video (via Replicate; 720p bills x1.4 = $0.07/s)"},
-    # Native xAI video SKU (api.x.ai/v1/videos). docs.x.ai lists a FLAT
-    # $0.080/sec with no resolution and no mode tier -- 480p, 720p and 1080p
-    # all bill the same, so dropping resolution saves nothing here and the
-    # Replicate row's 1.4x 720p scaling must NOT be applied to this model.
-    "grok-imagine-video-1.5":     {"unit": "second", "usd": 0.08,   "use": "Reference-to-video (native xAI)"},
+    # Native xAI video SKU (api.x.ai/v1/videos). CORRECTED 2026-08-05: this is
+    # the 480p rate, not a flat all-resolution price. docs.x.ai tiers it
+    # 480p $0.08 / 720p $0.14 / 1080p $0.25, so dropping to 480p is a real
+    # 43% saving against 720p rather than the no-op previously recorded here.
+    # Media input bills on top at $0.01/image.
+    "grok-imagine-video-1.5":     {"unit": "second", "usd": 0.08,   "use": "Reference-to-video (native xAI, 480p base)"},
     "xai/grok-imagine-video-extension": {"unit": "second", "usd": 0.05, "use": "Dialogue extension loop"},
     "bytedance/seedance-2.0-fast": {"unit": "second", "usd": 0.022, "use": "Transition clips"},
     "vaibhavs10/incredibly-fast-whisper": {"unit": "call", "usd": 0.0062, "use": "Dialogue transcription"},
@@ -319,6 +320,12 @@ class Assumptions:
     cast_location_images: int = 6
     video_clips_per_job: int = 3
     video_seconds_per_clip: float = 5.0
+    # Parameterised like frame_image_model, and for the same reason: this was
+    # pinned to "xai/grok-imagine-r2v" while the clip lane moved to xAI's
+    # native SKU, which is DEARER ($0.080/sec flat vs $0.05/sec + a 720p
+    # tier). A unit-economics model that keeps quoting the old row understates
+    # the cost of every video job it prices.
+    video_model: str = "grok-imagine-video-1.5"
     llm_calls_per_job: int = 35
     llm_input_tokens_per_call: int = 600
     llm_output_tokens_per_call: int = 250
@@ -358,7 +365,7 @@ def representative_job_cost(a: Assumptions) -> dict[str, float]:
     frame_unit = float(MODEL_COSTS[a.frame_image_model]["usd"])
     frames = a.frames_per_job * a.images_per_frame * frame_unit
     cast_loc = a.cast_location_images * float(MODEL_COSTS["prunaai/p-image"]["usd"])
-    video = a.video_clips_per_job * a.video_seconds_per_clip * float(MODEL_COSTS["xai/grok-imagine-r2v"]["usd"])
+    video = a.video_clips_per_job * a.video_seconds_per_clip * float(MODEL_COSTS[a.video_model]["usd"])
     llm = llm_cost_per_job(a)
     total = frames + cast_loc + video + llm
     return {

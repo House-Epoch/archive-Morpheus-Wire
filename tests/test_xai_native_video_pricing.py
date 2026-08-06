@@ -1,22 +1,27 @@
-"""xAI's native video price is flat per second; Replicate's is tiered.
+"""Every Grok video SKU tiers by resolution, on either API.
 
-docs.x.ai publishes ONE per-second price per video model — verified 2026-08-04:
+CORRECTION 2026-08-05. This file previously asserted the opposite — that
+docs.x.ai publishes one flat per-second price per native model and that only
+the Replicate proxy tiers. That was wrong, and it was wrong in the direction
+that under-bills: docs.x.ai/developers/pricing and the per-model pages both
+carry a tier table, and the widely-quoted "$0.080 / sec" is the 480p rate.
 
-    grok-imagine-video-1.5 | $0.080 / sec
+    grok-imagine-video-1.5   480p $0.08   720p $0.14   1080p $0.25
+    grok-imagine-video       480p $0.05   720p $0.07
+    xai/grok-imagine-r2v     480p $0.05   720p $0.07     (Replicate)
 
-with no resolution tier (480p / 720p / 1080p bill the same) and no mode tier
-(text-, image- and reference-to-video alike). The Replicate-proxied rows are
-different: they seed a 480p base of $0.05/sec and bill 720p at 1.4x.
+So every rate-card row is a 480p BASE and the handler scales it. Recording a
+720p native clip unscaled under-bills it by 75%.
 
-`_replicate_cost_shape` applied that 1.4x to anything whose model id merely
-contained "video", which would over-bill the native SKU by 40% the moment the
-handler asked for 720p — its rate-card row already carries the full price.
+Two consequences, both the reverse of what this file used to claim:
 
-Two consequences worth stating, because they are easy to assume the other way:
+* asking for 480p is a real saving — 43% against 720p, not a no-op;
+* moving off Replicate raises cost at matched resolution ($0.08 vs $0.05 at
+  480p), which is a pricing difference rather than a tiering one.
 
-* moving off Replicate RAISES the per-second cost ($0.07/s effective at 720p →
-  $0.080/s), it does not lower it;
-* asking for 480p on the native API saves nothing.
+Media input is billed separately and is not in any rate-card row: 1.5 charges
+$0.01 per input image, so a 7-slot reference pack adds ~$0.07 to a clip whose
+480p seconds cost $0.40.
 """
 from __future__ import annotations
 
@@ -36,10 +41,11 @@ REPLICATE_MODEL = "xai/grok-imagine-r2v"
 # --------------------------------------------------------------------------
 
 
-def test_the_native_video_row_carries_the_published_per_second_price() -> None:
+def test_the_native_video_row_carries_the_published_480p_base_price() -> None:
     row = lookup_pricing_row("xai", NATIVE_MODEL)
     assert row is not None
     assert row.unit == "second"
+    # The 480p rate. Not a flat all-resolution price — see the tier test below.
     assert row.per_call_usd == pytest.approx(0.08)
 
 
@@ -49,33 +55,69 @@ def test_the_financial_model_prices_the_native_sku_too() -> None:
     assert entry["usd"] == pytest.approx(0.08)
 
 
-def test_the_native_sku_is_dearer_than_the_replicate_route_it_replaces() -> None:
-    # Effective Replicate cost at the 720p the handler currently requests.
-    replicate_effective = MODEL_COSTS[REPLICATE_MODEL]["usd"] * 1.4
-    assert MODEL_COSTS[NATIVE_MODEL]["usd"] > replicate_effective
+def test_the_native_sku_is_dearer_than_the_replicate_route_at_matched_resolution() -> None:
+    # Both rows are 480p bases, so this compares like with like: $0.08 vs
+    # $0.05. Moving to the native API raises per-second cost.
+    assert MODEL_COSTS[NATIVE_MODEL]["usd"] > MODEL_COSTS[REPLICATE_MODEL]["usd"]
 
 
 # --------------------------------------------------------------------------
-# Flat vs tiered
+# Resolution tiers — the model's, on both APIs
 # --------------------------------------------------------------------------
 
 
-def test_the_native_sku_is_not_resolution_tiered() -> None:
-    assert _video_resolution_is_tiered(NATIVE_MODEL) is False
-
-
-def test_the_replicate_sku_stays_resolution_tiered() -> None:
+def test_both_skus_are_resolution_tiered() -> None:
+    assert _video_resolution_is_tiered(NATIVE_MODEL) is True
     assert _video_resolution_is_tiered(REPLICATE_MODEL) is True
 
 
-@pytest.mark.parametrize("resolution", ["480p", "720p", "1080p"])
-def test_native_video_bills_the_same_at_every_resolution(resolution: str) -> None:
+@pytest.mark.parametrize(
+    ("resolution", "expected_per_second"),
+    [("480p", 0.08), ("720p", 0.14), ("1080p", 0.25)],
+)
+def test_native_video_scales_to_each_published_tier(
+    resolution: str, expected_per_second: float
+) -> None:
+    """The multiplier x the 480p base must land on the published price."""
+    base = lookup_pricing_row("xai", NATIVE_MODEL).per_call_usd
     multiplier, kind = _replicate_cost_shape(
-        NATIVE_MODEL, {"duration": 6, "resolution": resolution}
+        NATIVE_MODEL, {"duration": 1, "resolution": resolution}
     )
     assert kind == "video"
-    # Seconds only — never a resolution scale.
-    assert multiplier == pytest.approx(6.0)
+    assert multiplier * base == pytest.approx(expected_per_second, abs=1e-9)
+
+
+def test_480p_is_a_real_saving_not_a_no_op() -> None:
+    """The reverse of what this file used to assert.
+
+    A 5s clip at 480p bills $0.40; the same clip at 720p bills $0.70.
+    """
+    base = lookup_pricing_row("xai", NATIVE_MODEL).per_call_usd
+    at_480, _ = _replicate_cost_shape(NATIVE_MODEL, {"duration": 5, "resolution": "480p"})
+    at_720, _ = _replicate_cost_shape(NATIVE_MODEL, {"duration": 5, "resolution": "720p"})
+    assert at_480 * base == pytest.approx(0.40)
+    assert at_720 * base == pytest.approx(0.70)
+    assert at_480 < at_720
+
+
+def test_an_unpriced_resolution_records_at_base_rather_than_a_guess() -> None:
+    multiplier, _ = _replicate_cost_shape(
+        NATIVE_MODEL, {"duration": 4, "resolution": "4k"}
+    )
+    assert multiplier == pytest.approx(4.0)
+
+
+def test_a_video_input_image_is_billed_on_top_of_the_seconds() -> None:
+    """docs.x.ai: grok-imagine-video-1.5 media input is "$0.01 / img".
+
+    A reference-to-video call ships up to 7, so this is ~$0.07 against $0.40
+    of 480p seconds — too large to leave out of a per-job cost row.
+    """
+    from pipeline.handlers.base import video_input_image_usd
+
+    assert video_input_image_usd(NATIVE_MODEL) == pytest.approx(0.01)
+    # The Replicate proxy bills its own way; no native per-image row applies.
+    assert video_input_image_usd(REPLICATE_MODEL) == pytest.approx(0.0)
 
 
 def test_replicate_video_still_scales_720p() -> None:
@@ -93,9 +135,20 @@ def test_duration_still_drives_the_native_multiplier() -> None:
         assert multiplier == pytest.approx(float(seconds))
 
 
-def test_a_missing_duration_falls_back_without_a_resolution_scale() -> None:
+def test_seconds_and_tier_compound() -> None:
+    multiplier, _ = _replicate_cost_shape(
+        NATIVE_MODEL, {"duration": 8, "resolution": "1080p"}
+    )
+    assert multiplier == pytest.approx(8 * 3.125)
+
+
+def test_a_missing_duration_falls_back_to_five_seconds_and_still_tiers() -> None:
+    # The 5s fallback is for the QUANTITY only; the resolution tier is a
+    # separate factor and still applies. 5 x 1.75 at 720p.
     multiplier, _ = _replicate_cost_shape(NATIVE_MODEL, {"resolution": "720p"})
-    assert multiplier == pytest.approx(5.0)
+    assert multiplier == pytest.approx(8.75)
+    at_base, _ = _replicate_cost_shape(NATIVE_MODEL, {"resolution": "480p"})
+    assert at_base == pytest.approx(5.0)
 
 # ---------------------------------------------------------------------------
 # Billable quantity: what the provider delivered, not what we asked for
