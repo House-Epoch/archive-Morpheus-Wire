@@ -28,7 +28,7 @@
         "placements": [
           {
             "cast_id": "cast_lila",
-            "age_id": "age_1",
+            "age_id": "age_lila_adult",
             "state_id": "state_on_duty",
             "sector": "north",
             "depth_ring": "mid",
@@ -38,7 +38,7 @@
           },
           {
             "cast_id": "cast_marco",
-            "age_id": "age_2",
+            "age_id": "age_marco_adult",
             "state_id": "state_on_duty",
             "sector": "south",
             "depth_ring": "near",
@@ -75,12 +75,12 @@
               "cast_age_state": [
                 {
                   "cast_id": "cast_lila",
-                  "age_id": "age_1",
+                  "age_id": "age_lila_adult",
                   "state_id": "state_on_duty"
                 },
                 {
                   "cast_id": "cast_marco",
-                  "age_id": "age_2",
+                  "age_id": "age_marco_adult",
                   "state_id": "state_on_duty"
                 }
               ],
@@ -109,7 +109,7 @@
               "speaker_name": "Lila Chen",
               "cast_age_state": {
                 "cast_id": "cast_lila",
-                "age_id": "age_1",
+                "age_id": "age_lila_adult",
                 "state_id": "state_on_duty"
               },
               "line": "It's pulling under the third piling.",
@@ -144,7 +144,7 @@
                 "speaker_name": "Lila Chen",
                 "cast_age_state": {
                   "cast_id": "cast_lila",
-                  "age_id": "age_1",
+                  "age_id": "age_lila_adult",
                   "state_id": "state_on_duty"
                 },
                 "line": "It's pulling under the third piling.",
@@ -161,7 +161,7 @@
               }
             ],
             "narratives": [
-              "nar_1"
+              "nar_the_vanishing_fishermen"
             ]
           }
         }

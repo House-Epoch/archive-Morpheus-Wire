@@ -46,7 +46,7 @@
     "cast_age_state": [
       {
         "cast_id": "cast_lila",
-        "age_id": "age_1",
+        "age_id": "age_lila_adult",
         "state_id": "state_on_duty",
         "action": "holds compass open toward pilings",
         "position": {
@@ -64,11 +64,11 @@
             "prop_brass_compass"
           ]
         },
-        "appearance_note": "rain shell, dark jeans, focused eyes"
+        "appearance_note": "held to the waist; the shoulder line reads against the sodium spill"
       },
       {
         "cast_id": "cast_marco",
-        "age_id": "age_2",
+        "age_id": "age_marco_adult",
         "state_id": "state_on_duty",
         "action": "watches waterline under third piling",
         "position": {
@@ -84,7 +84,7 @@
           "environment": "rail and waterline under third piling",
           "prop": []
         },
-        "appearance_note": "police patrol kit, cap optional"
+        "appearance_note": "three-quarter back, mid-ground; only the near shoulder and the rail hand are legible"
       }
     ],
     "prop_state": [
@@ -98,7 +98,7 @@
   "entities_visible": [
     {
       "cast_id": "cast_lila",
-      "age_id": "age_1",
+      "age_id": "age_lila_adult",
       "state_id": "state_on_duty",
       "action": "holds compass open toward pilings",
       "interaction_with": {
@@ -122,7 +122,7 @@
         "facing": "north",
         "pose": "shoulders forward"
       },
-      "appearance_note": "rain shell, dark jeans"
+      "appearance_note": "foreground right, cropped at the hip; the shoulder line carries the frame"
     }
   ],
   "props_visible": [
@@ -148,7 +148,7 @@
       "speaker_name": "Lila Chen",
       "cast_age_state": {
         "cast_id": "cast_lila",
-        "age_id": "age_1",
+        "age_id": "age_lila_adult",
         "state_id": "state_on_duty"
       },
       "line": "It's pulling under the third piling.",

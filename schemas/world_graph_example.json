@@ -223,7 +223,7 @@
       },
       "ages": [
         {
-          "id": "age_1",
+          "id": "age_lila_adult",
           "label": "adult",
           "years": 32,
           "approx": "early 30s"
@@ -274,7 +274,7 @@
       },
       "ages": [
         {
-          "id": "age_2",
+          "id": "age_marco_adult",
           "label": "adult",
           "years": 41,
           "approx": "early 40s"

@@ -31,6 +31,7 @@ from storyatom.graph.naming import (
     canonical_report,
     format_declared_names,
     naming_clashes,
+    resolve_speaker,
     world_naming_report,
 )
 from storyatom.graph.normalize import DEPTH_RINGS, DIRECTION_ENUM
@@ -86,10 +87,10 @@ class VocabularyContractMatchesTheCodeTests(unittest.TestCase):
 
     #: anchor in the row's first column -> the tuple the pipeline enforces
     ROWS = {
-        "camera.facing_direction": DIRECTION_ENUM,
+        "the six directions": DIRECTION_ENUM,
         "`depth_ring`": DEPTH_RINGS,
         "`tension.pace`": PACE_SCALE,
-        "(units, shots, panels, coverage)": UNIT_ROLES,
+        "`role` (scene": UNIT_ROLES,
         "(lettering)": LETTERING_STYLES,
         "| `layout` |": PAGE_TEMPLATES,
     }
@@ -123,6 +124,107 @@ class VocabularyContractMatchesTheCodeTests(unittest.TestCase):
         # The three fields whose lists no role prompt stated.
         for term in ("transition", "breakneck", "off_panel"):
             self.assertIn(term, system, msg=f"{term!r} is enforced and never stated")
+
+
+class EveryPromptedExampleIsLegalTests(unittest.TestCase):
+    """A demonstration that breaks a rule shipped beside it is the defect.
+
+    Models imitate concrete JSON in the window far more strongly than they obey
+    abstract prose about it, so an illegal example does not merely fail to help
+    — it outranks the rule. Three of these shipped at once: `cast_1` inside
+    `dialogue_contract.md`, which is in the system prompt of **every** call,
+    three blocks below the rule saying numbered ids reach nothing; `cast_1` /
+    `age_1` / `state_2` in the scene prompt's `units` example; and every
+    `appearance_note` in the frames examples written as wardrobe, beside a new
+    rule saying `appearance_note` may not name a garment.
+
+    The rule is that a prompted example must be a legal emission. Annotating it
+    "shape only" is weaker than making it legal.
+    """
+
+    #: ids the canonical naming rule forbids: a number identifies no source cue
+    NUMBERED = re.compile(r'"(cast|loc|prop|fac|cul|nar|ke|subloc|age|state)_\d+"')
+
+    #: garments and body parts, which belong to the cast phase's wardrobe and
+    #: physiological fields and never to a frame's framing note
+    WARDROBE_WORDS = re.compile(
+        r"\b(coat|jacket|shell|jeans|trousers|shirt|dress|robe|boots|shoes|hat|cap|"
+        r"uniform|kit|scarf|gloves|skirt|hair|skin|eyes)\b",
+        re.I,
+    )
+
+    def _prompt_files(self) -> list[Path]:
+        return sorted(PROMPTS.rglob("*.md"))
+
+    def _example_files(self) -> list[Path]:
+        return sorted((ROOT / "schemas").glob("*_example.json"))
+
+    def test_no_prompt_demonstrates_a_numbered_id(self) -> None:
+        for path in self._prompt_files():
+            text = path.read_text(encoding="utf-8")
+            # The naming rule may quote a bad id to name it as bad; only lines
+            # that are not doing that count.
+            offenders = [
+                m.group(0)
+                for line in text.splitlines()
+                if "answers to no spelling" not in line and "never a number" not in line
+                for m in self.NUMBERED.finditer(line)
+            ]
+            with self.subTest(prompt=path.name):
+                self.assertEqual(offenders, [], f"{path.name} demonstrates {sorted(set(offenders))}")
+
+    def test_no_schema_example_demonstrates_a_numbered_id(self) -> None:
+        for path in self._example_files():
+            with self.subTest(example=path.name):
+                found = sorted({m.group(0) for m in self.NUMBERED.finditer(path.read_text(encoding="utf-8"))})
+                self.assertEqual(found, [], f"{path.name} demonstrates {found}")
+
+    def test_one_prefix_per_concept_across_every_surface(self) -> None:
+        """Story key events are `ke_*` in the prompt, the example and the cut.
+
+        Three prefixes shipped for one concept — `evt_*` in the story prompt,
+        `key_1` in its example, `ke_*` in the cut — and the cut matches
+        `source_event_id` to a story key event by exact string, so no matter
+        which document the story agent followed, every shot traced to nothing.
+        """
+        story_prompt = (PROMPTS / "story_agent.md").read_text(encoding="utf-8")
+        self.assertIn('"key_events": [{"id": "ke_*"', story_prompt)
+        story_example = json.loads((ROOT / "schemas" / "story_graph_example.json").read_text(encoding="utf-8"))
+        for event in story_example.get("key_events") or []:
+            with self.subTest(key_event=event.get("id")):
+                self.assertTrue(str(event.get("id", "")).startswith("ke_"), event)
+        cut_example = (ROOT / "schemas" / "cut_graph_example.json").read_text(encoding="utf-8")
+        for sid in re.findall(r'"source_event_id":\s*"([^"]+)"', cut_example):
+            with self.subTest(source_event_id=sid):
+                self.assertTrue(sid.startswith("ke_"), sid)
+
+    def test_no_frames_example_dresses_the_character_in_appearance_note(self) -> None:
+        """`appearance_note` reports the pointed state; it does not re-choose it."""
+        for name in ("frames_graph_example.json", "frames_response_example.json"):
+            text = (ROOT / "schemas" / name).read_text(encoding="utf-8")
+            for note in re.findall(r'"appearance_note":\s*"([^"]*)"', text):
+                with self.subTest(example=name, note=note):
+                    self.assertIsNone(
+                        self.WARDROBE_WORDS.search(note),
+                        f"{name} teaches wardrobe in a framing note: {note!r}",
+                    )
+
+    def test_no_prompt_names_a_layout_the_template_table_lacks(self) -> None:
+        """The comic scope overlay taught `nine-panel`; no such template exists."""
+        for path in self._prompt_files():
+            text = path.read_text(encoding="utf-8").lower()
+            with self.subTest(prompt=path.name):
+                self.assertNotIn("nine-panel grid is nine", text)
+                self.assertNotIn("nine_grid", text)
+
+    def test_the_cut_prompt_points_at_a_field_that_exists(self) -> None:
+        """The trailer's central decision went to a `promise` field with no home."""
+        schema = json.loads((ROOT / "schemas" / "cut.schema.json").read_text(encoding="utf-8"))
+        text = (PROMPTS / "cut_agent.md").read_text(encoding="utf-8")
+        self.assertIn("knowledge.discloses", text)
+        self.assertIn("There is no top-level `promise` field", text)
+        # and the field it now names is really the one the checker reads
+        self.assertIn("knowledge", json.dumps(schema))
 
 
 class RolePromptsStateTheListsTheyEmitTests(unittest.TestCase):
@@ -275,7 +377,53 @@ class NamingReportReachesTheRunTests(unittest.TestCase):
         block = format_declared_names({"cast": rows})
         self.assertIn("DECLARED NAMES", block)
         self.assertIn("alsire", block)
-        self.assertIn("resolves to nobody", block)
+        self.assertIn("reaches nobody", block)
+
+    def test_the_report_agrees_with_the_resolver_on_an_undeclared_surname(self) -> None:
+        """The report used to miss the collision its own module opens with.
+
+        `canonical_report` recorded only the first name token while
+        `resolve_entity`'s last pass matches any token — so two Alsires who
+        never declared the surname as an alias were refused at runtime and
+        absent from the report that exists to warn about it.
+        """
+        cast = [
+            {"id": "cast_lyra", "name": "Lyra Alsire"},
+            {"id": "cast_lyron", "name": "Commander Lyron Alsire"},
+        ]
+        self.assertFalse(resolve_speaker("Alsire", cast).ok)
+        clashes = naming_clashes(world_naming_report({"cast": cast}))
+        self.assertEqual([c["handle"] for c in clashes], ["alsire"])
+
+    def test_a_spelling_another_entity_wins_outright_is_not_claimed(self) -> None:
+        """Exact name beats a declared alias, so the alias reaches somebody else."""
+        cast = [
+            {"id": "cast_captain", "name": "Captain"},
+            {"id": "cast_reyes", "name": "Ana Reyes", "aliases": ["Captain"]},
+        ]
+        rows = {r["id"]: r for r in canonical_report(cast, prefix="cast_")}
+        self.assertNotIn("captain", rows["cast_reyes"]["handles"])
+        self.assertEqual(
+            rows["cast_reyes"]["shadowed"],
+            [{"handle": "captain", "won_by": "cast_captain"}],
+        )
+        self.assertIn("reaches cast_captain instead", format_declared_names({"cast": list(rows.values())}))
+
+    def test_no_family_is_dropped_when_the_listing_is_long(self) -> None:
+        """Truncating the joined body could delete whole later families.
+
+        A silently absent family reads as a world that declared none — the
+        exact failure this block exists to prevent.
+        """
+        world = {
+            "cast": [{"id": f"cast_{i:03d}", "name": f"Person Number {i}"} for i in range(120)],
+            "props": [{"id": "prop_compass", "name": "The Alsire Compass"}],
+        }
+        block = format_declared_names(world_naming_report(world), max_chars=2_000)
+        self.assertIn("### cast", block)
+        self.assertIn("### props", block)
+        self.assertIn("prop_compass", block)
+        self.assertIn("omitted from this listing", block)
 
     def test_an_empty_world_contributes_no_block(self) -> None:
         self.assertEqual(format_declared_names({}), "")

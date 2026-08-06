@@ -15,18 +15,18 @@
         ]
       },
       "narrative_edges": [
-        "nar_1"
+        "nar_the_vanishing_fishermen"
       ],
       "entities": {
         "cast_age_state": [
           {
             "cast_id": "cast_lila",
-            "age_id": "age_1",
+            "age_id": "age_lila_adult",
             "state_id": "state_on_duty"
           },
           {
             "cast_id": "cast_marco",
-            "age_id": "age_2",
+            "age_id": "age_marco_adult",
             "state_id": "state_on_duty"
           }
         ],
@@ -101,7 +101,7 @@
           },
           "cast_age_state": {
             "cast_id": "cast_lila",
-            "age_id": "age_1",
+            "age_id": "age_lila_adult",
             "state_id": "state_on_duty"
           },
           "line": "It's pulling under the third piling."
@@ -124,7 +124,7 @@
           "cast_age_state": [
             {
               "cast_id": "cast_lila",
-              "age_id": "age_1",
+              "age_id": "age_lila_adult",
               "state_id": "state_on_duty"
             }
           ],
@@ -136,12 +136,12 @@
           "cast_age_state": [
             {
               "cast_id": "cast_lila",
-              "age_id": "age_1",
+              "age_id": "age_lila_adult",
               "state_id": "state_on_duty"
             },
             {
               "cast_id": "cast_marco",
-              "age_id": "age_2",
+              "age_id": "age_marco_adult",
               "state_id": "state_on_duty"
             }
           ],
@@ -159,7 +159,7 @@
           "cast_age_state": [
             {
               "cast_id": "cast_marco",
-              "age_id": "age_2",
+              "age_id": "age_marco_adult",
               "state_id": "state_on_duty"
             }
           ],

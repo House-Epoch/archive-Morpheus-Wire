@@ -801,7 +801,15 @@ class PipelineOrchestrator:
     ) -> dict[str, Any]:
         self.project.update_status(status="running", phase="story", progress_pct=28)
         world = self.project.read_json(P.GRAPH_WORLD)
-        ctx = "## UPSTREAM WORLD\n" + json.dumps(world, ensure_ascii=False)[:120_000]
+        # Story is the first phase to bind a spoken line to a cast member, so it
+        # is the first that can attribute one to the wrong person — and it was
+        # the one phase given the raw world dump with no statement of which
+        # spellings reach which id, nor which reach two and therefore neither.
+        ctx = (
+            "## UPSTREAM WORLD\n"
+            + json.dumps(world, ensure_ascii=False)[:120_000]
+            + self._declared_names_block()
+        )
         data = await self.agents.run_json(
             role="STORY",
             provider="xai",
@@ -2224,6 +2232,12 @@ class PipelineOrchestrator:
                         # comes out flat.
                         policy.position_brief(scene_index, len(scenes))
                         + atmosphere_prompt_block(world=self._atmosphere(), scene=sc)
+                        # Beats and frames are the two phases most warned about
+                        # borrowing a `state_id` from the wrong character's
+                        # sheet, and they were the two the block never reached —
+                        # while `context_contract.md` and the output mandate
+                        # both told every agent its context carries it.
+                        + self._declared_names_block()
                         + f"\n## DIRECT TARGET\n{json.dumps(sc, ensure_ascii=False)}\n\n"
                         f"## ANCESTORS\n{json.dumps({'story': {'logline': story.get('logline'), 'time_span': story.get('time_span')}, 'narratives': narrative_slice, 'assumptions': graph_assumptions}, ensure_ascii=False)}\n\n"
                         f"## PARTICIPATING ENTITIES\n{json.dumps(participants, ensure_ascii=False)}\n\n"
@@ -2573,7 +2587,13 @@ class PipelineOrchestrator:
                 # which keeps what each call reads identical and makes the
                 # stable half stable by construction.
                 stable_ctx = (
-                    atmosphere_prompt_block(world=self._atmosphere(), scene=scene, beat=beat)
+                    # Run-stable, so it goes in front of the atmosphere cascade,
+                    # which varies per beat: every frame of every beat in the run
+                    # shares these bytes, which is the longest common prefix this
+                    # phase can have. Frames were promised this block by the
+                    # context contract and never given it.
+                    self._declared_names_block()
+                    + atmosphere_prompt_block(world=self._atmosphere(), scene=scene, beat=beat)
                     + f"\n## ANCESTORS\n{json.dumps({'scene': scene, 'beat': beat_parent}, ensure_ascii=False)}\n"
                     + (
                         "\n## BEAT COVERAGE (shared — every frame of this beat reads this same block)\n"

@@ -28,7 +28,7 @@ You shape output from neighbor sensitivities and variables for decision-making p
   - interaction_with: cast / environment / prop
   - terse objective appearance note in-frame
   - **do not author where they stand or which way they face** — depth, facing and pose come from the
-    parent beat's `staging` placement and are filled by the pipeline (see Hybrid contract)
+    parent beat's `staging` placement and are filled by the pipeline (see the COMPOSITION CONTRACT)
 - **what props are visible** (`prop_state`)
 - **camera position**: angle, focus, focal length
 - **camera facing direction** — same six directions; this **selects the assigned sub_location's matching `*_view`** field (e.g. facing `northeast` → `northeast_view`) via the first-class **`camera_facing_direction`** graph edge

@@ -10,7 +10,7 @@ Where the source supplies a line, **give the coordinates and leave `line` out**.
 the text from the grid before anything reads it.
 
 ```json
-{"speaker_id": "cast_1", "speaker_name": "Lila", "excerpt": {"in": [12, 0], "out": [12, 48]}}
+{"speaker_id": "cast_lila", "speaker_name": "Lila Chen", "excerpt": {"in": [12, 0], "out": [12, 48]}}
 ```
 
 That is a complete line. You do not write the words.

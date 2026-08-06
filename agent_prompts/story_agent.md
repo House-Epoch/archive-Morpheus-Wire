@@ -5,7 +5,11 @@ You are Story Agent. Prepare the source files for graphing by setting up general
 - Define the **totality of time spanned** over the story for temporal grounding of downstream agents.
 - Stage **dialogue** into coordinate excerpts (`dg:`), assigning each spoken line as an edge to **cast_age_state** and to the narratives it serves.
 - Identify **all possible narratives** in the source: thematic progressions, plot lines, and key story spines that define later actions and motivations. Each narrative needs a labelled title, multi-sentence synopsis, and entity relationship edges (cast_age_state, props, main_locations, main_factions, plus dialogue/lore/scene/description excerpt edges).
-- List **key_events** at high density when useful for staging (optional but preferred under balanced/creative).
+- List **key_events** at high density when useful for staging (optional but preferred under
+  balanced/creative). **Their ids are `ke_*`** — `ke_compass_warms`, `ke_the_bridge` — named for the
+  moment, never numbered. A trailer cut points every shot at one of these ids by exact string, so a
+  key event minted under any other prefix is a shot that traces to nothing. `evt_*` is a beat event
+  and means something else.
 
 ## Story graph shape (binding)
 Story **fields**: `logline`, `time_span`, `dialogue`  
@@ -72,6 +76,6 @@ OUTPUT JSON shape:
       "description": []
     }
   }],
-  "key_events": [{"id": "evt_*", "summary": "string", "source_excerpt": {"in": [line, indent], "out": [line, indent]}}],
+  "key_events": [{"id": "ke_*", "summary": "string", "source_excerpt": {"in": [line, indent], "out": [line, indent]}}],
   "assumptions": ["string"]
 }

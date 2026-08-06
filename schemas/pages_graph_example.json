@@ -19,7 +19,7 @@
           "shape_note": "full page, bleeding on all four edges",
           "image": "The lighthouse stands against a sky the colour of wet slate, its lamp dark, gulls blown sideways past the gallery rail.",
           "sub_location": {
-            "id": "subloc_4",
+            "id": "subloc_gallery",
             "name": "gallery"
           },
           "view": "north",
@@ -29,7 +29,7 @@
             {
               "speaker_id": "cast_lila",
               "speaker_name": "Aud",
-              "age_id": "age_1",
+              "age_id": "age_lila_adult",
               "state_id": "state_oilskin",
               "line": "The lamp went out at four.",
               "style": "caption"
@@ -54,7 +54,7 @@
       "cast": [
         {
           "cast_id": "cast_lila",
-          "age_id": "age_1",
+          "age_id": "age_lila_adult",
           "state_id": "state_oilskin"
         }
       ],
@@ -63,14 +63,14 @@
           "shape_note": "full-width band across the top third",
           "image": "Aud climbs the spiral stair with a lamp held low, her shadow turning on the curved wall beside her.",
           "sub_location": {
-            "id": "subloc_5",
+            "id": "subloc_stair",
             "name": "stair"
           },
           "view": "north",
           "cast": [
             {
               "cast_id": "cast_lila",
-              "age_id": "age_1",
+              "age_id": "age_lila_adult",
               "state_id": "state_oilskin"
             }
           ],
@@ -84,7 +84,7 @@
             {
               "speaker_id": "cast_lila",
               "speaker_name": "Aud",
-              "age_id": "age_1",
+              "age_id": "age_lila_adult",
               "state_id": "state_oilskin",
               "line": "Nils? The lamp's been dark two hours.",
               "style": "balloon"
@@ -95,14 +95,14 @@
           "shape_note": "left of the middle tier",
           "image": "Her hand closes on a brass rail worn pale in the middle from forty years of the same grip.",
           "sub_location": {
-            "id": "subloc_5",
+            "id": "subloc_stair",
             "name": "stair"
           },
           "view": "north",
           "cast": [
             {
               "cast_id": "cast_lila",
-              "age_id": "age_1",
+              "age_id": "age_lila_adult",
               "state_id": "state_oilskin"
             }
           ],
@@ -113,7 +113,7 @@
           "shape_note": "right of the middle tier",
           "image": "A logbook lies open on the landing table, its last entry unfinished, the pen still uncapped beside it.",
           "sub_location": {
-            "id": "subloc_6",
+            "id": "subloc_landing",
             "name": "landing"
           },
           "view": "south",
@@ -128,7 +128,7 @@
             {
               "speaker_id": "cast_lila",
               "speaker_name": "Aud",
-              "age_id": "age_1",
+              "age_id": "age_lila_adult",
               "state_id": "state_oilskin",
               "line": "He never left it open. Not once.",
               "style": "thought"
@@ -153,7 +153,7 @@
       "cast": [
         {
           "cast_id": "cast_lila",
-          "age_id": "age_1",
+          "age_id": "age_lila_adult",
           "state_id": "state_oilskin"
         }
       ],
@@ -162,14 +162,14 @@
           "shape_note": "upper half, wide",
           "image": "Aud stops mid-step, head turned toward the lamp room door above her.",
           "sub_location": {
-            "id": "subloc_5",
+            "id": "subloc_stair",
             "name": "stair"
           },
           "view": "north",
           "cast": [
             {
               "cast_id": "cast_lila",
-              "age_id": "age_1",
+              "age_id": "age_lila_adult",
               "state_id": "state_oilskin"
             }
           ],
@@ -178,7 +178,7 @@
             {
               "speaker_id": "cast_lila",
               "speaker_name": "Aud",
-              "age_id": "age_1",
+              "age_id": "age_lila_adult",
               "state_id": "state_oilskin",
               "line": "Nils.",
               "style": "whisper"
@@ -189,7 +189,7 @@
           "shape_note": "lower half, the last thing seen before the turn",
           "image": "The lamp room door stands a hand's width open, and something inside it moves.",
           "sub_location": {
-            "id": "subloc_7",
+            "id": "subloc_lamp_room_door",
             "name": "lamp room door"
           },
           "view": "north",
@@ -200,7 +200,7 @@
             {
               "speaker_id": "cast_marco",
               "speaker_name": "Nils",
-              "age_id": "age_2",
+              "age_id": "age_marco_adult",
               "state_id": "state_keeper",
               "line": "Don't come up.",
               "style": "off_panel"
@@ -228,7 +228,7 @@
           "shape_note": "across both facing pages, edge to edge",
           "image": "The great lens fills both pages, fully lit and turning, and there is no one at the crank.",
           "sub_location": {
-            "id": "subloc_8",
+            "id": "subloc_lamp_room",
             "name": "lamp room"
           },
           "view": "north",

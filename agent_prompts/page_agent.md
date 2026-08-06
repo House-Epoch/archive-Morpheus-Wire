@@ -347,10 +347,9 @@ more room than it has.
 right and top to bottom. A `two_stack` with three panels does not tile and is rejected. Seven panels
 is the ceiling — past that a page reads as a contact sheet.
 
-**That table is the whole list.** `layout` must be one of those ten strings exactly; anything else is
-rejected as an unknown template and the page falls back to a four-grid it was not designed as. Live
-runs have invented `nine_grid` — there is no nine-panel tiling, and the page that wanted one wanted
-two pages.
+**That table is the whole list.** Emit one of those ten strings exactly. Seven panels is the ceiling
+of the form, not of this table — a page that wants more than seven wants two pages, and splitting it
+is the composition decision, not a bigger grid.
 
 **Use the `spread`.** It is the one instrument on this list that live issues never reach for: across
 eleven issues and roughly two hundred pages, it was used zero times. An issue with a real apex — the

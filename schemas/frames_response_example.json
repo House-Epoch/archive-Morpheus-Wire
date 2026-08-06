@@ -11,7 +11,7 @@
     "cast_age_state": [
       {
         "cast_id": "cast_lila",
-        "age_id": "age_1",
+        "age_id": "age_lila_adult",
         "state_id": "state_on_duty",
         "action": "holds the compass open toward the pilings",
         "interaction_with": {
@@ -19,11 +19,11 @@
           "environment": "fog and sodium spill on wet planks",
           "prop": ["prop_brass_compass"]
         },
-        "appearance_note": "rain shell darkened at the shoulders, dark jeans, focused eyes"
+        "appearance_note": "foreground, cropped at the hip; the near shoulder takes the key light"
       },
       {
         "cast_id": "cast_marco",
-        "age_id": "age_2",
+        "age_id": "age_marco_adult",
         "state_id": "state_soaked",
         "action": "holds the coiled line slack, watching the water",
         "interaction_with": {
@@ -31,7 +31,7 @@
           "environment": "rain running off the coil",
           "prop": ["prop_mooring_rope"]
         },
-        "appearance_note": "canvas coat gone black with water, cap brim dripping"
+        "appearance_note": "mid-ground, three-quarter back; the fist on the line is the only detail held in focus"
       }
     ],
     "prop_state": [

@@ -6,23 +6,23 @@
       "excerpt": { "in": [12, 0], "out": [12, 48] },
       "cast_age_state": {
         "cast_id": "cast_lila",
-        "age_id": "age_1",
+        "age_id": "age_lila_adult",
         "state_id": null
       },
       "cast_id": "cast_lila",
-      "narrative_ids": ["nar_1"],
+      "narrative_ids": ["nar_the_vanishing_fishermen"],
       "note": "Lila names the blue door"
     }
   ],
   "narratives": [
     {
-      "id": "nar_1",
+      "id": "nar_the_vanishing_fishermen",
       "title": "The vanishing fishermen",
       "synopsis": "Harbor workers disappear near the pier; official reports stall while Lila's maps show impossible corridors.",
       "edges": {
         "cast_age_state": [
-          { "cast_id": "cast_lila", "age_id": "age_1", "state_id": null },
-          { "cast_id": "cast_marco", "age_id": "age_2", "state_id": null }
+          { "cast_id": "cast_lila", "age_id": "age_lila_adult", "state_id": null },
+          { "cast_id": "cast_marco", "age_id": "age_marco_adult", "state_id": null }
         ],
         "props": [
           { "prop_id": "prop_brass_compass", "state_id": null }
@@ -43,7 +43,7 @@
   ],
   "key_events": [
     {
-      "id": "key_1",
+      "id": "ke_compass_warms",
       "summary": "Lila's compass warms on the pier approach.",
       "source_excerpt": { "in": [10, 0], "out": [10, 40] }
     }

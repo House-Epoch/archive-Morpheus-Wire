@@ -1,41 +1,50 @@
 # VOCABULARY CONTRACT (binding)
 
 Some fields on this graph hold **prose** and some hold **terms**. A prose field is read by a person
-or by the next agent, so a synonym costs nothing. A term field is read by `if value in TUPLE` and by
-nothing else, so a synonym does not soften the value — **it empties it.**
+or by the next agent, so a synonym costs nothing. A term field is matched against a fixed list and
+nothing else, so a synonym does not soften the value — **it changes what happens to it.**
 
-That failure is invisible in the artifact, which is why it is stated here rather than left to be
-noticed. A unit whose `role` is `"establishing shot"` is not a slightly-off establishment unit; it
-is a unit with no role, dropped from the rhythm check, indistinguishable afterwards from a moment
-nobody described. A beat paced `"tense arrival"` is not a fast beat; it is a beat with no weight,
-excluded from the variance the piece is measured on.
+Both ways of getting that wrong are invisible in the artifact, which is why it is stated here
+rather than left to be noticed. A unit whose `role` is `"establishing shot"` is not a slightly-off
+establishment unit; it is a unit with **no** role, dropped from the rhythm check and afterwards
+indistinguishable from a moment nobody described. And a camera facing `"east"` is not a rejected
+value; it is silently read as `northeast` and composes the shot against **a different wall of the
+room**. Neither raises anything.
 
-**Every list below is closed.** Where a coercion exists it is named, and it is a courtesy, not a
-contract — do not write to it deliberately.
+**The requirement is the same for every list: emit exactly one listed token, spelled exactly as
+written, with no synonym and no substitute.** Put nuance in a prose field, never in the term.
+
+Some fields coerce near-misses and some do not, and **you cannot tell which from the outside** —
+that is the point. A coercion is not a safety net: `east` is silently read as `northeast`, which
+does not fail, it selects a *different wall of the room*. Writing to a coercion is choosing a value
+you did not intend and will not be told about.
 
 ## The lists
 
-| Field | Emitted by | Closed list | An off-list term |
-|---|---|---|---|
-| `sector` · `facing` · `camera.facing_direction` · `view` · `position_sector` | beat, frame, page, cut | `northwest` `north` `northeast` `southeast` `south` `southwest` | resolves to no direction, so no `*_view` is selected and the shot is composed against no set |
-| `depth_ring` | beat, cut | `near` `mid` `far` | drops the placement's depth; `foreground`/`middle`/`background` are coerced |
-| `tension.pace` · shot `pace` · page `pace` | beat, cut, page | `still` `suspended` `slow` `measured` `deliberate` `building` `quick` `urgent` `breakneck` | carries no weight, so that beat is absent from the acceleration measurement. **Lead with the term**; a qualifier after it ("building, cuts tightening") is read |
-| `role` (units, shots, panels, coverage) | scene, cut, page | `establishment` `motion` `action` `dialogue` `reaction` `weight` `transition` | leaves the moment un-roled and out of the rhythm check |
-| `style` (lettering) | page | `balloon` `caption` `thought` `whisper` `burst` `off_panel` | is lettered as a `balloon`, which puts a tail on narration |
-| `layout` | page | `spread` `splash` `two_stack` `three_tier` `feature_pair` `four_grid` `feature_row` `five_beat` `six_grid` `seven_beat` | is an unknown template; the page falls back to a four-grid it was not written as |
-| `movement` | cut | `hook` `promise` `escalation` `button` | is not a movement of the act shape and cannot be placed in the cut |
-| excerpt `cat` | every phase | `dg` dialogue · `lr` lore · `sn` scene range · `ds` description/action | is an untyped pointer; the packager cannot route it |
-| `zone` | world, location, scene, beat, page | `interior` `exterior` | matches no zone, so the sub_location is unreachable |
-| `culture_register` | cast | `everyday` `labor` `formal` `ceremonial` | points at no register of the culture's `dress` |
-| `scale.enum` | world, location | `world` `galaxy` `country` `building` `home` `city` `region` | use `scale.custom` instead — that is what it is for |
-| `genotype.gender` | world | `male` `female` `non_binary` | fails the schema |
-| `relations[].entity_type` | world | `cast` `prop` `location` `faction` `culture` | edges to no family |
-| `species.enum` | world | see the SPECIES ENUM directive | use `species.custom[]` instead |
+Emit a term from this table **only for the fields your own role prompt asks you to return.** A row
+naming a field you do not author is not an invitation to author it.
 
-`role` is the same seven terms wherever it appears — a scene's `units`, a cut's shots, a page's
-panels, and the `coverage_plan` a frame is handed. One vocabulary, so a moment keeps its job as it
-travels down the graph. It is **the job the moment does, never a shot size**: `dialogue` means *this
-moment exists because someone speaks*, `weight` means *the beat needs to land before it ends*.
+| Field | Emitted by | Closed list |
+|---|---|---|
+| the six directions — `sector`/`facing` (beat `staging`, cut shots); `camera.facing_direction`/`camera.position_sector` (frame); `view` (page panels, scene `units`) | as named | `northwest` `north` `northeast` `southeast` `south` `southwest` |
+| `depth_ring` | beat `staging`, cut shots | `near` `mid` `far` |
+| `tension.pace` · shot `pace` · page `pace` | beat, cut, page | `still` `suspended` `slow` `measured` `deliberate` `building` `quick` `urgent` `breakneck` — **lead with the term**; a qualifier after it ("building, cuts tightening") is read |
+| `role` (scene `units`, cut shots) | scene, cut | `establishment` `motion` `action` `dialogue` `reaction` `weight` `transition` |
+| `style` (lettering) | page panel `dialogue` | `balloon` `caption` `thought` `whisper` `burst` `off_panel` |
+| `layout` | page | `spread` `splash` `two_stack` `three_tier` `feature_pair` `four_grid` `feature_row` `five_beat` `six_grid` `seven_beat` — **this is the whole list; there is no nine-panel template** |
+| `movement` | cut | `hook` `promise` `escalation` `button` |
+| excerpt `cat` | every phase | `dg` dialogue · `lr` lore · `sn` scene range · `ds` description/action |
+| `zone` | world, location, scene, beat, page | `interior` `exterior` |
+| `culture_register` | cast enrich | `everyday` `labor` `formal` `ceremonial` — and it must be a register the supplied culture's `dress` actually declares |
+| `scale.enum` | world, location | `world` `galaxy` `country` `building` `home` `city` `region` — when none fits, set `enum` null and use `scale.custom` |
+| `genotype.gender` | world | `male` `female` `non_binary` |
+| `relations[].entity_type` | world | `cast` `prop` `location` `faction` `culture` |
+| `species.enum` | world | see the SPECIES ENUM directive — when none fits, use `species.custom[]` |
+
+`role` is the same seven terms wherever it appears — a scene's `units`, a cut's shots, and the
+`coverage_plan` a frame is handed. One vocabulary, so a moment keeps its job as it travels down the
+graph. It is **the job the moment does, never a shot size**: `dialogue` means *this moment exists
+because someone speaks*, `weight` means *the beat needs to land before it ends*.
 
 ## Open vocabularies: select before you mint
 

@@ -201,6 +201,25 @@ FAMILY_PREFIX: tuple[tuple[str, str], ...] = (
 )
 
 
+def candidate_handles(entity: dict[str, Any], *, prefix: str = "") -> set[str]:
+    """Every spelling `resolve_entity` will try against this entity.
+
+    One function so the report and the resolver cannot disagree about what a
+    handle *is*. They did: the report recorded only `name_tokens(...)[0]` while
+    the resolver's last pass matches **any** token, so a shared surname — the
+    case in this module's own opening example — was refused at runtime and
+    absent from the report that exists to warn about it.
+    """
+    handles = {
+        slug(entity.get("id")),
+        id_suffix(entity.get("id"), prefix),
+        slug(entity.get("name")),
+    }
+    handles |= {slug(a) for a in _declared_aliases(entity)}
+    handles |= set(name_tokens(entity.get("name")))
+    return {h for h in handles if h}
+
+
 def canonical_report(entities: list[dict[str, Any]], *, prefix: str = "") -> list[dict[str, Any]]:
     """Every name an entity can be reached by, and every clash between them.
 
@@ -208,25 +227,42 @@ def canonical_report(entities: list[dict[str, Any]], *, prefix: str = "") -> lis
     rather than a silence. The clashes matter more than the hits: two entities
     sharing a token is the case that will refuse, and it is better read before
     a run than inferred from a gap after one.
+
+    Each candidate spelling is **put through `resolve_entity` itself** rather
+    than scored by a second implementation of its rules. That is the only way
+    the answer stays true as passes are added: a model of the resolver drifts
+    from it silently, and this report's whole job is to be trusted about what
+    will and will not resolve. It also makes a third outcome visible — a
+    spelling an entity offers that a *different* entity wins outright, which
+    neither reaches this entity nor refuses.
+
+    Rows carry `handles` (reach me), `shared` (reach nobody) and `shadowed`
+    (reach someone else).
     """
     rows: list[dict[str, Any]] = []
-    seen: dict[str, list[str]] = {}
     for e in entities:
         eid = str(e.get("id") or "")
         if not eid:
             continue
-        handles = {slug(eid), id_suffix(eid, prefix), slug(e.get("name"))}
-        handles |= {slug(a) for a in _declared_aliases(e)}
-        tokens = name_tokens(e.get("name"))
-        if tokens:
-            handles.add(tokens[0])
-        handles = {h for h in handles if h}
-        rows.append({"id": eid, "name": e.get("name"), "handles": sorted(handles)})
-        for h in handles:
-            seen.setdefault(h, []).append(eid)
-    for row in rows:
-        row["shared"] = sorted(
-            h for h in row["handles"] if len(set(seen.get(h, []))) > 1
+        reaches: list[str] = []
+        shared: list[str] = []
+        shadowed: list[dict[str, str]] = []
+        for handle in sorted(candidate_handles(e, prefix=prefix)):
+            got = resolve_entity(handle, entities, prefix=prefix)
+            if got.entity_id == eid:
+                reaches.append(handle)
+            elif got.ambiguous and eid in got.candidates:
+                shared.append(handle)
+            elif got.ok:
+                shadowed.append({"handle": handle, "won_by": got.entity_id or ""})
+        rows.append(
+            {
+                "id": eid,
+                "name": e.get("name"),
+                "handles": reaches,
+                "shared": shared,
+                "shadowed": shadowed,
+            }
         )
     return rows
 
@@ -272,24 +308,46 @@ def format_declared_names(report: dict[str, list[dict[str, Any]]], *, max_chars:
     """
     lines: list[str] = []
     any_clash = False
-    for family, rows in report.items():
-        if not rows:
-            continue
+    # Budget is spread across the families that have rows, so a long cast list
+    # cannot push locations and props out of the block entirely. Truncating the
+    # joined body did exactly that, and a silently absent family reads as a
+    # world that declared none — the failure mode this block exists to prevent,
+    # committed by the block itself.
+    populated = [(f, r) for f, r in report.items() if r]
+    if not populated:
+        return ""
+    per_family = max(400, max_chars // len(populated))
+    for family, rows in populated:
         lines.append(f"### {family}")
+        kept = 0
+        used = 0
         for row in rows:
             handles = ", ".join(row.get("handles") or [])
             shared = row.get("shared") or []
-            note = f"   [!] resolves to nobody: {', '.join(shared)}" if shared else ""
-            any_clash = any_clash or bool(shared)
-            lines.append(f"{row.get('id')} | {row.get('name')} | {handles}{note}")
-    if not lines:
-        return ""
+            shadowed = row.get("shadowed") or []
+            note = ""
+            if shared:
+                note += f"   [!] reaches nobody: {', '.join(shared)}"
+            if shadowed:
+                note += "   [!] " + "; ".join(
+                    f"{s.get('handle')} reaches {s.get('won_by')} instead" for s in shadowed
+                )
+            any_clash = any_clash or bool(shared or shadowed)
+            line = f"{row.get('id')} | {row.get('name')} | {handles}{note}"
+            if used + len(line) > per_family and kept:
+                lines.append(
+                    f"[... {len(rows) - kept} further {family} omitted from this listing; "
+                    "their ids are in the graph context above ...]"
+                )
+                break
+            lines.append(line)
+            used += len(line) + 1
+            kept += 1
     body = "\n".join(lines)
-    if len(body) > max_chars:
-        body = body[:max_chars].rsplit("\n", 1)[0] + "\n[... listing truncated ...]"
     warning = (
-        "\nA `[!]` handle is shared by two entities in its family, so it identifies neither and the "
-        "pipeline declines to guess. Use the id, or one of that entity's unshared handles.\n"
+        "\nA `[!]` handle does not reach the entity it is listed under — either two entities in the "
+        "family answer to it and the pipeline declines to guess, or another entity wins it outright. "
+        "Use the id, or one of that entity's own handles.\n"
         if any_clash
         else ""
     )
