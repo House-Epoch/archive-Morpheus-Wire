@@ -253,7 +253,17 @@ def build_workspace_output(
                 kind="archive",
                 label="Comic pages ZIP",
                 description="Every rendered comic page in reading order, plus a page_index.json manifest.",
-                url=_project_file_url(project_dir, rels["pagesZip"]),
+                # Built per request, not read off the stored artifact. A page
+                # is ~20 MB, so the export pass's upload of this archive hit
+                # the 50 MB Storage object cap and 413'd from about three pages
+                # up -- taking the PDF beside it down too. Every other archive
+                # the studio offers is assembled on demand and streamed; this
+                # one now is as well, so it exists whenever the pages do.
+                url=(
+                    f"/api/projects/{project_id}/comic/pages.zip"
+                    if page_count
+                    else _project_file_url(project_dir, rels["pagesZip"])
+                ),
                 count=page_count,
                 error=comic_error,
             )

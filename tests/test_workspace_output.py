@@ -247,6 +247,37 @@ def test_a_mix_that_ships_film_keeps_the_image_exports(tmp_path: Path) -> None:
     assert _scope_forms(payload) == {"video", "images", "comic"}
 
 
+def test_the_pages_zip_is_served_per_request_once_pages_are_drawn(tmp_path: Path) -> None:
+    """It cannot depend on a stored artifact that will not fit.
+
+    A page renders at ~20 MB, so the export pass's upload of this archive hit
+    the 50 MB Storage cap and 413'd from about three pages up — which killed
+    the whole export, PDF included. Live on 2026-08-05 a 30-page issue shipped
+    its PDF and lost the zip to exactly that.
+    """
+    project_dir = tmp_path / "proj_comic"
+    graph = _story_order_graph("comic")
+    from pipeline.graph.v5.models import PageNode
+
+    graph.pages.append(
+        PageNode(
+            page_id="page_001",
+            scene_id="scene_1",
+            number=1,
+            media_artifact_id="comic/pages/page_001.png",
+            render_status="complete",
+        )
+    )
+    _write_graph(project_dir, graph)
+    _write_onboarding(project_dir, {"projectScopes": ["comic"]})
+
+    item = _items(build_workspace_output("proj_comic", project_dir, _snapshot()))["comic-pages-zip"]
+
+    assert item["count"] == 1
+    assert item["available"] is True
+    assert item["url"] == "/api/projects/proj_comic/comic/pages.zip"
+
+
 def test_reference_deliverables_are_listed_for_every_scope(tmp_path: Path) -> None:
     """Script, wiki and bible media are not the render stage's business.
 
