@@ -87,6 +87,9 @@ class PipelineOrchestrator:
         # Handle table per entity family, cached like the two above. None means
         # "not yet read"; an empty mapping is a world that declared nothing.
         self._naming_report: dict[str, list[dict[str, Any]]] | None = None
+        # The story's own register — genre, which is a property of this telling
+        # rather than of the world it happens in. None means "not yet read".
+        self._story_atmosphere: dict[str, Any] | None = None
         self._references: dict[str, list[dict[str, Any]]] | None = None
 
     def _status(self) -> dict[str, Any]:
@@ -150,6 +153,24 @@ class PipelineOrchestrator:
                 log.warning("Could not load world cultures from %s", P.GRAPH_WORLD, exc_info=True)
                 self._world_cultures = []
         return self._world_cultures
+
+    def _story_register(self) -> dict[str, Any]:
+        """The telling's own register (currently `genre`), cached like the rest.
+
+        Disk-backed for the same reason the atmosphere and culture caches are: a
+        partial phase plan starting at beats or frames still has to resolve the
+        genre the story declared, and the only place it survives is `story.json`.
+        """
+        if self._story_atmosphere is None:
+            from storyatom.graph.atmosphere import story_atmosphere
+
+            try:
+                story = self.project.read_json(P.GRAPH_STORY) if self.project.exists(P.GRAPH_STORY) else {}
+                self._story_atmosphere = story_atmosphere(story)
+            except Exception:
+                log.warning("Could not load the story register from %s", P.GRAPH_STORY, exc_info=True)
+                self._story_atmosphere = {}
+        return self._story_atmosphere
 
     def _declared_names_block(self) -> str:
         """Every word that reaches a minted id, as a prompt block.
@@ -1246,7 +1267,7 @@ class PipelineOrchestrator:
         target = policy.scene_target()
         ceiling = policy.scene_ceiling()
         base_ctx = (
-            atmosphere_prompt_block(world=self._atmosphere())
+            atmosphere_prompt_block(world=self._atmosphere(), story=self._story_register())
             + "## WORLD (ids are binding)\n"
             + json.dumps(
                 {
@@ -1623,7 +1644,7 @@ class PipelineOrchestrator:
         # can see the whole graph — a cut starved of ids invents them, and a cut
         # starved of geography stages against fixtures that are not there.
         base_ctx = (
-            atmosphere_prompt_block(world=self._atmosphere())
+            atmosphere_prompt_block(world=self._atmosphere(), story=self._story_register())
             + "## WORLD (ids are binding)\n"
             + json.dumps(
                 {
@@ -1874,7 +1895,7 @@ class PipelineOrchestrator:
 
         location_ids = [loc.get("id") for loc in (world.get("locations") or []) if loc.get("id")]
         ctx = (
-            atmosphere_prompt_block(world=self._atmosphere())
+            atmosphere_prompt_block(world=self._atmosphere(), story=self._story_register())
             + "## WORLD (ids are binding)\n"
             + json.dumps(
                 {
@@ -2231,7 +2252,7 @@ class PipelineOrchestrator:
                         # every scene runs the same little arc and the whole thing
                         # comes out flat.
                         policy.position_brief(scene_index, len(scenes))
-                        + atmosphere_prompt_block(world=self._atmosphere(), scene=sc)
+                        + atmosphere_prompt_block(world=self._atmosphere(), story=self._story_register(), scene=sc)
                         # Beats and frames are the two phases most warned about
                         # borrowing a `state_id` from the wrong character's
                         # sheet, and they were the two the block never reached —
@@ -2593,7 +2614,7 @@ class PipelineOrchestrator:
                     # phase can have. Frames were promised this block by the
                     # context contract and never given it.
                     self._declared_names_block()
-                    + atmosphere_prompt_block(world=self._atmosphere(), scene=scene, beat=beat)
+                    + atmosphere_prompt_block(world=self._atmosphere(), story=self._story_register(), scene=scene, beat=beat)
                     + f"\n## ANCESTORS\n{json.dumps({'scene': scene, 'beat': beat_parent}, ensure_ascii=False)}\n"
                     + (
                         "\n## BEAT COVERAGE (shared — every frame of this beat reads this same block)\n"
@@ -2745,6 +2766,7 @@ class PipelineOrchestrator:
                     data,
                     beat=beat,
                     scene=scene,
+                    story=self._story_register(),
                     world=self._atmosphere(),
                 )
                 if remarks:

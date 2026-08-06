@@ -188,7 +188,12 @@ class EveryPromptedExampleIsLegalTests(unittest.TestCase):
         which document the story agent followed, every shot traced to nothing.
         """
         story_prompt = (PROMPTS / "story_agent.md").read_text(encoding="utf-8")
-        self.assertIn('"key_events": [{"id": "ke_*"', story_prompt)
+        # The claim, not the layout: the story prompt's key_events block mints
+        # `ke_*` and says nothing about `evt_*` except that it is something else.
+        block = story_prompt.split('"key_events"', 1)
+        self.assertEqual(len(block), 2, "story prompt declares no key_events shape")
+        self.assertIn('"ke_*"', block[1][:400])
+        self.assertNotIn('"id": "evt_*"', story_prompt)
         story_example = json.loads((ROOT / "schemas" / "story_graph_example.json").read_text(encoding="utf-8"))
         for event in story_example.get("key_events") or []:
             with self.subTest(key_event=event.get("id")):
@@ -454,6 +459,86 @@ class NamingReportReachesTheRunTests(unittest.TestCase):
             project.write_json(P.GRAPH_NAMES, world_naming_report(WORLD))
             self.assertTrue(project.exists(P.GRAPH_NAMES))
             self.assertIn("cast", project.read_json(P.GRAPH_NAMES))
+
+
+class StoryOwnsTheTellingTests(unittest.TestCase):
+    """Genre is a property of the telling; the rest of atmosphere is the place's.
+
+    One world can host a romance, a noir and a comedy, and none of them changes
+    its weather baseline or its light signature. World stays the fallback, so a
+    story that declares no genre resolves exactly as it did before.
+    """
+
+    WORLD = {"genre": "salt-worn coastal mystery", "tone": "patient", "light_signature": "sodium"}
+
+    def test_a_story_genre_wins_and_says_so(self) -> None:
+        from storyatom.graph.atmosphere import effective_atmosphere
+
+        got = effective_atmosphere(world=self.WORLD, story={"genre": "kitchen-sink comedy"})
+        self.assertEqual(got["genre"], "kitchen-sink comedy")
+        self.assertEqual(got["inherited_from"]["genre"], "story")
+
+    def test_without_a_story_genre_the_world_still_owns_it(self) -> None:
+        from storyatom.graph.atmosphere import effective_atmosphere
+
+        for story in (None, {}, {"genre": "  "}, {"atmosphere": {}}):
+            with self.subTest(story=story):
+                got = effective_atmosphere(world=self.WORLD, story=story)
+                self.assertEqual(got["genre"], "salt-worn coastal mystery")
+                self.assertEqual(got["inherited_from"]["genre"], "world")
+
+    def test_the_cascade_is_one_function_with_two_callers(self) -> None:
+        """`resolve_frame_atmosphere` must only stamp what the pure call decides.
+
+        Two implementations of one cascade is how a projection and a frame end
+        up disagreeing about the register a shot was composed in.
+        """
+        from storyatom.graph.atmosphere import effective_atmosphere, resolve_frame_atmosphere
+
+        scene = {"atmosphere": {"light": "dusk through the lattice"}}
+        beat = {"time_of_day": "night", "atmosphere": {"sound": "rain on the gutter"}}
+        pure = effective_atmosphere(world=self.WORLD, scene=scene, beat=beat)
+        frame = resolve_frame_atmosphere({}, beat=beat, scene=scene, world=self.WORLD)
+        self.assertEqual(frame["atmosphere"], pure)
+        # and the legacy scalar stays in step
+        self.assertEqual(frame["time_of_day"], "night")
+
+    def test_the_story_prompt_and_schema_agree_on_the_new_fields(self) -> None:
+        schema = json.loads((ROOT / "schemas" / "story.schema.json").read_text(encoding="utf-8"))
+        props = schema["properties"]
+        for field in ("genre", "arcs", "key_events"):
+            with self.subTest(field=field):
+                self.assertIn(field, props)
+        weight = props["key_events"]["items"]["properties"]["weight"]["enum"]
+        self.assertEqual(weight, ["setup", "turn", "reveal", "button"])
+        text = (PROMPTS / "story_agent.md").read_text(encoding="utf-8")
+        for term in weight:
+            self.assertIn(term, text)
+        vocab = (PROMPTS / "vocabulary_contract.md").read_text(encoding="utf-8")
+        self.assertIn("key_events[].weight", vocab)
+
+    def test_an_arc_is_declared_as_states_not_prose(self) -> None:
+        """An arc naming no state reaches no drawing."""
+        schema = json.loads((ROOT / "schemas" / "story.schema.json").read_text(encoding="utf-8"))
+        arc = schema["properties"]["arcs"]["items"]["properties"]
+        for field in ("cast_id", "from_state_id", "to_state_id", "via_key_events", "change"):
+            with self.subTest(field=field):
+                self.assertIn(field, arc)
+        example = json.loads((ROOT / "schemas" / "story_graph_example.json").read_text(encoding="utf-8"))
+        arcs = example.get("arcs") or []
+        self.assertTrue(arcs, "the story example does not demonstrate the arc channel")
+        self.assertTrue(str(arcs[0]["cast_id"]).startswith("cast_"))
+        self.assertTrue(all(k.startswith("ke_") for k in arcs[0]["via_key_events"]))
+
+    def test_the_cut_list_stayed_cut(self) -> None:
+        """Fields with no leaf spend must not have crept into the story schema."""
+        schema = json.loads((ROOT / "schemas" / "story.schema.json").read_text(encoding="utf-8"))
+        for field in (
+            "theme", "themes", "stakes", "motifs", "tone", "audience", "rating",
+            "narrative_order", "pacing", "central_dramatic_question", "act_map",
+        ):
+            with self.subTest(field=field):
+                self.assertNotIn(field, schema["properties"])
 
 
 class FieldOwnershipIsStatedWhereItIsBrokenTests(unittest.TestCase):

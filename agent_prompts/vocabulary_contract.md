@@ -33,6 +33,7 @@ naming a field you do not author is not an invitation to author it.
 | `style` (lettering) | page panel `dialogue` | `balloon` `caption` `thought` `whisper` `burst` `off_panel` |
 | `layout` | page | `spread` `splash` `two_stack` `three_tier` `feature_pair` `four_grid` `feature_row` `five_beat` `six_grid` `seven_beat` — **this is the whole list; there is no nine-panel template** |
 | `movement` | cut | `hook` `promise` `escalation` `button` |
+| `key_events[].weight` | story | `setup` `turn` `reveal` `button` |
 | excerpt `cat` | every phase | `dg` dialogue · `lr` lore · `sn` scene range · `ds` description/action |
 | `zone` | world, location, scene, beat, page | `interior` `exterior` |
 | `culture_register` | cast enrich | `everyday` `labor` `formal` `ceremonial` — and it must be a register the supplied culture's `dress` actually declares |
