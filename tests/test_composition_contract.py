@@ -26,6 +26,8 @@ from audit_prompt_cache import ROLES, offline_agent, role_system, shared_stack  
 
 from storyatom.graph.normalize import DIRECTION_ENUM, normalize_frame  # noqa: E402
 from storyatom.graph.staging import (  # noqa: E402
+    _DEPTH_PROSE,
+    apply_staging_to_visible,
     axis_flags,
     field_of_view,
     resolve_placement_in_frame,
@@ -132,6 +134,57 @@ class CrossAxisIsReachableTests(unittest.TestCase):
         self.assertEqual(sector_offset("north", "south"), 3)  # it is a real cross
         self.assertEqual([f["code"] for f in axis_flags([north, south_silent])], ["axis_crossed"])
         self.assertEqual(axis_flags([north, south_declared]), [])
+
+
+class ResponseExampleDemonstratesNothingForbiddenTests(unittest.TestCase):
+    """The example and the call directive must not disagree in one system message.
+
+    The frames directive says "Do NOT author position" whenever beat staging
+    exists — which `beat_agent.md` makes mandatory, so it is the ordinary case.
+    The example demonstrated `position` anyway, and a model shown a shape returns
+    it. Same defect as the `entities_visible` mirrors, and it survived the trim
+    that removed those.
+    """
+
+    def _example(self) -> dict:
+        return json.loads(
+            (ROOT / "schemas" / "frames_response_example.json").read_text(encoding="utf-8")
+        )
+
+    def test_it_does_not_demonstrate_staging_owned_position(self):
+        for entry in self._example()["visible"]["cast_age_state"]:
+            self.assertNotIn(
+                "position",
+                entry,
+                "beat staging owns depth/facing/pose/sector; demonstrating position "
+                "teaches the agent to write what apply_staging_to_visible overwrites",
+            )
+
+    def test_staging_supplies_every_position_field_the_example_dropped(self):
+        # Only safe to drop because staging fills all four. If a placement stops
+        # carrying pose, the fallback branch of the directive is the only source.
+        placement = {
+            "cast_id": "cast_1",
+            "sector": "north",
+            "depth_ring": "near",
+            "facing": "south",
+            "pose": "crouched",
+        }
+        resolved = {"placements": [resolve_placement_in_frame(placement, "south", focal_length="35mm")]}
+        merged = apply_staging_to_visible(
+            {"visible": {"cast_age_state": [{"cast_id": "cast_1", "action": "x"}]}}, resolved
+        )
+        position = merged["visible"]["cast_age_state"][0]["position"]
+        for field in ("depth", "ground_depth", "facing", "pose", "sector"):
+            self.assertIn(field, position)
+        self.assertIs(position["inherited_from_beat_staging"], True)
+
+    def test_the_depth_vocabulary_matches_what_staging_writes(self):
+        # The example used to teach "midground"; staging writes "mid-ground".
+        self.assertEqual(set(_DEPTH_PROSE.values()), {"foreground", "mid-ground", "background"})
+        comment = self._example()["_comment"]
+        for word in _DEPTH_PROSE.values():
+            self.assertIn(word, comment)
 
 
 class LensPositionIsHonouredTests(unittest.TestCase):

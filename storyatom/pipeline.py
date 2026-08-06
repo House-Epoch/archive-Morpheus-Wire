@@ -2579,9 +2579,11 @@ class PipelineOrchestrator:
                                 "staging placement supplied under BEAT STAGING. "
                                 if staging_options
                                 else
-                                "No beat staging was supplied, so author position.depth (ground depth), "
+                                "No beat staging was supplied, so author position on each visible cast "
+                                "as a fallback: position.depth one of foreground|mid-ground|background, "
                                 "position.facing one of northwest|north|northeast|southeast|south|southwest, "
-                                "and position.pose as a fallback. "
+                                "and position.pose. The schema example omits position because the staged "
+                                "case forbids it — this call is the exception. "
                             )
                             + "Describe the supplied atmosphere in the shot prose; never contradict "
                             "it, and never emit an atmosphere field. "

@@ -306,30 +306,45 @@ class FramesResponseShapeTests(unittest.TestCase):
         self.assertIn("cast_age_state", response["visible"])
         self.assertIn("prop_state", response["visible"])
 
-    def test_only_one_depth_key_is_demonstrated(self):
-        # `normalize_frame` backfills `ground_depth` from `depth`, so showing
-        # both taught the model to author an alias the pipeline fills in — paid
-        # output for a field that is overwritten.
+    def test_no_position_is_demonstrated_at_all(self):
+        # Blocking belongs to the beat, and the frames directive forbids
+        # authoring position whenever staging exists — which beat_agent.md makes
+        # mandatory. Demonstrating it taught the ordinary case to write what
+        # apply_staging_to_visible then overwrites. The fallback branch of the
+        # directive spells the shape out in prose for the one call that needs it.
         response = self._load("frames_response_example.json")
         for entry in response["visible"]["cast_age_state"]:
-            self.assertIn("depth", entry["position"])
-            self.assertNotIn("ground_depth", entry["position"])
+            self.assertNotIn("position", entry)
+        self.assertNotIn("ground_depth", json.dumps(response["visible"]))
 
-    def test_normalize_frame_backfills_the_depth_alias(self):
-        # Which is what makes dropping it safe: consumers still see both.
+    def test_normalize_frame_still_backfills_the_depth_alias(self):
+        # The fallback case: no staging, so the agent authors position.depth and
+        # nothing supplies ground_depth. Consumers must still see both.
         from storyatom.graph.normalize import normalize_frame
 
-        response = self._load("frames_response_example.json")
-        response.pop("_comment", None)
         out = normalize_frame(
-            response,
+            {
+                "shot_description": "x",
+                "camera": {"facing_direction": "north"},
+                "visible": {
+                    "cast_age_state": [
+                        {
+                            "cast_id": "cast_1",
+                            "age_id": "age_1",
+                            "state_id": "state_1",
+                            "position": {"depth": "foreground", "facing": "north"},
+                        }
+                    ]
+                },
+            },
             parent_scene_id="scene_001",
             parent_beat_id="beat_scene_001_001",
             event_id_str="evt_beat_scene_001_001_001",
             remarks=[],
         )
-        for entry in out["visible"]["cast_age_state"]:
-            self.assertEqual(entry["position"]["ground_depth"], entry["position"]["depth"])
+        position = out["visible"]["cast_age_state"][0]["position"]
+        self.assertEqual(position["ground_depth"], "foreground")
+        self.assertEqual(position["depth"], "foreground")
 
     def test_camera_sublocation_view_is_not_demonstrated(self):
         # The pipeline mirrors it from the resolved facing direction.

@@ -1,5 +1,5 @@
 {
-  "_comment": "RESPONSE shape for the frames phase — what the agent authors, and nothing else. The graph shape is frames_graph_example.json; the pipeline builds the difference (ids, atmosphere, camera_facing_direction, assigned_by_beat, dialogue_block, description_edges, entities_visible/props_visible mirrors) from the graph it already holds. Do not emit those fields: they are overwritten, and writing them is paid output. position.depth is the only depth to write — normalize_frame fills its ground_depth alias.",
+  "_comment": "RESPONSE shape for the frames phase — what the agent authors, and nothing else. The graph shape is frames_graph_example.json; the pipeline builds the difference (ids, atmosphere, camera_facing_direction, assigned_by_beat, dialogue_block, description_edges, entities_visible/props_visible mirrors) from the graph it already holds. Do not emit those fields: they are overwritten, and writing them is paid output. position is absent on purpose: cast blocking belongs to the beat's staging placement and apply_staging_to_visible overwrites depth, ground_depth, facing, pose and sector from it. Author position ONLY when the call says no beat staging was supplied — then write position.depth as foreground|mid-ground|background, position.facing as one of the six directions, and position.pose.",
   "shot_description": "Medium-wide on fogged pier planks under failing sodium lamps. Lila crouches at the third piling with the compass open in both palms, the needle swinging past north and refusing to settle; Marco stands a half-step back with the coil of line slack in his fist, watching the water rather than the instrument. Rain beads on the shell of her jacket and runs the length of the rope. The far end of the pier dissolves before the third lamp.",
   "camera": {
     "angle": "slight low angle, medium-wide",
@@ -14,11 +14,6 @@
         "age_id": "age_1",
         "state_id": "state_on_duty",
         "action": "holds the compass open toward the pilings",
-        "position": {
-          "depth": "foreground right",
-          "facing": "north",
-          "pose": "crouched, shoulders forward, elbows tight"
-        },
         "interaction_with": {
           "cast": ["cast_2"],
           "environment": "fog and sodium spill on wet planks",
@@ -31,11 +26,6 @@
         "age_id": "age_2",
         "state_id": "state_soaked",
         "action": "holds the coiled line slack, watching the water",
-        "position": {
-          "depth": "midground left",
-          "facing": "north",
-          "pose": "standing square, weight back"
-        },
         "interaction_with": {
           "cast": ["cast_1"],
           "environment": "rain running off the coil",
