@@ -282,6 +282,15 @@ export const bridgeService = {
     };
   },
 
+  async getProject(projectId: string): Promise<Project | null> {
+    // Deep links can point at projects beyond the first list page; the id
+    // filter asks the backend for exactly that row (own projects only).
+    const qs = new URLSearchParams({ id: projectId, limit: '1' }).toString();
+    const payload = await bridgeFetch<{ items: BridgeProjectSummary[] }>(`/bridge/projects?${qs}`);
+    const row = Array.isArray(payload.items) ? payload.items[0] : undefined;
+    return row ? toProject(row) : null;
+  },
+
   async createProject(payload: BridgeCreateProjectRequest): Promise<Project | null> {
     const project = await bridgeFetch<BridgeProjectSummary>('/bridge/projects', {
       method: 'POST',

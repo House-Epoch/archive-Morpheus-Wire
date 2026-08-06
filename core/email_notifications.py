@@ -63,6 +63,24 @@ def _support_email() -> str:
     return _env("SUPPORT_EMAIL") or _DEFAULT_SUPPORT_EMAIL
 
 
+async def _claim_cross_process(kind: str, reference: str) -> bool:
+    """Durable dedup arbiter for replicas and restarts.
+
+    The in-process TTL cache below cannot see a sibling gateway replica
+    handling the webhook while this one handles the poll, nor a restart
+    inside the window. The idempotency_cache claim closes both; when that
+    table is unreachable the claim fails open and the TTL cache remains
+    the only guard.
+    """
+    try:
+        from core.idempotency import claim_notification_key
+
+        return await claim_notification_key(kind, reference)
+    except Exception as exc:
+        logger.debug("notify_claim_failed error=%s", str(exc)[:200])
+        return True
+
+
 def _is_duplicate(key: str) -> bool:
     """Return True if this key was sent within the dedup window."""
     now = time.monotonic()
@@ -216,6 +234,10 @@ async def send_phase_complete_email(
         return False
     if _is_duplicate(f"phase:{recipient}:{project_id}:{target_phase}"):
         return False
+    if not await _claim_cross_process(
+        "phase_complete", f"{recipient}:{project_id}:{target_phase}"
+    ):
+        return False
 
     project_label = (project_name or "").strip() or project_id
     subject = (completion_message or "").strip() or f"Phase {target_phase} completed"
@@ -246,6 +268,8 @@ async def send_purchase_receipt_email(*, to: str, order: dict[str, Any]) -> bool
         return False
     order_id = str(order.get("id") or "").strip()
     if not order_id or _is_duplicate(f"order:{recipient}:{order_id}"):
+        return False
+    if not await _claim_cross_process("purchase_receipt", f"{recipient}:{order_id}"):
         return False
 
     order_type = str(order.get("order_type") or "")

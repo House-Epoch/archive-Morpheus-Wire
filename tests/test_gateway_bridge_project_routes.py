@@ -847,3 +847,42 @@ def test_summary_checkpoint_patch_still_moves_checkpoint_forward() -> None:
     assert patch["status"] == "entity_review"
     assert patch["progress"] == 42
     assert patch["current_gate"] == "entity"
+
+
+def test_bridge_list_projects_id_filter_reaches_beyond_the_first_page(tmp_path: Path) -> None:
+    """Deep links (/?project=, completion-email CTAs) resolve by id.
+
+    The target may be older than anything on the first page, so the filter
+    must return it regardless of pagination — and an id the caller does not
+    own must yield an empty page, never another user's row.
+    """
+    calls: dict[str, Any] = {}
+    rows = [
+        {
+            "id": f"project_{index}",
+            "name": f"Project {index}",
+            "created_at": f"2026-07-{index:02d}T00:00:00Z",
+        }
+        for index in range(1, 31)
+    ]
+
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return [dict(row) for row in rows]
+
+    deps = _deps(tmp_path, calls, fetch_user_projects_rows=fetch_user_projects_rows)
+
+    page = asyncio.run(
+        gateway_bridge_projects.bridge_list_projects(
+            object(), limit=16, project_id="project_1", deps=deps
+        )
+    )
+    assert page["total"] == 1
+    assert [item["id"] for item in page["items"]] == ["project_1"]
+
+    missing = asyncio.run(
+        gateway_bridge_projects.bridge_list_projects(
+            object(), limit=16, project_id="someone_elses_project", deps=deps
+        )
+    )
+    assert missing["total"] == 0
+    assert missing["items"] == []

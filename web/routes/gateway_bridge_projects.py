@@ -482,9 +482,16 @@ async def bridge_list_projects(
     offset: int = 0,
     hydrate: bool = False,
     sort: str = "created",
+    project_id: str | None = None,
     deps: GatewayBridgeProjectDependencies,
 ) -> dict[str, Any]:
-    """List only the authenticated user's projects, paginated."""
+    """List only the authenticated user's projects, paginated.
+
+    ``project_id`` narrows the page to one project by id — the lookup path
+    for deep links (``/?project=``, completion-email CTAs) whose target sits
+    beyond the first page. Ownership still applies: the filter runs over the
+    caller's own rows, so another user's id yields an empty page, not a leak.
+    """
     user = await deps.require_authenticated_user(request)
     owner_user_id = str(user.get("id") or "")
     limit = max(1, min(int(limit), 100))
@@ -501,6 +508,9 @@ async def bridge_list_projects(
             error=str(exc.detail),
         )
         raise
+
+    if project_id:
+        all_rows = [row for row in all_rows if str(row.get("id") or "") == project_id]
 
     if sort == "last_opened":
         all_rows.sort(
@@ -1300,6 +1310,7 @@ def register_gateway_bridge_project_routes(
         offset: int = 0,
         hydrate: bool = False,
         sort: str = "created",
+        id: str | None = None,
     ) -> dict[str, Any]:
         return await bridge_list_projects(
             request,
@@ -1307,6 +1318,7 @@ def register_gateway_bridge_project_routes(
             offset=offset,
             hydrate=hydrate,
             sort=sort,
+            project_id=id,
             deps=deps_factory(),
         )
 

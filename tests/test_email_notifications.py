@@ -136,6 +136,22 @@ async def test_receipt_email_dedups_by_order_id(deliveries):
     assert len(deliveries) == 1
 
 
+async def test_lost_cross_process_claim_suppresses_the_send(deliveries, monkeypatch):
+    async def _lost(kind, reference):
+        return False
+
+    monkeypatch.setattr(email_notifications, "_claim_cross_process", _lost)
+    ok = await email_notifications.send_phase_complete_email(
+        to="owner@example.test",
+        project_id="proj_1",
+        project_name="Balloon Kitten",
+        target_phase=5,
+        completion_message="Story Atom frame images completed",
+    )
+    assert ok is False
+    assert deliveries == []
+
+
 async def test_deliver_posts_to_resend_and_fails_open(monkeypatch):
     monkeypatch.setenv("RESEND_API_KEY", "re_test_key")
     requests: list[dict] = []

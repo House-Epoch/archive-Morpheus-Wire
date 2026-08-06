@@ -426,6 +426,21 @@ class IdempotencyASGIMiddleware:
 IdempotencyMiddleware = IdempotencyASGIMiddleware
 
 
+async def claim_notification_key(kind: str, reference: str) -> bool:
+    """Durable one-shot claim for cross-process side-effect dedup.
+
+    Backs product email dedup (core/email_notifications.py): the in-process
+    TTL cache there cannot see a concurrent replica or survive a restart, so
+    the idempotency_cache primary key is the arbiter — exactly one process
+    wins a (kind, reference) pair within the cache's retention window.
+    Fail-open like the middleware: unconfigured storage or a network error
+    returns True and the caller proceeds.
+    """
+    path = f"/notify/{kind}"
+    cache_key = _hash_cache_key("NOTIFY", path, reference)
+    return await _insert_pending(cache_key, "NOTIFY", path)
+
+
 async def prune_expired_idempotency_cache() -> int:
     """Call the `prune_idempotency_cache()` RPC. Returns number deleted.
 

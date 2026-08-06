@@ -472,7 +472,19 @@ function StudioRuntime({
           // One shot: whether it resolves or not, don't fight the user's
           // later navigation over a stale URL param.
           deepLinkProjectIdRef.current = null;
-          const target = reconciledProjects.find((project) => project.id === deepLinkId);
+          let target = reconciledProjects.find((project) => project.id === deepLinkId) ?? null;
+          if (!target) {
+            // The first page only holds the newest projects, so a link to an
+            // older one (a phase-completion email CTA, a saved URL) must be
+            // fetched by id before it can be honoured.
+            target = await bridgeService.getProject(deepLinkId).catch(() => null);
+            if (cancelled) {
+              return;
+            }
+            if (target) {
+              setProjects([target, ...reconciledProjects]);
+            }
+          }
           if (target && target.id !== currentProjectId) {
             const bound = await bridgeService.selectProject(target.id).catch(() => null);
             if (cancelled) {
@@ -483,8 +495,8 @@ function StudioRuntime({
               return;
             }
           }
-          // Not in the first page (pagination) or select failed — fall
-          // through to the normal flow rather than dead-ending.
+          // Unknown id (deleted project, foreign link) or select failed —
+          // fall through to the normal flow rather than dead-ending.
         }
 
         const persistedStillValid = currentProjectId
