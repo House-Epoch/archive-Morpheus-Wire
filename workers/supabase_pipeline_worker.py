@@ -4157,37 +4157,48 @@ async def _maybe_send_phase_completion_email(
 ) -> None:
     """Email the project owner that a phase landed so they come back.
 
-    Same fail-open contract as the lifecycle event above: notification
-    delivery must never affect the job outcome. The opt-out lives on
-    user_profiles.phase_complete_email_opt_in (default true), so an
-    unreadable profile row means "send".
+    Errors never affect the job outcome (same contract as the lifecycle
+    event above), but the opt-out check fails CLOSED: the preference on
+    user_profiles.phase_complete_email_opt_in must be readable before
+    anything is sent, so a transient profiles outage can never override a
+    stored opt-out. A missing row is not a failed read — the user simply
+    never persisted a profile, and the column default (opt-in) applies.
     """
     if not email_notifications.email_notifications_configured():
         return
     job_row = job or {}
     owner_email = str(job_row.get("owner_email") or "").strip()
     owner_user_id = str(job_row.get("owner_user_id") or "").strip()
+    if not owner_user_id or persistence is None:
+        # Without the owner id the opt-out cannot be checked at all.
+        return
+    try:
+        profile_rows = await persistence.select_rows(
+            "user_profiles",
+            columns="phase_complete_email_opt_in",
+            filters={"user_id": f"eq.{owner_user_id}", "limit": "1"},
+        )
+    except Exception:
+        LOGGER.debug(
+            "Phase email preference unreadable for %s/%s; skipping send",
+            project_id,
+            job_key,
+            exc_info=True,
+        )
+        return
+    if profile_rows and profile_rows[0].get("phase_complete_email_opt_in") is False:
+        return
     project_name = ""
-    if persistence is not None:
-        if owner_user_id:
-            with suppress(Exception):
-                rows = await persistence.select_rows(
-                    "user_profiles",
-                    columns="phase_complete_email_opt_in",
-                    filters={"user_id": f"eq.{owner_user_id}", "limit": "1"},
-                )
-                if rows and rows[0].get("phase_complete_email_opt_in") is False:
-                    return
-        with suppress(Exception):
-            rows = await persistence.select_rows(
-                "user_projects",
-                columns="name,owner_email",
-                filters={"id": f"eq.{project_id}", "limit": "1"},
-            )
-            if rows:
-                project_name = str(rows[0].get("name") or "").strip()
-                if not owner_email:
-                    owner_email = str(rows[0].get("owner_email") or "").strip()
+    with suppress(Exception):
+        rows = await persistence.select_rows(
+            "user_projects",
+            columns="name,owner_email",
+            filters={"id": f"eq.{project_id}", "limit": "1"},
+        )
+        if rows:
+            project_name = str(rows[0].get("name") or "").strip()
+            if not owner_email:
+                owner_email = str(rows[0].get("owner_email") or "").strip()
     if not owner_email:
         return
     await email_notifications.send_phase_complete_email(

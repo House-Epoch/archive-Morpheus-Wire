@@ -2,9 +2,11 @@
 
 _maybe_send_phase_completion_email runs after the terminal
 status="complete" write. Its contract: recipient comes off the job row
-(user_projects fallback), the user_profiles opt-out is honoured, and any
-persistence failure degrades to the column default (send) rather than
-affecting the job outcome.
+(user_projects fallback), and the user_profiles opt-out fails CLOSED —
+a missing owner id or an unreadable profile row skips the send, so a
+transient outage can never override a stored opt-out. A profile row that
+simply does not exist is not a failure: the column default (opt-in)
+applies.
 """
 from __future__ import annotations
 
@@ -92,9 +94,27 @@ async def test_opted_out_owner_is_not_emailed(sent) -> None:
 
 
 @pytest.mark.asyncio
-async def test_unreadable_profile_defaults_to_sending(sent) -> None:
+async def test_unreadable_profile_fails_closed(sent) -> None:
+    """A profiles outage must not override a possibly-stored opt-out."""
     persistence = FakePersistence(
         profile_error=True,
+        project_rows=[{"name": "Balloon Kitten", "owner_email": "owner@example.test"}],
+    )
+    await worker._maybe_send_phase_completion_email(
+        persistence,
+        project_id="balloon_kitten_1776",
+        job_key="reference_build",
+        target_phase=4,
+        job={"owner_user_id": "user-a", "owner_email": "owner@example.test"},
+    )
+    assert sent == []
+
+
+@pytest.mark.asyncio
+async def test_missing_profile_row_uses_the_column_default(sent) -> None:
+    """No profile row is not a failed read — default opt-in applies."""
+    persistence = FakePersistence(
+        profile_rows=[],
         project_rows=[{"name": "Balloon Kitten", "owner_email": "owner@example.test"}],
     )
     await worker._maybe_send_phase_completion_email(
@@ -109,6 +129,23 @@ async def test_unreadable_profile_defaults_to_sending(sent) -> None:
 
 
 @pytest.mark.asyncio
+async def test_missing_owner_user_id_fails_closed(sent) -> None:
+    """Without an owner id the opt-out cannot be checked, so nothing sends."""
+    persistence = FakePersistence(
+        project_rows=[{"name": "Balloon Kitten", "owner_email": "listed@example.test"}],
+    )
+    await worker._maybe_send_phase_completion_email(
+        persistence,
+        project_id="balloon_kitten_1776",
+        job_key="frame_generation",
+        target_phase=5,
+        job={"owner_email": "owner@example.test"},
+    )
+    assert sent == []
+    assert persistence.queries == []
+
+
+@pytest.mark.asyncio
 async def test_recipient_falls_back_to_the_user_projects_row(sent) -> None:
     persistence = FakePersistence(
         project_rows=[{"name": "Balloon Kitten", "owner_email": "listed@example.test"}],
@@ -118,7 +155,7 @@ async def test_recipient_falls_back_to_the_user_projects_row(sent) -> None:
         project_id="balloon_kitten_1776",
         job_key="frame_generation",
         target_phase=5,
-        job={},
+        job={"owner_user_id": "user-a"},
     )
     assert len(sent) == 1
     assert sent[0]["to"] == "listed@example.test"
@@ -132,7 +169,7 @@ async def test_no_recipient_anywhere_means_no_send(sent) -> None:
         project_id="balloon_kitten_1776",
         job_key="frame_generation",
         target_phase=5,
-        job={},
+        job={"owner_user_id": "user-a"},
     )
     assert sent == []
 

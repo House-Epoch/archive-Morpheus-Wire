@@ -81,19 +81,47 @@ async def _claim_cross_process(kind: str, reference: str) -> bool:
         return True
 
 
-def _is_duplicate(key: str) -> bool:
-    """Return True if this key was sent within the dedup window."""
+async def _release_cross_process(kind: str, reference: str) -> None:
+    """Give a durable claim back after a failed delivery.
+
+    Without this a lost send would hold the idempotency row for its whole
+    retention window, blocking every later retry — this process's and any
+    other's.
+    """
+    try:
+        from core.idempotency import release_notification_key
+
+        await release_notification_key(kind, reference)
+    except Exception as exc:
+        logger.debug("notify_claim_release_failed error=%s", str(exc)[:200])
+
+
+def _seen_recently(key: str) -> bool:
+    """Read-only dedup check.
+
+    Recording is deliberately separate (_record_send, on delivery success
+    only) so a lost durable claim or a failed delivery does not consume
+    the window and suppress the retry that would actually send.
+    """
+    last_seen = _recent_sends.get(key)
+    return last_seen is not None and (time.monotonic() - last_seen) < _dedup_ttl_seconds()
+
+
+def _record_send(key: str) -> None:
     now = time.monotonic()
     ttl = _dedup_ttl_seconds()
-    last_seen = _recent_sends.get(key)
-    if last_seen is not None and (now - last_seen) < ttl:
-        return True
     if len(_recent_sends) >= _MAX_DEDUP_ENTRIES:
         stale = [k for k, t in _recent_sends.items() if (now - t) >= ttl]
         for k in stale:
             _recent_sends.pop(k, None)
+        # A TTL sweep alone cannot shrink a cache whose entries are all
+        # still fresh; evict oldest-first so the cap is a real bound.
+        overflow = len(_recent_sends) - _MAX_DEDUP_ENTRIES + 1
+        if overflow > 0:
+            oldest = sorted(_recent_sends.items(), key=lambda item: item[1])[:overflow]
+            for k, _ in oldest:
+                _recent_sends.pop(k, None)
     _recent_sends[key] = now
-    return False
 
 
 def _escape_html(value: str) -> str:
@@ -232,11 +260,11 @@ async def send_phase_complete_email(
     recipient = (to or "").strip()
     if not recipient or not email_notifications_configured():
         return False
-    if _is_duplicate(f"phase:{recipient}:{project_id}:{target_phase}"):
+    dedup_key = f"phase:{recipient}:{project_id}:{target_phase}"
+    claim_reference = f"{recipient}:{project_id}:{target_phase}"
+    if _seen_recently(dedup_key):
         return False
-    if not await _claim_cross_process(
-        "phase_complete", f"{recipient}:{project_id}:{target_phase}"
-    ):
+    if not await _claim_cross_process("phase_complete", claim_reference):
         return False
 
     project_label = (project_name or "").strip() or project_id
@@ -254,7 +282,14 @@ async def send_phase_complete_email(
         cta_label="Continue your project",
         cta_url=continue_url,
     )
-    return await _deliver(to=recipient, subject=f"{subject} — {project_label}", html=html, text=text)
+    delivered = await _deliver(
+        to=recipient, subject=f"{subject} — {project_label}", html=html, text=text
+    )
+    if delivered:
+        _record_send(dedup_key)
+    else:
+        await _release_cross_process("phase_complete", claim_reference)
+    return delivered
 
 
 async def send_purchase_receipt_email(*, to: str, order: dict[str, Any]) -> bool:
@@ -267,9 +302,13 @@ async def send_purchase_receipt_email(*, to: str, order: dict[str, Any]) -> bool
     if not recipient or not email_notifications_configured():
         return False
     order_id = str(order.get("id") or "").strip()
-    if not order_id or _is_duplicate(f"order:{recipient}:{order_id}"):
+    if not order_id:
         return False
-    if not await _claim_cross_process("purchase_receipt", f"{recipient}:{order_id}"):
+    dedup_key = f"order:{recipient}:{order_id}"
+    claim_reference = f"{recipient}:{order_id}"
+    if _seen_recently(dedup_key):
+        return False
+    if not await _claim_cross_process("purchase_receipt", claim_reference):
         return False
 
     order_type = str(order.get("order_type") or "")
@@ -278,14 +317,14 @@ async def send_purchase_receipt_email(*, to: str, order: dict[str, Any]) -> bool
         "Credit pack purchase" if order_type == "pack" else "Subscription"
     )
     amount_usd = float(order.get("amount_usd") or 0)
-    credits = float(order.get("credits_granted") or order.get("credits") or 0)
+    credits_granted = float(order.get("credits_granted") or order.get("credits") or 0)
 
     facts = [
         ("Purchase", description),
         ("Amount", f"${amount_usd:,.2f} USD"),
     ]
-    if credits > 0:
-        facts.append(("Credits added", f"{credits:,.0f}"))
+    if credits_granted > 0:
+        facts.append(("Credits added", f"{credits_granted:,.0f}"))
     facts.append(("Order", order_id))
 
     html, text = _render_email(
@@ -298,12 +337,17 @@ async def send_purchase_receipt_email(*, to: str, order: dict[str, Any]) -> bool
         cta_label="Open the studio",
         cta_url=f"{_app_url()}/",
     )
-    return await _deliver(
+    delivered = await _deliver(
         to=recipient,
         subject=f"Receipt: {description}",
         html=html,
         text=text,
     )
+    if delivered:
+        _record_send(dedup_key)
+    else:
+        await _release_cross_process("purchase_receipt", claim_reference)
+    return delivered
 
 
 async def resolve_user_email(user_id: str) -> str | None:

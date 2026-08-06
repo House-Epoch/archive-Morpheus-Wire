@@ -12,6 +12,7 @@ used — only this module talks to ``core.payments``.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timezone
 from typing import Any
@@ -38,6 +39,39 @@ class OrderForbidden(OrderError):
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+# Strong references to in-flight receipt tasks; asyncio only holds weak
+# ones, so an unreferenced task can be GC'd mid-send.
+_receipt_email_tasks: set[asyncio.Task] = set()
+
+
+def _schedule_receipt_email(order_id: str, user_id: str, order: dict[str, Any]) -> None:
+    """Send the purchase receipt off the request path.
+
+    fulfill_order runs inside the Stripe webhook (and the status-poll)
+    request, and the receipt involves up to two 10s outbound calls — the
+    auth admin lookup and the Resend POST. Awaiting them inline could push
+    webhook handling past Stripe's 30s abandon threshold on a degraded
+    provider, recording the delivery as failed even though fulfillment
+    succeeded. Fail-open stays absolute: the task swallows and logs.
+    """
+
+    async def _send() -> None:
+        try:
+            buyer_email = await email_notifications.resolve_user_email(user_id)
+            if buyer_email:
+                await email_notifications.send_purchase_receipt_email(
+                    to=buyer_email, order=order
+                )
+        except Exception:
+            logger.warning(
+                "purchase_receipt_email_failed order=%s", order_id, exc_info=True
+            )
+
+    task = asyncio.create_task(_send())
+    _receipt_email_tasks.add(task)
+    task.add_done_callback(_receipt_email_tasks.discard)
 
 
 def quote_credit_pack(pack: dict[str, Any], tier_id: str) -> dict[str, Any]:
@@ -255,18 +289,7 @@ async def fulfill_order(order_id: str) -> dict[str, Any]:
         },
     )
     logger.info("payment_order_fulfilled order=%s user=%s credits=%.2f", order_id, user_id, credits)
-    # Receipt email is fail-open: the purchase is already fulfilled, so a
-    # notification error must never surface as a payment failure. The
-    # sender no-ops when RESEND_API_KEY is unset and dedups by order id,
-    # covering the webhook/poll double-fulfillment race.
-    try:
-        buyer_email = await email_notifications.resolve_user_email(user_id)
-        if buyer_email:
-            await email_notifications.send_purchase_receipt_email(
-                to=buyer_email, order=updated or order
-            )
-    except Exception:
-        logger.warning("purchase_receipt_email_failed order=%s", order_id)
+    _schedule_receipt_email(order_id, user_id, updated or order)
     return updated
 
 

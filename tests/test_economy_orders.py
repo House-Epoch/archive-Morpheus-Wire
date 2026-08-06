@@ -325,17 +325,26 @@ def receipt_capture(monkeypatch):
     return sent
 
 
-def test_fulfillment_sends_one_receipt_across_webhook_and_poll(wired, receipt_capture):
+async def _flush_receipt_tasks() -> None:
+    """Receipts are sent off the request path; settle them for assertions."""
+    pending = list(economy_orders._receipt_email_tasks)
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
+
+
+async def test_fulfillment_sends_one_receipt_across_webhook_and_poll(wired, receipt_capture):
     persistence, gateway = wired
-    result = asyncio.run(economy_orders.create_checkout_order("user-1", "pack", "blaze"))
+    result = await economy_orders.create_checkout_order("user-1", "pack", "blaze")
     session_id = persistence.orders[result["order_id"]]["provider_session_id"]
 
-    asyncio.run(economy_orders.handle_webhook(session_id.encode(), "sig"))
+    await economy_orders.handle_webhook(session_id.encode(), "sig")
+    await _flush_receipt_tasks()
     # A duplicate webhook and a late poll both see status=succeeded and
     # return before fulfill_order — no second receipt.
-    asyncio.run(economy_orders.handle_webhook(session_id.encode(), "sig"))
+    await economy_orders.handle_webhook(session_id.encode(), "sig")
     gateway.paid = True
-    asyncio.run(economy_orders.get_order_status("user-1", result["order_id"]))
+    await economy_orders.get_order_status("user-1", result["order_id"])
+    await _flush_receipt_tasks()
 
     assert len(receipt_capture) == 1
     receipt = receipt_capture[0]
@@ -344,16 +353,17 @@ def test_fulfillment_sends_one_receipt_across_webhook_and_poll(wired, receipt_ca
     assert receipt["order"]["credits_granted"] == 250.0
 
 
-def test_receipt_email_failure_never_fails_fulfillment(wired, monkeypatch):
+async def test_receipt_email_failure_never_fails_fulfillment(wired, monkeypatch):
     persistence, gateway = wired
 
     async def _explode(user_id):
         raise RuntimeError("auth admin API down")
 
     monkeypatch.setattr(economy_orders.email_notifications, "resolve_user_email", _explode)
-    result = asyncio.run(economy_orders.create_checkout_order("user-1", "pack", "blaze"))
+    result = await economy_orders.create_checkout_order("user-1", "pack", "blaze")
     gateway.paid = True
-    final = asyncio.run(economy_orders.get_order_status("user-1", result["order_id"]))
+    final = await economy_orders.get_order_status("user-1", result["order_id"])
+    await _flush_receipt_tasks()
 
     assert final["status"] == "succeeded"
     assert persistence.wallet["balance_credits"] == 250.0

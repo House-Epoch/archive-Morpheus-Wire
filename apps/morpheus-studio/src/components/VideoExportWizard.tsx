@@ -154,12 +154,17 @@ export function VideoExportWizard() {
     if (wasOpenRef.current) {
       return;
     }
-    wasOpenRef.current = true;
-    const initial = exportSources[0] ?? null;
-    setSelectedSourceId(initial?.id ?? null);
-    setFilename(initial?.defaultFilename ?? '');
     setDownloadError(null);
     setIsDownloading(false);
+    const initial = exportSources[0] ?? null;
+    if (!initial) {
+      // Opened before the workspace hydrate delivered any sources — stay
+      // uninitialized so the source that arrives still seeds the filename.
+      return;
+    }
+    wasOpenRef.current = true;
+    setSelectedSourceId(initial.id ?? null);
+    setFilename(initial.defaultFilename ?? '');
   }, [exportSources, isExportWizardOpen]);
 
   useEffect(() => {

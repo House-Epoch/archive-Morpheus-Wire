@@ -278,7 +278,12 @@ export const bridgeService = {
       total: typeof payload.total === 'number' ? payload.total : items.length,
       limit: typeof payload.limit === 'number' ? payload.limit : limit,
       offset: typeof payload.offset === 'number' ? payload.offset : offset,
-      nextOffset: payload.nextOffset ?? null,
+      nextOffset:
+        typeof payload.nextOffset === 'number'
+        && Number.isInteger(payload.nextOffset)
+        && payload.nextOffset >= 0
+          ? payload.nextOffset
+          : null,
     };
   },
 

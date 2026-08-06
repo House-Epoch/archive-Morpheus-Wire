@@ -152,6 +152,52 @@ async def test_lost_cross_process_claim_suppresses_the_send(deliveries, monkeypa
     assert deliveries == []
 
 
+async def test_failed_delivery_releases_the_claim_and_allows_retry(monkeypatch):
+    """A lost send must not consume either dedup layer — the retry is the
+    only path to the user actually getting the email."""
+    monkeypatch.setenv("RESEND_API_KEY", "re_test_key")
+    outcomes = [False, True]
+    delivered: list[str] = []
+    released: list[tuple[str, str]] = []
+
+    async def _flaky_deliver(*, to, subject, html, text):
+        ok = outcomes.pop(0)
+        if ok:
+            delivered.append(subject)
+        return ok
+
+    async def _release(kind, reference):
+        released.append((kind, reference))
+
+    monkeypatch.setattr(email_notifications, "_deliver", _flaky_deliver)
+    monkeypatch.setattr(email_notifications, "_release_cross_process", _release)
+
+    kwargs = dict(
+        to="owner@example.test",
+        project_id="proj_1",
+        project_name="Balloon Kitten",
+        target_phase=5,
+        completion_message="Story Atom frame images completed",
+    )
+    assert await email_notifications.send_phase_complete_email(**kwargs) is False
+    assert released == [("phase_complete", "owner@example.test:proj_1:5")]
+    # The failure did not consume the in-process window: the retry sends.
+    assert await email_notifications.send_phase_complete_email(**kwargs) is True
+    assert len(delivered) == 1
+    # And the delivered send DID record: a third attempt dedups.
+    assert await email_notifications.send_phase_complete_email(**kwargs) is False
+    assert len(delivered) == 1
+
+
+async def test_record_send_cap_holds_even_when_all_entries_are_fresh(monkeypatch):
+    monkeypatch.setattr(email_notifications, "_MAX_DEDUP_ENTRIES", 10)
+    for index in range(25):
+        email_notifications._record_send(f"key:{index}")
+    assert len(email_notifications._recent_sends) <= 10
+    # The newest key is always retained.
+    assert "key:24" in email_notifications._recent_sends
+
+
 async def test_deliver_posts_to_resend_and_fails_open(monkeypatch):
     monkeypatch.setenv("RESEND_API_KEY", "re_test_key")
     requests: list[dict] = []

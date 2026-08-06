@@ -441,6 +441,18 @@ async def claim_notification_key(kind: str, reference: str) -> bool:
     return await _insert_pending(cache_key, "NOTIFY", path)
 
 
+async def release_notification_key(kind: str, reference: str) -> None:
+    """Release a claim taken by claim_notification_key.
+
+    Called when the claimed side effect (an email delivery) failed, so a
+    later attempt — this process's or another's — can claim and retry
+    instead of finding the row held for the full retention window.
+    """
+    path = f"/notify/{kind}"
+    cache_key = _hash_cache_key("NOTIFY", path, reference)
+    await _delete_key(cache_key)
+
+
 async def prune_expired_idempotency_cache() -> int:
     """Call the `prune_idempotency_cache()` RPC. Returns number deleted.
 

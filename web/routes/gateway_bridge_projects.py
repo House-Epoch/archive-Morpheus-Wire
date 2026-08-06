@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from core.economy import charge_project_open_fee, refund_project_open_fee
@@ -1313,7 +1313,7 @@ def register_gateway_bridge_project_routes(
         offset: int = 0,
         hydrate: bool = False,
         sort: str = "created",
-        id: str | None = None,
+        project_id: str | None = Query(None, alias="id"),
     ) -> dict[str, Any]:
         return await bridge_list_projects(
             request,
@@ -1321,7 +1321,7 @@ def register_gateway_bridge_project_routes(
             offset=offset,
             hydrate=hydrate,
             sort=sort,
-            project_id=id,
+            project_id=project_id,
             deps=deps_factory(),
         )
 
