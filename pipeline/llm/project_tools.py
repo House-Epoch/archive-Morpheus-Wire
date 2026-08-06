@@ -5117,9 +5117,13 @@ def make_project_tool_executor(
                 except Exception:  # noqa: BLE001 - fall back to the sweep on any load fault
                     model = None
                 if model is not None:
-                    from pipeline.agent.edit_cost import shows_entity
+                    from pipeline.agent.edit_cost import beat_ids_for_scope, shows_entity
 
                     frame_records = dirty_targets(model, "frame")
+                    # Resolved to beat ids so everything below stays beat-keyed
+                    # (tests/test_scene_beat_compatibility_allowlist.py). A beat
+                    # id passes through; a real scene id expands to its beats.
+                    allowed_beats = beat_ids_for_scope(model, str(scene_id or ""))
                     # scene_id filters on the owning beat, matching the legacy
                     # sweep's beat-keyed scope contract. state_tag filters on
                     # the frame's state binding for this entity (mirroring the
@@ -5141,15 +5145,7 @@ def make_project_tool_executor(
                         # The user approved one scope and paid for another, which
                         # is the exact failure the costed form exists to prevent.
                         and shows_entity(frame, target)
-                        and (
-                            not scene_only
-                            # Beat-keyed by legacy contract, but a v5 frame's
-                            # scene_id is a distinct real field — accept either
-                            # so a genuine scene id does not silently match
-                            # nothing.
-                            or frame.beat_id == scene_only
-                            or frame.scene_id == scene_only
-                        )
+                        and (not scene_only or frame.beat_id in allowed_beats)
                         and (
                             not wanted
                             or any(

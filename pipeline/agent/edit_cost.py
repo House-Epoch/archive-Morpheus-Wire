@@ -232,6 +232,26 @@ def shows_entity(graph_frame: Any, entity_id: str) -> bool:
     return False
 
 
+def beat_ids_for_scope(graph: NarrativeGraphV5, scope_id: str) -> frozenset[str]:
+    """The beat ids a caller's scope argument refers to.
+
+    Callers pass one ``scene_id`` argument that has meant a beat id since the
+    legacy sweep, while a v5 frame also carries a genuine, distinct scene id (a
+    live project has 2 scenes across 7 beats). Resolving here — rather than
+    letting consumers compare against a frame's scene field — keeps everything
+    downstream keyed on beat ids, which is the invariant
+    tests/test_scene_beat_compatibility_allowlist.py enforces for the legacy
+    scene-as-beat surface.
+
+    Returns the id itself plus every beat under it, so a beat id passes through
+    unchanged and a real scene id expands to its beats.
+    """
+    wanted = str(scope_id or "").strip()
+    if not wanted:
+        return frozenset()
+    return frozenset({wanted, *(beat.beat_id for beat in graph.beats if beat.scene_id == wanted)})
+
+
 def resolve_edit_scope(
     graph: NarrativeGraphV5,
     *,
@@ -290,18 +310,12 @@ def resolve_edit_scope(
 
     scene_filter = str(scene_id or "").strip()
     if scene_filter:
-        # Match either key. The legacy sweep's `scene_id` argument was always
-        # beat-keyed, and the propagate tool still documents it that way, but on
-        # v5 a frame carries a real `scene_id` distinct from `beat_id` (a live
-        # project has 2 scenes across 7 beats). Comparing against beat_id alone
-        # meant a caller passing an actual scene id silently priced zero frames
-        # and read it as "nothing to do" rather than "wrong key".
-        frame_ids = [
-            fid
-            for fid in frame_ids
-            if frames_by_id[fid].beat_id == scene_filter
-            or frames_by_id[fid].scene_id == scene_filter
-        ]
+        # Resolve the caller's scope to beat ids, then filter on beat_id alone.
+        # Comparing against beat_id without resolving meant a caller passing an
+        # actual scene id silently priced zero frames and read it as "nothing to
+        # do" rather than "wrong key".
+        allowed_beats = beat_ids_for_scope(graph, scene_filter)
+        frame_ids = [fid for fid in frame_ids if frames_by_id[fid].beat_id in allowed_beats]
 
     deferred: tuple[str, ...] = ()
     if max_frames is not None and max_frames >= 0 and len(frame_ids) > max_frames:
