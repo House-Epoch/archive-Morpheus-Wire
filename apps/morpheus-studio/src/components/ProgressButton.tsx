@@ -24,6 +24,13 @@ export interface ProgressButtonProps {
   workers?: WorkerStatus[];
   /** True when a review gate can be approved (maps to continueGate). */
   canApprove?: boolean;
+  /**
+   * Reference uploads still in flight for this project. While any are, the
+   * approve gate reads "uploading" and refuses the click: approving here would
+   * hand the pipeline an entity whose photograph is still on the wire, and it
+   * would render an invention of someone the operator had already supplied.
+   */
+  uploadsPending?: number;
   /** Gate used for aria / tooltips when in approve mode. */
   continueGate?: WorkflowGate | null;
   /** Pipeline blocked or a worker is in error — surfaces red RETRY. */
@@ -68,6 +75,7 @@ export function ProgressButton({
   projectProgress = 0,
   workers = [],
   canApprove = false,
+  uploadsPending = 0,
   continueGate = null,
   hasFailed = false,
   failureMessage = null,
@@ -166,6 +174,11 @@ export function ProgressButton({
     };
   }, [rotateWaitLabel, scriptWaitMinutes, rotateOutlineWait, detailLabel]);
 
+  // Only the approve gate takes the upload lock. During generation the button
+  // is already non-interactive and carries the pipeline's real progress —
+  // overwriting that with "uploading" would hide the run to report a detail.
+  const uploadLocked = uploadsPending > 0 && state.mode === 'approve';
+
   const fillPct = state.mode === 'progress' ? state.fillPercent : 100;
   // A 1–2% fill would otherwise be a sub-pixel sliver. Widen the *rendering*
   // only — fillPct (the number we report in copy/aria) stays untouched.
@@ -174,6 +187,7 @@ export function ProgressButton({
   const clickable =
     !disabled &&
     !isBusy &&
+    !uploadLocked &&
     ((state.mode === 'approve' && canApprove) ||
       (state.mode === 'export' && exportReady) ||
       state.mode === 'retry' ||
@@ -186,20 +200,29 @@ export function ProgressButton({
       ? outlineWaitLabel(OUTLINE_WAIT_MINUTES)
       : scriptWaitLabel(scriptWaitMinutes);
   // Sentence-case to match .nav-project-name-pill (no all-caps UI chrome).
-  const baseLabel = isBusy
-    ? state.mode === 'export'
-      ? 'exporting'
-      : state.mode === 'retry'
-        ? 'retrying'
-        : hasTransport
-          ? state.transport === 'paused'
-            ? 'resuming'
-            : 'pausing'
-          : 'approving'
-    : state.label;
+  const baseLabel = uploadLocked
+    ? 'uploading'
+    : isBusy
+      ? state.mode === 'export'
+        ? 'exporting'
+        : state.mode === 'retry'
+          ? 'retrying'
+          : hasTransport
+            ? state.transport === 'paused'
+              ? 'resuming'
+              : 'pausing'
+            : 'approving'
+      : state.label;
   const label =
     rotateWaitLabel && showWaitEstimate ? waitLabel : baseLabel;
   const isHollowProgress = state.mode === 'progress' && !isBusy;
+  // Same chrome as an in-flight approve — spinner plus word. The wait is real
+  // work the operator started, so it should look like the studio doing it.
+  const showBusyChrome = isBusy || uploadLocked;
+  const uploadLockTitle =
+    uploadsPending === 1
+      ? 'Uploading a reference — approve unlocks when it lands'
+      : `Uploading ${uploadsPending} references — approve unlocks when they land`;
 
   const transportIcon =
     state.transport === 'paused' ? (
@@ -243,7 +266,7 @@ export function ProgressButton({
         state.indeterminate ? 'progress-button--indeterminate' : '',
         state.transport ? `progress-button--transport-${state.transport}` : '',
         clickable ? 'is-clickable' : 'is-idle',
-        isBusy ? 'is-busy' : '',
+        showBusyChrome ? 'is-busy' : '',
         className,
       ]
         .filter(Boolean)
@@ -258,13 +281,15 @@ export function ProgressButton({
       data-outline-wait={rotateOutlineWait ? OUTLINE_WAIT_MINUTES : undefined}
       data-script-wait-visible={rotateScriptWait && showWaitEstimate ? 'true' : undefined}
       data-outline-wait-visible={rotateOutlineWait && showWaitEstimate ? 'true' : undefined}
+      data-uploads-pending={uploadLocked ? uploadsPending : undefined}
       disabled={!clickable}
-      aria-busy={isBusy || undefined}
+      aria-busy={showBusyChrome || undefined}
       aria-pressed={
         state.transport === 'playing' ? true : state.transport === 'paused' ? false : undefined
       }
       aria-label={
-        state.mode === 'export'
+        (uploadLocked ? uploadLockTitle : '') ||
+        (state.mode === 'export'
           ? 'Export film'
           : state.mode === 'retry'
             ? failureMessage
@@ -284,9 +309,14 @@ export function ProgressButton({
                         ? `Scripting in progress, about ${scriptWaitMinutes} minutes, ${fillPct}%`
                         : state.indeterminate
                           ? `${state.wave} starting, waiting for the first progress update`
-                          : `${state.wave} in progress, ${fillPct}%`
+                          : `${state.wave} in progress, ${fillPct}%`)
       }
       title={
+        // While the lock holds, why the button will not move is the only thing
+        // worth explaining — so the lock copy outranks everything below it. The
+        // caller's own title still wins over the generic wording when it has
+        // one, because it can name the entity being uploaded and this cannot.
+        (uploadLocked ? title || uploadLockTitle : '') ||
         title ||
         transportTitle ||
         (state.mode === 'retry'
@@ -319,7 +349,7 @@ export function ProgressButton({
       }
     >
       <span className="progress-button-label">
-        {isBusy ? (
+        {showBusyChrome ? (
           <span className="progress-button-busy">
             <Loader2 size={14} className="btn-spinner" />
             {transportIcon}

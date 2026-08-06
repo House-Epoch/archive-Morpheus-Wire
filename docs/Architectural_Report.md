@@ -1,6 +1,6 @@
 # Architectural Report
 
-- Generated at: `2026-08-06T12:40:18.491705+00:00`
+- Generated at: `2026-08-06T14:29:31.349191+00:00`
 - Repo root: `REPO_ROOT`
 - Canonical artifact directory: `docs/Architecture`
 - Files scanned: `1733`

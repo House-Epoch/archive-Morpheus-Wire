@@ -12,6 +12,11 @@
 // the same person, so a photo of them at 40 is not a reference for their
 // teenage plate; offering to apply across branches would quietly undo the
 // distinction the age nodes exist to make.
+//
+// The dialog asks a question and nothing more: both answers close it and the
+// writes happen behind it. It used to sit there spinning through every state
+// it had just been told to fill, which made choosing eight states a worse
+// experience than filling them one at a time — the opposite of the point.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -27,7 +32,11 @@ interface Props {
   branchLabel: string;
   candidates: StateApplyCandidate[];
   previewUrl: string | null;
-  busy?: boolean;
+  /**
+   * Answering closes the modal and the upload continues in the background —
+   * this never waits on the network, so there is no busy state to render. The
+   * approve gate is what holds for the writes, not the operator.
+   */
   onApply: (tags: string[]) => void;
   onSkip: () => void;
 }
@@ -38,7 +47,6 @@ export function ApplyReferenceToStatesModal({
   branchLabel,
   candidates,
   previewUrl,
-  busy = false,
   onApply,
   onSkip,
 }: Props) {
@@ -73,11 +81,11 @@ export function ApplyReferenceToStatesModal({
     applyRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       // Escape is "just the card I dropped on", matching the header's X.
-      if (event.key === 'Escape' && !busy) onSkip();
+      if (event.key === 'Escape') onSkip();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [busy, onSkip]);
+  }, [onSkip]);
 
   const modal = (
     <div className="edit-media-modal-backdrop" data-testid="apply-reference-backdrop">
@@ -95,7 +103,6 @@ export function ApplyReferenceToStatesModal({
             type="button"
             className="edit-media-modal-close"
             onClick={onSkip}
-            disabled={busy}
             aria-label="Apply to the dropped card only"
           >
             <X size={16} />
@@ -125,7 +132,6 @@ export function ApplyReferenceToStatesModal({
                   type="checkbox"
                   checked={selected.has(candidate.tag)}
                   onChange={() => toggle(candidate.tag)}
-                  disabled={busy}
                   data-testid={`apply-reference-check-${candidate.tag}`}
                 />
                 <span className="apply-reference-row-label">{candidate.label}</span>
@@ -141,24 +147,32 @@ export function ApplyReferenceToStatesModal({
               type="button"
               className="apply-reference-bulk-button"
               onClick={() => setSelected(new Set(emptyCandidates.map((item) => item.tag)))}
-              disabled={busy || emptyCandidates.length === 0}
+              disabled={emptyCandidates.length === 0}
               data-testid="apply-reference-select-empty"
             >Select empty ({emptyCandidates.length})</button>
             <button
               type="button"
               className="apply-reference-bulk-button"
               onClick={() => setSelected(new Set(candidates.map((item) => item.tag)))}
-              disabled={busy || candidates.length === 0}
+              disabled={candidates.length === 0}
               data-testid="apply-reference-select-all"
             >Select all ({candidates.length})</button>
             <button
               type="button"
               className="apply-reference-bulk-button"
               onClick={() => setSelected(new Set())}
-              disabled={busy || selected.size === 0}
+              disabled={selected.size === 0}
               data-testid="apply-reference-clear"
             >Clear</button>
           </div>
+
+          {/* The modal closes the moment either answer is given, so say where
+              the work goes — otherwise a dismissed dialog and a card that has
+              not changed yet reads as a dropped upload. */}
+          <p className="apply-reference-background-note">
+            Applying closes this dialog — the upload continues in the background,
+            and the approve button stays locked until it lands.
+          </p>
         </div>
 
         <div className="edit-media-modal-footer">
@@ -175,7 +189,6 @@ export function ApplyReferenceToStatesModal({
             type="button"
             className="edit-media-modal-cancel"
             onClick={onSkip}
-            disabled={busy}
             data-testid="apply-reference-skip"
           >Just this one</button>
           <button
@@ -183,9 +196,9 @@ export function ApplyReferenceToStatesModal({
             ref={applyRef}
             className="edit-media-modal-apply"
             onClick={() => onApply(Array.from(selected))}
-            disabled={busy || selected.size === 0}
+            disabled={selected.size === 0}
             data-testid="apply-reference-apply"
-          >{busy ? 'Applying...' : `Apply to ${selected.size}`}</button>
+          >{`Apply to ${selected.size}`}</button>
         </div>
       </div>
     </div>

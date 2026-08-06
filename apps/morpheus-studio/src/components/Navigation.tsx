@@ -30,6 +30,7 @@ import {
   continueTitleForGate,
   type WorkflowGate,
 } from '../lib/pipelineDisplay';
+import { pendingUploadsForProject, referenceUploadLockTitle } from '../lib/referenceUploads';
 
 function getContinueGate(status?: string | null): Extract<WorkflowGate, 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video'> | null {
   if (status === 'skeleton_review') {
@@ -126,7 +127,14 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     openBilling,
     entities,
     skeletonPlan,
+    referenceUploads,
   } = useMorpheusStore();
+  // Reference drops no longer hold the operator in the detail panel, so the
+  // gate is the last thing standing between an in-flight photograph and a
+  // phase that would generate a stand-in for it. Approve stays shut until the
+  // uploads land.
+  const uploadsInFlight = pendingUploadsForProject(referenceUploads, currentProject?.id);
+  const uploadLockTitle = referenceUploadLockTitle(uploadsInFlight);
   const castCount = entities.filter(
     (e) => e.type === 'cast' || e.type === 'cast_variant',
   ).length;
@@ -408,6 +416,11 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     Boolean(continueGate) && finalFramesReady && !showExportAction && !isStagePaused;
 
   const handleProgressButtonClick = () => {
+    // Belt and braces with ProgressButton's own lock: a keyboard activation
+    // that lands in the same tick an upload starts must not slip through.
+    if (uploadsInFlight.length > 0 && gateOpen) {
+      return;
+    }
     // A non-blocking failure must not hijack an open gate. Retry still wins
     // when the gate is shut -- that is the genuine recovery path.
     if (hasFailed && !gateOpen) {
@@ -534,6 +547,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   // status), and `continueDisabled` above already guards the
                   // click handler without consulting hasFailed.
                   canApprove={gateOpen}
+                  uploadsPending={uploadsInFlight.length}
                   continueGate={continueGate}
                   hasFailed={hasFailed && !isStagePaused}
                   failureMessage={failureMessage}
@@ -554,7 +568,11 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   sceneCount={sceneCount}
                   beatBudget={currentProject.beatBudget}
                   title={
-                    hasFailed && !isStagePaused
+                    // Names the entity being uploaded, which the button's own
+                    // generic lock copy cannot; ProgressButton prefers this.
+                    uploadLockTitle
+                      ? uploadLockTitle
+                      : hasFailed && !isStagePaused
                       ? failureMessage || 'Retry failed project'
                       : isStagePaused
                         ? 'Paused — click to resume frame/video generation'

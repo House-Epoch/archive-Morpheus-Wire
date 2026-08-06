@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { useShallow } from 'zustand/react/shallow';
 import { SkeletonAPI, precacheWorkspaceMedia } from '../services/api';
+import type { PendingReferenceUpload } from '../lib/referenceUploads';
 import type {
   Project,
   ProjectScope,
@@ -182,6 +183,15 @@ interface MorpheusState {
   addEntity: (entity: Entity) => void;
   updateEntity: (id: string, updates: Partial<Entity>) => void;
   uploadEntityImage: (id: string, imageUrl: string) => void;
+
+  // Reference uploads running in the background (DetailPanel drops). The
+  // panel no longer holds the operator while these land, so this list is what
+  // keeps the approve gate shut until they do — see lib/referenceUploads.ts.
+  // Deliberately absent from partialize: a reload kills the requests, so
+  // persisting a lock nothing is working on would strand the gate.
+  referenceUploads: PendingReferenceUpload[];
+  beginReferenceUpload: (upload: PendingReferenceUpload) => void;
+  endReferenceUpload: (uploadId: string) => void;
 
   // Storyboard
   storyboardFrames: StoryboardFrame[];
@@ -532,6 +542,23 @@ export const useMorpheusStore = create<MorpheusState>()(
           entities: state.entities.map((e) =>
             e.id === id ? { ...e, imageUrl, status: 'complete' } : e
           ),
+        })),
+
+      // Background reference uploads
+      referenceUploads: [],
+      beginReferenceUpload: (upload) =>
+        set((state) => ({
+          referenceUploads: [
+            ...state.referenceUploads.filter((entry) => entry.id !== upload.id),
+            upload,
+          ],
+        })),
+      // Always called from a finally: an upload that failed must still release
+      // the gate, or one bad drop parks the project on a permanently locked
+      // approve button with nothing left in flight to unlock it.
+      endReferenceUpload: (uploadId) =>
+        set((state) => ({
+          referenceUploads: state.referenceUploads.filter((entry) => entry.id !== uploadId),
         })),
 
       // Storyboard

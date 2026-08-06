@@ -124,8 +124,13 @@ export function AgentChat() {
     scrollToBottom();
   }, [messages]);
 
-  const { activeCheckpoint, checkpointError, checkpointAction, handleCheckpointAction } =
-    useCheckpointActions(inputValue, setInputValue);
+  const {
+    activeCheckpoint,
+    checkpointError,
+    checkpointAction,
+    handleCheckpointAction,
+    referenceUploadLock,
+  } = useCheckpointActions(inputValue, setInputValue);
 
   useEffect(() => {
     if (!currentProject) {
@@ -474,7 +479,13 @@ export function AgentChat() {
       <div className="checkpoint-actions">
         {message.checkpoint.actions.map((action) => {
           const isBusy = checkpointAction === action;
-          const disabled = Boolean(checkpointAction) || (action === 'edit' && !inputValue.trim());
+          // Accept advances the same gate as the nav approve button, so it
+          // takes the same lock while background reference uploads land.
+          const uploadLocked = action === 'accept' && Boolean(referenceUploadLock);
+          const disabled =
+            Boolean(checkpointAction) ||
+            uploadLocked ||
+            (action === 'edit' && !inputValue.trim());
           const Icon = action === 'accept' ? Check : action === 'new_seed' ? RefreshCw : Pencil;
           return (
             <button
@@ -483,9 +494,14 @@ export function AgentChat() {
               className={`checkpoint-action checkpoint-action-${action}`}
               onClick={() => void handleCheckpointAction(message, action)}
               disabled={disabled}
+              title={uploadLocked ? referenceUploadLock?.title : undefined}
             >
               <Icon size={14} />
-              {isBusy ? 'Working...' : CHECKPOINT_ACTION_LABEL[action]}
+              {uploadLocked
+                ? 'Uploading...'
+                : isBusy
+                  ? 'Working...'
+                  : CHECKPOINT_ACTION_LABEL[action]}
             </button>
           );
         })}
