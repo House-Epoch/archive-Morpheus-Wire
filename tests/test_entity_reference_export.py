@@ -23,11 +23,26 @@ from pipeline.export_archives import (
 from pipeline.graph.v5.models import (
     CastNode,
     EntityState,
+    CameraPose,
+    LocationCameraView,
     LocationNode,
     NarrativeGraphV5,
     ProjectNode,
     PropNode,
+    SubLocationNode,
 )
+
+
+def _camera_view(view_id: str, location_id: str, label: str, asset_path: str) -> LocationCameraView:
+    """A rendered location view. `view_class` and `camera` are required."""
+    return LocationCameraView(
+        view_id=view_id,
+        location_id=location_id,
+        view_class="exterior",
+        camera=CameraPose(eye=(0.0, 0.0, 1.0), target=(0.0, 0.0, 0.0)),
+        label=label,
+        asset_path=asset_path,
+    )
 
 
 def _graph_with_references(*, shared_state_artifact: bool = False) -> NarrativeGraphV5:
@@ -124,6 +139,42 @@ def test_the_archive_carries_the_media_and_an_index(tmp_path: Path) -> None:
     assert index["imageCount"] == result.written
     assert result.written == len(rels)
     assert {row["kind"] for row in index["entities"]} == {"cast", "locations", "props"}
+
+
+def test_a_sublocation_does_not_take_the_whole_export_down() -> None:
+    """SubLocationNode has no `states` — only `camera_views`.
+
+    Walking locations and sublocations as one list raised AttributeError on any
+    project that had a sublocation, which is most of them, and the route
+    answered 500 (live 2026-08-05, caught by actually pulling the download).
+    """
+    graph = _graph_with_references()
+    graph.sublocations.append(
+        SubLocationNode(
+            location_id="subloc_hull",
+            parent_location_id="loc_bridge",
+            name="Hull exterior",
+            camera_views=[
+                _camera_view("view_hull_wide", "subloc_hull", "wide", "locations/views/hull_wide.png")
+            ],
+        )
+    )
+
+    entries = entity_reference_entries(graph)
+
+    assert any("hull_wide" in (entry.source_rel or "") for entry in entries)
+
+
+def test_a_location_view_is_exported_alongside_its_states() -> None:
+    graph = _graph_with_references()
+    graph.locations[0].camera_views = [
+        _camera_view("view_bridge_north", "loc_bridge", "north", "locations/views/bridge_north.png")
+    ]
+
+    sources = {entry.source_rel for entry in entity_reference_entries(graph)}
+
+    assert "locations/primary/bridge.png" in sources
+    assert "locations/views/bridge_north.png" in sources
 
 
 def test_a_project_with_no_rendered_references_says_so(tmp_path: Path) -> None:
