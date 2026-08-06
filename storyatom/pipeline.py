@@ -510,6 +510,13 @@ class PipelineOrchestrator:
     # Remarks worth spending another generation on. A warning is a note for a
     # reader; an error is output the projection could not use, and asking again
     # is the only thing that fixes it without editing the model's work.
+    # Codes whose remark list is the fix rather than an illustration of it. A
+    # dropped line cannot be re-placed from a count; the agent needs the line.
+    COVERAGE_CODES = frozenset({"dialogue_dropped", "dialogue_unplaced", "sequence_undrawn"})
+    # Enough to carry a real backlog without displacing the work. At ~90 chars a
+    # row this is ~27k characters, against page prompts that already run 200k+.
+    COVERAGE_ITEM_LIMIT = 300
+
     REASK_SEVERITIES = ("error",)
     # Enough to be specific, few enough that the list does not swamp the issue it
     # is attached to. Codes are grouped first, so a systemic fault survives the
@@ -552,8 +559,8 @@ class PipelineOrchestrator:
             + note
         )
 
-    @staticmethod
-    def remark_feedback(remarks: list[dict[str, Any]], *, limit: int = REASK_LIMIT) -> str:
+    @classmethod
+    def remark_feedback(cls, remarks: list[dict[str, Any]], *, limit: int = REASK_LIMIT) -> str:
         """The deterministic checks, written back for the agent that caused them.
 
         These checks used to run *after* the revision loop closed, so the agent
@@ -565,6 +572,15 @@ class PipelineOrchestrator:
         Grouped by code and capped, because a single systemic fault can produce
         one remark per panel and an uncapped list would push the issue itself out
         of the window it is supposed to be revising.
+
+        **Coverage faults are exempt from the cap**, because for those the list
+        *is* the fix. Measured on a live comic: `dialogue_dropped` fired 445
+        times, the cap showed the agent two of them, and four full revision
+        passes moved 445 → 445 → 445 → 402. It was told the number and never the
+        lines, so it could not place 443 items it had not seen. A count is
+        actionable for "you drew a spread on a recto"; it is useless for "these
+        specific lines are missing", where the only thing that helps is the
+        outstanding list.
         """
         if not remarks:
             return ""
@@ -575,11 +591,22 @@ class PipelineOrchestrator:
         lines: list[str] = []
         budget = limit
         for code, rows in sorted(by_code.items(), key=lambda kv: -len(kv[1])):
-            if budget <= 0:
+            if budget <= 0 and code not in cls.COVERAGE_CODES:
                 break
             severity = str(rows[0].get("severity") or "warning")
             head = f"- **{code}** ({severity}) x{len(rows)}" if len(rows) > 1 else f"- **{code}** ({severity})"
             lines.append(head)
+            if code in cls.COVERAGE_CODES:
+                # Every outstanding item, up to a size that still leaves room for
+                # the work itself. These are one short line each.
+                shown = rows[: cls.COVERAGE_ITEM_LIMIT]
+                for row in shown:
+                    lines.append(f"  - {row.get('message')}")
+                if len(rows) > len(shown):
+                    lines.append(
+                        f"  - …and {len(rows) - len(shown)} more — place these first, then re-count"
+                    )
+                continue
             for row in rows[:2]:
                 lines.append(f"  - `{row.get('path')}` — {row.get('message')}")
                 budget -= 1
@@ -780,6 +807,16 @@ class PipelineOrchestrator:
                 summary["cast"],
             )
         for flag in culture_flags(self._world_cultures, data.get("cast")):
+            log.info("WORLD %s: %s — %s", flag["code"], flag["path"], flag["message"])
+
+        # A vehicle the story enters is two nodes. Measured on two live runs:
+        # both declared `prop_shuttle` and no shuttle interior, and the finale —
+        # seven frames written inside a cabin climbing past the atmosphere — was
+        # staged against the forest, because that was the nearest location that
+        # existed. Reported here, where the world can still gain the node.
+        from storyatom.graph.naming import enterable_prop_flags
+
+        for flag in enterable_prop_flags(data):
             log.info("WORLD %s: %s — %s", flag["code"], flag["path"], flag["message"])
 
         # A supplied image becomes a node here and travels as graph data from

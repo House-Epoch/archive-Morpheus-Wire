@@ -361,6 +361,64 @@ def _owned_state_lists(
     return out
 
 
+#: Objects a story routinely goes inside. A prop whose name reads like one of
+#: these, with no `location_id`, is the shape of a missing setting.
+_ENTERABLE = (
+    "shuttle", "ship", "vessel", "boat", "skiff", "barge", "carriage", "cart",
+    "wagon", "train", "carriage car", "tram", "lift", "elevator", "capsule",
+    "pod", "cabin", "cockpit", "airship", "balloon", "submarine", "rover",
+    "truck", "van", "bus", "car", "mech", "tent", "caravan", "coach",
+)
+
+
+def enterable_prop_flags(world: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Props the story probably goes inside that declared no interior.
+
+    A vehicle is two nodes: the `prop_*` seen from outside and the `loc_*` of
+    the space within. The world prompt said "vehicles are locations" in one
+    place and listed vehicles among props in another, and on two live runs the
+    agent resolved that collision the same way both times — `prop_shuttle`, no
+    shuttle location — after which seven frames of a scene set in orbit were
+    staged against a forest, because that was the nearest location that existed.
+
+    This is a heuristic on the name and deliberately only a warning: a cart seen
+    on a road genuinely needs no interior, and the phase cannot know from the
+    world doc alone whether a scene goes inside. It reports where to look.
+    """
+    flags: list[dict[str, Any]] = []
+    world = world if isinstance(world, dict) else {}
+    locations = world.get("locations") or []
+    linked = {str(l.get("prop_id")) for l in locations if isinstance(l, dict) and l.get("prop_id")}
+    for prop in world.get("props") or []:
+        if not isinstance(prop, dict) or not prop.get("id"):
+            continue
+        pid = str(prop["id"])
+        if prop.get("location_id") or pid in linked:
+            continue
+        # Whole words only. A substring scan makes `car` match `cargo crate`
+        # and `pod` match `podium` — the same guessing this codebase removed
+        # from every other matcher, and a false warning trains readers to skim
+        # the real ones.
+        words = set(re.split(r"[^a-z0-9]+", f"{prop.get('name') or ''} {pid}".lower()))
+        hit = next((w for w in _ENTERABLE if w in words), None)
+        if not hit:
+            continue
+        flags.append(
+            {
+                "code": "enterable_prop_without_interior",
+                "path": f"props/{pid}",
+                "message": (
+                    f"{prop.get('name') or pid!r} reads as something the story can go inside "
+                    f"({hit!r}) but declares no `location_id`. If any scene happens within it, it "
+                    "needs a `loc_*` for the interior as well — otherwise those shots are staged "
+                    "against the nearest location that does exist"
+                ),
+                "severity": "warning",
+            }
+        )
+    return flags
+
+
 def scoped_clashes(
     world: dict[str, Any] | None,
     entities: dict[str, Any] | None = None,

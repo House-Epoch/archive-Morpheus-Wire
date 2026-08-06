@@ -596,6 +596,105 @@ class StoryOwnsTheTellingTests(unittest.TestCase):
                 self.assertNotIn(field, schema["properties"])
 
 
+class AVehicleTheStoryEntersIsTwoNodesTests(unittest.TestCase):
+    """The world prompt contradicted itself and both live runs lost a setting.
+
+    It said "a story also happens inside vehicles… these are locations" in one
+    place and listed vehicles among props in another. Forced to choose, the
+    agent picked prop — `prop_shuttle`, no shuttle interior — on both the comic
+    and the film run independently. Seven film frames written inside a cabin
+    climbing past the atmosphere were then staged against `loc_lyr_high_forest`,
+    because that was the nearest location that existed.
+    """
+
+    def _flag(self, world):
+        from storyatom.graph.naming import enterable_prop_flags
+
+        return [f["code"] for f in enterable_prop_flags(world)]
+
+    def test_an_unlinked_vehicle_is_flagged(self) -> None:
+        world = {"props": [{"id": "prop_shuttle", "name": "colony shuttle"}]}
+        self.assertEqual(self._flag(world), ["enterable_prop_without_interior"])
+
+    def test_a_linked_pair_is_silent(self) -> None:
+        world = {
+            "props": [{"id": "prop_shuttle", "name": "colony shuttle",
+                       "location_id": "loc_shuttle_interior"}],
+            "locations": [{"id": "loc_shuttle_interior", "name": "shuttle cabin",
+                           "prop_id": "prop_shuttle"}],
+        }
+        self.assertEqual(self._flag(world), [])
+
+    def test_the_link_is_accepted_from_either_side(self) -> None:
+        world = {
+            "props": [{"id": "prop_shuttle", "name": "colony shuttle"}],
+            "locations": [{"id": "loc_cabin", "name": "cabin", "prop_id": "prop_shuttle"}],
+        }
+        self.assertEqual(self._flag(world), [])
+
+    def test_it_matches_whole_words_only(self) -> None:
+        """A substring scan makes `car` match `cargo` — the guessing this repo removed."""
+        for name in ("cargo crate", "podium", "scarf", "cartography kit"):
+            with self.subTest(prop=name):
+                self.assertEqual(self._flag({"props": [{"id": "prop_x", "name": name}]}), [])
+
+    def test_both_families_carry_the_link_in_the_schema(self) -> None:
+        schema = json.loads((ROOT / "schemas" / "world.schema.json").read_text(encoding="utf-8"))
+        self.assertIn("location_id", schema["properties"]["props"]["items"]["properties"])
+        self.assertIn("prop_id", schema["properties"]["locations"]["items"]["properties"])
+
+    def test_the_prompt_no_longer_lists_vehicles_as_plain_props(self) -> None:
+        text = (PROMPTS / "world_prompt.md").read_text(encoding="utf-8")
+        self.assertNotIn("(items, vehicles, furniture", text)
+        self.assertIn("two nodes", text)
+
+
+class ACoverageBacklogReachesTheAgentTests(unittest.TestCase):
+    """A dropped line cannot be re-placed from a count.
+
+    Measured on a live comic run: `dialogue_dropped` fired 445 times, the cap
+    showed the agent two of them, and four full revision passes moved
+    445 -> 445 -> 445 -> 402. It was told the number and never the lines, so it
+    could not place 443 items it had never seen. The cap is right for "you drew
+    a spread on a recto" and wrong for "these specific lines are missing", where
+    the outstanding list *is* the fix.
+    """
+
+    def _drops(self, n):
+        return [
+            {"code": "dialogue_dropped", "severity": "error", "path": "scene_to_panel",
+             "message": f"lost crossing scene to panel: line {i}"}
+            for i in range(n)
+        ]
+
+    def test_the_outstanding_lines_are_listed_not_counted(self) -> None:
+        from storyatom.pipeline import PipelineOrchestrator as P
+
+        out = P.remark_feedback(self._drops(445))
+        shown = out.count("lost crossing scene to panel")
+        self.assertGreaterEqual(shown, 300, "the agent is still being told a number, not the lines")
+        self.assertIn("place these first", out)
+
+    def test_a_non_coverage_code_is_still_capped(self) -> None:
+        """The cap exists so one systemic fault cannot swamp the work."""
+        from storyatom.pipeline import PipelineOrchestrator as P
+
+        noisy = [
+            {"code": "panel_view_unknown", "severity": "warning", "path": f"p{i}",
+             "message": "view 'east' is not one of the six"}
+            for i in range(50)
+        ]
+        out = P.remark_feedback(noisy)
+        self.assertEqual(out.count("view 'east'"), 2)
+        self.assertIn("more of the same", out)
+
+    def test_the_backlog_stays_small_beside_the_work(self) -> None:
+        """13k of backlog against a 200k page prompt is affordable; 200k is not."""
+        from storyatom.pipeline import PipelineOrchestrator as P
+
+        self.assertLess(len(P.remark_feedback(self._drops(5000))), 40_000)
+
+
 class ALostCameraFacingIsReportedTests(unittest.TestCase):
     """The frame's one spatial decision could fail in total silence.
 

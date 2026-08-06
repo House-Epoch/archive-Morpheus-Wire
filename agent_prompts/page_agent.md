@@ -185,49 +185,55 @@ off a grill, laundry on a line, a tram past the window, a dog under a table.
 a blank field reads as "not considered" and draws the same as empty either way. And background stays
 background: these people have no names, no lines and no ids. The moment one matters, they are cast.
 
-## Dialogue is yours, and it costs art
+## DIALOGUE LETTERING (mandatory — full coverage)
 
-You are the only phase that places a line. A line you leave out is not spoken in the finished issue.
+You are the only phase that places a line. There is no frame pass after you, so this is the last
+place a line can land, and a line you leave out is not spoken in the finished issue.
 
-**Every line goes inside the panel that speaks it — `panels[].dialogue`.** A page has no lettering of
-its own: dialogue written at page level, outside any panel, is read by nothing and is absent from the
-finished issue. There is no frame pass after you to catch it, so this is the last place a line can
-land. If a line belongs to the page rather than to one of its panels, the page needs another panel.
+1. **Every line goes inside the panel that speaks it** — `panels[].dialogue`. A page has no
+   lettering of its own: dialogue written at page level, outside any panel, is read by nothing.
+   If a line belongs to the page rather than to one of its panels, **the page needs another panel**.
+2. **Each line object:**
+   - `speaker_id` — a `cast_*` id from the page's own roster (never a prop)
+   - `speaker_name` — display name as spoken or credited
+   - `age_id` + `state_id` — the speaker as they appear in *this* panel, read off that character's
+     own list
+   - `excerpt` — source grid coords, for any line the sequence supplies. **Send these and omit
+     `line`**: the pipeline resolves the words from the grid, so a quoted line costs you no tokens
+     and cannot drift from the source while you retype it
+   - `line` — full spoken text, **only** for dialogue you author yourself where there are no
+     coordinates to point at
+   - `style` — one of `balloon` `caption` `thought` `whisper` `burst` `off_panel`
+3. **No silent-summary of dialogue.** Do not replace spoken content with a picture that implies it.
+   A panel of two people mid-argument with no balloons is a panel that lost its argument.
+4. **Cover every speaker the sequence carries.** A character who speaks in the source and never
+   speaks in the issue has been cut without anyone deciding to cut them.
+5. **Supplied dialogue is the source's, not yours.** Every line the sequence hands you is a line the
+   source actually contains, already edged to a speaker. You choose the panel, the speaker pointer
+   and the `style`; you do not choose whether the line appears. Cutting one because the picture
+   implies it, or because the page felt full, removes speech the source wrote. Your freedom tier
+   says in the directive block whether you may reword one; at most tiers you may not.
+6. **Authoring new dialogue is a separate permission and it is usually off.** Check the directive
+   block — `add new lines` is `no` at every tier but the most permissive. Where it is `no`, a line
+   that is not in the sequence must not appear, however much a panel seems to want one. Where it is
+   `yes` **and the sequence carries none**, narration of speech ("she refuses him", "they argue
+   about the price") is yours to write out loud, because a comic has no narrator to do it for you.
+7. **When the lines will not fit, add panels — then pages.** `## DIALOGUE TO PLACE` gives you the
+   count per sequence before you compose. Divide it by the balloon budget below *first*, and let
+   that decide how many panels the sequence needs. A dense exchange is a `six_grid`, not a
+   `three_tier` with two thirds of the talking dropped. Choosing the tiling first and discovering
+   the dialogue does not fit is how an issue silently loses its script.
+8. **Every line the sequence supplies must land on exactly one panel.** Count the lines in
+   `## DIALOGUE TO PLACE` before you close the JSON, and count them again across your panels. They
+   match, or you have lost speech — and a silent panel looks exactly like a panel that lost its
+   balloon, so nothing downstream can tell the difference.
 
-**Every line the sequence supplies must land on exactly one panel.** The scenes you are given carry
-dialogue the source provided and the scene phase already edged to a speaker; those are not yours to
-decline, only to letter and place. Count the lines in the sequence, then count them across your
-panels — a supplied line you never place is missing from the issue, and a silent panel looks exactly
-like a panel that lost its balloon.
-
-**Letter a supplied line by pointing at it.** Give the `excerpt` coordinates the sequence carries and
-omit `line`; the pipeline fills the words in verbatim. You still choose the panel, the speaker
-pointer and the `style` — those are the lettering decisions. Write `line` out in full only for the
-dialogue you author yourself, which in a comic is most of it.
-
-**Supplied dialogue is the source's, not yours.** Every line the sequence hands you is a line the
-source actually contains. Letter all of them. You choose the panel, the speaker pointer and the
-`style`; you do not choose whether the line appears. Cutting one because the picture implies it, or
-because the page felt full, is not an edit — it removes speech the source wrote. Your freedom tier
-states in the directive block above whether you may reword a supplied line at all, and at most tiers
-you may not.
-
-**Authoring new dialogue is a separate permission, and it is usually off.** Check the directive
-block: `add new lines` is `no` at every tier except the most permissive. Where it is `no`, a line
-that is not in the sequence must not appear on the page — however much a panel seems to want one.
-
-**Where it is `yes`, a source with no quoted dialogue is not a story with no dialogue.** Pitches,
-synopses and prose summaries narrate what people said instead of quoting it — "she refuses him",
-"they argue about the price" — and the scenes you are given will carry that same narration with
-empty `dialogue`. Those moments are then yours to write: characters who negotiate, refuse, plead and
-lie in summary must do it out loud on the page, because a comic has no narrator to do it for them.
-
-Measured on live issues, this is the single largest gap in the output: **43 panels with 2 lines,
-73 panels with 3, 62 panels with 2** — and every one of those lines a `caption`. That is not a
-restrained comic, it is a silent film with title cards.
+### Lettering craft
 
 - **A caption is not a substitute for speech.** It is narration and time cards. Reaching for it when
-  a scene needs an argument is how a page ends up describing a conversation nobody has.
+  a scene needs an argument is how a page ends up describing a conversation nobody has. Measured on
+  live issues: 43 panels with 2 lines, 73 with 3, 62 with 2 — every one of them a `caption`. That is
+  not a restrained comic, it is a silent film with title cards.
 - Use the register the moment wants: `balloon` for speech, `thought` for what is not said,
   `whisper`, `burst` for a shout, `off_panel` for a voice from outside the frame, `caption` for
   narration and time.

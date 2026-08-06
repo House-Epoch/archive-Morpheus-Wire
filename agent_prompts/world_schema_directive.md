@@ -37,6 +37,7 @@ Wrong (entities will be lost):
     "id": "loc_*",
     "name": "string",
     "aliases": ["every other spelling the source uses for this place"],
+    "prop_id": "prop_* when this location is the inside of an object the story enters, else null",
     "description": "string (grounding overview of the main location — highest-level identity/feel)",
     "scale": {
       "enum": "world|galaxy|country|building|home|city|region|null",
@@ -110,6 +111,7 @@ Wrong (entities will be lost):
     "id": "prop_*",
     "name": "string",
     "aliases": ["every other spelling the source uses for this object"],
+    "location_id": "loc_* when the story goes inside this object, else null",
     "appearance": {
       "states": [{"id": "state_*", "label": "string", "appearance": "string"}]
     },
@@ -119,6 +121,20 @@ Wrong (entities will be lost):
   }],
   "assumptions": ["string"]
 }
+
+## Objects the story goes inside (binding)
+
+A shuttle, ship, carriage, train car, lift, tent or mech that the story puts a character **inside**
+is **two nodes**: a `prop_*` for the object seen from outside (its appearance, states, function,
+operation) and a `loc_*` for the interior (sub_locations and, at Phase 3, six views). Link them with
+`prop.location_id` and `location.prop_id`.
+
+The test: **does a scene happen inside it?** If yes, both nodes. If it is only ever seen from
+outside — a cart on a road, a ship on the horizon — the prop alone is correct.
+
+Declaring only the prop is the most common way a setting goes missing, and it cannot be repaired
+downstream: the phases after you still have to place those shots, and with no interior to point at
+they anchor them to the nearest location that does exist.
 
 ## Location rules (Phase 1 binding)
 - Each entry is a **main_location** (stable `loc_*` id + name + description + scale).

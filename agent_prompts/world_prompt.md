@@ -97,6 +97,8 @@ You believe a story can be told through expert use of its geography. Take great 
   null`; open space has no interior *or* exterior, so **both** are `null` and it carries no
   sub_locations at all. A setting with no parts is still a location worth building; it is not a
   reason to fold it into somewhere it is not.
+  **A vehicle the story enters is a location *and* a prop** — see "A thing the story goes inside is
+  two nodes" under Props. Declaring only the prop is how a setting goes missing.
 - **Every setting the story visits needs a node, including the one it ends in.** A setting with no
   location does not stay missing: the phases after you must still place their shots, and with
   nothing to point at they will reach for the nearest thing you did build. That is how a scene of
@@ -251,7 +253,30 @@ Name them, or assign stable names when unnamed. Infer permanent appearance from 
 - Relations: edge each cast to other cast / props / locations / factions / cultures with a relationship description
 
 ## Props
-Define every prop a cast interacts with (items, vehicles, furniture, named objects). Declare states for any physical change of appearance (e.g. phone open / phone closed). Fill function and operation fully.
+Define every prop a cast interacts with (items, furniture, named objects). Declare states for any physical change of appearance (e.g. phone open / phone closed). Fill function and operation fully.
+
+### A thing the story goes *inside* is two nodes, not one
+
+A shuttle, a ship, a carriage, a train car, a lift, a tent, a mech — anything with an interior the
+story enters — is **both a prop and a location**, and it needs both nodes:
+
+- the **`prop_*`** is the object *seen from outside*: what it looks like on the shelf or the pad,
+  its states (docked, in flight, hatch open, wrecked), what it is for, how it is operated.
+- the **`loc_*`** is the space *inside*: `interior` with sub_locations (cabin, hold, cockpit,
+  observation limb) and the six directional views, exactly like any other location.
+
+**Link them both ways** — `prop.location_id` on the object, `location.prop_id` on the space — so a
+later phase holding one can reach the other.
+
+**The test is simple: does the story ever put a character inside it?** If yes, it needs both nodes.
+If it is only ever seen from outside — a cart passing on a road, a ship on the horizon — the prop
+alone is right and no location is needed.
+
+This is the single most likely place for a setting to go missing, because "vehicle" reads as an
+object and the interior never gets built. When that happens the phases after you still have to
+stage those shots and reach for the nearest location that exists: a scene written inside a shuttle
+climbing past the atmosphere gets anchored to a forest walkway, and draws its light, its geography
+and its background from a place the characters left an act ago.
 
 ## Fullness
 Disclose every implied or surfaced location from source — complete lists with grounding descriptions. Exhaust entities. Use excerpt coordinate objects or short tokens (`ds:L4`) for source pointers. The WORLD SCHEMA DIRECTIVE is the binding Phase 1 output contract.
