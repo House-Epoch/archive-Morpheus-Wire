@@ -203,6 +203,61 @@ class EveryPromptedExampleIsLegalTests(unittest.TestCase):
             with self.subTest(source_event_id=sid):
                 self.assertTrue(sid.startswith("ke_"), sid)
 
+    def test_no_state_id_is_shared_by_two_owners(self) -> None:
+        """A bare `state_id` says nothing about who owns it.
+
+        The mandate asks for ids specific enough to read alone, and the examples
+        were teaching the opposite: `state_on_duty` sat under both Lila and
+        Marco in three of them. The earlier legality check only looked for
+        *numbered* ids, so it walked straight past a state id shared by two
+        characters — which is the ambiguity the rule exists to remove.
+        """
+        for path in self._example_files():
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            owners: dict[str, set] = {}
+
+            def walk(node, owner=None):
+                if isinstance(node, dict):
+                    own = (
+                        node.get("cast_id") or node.get("speaker_id")
+                        or node.get("prop_id") or owner
+                    )
+                    if node.get("state_id"):
+                        owners.setdefault(node["state_id"], set()).add(own or "?")
+                    for value in node.values():
+                        walk(value, own)
+                elif isinstance(node, list):
+                    for value in node:
+                        walk(value, owner)
+
+            walk(doc)
+            shared = {s: sorted(w) for s, w in owners.items() if len(w) > 1}
+            with self.subTest(example=path.name):
+                self.assertEqual(shared, {}, f"{path.name} shares a state id: {shared}")
+
+    def test_an_id_identifies_the_name_it_is_attached_to(self) -> None:
+        """`cast_lila` must not be the id of a character called Aud.
+
+        A global rename dragged the pier example's handles into the lighthouse
+        one, so an example taught that an id need not match the name it
+        identifies — which is CANONICAL NAMING Rule 1 inverted, demonstrated.
+        """
+        for path in self._example_files():
+            text = path.read_text(encoding="utf-8")
+            pairs = re.findall(
+                r'"(?:speaker_id|cast_id)":\s*"(cast_[a-z_]+)"[^}]*?"speaker_name":\s*"([^"]+)"',
+                text,
+                re.S,
+            )
+            for cast_id, name in pairs:
+                handle = cast_id[len("cast_"):].split("_")[0]
+                with self.subTest(example=path.name, cast_id=cast_id, name=name):
+                    self.assertIn(
+                        handle,
+                        name.lower(),
+                        f"{path.name}: {cast_id} is the id of {name!r}",
+                    )
+
     def test_no_frames_example_dresses_the_character_in_appearance_note(self) -> None:
         """`appearance_note` reports the pointed state; it does not re-choose it."""
         for name in ("frames_graph_example.json", "frames_response_example.json"):

@@ -52,8 +52,8 @@
           "cast": [
             {
               "cast_id": "cast_dockhand",
-              "age_id": "age_dockhand_adult",
-              "state_id": "state_sunburnt",
+              "age_id": "age_dockhand_boy",
+              "state_id": "state_dockhand_sunburnt",
               "sector": "southwest",
               "depth_ring": "near",
               "facing": "northeast",
@@ -63,7 +63,7 @@
           "props": [
             {
               "prop_id": "prop_chalk",
-              "state_id": "state_worn_down"
+              "state_id": "state_chalk_worn_down"
             }
           ]
         },
@@ -113,7 +113,7 @@
             {
               "cast_id": "cast_marco",
               "age_id": "age_marco_adult",
-              "state_id": "state_workclothes",
+              "state_id": "state_marco_workclothes",
               "sector": "north",
               "depth_ring": "near",
               "facing": "south",
@@ -123,7 +123,7 @@
           "props": [
             {
               "prop_id": "prop_coupling",
-              "state_id": "state_locked"
+              "state_id": "state_coupling_locked"
             }
           ]
         },
@@ -141,8 +141,8 @@
           "cast": [
             {
               "cast_id": "cast_dockhand",
-              "age_id": "age_dockhand_adult",
-              "state_id": "state_sunburnt",
+              "age_id": "age_dockhand_boy",
+              "state_id": "state_dockhand_sunburnt",
               "sector": "south",
               "depth_ring": "near",
               "facing": "north",
@@ -166,7 +166,7 @@
             {
               "cast_id": "cast_marco",
               "age_id": "age_marco_adult",
-              "state_id": "state_workclothes",
+              "state_id": "state_marco_workclothes",
               "sector": "northwest",
               "depth_ring": "mid",
               "facing": "southeast",
@@ -190,7 +190,7 @@
           "props": [
             {
               "prop_id": "prop_coupling",
-              "state_id": "state_snapped_taut"
+              "state_id": "state_coupling_snapped_taut"
             }
           ],
           "line": {
@@ -226,7 +226,7 @@
           "props": [
             {
               "prop_id": "prop_chalk",
-              "state_id": "state_dropped"
+              "state_id": "state_chalk_dropped"
             }
           ]
         }

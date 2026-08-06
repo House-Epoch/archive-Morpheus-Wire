@@ -6,7 +6,7 @@
       "years": 32,
       "states": [
         {
-          "id": "state_on_duty",
+          "id": "state_lila_on_duty",
           "name": "on duty",
           "wardrobe": {
             "custom": {
@@ -37,7 +37,7 @@
           }
         },
         {
-          "id": "state_home",
+          "id": "state_lila_at_home",
           "name": "at home",
           "wardrobe": {
             "custom": {

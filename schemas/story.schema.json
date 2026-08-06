@@ -28,7 +28,8 @@
         ],
         "properties": {
           "id": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^nar_"
           },
           "title": {
             "type": "string"
@@ -233,12 +234,18 @@
             "items": {
               "type": "string",
               "pattern": "^nar_"
-            }
+            },
+            "minItems": 1
           },
           "source_excerpt": {
             "type": "object"
           }
-        }
+        },
+        "required": [
+          "id",
+          "summary",
+          "weight"
+        ]
       }
     },
     "assumptions": {
@@ -258,6 +265,9 @@
         "type": "object",
         "required": [
           "cast_id",
+          "from_state_id",
+          "to_state_id",
+          "via_key_events",
           "change"
         ],
         "properties": {
@@ -269,20 +279,25 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "pattern": "^state_",
+            "description": "null only before cast enrich has declared states; once it has, point precisely."
           },
           "to_state_id": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "pattern": "^state_",
+            "description": "null only before cast enrich has declared states; once it has, point precisely."
           },
           "via_key_events": {
             "type": "array",
             "items": {
               "type": "string",
               "pattern": "^ke_"
-            }
+            },
+            "minItems": 1
           },
           "change": {
             "type": "string",

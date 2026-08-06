@@ -93,6 +93,10 @@ different `state_id` than the roster gives them.
 - Not drawn in the panel → they **must not** be listed. Not "in the room", not "just outside the
   frame", not "present in the scene". A comic has no off-camera: there is only what is on the paper.
 
+**The one exception is a state change you declared.** Where `state_changes` names a `during_panel`,
+the panels from that index on carry `to_state_id` rather than the roster's — that is the change
+happening, and it is why the declaration exists. The roster binds everywhere else.
+
 This is why the roster is not a checklist. It is not a list of people to fit into every panel — it
 is the cast the page is allowed to draw from, and most panels will use a fraction of it.
 

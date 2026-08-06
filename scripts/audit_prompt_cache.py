@@ -353,6 +353,15 @@ def audit_wires(wires: list[str]) -> PhaseAudit:
     seen: dict[tuple[str, int], set[str]] = defaultdict(set)
     size: dict[tuple[str, int], int] = defaultdict(int)
     position: dict[tuple[str, int], int] = {}
+    # How many of this phase's calls actually carried the block. One distinct
+    # body is not the same claim as *always sent*: several blocks here are
+    # conditional — `## NARRATIVES FOR THIS EVENT` is emitted only for events
+    # that have them, `## BEAT STAGING` only when the beat staged anyone — so a
+    # block present in one call of ten has exactly one body and is not stable at
+    # all. Counting it as recoverable multiplied a single occurrence by every
+    # other call in the phase and inflated the one number this whole audit
+    # exists to report.
+    occurrences: dict[tuple[str, int], int] = defaultdict(int)
     for wire in wires:
         at = 0
         nth: dict[str, int] = defaultdict(int)
@@ -360,6 +369,7 @@ def audit_wires(wires: list[str]) -> PhaseAudit:
             nth[header] += 1
             key = (header, nth[header])
             seen[key].add(body)
+            occurrences[key] += 1
             size[key] = max(size[key], len(body))
             position.setdefault(key, at)
             at += len(body)
@@ -376,7 +386,9 @@ def audit_wires(wires: list[str]) -> PhaseAudit:
     rows: list[tuple[str, int, int, bool]] = []
     for (header, occurrence), values in seen.items():
         behind = position.get((header, occurrence), 0) >= pre
-        stable = len(values) == 1
+        # Stable means *every* call sent it and they all sent the same bytes.
+        # Either half alone is not enough to price it as a hit.
+        stable = len(values) == 1 and occurrences[(header, occurrence)] == len(wires)
         if stable and behind:
             stable_behind += size[(header, occurrence)] * billable
         label = header if occurrence == 1 else f"{header}  (#{occurrence})"

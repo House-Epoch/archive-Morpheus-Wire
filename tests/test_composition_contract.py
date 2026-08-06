@@ -69,11 +69,29 @@ class ContractAgreesWithGeometryTests(unittest.TestCase):
     def test_it_names_exactly_the_six_directions_the_code_knows(self):
         for direction in DIRECTION_ENUM:
             self.assertIn(direction, CONTRACT, f"{direction} missing from the contract")
-        # And invents none: the contract must not teach a direction the enum
-        # rejects, because a rejected facing resolves to no geometry at all.
-        for word in ("northeast", "northwest", "southeast", "southwest", "north", "south"):
-            if word in CONTRACT:
-                self.assertIn(word, DIRECTION_ENUM)
+        # And invents none. This used to draw its candidates from the enum
+        # itself, so every word it found was in the enum by construction and the
+        # check could not fail. Read the compass words the contract actually
+        # uses out of the text instead, and hold *those* against the enum — a
+        # facing the enum rejects resolves to no geometry at all.
+        import re
+
+        # Compass words only. "up" and "down" are ordinary English here — the
+        # six directions are a plan-view vocabulary with no vertical member.
+        COMPASS = {
+            "north", "south", "east", "west", "northeast", "northwest",
+            "southeast", "southwest", "north-east", "north-west",
+            "south-east", "south-west",
+        }
+        used = {
+            word.lower()
+            for word in re.findall(r"\b[A-Za-z]+(?:-[A-Za-z]+)?\b", CONTRACT)
+            if word.lower() in COMPASS
+        }
+        invented = sorted(used - set(DIRECTION_ENUM))
+        self.assertEqual(
+            invented, [], f"the contract teaches directions the enum rejects: {invented}"
+        )
         self.assertNotIn("east_view", CONTRACT)  # there are six views, not eight
         self.assertNotIn("west_view", CONTRACT)
 

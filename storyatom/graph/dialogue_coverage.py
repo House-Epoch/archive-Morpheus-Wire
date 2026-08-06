@@ -211,6 +211,10 @@ def route_unassigned_dialogue(
     names = {k.strip().lower(): v for k, v in (cast_by_name or {}).items()}
     routed = 0
     unattributed = 0
+    # A cue that resolved to nobody and a line that named nobody are different
+    # faults with different fixes — an alias, versus a cast node that does not
+    # exist. Kept apart so the remark can say which one happened.
+    anonymous = 0
     unresolved_tokens: dict[str, int] = {}
     ambiguous: dict[str, list[str]] = {}
 
@@ -256,7 +260,15 @@ def route_unassigned_dialogue(
                 entry["speaker_name"] = token
                 unresolved_tokens.setdefault(token, 0)
                 unresolved_tokens[token] += 1
-            unattributed += 1
+                unattributed += 1
+            else:
+                # A line the locator found with no speaker cue at all — an
+                # unattributed quote, a line of thought, a chorus. It is not the
+                # same fault as a cue that named somebody and resolved to
+                # nobody, and counting the two together made the remark say
+                # every one of them "names a speaker", which is untrue of these
+                # and sends a reader hunting for an alias that was never missing.
+                anonymous += 1
         target.setdefault("dialogue", []).append(entry)
         routed += 1
 
@@ -295,6 +307,19 @@ def route_unassigned_dialogue(
                 ),
                 "severity": "warning",
                 "unresolved": dict(sorted(unresolved_tokens.items(), key=lambda kv: -kv[1])),
+            }
+        )
+    if anonymous:
+        remarks.append(
+            {
+                "code": "dialogue_auto_routed_anonymous",
+                "path": "scenes",
+                "message": (
+                    f"{anonymous} auto-routed line(s) carry no speaker cue at all — the source "
+                    "quotes them without attributing them. No alias fixes this: either the world "
+                    "phase never minted a cast node for whoever speaks, or the line is not speech"
+                ),
+                "severity": "info",
             }
         )
     if ambiguous:

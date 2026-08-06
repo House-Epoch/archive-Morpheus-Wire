@@ -28,7 +28,7 @@ naming a field you do not author is not an invitation to author it.
 |---|---|---|
 | the six directions — `sector`/`facing` (beat `staging`, cut shots); `camera.facing_direction`/`camera.position_sector` (frame); `view` (page panels, scene `units`) | as named | `northwest` `north` `northeast` `southeast` `south` `southwest` |
 | `depth_ring` | beat `staging`, cut shots | `near` `mid` `far` |
-| `tension.pace` · shot `pace` · page `pace` | beat, cut, page | `still` `suspended` `slow` `measured` `deliberate` `building` `quick` `urgent` `breakneck` — **lead with the term**; a qualifier after it ("building, cuts tightening") is read |
+| `tension.pace` (beat) · page `pace` | beat, page | `still` `suspended` `slow` `measured` `deliberate` `building` `quick` `urgent` `breakneck` |
 | `role` (scene `units`, cut shots) | scene, cut | `establishment` `motion` `action` `dialogue` `reaction` `weight` `transition` |
 | `style` (lettering) | page panel `dialogue` | `balloon` `caption` `thought` `whisper` `burst` `off_panel` |
 | `layout` | page | `spread` `splash` `two_stack` `three_tier` `feature_pair` `four_grid` `feature_row` `five_beat` `six_grid` `seven_beat` — **this is the whole list; there is no nine-panel template** |
@@ -41,6 +41,12 @@ naming a field you do not author is not an invitation to author it.
 | `genotype.gender` | world | `male` `female` `non_binary` |
 | `relations[].entity_type` | world | `cast` `prop` `location` `faction` `culture` |
 | `species.enum` | world | see the SPECIES ENUM directive — when none fits, use `species.custom[]` |
+
+**Two notes on `pace`.** A beat's and a page's may carry a qualifier *after* the term ("building,
+cuts tightening") and it is read — but **begin the value with the term** and do not bury it, because
+the match is a substring scan: a value containing "unmeasured" is read as `measured` and means the
+opposite of what you wrote. A **cut shot's** `pace` takes the bare term only; that one is an exact
+enum in the schema and a qualifier fails it.
 
 `role` is the same seven terms wherever it appears — a scene's `units`, a cut's shots, and the
 `coverage_plan` a frame is handed. One vocabulary, so a moment keeps its job as it travels down the

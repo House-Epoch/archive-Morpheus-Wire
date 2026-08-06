@@ -134,10 +134,8 @@ and here is where it's going"* — it is a synopsis. Cut it apart and re-order i
 
 # Part 2 — Output shape (binding)
 
-Return **one JSON object**, no prose, no markdown fence. Top-level keys: `movements` (required) and
-`assumptions` (required, may be empty).
-
-Return **one JSON object** with three top-level keys: `movements`, `knowledge`, `assumptions`.
+Return **one JSON object**, no prose, no markdown fence, with three top-level keys — `movements`,
+`knowledge` and `assumptions`. All three are required; `assumptions` may be empty.
 
 `movements` is the cut **in cut order** — the order a viewer watches. Each movement holds a run of
 shots. `knowledge` is the disclosure decision (below), and it is required: it is the only place the

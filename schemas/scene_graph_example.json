@@ -22,12 +22,12 @@
           {
             "cast_id": "cast_lila",
             "age_id": "age_lila_adult",
-            "state_id": "state_on_duty"
+            "state_id": "state_lila_on_duty"
           },
           {
             "cast_id": "cast_marco",
             "age_id": "age_marco_adult",
-            "state_id": "state_on_duty"
+            "state_id": "state_marco_on_duty"
           }
         ],
         "main_locations": [
@@ -102,7 +102,7 @@
           "cast_age_state": {
             "cast_id": "cast_lila",
             "age_id": "age_lila_adult",
-            "state_id": "state_on_duty"
+            "state_id": "state_lila_on_duty"
           },
           "line": "It's pulling under the third piling."
         }
@@ -125,7 +125,7 @@
             {
               "cast_id": "cast_lila",
               "age_id": "age_lila_adult",
-              "state_id": "state_on_duty"
+              "state_id": "state_lila_on_duty"
             }
           ],
           "view": "south"
@@ -137,12 +137,12 @@
             {
               "cast_id": "cast_lila",
               "age_id": "age_lila_adult",
-              "state_id": "state_on_duty"
+              "state_id": "state_lila_on_duty"
             },
             {
               "cast_id": "cast_marco",
               "age_id": "age_marco_adult",
-              "state_id": "state_on_duty"
+              "state_id": "state_marco_on_duty"
             }
           ],
           "view": "south",
@@ -160,7 +160,7 @@
             {
               "cast_id": "cast_marco",
               "age_id": "age_marco_adult",
-              "state_id": "state_on_duty"
+              "state_id": "state_marco_on_duty"
             }
           ],
           "view": "north"

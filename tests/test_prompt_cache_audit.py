@@ -133,6 +133,34 @@ class RecoverableBytesTests(unittest.TestCase):
         self.assertEqual(audit.broke_in, "## TARGET")
         self.assertEqual(audit.stable_behind, len(stable))
 
+    def test_a_block_only_some_calls_send_is_not_recoverable(self):
+        """One distinct body is not the same claim as *sent every time*.
+
+        Several blocks in this pipeline are conditional — `## NARRATIVES FOR
+        THIS EVENT` is emitted only for events that have them, `## BEAT STAGING`
+        only when the beat staged anyone. A block present in one call of three
+        has exactly one body, so the old test `len(values) == 1` called it
+        stable and then multiplied it by every *other* call in the phase. It
+        cannot be a cache hit on a call that never sends it, and inflating the
+        recoverable count is the one number this whole audit exists to report.
+        """
+        optional = "## NARRATIVES FOR THIS EVENT\n" + ("n" * 400)
+        wires = [
+            f"SYS\n## TARGET\nevt_001\n{optional}",
+            "SYS\n## TARGET\nevt_002\n",
+            "SYS\n## TARGET\nevt_003\n",
+        ]
+        audit = audit_wires(wires)
+        self.assertEqual(audit.broke_in, "## TARGET")
+        self.assertEqual(
+            audit.stable_behind,
+            0,
+            "a block one call in three carries was priced as if every call could hit it",
+        )
+        # and it is reported as varying rather than silently dropped
+        row = next(r for r in audit.rows if r[0].startswith("## NARRATIVES"))
+        self.assertFalse(row[3], "the conditional block is still marked recoverable")
+
     def test_the_same_blocks_reordered_recover_nothing(self):
         # Identical content, stable block moved in front of the variance. There
         # is now nothing stable behind the break, which is the outcome the

@@ -27,10 +27,10 @@
           "props": [],
           "dialogue": [
             {
-              "speaker_id": "cast_lila",
+              "speaker_id": "cast_aud",
               "speaker_name": "Aud",
-              "age_id": "age_lila_adult",
-              "state_id": "state_oilskin",
+              "age_id": "age_aud_adult",
+              "state_id": "state_aud_oilskin",
               "line": "The lamp went out at four.",
               "style": "caption"
             }
@@ -53,9 +53,9 @@
       },
       "cast": [
         {
-          "cast_id": "cast_lila",
-          "age_id": "age_lila_adult",
-          "state_id": "state_oilskin"
+          "cast_id": "cast_aud",
+          "age_id": "age_aud_adult",
+          "state_id": "state_aud_oilskin"
         }
       ],
       "panels": [
@@ -69,23 +69,23 @@
           "view": "north",
           "cast": [
             {
-              "cast_id": "cast_lila",
-              "age_id": "age_lila_adult",
-              "state_id": "state_oilskin"
+              "cast_id": "cast_aud",
+              "age_id": "age_aud_adult",
+              "state_id": "state_aud_oilskin"
             }
           ],
           "props": [
             {
               "prop_id": "prop_lamp",
-              "state_id": "state_lit"
+              "state_id": "state_lamp_lit"
             }
           ],
           "dialogue": [
             {
-              "speaker_id": "cast_lila",
+              "speaker_id": "cast_aud",
               "speaker_name": "Aud",
-              "age_id": "age_lila_adult",
-              "state_id": "state_oilskin",
+              "age_id": "age_aud_adult",
+              "state_id": "state_aud_oilskin",
               "line": "Nils? The lamp's been dark two hours.",
               "style": "balloon"
             }
@@ -101,9 +101,9 @@
           "view": "north",
           "cast": [
             {
-              "cast_id": "cast_lila",
-              "age_id": "age_lila_adult",
-              "state_id": "state_oilskin"
+              "cast_id": "cast_aud",
+              "age_id": "age_aud_adult",
+              "state_id": "state_aud_oilskin"
             }
           ],
           "props": [],
@@ -121,15 +121,15 @@
           "props": [
             {
               "prop_id": "prop_logbook",
-              "state_id": "state_open"
+              "state_id": "state_logbook_open"
             }
           ],
           "dialogue": [
             {
-              "speaker_id": "cast_lila",
+              "speaker_id": "cast_aud",
               "speaker_name": "Aud",
-              "age_id": "age_lila_adult",
-              "state_id": "state_oilskin",
+              "age_id": "age_aud_adult",
+              "state_id": "state_aud_oilskin",
               "line": "He never left it open. Not once.",
               "style": "thought"
             }
@@ -152,9 +152,9 @@
       },
       "cast": [
         {
-          "cast_id": "cast_lila",
-          "age_id": "age_lila_adult",
-          "state_id": "state_oilskin"
+          "cast_id": "cast_aud",
+          "age_id": "age_aud_adult",
+          "state_id": "state_aud_oilskin"
         }
       ],
       "panels": [
@@ -168,18 +168,18 @@
           "view": "north",
           "cast": [
             {
-              "cast_id": "cast_lila",
-              "age_id": "age_lila_adult",
-              "state_id": "state_oilskin"
+              "cast_id": "cast_aud",
+              "age_id": "age_aud_adult",
+              "state_id": "state_aud_oilskin"
             }
           ],
           "props": [],
           "dialogue": [
             {
-              "speaker_id": "cast_lila",
+              "speaker_id": "cast_aud",
               "speaker_name": "Aud",
-              "age_id": "age_lila_adult",
-              "state_id": "state_oilskin",
+              "age_id": "age_aud_adult",
+              "state_id": "state_aud_oilskin",
               "line": "Nils.",
               "style": "whisper"
             }
@@ -198,10 +198,10 @@
           "sfx": "a slow metal scrape",
           "dialogue": [
             {
-              "speaker_id": "cast_marco",
+              "speaker_id": "cast_nils",
               "speaker_name": "Nils",
-              "age_id": "age_marco_adult",
-              "state_id": "state_keeper",
+              "age_id": "age_nils_adult",
+              "state_id": "state_nils_keeper",
               "line": "Don't come up.",
               "style": "off_panel"
             }
@@ -236,7 +236,7 @@
           "props": [
             {
               "prop_id": "prop_lens",
-              "state_id": "state_turning"
+              "state_id": "state_lens_turning"
             }
           ],
           "dialogue": []

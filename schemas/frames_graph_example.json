@@ -47,7 +47,7 @@
       {
         "cast_id": "cast_lila",
         "age_id": "age_lila_adult",
-        "state_id": "state_on_duty",
+        "state_id": "state_lila_on_duty",
         "action": "holds compass open toward pilings",
         "position": {
           "depth": "foreground right",
@@ -69,7 +69,7 @@
       {
         "cast_id": "cast_marco",
         "age_id": "age_marco_adult",
-        "state_id": "state_on_duty",
+        "state_id": "state_marco_on_duty",
         "action": "watches waterline under third piling",
         "position": {
           "depth": "mid-ground left",
@@ -99,7 +99,7 @@
     {
       "cast_id": "cast_lila",
       "age_id": "age_lila_adult",
-      "state_id": "state_on_duty",
+      "state_id": "state_lila_on_duty",
       "action": "holds compass open toward pilings",
       "interaction_with": {
         "cast": [
@@ -123,6 +123,26 @@
         "pose": "shoulders forward"
       },
       "appearance_note": "foreground right, cropped at the hip; the shoulder line carries the frame"
+    },
+    {
+      "cast_id": "cast_marco",
+      "age_id": "age_marco_adult",
+      "state_id": "state_marco_on_duty",
+      "action": "watches waterline under third piling",
+      "interaction_with": {
+        "cast": [
+          "cast_lila"
+        ],
+        "environment": "rail and waterline under third piling",
+        "prop": []
+      },
+      "position": {
+        "depth": "mid-ground left",
+        "ground_depth": "mid-ground left",
+        "facing": "northeast",
+        "pose": "one hand on rail"
+      },
+      "appearance_note": "three-quarter back, mid-ground; only the near shoulder and the rail hand are legible"
     }
   ],
   "props_visible": [
@@ -149,7 +169,7 @@
       "cast_age_state": {
         "cast_id": "cast_lila",
         "age_id": "age_lila_adult",
-        "state_id": "state_on_duty"
+        "state_id": "state_lila_on_duty"
       },
       "line": "It's pulling under the third piling.",
       "direction": "low, certain",

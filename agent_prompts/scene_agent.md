@@ -184,7 +184,7 @@ place changes, that is the next unit.
     "units": [
       {"role": "establishment", "image": "Dusk through the lattice, striped shadow across the floorboards.", "view": "north"},
       {"role": "action", "image": "Mei rises from the stool; the silk pools off her lap.", "cast_age_state": [{"cast_id": "cast_mei", "age_id": "age_mei_adult", "state_id": "state_mei_at_the_sill"}]},
-      {"role": "dialogue", "image": "She speaks without turning, hands still on the sill.", "dialogue": [{"speaker_id": "cast_mei", "line": "The lamp went out at four."}]},
+      {"role": "dialogue", "image": "She speaks without turning, hands still on the sill.", "dialogue": [{"speaker_id": "cast_mei", "cast_age_state": {"cast_id": "cast_mei", "age_id": "age_mei_adult", "state_id": "state_mei_at_the_sill"}, "line": "The lamp went out at four."}]},
       {"role": "reaction", "image": "Lin stops mid-pour. The tea keeps running over the rim."}
     ]
 

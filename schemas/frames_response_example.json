@@ -12,7 +12,7 @@
       {
         "cast_id": "cast_lila",
         "age_id": "age_lila_adult",
-        "state_id": "state_on_duty",
+        "state_id": "state_lila_on_duty",
         "action": "holds the compass open toward the pilings",
         "interaction_with": {
           "cast": ["cast_marco"],
@@ -24,7 +24,7 @@
       {
         "cast_id": "cast_marco",
         "age_id": "age_marco_adult",
-        "state_id": "state_soaked",
+        "state_id": "state_marco_soaked",
         "action": "holds the coiled line slack, watching the water",
         "interaction_with": {
           "cast": ["cast_lila"],
