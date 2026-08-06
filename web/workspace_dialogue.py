@@ -24,6 +24,10 @@ def _dialogue_speaker_of(record: dict[str, Any]) -> str:
         record.get("speaker")
         or record.get("speaker_tag")
         or record.get("character")
+        # Before the ids: a speaker the graph never matched to a cast node has
+        # only the name the vendor wrote, and an id is not a name.
+        or record.get("speakerName")
+        or record.get("speaker_name")
         or record.get("castId")
         or record.get("cast_id")
         or record.get("speaker_id")
@@ -268,6 +272,14 @@ def _graph_dialogue_lines(graph: dict[str, Any]) -> list[dict[str, Any]]:
             turn.get("speaker_tag")
             or turn.get("speaker")
             or legacy.get("speaker")
+            # `speaker_name` is the graph-v5 DialogueLine field holding whoever
+            # the vendor said is speaking when that did not resolve to a cast
+            # node — a guard, a radio, a voice in the crowd. Without it those
+            # lines fell through to the bare id, or to "UNKNOWN" when there was
+            # not even one, and the script tab attributed authored speech to
+            # nobody.
+            or turn.get("speaker_name")
+            or legacy.get("speaker_name")
             or cast_id
             or "UNKNOWN"
         ).strip()

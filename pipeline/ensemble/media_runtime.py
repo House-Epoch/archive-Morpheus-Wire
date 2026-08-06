@@ -40,7 +40,7 @@ from pipeline.ensemble.media_plan import (
     scoped_render_plan,
 )
 from pipeline.ensemble.prompt_stack import read_prompt_module
-from pipeline.storyatom.translate import spoken_key
+from pipeline.storyatom.translate import dialogue_line_key, spoken_key
 from pipeline.ensemble.spend import (
     SpendAuthorizationError,
     build_spend_plan,
@@ -3996,24 +3996,67 @@ class EnsembleMediaRuntime:
         and no panel claimed is a placement fault upstream, but dropping it here
         turns that into missing speech. It goes in unplaced rather than not at
         all.
+
+        **Attributed, or honestly unattributed.** Not every speaker is a cast
+        node — a harbour guard, a radio, a voice in the crowd — and the vendor
+        names all of them. Only the cast id used to be read here, so those lines
+        came out labelled "voice": a character who does not exist, handed to a
+        model that letters what it is given. The name the author wrote is the
+        fallback, and when there is no name the line goes in with none rather
+        than with an invented one.
         """
-        cast_names = {item.cast_id: item.name or item.cast_id for item in graph.cast}
+        cast_names = {item.cast_id: item.name for item in graph.cast if item.name}
         dialogue = {item.dialogue_id: item for item in graph.dialogue}
         lines: list[str] = []
-        # Same identity story-atom's coverage pass uses, so a line reaching this
-        # method from two sources — the page's map and the beat rollup behind it
-        # — is recognised as one line rather than lettered twice.
+        # A line reaching this method from two sources — the page's map and the
+        # beat rollup behind it — is one line, not two. The record id is that
+        # identity, which is what lets two different unmatched speakers say the
+        # same short words and keep both balloons: keyed on speaker+text they
+        # were a duplicate, and the second was never lettered.
         seen: set[str] = set()
+        # A map row authored before the id binding (or whose line the beat
+        # never materialized) carries no id of its own. Recover it by content
+        # so both sources still land on one identity rather than lettering the
+        # same balloon twice.
+        id_by_content: dict[str, str] = {}
+        for record in graph.dialogue:
+            id_by_content.setdefault(
+                dialogue_line_key(
+                    record.speaker_id,
+                    str(getattr(record, "speaker_name", "") or ""),
+                    record.text,
+                ),
+                record.dialogue_id,
+            )
 
-        def _add(speaker: str, text: str, *, where: str, style: str = "") -> None:
+        def _add(
+            speaker: str,
+            text: str,
+            *,
+            where: str,
+            style: str = "",
+            speaker_name: str = "",
+            dialogue_id: str = "",
+        ) -> None:
             if not text:
                 return
-            key = spoken_key(speaker, text)
+            content_key = dialogue_line_key(speaker, speaker_name, text)
+            record_id = dialogue_id or id_by_content.get(content_key, "")
+            key = f"id:{record_id}" if record_id else content_key
             if key in seen:
                 return
             seen.add(key)
-            name = cast_names.get(speaker, speaker) or "voice"
-            lines.append(f"{where}{name}{self._LETTERING_NOTE.get(style, '')}: {text}")
+            # Cast name, then whatever the vendor called them, then nothing —
+            # never the raw cast id, which is not a name and reads as one.
+            name = cast_names.get(speaker) or speaker_name.strip()
+            note = self._LETTERING_NOTE.get(style, "")
+            # The colon is what the trailing rule keys on to separate direction
+            # from speech, so keep it whenever there is any direction to give —
+            # a nameless off-panel line still has to be drawn off-panel. With
+            # neither a name nor a note there is nothing to direct, and the
+            # words go in alone rather than after an empty label.
+            label = f"{name}{note}" if name else note.strip()
+            lines.append(f"{where}{label}: {text}" if label else f"{where}{text}")
 
         for entry in page.dialogue_map:
             if not isinstance(entry, dict):
@@ -4025,12 +4068,20 @@ class EnsembleMediaRuntime:
                 str(entry.get("line") or entry.get("text") or "").strip(),
                 where=f"Panel {panel} — " if isinstance(panel, int) and panel >= 1 else "",
                 style=str(entry.get("style") or "").strip().lower(),
+                speaker_name=str(entry.get("speaker_name") or "").strip(),
+                dialogue_id=str(entry.get("dialogue_id") or "").strip(),
             )
 
         def _say(dialogue_id: str, where: str) -> None:
             line = dialogue.get(dialogue_id)
             if line:
-                _add(line.speaker_id, line.text, where=where)
+                _add(
+                    line.speaker_id,
+                    line.text,
+                    where=where,
+                    speaker_name=str(getattr(line, "speaker_name", "") or ""),
+                    dialogue_id=line.dialogue_id,
+                )
 
         # The frames still carry the panel binding even when the page's own map
         # does not — a graph translated before pages carried one, or a scope
@@ -4109,11 +4160,15 @@ class EnsembleMediaRuntime:
                 # the balloon as though the character says their own name. Say
                 # plainly that the label is addressed to the artist and only the
                 # words are lettered.
-                + " The panel number and the speaker name before each colon are "
+                + " The panel number and any speaker name before a colon are "
                 "directions telling you where the balloon goes and whose mouth "
                 "it points at — they are not part of what is said. Letter only "
-                "the words after the colon. Never write a character's name "
-                "inside a balloon or caption, and never begin a line with it."
+                "the words after the colon. A line given without a name is "
+                # The author named no speaker for it, so neither does this — a
+                # placeholder here is a character the artist would then draw.
+                "spoken by whoever that panel shows; letter it the same way. "
+                "Never write a character's name inside a balloon or caption, "
+                "and never begin a line with it."
             )
         if page.onomatopoeia_cues:
             prompt += (
@@ -4408,17 +4463,23 @@ class EnsembleMediaRuntime:
             line = dialogue.get(dialogue_id)
             if line is None or not line.text.strip():
                 return
-            key = spoken_key(line.speaker_id, line.text)
-            if key in seen:
+            # The record id is the identity — two characters the graph never
+            # matched can say the same short words, and keying those on
+            # speaker+text drops the second from the script the provider is
+            # asked to perform.
+            if line.dialogue_id in seen:
                 return
-            seen.add(key)
+            seen.add(line.dialogue_id)
             speaker = next(
                 (
                     item.name
                     for item in graph.cast
                     if item.cast_id == line.speaker_id and item.name
                 ),
-                line.speaker_id,
+                # Whatever the vendor called them, before the bare id: the
+                # extension pass reads these labels back to name a character,
+                # and "cast_17" is not a name anyone says.
+                str(getattr(line, "speaker_name", "") or "") or line.speaker_id,
             )
             # Unlabelled rather than labelled with a blank: the quoting pass
             # falls back to quoting the whole row, which is right for a line

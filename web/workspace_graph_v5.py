@@ -183,6 +183,29 @@ def _merge_registry(
     return merged
 
 
+def dialogue_speaker_label(
+    line: dict[str, Any],
+    cast_names: dict[str, str],
+    fallback: str = "",
+) -> str:
+    """Who to show as the speaker of one graph-v5 dialogue line.
+
+    Cast name first, then the name the vendor wrote, then the caller's
+    placeholder. The bare ``speaker_id`` is deliberately not in that chain: a
+    speaker who never resolved to a cast node has no entry in ``cast_names``,
+    and printing the raw id put "cast_17" in the script tab as though a
+    character were called that. Story Atom names every speaker it writes —
+    including the ones who are not cast, like a guard or a voice off-panel —
+    so ``speaker_name`` is the answer for exactly those lines.
+    """
+    speaker_id = str(line.get("speaker_id") or "").strip()
+    return (
+        cast_names.get(speaker_id, "")
+        or str(line.get("speaker_name") or "").strip()
+        or fallback
+    )
+
+
 def project_graph_v5_for_workspace(
     graph: dict[str, Any],
     legacy: dict[str, Any] | None = None,
@@ -538,7 +561,9 @@ def project_graph_v5_for_workspace(
             lambda item: {
                 **item,
                 "cast_id": item.get("speaker_id") or "",
-                "speaker": cast_names.get(str(item.get("speaker_id") or ""), item.get("speaker_id") or ""),
+                "speaker": dialogue_speaker_label(
+                    item, cast_names, str(item.get("speaker_id") or "")
+                ),
                 "raw_line": item.get("text") or "",
                 "line": item.get("text") or "",
                 "performance_direction": item.get("delivery") or "",
@@ -666,8 +691,8 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
                 [
                     {
                         "dialogueId": str(line.get("dialogue_id") or ""),
-                        "speaker": cast_names.get(
-                            str(line.get("speaker_id") or ""), line.get("speaker_id") or ""
+                        "speaker": dialogue_speaker_label(
+                            line, cast_names, str(line.get("speaker_id") or "")
                         ),
                         "line": str(line.get("text") or ""),
                         "text": str(line.get("text") or ""),
@@ -763,8 +788,8 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
             [
                 {
                     "dialogueId": str(dialogue_id),
-                    "speaker": cast_names.get(
-                        str(line.get("speaker_id") or ""), line.get("speaker_id") or "Dialogue"
+                    "speaker": dialogue_speaker_label(
+                        line, cast_names, str(line.get("speaker_id") or "") or "Dialogue"
                     ),
                     "text": str(line.get("text") or ""),
                     "line": str(line.get("text") or ""),
@@ -884,7 +909,9 @@ def render_script_markdown(graph: dict[str, Any]) -> str:
                     continue
                 if normalized_id:
                     seen_scene_dialogue.add(normalized_id)
-                speaker = cast_names.get(str(item.get("speaker_id") or ""), item.get("speaker_id") or "")
+                speaker = dialogue_speaker_label(
+                    item, cast_names, str(item.get("speaker_id") or "")
+                )
                 # An unattributed line is still a spoken line: label it rather
                 # than painting "**:** …" and leaving the reader to guess.
                 lines.append(f"**{speaker or 'SPEAKER'}:** {text}")

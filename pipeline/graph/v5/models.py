@@ -335,6 +335,12 @@ class PropNode(_Strict):
 class DialogueLine(_Strict):
     dialogue_id: str = Field(min_length=1)
     speaker_id: str = ""
+    # Who the vendor said is speaking, whether or not that resolved to a cast
+    # node. Not every speaker is one — a harbour guard, a radio, a voice in the
+    # crowd — and with only `speaker_id` to read, every surface downstream had
+    # to invent something for those lines: the comic page prompt labelled them
+    # "voice", the script tab "UNKNOWN". The name is what the author wrote.
+    speaker_name: str = ""
     text: str = ""
     delivery: str = ""
     source_span: SourceSpan | None = None
