@@ -106,6 +106,62 @@ def test_every_page_size_entry_matches_the_ratio_it_is_keyed_by() -> None:
         assert width * right == height * left, ratio
 
 
+def test_one_page_bills_one_image() -> None:
+    """Recorded cost is rate_card x multiplier, so the multiplier is the charge.
+
+    `_track_replicate_cost` never reads the prediction's own metrics — whatever
+    this returns is what the customer pays.
+    """
+    from pipeline.handlers.base import _replicate_cost_shape
+
+    multiplier, kind = _replicate_cost_shape(
+        "openai/gpt-image-2", {"prompt": "a page", "aspect_ratio": "2:3", "quality": "high"}
+    )
+
+    assert (multiplier, kind) == (1.0, "image")
+
+
+def test_asking_for_more_images_bills_for_more_images() -> None:
+    # Without a gpt-image branch this fell through to a flat 1.0 and every
+    # image after the first was free in the ledger.
+    from pipeline.handlers.base import _replicate_cost_shape
+
+    for count in (1, 2, 4):
+        multiplier, _ = _replicate_cost_shape(
+            "openai/gpt-image-2", {"prompt": "a page", "number_of_images": count}
+        )
+        assert multiplier == float(count), count
+
+
+def test_a_junk_image_count_never_bills_less_than_one() -> None:
+    from pipeline.handlers.base import _replicate_cost_shape
+
+    for value in (None, 0, -3, "", "many"):
+        multiplier, _ = _replicate_cost_shape(
+            "openai/gpt-image-2", {"prompt": "a page", "number_of_images": value}
+        )
+        assert multiplier == 1.0, value
+
+
+def test_the_page_charge_is_the_route_price_for_one_image() -> None:
+    """The number a comic page actually costs, end to end."""
+    from core.usage_tracking import estimate_per_call_cost
+    from pipeline.handlers.base import _replicate_cost_shape
+
+    spec = RESOLUTION_SPECS["comic_page"]
+    primary = MODEL_ROUTES["comic_page"].primary
+    multiplier, _ = _replicate_cost_shape(
+        primary,
+        {"prompt": "a page", "aspect_ratio": spec.aspect_ratio, "quality": spec.quality},
+    )
+    charged = estimate_per_call_cost(provider="replicate", model=primary, multiplier=multiplier)
+
+    row = FALLBACK_PRICING[("replicate", primary)]
+    assert charged == pytest.approx(row.per_call_usd)
+    # And the authorized ceiling covers it with the one retry image lanes carry.
+    assert _price("pages") == pytest.approx(charged * 2)
+
+
 def test_every_routed_model_has_a_rate_card_row() -> None:
     # A route with no price raises SpendAuthorizationError at plan time, which
     # 409s the gate — the failure mode this whole comic thread has been about.

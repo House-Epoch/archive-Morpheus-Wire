@@ -258,6 +258,27 @@ def _replicate_cost_shape(
         # we have authoritative per-tier numbers.
         return 1.0, "image"
 
+    if "gpt-image" in lowered:
+        # GPT Image 2 bills per returned image, and its tier knob is `quality`
+        # (low/medium/high/auto) — it has no `resolution` at all, so the
+        # resolution branches above would never have applied to it.
+        #
+        # `number_of_images` is the unambiguous part and is what scales here: a
+        # request for n images is n images billed, and without this the second
+        # onward were free in the ledger.
+        #
+        # The tier is NOT scaled. The rate-card row is seeded at the tier this
+        # pipeline actually calls (`quality="high"`, the comic page route) and
+        # Replicate publishes no per-tier numbers for this SKU, so a ratio here
+        # would be a guess billed as a fact. The tier is recorded on the cost
+        # row instead (see _track_replicate_cost), which is what lets a real
+        # per-tier number be derived from actual spend later.
+        try:
+            count = max(1, int(adapted_input.get("number_of_images") or 1))
+        except (TypeError, ValueError):
+            count = 1
+        return float(count), "image"
+
     if "upscale" in lowered:
         # PrunaAI p-image-upscale: $0.005 for 1-4MP, $0.01 for 5-8MP.
         # Base rate is the lower tier; if the caller asked for >4MP the
@@ -669,6 +690,14 @@ class BaseHandler(ABC):
             aspect_ratio = billing_input.get("aspect_ratio")
             if aspect_ratio:
                 metadata["aspect_ratio"] = str(aspect_ratio)
+            # GPT Image 2's tier. Its rate-card row is seeded at one tier and
+            # _replicate_cost_shape deliberately does not scale the others, so
+            # recording which tier a call actually asked for is the only way a
+            # real per-tier price can be derived from spend later — and the
+            # only way a call at an unpriced tier is visible at all.
+            quality = billing_input.get("quality")
+            if quality:
+                metadata["quality"] = str(quality)
             megapixels = billing_input.get("target_megapixels")
             if megapixels is not None:
                 try:
