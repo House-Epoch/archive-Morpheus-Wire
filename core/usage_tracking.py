@@ -193,7 +193,17 @@ FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     ("replicate", "xai/grok-imagine-r2v"):     PricingRow("replicate", "xai/grok-imagine-r2v",     per_call_usd=0.05,  unit="second"),
     ("replicate", "xai/grok-imagine-video-extension"): PricingRow("replicate", "xai/grok-imagine-video-extension", per_call_usd=0.05, unit="second"),
     ("replicate", "bytedance/seedance-2.0-fast"): PricingRow("replicate", "bytedance/seedance-2.0-fast", per_call_usd=0.022, unit="second"),
-    # GPT Image 2 via Replicate — quality=high landscape grid estimate.
+    # GPT Image 2 via Replicate — the comic page route's model (quality="high",
+    # one image per call). UNVERIFIED: Replicate publishes no per-image number
+    # for this SKU and its own model page carries none, so this is a deliberate
+    # over-estimate — third-party trackers put high-tier output well under it.
+    #
+    # This row is not only the ceiling: recorded cost is rate_card x multiplier
+    # (handlers/base._track_replicate_cost never reads the prediction's own
+    # metrics), so whatever is here is what the customer is charged. Erring
+    # high protects the preflight hold and over-bills the ledger by the same
+    # margin; replace it with an authoritative number when one exists, and the
+    # `quality` recorded on each cost row is what makes that derivable.
     ("replicate", "openai/gpt-image-2"):       PricingRow("replicate", "openai/gpt-image-2",       per_call_usd=0.25,  unit="image"),
 
     # ── Transcription (runs on every dialogue clip in Phase 6) ─────────────
