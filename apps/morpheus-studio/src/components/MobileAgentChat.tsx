@@ -140,6 +140,17 @@ export function MobileAgentChat() {
         }))
       : undefined;
 
+    // Bail BEFORE the optimistic message + input clear: with no project
+    // bound, the old order silently ate the user's typed prompt (bubble
+    // appeared, composer cleared, no reply, no explanation).
+    if (!currentProject) {
+      addMessage({
+        role: 'agent',
+        content: 'No project is open right now — pick a project first, then resend your message.',
+      });
+      return;
+    }
+
     addMessage({
       role: 'user',
       content,
@@ -155,11 +166,6 @@ export function MobileAgentChat() {
     clearSelection();
     setIsTyping(true);
 
-    if (!currentProject) {
-      setIsTyping(false);
-      return;
-    }
-
     const requestProjectId = currentProject.id;
     try {
       await API.chat.sendMessage(requestProjectId, { content, mode: wireMode, focusTarget, focusTargets });
@@ -174,9 +180,12 @@ export function MobileAgentChat() {
     } catch (error) {
       if (!isProjectStillOpen(requestProjectId)) return;
       console.error('Failed to send mobile Morpheus message:', error);
+      // Surface the real cause (402 insufficient credits, 413 too long, …)
+      // like the desktop composer does, instead of a generic deploy hint.
+      const detail = error instanceof Error && error.message ? ` (${error.message})` : '';
       addMessage({
         role: 'agent',
-        content: 'I could not reach the Morpheus runtime. Check the deployment logs and try again.',
+        content: `I could not reach the Morpheus runtime${detail}. Try again in a moment.`,
       });
     } finally {
       setIsTyping(false);

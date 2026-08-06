@@ -381,12 +381,6 @@ export function AgentChat() {
     setIsSending(true);
     const requestProjectId = currentProject.id;
     const requestConversationId = currentConversationId;
-    console.info('[AgentChat] POST /chat', {
-      projectId: requestProjectId,
-      mode: wireMode,
-      contentLen: content.length,
-      conversationId: requestConversationId,
-    });
     try {
       const { conversationId: serverConvId } = await API.chat.sendMessage(requestProjectId, {
         content,

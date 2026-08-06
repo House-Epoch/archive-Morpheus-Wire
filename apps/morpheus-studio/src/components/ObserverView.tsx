@@ -140,6 +140,12 @@ export function ObserverView({ shareToken }: { shareToken: string }) {
           <Eye size={22} aria-hidden="true" />
           <h1>Shared project unavailable</h1>
           <p>{error || 'This shared view has ended. Ask the project owner for a fresh link.'}</p>
+          {/* A plain href (not SPA nav) on purpose: it drops the sticky
+              ?share= token so the tab stops re-entering observer mode on
+              reload. Without this the card is a terminal dead end. */}
+          <a className="observer-terminal-exit" href="/">
+            Go to Morpheus Wire
+          </a>
         </div>
       </div>
     );

@@ -162,6 +162,14 @@ export async function bridgeFetch<T>(path: string, options: RequestInit = {}, al
     return undefined as T;
   }
 
+  // During a gateway restart the proxy can serve the SPA shell (HTML, 200)
+  // for /bridge/* paths. Surfacing that as a JSON SyntaxError toast is
+  // useless to the user — detect it and throw a readable, retryable error.
+  const contentType = response.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    throw new Error('Bridge returned an unexpected response (the service may be restarting). Try again shortly.');
+  }
+
   return response.json() as Promise<T>;
 }
 
@@ -264,13 +272,28 @@ export const bridgeService = {
       offset: number;
       nextOffset: number | null;
     }>(`/bridge/projects?${qs}`);
+    const items = Array.isArray(payload.items) ? payload.items.map(toProject) : [];
     return {
-      items: payload.items.map(toProject),
-      total: payload.total,
-      limit: payload.limit,
-      offset: payload.offset,
-      nextOffset: payload.nextOffset,
+      items,
+      total: typeof payload.total === 'number' ? payload.total : items.length,
+      limit: typeof payload.limit === 'number' ? payload.limit : limit,
+      offset: typeof payload.offset === 'number' ? payload.offset : offset,
+      nextOffset:
+        typeof payload.nextOffset === 'number'
+        && Number.isInteger(payload.nextOffset)
+        && payload.nextOffset >= 0
+          ? payload.nextOffset
+          : null,
     };
+  },
+
+  async getProject(projectId: string): Promise<Project | null> {
+    // Deep links can point at projects beyond the first list page; the id
+    // filter asks the backend for exactly that row (own projects only).
+    const qs = new URLSearchParams({ id: projectId, limit: '1' }).toString();
+    const payload = await bridgeFetch<{ items: BridgeProjectSummary[] }>(`/bridge/projects?${qs}`);
+    const row = Array.isArray(payload.items) ? payload.items[0] : undefined;
+    return row ? toProject(row) : null;
   },
 
   async createProject(payload: BridgeCreateProjectRequest): Promise<Project | null> {

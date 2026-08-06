@@ -26,6 +26,7 @@ export interface ProfileUpdate {
   social_handle?: string;
   avatar_url?: string | null;
   newsletter_opt_in?: boolean;
+  phase_complete_email_opt_in?: boolean;
 }
 
 export async function fetchPrivacyPreferences(signal?: AbortSignal): Promise<PrivacyPreferences | null> {

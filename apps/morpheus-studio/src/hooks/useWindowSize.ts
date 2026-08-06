@@ -18,23 +18,42 @@ export function useWindowSize(): WindowSize {
   });
 
   useEffect(() => {
-    function handleResize() {
+    let frame: number | null = null;
+
+    function measure() {
+      frame = null;
       const width = window.innerWidth;
       const height = window.innerHeight;
-      
-      setWindowSize({
-        width,
-        height,
-        isMobile: width < 768,
-        isTablet: width >= 768 && width < 1024,
-        isDesktop: width >= 1024,
-      });
+
+      // Skip identical updates so consumers (ProjectWorkspace, TimelineBar)
+      // don't re-render for resize events that changed nothing.
+      setWindowSize((prev) =>
+        prev.width === width && prev.height === height
+          ? prev
+          : {
+              width,
+              height,
+              isMobile: width < 768,
+              isTablet: width >= 768 && width < 1024,
+              isDesktop: width >= 1024,
+            },
+      );
     }
 
-    handleResize();
+    function handleResize() {
+      // Coalesce the resize stream (dozens of events/sec during a drag)
+      // into one setState per animation frame.
+      if (frame !== null) return;
+      frame = window.requestAnimationFrame(measure);
+    }
+
+    measure();
     window.addEventListener('resize', handleResize);
-    
-    return () => window.removeEventListener('resize', handleResize);
+
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      if (frame !== null) window.cancelAnimationFrame(frame);
+    };
   }, []);
 
   return windowSize;

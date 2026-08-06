@@ -59,6 +59,8 @@ from pipeline.graph.api import (  # noqa: E402
     reset_correlation_id,
     trace_fields as _trace_fields,
 )
+from core import email_notifications  # noqa: E402
+from web.sidecar_pipeline_jobs import default_job_complete_message  # noqa: E402
 from web.workspace_api import clear_pipeline_invalidations  # noqa: E402
 from core.circuit_breaker import get_breaker  # noqa: E402
 from pipeline.rep_health_coordinator import (  # noqa: E402
@@ -4145,6 +4147,69 @@ async def _append_worker_lifecycle_event(
                 await flush_result
 
 
+async def _maybe_send_phase_completion_email(
+    persistence,
+    *,
+    project_id: str,
+    job_key: str,
+    target_phase: int,
+    job: dict[str, Any] | None = None,
+) -> None:
+    """Email the project owner that a phase landed so they come back.
+
+    Errors never affect the job outcome (same contract as the lifecycle
+    event above), but the opt-out check fails CLOSED: the preference on
+    user_profiles.phase_complete_email_opt_in must be readable before
+    anything is sent, so a transient profiles outage can never override a
+    stored opt-out. A missing row is not a failed read — the user simply
+    never persisted a profile, and the column default (opt-in) applies.
+    """
+    if not email_notifications.email_notifications_configured():
+        return
+    job_row = job or {}
+    owner_email = str(job_row.get("owner_email") or "").strip()
+    owner_user_id = str(job_row.get("owner_user_id") or "").strip()
+    if not owner_user_id or persistence is None:
+        # Without the owner id the opt-out cannot be checked at all.
+        return
+    try:
+        profile_rows = await persistence.select_rows(
+            "user_profiles",
+            columns="phase_complete_email_opt_in",
+            filters={"user_id": f"eq.{owner_user_id}", "limit": "1"},
+        )
+    except Exception:
+        LOGGER.debug(
+            "Phase email preference unreadable for %s/%s; skipping send",
+            project_id,
+            job_key,
+            exc_info=True,
+        )
+        return
+    if profile_rows and profile_rows[0].get("phase_complete_email_opt_in") is False:
+        return
+    project_name = ""
+    with suppress(Exception):
+        rows = await persistence.select_rows(
+            "user_projects",
+            columns="name,owner_email",
+            filters={"id": f"eq.{project_id}", "limit": "1"},
+        )
+        if rows:
+            project_name = str(rows[0].get("name") or "").strip()
+            if not owner_email:
+                owner_email = str(rows[0].get("owner_email") or "").strip()
+    if not owner_email:
+        return
+    await email_notifications.send_phase_complete_email(
+        to=owner_email,
+        project_id=project_id,
+        project_name=project_name,
+        target_phase=target_phase,
+        completion_message=default_job_complete_message(job_key, target_phase),
+    )
+
+
 async def _job_improvement_capture_decision(
     persistence,
     *,
@@ -5596,6 +5661,21 @@ async def _run_claimed_job_body(
                     "listing_progress": listing_fields.get("progress"),
                 },
             )
+            try:
+                await _maybe_send_phase_completion_email(
+                    persistence,
+                    project_id=project_id,
+                    job_key=job_key,
+                    target_phase=target_phase,
+                    job=job,
+                )
+            except Exception:
+                LOGGER.debug(
+                    "Phase completion email skipped for %s/%s",
+                    project_id,
+                    job_key,
+                    exc_info=True,
+                )
             # A completed preproduction_build intentionally does NOT chain
             # into reference_build here. The pipeline parks at entity_review
             # (the reference-upload window) so the operator can drop their

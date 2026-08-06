@@ -674,7 +674,15 @@ export function ProjectWorkspace() {
       };
     }
     void tick(false);
-    const qcTimer = window.setInterval(() => void tick(false), 4000);
+    const qcTimer = window.setInterval(() => {
+      // Same visibility gate as the workspace poller above — a
+      // backgrounded tab during a long render was issuing a request
+      // every 4s for QC badges nobody is looking at.
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+        return;
+      }
+      void tick(false);
+    }, 4000);
     return () => {
       cancelledQc = true;
       window.clearInterval(qcTimer);

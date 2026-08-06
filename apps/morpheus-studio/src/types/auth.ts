@@ -71,6 +71,7 @@ export interface UserProfile {
   avatar_url: string | null;
   newsletter_opt_in: boolean;
   data_share_opt_in: boolean;
+  phase_complete_email_opt_in: boolean;
   created_at: string | null;
   updated_at: string | null;
 }

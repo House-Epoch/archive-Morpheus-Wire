@@ -965,6 +965,7 @@ function EventRow({
   const [pending, setPending] = useState<'resolve' | 'reopen' | null>(null);
   const [resolveNote, setResolveNote] = useState('');
   const [showNoteInput, setShowNoteInput] = useState(false);
+  const [resolveError, setResolveError] = useState<string | null>(null);
   const hasDetails = evt.details && Object.keys(evt.details).length > 0;
   const message = evt.message ?? '';
   const isLongMessage = message.length > 140 || message.includes('\n');
@@ -1225,10 +1226,15 @@ function EventRow({
               onClick={async () => {
                 if (!onResolve) return;
                 setPending('resolve');
+                setResolveError(null);
                 try {
                   await onResolve(resolveNote.trim());
                   setShowNoteInput(false);
                   setResolveNote('');
+                } catch (err) {
+                  // Without this, a failed resolve was an unhandled
+                  // rejection and the operator believed it succeeded.
+                  setResolveError(err instanceof Error ? err.message : 'Could not resolve the incident.');
                 } finally {
                   setPending(null);
                 }
@@ -1267,6 +1273,11 @@ function EventRow({
             >
               Cancel
             </button>
+            {resolveError && (
+              <span role="alert" style={{ fontSize: 12, color: '#f87171', flexBasis: '100%' }}>
+                {resolveError}
+              </span>
+            )}
           </div>
         )}
         {expanded && (

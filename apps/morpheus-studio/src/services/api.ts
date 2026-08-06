@@ -1155,13 +1155,17 @@ export function preloadMediaWindow(
   }>,
 ): void {
   items.forEach((item) => {
-    // Preload both the thumb and the full image when both are known. The
-    // thumb is what renders in card / timeline strips (cheap, small), and
-    // the full image is what the detail-panel hero pulls when the user
-    // clicks through. Prefetching both warms the browser cache for the
-    // common "scan the timeline, open one frame" flow without a round trip.
+    // Preload the thumbnail — that is what renders in card / timeline
+    // strips. Only fall back to the full image when no thumb exists (it
+    // is then the render source). Eagerly pulling EVERY full-res frame
+    // composite (~MBs each, see MediaImage's cache note) multiplied a
+    // workspace open into tens of MB of background transfer and defeated
+    // the in-viewport lazy loading; the detail-panel hero fetch on click
+    // is the right time to pay for full resolution.
     preloadImageAsset(item.thumbnailUrl);
-    preloadImageAsset(item.imageUrl || item.posterUrl);
+    if (!item.thumbnailUrl) {
+      preloadImageAsset(item.imageUrl || item.posterUrl);
+    }
     if (item.videoUrl) {
       preloadVideoAsset(item.videoUrl, item.posterUrl || item.imageUrl);
     }
@@ -2510,9 +2514,13 @@ export class WebSocketService {
     socket.onclose = (event) => {
       if (generation !== this.connectionGeneration) return;
       console.log('[WebSocket] Disconnected', event.code);
+      // Schedule the reconnect BEFORE notifying listeners: emit runs
+      // arbitrary app callbacks, and a throwing listener must not be able
+      // to skip the reconnect and leave the socket permanently dead.
+      if (!this.intentionallyClosed) {
+        this.attemptReconnect(event.code);
+      }
       this.emit('disconnected', { code: event.code });
-      if (this.intentionallyClosed) return;
-      this.attemptReconnect(event.code);
     };
 
     socket.onerror = (error) => {
@@ -2612,7 +2620,16 @@ export class WebSocketService {
   }
 
   private emit(event: string, data: unknown): void {
-    this.listeners.get(event)?.forEach((callback) => callback(data));
+    this.listeners.get(event)?.forEach((callback) => {
+      try {
+        callback(data);
+      } catch (err) {
+        // Isolate listener failures: one throwing handler must not block
+        // the remaining listeners for this event, escape into the WS event
+        // dispatch, or get mislabeled as a message parse failure upstream.
+        console.error(`[WebSocket] Listener for "${event}" threw:`, err);
+      }
+    });
   }
 
   send(message: unknown): void {

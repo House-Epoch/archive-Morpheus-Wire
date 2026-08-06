@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMorpheusStore } from '../store';
 import {
   ArrowRight,
@@ -36,18 +36,28 @@ function getStoredProjectId(key: string): string | null {
   if (typeof window === 'undefined') {
     return null;
   }
-  return window.localStorage.getItem(key);
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    // Storage blocked — these run in useState initializers, so a throw
+    // here would take down the whole home surface via the root boundary.
+    return null;
+  }
 }
 
 function consumeSessionValue(key: string): string | null {
   if (typeof window === 'undefined') {
     return null;
   }
-  const value = window.sessionStorage.getItem(key);
-  if (value) {
-    window.sessionStorage.removeItem(key);
+  try {
+    const value = window.sessionStorage.getItem(key);
+    if (value) {
+      window.sessionStorage.removeItem(key);
+    }
+    return value;
+  } catch {
+    return null;
   }
-  return value;
 }
 
 // Map ProjectStatus → broad pipeline stage (0..8) so the project-card
@@ -269,7 +279,11 @@ export function HomeScreen() {
     if (typeof window === 'undefined') {
       return false;
     }
-    return window.sessionStorage.getItem(HOME_SPLASH_SESSION_KEY) !== '1';
+    try {
+      return window.sessionStorage.getItem(HOME_SPLASH_SESSION_KEY) !== '1';
+    } catch {
+      return false;
+    }
   });
   const [isSplashFading, setIsSplashFading] = useState(false);
 
@@ -282,7 +296,11 @@ export function HomeScreen() {
     ].slice(0, RECENT_PROJECT_LIMIT + 2));
     setLastOpenedProjectId(project.id);
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem(LAST_OPENED_PROJECT_KEY, project.id);
+      try {
+        window.localStorage.setItem(LAST_OPENED_PROJECT_KEY, project.id);
+      } catch {
+        // Best-effort recency marker — storage may be blocked or full.
+      }
     }
   };
 
@@ -293,12 +311,25 @@ export function HomeScreen() {
 
   const restoreHomeWithError = (message: string) => {
     if (typeof window !== 'undefined') {
-      window.sessionStorage.setItem(HOME_ACTION_ERROR_SESSION_KEY, message);
+      try {
+        window.sessionStorage.setItem(HOME_ACTION_ERROR_SESSION_KEY, message);
+      } catch {
+        // setActionError below still surfaces the message this session.
+      }
     }
     setActionError(message);
     selectProject(null);
     setCurrentView('home');
   };
+
+  // The store `projects` array gets a new identity on every setProjects
+  // (bridge reconciliation, WS updates). Keeping it in the effect deps tore
+  // the poll down and fired an immediate unscheduled refetch each time —
+  // read it through a ref instead so only page changes restart the poll.
+  const projectsRef = useRef(projects);
+  useEffect(() => {
+    projectsRef.current = projects;
+  }, [projects]);
 
   useEffect(() => {
     let cancelled = false;
@@ -307,8 +338,8 @@ export function HomeScreen() {
     async function hydrateProjects(surfaceErrors: boolean) {
       if (!bridgeService.isAvailable()) {
         if (!cancelled) {
-          setDisplayProjects(projects);
-          setProjectListTotal(projects.length);
+          setDisplayProjects(projectsRef.current);
+          setProjectListTotal(projectsRef.current.length);
           setRecentOpenedProjects([]);
           setIsInitialProjectListLoading(false);
           setIsProjectPageLoading(false);
@@ -341,8 +372,8 @@ export function HomeScreen() {
           if (surfaceErrors) {
             setActionError('Failed to load web projects.');
           }
-          setDisplayProjects(bridgeService.isAvailable() ? [] : projects);
-          setProjectListTotal(bridgeService.isAvailable() ? 0 : projects.length);
+          setDisplayProjects(bridgeService.isAvailable() ? [] : projectsRef.current);
+          setProjectListTotal(bridgeService.isAvailable() ? 0 : projectsRef.current.length);
           setRecentOpenedProjects([]);
           setIsInitialProjectListLoading(false);
           setIsProjectPageLoading(false);
@@ -376,7 +407,7 @@ export function HomeScreen() {
         window.clearTimeout(refreshTimer);
       }
     };
-  }, [projectListPage, projects]);
+  }, [projectListPage]);
 
   useEffect(() => {
     const handler = () => openCreateProjectModal();
@@ -414,7 +445,7 @@ export function HomeScreen() {
     setIsCreatingProject(true);
     try {
       const created = await bridgeService.createProject({
-        name: newProjectName,
+        name: newProjectName.trim(),
         // Description intentionally empty — the creative/graph pipeline
         // generates a coverSummary from the uploaded brief, which the
         // project selection card picks up automatically (see projectSummary

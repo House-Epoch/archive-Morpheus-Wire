@@ -30,7 +30,8 @@ from web.admin_console.postgrest import _pgrest_service_get, _pgrest_write
 
 PROFILE_SELECT = (
     "user_id,display_name,social_handle,avatar_url,"
-    "newsletter_opt_in,data_share_opt_in,created_at,updated_at"
+    "newsletter_opt_in,data_share_opt_in,phase_complete_email_opt_in,"
+    "created_at,updated_at"
 )
 
 AVATAR_BUCKET = "avatars"
@@ -66,6 +67,9 @@ class GatewayProfileDependencies:
 
 def _serialize_profile(row: dict[str, Any] | None, *, user_id: str) -> dict[str, Any]:
     row = row or {}
+    # Column default is true, so a missing row (profile never persisted)
+    # must serialize as opted-in — bool(None) would silently flip it off.
+    phase_emails = row.get("phase_complete_email_opt_in")
     return {
         "user_id": row.get("user_id") or user_id,
         "display_name": row.get("display_name") or "",
@@ -73,6 +77,7 @@ def _serialize_profile(row: dict[str, Any] | None, *, user_id: str) -> dict[str,
         "avatar_url": row.get("avatar_url"),
         "newsletter_opt_in": bool(row.get("newsletter_opt_in")),
         "data_share_opt_in": bool(row.get("data_share_opt_in")),
+        "phase_complete_email_opt_in": True if phase_emails is None else bool(phase_emails),
         "created_at": row.get("created_at"),
         "updated_at": row.get("updated_at"),
     }
@@ -136,6 +141,12 @@ async def patch_profile(request: Request, *, deps: GatewayProfileDependencies) -
         if not isinstance(body.get("newsletter_opt_in"), bool):
             raise HTTPException(status_code=422, detail="newsletter_opt_in_must_be_boolean")
         patch["newsletter_opt_in"] = body["newsletter_opt_in"]
+    if "phase_complete_email_opt_in" in body:
+        if not isinstance(body.get("phase_complete_email_opt_in"), bool):
+            raise HTTPException(
+                status_code=422, detail="phase_complete_email_opt_in_must_be_boolean"
+            )
+        patch["phase_complete_email_opt_in"] = body["phase_complete_email_opt_in"]
     if "data_share_opt_in" in body:
         raise HTTPException(
             status_code=409,

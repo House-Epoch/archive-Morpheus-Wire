@@ -304,3 +304,66 @@ def test_order_ownership_enforced(wired):
     result = asyncio.run(economy_orders.create_checkout_order("user-1", "pack", "blaze"))
     with pytest.raises(economy_orders.OrderForbidden):
         asyncio.run(economy_orders.get_order_status("intruder", result["order_id"]))
+
+
+@pytest.fixture
+def receipt_capture(monkeypatch):
+    """Wire a resolvable buyer email and capture receipt sends."""
+    sent: list[dict] = []
+
+    async def _resolve(user_id):
+        return f"{user_id}@example.test"
+
+    async def _send(*, to, order):
+        sent.append({"to": to, "order": dict(order)})
+        return True
+
+    monkeypatch.setattr(economy_orders.email_notifications, "resolve_user_email", _resolve)
+    monkeypatch.setattr(
+        economy_orders.email_notifications, "send_purchase_receipt_email", _send
+    )
+    return sent
+
+
+async def _flush_receipt_tasks() -> None:
+    """Receipts are sent off the request path; settle them for assertions."""
+    pending = list(economy_orders._receipt_email_tasks)
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
+
+
+async def test_fulfillment_sends_one_receipt_across_webhook_and_poll(wired, receipt_capture):
+    persistence, gateway = wired
+    result = await economy_orders.create_checkout_order("user-1", "pack", "blaze")
+    session_id = persistence.orders[result["order_id"]]["provider_session_id"]
+
+    await economy_orders.handle_webhook(session_id.encode(), "sig")
+    await _flush_receipt_tasks()
+    # A duplicate webhook and a late poll both see status=succeeded and
+    # return before fulfill_order — no second receipt.
+    await economy_orders.handle_webhook(session_id.encode(), "sig")
+    gateway.paid = True
+    await economy_orders.get_order_status("user-1", result["order_id"])
+    await _flush_receipt_tasks()
+
+    assert len(receipt_capture) == 1
+    receipt = receipt_capture[0]
+    assert receipt["to"] == "user-1@example.test"
+    assert receipt["order"]["status"] == "succeeded"
+    assert receipt["order"]["credits_granted"] == 250.0
+
+
+async def test_receipt_email_failure_never_fails_fulfillment(wired, monkeypatch):
+    persistence, gateway = wired
+
+    async def _explode(user_id):
+        raise RuntimeError("auth admin API down")
+
+    monkeypatch.setattr(economy_orders.email_notifications, "resolve_user_email", _explode)
+    result = await economy_orders.create_checkout_order("user-1", "pack", "blaze")
+    gateway.paid = True
+    final = await economy_orders.get_order_status("user-1", result["order_id"])
+    await _flush_receipt_tasks()
+
+    assert final["status"] == "succeeded"
+    assert persistence.wallet["balance_credits"] == 250.0

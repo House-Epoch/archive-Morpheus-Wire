@@ -20874,6 +20874,24 @@ button.outline-section-item {
   color: var(--text-secondary);
 }
 
+.observer-terminal-exit {
+  margin-top: 6px;
+  padding: 8px 18px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  font-size: 13px;
+  font-weight: 600;
+  color: #38bdf8;
+  text-decoration: none;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.observer-terminal-exit:hover,
+.observer-terminal-exit:focus-visible {
+  border-color: #38bdf8;
+  color: #7dd3fc;
+}
+
 /* Share-project modal — observer view links */
 
 .share-project-modal {
