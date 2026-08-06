@@ -463,11 +463,16 @@ def adapt_input_for_model(model: str, base_input: dict) -> dict:
     if model in {"google/nano-banana-2", "google/nano-banana-2-lite"}:
         inp.pop("safety_filter_level", None)
         inp.pop("allow_fallback_model", None)
+        # `quality` is GPT Image 2's tier knob. The comic page route asks for it
+        # and these models are that route's fallback, so it arrives here and
+        # would be rejected as an unknown input rather than ignored.
+        inp.pop("quality", None)
 
     elif model == "google/nano-banana-pro":
         inp.pop("google_search", None)
         inp.pop("image_search", None)
         inp.setdefault("safety_filter_level", "block_only_high")
+        inp.pop("quality", None)
 
     elif model == "google/nano-banana":
         allowed = {"prompt", "image_input", "aspect_ratio", "output_format"}

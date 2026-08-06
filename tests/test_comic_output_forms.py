@@ -424,19 +424,22 @@ def test_render_pages_real_frame_handler_ships_panel_semantics(
         assert "panel 1 source frame" in call["prompt"]
         assert EnsembleMediaRuntime.COMIC_PAGE_LEAD in call["prompt"]
         assert len(call["image_input"]) == len(shipped)
-        # A page is the deliverable, drawn at print proportions and the top
-        # tier — not the 1K a frame is capped to for r2v conditioning.
-        assert call["aspect_ratio"] == "3:4"
+        # A page is the deliverable, drawn at the portrait GPT Image 2 offers
+        # and at its top quality tier — not the 1K a frame is capped to for r2v
+        # conditioning. `resolution` rides along for the nano-banana fallbacks,
+        # and is dropped again for the primary, which has no such knob.
+        assert call["aspect_ratio"] == "2:3"
+        assert call["quality"] == "high"
         assert call["resolution"] == "4K"
 
-    # ...and on the top MODEL, not just the top resolution. The spec branched
-    # to "comic_page" while the model chain still passed handler_name, so every
-    # page was drawn at print proportions and 4K on nano-banana-2-lite — the
-    # economy tier the frame lane uses precisely because a frame is a
-    # conditioning image and a page is the thing a reader looks at. Asserting
-    # the resolution alone is what let that survive.
+    # ...and on the page's own MODEL, not just the page's resolution. The spec
+    # branched to "comic_page" while the model chain still passed handler_name,
+    # so every page was drawn at print proportions and 4K on
+    # nano-banana-2-lite — the economy tier the frame lane uses precisely
+    # because a frame is a conditioning image and a page is the thing a reader
+    # looks at. Asserting the resolution alone is what let that survive.
     assert routes == ["comic_page"] * len(EXPECTED_PAGE_IDS)
-    assert MODEL_ROUTES["comic_page"].primary == "google/nano-banana-2"
+    assert MODEL_ROUTES["comic_page"].primary == "openai/gpt-image-2"
 
 
 def test_run_render_operation_dispatches_pages(monkeypatch, tmp_path: Path) -> None:
