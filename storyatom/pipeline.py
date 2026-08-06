@@ -494,6 +494,14 @@ class PipelineOrchestrator:
         faction_ids: list[str] | None = None,
         culture_ids: list[str] | None = None,
         enrichments: dict[str, Any] | None = None,
+        # Whether the caller already ships the six directional views in its own
+        # block. The beats call does — `## SUB_LOCATION GEOGRAPHY` carries the
+        # same enriched location payload — so including it here sent it twice.
+        # Measured on one live beat call: PE 28,724 chars, of which
+        # `enrichments.locations` was 15,343, against a GEO block of 15,259
+        # holding the same view prose. Across 14 beat calls that is ~214k chars
+        # of the same text, in one prompt, under two headings.
+        skip_location_enrichment: bool = False,
     ) -> dict[str, Any]:
         wanted = {
             "cast": set(cast_ids or []),
@@ -507,10 +515,11 @@ class PipelineOrchestrator:
             for key, ids in wanted.items()
         }
         if enrichments:
+            families = ("cast", "props") if skip_location_enrichment else ("cast", "locations", "props")
             sliced["enrichments"] = {
                 key: {node_id: value for node_id, value in (enrichments.get(key) or {}).items() if node_id in ids}
                 for key, ids in wanted.items()
-                if key in ("cast", "locations", "props")
+                if key in families
             }
         return sliced
 
@@ -2316,6 +2325,10 @@ class PipelineOrchestrator:
                 location_ids=edged_locations,
                 prop_ids=prop_ids,
                 enrichments=enrichments,
+                # `## SUB_LOCATION GEOGRAPHY` below carries the same enriched
+                # locations, so including them here put the six views in the
+                # prompt twice.
+                skip_location_enrichment=True,
             )
             # Six directional views for the edged locations — the geography the
             # beat must stage in. Trimmed to identity + views to bound tokens.

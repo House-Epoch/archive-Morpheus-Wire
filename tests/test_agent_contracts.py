@@ -596,6 +596,71 @@ class StoryOwnsTheTellingTests(unittest.TestCase):
                 self.assertNotIn(field, schema["properties"])
 
 
+class BeatsStopsPayingForCopiesTests(unittest.TestCase):
+    """Beats was 48.6% of a live film run's bill, and paid twice for two things.
+
+    `edges.dialogue`: `beat_agent.md` instructed the agent to mirror every
+    spoken line there, and `normalize.py` reads `dialogue_block` *first* and
+    writes the same normalised list to both fields — so the mirror was read only
+    when `dialogue_block` was absent, which the prompt forbids. 122,135
+    characters of output paid for, discarded and regenerated.
+
+    `enrichments.locations`: shipped inside `PARTICIPATING ENTITIES` *and* as
+    `SUB_LOCATION GEOGRAPHY`. One live beat call carried PE 28,724 chars of
+    which 15,343 were location enrichment, beside a GEO block of 15,259 holding
+    the same view prose.
+    """
+
+    def test_normalize_rebuilds_the_dialogue_mirror_from_the_block(self) -> None:
+        """Which is why the agent no longer needs to write it."""
+        from storyatom.graph.normalize import normalize_beats_for_scene
+
+        doc = {"parent_scene_id": "scene_001", "beats": [{
+            "id": "beat_scene_001_001", "order": 1,
+            "events": [{"id": "evt_beat_scene_001_001_001", "description": "x",
+                        "dialogue_block": [{"order": 1, "speaker_id": "cast_a",
+                                            "speaker_name": "A", "line": "Hello."}]}]}]}
+        out = normalize_beats_for_scene("scene_001", doc, remarks=[])
+        event = out["beats"][0]["events"][0]
+        self.assertEqual(
+            event["edges"]["dialogue"], event["dialogue_block"],
+            "the pipeline must rebuild edges.dialogue, or dropping the mirror loses it",
+        )
+        self.assertTrue(event["dialogue_block"])
+
+    def test_the_prompt_no_longer_asks_for_the_mirror(self) -> None:
+        text = (PROMPTS / "beat_agent.md").read_text(encoding="utf-8")
+        self.assertNotIn("mirrored into\n   `events[].edges.dialogue`", text)
+        self.assertIn("Do **not** also write `events[].edges.dialogue`", text)
+
+    def test_beats_context_ships_the_location_views_once(self) -> None:
+        from storyatom.pipeline import PipelineOrchestrator as P
+
+        world = {"cast": [{"id": "cast_a", "name": "A"}],
+                 "locations": [{"id": "loc_1", "name": "L"}], "props": []}
+        enr = {"cast": {"cast_a": {"ages": [{"age_id": "age_1", "states": [{"id": "state_x"}]}]}},
+               "locations": {"loc_1": {"interior": {"sub_locations": [
+                   {"id": "subloc_k", "north_view": "x" * 4000}]}}}}
+        slim = P._world_participants(world, cast_ids=["cast_a"], location_ids=["loc_1"],
+                                     enrichments=enr, skip_location_enrichment=True)
+        full = P._world_participants(world, cast_ids=["cast_a"], location_ids=["loc_1"],
+                                     enrichments=enr)
+        self.assertLess(len(json.dumps(slim)), len(json.dumps(full)) // 2)
+        # what must survive: the cast enrichment, and the location's identity
+        self.assertIn("cast", slim["enrichments"])
+        self.assertNotIn("locations", slim["enrichments"])
+        self.assertTrue(slim["locations"], "the location node itself must still be listed")
+
+    def test_other_callers_keep_the_location_enrichment(self) -> None:
+        """Only beats has a separate geography block; nobody else should lose it."""
+        from storyatom.pipeline import PipelineOrchestrator as P
+
+        enr = {"locations": {"loc_1": {"interior": {"sub_locations": [{"id": "subloc_k"}]}}}}
+        default = P._world_participants({"locations": [{"id": "loc_1"}]},
+                                        location_ids=["loc_1"], enrichments=enr)
+        self.assertIn("locations", default["enrichments"])
+
+
 class TheSchemasAreActuallyRunTests(unittest.TestCase):
     """84,843 characters of schema, read by nothing but tests.
 
