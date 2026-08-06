@@ -5096,6 +5096,8 @@ def make_project_tool_executor(
                 except Exception:  # noqa: BLE001 - fall back to the sweep on any load fault
                     model = None
                 if model is not None:
+                    from pipeline.agent.edit_cost import shows_entity
+
                     frame_records = dirty_targets(model, "frame")
                     # scene_id filters on the owning beat, matching the legacy
                     # sweep's beat-keyed scope contract. state_tag filters on
@@ -5108,6 +5110,16 @@ def make_project_tool_executor(
                         for frame in model.frames
                         if frame.frame_id in frame_records
                         and frame_records[frame.frame_id].source_id == target
+                        # Visibility, not just provenance. `mark_dirty` in step 1
+                        # writes the FULL entity->scene->beat->act->frame cascade,
+                        # stamping source_id=<entity> on every frame in the
+                        # entity's beats — including frames the entity is not in.
+                        # Matching on provenance alone made the preview and the
+                        # run disagree: a dry_run quoted 4 targeted frames, then
+                        # the node patch seeded 6 records and the sweep edited 6.
+                        # The user approved one scope and paid for another, which
+                        # is the exact failure the costed form exists to prevent.
+                        and shows_entity(frame, target)
                         and (
                             not scene_only
                             # Beat-keyed by legacy contract, but a v5 frame's

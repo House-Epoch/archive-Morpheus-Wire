@@ -210,7 +210,7 @@ def _state_matches(graph_frame: Any, entity_id: str, wanted_state: str) -> bool:
     return False
 
 
-def _shows_entity(graph_frame: Any, entity_id: str) -> bool:
+def shows_entity(graph_frame: Any, entity_id: str) -> bool:
     """Is ``entity_id`` actually visible in this frame?
 
     Matches what ``find_frames_with_entity`` and the propagate sweep treat as a
@@ -273,7 +273,7 @@ def resolve_edit_scope(
 
     targeted = mode == "targeted"
     if targeted and kind == "entity":
-        frame_ids = [fid for fid in frame_ids if _shows_entity(frames_by_id[fid], target_id)]
+        frame_ids = [fid for fid in frame_ids if shows_entity(frames_by_id[fid], target_id)]
 
     wanted_state = str(state_tag or "").strip().lower()
     narrowed = False
@@ -489,4 +489,5 @@ __all__ = [
     "estimate_edit_cost",
     "quote_edit",
     "resolve_edit_scope",
+    "shows_entity",
 ]

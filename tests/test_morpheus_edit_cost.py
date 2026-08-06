@@ -400,6 +400,61 @@ def test_dry_run_neither_patches_the_graph_nor_calls_the_render_api(
     assert report["cost"]["credits_billed"] >= 1
 
 
+def test_execution_scope_cannot_widen_past_the_previewed_scope(tmp_path: Path) -> None:
+    """Approve one scope, pay for that scope — not a wider one.
+
+    `mark_dirty` in the propagate tool's step 1 writes the full
+    entity -> scene -> beat -> act -> frame cascade, stamping
+    source_id=<entity> on every frame in the entity's beats including frames the
+    entity is not visible in. The scope resolver's ledger branch matched on that
+    provenance alone, so a dry_run quoting 4 targeted frames became a 6-frame
+    sweep the moment a node patch seeded the records. The user approved one
+    number and was billed against another.
+    """
+    import pipeline.llm.project_tools as project_tools
+    from pipeline.graph.v5.models import DirtyRecord
+
+    graph = build_graph()
+    # Exactly what a node patch leaves behind: the whole cascade, all sourced
+    # to the entity, including frames 5-6 where Nova never appears.
+    graph.dirty = [
+        DirtyRecord(
+            kind="frame", target_id=f"frame_{i}", reason="edit", source_id="cast_nova"
+        )
+        for i in range(1, 7)
+    ]
+    source_dir = tmp_path / "source_files"
+    source_dir.mkdir(parents=True, exist_ok=True)
+    (source_dir / "onboarding_config.json").write_text(
+        json.dumps({"pipelineEngine": PIPELINE_ENGINE}), encoding="utf-8"
+    )
+    graph_path = tmp_path / "graph" / "narrative_graph.v5.json"
+    graph_path.parent.mkdir(parents=True, exist_ok=True)
+    graph_path.write_text(
+        stamp_content_hash(graph).model_dump_json(indent=2), encoding="utf-8"
+    )
+
+    executor = project_tools.make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+    report = json.loads(
+        executor(
+            "update_entity_reference_and_propagate",
+            json.dumps(
+                {"entity_kind": "cast", "entity_id": "cast_nova", "dry_run": True}
+            ),
+        )
+    )
+
+    # Ledger is the scope source here, but visibility still bounds it.
+    assert report["frame_scope_source"] == "graph_dirty_records"
+    assert set(report["frames_planned"]) == {"frame_1", "frame_2", "frame_3", "frame_4"}
+    assert "frame_5" not in report["frames_matched"]
+    assert "frame_6" not in report["frames_matched"]
+
+
 def test_dry_run_cost_matches_a_standalone_quote(tmp_path: Path) -> None:
     import pipeline.llm.project_tools as project_tools
 
