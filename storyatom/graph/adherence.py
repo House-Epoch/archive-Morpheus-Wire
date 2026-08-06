@@ -19,7 +19,15 @@ def _band_state(value: float, floor: float, ceiling: float) -> str:
 
     Rounding first misreports the band edges: 3 events across 2 beats is 1.5,
     which `round()` turns into 2 and a floor of 2 then reads as in-band.
+
+    `unbanded` is what a measure with no band reports. A comic has no page
+    budget, so its page count answers to the source rather than to a number
+    here — and passing a `(0, 0)` band through the comparison would call every
+    issue ever drawn `over`, which is worse than saying nothing: it reports
+    drift from a target that does not exist.
     """
+    if not floor and not ceiling:
+        return "unbanded"
     if value < floor:
         return "under"
     if value > ceiling:
@@ -95,15 +103,23 @@ def scope_adherence(
         # than anything an agent chose. Holding that to a beat band reported a
         # perfectly good issue as drift — two pages per sequence read as "under
         # 4-12 beats per scene". What the agent chose is pages and panels.
-        page_floor, page_ceiling = policy.page_band(scenes)
         panels_per_page = round(events / beats, 2) if beats else 0.0
         measures = [
+            # Pages carry no band. There was one, built from a declared 22-page
+            # count, and it failed both ways on live runs — a short pitch padded
+            # itself up to the floor, a long script dropped 356 lines to stay
+            # under the ceiling. The count is still reported, because how long
+            # the issue ran is worth knowing; it is simply not drift.
             {
                 "measure": "pages",
                 "value": beats,
-                "floor": page_floor,
-                "ceiling": page_ceiling,
-                "state": _band_state(beats, page_floor, page_ceiling),
+                "floor": 0,
+                "ceiling": 0,
+                "state": _band_state(beats, 0, 0),
+                "note": (
+                    "no page budget — an issue is as long as what it has to say, so the page "
+                    "count answers to coverage and lettering fit rather than to a target"
+                ),
             },
             {
                 "measure": "panels_per_page",
@@ -153,7 +169,10 @@ def scope_adherence(
             }
         )
 
-    drift = [m for m in measures if m["state"] != "in_band"]
+    # An unbanded measure cannot drift: there is nothing to drift from. Counting
+    # it as drift would report every comic issue ever drawn as out of scope on
+    # the one axis its scope deliberately leaves to the source.
+    drift = [m for m in measures if m["state"] not in ("in_band", "unbanded")]
 
     return {
         "scope": policy.scope.key,

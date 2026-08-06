@@ -36,6 +36,49 @@ def _clean(value: Any) -> str:
     return value.strip() if isinstance(value, str) and value.strip() else ""
 
 
+def _asset_row(asset: Any) -> dict[str, str]:
+    """One supplied image, as `{id, file}`.
+
+    Accepts the `AssetRef` dataclass, its `asdict` form, or a bare filename, so
+    the caller can hand over whatever it is already holding.
+    """
+    if isinstance(asset, str):
+        return {"id": _clean(asset), "file": _clean(asset)}
+    get = asset.get if isinstance(asset, dict) else (lambda k, d="": getattr(asset, k, d))
+    path = _clean(get("path", ""))
+    return {
+        "id": _clean(get("id", "")),
+        "file": _clean(get("source_file", "")) or path.rsplit("/", 1)[-1],
+    }
+
+
+def asset_table(known_assets: Any) -> list[dict[str, str]]:
+    """The supplied images, normalised and in attachment order."""
+    rows = [_asset_row(a) for a in known_assets or []]
+    return [row for row in rows if row["id"] or row["file"]]
+
+
+def _resolve_asset(token: str, table: list[dict[str, str]]) -> str:
+    """The canonical asset id a reference's `asset` field names, or `""`.
+
+    A model writes back whichever handle it was shown — the asset id, the
+    original filename, or the filename with its extension dropped — so all
+    three resolve. Nothing else does: a token matching no supplied image is a
+    reference pointing at a picture this run does not have, and guessing which
+    one it meant is how a description of one character lands on another.
+    """
+    if not token or not table:
+        return ""
+    wanted = token.lower().rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+    for row in table:
+        handles = {row["id"].lower(), row["file"].lower()}
+        handles.add(row["file"].lower().rsplit(".", 1)[0])
+        handles.discard("")
+        if wanted in handles or wanted.rsplit(".", 1)[0] in handles:
+            return row["id"] or row["file"]
+    return ""
+
+
 def _kind_for(depicts: list[str], declared: str) -> str:
     """`style` is only ever a deliberate declaration, never a fallback.
 
@@ -56,15 +99,26 @@ def _kind_for(depicts: list[str], declared: str) -> str:
 def normalize_references(
     raw: Any,
     known_ids: set[str] | None = None,
+    known_assets: Any = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Clean the world phase's `references` into nodes. Returns `(nodes, remarks)`.
 
     A reference pointing at an id that does not exist is kept but unlinked: the
     observation is still true, it just has nothing to attach to. Dropping it
     would silently discard the only description of a supplied image.
+
+    `known_assets` is the images this run actually uploaded. Supplying it turns
+    two silent losses into remarks: a reference naming a picture that was never
+    sent, and — the one that matters — a picture that *was* sent and that no
+    reference describes. The second is a whole image the user supplied reaching
+    the world call and producing nothing in the graph, which is invisible from
+    the artifacts because an unread image and an unsupplied one look identical
+    downstream.
     """
     nodes: list[dict[str, Any]] = []
     remarks: list[dict[str, Any]] = []
+    table = asset_table(known_assets)
+    named: set[str] = set()
     for index, item in enumerate(raw or [], start=1):
         if not isinstance(item, dict):
             continue
@@ -91,9 +145,40 @@ def normalize_references(
                     }
                 )
             depicts = [entity_id for entity_id in depicts if entity_id in known_ids]
+        asset = _clean(item.get("asset"))
+        if table:
+            resolved = _resolve_asset(asset, table)
+            if resolved:
+                asset = resolved
+                named.add(resolved)
+            elif asset:
+                remarks.append(
+                    {
+                        "code": "reference_asset_unknown",
+                        "path": f"references[{index}]",
+                        "message": (
+                            f"reference names image {asset!r}, which is not one of the "
+                            f"{len(table)} supplied with this run — the description is kept but "
+                            "nothing says which picture it was read off"
+                        ),
+                        "severity": "warning",
+                    }
+                )
+            else:
+                remarks.append(
+                    {
+                        "code": "reference_asset_unnamed",
+                        "path": f"references[{index}]",
+                        "message": (
+                            "reference does not say which supplied image it describes, so no "
+                            "image can be reported as read or unread"
+                        ),
+                        "severity": "warning",
+                    }
+                )
         node = {
             "id": _clean(item.get("id")) or f"ref_{index:03d}",
-            "asset": _clean(item.get("asset")),
+            "asset": asset,
             "depicts": depicts,
             # Kind is decided from what the reference *claimed* to depict, so a
             # node lost to the unknown-id filter still reads as a broken cast
@@ -117,6 +202,27 @@ def normalize_references(
                 }
             )
         nodes.append(node)
+
+    # An image the user uploaded and the world phase never wrote down is the
+    # loss with no trace: the file is in the sandbox, the call carried it, and
+    # the graph contains nothing that came out of it. Every later phase then
+    # behaves exactly as it would have on a run with no images at all.
+    for row in table:
+        handle = row["id"] or row["file"]
+        if handle in named:
+            continue
+        remarks.append(
+            {
+                "code": "reference_asset_unread",
+                "path": handle,
+                "message": (
+                    f"image {row['file'] or handle!r} was supplied and attached to the world "
+                    "call, and no reference describes it — nothing in the graph came out of "
+                    "that picture, so no later phase can tell it from an image never sent"
+                ),
+                "severity": "warning",
+            }
+        )
     return nodes, remarks
 
 
