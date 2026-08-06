@@ -2176,24 +2176,79 @@ def apply_cast_enrichment(
         if aid:
             enr_by_age[aid] = a
 
+    world_ages = [n for n in (normalize_world_age(a) for a in person.get("ages") or []) if n]
+
+    # Exact string was the whole join, and when it missed it deleted every state
+    # under the age — a character's entire wardrobe, logged as a warning. The
+    # naming contract pushes agents *toward* the miss: Rule 1 asks for the
+    # shortest identifying handle, so an enrich call told to match
+    # `age_lyra_adult` reasonably writes `age_adult`.
+    #
+    # Resolve the way every other family is resolved, on the handle rather than
+    # the whole id: `age_adult` and `age_lyra_adult` share "adult", which is the
+    # label the world age carries. Ordered passes, exact id first, and ambiguity
+    # refuses rather than picking — so this can only rescue an age that
+    # previously matched nothing, never re-point one that already matched.
+    from storyatom.graph.naming import id_suffix, resolve_entity
+
+    resolved_to: dict[str, str] = {}
+    rescued: list[tuple[str, str, str]] = []
+    world_by_id = {n["id"]: n for n in world_ages}
+    candidates = [
+        {"id": n["id"], "name": n.get("label") or n.get("name")} for n in world_ages
+    ]
+    for enrich_id in enr_by_age:
+        if enrich_id in world_by_id:
+            continue
+        got = resolve_entity(id_suffix(enrich_id, "age_"), candidates, prefix="age_")
+        if got.ok and got.entity_id and got.entity_id not in resolved_to.values():
+            resolved_to[enrich_id] = got.entity_id
+            rescued.append((enrich_id, got.entity_id, got.how))
+
     ages_out: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for age in person.get("ages") or []:
-        node = normalize_world_age(age)
-        if not node:
-            continue
+    matched_enrich: set[str] = set()
+    for node in world_ages:
         aid = node["id"]
         seen.add(aid)
         match = enr_by_age.get(aid)
+        if match is None:
+            hit = next((e for e, w in resolved_to.items() if w == aid), None)
+            match = enr_by_age.get(hit) if hit else None
+            if match is not None:
+                matched_enrich.add(hit or "")
         if match:
             node["states"] = list(match.get("states") or [])
+            matched_enrich.add(str(age_node_id(match) or ""))
             if match.get("years") is not None and node.get("years") is None:
                 node["years"] = match.get("years")
             if (match.get("name") or match.get("label")) and not node.get("label"):
                 node["label"] = match.get("name") or match.get("label")
         ages_out.append(node)
 
-    unmatched = [(aid, m) for aid, m in enr_by_age.items() if aid not in seen]
+    if rescued:
+        remarks.append(
+            {
+                "code": "cast_enrich_age_id_resolved",
+                "path": f"cast.{cid}.ages",
+                "message": (
+                    f"{cid}: "
+                    + "; ".join(
+                        f"enrich age {got!r} joined to world age {want!r} by {how}"
+                        for got, want, how in rescued
+                    )
+                    + " — the states were kept. Declare the world id exactly to make this a match "
+                    "rather than a resolution"
+                ),
+                "severity": "info",
+            }
+        )
+
+    unmatched = [
+        (aid, m)
+        for aid, m in enr_by_age.items()
+        if aid not in seen and aid not in matched_enrich
+    ]
     if unmatched:
         if not seen:
             # World declared no ages — allow a single default from enrich
@@ -2219,16 +2274,45 @@ def apply_cast_enrichment(
                         "value": [a for a, _ in unmatched[1:]],
                     }
                 )
+        elif len(ages_out) == 1 and not (ages_out[0].get("states") or []):
+            # One world age, and it has no states yet. There is exactly one place
+            # these can belong, so attaching them is a fact rather than a guess —
+            # and the alternative is deleting a whole character's wardrobe over a
+            # spelling. The world id stays canonical; only the states move.
+            landed = [s for _, m in unmatched for s in (m.get("states") or [])]
+            ages_out[0]["states"] = landed
+            remarks.append(
+                {
+                    "code": "cast_enrich_ages_folded",
+                    "path": f"cast.{cid}.ages",
+                    "message": (
+                        f"{cid}: {len(unmatched)} enrich age(s) matched no world age, but the cast "
+                        f"has exactly one age ({ages_out[0].get('id')!r}) and it was empty — "
+                        f"{len(landed)} state(s) attached there rather than discarded"
+                    ),
+                    "severity": "warning",
+                    "value": [a for a, _ in unmatched],
+                }
+            )
         else:
+            lost = sum(len(m.get("states") or []) for _, m in unmatched)
             remarks.append(
                 {
                     "code": "cast_enrich_unmatched_ages_dropped",
                     "path": f"cast.{cid}.ages",
                     "message": (
-                        f"{cid}: dropped {len(unmatched)} enrich age(s) not in world-declared ages "
-                        f"(typos must not become canonical cast_age nodes)"
+                        f"{cid}: {len(unmatched)} enrich age(s) match no world-declared age and "
+                        f"could not be resolved to one, so {lost} wardrobe state(s) are lost. "
+                        "Every pointer at them resolves to nothing and every shot of this "
+                        "character draws from no reference. World ages are "
+                        + ", ".join(repr(a.get("id")) for a in ages_out)
+                        + "; enrich sent " + ", ".join(repr(a) for a, _ in unmatched)
                     ),
-                    "severity": "warning",
+                    # A typo must not become a canonical age node — but losing a
+                    # character's entire wardrobe is not a warning. Nothing
+                    # downstream can recover it and no rendered artifact shows
+                    # the absence, which is the definition of a silent failure.
+                    "severity": "error" if lost else "warning",
                     "value": [a for a, _ in unmatched],
                 }
             )

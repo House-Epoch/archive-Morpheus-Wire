@@ -596,6 +596,76 @@ class StoryOwnsTheTellingTests(unittest.TestCase):
                 self.assertNotIn(field, schema["properties"])
 
 
+class TheAgeJoinDoesNotEatTheWardrobeTests(unittest.TestCase):
+    """The one deterministic pass that destroyed payload instead of flagging it.
+
+    `apply_cast_enrichment` joined enrich ages to world ages by exact string and
+    deleted every state under any age that missed — a whole character's
+    wardrobe, as a *warning*. Every `cast_age_state` pointing at those states
+    then resolved to nothing and every shot of that character drew from no
+    reference, which no rendered artifact shows.
+
+    The contract pushes agents toward the miss: CANONICAL NAMING asks for the
+    shortest identifying handle, so an enrich call told to match
+    `age_lyra_adult` reasonably writes `age_adult`.
+    """
+
+    STATES = [{"id": "state_lyra_on_duty", "name": "on duty"},
+              {"id": "state_lyra_soaked", "name": "soaked"}]
+
+    def _merge(self, world_ages, *enrich_ages):
+        from storyatom.graph.normalize import apply_cast_enrichment
+
+        remarks: list = []
+        person = {"id": "cast_lyra", "name": "Lyra Alsire", "ages": [dict(a) for a in world_ages]}
+        out = apply_cast_enrichment(
+            person,
+            {"cast_id": "cast_lyra",
+             "ages": [{"age_id": a, "states": self.STATES} for a in enrich_ages]},
+            remarks=remarks,
+        )
+        return ({a["id"]: len(a.get("states") or []) for a in out.get("ages") or []},
+                [r["code"] for r in remarks], remarks)
+
+    ONE = [{"id": "age_lyra_adult", "label": "adult"}]
+    TWO = [{"id": "age_lyra_child", "label": "child"},
+           {"id": "age_lyra_adult", "label": "adult"}]
+
+    def test_a_short_handle_resolves_to_the_declared_age(self) -> None:
+        per, codes, _ = self._merge(self.TWO, "age_adult")
+        self.assertEqual(per["age_lyra_adult"], 2)
+        self.assertIn("cast_enrich_age_id_resolved", codes)
+
+    def test_it_resolves_to_the_right_age_not_merely_to_one(self) -> None:
+        """`age_child` must not land on the adult sheet."""
+        per, _, _ = self._merge(self.TWO, "age_child")
+        self.assertEqual(per["age_lyra_child"], 2)
+        self.assertEqual(per["age_lyra_adult"], 0)
+
+    def test_two_loose_handles_both_land_correctly(self) -> None:
+        per, _, _ = self._merge(self.TWO, "age_child", "age_adult")
+        self.assertEqual(per, {"age_lyra_child": 2, "age_lyra_adult": 2})
+
+    def test_a_sole_empty_age_takes_the_states_rather_than_losing_them(self) -> None:
+        per, codes, _ = self._merge(self.ONE, "age_totally_unrelated")
+        self.assertEqual(per["age_lyra_adult"], 2)
+        self.assertIn("cast_enrich_ages_folded", codes)
+
+    def test_an_unresolvable_id_among_several_ages_is_an_error(self) -> None:
+        """Refusing to guess is right; calling the loss a warning was not."""
+        per, codes, remarks = self._merge(self.TWO, "age_nonsense")
+        self.assertEqual(sum(per.values()), 0)
+        self.assertIn("cast_enrich_unmatched_ages_dropped", codes)
+        lost = next(r for r in remarks if r["code"] == "cast_enrich_unmatched_ages_dropped")
+        self.assertEqual(lost["severity"], "error")
+        self.assertIn("2 wardrobe state(s) are lost", lost["message"])
+
+    def test_an_exact_match_still_needs_no_resolution(self) -> None:
+        per, codes, _ = self._merge(self.TWO, "age_lyra_adult")
+        self.assertEqual(per["age_lyra_adult"], 2)
+        self.assertEqual(codes, [])
+
+
 class ScopedIdsClashInsideTheirOwnerTests(unittest.TestCase):
     """`age_*`, `state_*` and `subloc_*` are scoped, so the global report is blind to them.
 
