@@ -79,6 +79,7 @@ any of you ran — so it is resolved once and handed to each of you identically:
 | `facings_that_cross` | the facings that cross the line — allowed, but declare `cross_axis` |
 | `facings_on_the_line` | facings that shoot *along* the axis rather than across it. Neutral: never a crossing, and a cut from one of these to either side is legal |
 | `events_in_this_beat` | every event of the beat in order, and where the beat placed each cast for it |
+| `coverage_plan` | one row per event: its **shot role**, a suggested focal length, and why. Assigned before any of you ran, and chosen so adjacent shots differ |
 
 Agreeing on a shared reference is what waiting for each other would have bought, and it costs
 nothing to wait for. Find your own `event_id` in `events_in_this_beat`: the entries around it are
@@ -104,6 +105,12 @@ your neighbours.
   the shots adjacent to yours. Same facing and same focal length as a neighbour, with nobody moved
   between you, is one setup printed twice. Change the direction, the focal length, or the focus —
   or say what moved.
+- **Shoot the role you were given, and vary from your neighbours.** Your row in `coverage_plan`
+  names what this shot is *for* and a focal length that already differs from the rows on either
+  side. The role is a reason, not a size: `dialogue` means this shot exists because someone speaks,
+  `reaction` because someone heard it, `weight` because the beat needs to land before it ends.
+  Depart from the row when the moment says otherwise — you can see the moment and the plan cannot
+  — but depart deliberately, and never *toward* a neighbour's setup.
 - **Motivate the move.** Change the setup when the moment gives it a reason: a new speaker, an
   entrance, a reveal, a shift of weight. A cut that moves for no reason is worse than one that holds.
 - **Describe the geometry you were given; do not contradict it.** Stage context supplies resolved

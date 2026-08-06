@@ -2504,6 +2504,7 @@ class PipelineOrchestrator:
                     staging=beat.get("staging"),
                     event_order=beat_event_order,
                     focal_length=None,
+                    events=[e for e in (beat.get("events") or []) if isinstance(e, dict)],
                 )
                 # Split by how often each block changes, not by what it is about.
                 # Every event under one beat receives the same atmosphere and the

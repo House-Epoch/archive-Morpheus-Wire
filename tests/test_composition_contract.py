@@ -27,11 +27,13 @@ from audit_prompt_cache import ROLES, offline_agent, role_system, shared_stack  
 from storyatom.graph.normalize import DIRECTION_ENUM, normalize_frame  # noqa: E402
 from storyatom.graph.staging import (  # noqa: E402
     _DEPTH_PROSE,
+    SHOT_ROLES,
     apply_staging_to_visible,
     axis_flags,
     axis_pair,
     beat_coverage_brief,
     camera_side_of_axis,
+    coverage_plan,
     field_of_view,
     resolve_placement_in_frame,
     sector_offset,
@@ -335,6 +337,124 @@ class BeatCoverageBriefTests(unittest.TestCase):
             if field == "note":
                 continue
             self.assertIn(field, CONTRACT, f"{field} is emitted but undocumented")
+
+
+class CoveragePlanTests(unittest.TestCase):
+    """Variance is the other thing one dispatch wave cannot negotiate.
+
+    Every frame of a beat is written at once, so left to themselves they
+    converge — the beat drawn once at five sizes. What a shot is *for* is
+    readable from the event without a model, so the shape is assigned before
+    dispatch and adjacent rows are forced apart.
+    """
+
+    EVENTS = [
+        {"id": "evt_1", "description": "they arrive"},
+        {"id": "evt_2", "description": "she speaks", "dialogue_block": [{"speaker_id": "cast_1"}]},
+        {"id": "evt_3", "description": "he listens"},
+        {"id": "evt_4", "description": "he crosses"},
+        {"id": "evt_5", "description": "it settles"},
+    ]
+    STAGING = {
+        "placements": [
+            {"cast_id": "cast_1", "sector": "north", "depth_ring": "near", "facing": "south"},
+            {"cast_id": "cast_2", "sector": "south", "depth_ring": "mid", "facing": "north"},
+        ],
+        "transitions": [{"cast_id": "cast_2", "during_event_id": "evt_4"}],
+    }
+
+    def plan(self):
+        return coverage_plan(events=self.EVENTS, staging=self.STAGING)
+
+    def test_roles_are_read_off_the_event(self):
+        roles = [r["shot_role"] for r in self.plan()]
+        self.assertEqual(
+            roles, ["establishment", "dialogue", "reaction", "motion", "weight"]
+        )
+
+    def test_a_spoken_line_makes_it_a_dialogue_shot(self):
+        plan = coverage_plan(
+            events=[{"id": "e1", "dialogue_block": [{"speaker_id": "cast_1"}]}], staging=None
+        )
+        self.assertEqual(plan[0]["shot_role"], "dialogue")
+
+    def test_a_line_spoken_next_door_makes_this_one_a_reaction(self):
+        plan = coverage_plan(
+            events=[
+                {"id": "e1", "dialogue_block": [{"speaker_id": "cast_1"}]},
+                {"id": "e2"},
+            ],
+            staging=None,
+        )
+        self.assertEqual([r["shot_role"] for r in plan], ["dialogue", "reaction"])
+
+    def test_a_placement_moving_makes_it_motion(self):
+        plan = coverage_plan(
+            events=[{"id": "e1"}, {"id": "e2"}],
+            staging={"transitions": [{"cast_id": "cast_1", "during_event_id": "e2"}]},
+        )
+        self.assertEqual(plan[1]["shot_role"], "motion")
+
+    def test_adjacent_rows_never_share_a_focal_length(self):
+        # The whole point of assigning the shape rather than hoping for it.
+        for events in (
+            self.EVENTS,
+            [{"id": f"e{i}"} for i in range(1, 8)],  # all 'action', worst case
+            [{"id": f"e{i}", "dialogue_block": [{}]} for i in range(1, 6)],  # all 'dialogue'
+        ):
+            focals = [r["suggested_focal_mm"] for r in coverage_plan(events=events, staging=None)]
+            with self.subTest(n=len(events)):
+                self.assertTrue(
+                    all(a != b for a, b in zip(focals, focals[1:])),
+                    f"adjacent shots share a lens: {focals}",
+                )
+
+    def test_the_field_of_view_matches_the_suggested_lens(self):
+        for row in self.plan():
+            self.assertEqual(
+                row["field_of_view_degrees"], field_of_view(f"{row['suggested_focal_mm']}mm")
+            )
+
+    def test_every_role_is_one_the_cut_agent_also_uses(self):
+        # One vocabulary across the graph, the same argument as the six
+        # directions: a term that means one thing in the cut and another in the
+        # frames is two terms wearing one name.
+        cut_agent = (ROOT / "agent_prompts" / "cut_agent.md").read_text(encoding="utf-8")
+        for role in SHOT_ROLES:
+            self.assertIn(role, cut_agent, f"{role} is not in the cut agent's role vocabulary")
+        for row in self.plan():
+            self.assertIn(row["shot_role"], SHOT_ROLES)
+
+    def test_the_plan_survives_a_beat_with_no_axis(self):
+        # One person placed defines no line, and still has shots that must not
+        # repeat — so the variance half is emitted without the axis half.
+        brief = beat_coverage_brief(
+            staging={"placements": [{"cast_id": "cast_1", "sector": "north", "depth_ring": "near"}]},
+            event_order=[e["id"] for e in self.EVENTS],
+            events=self.EVENTS,
+        )
+        self.assertIsNotNone(brief)
+        self.assertIn("coverage_plan", brief)
+        self.assertNotIn("axis_between", brief)
+
+    def test_the_brief_carries_both_halves_when_both_exist(self):
+        brief = beat_coverage_brief(
+            staging=self.STAGING,
+            event_order=[e["id"] for e in self.EVENTS],
+            events=self.EVENTS,
+        )
+        self.assertIn("coverage_plan", brief)
+        self.assertIn("axis_between", brief)
+        self.assertIn("coverage_plan", CONTRACT)
+
+    def test_it_is_still_byte_identical_across_the_beat(self):
+        kw = dict(
+            staging=self.STAGING, event_order=[e["id"] for e in self.EVENTS], events=self.EVENTS
+        )
+        self.assertEqual(
+            json.dumps(beat_coverage_brief(**kw), sort_keys=True),
+            json.dumps(beat_coverage_brief(**kw), sort_keys=True),
+        )
 
 
 class FrameAgentAgreesWithTheDirectiveTests(unittest.TestCase):
