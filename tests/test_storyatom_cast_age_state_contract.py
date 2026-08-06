@@ -99,31 +99,44 @@ def test_merge_keeps_single_default_when_world_ages_empty() -> None:
 )
 def test_cast_nodes_from_sa_example_shape_name_only_states() -> None:
     example = json.loads(CAST_GRAPH_EXAMPLE.read_text(encoding="utf-8"))
+    # Read the ids out of the example rather than restating them. Story Atom's
+    # canonical naming contract asks an id to carry the thing's name, so these
+    # get renamed as the vendor tightens it (`age_1` → `age_lila_adult` at
+    # d17dcce). Hardcoding them tests the spelling; deriving them tests the
+    # shape, which is what this file is for -- the assertions below are about
+    # name-only states becoming labels, `wardrobe.custom` flattening, and the
+    # compatibility mirror on cast, none of which depend on what a thing is
+    # called.
+    cast_id = str(example["cast_id"])
+    example_age = example["ages"][0]
+    source_age_id = str(example_age["age_id"])
+    state_ids = [str(state["id"]) for state in example_age["states"]]
+    state_names = [str(state["name"]) for state in example_age["states"]]
+
     world = {
         "cast": [
             {
-                "id": "cast_1",
+                "id": cast_id,
                 "name": "Lila",
                 "genotype": {},
-                "ages": [{"id": "age_1", "years": 32}],
+                "ages": [{"id": source_age_id, "years": 32}],
             }
         ]
     }
-    entities = {"cast": {"cast_1": example}}
+    entities = {"cast": {cast_id: example}}
     nodes, ages = _cast_and_age_nodes(world, entities)
     assert len(nodes) == 1
     cast = nodes[0]
     assert cast.age == "32"
     assert cast.age_ids
     assert len(ages) == 1
-    assert ages[0].cast_id == "cast_1"
-    assert ages[0].source_age_id == "age_1"
-    assert [state.state_id for state in ages[0].states] == ["state_on_duty", "state_home"]
-    assert all(state.age_id == "age_1" for state in ages[0].states)
+    assert ages[0].cast_id == cast_id
+    assert ages[0].source_age_id == source_age_id
+    assert [state.state_id for state in ages[0].states] == state_ids
+    assert all(state.age_id == source_age_id for state in ages[0].states)
     # Compatibility flat mirror on cast
-    assert [state.state_id for state in cast.states] == ["state_on_duty", "state_home"]
-    assert cast.states[0].label == "on duty"
-    assert cast.states[1].label == "at home"
+    assert [state.state_id for state in cast.states] == state_ids
+    assert [state.label for state in cast.states] == state_names
     assert "charcoal sweater" in cast.states[0].wardrobe.get("top", "")
 
 
