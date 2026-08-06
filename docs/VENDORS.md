@@ -158,12 +158,19 @@ Rolling back is the same flow with an older `<sha>` in step 2.
     300 characters of dialogue with the remedy stated. **Prompt guidance only —
     nothing measures it**, so an issue that exceeds it is not reported.
 - **Railway *does* carry a `STORY_ATOM_REF` service variable, on both `web` and
-  `worker` in `production`** — or did when last measured, 2026-08-06 with
+  `worker` in `production`.** Re-measured 2026-08-06 with Railway CLI 4.37.3,
   `railway variables --service web --environment production --kv` and the same
-  for `worker`. Both read `1349dfcceedeef6268a23204a3c08b25992e0a78`, two pins
-  ago. **This bump could not re-measure them** (no Railway CLI or credentials in
-  the environment it was made from), so whether they were since deleted, moved
-  to `d17dcce`, or left at `1349dfc` is unknown from the repo alone.
+  for `worker`: both read `d17dcce181ffbfafa4ad509dd9d57cea543a5d9a`. They were
+  moved with #316, not left at the `1349dfc` recorded there, so the drift is one
+  pin and not two. `dev` and `stable-checkpoint` do not carry the variable at
+  all — this is a `production`-only override on those two services.
+
+  **Both were set to `78b8745058ab0033baccba46062ac76c2d02c669` ahead of this
+  merge**, with `--skip-deploys`, so no rebuild fired and the running deploy is
+  untouched. That leaves a window until this PR merges: `main` still pins
+  `d17dcce` in both the `ARG` and `STORY_ATOM_PINNED_REF`, so a production
+  rebuild triggered before the merge would install `78b8745` under code that
+  expects `d17dcce` and fail phase 1 on `vendor lineage`. Merging closes it.
 
   `railway.json` builds the Dockerfile, but a service variable is mapped to the
   matching build `ARG`, so **the dashboard value wins over the `ARG` default
@@ -180,17 +187,27 @@ Rolling back is the same flow with an older `<sha>` in step 2.
   one side of the merge whichever order you choose. Failing that, set both to
   `78b8745058ab0033baccba46062ac76c2d02c669` when this merges:
 
+  Syntax below is Railway CLI 4.x, which took `variables set` / `variables
+  delete` subcommands. There is no `--unset` flag, and the top-level `--set`
+  flag is legacy; earlier revisions of this section documented both and neither
+  would have run.
+
   ```sh
   # preferred — the ARG then tracks the repo forever, and no future bump needs this step
-  railway variables --service web    --environment production --unset STORY_ATOM_REF
-  railway variables --service worker --environment production --unset STORY_ATOM_REF
+  railway variables delete STORY_ATOM_REF --service web    --environment production
+  railway variables delete STORY_ATOM_REF --service worker --environment production
 
-  # or, keeping the override, move it with this bump
-  railway variables --service web    --environment production \
-    --set STORY_ATOM_REF=78b8745058ab0033baccba46062ac76c2d02c669
-  railway variables --service worker --environment production \
-    --set STORY_ATOM_REF=78b8745058ab0033baccba46062ac76c2d02c669
+  # or, keeping the override, move it with this bump  ← what was done here
+  railway variables set STORY_ATOM_REF=78b8745058ab0033baccba46062ac76c2d02c669 \
+    --service web    --environment production --skip-deploys
+  railway variables set STORY_ATOM_REF=78b8745058ab0033baccba46062ac76c2d02c669 \
+    --service worker --environment production --skip-deploys
   ```
+
+  `set` takes `--skip-deploys`; `delete` does not, so deleting always triggers a
+  redeploy of the service. Deleting is still safe to do at any time on a green
+  `main` — the rebuild installs whatever the `ARG` names, which is by definition
+  the sha the checked-out code expects.
 
   `core.vendor_pins` compares the installed stamp against
   `STORY_ATOM_PINNED_REF` at runtime and the phase-1 evidence check fails on
