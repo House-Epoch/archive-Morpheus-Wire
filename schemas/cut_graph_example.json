@@ -13,13 +13,13 @@
       "shots": [
         {
           "image": "A field of wheat stands absolutely motionless under a white sky, every head upright, not one stalk moving.",
-          "source_event_id": "ke_11",
+          "source_event_id": "ke_the_wheat_stops",
           "pace": "still",
           "role": "establishment",
           "montage_run": false,
-          "main_location_id": "loc_2",
+          "main_location_id": "loc_harbor_road",
           "sub_location": {
-            "id": "subloc_5",
+            "id": "subloc_east_field",
             "name": "east field"
           },
           "time_of_day": "midday",
@@ -40,20 +40,20 @@
       "shots": [
         {
           "image": "A boy sits on a fence rail with a stick of chalk, adding a mark to a rail already crowded with marks.",
-          "source_event_id": "ke_1",
+          "source_event_id": "ke_the_chalk_marks",
           "pace": "measured",
           "montage_run": false,
-          "main_location_id": "loc_1",
+          "main_location_id": "loc_lila_flat",
           "sub_location": {
-            "id": "subloc_1",
+            "id": "subloc_crossing_fence",
             "name": "crossing fence"
           },
           "time_of_day": "morning",
           "cast": [
             {
-              "cast_id": "cast_4",
-              "age_id": "age_9",
-              "state_id": "state_sunburnt",
+              "cast_id": "cast_dockhand",
+              "age_id": "age_dockhand_boy",
+              "state_id": "state_dockhand_sunburnt",
               "sector": "southwest",
               "depth_ring": "near",
               "facing": "northeast",
@@ -63,26 +63,26 @@
           "props": [
             {
               "prop_id": "prop_chalk",
-              "state_id": "state_worn_down"
+              "state_id": "state_chalk_worn_down"
             }
           ]
         },
         {
           "image": "A freight car fills the frame edge to edge, stationary, its shadow falling short of the road.",
-          "source_event_id": "ke_2",
+          "source_event_id": "ke_the_freight_arrives",
           "pace": "deliberate",
           "montage_run": false,
-          "main_location_id": "loc_1",
+          "main_location_id": "loc_lila_flat",
           "sub_location": {
-            "id": "subloc_2",
+            "id": "subloc_level_crossing",
             "name": "level crossing"
           },
           "time_of_day": "morning",
           "cast": [],
           "props": [],
           "line": {
-            "speaker_id": "cast_2",
-            "speaker_name": "Ruth",
+            "speaker_id": "cast_marco",
+            "speaker_name": "Marco",
             "line": "It's been there since Tuesday."
           }
         }
@@ -100,20 +100,20 @@
       "shots": [
         {
           "image": "A hand grips a coupling chain and pulls; the whole car answers with a groan.",
-          "source_event_id": "ke_14",
+          "source_event_id": "ke_the_coupling_pull",
           "pace": "quick",
           "montage_run": true,
-          "main_location_id": "loc_1",
+          "main_location_id": "loc_lila_flat",
           "sub_location": {
-            "id": "subloc_2",
+            "id": "subloc_level_crossing",
             "name": "level crossing"
           },
           "time_of_day": "afternoon",
           "cast": [
             {
-              "cast_id": "cast_2",
-              "age_id": "age_4",
-              "state_id": "state_workclothes",
+              "cast_id": "cast_marco",
+              "age_id": "age_marco_adult",
+              "state_id": "state_marco_workclothes",
               "sector": "north",
               "depth_ring": "near",
               "facing": "south",
@@ -123,26 +123,26 @@
           "props": [
             {
               "prop_id": "prop_coupling",
-              "state_id": "state_locked"
+              "state_id": "state_coupling_locked"
             }
           ]
         },
         {
           "image": "A boy rolls under a wheel truck, gravel spraying from his shoulders.",
-          "source_event_id": "ke_6",
+          "source_event_id": "ke_under_the_wheel_truck",
           "pace": "quick",
           "montage_run": true,
-          "main_location_id": "loc_1",
+          "main_location_id": "loc_lila_flat",
           "sub_location": {
-            "id": "subloc_2",
+            "id": "subloc_level_crossing",
             "name": "level crossing"
           },
           "time_of_day": "afternoon",
           "cast": [
             {
-              "cast_id": "cast_4",
-              "age_id": "age_9",
-              "state_id": "state_sunburnt",
+              "cast_id": "cast_dockhand",
+              "age_id": "age_dockhand_boy",
+              "state_id": "state_dockhand_sunburnt",
               "sector": "south",
               "depth_ring": "near",
               "facing": "north",
@@ -153,20 +153,20 @@
         },
         {
           "image": "A woman runs the length of the train, counting cars aloud, losing count.",
-          "source_event_id": "ke_9",
+          "source_event_id": "ke_counting_the_cars",
           "pace": "urgent",
           "montage_run": true,
-          "main_location_id": "loc_1",
+          "main_location_id": "loc_lila_flat",
           "sub_location": {
-            "id": "subloc_3",
+            "id": "subloc_trackside_verge",
             "name": "trackside verge"
           },
           "time_of_day": "afternoon",
           "cast": [
             {
-              "cast_id": "cast_2",
-              "age_id": "age_4",
-              "state_id": "state_workclothes",
+              "cast_id": "cast_marco",
+              "age_id": "age_marco_adult",
+              "state_id": "state_marco_workclothes",
               "sector": "northwest",
               "depth_ring": "mid",
               "facing": "southeast",
@@ -177,12 +177,12 @@
         },
         {
           "image": "The couplings snap taut down the whole line, one after another, faster than the eye follows.",
-          "source_event_id": "ke_15",
+          "source_event_id": "ke_the_line_snaps_taut",
           "pace": "breakneck",
           "montage_run": true,
-          "main_location_id": "loc_1",
+          "main_location_id": "loc_lila_flat",
           "sub_location": {
-            "id": "subloc_2",
+            "id": "subloc_level_crossing",
             "name": "level crossing"
           },
           "time_of_day": "afternoon",
@@ -190,12 +190,12 @@
           "props": [
             {
               "prop_id": "prop_coupling",
-              "state_id": "state_snapped_taut"
+              "state_id": "state_coupling_snapped_taut"
             }
           ],
           "line": {
-            "speaker_id": "cast_2",
-            "speaker_name": "Ruth",
+            "speaker_id": "cast_marco",
+            "speaker_name": "Marco",
             "line": "Get him off the track."
           }
         }
@@ -213,12 +213,12 @@
       "shots": [
         {
           "image": "The fence rail runs off into the low sun, crowded with chalk marks, and the last one is only half drawn.",
-          "source_event_id": "ke_1",
+          "source_event_id": "ke_the_chalk_marks",
           "pace": "still",
           "montage_run": false,
-          "main_location_id": "loc_1",
+          "main_location_id": "loc_lila_flat",
           "sub_location": {
-            "id": "subloc_1",
+            "id": "subloc_crossing_fence",
             "name": "crossing fence"
           },
           "time_of_day": "evening",
@@ -226,7 +226,7 @@
           "props": [
             {
               "prop_id": "prop_chalk",
-              "state_id": "state_dropped"
+              "state_id": "state_chalk_dropped"
             }
           ]
         }

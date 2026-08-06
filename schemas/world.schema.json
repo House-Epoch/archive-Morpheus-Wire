@@ -132,6 +132,21 @@
           "name": {
             "type": "string"
           },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every other spelling the source uses for this entity — speaker cues, short names, nicknames, the full name when the id does not carry it. Mechanical passes resolve source text to this id through these. A spelling that fits two entities resolves to neither, so do not list a shared surname on both."
+          },
+          "prop_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^prop_",
+            "description": "When this location is the inside of an object the story enters — a shuttle, a carriage, a lift — the `prop_*` node for that object seen from outside. Both nodes exist and point at each other."
+          },
           "description": {
             "type": "string"
           },
@@ -247,6 +262,13 @@
           "name": {
             "type": "string"
           },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every other spelling the source uses for this entity — speaker cues, short names, nicknames, the full name when the id does not carry it. Mechanical passes resolve source text to this id through these. A spelling that fits two entities resolves to neither, so do not list a shared surname on both."
+          },
           "description": {
             "type": "string"
           },
@@ -293,6 +315,13 @@
           },
           "name": {
             "type": "string"
+          },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every other spelling the source uses for this entity — speaker cues, short names, nicknames, the full name when the id does not carry it. Mechanical passes resolve source text to this id through these. A spelling that fits two entities resolves to neither, so do not list a shared surname on both."
           },
           "description": {
             "type": "string",
@@ -419,6 +448,13 @@
           "name": {
             "type": "string"
           },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every other spelling the source uses for this entity — speaker cues, short names, nicknames, the full name when the id does not carry it. Mechanical passes resolve source text to this id through these. A spelling that fits two entities resolves to neither, so do not list a shared surname on both."
+          },
           "genotype": {
             "type": "object",
             "properties": {
@@ -543,6 +579,21 @@
           },
           "name": {
             "type": "string"
+          },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every other spelling the source uses for this entity — speaker cues, short names, nicknames, the full name when the id does not carry it. Mechanical passes resolve source text to this id through these. A spelling that fits two entities resolves to neither, so do not list a shared surname on both."
+          },
+          "location_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^loc_",
+            "description": "When the story goes inside this object, the `loc_*` node for its interior. A vehicle the story enters is both a prop and a location; declaring only the prop leaves later phases with nowhere to stage the scene."
           },
           "function": {
             "type": "string"

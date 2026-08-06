@@ -20,8 +20,10 @@ and the failures below are what separate a real cut from a synopsis with music u
 ## It sells a question, not a plot
 
 The viewer must leave holding one unanswered question they now need answered. That question is your
-brief. Before you choose a single shot, decide what it is — the answer goes in `promise`, and every
-shot either sharpens that question or is cut.
+brief. Before you choose a single shot, decide what it is: **what the viewer walks away holding goes
+in `knowledge.discloses`, and the answer you keep from them goes in `knowledge.withholds`.** Every
+shot either sharpens that question or is cut. There is no top-level `promise` field — `promise` is
+the name of the second movement, and writing the question there sends it nowhere.
 
 A trailer that explains the premise has sold nothing. A trailer that makes the premise *urgent*
 without explaining it has sold a ticket.
@@ -117,6 +119,12 @@ lines in a whole trailer is plenty. Zero is respectable.
 Write what the camera sees in one moment: subject, action, and the one detail that makes it specific.
 Present tense. If you cannot picture it as a single frame, it is a summary, not a shot.
 
+**Shoot the character the pointer resolves to.** The `state_id` on a shot's `cast` entry already
+carries the wardrobe, hair, face and build for that moment — authored by the cast phase and read by
+whatever renders the shot. An `image` that names a different garment puts two outfits on one
+character across the cut, and nothing reconciles them. Describe what the shot *shows of* the
+appearance, and where the moment needs a different one, point at a different state.
+
 ## The failure to avoid
 
 Read your cut back before you return it. If it reads as *"first this happened, then this, then this,
@@ -126,11 +134,12 @@ and here is where it's going"* — it is a synopsis. Cut it apart and re-order i
 
 # Part 2 — Output shape (binding)
 
-Return **one JSON object**, no prose, no markdown fence. Top-level keys: `movements` (required) and
-`assumptions` (required, may be empty).
+Return **one JSON object**, no prose, no markdown fence, with three top-level keys — `movements`,
+`knowledge` and `assumptions`. All three are required; `assumptions` may be empty.
 
 `movements` is the cut **in cut order** — the order a viewer watches. Each movement holds a run of
-shots.
+shots. `knowledge` is the disclosure decision (below), and it is required: it is the only place the
+question you are selling is written down.
 
 **A `state_id` belongs to one character.** Read it off the list under the character in that shot,
 never off another character's. States are named for *moments*, and a cut ranges across the whole
@@ -179,6 +188,10 @@ came from. A line you wrote yourself has no coordinate; omit the field rather th
       ]
     }
   ],
+  "knowledge": {
+    "discloses": ["what the viewer walks away holding — the question you are selling"],
+    "withholds": ["what this cut keeps back — the turn, the identity, the cost"]
+  },
   "assumptions": ["string"]
 }
 ```
@@ -197,6 +210,8 @@ came from. A line you wrote yourself has no coordinate; omit the field rather th
 | `montage_run` | `true` groups a shot with its neighbours into one compressed run. At least one run in the escalation must carry several shots — that run *is* the montage. |
 | `main_location_id` / `sub_location` | must already exist in the supplied graph. |
 | `cast[].sector` / `facing` | six directions only: `northwest · north · northeast · southeast · south · southwest`. Where they stand and where they look. Downstream shots inherit this and never re-decide it, so it must be right here. |
+| `cast[].depth_ring` | exactly one of `near · mid · far` — distance from the sub_location centre, not from the lens. |
+| `knowledge` | required. `discloses` is the question you are selling; `withholds` is what you keep. A fact cannot sit on both sides. |
 | `props[]` | `prop_id` + `state_id` pointers, never invented objects. |
 | `line` | omit entirely on a silent shot. Do not emit `"line": null` or an empty string. |
 

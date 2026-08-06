@@ -27,7 +27,7 @@
       "name": "pier face"
     },
     "zone": "exterior",
-    "main_location_id": "loc_3"
+    "main_location_id": "loc_marrow_bay_pier"
   },
   "edges": {
     "camera_facing_direction": {
@@ -39,15 +39,15 @@
         "name": "pier face"
       },
       "zone": "exterior",
-      "main_location_id": "loc_3"
+      "main_location_id": "loc_marrow_bay_pier"
     }
   },
   "visible": {
     "cast_age_state": [
       {
-        "cast_id": "cast_1",
-        "age_id": "age_1",
-        "state_id": "state_on_duty",
+        "cast_id": "cast_lila",
+        "age_id": "age_lila_adult",
+        "state_id": "state_lila_on_duty",
         "action": "holds compass open toward pilings",
         "position": {
           "depth": "foreground right",
@@ -57,19 +57,19 @@
         },
         "interaction_with": {
           "cast": [
-            "cast_2"
+            "cast_marco"
           ],
           "environment": "fog and sodium spill on wet planks",
           "prop": [
-            "prop_1"
+            "prop_brass_compass"
           ]
         },
-        "appearance_note": "rain shell, dark jeans, focused eyes"
+        "appearance_note": "held to the waist; the shoulder line reads against the sodium spill"
       },
       {
-        "cast_id": "cast_2",
-        "age_id": "age_2",
-        "state_id": "state_on_duty",
+        "cast_id": "cast_marco",
+        "age_id": "age_marco_adult",
+        "state_id": "state_marco_on_duty",
         "action": "watches waterline under third piling",
         "position": {
           "depth": "mid-ground left",
@@ -79,17 +79,17 @@
         },
         "interaction_with": {
           "cast": [
-            "cast_1"
+            "cast_lila"
           ],
           "environment": "rail and waterline under third piling",
           "prop": []
         },
-        "appearance_note": "police patrol kit, cap optional"
+        "appearance_note": "three-quarter back, mid-ground; only the near shoulder and the rail hand are legible"
       }
     ],
     "prop_state": [
       {
-        "prop_id": "prop_1",
+        "prop_id": "prop_brass_compass",
         "state_id": "state_compass_active",
         "note": "open in Lila's palms; needle spinning"
       }
@@ -97,17 +97,17 @@
   },
   "entities_visible": [
     {
-      "cast_id": "cast_1",
-      "age_id": "age_1",
-      "state_id": "state_on_duty",
+      "cast_id": "cast_lila",
+      "age_id": "age_lila_adult",
+      "state_id": "state_lila_on_duty",
       "action": "holds compass open toward pilings",
       "interaction_with": {
         "cast": [
-          "cast_2"
+          "cast_marco"
         ],
         "environment": "fog and sodium spill",
         "prop": [
-          "prop_1"
+          "prop_brass_compass"
         ]
       },
       "interactions": {
@@ -122,17 +122,37 @@
         "facing": "north",
         "pose": "shoulders forward"
       },
-      "appearance_note": "rain shell, dark jeans"
+      "appearance_note": "foreground right, cropped at the hip; the shoulder line carries the frame"
+    },
+    {
+      "cast_id": "cast_marco",
+      "age_id": "age_marco_adult",
+      "state_id": "state_marco_on_duty",
+      "action": "watches waterline under third piling",
+      "interaction_with": {
+        "cast": [
+          "cast_lila"
+        ],
+        "environment": "rail and waterline under third piling",
+        "prop": []
+      },
+      "position": {
+        "depth": "mid-ground left",
+        "ground_depth": "mid-ground left",
+        "facing": "northeast",
+        "pose": "one hand on rail"
+      },
+      "appearance_note": "three-quarter back, mid-ground; only the near shoulder and the rail hand are legible"
     }
   ],
   "props_visible": [
     {
-      "prop_id": "prop_1",
+      "prop_id": "prop_brass_compass",
       "state_id": "state_compass_active"
     }
   ],
   "assigned_by_beat": {
-    "main_location_id": "loc_3",
+    "main_location_id": "loc_marrow_bay_pier",
     "exterior": {
       "sub_location": {
         "id": "subloc_pier_face",
@@ -144,12 +164,12 @@
   "dialogue_block": [
     {
       "order": 1,
-      "speaker_id": "cast_1",
+      "speaker_id": "cast_lila",
       "speaker_name": "Lila Chen",
       "cast_age_state": {
-        "cast_id": "cast_1",
-        "age_id": "age_1",
-        "state_id": "state_on_duty"
+        "cast_id": "cast_lila",
+        "age_id": "age_lila_adult",
+        "state_id": "state_lila_on_duty"
       },
       "line": "It's pulling under the third piling.",
       "direction": "low, certain",

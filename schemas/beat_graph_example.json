@@ -22,14 +22,14 @@
           "reason": "she settles in — the coat comes off before the argument starts"
         }
       ],
-      "main_location_id": "loc_3",
+      "main_location_id": "loc_marrow_bay_pier",
       "staging": {
         "sub_location_id": "subloc_pier_face",
         "placements": [
           {
-            "cast_id": "cast_1",
-            "age_id": "age_1",
-            "state_id": "state_on_duty",
+            "cast_id": "cast_lila",
+            "age_id": "age_lila_adult",
+            "state_id": "state_lila_on_duty",
             "sector": "north",
             "depth_ring": "mid",
             "facing": "south",
@@ -37,9 +37,9 @@
             "in_room": true
           },
           {
-            "cast_id": "cast_2",
-            "age_id": "age_2",
-            "state_id": "state_on_duty",
+            "cast_id": "cast_marco",
+            "age_id": "age_marco_adult",
+            "state_id": "state_marco_on_duty",
             "sector": "south",
             "depth_ring": "near",
             "facing": "north",
@@ -49,7 +49,7 @@
         ],
         "transitions": [
           {
-            "cast_id": "cast_2",
+            "cast_id": "cast_marco",
             "during_event_id": "evt_beat_scene_001_001_001",
             "after_event_id": null,
             "to_sector": "northeast",
@@ -74,19 +74,19 @@
             "present": {
               "cast_age_state": [
                 {
-                  "cast_id": "cast_1",
-                  "age_id": "age_1",
-                  "state_id": "state_on_duty"
+                  "cast_id": "cast_lila",
+                  "age_id": "age_lila_adult",
+                  "state_id": "state_lila_on_duty"
                 },
                 {
-                  "cast_id": "cast_2",
-                  "age_id": "age_2",
-                  "state_id": "state_on_duty"
+                  "cast_id": "cast_marco",
+                  "age_id": "age_marco_adult",
+                  "state_id": "state_marco_on_duty"
                 }
               ],
               "prop_state": [
                 {
-                  "prop_id": "prop_1",
+                  "prop_id": "prop_brass_compass",
                   "state_id": "state_compass_active"
                 }
               ]
@@ -94,8 +94,8 @@
             "interactions": {
               "per_cast": [
                 {
-                  "cast_id": "cast_1",
-                  "with_entity_id": "prop_1",
+                  "cast_id": "cast_lila",
+                  "with_entity_id": "prop_brass_compass",
                   "description": "holds open compass toward pilings"
                 }
               ],
@@ -105,12 +105,12 @@
           "dialogue_block": [
             {
               "order": 1,
-              "speaker_id": "cast_1",
+              "speaker_id": "cast_lila",
               "speaker_name": "Lila Chen",
               "cast_age_state": {
-                "cast_id": "cast_1",
-                "age_id": "age_1",
-                "state_id": "state_on_duty"
+                "cast_id": "cast_lila",
+                "age_id": "age_lila_adult",
+                "state_id": "state_lila_on_duty"
               },
               "line": "It's pulling under the third piling.",
               "direction": "low, certain",
@@ -140,12 +140,12 @@
             "dialogue": [
               {
                 "order": 1,
-                "speaker_id": "cast_1",
+                "speaker_id": "cast_lila",
                 "speaker_name": "Lila Chen",
                 "cast_age_state": {
-                  "cast_id": "cast_1",
-                  "age_id": "age_1",
-                  "state_id": "state_on_duty"
+                  "cast_id": "cast_lila",
+                  "age_id": "age_lila_adult",
+                  "state_id": "state_lila_on_duty"
                 },
                 "line": "It's pulling under the third piling.",
                 "excerpt": {
@@ -161,7 +161,7 @@
               }
             ],
             "narratives": [
-              "nar_1"
+              "nar_the_vanishing_fishermen"
             ]
           }
         }

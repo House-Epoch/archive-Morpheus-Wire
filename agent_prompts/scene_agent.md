@@ -183,8 +183,8 @@ place changes, that is the next unit.
 
     "units": [
       {"role": "establishment", "image": "Dusk through the lattice, striped shadow across the floorboards.", "view": "north"},
-      {"role": "action", "image": "Mei rises from the stool; the silk pools off her lap.", "cast_age_state": [{"cast_id": "cast_1", "age_id": "age_1", "state_id": "state_2"}]},
-      {"role": "dialogue", "image": "She speaks without turning, hands still on the sill.", "dialogue": [{"speaker_id": "cast_1", "line": "The lamp went out at four."}]},
+      {"role": "action", "image": "Mei rises from the stool; the silk pools off her lap.", "cast_age_state": [{"cast_id": "cast_mei", "age_id": "age_mei_adult", "state_id": "state_mei_at_the_sill"}]},
+      {"role": "dialogue", "image": "She speaks without turning, hands still on the sill.", "dialogue": [{"speaker_id": "cast_mei", "cast_age_state": {"cast_id": "cast_mei", "age_id": "age_mei_adult", "state_id": "state_mei_at_the_sill"}, "line": "The lamp went out at four."}]},
       {"role": "reaction", "image": "Lin stops mid-pour. The tea keeps running over the rim."}
     ]
 
@@ -200,8 +200,16 @@ Rules that decide whether the units are usable:
   has to carry its own context.
 - **Vary `view` across consecutive units.** Pointing the camera the same way five times running
   flattens the space. In a two-hander, alternate — each speaker gets a different background.
-- **`role` is the job the moment does**, not a shot size. `dialogue` means *this moment exists
-  because someone speaks*.
+- **`role` is the job the moment does**, not a shot size. It is one of exactly seven terms —
+  `establishment · motion · action · dialogue · reaction · weight · transition` — and a word off
+  that list leaves the unit un-roled and out of the rhythm check, which is most of what units are
+  for. `dialogue` means *this moment exists because someone speaks*; `weight` means *the scene needs
+  this to land before it moves on*.
+- **`view` is one of the six directions** — `northwest · north · northeast · southeast · south ·
+  southwest` — the same vocabulary as the sub_location's `*_view` fields it selects among. "Left",
+  "behind her" and "wide" resolve to no direction and the unit points at no part of the set. Leave
+  it off entirely for a moment with no particular direction; that is honest, and inventing one is
+  not.
 - **`source_span`** carries the verbatim source text a unit came from, where the source has one.
   Nothing downstream can recover it.
 
@@ -219,9 +227,9 @@ Declare `knowledge` **only where information moves**. A scene that shifts nobody
 nothing to state, and stating it anyway is noise.
 
     "knowledge": {
-      "entry": [{"cast_id": "cast_2", "ignorant_of": ["the lamp was never lit"]}],
-      "reveals": [{"fact": "the lamp was never lit", "to": ["cast_2", "reader"], "how": "he sees the dry wick when he lifts the glass"}],
-      "exit":  [{"cast_id": "cast_2", "knows": ["the lamp was never lit"]}]
+      "entry": [{"cast_id": "cast_lin", "ignorant_of": ["the lamp was never lit"]}],
+      "reveals": [{"fact": "the lamp was never lit", "to": ["cast_lin", "reader"], "how": "he sees the dry wick when he lifts the glass"}],
+      "exit":  [{"cast_id": "cast_lin", "knows": ["the lamp was never lit"]}]
     }
 
 - **`reader` is a party.** Where the reader knows something a character does not, that gap *is* the

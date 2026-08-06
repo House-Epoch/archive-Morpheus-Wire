@@ -656,8 +656,18 @@ class PlanAlignmentTests(unittest.TestCase):
             },
             remarks=remarks,
         )
+        # The typo still must not become a canonical age node...
         self.assertEqual([a["id"] for a in typo["ages"]], ["age_1"])
-        self.assertTrue(any(r.get("code") == "cast_enrich_unmatched_ages_dropped" for r in remarks))
+        # ...but its states must survive. This used to delete them — a whole
+        # character's wardrobe, over a spelling, reported as a warning. With one
+        # declared age and nothing already under it there is exactly one place
+        # they can belong, so attaching them is a fact rather than a guess.
+        self.assertEqual([s["id"] for s in typo["ages"][0]["states"]], ["state_x"])
+        self.assertTrue(any(r.get("code") == "cast_enrich_ages_folded" for r in remarks))
+        self.assertFalse(
+            any(r.get("code") == "cast_enrich_unmatched_ages_dropped" for r in remarks),
+            "states were discarded rather than folded onto the sole declared age",
+        )
 
         # Empty world ages: allow one default from enrich
         remarks2: list = []

@@ -84,6 +84,12 @@ class PipelineOrchestrator:
         # The dress idiom every wardrobe is cut in. None means "not yet read";
         # an empty list is a world that declared no cultures.
         self._world_cultures: list[dict[str, Any]] | None = None
+        # Handle table per entity family, cached like the two above. None means
+        # "not yet read"; an empty mapping is a world that declared nothing.
+        self._naming_report: dict[str, list[dict[str, Any]]] | None = None
+        # The story's own register — genre, which is a property of this telling
+        # rather than of the world it happens in. None means "not yet read".
+        self._story_atmosphere: dict[str, Any] | None = None
         self._references: dict[str, list[dict[str, Any]]] | None = None
 
     def _status(self) -> dict[str, Any]:
@@ -147,6 +153,91 @@ class PipelineOrchestrator:
                 log.warning("Could not load world cultures from %s", P.GRAPH_WORLD, exc_info=True)
                 self._world_cultures = []
         return self._world_cultures
+
+    def _report_scoped_clashes(
+        self,
+        phase: str,
+        world: dict[str, Any],
+        entities: dict[str, Any] | None = None,
+    ) -> int:
+        """Log handle collisions inside an owner. Returns how many were found."""
+        from storyatom.graph.naming import scoped_clashes
+
+        found = scoped_clashes(world, entities)
+        for clash in found:
+            log.info(
+                "%s naming.scoped_clash %s under %s: %r reaches %s — resolves to neither",
+                phase, clash["family"], clash["owner"], clash["handle"], ", ".join(clash["ids"]),
+            )
+        return len(found)
+
+    def _story_register(self) -> dict[str, Any]:
+        """The telling's own register (currently `genre`), cached like the rest.
+
+        Disk-backed for the same reason the atmosphere and culture caches are: a
+        partial phase plan starting at beats or frames still has to resolve the
+        genre the story declared, and the only place it survives is `story.json`.
+        """
+        if self._story_atmosphere is None:
+            from storyatom.graph.atmosphere import story_atmosphere
+
+            try:
+                story = self.project.read_json(P.GRAPH_STORY) if self.project.exists(P.GRAPH_STORY) else {}
+                self._story_atmosphere = story_atmosphere(story)
+            except Exception:
+                log.warning("Could not load the story register from %s", P.GRAPH_STORY, exc_info=True)
+                self._story_atmosphere = {}
+        return self._story_atmosphere
+
+    @staticmethod
+    def _image_directive(images: list[Any] | None, *, phase: str) -> str:
+        """One line at the call tail, only when pictures were actually attached.
+
+        The role prompt carries the full rule. This is the reminder in the last
+        place the model reads, and it is conditional because a run with no
+        images should not be told to consult them.
+        """
+        n = len(images or [])
+        if not n:
+            return ""
+        if phase == "world":
+            return (
+                f" {n} REFERENCE IMAGE(S) are attached: read them for species, each character's "
+                "permanent colouring and build, wardrobe idiom, what the places are made of, and "
+                "the palette and light. Write what you see into the fields — no later phase "
+                "receives the picture, only your text. An observed constant (a character's hair "
+                "colour) outranks one the prose merely implies."
+            )
+        return (
+            f" {n} REFERENCE IMAGE(S) are attached: use them for the overall sense of the piece — "
+            "the world, the probable characters and their wardrobe, the register it is told in — "
+            "and spend that on genre and narrative tone. Do not re-decide entities the world phase "
+            "already declared; note any disagreement in assumptions."
+        )
+
+    def _declared_names_block(self) -> str:
+        """Every word that reaches a minted id, as a prompt block.
+
+        Cached and disk-backed like the atmosphere and culture registers, so a
+        partial phase plan starting at scenes still receives it. Recomputed from
+        `world.json` when the artifact is absent — a run made before this
+        existed, or one whose world phase was skipped, should still get the
+        table rather than silently dropping the block.
+        """
+        from storyatom.graph.naming import format_declared_names, world_naming_report
+
+        if self._naming_report is None:
+            try:
+                if self.project.exists(P.GRAPH_NAMES):
+                    self._naming_report = self.project.read_json(P.GRAPH_NAMES)
+                elif self.project.exists(P.GRAPH_WORLD):
+                    self._naming_report = world_naming_report(self.project.read_json(P.GRAPH_WORLD))
+                else:
+                    self._naming_report = {}
+            except Exception:
+                log.warning("Could not load the naming report", exc_info=True)
+                self._naming_report = {}
+        return format_declared_names(self._naming_report)
 
     def _culture_block(self, node: dict[str, Any] | None, *, dresses: bool = True) -> str:
         """The cultures this entity belongs to, as a prompt block."""
@@ -325,17 +416,25 @@ class PipelineOrchestrator:
             at = excerpt.get("in")
             if not said and not at:
                 continue
+            dlg = entry.get("dlg_id") or (
+                f"dlg_{at[0]:05d}" if isinstance(at, list) and at and isinstance(at[0], int) else None
+            )
             rows.append(
-                "%s | %s | %s" % (at or "-", speaker or "-", said[:160] or "(points at source)")
+                "%s | %s | %s"
+                % (dlg or at or "-", speaker or "-", said[:160] or "(points at source)")
             )
         if not rows:
             return ""
         return (
             f"\n## DIALOGUE TO PLACE ({len(rows)} line(s))\n"
             f"Every one of these belongs on exactly one {unit}. They are already yours — the source "
-            "supplied them and this container was given them. Point at each with its coordinates and "
-            f"the words are filled in for you; a line you leave off every {unit} is absent from the "
-            "finished piece.\n" + "\n".join(rows) + "\n"
+            "supplied them and this container was given them. Each row is "
+            "`dlg_id | speaker | the words`.\n"
+            "**Return the `dlg_id` and nothing else** — `\"dlg_id\": \"dlg_00025\"` — and the "
+            "pipeline fills in the words and the coordinates. Do not retype the text.\n"
+            f"The count above is what you owe back. A line you leave off every {unit} is absent "
+            "from the finished piece, and a silent moment looks exactly like one that lost its "
+            "line.\n" + "\n".join(rows) + "\n"
         )
 
     def _dialogue_index_block(self) -> str:
@@ -395,6 +494,14 @@ class PipelineOrchestrator:
         faction_ids: list[str] | None = None,
         culture_ids: list[str] | None = None,
         enrichments: dict[str, Any] | None = None,
+        # Whether the caller already ships the six directional views in its own
+        # block. The beats call does — `## SUB_LOCATION GEOGRAPHY` carries the
+        # same enriched location payload — so including it here sent it twice.
+        # Measured on one live beat call: PE 28,724 chars, of which
+        # `enrichments.locations` was 15,343, against a GEO block of 15,259
+        # holding the same view prose. Across 14 beat calls that is ~214k chars
+        # of the same text, in one prompt, under two headings.
+        skip_location_enrichment: bool = False,
     ) -> dict[str, Any]:
         wanted = {
             "cast": set(cast_ids or []),
@@ -408,10 +515,11 @@ class PipelineOrchestrator:
             for key, ids in wanted.items()
         }
         if enrichments:
+            families = ("cast", "props") if skip_location_enrichment else ("cast", "locations", "props")
             sliced["enrichments"] = {
                 key: {node_id: value for node_id, value in (enrichments.get(key) or {}).items() if node_id in ids}
                 for key, ids in wanted.items()
-                if key in ("cast", "locations", "props")
+                if key in families
             }
         return sliced
 
@@ -445,6 +553,13 @@ class PipelineOrchestrator:
     # Remarks worth spending another generation on. A warning is a note for a
     # reader; an error is output the projection could not use, and asking again
     # is the only thing that fixes it without editing the model's work.
+    # Codes whose remark list is the fix rather than an illustration of it. A
+    # dropped line cannot be re-placed from a count; the agent needs the line.
+    COVERAGE_CODES = frozenset({"dialogue_dropped", "dialogue_unplaced", "sequence_undrawn"})
+    # Enough to carry a real backlog without displacing the work. At ~90 chars a
+    # row this is ~27k characters, against page prompts that already run 200k+.
+    COVERAGE_ITEM_LIMIT = 300
+
     REASK_SEVERITIES = ("error",)
     # Enough to be specific, few enough that the list does not swamp the issue it
     # is attached to. Codes are grouped first, so a systemic fault survives the
@@ -487,8 +602,8 @@ class PipelineOrchestrator:
             + note
         )
 
-    @staticmethod
-    def remark_feedback(remarks: list[dict[str, Any]], *, limit: int = REASK_LIMIT) -> str:
+    @classmethod
+    def remark_feedback(cls, remarks: list[dict[str, Any]], *, limit: int = REASK_LIMIT) -> str:
         """The deterministic checks, written back for the agent that caused them.
 
         These checks used to run *after* the revision loop closed, so the agent
@@ -500,6 +615,15 @@ class PipelineOrchestrator:
         Grouped by code and capped, because a single systemic fault can produce
         one remark per panel and an uncapped list would push the issue itself out
         of the window it is supposed to be revising.
+
+        **Coverage faults are exempt from the cap**, because for those the list
+        *is* the fix. Measured on a live comic: `dialogue_dropped` fired 445
+        times, the cap showed the agent two of them, and four full revision
+        passes moved 445 → 445 → 445 → 402. It was told the number and never the
+        lines, so it could not place 443 items it had not seen. A count is
+        actionable for "you drew a spread on a recto"; it is useless for "these
+        specific lines are missing", where the only thing that helps is the
+        outstanding list.
         """
         if not remarks:
             return ""
@@ -510,11 +634,22 @@ class PipelineOrchestrator:
         lines: list[str] = []
         budget = limit
         for code, rows in sorted(by_code.items(), key=lambda kv: -len(kv[1])):
-            if budget <= 0:
+            if budget <= 0 and code not in cls.COVERAGE_CODES:
                 break
             severity = str(rows[0].get("severity") or "warning")
             head = f"- **{code}** ({severity}) x{len(rows)}" if len(rows) > 1 else f"- **{code}** ({severity})"
             lines.append(head)
+            if code in cls.COVERAGE_CODES:
+                # Every outstanding item, up to a size that still leaves room for
+                # the work itself. These are one short line each.
+                shown = rows[: cls.COVERAGE_ITEM_LIMIT]
+                for row in shown:
+                    lines.append(f"  - {row.get('message')}")
+                if len(rows) > len(shown):
+                    lines.append(
+                        f"  - …and {len(rows) - len(shown)} more — place these first, then re-count"
+                    )
+                continue
             for row in rows[:2]:
                 lines.append(f"  - `{row.get('path')}` — {row.get('message')}")
                 budget -= 1
@@ -612,6 +747,7 @@ class PipelineOrchestrator:
             role="WORLD",
             provider="xai",
             role_prompt_file="world_prompt.md",
+            validate_as="world",
             source_grid=grid_text,
             freedom=freedom,
             scope=scope,
@@ -662,7 +798,13 @@ class PipelineOrchestrator:
                 "story visits: everyday, labor, formal, ceremonial. Edge every cast member to "
                 "theirs with `culture_ids` (or `members` on the culture). This is the only phase "
                 "that declares them; Phase 3 dresses each character in the idiom you write here "
-                "and can invent nothing to replace it. A world with one culture still declares it."
+                "and can invent nothing to replace it. A world with one culture still declares it. "
+                "Derive dress from the world you built — climate, what this people can make, what "
+                "their work does to the body, what their principles forbid — not from a period "
+                "label. Where a people wears little, the visual channel moves to aesthetic.ornament "
+                "and aesthetic.grooming (paint, ink, beadwork, how hair is bound) and those must be "
+                "written; 'none' in a slot with nothing standing in its place renders a blank "
+                "figure. Registers must be tellable apart by silhouette alone."
                 + "\n\nATMOSPHERE BASELINE (mandatory): fill world.atmosphere with genre, tone, "
                 "register, palette, light_signature, sound_signature, weather_baseline, season, "
                 "and sensory_motifs. This is the register the whole piece is shot in and every "
@@ -682,6 +824,7 @@ class PipelineOrchestrator:
                 "Species: prefer common enum single-words; custom only when not covered. "
                 "Props: declare appearance states for physical mode changes; fill function/operation. "
                 "Use excerpt coordinate objects or short tokens (dg:L12-L14) for source pointers."
+                + self._image_directive(images, phase="world")
             ),
         )
         from storyatom.graph.normalize import normalize_world_doc
@@ -709,6 +852,16 @@ class PipelineOrchestrator:
                 summary["cast"],
             )
         for flag in culture_flags(self._world_cultures, data.get("cast")):
+            log.info("WORLD %s: %s — %s", flag["code"], flag["path"], flag["message"])
+
+        # A vehicle the story enters is two nodes. Measured on two live runs:
+        # both declared `prop_shuttle` and no shuttle interior, and the finale —
+        # seven frames written inside a cabin climbing past the atmosphere — was
+        # staged against the forest, because that was the nearest location that
+        # existed. Reported here, where the world can still gain the node.
+        from storyatom.graph.naming import enterable_prop_flags
+
+        for flag in enterable_prop_flags(data):
             log.info("WORLD %s: %s — %s", flag["code"], flag["path"], flag["message"])
 
         # A supplied image becomes a node here and travels as graph data from
@@ -746,6 +899,25 @@ class PipelineOrchestrator:
             log.info("WORLD %s: %s", remark["code"], remark["message"])
         self._references = None
 
+        # What each minted id can be reached by. This is the only phase that can
+        # compute it — every phase after receives a slice, and a clash is a fact
+        # about two entities at once. `canonical_report` existed and was called
+        # by nothing, so the handle table its docstring promised "written into
+        # the run" was neither on disk nor in any prompt.
+        from storyatom.graph.naming import naming_clashes, world_naming_report
+
+        self._naming_report = world_naming_report(data)
+        self.project.write_json(P.GRAPH_NAMES, self._naming_report)
+        for clash in naming_clashes(self._naming_report):
+            log.info(
+                "WORLD naming.clash %s %r reaches %s — resolves to neither",
+                clash["family"], clash["handle"], ", ".join(clash["ids"]),
+            )
+        # `subloc_*` and `age_*` are scoped to an owner, so a global report says
+        # nothing about them. Two locations may each hold a kitchen; one location
+        # holding two is the collision, and it is invisible one level up.
+        self._report_scoped_clashes("WORLD", data)
+
         self.agents.dump_phase("world", data, P.GRAPH_WORLD)
         self.project.update_status(progress_pct=22)
         return data
@@ -759,11 +931,20 @@ class PipelineOrchestrator:
     ) -> dict[str, Any]:
         self.project.update_status(status="running", phase="story", progress_pct=28)
         world = self.project.read_json(P.GRAPH_WORLD)
-        ctx = "## UPSTREAM WORLD\n" + json.dumps(world, ensure_ascii=False)[:120_000]
+        # Story is the first phase to bind a spoken line to a cast member, so it
+        # is the first that can attribute one to the wrong person — and it was
+        # the one phase given the raw world dump with no statement of which
+        # spellings reach which id, nor which reach two and therefore neither.
+        ctx = (
+            "## UPSTREAM WORLD\n"
+            + json.dumps(world, ensure_ascii=False)[:120_000]
+            + self._declared_names_block()
+        )
         data = await self.agents.run_json(
             role="STORY",
             provider="xai",
             role_prompt_file="story_agent.md",
+            validate_as="story",
             source_grid=grid_text,
             context_block=ctx,
             freedom=freedom,
@@ -780,12 +961,28 @@ class PipelineOrchestrator:
                 "(dialogue/lore/scene/description) as coordinate objects or short tokens "
                 "(dg:L12-L14, sn:L1-L40). "
                 "Do not collapse acts into single events."
+                + self._image_directive(images, phase="story")
             ),
         )
         from storyatom.graph.normalize import normalize_story_doc
 
         data = normalize_story_doc(data)
         data = self._harvest_excerpts(data)
+
+        # `nar_*` and `ke_*` are minted here and are globally unique like the
+        # world families, so the handle table is rewritten now that they exist.
+        # A cut points every shot at a `ke_*` by exact string, so a key event id
+        # colliding with another is a shot that traces to the wrong moment.
+        from storyatom.graph.naming import naming_clashes, world_naming_report
+
+        self._naming_report = world_naming_report(world, data)
+        self.project.write_json(P.GRAPH_NAMES, self._naming_report)
+        for clash in naming_clashes(self._naming_report):
+            log.info(
+                "STORY naming.clash %s %r reaches %s — resolves to neither",
+                clash["family"], clash["handle"], ", ".join(clash["ids"]),
+            )
+
         self.agents.dump_phase("story", data, P.GRAPH_STORY)
         self.project.update_status(progress_pct=38)
         return data
@@ -834,7 +1031,9 @@ class PipelineOrchestrator:
                     role=f"CAST_ENRICH:{cid}",
                     provider="xai",
                     role_prompt_file="cast_agent.md",
+                    validate_as="enrich",
                     source_grid=self._source_excerpt_grid(c, story),
+                    source_is_call_scoped=True,
                     source_label="ORIGINAL SOURCE EXCERPT GRID",
                     context_block=ctx,
                     freedom=freedom,
@@ -949,6 +1148,7 @@ class PipelineOrchestrator:
                     provider="xai",
                     role_prompt_file="location_agent.md",
                     source_grid=self._source_excerpt_grid(loc, sub),
+                    source_is_call_scoped=True,
                     source_label="ORIGINAL SOURCE EXCERPT GRID",
                     context_block=ctx,
                     freedom=freedom,
@@ -1098,6 +1298,7 @@ class PipelineOrchestrator:
                         provider="xai",
                         role_prompt_file="location_agent.md",
                         source_grid=self._source_excerpt_grid(loc),
+                        source_is_call_scoped=True,
                         source_label="ORIGINAL SOURCE EXCERPT GRID",
                         context_block=ctx,
                         freedom=freedom,
@@ -1139,7 +1340,9 @@ class PipelineOrchestrator:
                     role=f"PROP_ENRICH:{pid}",
                     provider="xai",
                     role_prompt_file="prop_agent.md",
+                    validate_as="enrich",
                     source_grid=self._source_excerpt_grid(p),
+                    source_is_call_scoped=True,
                     source_label="ORIGINAL SOURCE EXCERPT GRID",
                     context_block=ctx,
                     freedom=freedom,
@@ -1172,6 +1375,14 @@ class PipelineOrchestrator:
 
         self.project.write_json(P.GRAPH_ENTITIES, entities)
         self.project.write_json(P.phase_output("enrich"), entities)
+
+        # `state_*` is minted here, one list per cast age and one per prop, and
+        # it is the id every later phase points at by hand. Two states under one
+        # age answering to the same word is the collision that matters — and it
+        # is invisible to the global report, because states are scoped to their
+        # owner by design.
+        self._report_scoped_clashes("ENRICH", world, entities)
+
         self.project.update_status(progress_pct=55)
         return entities
 
@@ -1192,7 +1403,7 @@ class PipelineOrchestrator:
         target = policy.scene_target()
         ceiling = policy.scene_ceiling()
         base_ctx = (
-            atmosphere_prompt_block(world=self._atmosphere())
+            atmosphere_prompt_block(world=self._atmosphere(), story=self._story_register())
             + "## WORLD (ids are binding)\n"
             + json.dumps(
                 {
@@ -1205,6 +1416,12 @@ class PipelineOrchestrator:
                 },
                 ensure_ascii=False,
             )[:100_000]
+            # Which *words* reach those ids. The nodes above carry `aliases`
+            # inside their JSON, but nothing says these are the spellings a
+            # mechanical pass matches on, and nothing can say — from a single
+            # node — that a handle is shared with a sibling and therefore
+            # resolves to neither. Same argument as the pointer block below.
+            + self._declared_names_block()
             + "\n## STORY\n"
             + json.dumps(story, ensure_ascii=False)[:80_000]
             # Cast age/state ids, not just enrichment key names. Scenes are required
@@ -1251,6 +1468,7 @@ class PipelineOrchestrator:
                 role=f"SCENE:{wave}",
                 provider="xai",
                 role_prompt_file="scene_agent.md",
+                validate_as="scenes",
                 source_grid=grid_text,
                 context_block=ctx,
                 freedom=freedom,
@@ -1387,7 +1605,7 @@ class PipelineOrchestrator:
                 if c.get("id") and c.get("name")
             }
             routed, routing_remarks = route_unassigned_dialogue(
-                collected, candidates, cast_by_name
+                collected, candidates, cast_by_name, cast_nodes=world.get("cast") or []
             )
             structure_remarks.extend(routing_remarks)
             if routed:
@@ -1563,7 +1781,7 @@ class PipelineOrchestrator:
         # can see the whole graph — a cut starved of ids invents them, and a cut
         # starved of geography stages against fixtures that are not there.
         base_ctx = (
-            atmosphere_prompt_block(world=self._atmosphere())
+            atmosphere_prompt_block(world=self._atmosphere(), story=self._story_register())
             + "## WORLD (ids are binding)\n"
             + json.dumps(
                 {
@@ -1576,6 +1794,7 @@ class PipelineOrchestrator:
                 },
                 ensure_ascii=False,
             )[:100_000]
+            + self._declared_names_block()
             # The whole story doc, as the scene phase gets — not a hand-picked
             # subset. A cut that cannot see the time span or the themes is
             # choosing images without knowing what the piece is about.
@@ -1666,6 +1885,7 @@ class PipelineOrchestrator:
                 role="CUT" if not pass_i else f"CUT:revise_{pass_i}",
                 provider="xai",
                 role_prompt_file="cut_agent.md",
+                validate_as="cut",
                 source_grid=grid_text,
                 context_block=ctx,
                 freedom=freedom,
@@ -1813,7 +2033,7 @@ class PipelineOrchestrator:
 
         location_ids = [loc.get("id") for loc in (world.get("locations") or []) if loc.get("id")]
         ctx = (
-            atmosphere_prompt_block(world=self._atmosphere())
+            atmosphere_prompt_block(world=self._atmosphere(), story=self._story_register())
             + "## WORLD (ids are binding)\n"
             + json.dumps(
                 {
@@ -1826,6 +2046,7 @@ class PipelineOrchestrator:
                 },
                 ensure_ascii=False,
             )[:100_000]
+            + self._declared_names_block()
             + "\n## STORY\n"
             + json.dumps(story, ensure_ascii=False)[:80_000]
             + "\n## SEQUENCES (scene_id groups your pages; run them in this order)\n"
@@ -2104,6 +2325,10 @@ class PipelineOrchestrator:
                 location_ids=edged_locations,
                 prop_ids=prop_ids,
                 enrichments=enrichments,
+                # `## SUB_LOCATION GEOGRAPHY` below carries the same enriched
+                # locations, so including them here put the six views in the
+                # prompt twice.
+                skip_location_enrichment=True,
             )
             # Six directional views for the edged locations — the geography the
             # beat must stage in. Trimmed to identity + views to bound tokens.
@@ -2169,7 +2394,13 @@ class PipelineOrchestrator:
                         # every scene runs the same little arc and the whole thing
                         # comes out flat.
                         policy.position_brief(scene_index, len(scenes))
-                        + atmosphere_prompt_block(world=self._atmosphere(), scene=sc)
+                        + atmosphere_prompt_block(world=self._atmosphere(), story=self._story_register(), scene=sc)
+                        # Beats and frames are the two phases most warned about
+                        # borrowing a `state_id` from the wrong character's
+                        # sheet, and they were the two the block never reached —
+                        # while `context_contract.md` and the output mandate
+                        # both told every agent its context carries it.
+                        + self._declared_names_block()
                         + f"\n## DIRECT TARGET\n{json.dumps(sc, ensure_ascii=False)}\n\n"
                         f"## ANCESTORS\n{json.dumps({'story': {'logline': story.get('logline'), 'time_span': story.get('time_span')}, 'narratives': narrative_slice, 'assumptions': graph_assumptions}, ensure_ascii=False)}\n\n"
                         f"## PARTICIPATING ENTITIES\n{json.dumps(participants, ensure_ascii=False)}\n\n"
@@ -2181,7 +2412,6 @@ class PipelineOrchestrator:
                             else ""
                         )
                         + f"## ADJACENT CONTINUITY\n{json.dumps(self._adjacent_scenes(scenes, scene_index), ensure_ascii=False)}\n"
-                        + (f"\n## COMMITTED BEAT IDS\n{[b.get('id') for b in committed]}\n" if committed else "")
                         # DIRECT TARGET already carries this scene's `units`, so
                         # the data is present either way. What it does not carry
                         # is that they bind — and a field the agent is left to
@@ -2192,13 +2422,28 @@ class PipelineOrchestrator:
                         # as a list that has to be exhausted.
                         + self._dialogue_to_place(sc, unit="event")
                     )
+                    # A scene's beats are written over several passes, and only
+                    # this block changes between them — the source excerpt and
+                    # the rest of the context are byte-identical on every pass.
+                    # Left inside `ctx` it sat in front of both, so pass 2 paid
+                    # full rate for an excerpt pass 1 had already cached. On the
+                    # call side it is the last thing before the directive, which
+                    # is where the only per-pass bytes belong.
+                    committed_ctx = (
+                        f"## COMMITTED BEAT IDS\n{[b.get('id') for b in committed]}\n"
+                        if committed
+                        else ""
+                    )
                     data = await self.agents.run_json(
                         role=f"BEAT:{sid}:p{pass_i}",
                         provider="xai",
                         role_prompt_file="beat_agent.md",
+                        validate_as="beats",
                         source_grid=self._source_excerpt_grid(sc),
+                        source_is_call_scoped=True,
                         source_label="ORIGINAL SOURCE EXCERPT GRID",
                         context_block=ctx,
+                        call_context=committed_ctx,
                         freedom=freedom,
                         scope=scope,
                         max_tokens=self.TOK_BEAT,
@@ -2456,24 +2701,79 @@ class PipelineOrchestrator:
                 beat_parent = {key: value for key, value in beat.items() if key != "events"}
                 # Every camera facing resolved up front so the model reads geometry
                 # off a row instead of inventing blocking that contradicts the graph.
-                from storyatom.graph.staging import staging_preview
+                from storyatom.graph.staging import beat_coverage_brief, staging_preview
 
+                beat_event_order = [
+                    str(e.get("id"))
+                    for e in (beat.get("events") or [])
+                    if isinstance(e, dict) and e.get("id")
+                ]
                 staging_options = staging_preview(
                     staging=beat.get("staging"),
                     event_id=eid,
-                    event_order=[
-                        str(e.get("id"))
-                        for e in (beat.get("events") or [])
-                        if isinstance(e, dict) and e.get("id")
-                    ],
+                    event_order=beat_event_order,
                     focal_length=None,
                     cast_ids=cast_ids or None,
                 )
-                ctx = (
-                    atmosphere_prompt_block(world=self._atmosphere(), scene=scene, beat=beat)
-                    + f"\n## DIRECT TARGET\n{json.dumps(ev, ensure_ascii=False)}\n\n"
-                    f"## ANCESTORS\n{json.dumps({'scene': scene, 'beat': beat_parent, 'narratives': narratives}, ensure_ascii=False)}\n\n"
-                    f"## PARTICIPATING ENTITIES\n{json.dumps(self._world_participants(world, cast_ids=cast_ids, location_ids=[x for x in location_ids if x], prop_ids=prop_ids, enrichments=enrichments), ensure_ascii=False)}\n\n"
+                # What this event's siblings are doing, which it otherwise could
+                # never know: the whole beat is dispatched in one wave, so no
+                # frame can see another's choice.
+                #
+                # It does not need to. The 180-degree line is a property of the
+                # *staging*, which exists before any frame runs — so resolving it
+                # once gives every sibling the same reference frame, and agreeing
+                # on a shared reference is what waiting for each other would have
+                # bought. Sequencing the beat would have cost wall-clock on the
+                # phase with the most calls; this costs none, because nothing
+                # waits. It is also byte-identical for every event of the beat,
+                # so it rides the beat-stable tier the staged dispatch already
+                # warms rather than adding a tier of its own.
+                coverage = beat_coverage_brief(
+                    staging=beat.get("staging"),
+                    event_order=beat_event_order,
+                    focal_length=None,
+                    events=[e for e in (beat.get("events") or []) if isinstance(e, dict)],
+                )
+                # Split by how often each block changes, not by what it is about.
+                # Every event under one beat receives the same atmosphere and the
+                # same scene/beat ancestors — byte for byte — so those go in
+                # front, where a provider's prefix cache can reach them once and
+                # serve them to the rest of the beat. Everything keyed to the
+                # event follows. Same blocks, same bytes, regrouped: a frames
+                # call reads exactly what it read before.
+                # `narratives` is resolved from the *event's* own edges first
+                # (`ev.edges.narratives`), falling back to the scene's. Two
+                # events under one beat can therefore resolve different lists,
+                # so carrying it in ANCESTORS would make this block beat-stable
+                # only when the data happened to cooperate — and when it did
+                # not, the divergence would land inside the very block the
+                # staged dispatch warms. It travels on the call side instead,
+                # which keeps what each call reads identical and makes the
+                # stable half stable by construction.
+                stable_ctx = (
+                    # Run-stable, so it goes in front of the atmosphere cascade,
+                    # which varies per beat: every frame of every beat in the run
+                    # shares these bytes, which is the longest common prefix this
+                    # phase can have. Frames were promised this block by the
+                    # context contract and never given it.
+                    self._declared_names_block()
+                    + atmosphere_prompt_block(world=self._atmosphere(), story=self._story_register(), scene=scene, beat=beat)
+                    + f"\n## ANCESTORS\n{json.dumps({'scene': scene, 'beat': beat_parent}, ensure_ascii=False)}\n"
+                    + (
+                        "\n## BEAT COVERAGE (shared — every frame of this beat reads this same block)\n"
+                        f"{json.dumps(coverage, ensure_ascii=False)}\n"
+                        if coverage
+                        else ""
+                    )
+                )
+                call_ctx = (
+                    f"## DIRECT TARGET\n{json.dumps(ev, ensure_ascii=False)}\n\n"
+                    + (
+                        f"## NARRATIVES FOR THIS EVENT\n{json.dumps(narratives, ensure_ascii=False)}\n\n"
+                        if narratives
+                        else ""
+                    )
+                    + f"## PARTICIPATING ENTITIES\n{json.dumps(self._world_participants(world, cast_ids=cast_ids, location_ids=[x for x in location_ids if x], prop_ids=prop_ids, enrichments=enrichments), ensure_ascii=False)}\n\n"
                     f"## ADJACENT CONTINUITY\n{json.dumps({'previous_event': previous_event, 'next_event': next_event}, ensure_ascii=False)}\n\n"
                     f"## ASSIGNED SUBLOCATION / STAGE SPACE\n{json.dumps(stage_space, ensure_ascii=False)}\n\n"
                     + (
@@ -2489,7 +2789,12 @@ class PipelineOrchestrator:
                         include_style=True,
                     )
                     + self._page_position_block(beat, ev)
-                    + f"## REQUIRED IDS\nparent_scene_id={sid}\nparent_beat_id={bid}\nevent_id={eid}\n"
+                    # `## REQUIRED IDS` used to name parent_scene_id,
+                    # parent_beat_id and event_id here. `normalize_frame` stamps
+                    # all three unconditionally from the job tuple, so the model
+                    # was reading ids it could not affect and writing them back
+                    # at output rates. The pipeline knows which event it asked
+                    # about; it does not need to be told.
                 )
                 source_excerpt = self._source_excerpt_grid(ev)
                 if source_excerpt.startswith("(no coordinate excerpt"):
@@ -2499,37 +2804,57 @@ class PipelineOrchestrator:
                         role=f"FRAME:{eid}",
                         provider="deepseek",
                         role_prompt_file="frame_agent.md",
+                        validate_as="frames",
                         source_grid=source_excerpt,
+                        source_is_call_scoped=True,
                         source_label="ORIGINAL SOURCE EXCERPT GRID",
-                        context_block=ctx,
+                        context_block=stable_ctx,
+                        call_context=call_ctx,
                         freedom=freedom,
                         scope=scope,
                         max_tokens=self.TOK_FRAME,
                         policy=self.policy(),
                             phase_dir_rel=P.PHASE_DIRS["frames"],
-                        schema_example="frames_graph_example.json",
+                        # The *response* shape, not the graph shape. The graph
+                        # example demonstrates seventeen keys and the pipeline
+                        # then authors or overwrites eleven of them — atmosphere,
+                        # camera_facing_direction, edges, assigned_by_beat,
+                        # dialogue_block, description_edges, the ids, and the
+                        # entities_visible / props_visible mirrors. Measured, 61%
+                        # of that example was shape the model must not author,
+                        # and a model shown a shape returns it. On DeepSeek an
+                        # output token costs a hundred cached input tokens, so
+                        # demonstrating discarded fields is the most expensive
+                        # thing this prompt could do. `normalize_frame` prefers
+                        # `visible.{cast_age_state,prop_state}` and builds the
+                        # mirrors itself, so nothing downstream notices.
+                        schema_example="frames_response_example.json",
                         extra_role_prompt=(
-                            f"You MUST set event_id={eid}, parent_beat_id={bid}, parent_scene_id={sid}. "
-                            "visible uses cast_age_state + prop_state pointers "
-                            "(entities_visible cast-only; props_visible as prop_state). "
+                            "Author ONLY shot_description, camera and visible. The pipeline sets "
+                            "the ids, atmosphere, camera_facing_direction, assigned_by_beat, "
+                            "dialogue and description edges from the graph above — emitting them "
+                            "is discarded work. "
+                            "visible uses cast_age_state + prop_state pointers. "
                             + (
                                 "Do NOT author position — cast blocking is inherited from the beat "
                                 "staging placement supplied under BEAT STAGING. "
                                 if staging_options
                                 else
-                                "No beat staging was supplied, so author position.depth (ground depth), "
+                                "No beat staging was supplied, so author position on each visible cast "
+                                "as a fallback: position.depth one of foreground|mid-ground|background, "
                                 "position.facing one of northwest|north|northeast|southeast|south|southwest, "
-                                "and position.pose as a fallback. "
+                                "and position.pose. The schema example omits position because the staged "
+                                "case forbids it — this call is the exception. "
                             )
-                            + "Do NOT author atmosphere: time_of_day, weather, light and palette are "
-                            "resolved by the pipeline from the beat/scene/world cascade supplied above. "
-                            "Describe the supplied register in the shot prose; never contradict it. "
+                            + "Describe the supplied atmosphere in the shot prose; never contradict "
+                            "it, and never emit an atmosphere field. "
                             + "camera.facing_direction MUST be one of the six — the pipeline edges it "
                             "to camera_facing_direction selecting the assigned sub_location's matching "
                             "*_view field (description from location enrich). "
-                            "shot_description is DeepSeek plain-text previz prose (full multi-sentence). "
-                            "Do not invent dialogue; the pipeline maps dialogue/time_of_day/"
-                            "assigned_by_beat and resolves camera_facing_direction from location enrich."
+                            "shot_description is plain-text previz prose, full multi-sentence — it is "
+                            "the one field worth spending length on, because it is the only one no "
+                            "later pass can rebuild. "
+                            "Do not invent dialogue; the lines are already placed on the event."
                         ),
                     )
                 except Exception as e:
@@ -2585,6 +2910,7 @@ class PipelineOrchestrator:
                     data,
                     beat=beat,
                     scene=scene,
+                    story=self._story_register(),
                     world=self._atmosphere(),
                 )
                 if remarks:
@@ -2593,10 +2919,48 @@ class PipelineOrchestrator:
                 self.project.write_json(f"{P.PHASE_DIRS['frames']}/by_event/{safe}.json", data)
                 return data
 
-        results = await asyncio.gather(
-            *[one_event(sid, bid, beat, ev, scene, previous_event, next_event) for sid, bid, beat, ev, scene, previous_event, next_event in jobs],
-            return_exceptions=True,
-        )
+        # Warm each prefix before fanning out behind it.
+        #
+        # A prompt cache is *written* by the first request that misses it, so N
+        # concurrent siblings all start before any of them has landed and all N
+        # miss. Firing every event at once therefore pays the full input rate on
+        # the entire first wave and repeats that per wave — a stampede, and the
+        # more parallel the phase, the worse it gets.
+        #
+        # There are two prefixes to warm, because the prompt has two stable
+        # tiers. The run-stable head — system stack, role prompt, schema example,
+        # and the source excerpt's leading blocks — is shared by every frame call
+        # in the piece. The beat-stable block (atmosphere + scene/beat ancestors)
+        # is shared only by the events of one beat. So the dispatch is three
+        # stages: one call, then one per remaining beat, then everything else.
+        # Jobs are already collected beat-major, so a beat's lead event is simply
+        # its first.
+        #
+        # Ordering is free here: `frames` is sorted by (scene, beat, event)
+        # immediately below, so nothing downstream can tell what order the calls
+        # returned in.
+        jobs_by_beat: dict[str, list[tuple]] = {}
+        for job in jobs:
+            jobs_by_beat.setdefault(str(job[1]), []).append(job)
+        leads = [group[0] for group in jobs_by_beat.values()]
+        followers = [job for group in jobs_by_beat.values() for job in group[1:]]
+
+        async def _wave(batch: list[tuple]) -> list[Any]:
+            if not batch:
+                return []
+            return await asyncio.gather(
+                *[one_event(*job) for job in batch], return_exceptions=True
+            )
+
+        results: list[Any] = []
+        if leads:
+            # One call alone, to write the head every other call will match.
+            try:
+                results.append(await one_event(*leads[0]))
+            except Exception as exc:  # a lead failing must not cancel the phase
+                results.append(exc)
+            results.extend(await _wave(leads[1:]))
+        results.extend(await _wave(followers))
         for r in results:
             if isinstance(r, dict):
                 frames.append(r)

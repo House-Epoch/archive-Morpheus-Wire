@@ -328,6 +328,14 @@ def coalesce(project: SandboxProject) -> dict[str, Any]:
         "story": {
             "logline": story.get("logline"),
             "time_span": story.get("time_span"),
+            # The telling's own register and the record that anyone changes.
+            # Both are authored into `story.json` and both were absent from this
+            # list, so they reached the atmosphere cascade — which reads
+            # `story.json` directly — and were dropped from the packaged graph
+            # and the wiki. An explicit key list silently loses every field
+            # added after it was written.
+            "genre": story.get("genre"),
+            "arcs": story.get("arcs") or [],
             "narratives": story.get("narratives") or [],
             "dialogue": story.get("dialogue") or [],
             "key_events": story.get("key_events") or [],

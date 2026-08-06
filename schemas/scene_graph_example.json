@@ -15,27 +15,27 @@
         ]
       },
       "narrative_edges": [
-        "nar_1"
+        "nar_the_vanishing_fishermen"
       ],
       "entities": {
         "cast_age_state": [
           {
-            "cast_id": "cast_1",
-            "age_id": "age_1",
-            "state_id": "state_on_duty"
+            "cast_id": "cast_lila",
+            "age_id": "age_lila_adult",
+            "state_id": "state_lila_on_duty"
           },
           {
-            "cast_id": "cast_2",
-            "age_id": "age_2",
-            "state_id": "state_on_duty"
+            "cast_id": "cast_marco",
+            "age_id": "age_marco_adult",
+            "state_id": "state_marco_on_duty"
           }
         ],
         "main_locations": [
-          "loc_3"
+          "loc_marrow_bay_pier"
         ],
         "sub_locations": [
           {
-            "main_location_id": "loc_3",
+            "main_location_id": "loc_marrow_bay_pier",
             "zone": "exterior",
             "sub_location": {
               "id": "subloc_pier_face",
@@ -45,7 +45,7 @@
         ],
         "prop_state": [
           {
-            "prop_id": "prop_1",
+            "prop_id": "prop_brass_compass",
             "state_id": "state_compass_active"
           }
         ]
@@ -100,9 +100,9 @@
             ]
           },
           "cast_age_state": {
-            "cast_id": "cast_1",
-            "age_id": "age_1",
-            "state_id": "state_on_duty"
+            "cast_id": "cast_lila",
+            "age_id": "age_lila_adult",
+            "state_id": "state_lila_on_duty"
           },
           "line": "It's pulling under the third piling."
         }
@@ -123,9 +123,9 @@
           "image": "Lila comes up the boards, coat streaming, one hand flat over the compass in her pocket.",
           "cast_age_state": [
             {
-              "cast_id": "cast_1",
-              "age_id": "age_1",
-              "state_id": "state_on_duty"
+              "cast_id": "cast_lila",
+              "age_id": "age_lila_adult",
+              "state_id": "state_lila_on_duty"
             }
           ],
           "view": "south"
@@ -135,20 +135,20 @@
           "image": "She stops beside Marco without looking at him, eyes on the water.",
           "cast_age_state": [
             {
-              "cast_id": "cast_1",
-              "age_id": "age_1",
-              "state_id": "state_on_duty"
+              "cast_id": "cast_lila",
+              "age_id": "age_lila_adult",
+              "state_id": "state_lila_on_duty"
             },
             {
-              "cast_id": "cast_2",
-              "age_id": "age_2",
-              "state_id": "state_on_duty"
+              "cast_id": "cast_marco",
+              "age_id": "age_marco_adult",
+              "state_id": "state_marco_on_duty"
             }
           ],
           "view": "south",
           "dialogue": [
             {
-              "speaker_id": "cast_1",
+              "speaker_id": "cast_lila",
               "line": "It's pulling under the third piling."
             }
           ]
@@ -158,9 +158,9 @@
           "image": "Marco's jaw sets. He does not ask how she knows.",
           "cast_age_state": [
             {
-              "cast_id": "cast_2",
-              "age_id": "age_2",
-              "state_id": "state_on_duty"
+              "cast_id": "cast_marco",
+              "age_id": "age_marco_adult",
+              "state_id": "state_marco_on_duty"
             }
           ],
           "view": "north"
@@ -170,7 +170,7 @@
           "image": "The compass needle swings hard and holds, pointing down through the boards.",
           "prop_state": [
             {
-              "prop_id": "prop_1",
+              "prop_id": "prop_brass_compass",
               "state_id": "state_compass_active"
             }
           ]
@@ -184,7 +184,7 @@
       "knowledge": {
         "entry": [
           {
-            "cast_id": "cast_2",
+            "cast_id": "cast_marco",
             "ignorant_of": [
               "the compass answers to Lila and not to him"
             ]
@@ -201,7 +201,7 @@
         ],
         "exit": [
           {
-            "cast_id": "cast_2",
+            "cast_id": "cast_marco",
             "believes_false": [
               "the compass answers to whoever carries it"
             ]

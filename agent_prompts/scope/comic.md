@@ -18,8 +18,10 @@ worth turning the page for.
 
 ## Structure
 - Act shape: cold open → rising sequence → page-turn reveal → cliffhanger.
-- Panel counts per page vary on purpose: a splash is one event, a nine-panel grid is nine. Use the
-  variation — a page of uniform panels is a page that forgot it was a comic.
+- Panel counts per page vary on purpose, from one to seven: a `splash` is one event, a `seven_beat`
+  is seven. Use the variation — a page of uniform panels is a page that forgot it was a comic. The
+  `layout` templates in the VOCABULARY CONTRACT are the whole range; an idea denser than the densest
+  template becomes two pages, not a bigger grid.
 - Reserve the last panel of a page for the turn. Reveals land on the page break, not mid-page.
 
 ## Craft language (use it — it is the grounding vocabulary)

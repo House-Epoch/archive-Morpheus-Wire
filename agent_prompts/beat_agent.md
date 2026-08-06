@@ -43,9 +43,13 @@ Track:
 ## DIALOGUE BLOCKING (mandatory — full coverage)
 For **every beat** that contains any spoken language (source or authored under freedom), you MUST fully block dialogue by speaker.
 
-1. **Every line goes on the EVENT that speaks it** — `events[].dialogue_block`, mirrored into
-   `events[].edges.dialogue`. The event is the unit that becomes a shot, so the event is the only
-   place a line can name the moment it is spoken in.
+1. **Every line goes on the EVENT that speaks it** — `events[].dialogue_block`, and **nowhere
+   else**. The event is the unit that becomes a shot, so the event is the only place a line can
+   name the moment it is spoken in.
+   Do **not** also write `events[].edges.dialogue`. The pipeline builds that field from
+   `dialogue_block` and overwrites whatever you put there — measured on a live short film, the
+   mirror was 122,135 characters of output paid for, discarded and regenerated, on the most
+   expensive phase in the run.
 2. **Do not write `dialogue_block` on the beat.** That field is a rollup the pipeline builds from
    your events. A line written there names no event, so nothing downstream can tell which shot
    speaks it — it is placed on the beat's first event as a guess, and reported as an error against

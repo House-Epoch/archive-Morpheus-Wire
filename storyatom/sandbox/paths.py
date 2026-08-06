@@ -27,6 +27,13 @@ SOURCE_EXCERPTS = "source/excerpts.json"
 # rather than only existing inside a prompt nobody kept.
 SOURCE_DIALOGUE_INDEX = "source/dialogue_index.json"
 
+# Every word that reaches each minted entity id, and every word that reaches two
+# of them and therefore reaches neither. Written at the world phase because that
+# is the only moment the whole cast list exists at once; read back into each
+# later phase's context so an agent selects a declared spelling instead of
+# inventing a second one.
+GRAPH_NAMES = "graph/naming_report.json"
+
 GRAPH_WORLD = "graph/world.json"
 GRAPH_STORY = "graph/story.json"
 GRAPH_ENTITIES = "graph/entities.json"

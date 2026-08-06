@@ -474,6 +474,12 @@ def _looks_like_a_spoken_line(obj: dict[str, Any]) -> bool:
     and lore too, and resolving prose into a `line` field on one of those would
     invent dialogue nobody wrote.
     """
+    # A `dlg_id` is a complete pointer on its own — that is the whole point of
+    # it — so an entry carrying one is a spoken line before any excerpt exists.
+    # Requiring coordinates here made the id unusable: the resolver skipped
+    # every entry that had done exactly what it was asked to do.
+    if obj.get("dlg_id") or obj.get("dialogue_id"):
+        return True
     if not obj.get("excerpt") and not obj.get("source_excerpt"):
         return False
     # `cast_age_state` is how the scene phase attributes a line, and it is the
@@ -568,6 +574,19 @@ def dialogue_candidates(grid: SourceGrid) -> list[dict[str, Any]]:
             continue
         found.append(
             {
+                # The one identity a spoken line has. Derived from its grid
+                # position, so it is the same id on every re-run and a resumed
+                # phase resolves what a previous one placed.
+                #
+                # Before this there were three ways to name one line and they
+                # disagreed: this index (coordinates, 468 rows on a live
+                # manuscript), the excerpt registry (`dg:NN` tokens, 612 spans
+                # over the same source), and `line_key` (speaker + normalised
+                # text). Nothing was authoritative, so a reworded line read as
+                # lost *and* invented, two identical lines from one speaker
+                # collapsed into one, and a re-ask could not cite what was
+                # missing without quoting it back.
+                "id": f"dlg_{gl.line:05d}",
                 "line": gl.line,
                 "speaker": tag.group(0).rstrip(": ").strip() if tag else None,
                 "said": said,
@@ -588,7 +607,8 @@ def format_dialogue_index(candidates: list[dict[str, Any]], *, max_chars: int = 
     if not candidates:
         return ""
     rows = [
-        "L%s | %s | %s" % (c["line"], c["speaker"] or "-", c["said"][:160])
+        "%s | L%s | %s | %s"
+        % (c.get("id") or f"dlg_{c['line']:05d}", c["line"], c["speaker"] or "-", c["said"][:160])
         for c in candidates
     ]
     body = "\n".join(rows)
@@ -603,8 +623,13 @@ def format_dialogue_index(candidates: list[dict[str, Any]], *, max_chars: int = 
         body = kept
     return (
         f"\n## DIALOGUE INDEX ({len(candidates)} spoken lines in the source)\n"
-        "Where the speech is, so you do not have to hunt for it. `L<n>` is the grid line — point at "
-        "it with `{\"in\": [n, indent], \"out\": [n, indent]}` and the words are filled in for you.\n"
+        "Where the speech is, so you do not have to hunt for it. Each row is "
+        "`dlg_id | L<grid line> | speaker cue | the words`.\n"
+        "**`dlg_id` is the line's identity — return it and nothing else.** Put it on the entry as "
+        "`\"dlg_id\": \"dlg_00025\"` and the pipeline fills in the words, the coordinates and the "
+        "speaker cue before anything reads them. Do not retype the text: a quoted line costs you "
+        "nothing to place and cannot drift from the source while you copy it. `L<n>` and the "
+        "coordinate form still work and mean the same line.\n"
         "**Record these in each scene's `dialogue`, edged to the speaker's `cast_age_state`.** The "
         "pointer is what you add and nothing else can: this listing knows which line was spoken and "
         "not which character id says it, nor what age or state they are in when they do. A line you "
@@ -612,6 +637,23 @@ def format_dialogue_index(candidates: list[dict[str, Any]], *, max_chars: int = 
         "pointer and the phase placing it has to guess.\n"
         f"{body}{note}\n"
     )
+
+
+def _grid_line_of_dlg_id(dlg_id: Any) -> int | None:
+    """`dlg_00025` -> 25. The id is the grid position, so this needs no lookup.
+
+    Deriving the id from position rather than from a counter is what makes it
+    stable across re-runs and resumes: the same line of the same source is
+    always the same id, so a phase resumed halfway can resolve what an earlier
+    one placed without carrying a table between them.
+    """
+    m = re.fullmatch(r"dlg_(\d+)", str(dlg_id or "").strip().lower())
+    return int(m.group(1)) if m else None
+
+
+def dlg_id_for_line(line: int) -> str:
+    """The identity of the spoken line at this grid position."""
+    return f"dlg_{int(line):05d}"
 
 
 def fill_dialogue_lines(obj: Any, grid: SourceGrid) -> int:
@@ -640,6 +682,15 @@ def fill_dialogue_lines(obj: Any, grid: SourceGrid) -> int:
     filled = 0
     if isinstance(obj, dict):
         if _looks_like_a_spoken_line(obj):
+            # A `dlg_id` is the whole pointer. Expand it into the coordinates
+            # this function already knows how to resolve, so the id costs the
+            # agent one short token and arrives here as the same excerpt it
+            # would have had to spell out.
+            dlg_id = obj.get("dlg_id") or obj.get("dialogue_id")
+            if isinstance(dlg_id, str) and dlg_id.strip() and not obj.get("excerpt"):
+                at = _grid_line_of_dlg_id(dlg_id)
+                if at is not None:
+                    obj["excerpt"] = {"in": [at, 0], "out": [at, 0], "cat": "dg"}
             text = obj.get("line")
             if not isinstance(text, str) or not text.strip():
                 excerpt = obj.get("excerpt") or obj.get("source_excerpt")
