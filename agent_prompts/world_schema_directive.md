@@ -36,6 +36,7 @@ Wrong (entities will be lost):
   "locations": [{
     "id": "loc_*",
     "name": "string",
+    "aliases": ["every other spelling the source uses for this place"],
     "description": "string (grounding overview of the main location — highest-level identity/feel)",
     "scale": {
       "enum": "world|galaxy|country|building|home|city|region|null",
@@ -88,6 +89,7 @@ Wrong (entities will be lost):
   "cast": [{
     "id": "cast_*",
     "name": "string",
+    "aliases": ["SPEAKER CUE", "short name", "nickname", "the full name if the id does not carry it"],
     "genotype": {
       "gender": "male|female|non_binary",
       "color": {"eyes": "", "hair": "", "skin": ""},
@@ -105,6 +107,7 @@ Wrong (entities will be lost):
   "props": [{
     "id": "prop_*",
     "name": "string",
+    "aliases": ["every other spelling the source uses for this object"],
     "appearance": {
       "states": [{"id": "state_*", "label": "string", "appearance": "string"}]
     },
@@ -125,6 +128,21 @@ Wrong (entities will be lost):
 - Outdoor-only: `"interior": null`. Indoor-only: `"exterior": null`. Mixed: both with at least one sub_location each.
 - When `scale.enum` is set and sufficient, `"custom": null`.
 - Main `description` is neutral base-state overview only (no cast, temporary props, story events).
+
+## Names and aliases (binding — you are the only phase that can declare them)
+
+Every id in this document is one you mint, and CANONICAL NAMING in the output mandate governs how.
+Two things are specific to this phase:
+
+- **`aliases` is required wherever the source uses more than one spelling** — on cast, locations and
+  props alike. The speaker cue, the short name, the nickname, the full name when the id does not
+  carry it. It is the only channel that makes downstream resolution deterministic rather than
+  inferred, and no later phase can add one: enrich, scenes, beats and frames all *point at* what you
+  declare here.
+- **Walk your own lists before you close the JSON.** Two entities that answer to the same word
+  resolve to neither, and you are the only phase that can see both at once. Where `Lyra Alsire` and
+  `Commander Lyron Alsire` share `Alsire`, give each a separating alias and list the shared surname
+  on neither.
 
 ## Cast ages (binding)
 - Never omit characters presented or implied by source; name or assign stable names.

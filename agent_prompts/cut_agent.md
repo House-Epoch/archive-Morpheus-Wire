@@ -117,6 +117,12 @@ lines in a whole trailer is plenty. Zero is respectable.
 Write what the camera sees in one moment: subject, action, and the one detail that makes it specific.
 Present tense. If you cannot picture it as a single frame, it is a summary, not a shot.
 
+**Shoot the character the pointer resolves to.** The `state_id` on a shot's `cast` entry already
+carries the wardrobe, hair, face and build for that moment — authored by the cast phase and read by
+whatever renders the shot. An `image` that names a different garment puts two outfits on one
+character across the cut, and nothing reconciles them. Describe what the shot *shows of* the
+appearance, and where the moment needs a different one, point at a different state.
+
 ## The failure to avoid
 
 Read your cut back before you return it. If it reads as *"first this happened, then this, then this,

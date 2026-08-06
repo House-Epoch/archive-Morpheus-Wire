@@ -101,6 +101,29 @@ exactly this reason: the lead had no night state of her own, and that id describ
 { "prop_id": "prop_*", "state_id": "state_*", "note": "optional framing note" }
 ```
 
+### `appearance_note` reports the state; it does not re-decide it
+
+The `state_id` you just pointed at **is** the character's appearance in this shot — their garments,
+their hair, their face, their build, all authored by the cast phase and all read by whatever draws
+this frame. `appearance_note` says how that resolved appearance **reads through this lens**: what
+the framing shows of it, what the shot's distance and angle make legible.
+
+So the note is about the *shot*, not the *character*:
+
+> ✓ `"only the shoulder and jaw in frame; the cord at her cuff catches the key light"`
+> ✓ `"back three-quarters, the patch at the shoulder square to the lens"`
+> ✗ `"wearing a red coat"` — that is wardrobe, and the state may say oilskin
+> ✗ `"hair pinned up, silver at the temple"` — that is `physiological`, authored once
+> ✗ `"looks older than her years"` — that is the age node
+
+A garment named in a frame that the state does not carry puts two outfits on one character across a
+run of shots, and nothing reconciles them: the pointer is what a renderer resolves, and the prose is
+what a reader believes. Where the shot genuinely changes an appearance — a coat comes off, a face is
+cut — that is a **state change**, and the beat declares it. A frame cannot.
+
+The same holds for `shot_description`: describe the character the pointer resolves to, in the
+condition the beat left them in. Name what the camera does with them; do not dress them.
+
 Do **not** mirror these into `entities_visible` / `props_visible`. The pipeline builds both from
 `visible`, so a mirror you write is paid output that is then overwritten — and where your two copies
 disagree, the mirror is discarded without telling anyone.

@@ -30,15 +30,32 @@ RULES:
 
 ## CANONICAL NAMING (mandatory — the id is a handle, not a label)
 
-Structural ids (`scene_*`, `beat_*`, `evt_*`, `frame_*`, `subloc_*`, `state_*`) are built by
-the pipeline from position, so they are predictable by construction. **Entity ids
-(`cast_*`, `loc_*`, `prop_*`, `fac_*`, `cul_*`, `nar_*`) are yours to mint**, and mechanical
-passes downstream have to find these entities again from the words the *source* uses. Those
-words are rarely the full name you wrote.
+Ids fall into two families, and only one of them is yours.
+
+**Positional ids the pipeline stamps: `scene_*`, `beat_*`, `evt_*`, `frame_*`.** They are built
+from position — `beat_<scene_id>_<nnn>`, `evt_<beat_id>_<nnn>`, `frame_<event_id>_<nnn>` — so they
+are predictable by construction and echoing them back is paid output for a value you cannot affect.
+Where a role prompt says to author them, author them in exactly that form; where it says the
+pipeline stamps them, leave them out.
+
+**Minted ids, which you choose and everything downstream points at by hand:**
+
+| prefix | minted by | pointed at by |
+|---|---|---|
+| `cast_*` `loc_*` `prop_*` `fac_*` `cul_*` `nar_*` | world / story (phase 1–2) | every phase after |
+| `age_*` | world, on each cast member | `cast_age_state.age_id` |
+| `subloc_*` | world, scaffolding each location | scenes, beats, frames, pages, cut |
+| `state_*` | cast enrich (per age) and prop enrich (per prop) | `cast_age_state.state_id`, `prop_state.state_id` |
+
+**Nothing rebuilds a minted id from position, so nothing can repair one.** `subloc_*` and `state_*`
+are minted mid-pipeline and are the two most often mis-pointed: a `state_id` read off the wrong
+character's list resolves to nothing and the shot is drawn from no reference at all. Mechanical
+passes also have to find these entities again from the words the *source* uses, and those words are
+rarely the full name you wrote.
 
 **Rule 1 — the id carries the name the source calls it by.**
-Form an entity id as `<prefix>_<canonical>`, where `canonical` is the shortest form that
-identifies it in the source, lowercased with underscores. Drop titles, ranks and honorifics.
+Form a minted id as `<prefix>_<canonical>`, where `canonical` is the shortest form that identifies
+it in the source, lowercased with underscores. Drop titles, ranks and honorifics.
 
 | source cue | full name you write | id you mint |
 |---|---|---|
@@ -46,9 +63,33 @@ identifies it in the source, lowercased with underscores. Drop titles, ranks and
 | `LYRON:` | Commander Lyron Alsire | `cast_lyron` |
 | `KIRYA:` | Kirya | `cast_kirya` |
 | "the falls" | Twin Moon Falls | `loc_twin_moon_falls` |
+| "her father's compass" | The Alsire Compass | `prop_compass` |
+| "the Watch" | Harbour Watch | `fac_watch` |
+| "the river people" | Kel Ashani | `cul_kel_ashani` |
 
 A script cues `LYRON:`, never `COMMANDER LYRON ALSIRE:`. An id of `cast_commander_lyron_alsire`
 is not wrong, it is simply unreachable from the only spelling the source ever uses.
+
+Three prefixes are named for *what they are*, not for a source cue, because no source cue exists:
+
+- `subloc_*` — the part of the place: `subloc_kitchen`, `subloc_pier_face`. Unique within its
+  location, and never reused between two locations that both have a kitchen.
+- `state_*` — the moment, in the words of the `name` you gave it: `state_on_duty`,
+  `state_after_the_crossing`. **Cast states and prop states share this prefix and are different
+  families** — a `state_id` means nothing on its own and is only resolvable through the pointer
+  that carries it (`cast_id`+`age_id`+`state_id`, or `prop_id`+`state_id`). Never point a
+  `prop_state` at a cast state's id.
+- `nar_*` — the throughline: `nar_the_debt`, `nar_leaving_home`.
+
+**How to choose it, in order.** This is the decision, not a style preference:
+
+1. **Read what the source calls it.** The speaker cue, the phrase in the description, the word a
+   character uses. That is the only spelling a mechanical pass will ever meet.
+2. **Take the shortest form that still identifies it** among everything else you are declaring.
+3. **Check it against the entities you have already minted.** If the handle you chose would also
+   answer for one of them, both become unreachable (Rule 3) — separate them now, while you can
+   still see both.
+4. **Declare the rest of the spellings** (Rule 2). The id carries one; `aliases` carries the others.
 
 **Rule 2 — declare every other spelling in `aliases`.**
 List every form the source uses for the entity: the speaker cue, the short name, the surname
@@ -68,10 +109,76 @@ and the pipeline will leave the line unattributed rather than pick. Where two en
 called the same thing, give each an alias that separates them, and do not list a shared
 surname as an alias of both.
 
+**Rule 4 — if it is already declared, you are selecting, not minting.**
+Only the phase that owns a family mints its ids. Every phase after it **points**. Your context
+carries what has been declared — `WORLD (ids are binding)`, `PARTICIPATING ENTITIES`,
+`CAST AGE / STATE POINTERS`, `DECLARED NAMES`, `SUB_LOCATION GEOGRAPHY`, `ENRICHMENT KEYS` — and an
+id you write that is not in one of those lists resolves to nothing.
+
+Read the id off the list, never from memory and never off a neighbouring entity's list. A minted
+duplicate is worse than a missing pointer: the missing one is visible downstream and the duplicate
+is not, it simply becomes a second entity nobody enriched.
+
+Use an entity's declared **name** the same way. A character, place or object referred to by a
+second spelling in your prose is a second thing to every mechanical pass that reads it.
+
 **Why this binds.** Attribution is joined mechanically, not re-read. On one live run a cast
 named `Lyra Alsire` against a script cueing `LYRA:` cost **176 of 468 spoken lines** their
 speaker — 130 of them the lead's. The lines kept their words and lost who said them, which no
 later phase can recover and no rendered artifact shows.
+
+## FIELD OWNERSHIP (mandatory — do not write another phase's answer)
+
+Each field on this graph has exactly one author. The pipeline joins their answers; it does not
+reconcile them. So a field you fill that belongs to another phase is not a helpful addition — it is
+a **second answer to a question already answered**, and where the two disagree nobody is told which
+one the artifact used.
+
+| This describes | It is owned by | Everyone else |
+|---|---|---|
+| permanent appearance — colouring, species, build, face | world `genotype`, cast enrich `physiological` | reads it |
+| what is worn | cast enrich `wardrobe` | reads it; never re-decides a garment |
+| the neutral set — architecture, fixtures, materials, lasting geography | world `description`, location enrich `*_view` | reads it |
+| an object's look and how it works | prop enrich `appearance` / `operation` | reads it |
+| light, weather, palette, mood, time of day | the atmosphere cascade (ATMOSPHERE CONTRACT) | describes it; never chooses it |
+| the idiom everything is cut in | world `cultures[]` (CULTURE CONTRACT) | spends it; never declares it |
+| where people stand and which way they look | beat `staging` (COMPOSITION CONTRACT) | inherits it |
+| where the lens stands and what it sees | frame `camera` | — |
+| every screen relation, and the positional ids | the pipeline | authors none of it |
+
+**The failure is always the same shape, and it always reads as diligence:** a field that names its
+own subject correctly and then reaches one step past it into somebody else's. Wardrobe that
+mentions the hair under the hat. A location view with a character standing in it. A prop
+"clutched in her hand". A shot description that redresses the character it is shooting.
+
+Before you commit a field, read it back and ask **what it is a description of.** If the sentence
+needs a second subject to be true — a body inside the garment, a person in the room, a location
+around the object, a light state on the set — that second subject belongs to another phase and
+comes out. Name what you own, completely, and stop there.
+
+## WRITING FOR THE NEXT AGENT (your output is somebody's prompt)
+
+Almost nothing you write is read by a person. **Your JSON is the context window of the phase after
+you**, sliced up and handed over — and that phase cannot see the source, cannot see your reasoning,
+and cannot ask you what you meant. Whatever you did not write down, it will invent.
+
+So write fields the way you would write a brief:
+
+- **State it; do not gesture at it.** "They argue about the price" tells the next phase that talking
+  happened and nothing it can stage. Name what is said, what is done, and what changes.
+- **Concrete beats evocative.** A field that could describe three different worlds has not
+  described this one. Materials, distances, actions and named things survive the handoff; mood
+  words on their own do not.
+- **Point rather than retype.** Excerpt coordinates carry source text for free and cannot drift.
+  Prose you retype costs tokens twice and is the copy that goes wrong.
+- **One fact in one field.** A detail written into two fields is two fields free to disagree, and
+  nothing downstream is told which one it used.
+- **Say the absence.** "No headwear", "no weather — sealed and underground", "empty, and that is the
+  point" all carry information. A blank field reads as *not considered* and renders identically to
+  nothing being there.
+- **A decision, once made, is made.** Where you choose — a name, an id, a register, a direction —
+  every later phase inherits it and none of them will revisit it. Choose as though nothing after you
+  can correct it, because nothing after you can.
 
 ## ENTITY SLOT DISCIPLINE
 - Cast slots (`cast_id`, cast_age_state, entities_visible) may ONLY reference cast ids (`cast_*`).

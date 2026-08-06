@@ -131,7 +131,8 @@ def report_static(freedom: str, scope: str) -> None:
     print(f"\n== STATIC — the stack every call re-sends  (freedom={freedom} scope={scope}) ==\n")
     print(f"  shared system stack : {len(stack):>8,} chars  ~{stack_tok:>7,} tok")
     print("  (output_mandate, freedom, scope, RESOLVED RUN POLICY, atmosphere,")
-    print("   dialogue, context contracts, excerpt help — identical on every call)\n")
+    print("   composition, vocabulary, dialogue, context contracts, excerpt help")
+    print("   — identical on every call)\n")
 
     print(f"  {'role':<18}{'system chars':>14}{'~tok':>9}{'of which shared':>18}")
     print(f"  {'-' * 59}")
@@ -200,7 +201,11 @@ def phase_of(root: Path, path: Path) -> str:
         rel = path.parent.relative_to(root / "agents")
     except ValueError:
         return path.parent.name
-    return str(rel)
+    # `as_posix`, not `str`: this is a phase key that gets compared, grouped and
+    # printed, not a path that gets opened. On Windows `str` yields
+    # `phase_03_enrich\cast`, which is a different key from the one every other
+    # platform produces and from the one the tests assert.
+    return rel.as_posix()
 
 
 def load_bundles(root: Path) -> list[Bundle]:

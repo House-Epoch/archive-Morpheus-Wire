@@ -9,6 +9,7 @@ Treat the supplied material as a deterministic slice of one coalescent DAG. Do n
 - `DIRECT TARGET` — the only node or node collection you may create or enrich in this call.
 - `ANCESTORS` — binding parent nodes. Preserve their ids and established facts.
 - `PARTICIPATING ENTITIES` — only graph nodes edged to the target. Reference those stable ids; do not mint replacements.
+- `DECLARED NAMES` — every word that reaches a minted entity id: the ids, the declared names and the aliases, per family. **Select from it.** A handle marked as shared reaches two entities and therefore resolves to neither; use the id instead. Where this block is present, an id you write that is not in it reaches nothing.
 - `ADJACENT CONTINUITY` — read-only prior/following context. Use it to preserve state, time, blocking, and causality without duplicating it.
 - `ORIGINAL SOURCE EXCERPT GRID` — coordinate-resolved source evidence for sliced calls. Do not claim support from unseen source text.
 - `THIS CALL` — the part of the slice that belongs to this call alone: the direct target, the entities and continuity resolved for it, and any staging or per-call material it is held to. Everything above it is shared with the sibling calls of the same parent. Ids you would otherwise stamp are set by the pipeline, which knows which node it asked about.

@@ -249,6 +249,14 @@ makes it specific. You are briefing an artist, not a cinematographer — no lens
 `"Mei's hand tightens on the go stone, knuckles pale against the lacquer"` is a panel.
 `"they play the game"` is not.
 
+**Draw the character the pointer resolves to.** The `state_id` on a panel's `cast` entry already
+carries what that person wears, how their hair sits, and what their face and build are — authored
+once by the cast phase and read by whoever draws this page. An `image` that names a different
+garment puts two outfits on one character across a page, and nothing reconciles them: the pointer is
+what an artist resolves and the prose is what a reader believes. Say what the panel *shows of* the
+appearance — a cuff catching the light, a hem soaked to the knee — and where the story genuinely
+changes it, declare `state_changes` and point at the new state instead.
+
 Where the register matters, say it as **drawing**, not as lighting: heavy blacks, open line, flat
 colour, hatching, spot blacks. The resolved atmosphere gives you palette and light — express it as a
 choice an artist makes with ink, because that is what a page is made of.
@@ -362,4 +370,11 @@ it, so plan it where the reader turns into it.
 - Point `state_id` at the appearance state that fits the moment. A character changes state when the
   story changes them, not between panels.
 - `image` is one concrete visual moment. Not a summary of a sequence, not "they discuss the plan".
+- `pace` is **one term from the scale**, slowest to fastest: `still · suspended · slow · measured ·
+  deliberate · building · quick · urgent · breakneck`. It is read back numerically to measure the
+  issue's rhythm, so a word off the scale — "brisk", "tense", "a held moment" — carries no weight
+  and drops that page out of the measurement entirely. Lead with the term; a qualifier after it is
+  read. And the point is the **difference** between pages: if the column reads the same all the way
+  down the issue, the pacing was filled in rather than composed.
+- `view` and `style` are closed lists too — see the VOCABULARY CONTRACT above.
 - `assumptions` records anything you inferred that the graph did not state.

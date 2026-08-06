@@ -139,6 +139,19 @@ class AgentBase:
                 # the checker. One contract in the stable prefix, in the same
                 # six-direction units the checkers measure in.
                 self.read_prompt("composition_contract.md"),
+                # The controlled vocabularies, in one place, because the failure
+                # they cause is silent. `normalize_role`, `pace_weight`,
+                # `normalize_facing_direction` and the lettering styles all return
+                # None for a term off their list — so an off-list value is not a
+                # slightly-wrong value, it is an absent one, and the artifact
+                # looks the same either way. Stating them was previously each
+                # role prompt's own business and three of them did not: the
+                # scene prompt never named `UNIT_ROLES` while emitting `role`,
+                # never named the six directions while its own example emits
+                # `view`, and the page prompt never named `PACE_SCALE` while its
+                # `pace` becomes the beat weight the piece is measured on.
+                # One list in the stable prefix, checked against the code.
+                self.read_prompt("vocabulary_contract.md"),
                 # Every phase that can carry a spoken line gets the same three
                 # rules — point at source rather than retyping it, place a line
                 # on the moment that speaks it, lose none of them. Kept as one

@@ -200,8 +200,16 @@ Rules that decide whether the units are usable:
   has to carry its own context.
 - **Vary `view` across consecutive units.** Pointing the camera the same way five times running
   flattens the space. In a two-hander, alternate — each speaker gets a different background.
-- **`role` is the job the moment does**, not a shot size. `dialogue` means *this moment exists
-  because someone speaks*.
+- **`role` is the job the moment does**, not a shot size. It is one of exactly seven terms —
+  `establishment · motion · action · dialogue · reaction · weight · transition` — and a word off
+  that list leaves the unit un-roled and out of the rhythm check, which is most of what units are
+  for. `dialogue` means *this moment exists because someone speaks*; `weight` means *the scene needs
+  this to land before it moves on*.
+- **`view` is one of the six directions** — `northwest · north · northeast · southeast · south ·
+  southwest` — the same vocabulary as the sub_location's `*_view` fields it selects among. "Left",
+  "behind her" and "wide" resolve to no direction and the unit points at no part of the set. Leave
+  it off entirely for a moment with no particular direction; that is honest, and inventing one is
+  not.
 - **`source_span`** carries the verbatim source text a unit came from, where the source has one.
   Nothing downstream can recover it.
 

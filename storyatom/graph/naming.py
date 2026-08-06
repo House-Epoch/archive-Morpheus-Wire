@@ -68,10 +68,17 @@ def slug(value: Any) -> str:
     return re.sub(r"[^a-z0-9]+", "_", str(value or "").lower()).strip("_")
 
 
+# Articles are dropped from the front for the same reason titles are: they are
+# not part of the name. "The Alsire Compass" otherwise answers to `the`, which is
+# both a handle no source cue would ever mean and — since two entities named
+# "The …" would each claim it — a collision that makes both refuse.
+_LEADING_NOISE = _TITLES | {"the", "a", "an"}
+
+
 def name_tokens(value: Any) -> list[str]:
-    """A name's words, lowercased, with leading titles dropped."""
+    """A name's words, lowercased, with leading titles and articles dropped."""
     parts = [p for p in re.split(r"[^a-z0-9]+", str(value or "").lower()) if p]
-    while parts and parts[0] in _TITLES:
+    while parts and parts[0] in _LEADING_NOISE:
         parts = parts[1:]
     return parts
 
@@ -183,6 +190,17 @@ def resolve_speaker(
     return resolve_entity(token, cast, prefix="cast_")
 
 
+# The entity families that carry minted ids, and the prefix each id starts with.
+# Order is the order they are declared in, which is the order they read best in.
+FAMILY_PREFIX: tuple[tuple[str, str], ...] = (
+    ("cast", "cast_"),
+    ("locations", "loc_"),
+    ("props", "prop_"),
+    ("factions", "fac_"),
+    ("cultures", "cul_"),
+)
+
+
 def canonical_report(entities: list[dict[str, Any]], *, prefix: str = "") -> list[dict[str, Any]]:
     """Every name an entity can be reached by, and every clash between them.
 
@@ -211,3 +229,76 @@ def canonical_report(entities: list[dict[str, Any]], *, prefix: str = "") -> lis
             h for h in row["handles"] if len(set(seen.get(h, []))) > 1
         )
     return rows
+
+
+def world_naming_report(world: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """`canonical_report` across every family the world phase mints.
+
+    One call so the run has a single artifact answering "what can be reached by
+    what", and so the clash list is computed *within* a family rather than
+    across all of them — `cast_watch` and `fac_watch` both answering to "watch"
+    is not a collision, because nothing resolves a speaker cue against factions.
+    """
+    return {
+        family: canonical_report(
+            [e for e in (world.get(family) or []) if isinstance(e, dict)],
+            prefix=prefix,
+        )
+        for family, prefix in FAMILY_PREFIX
+    }
+
+
+def naming_clashes(report: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    """The handles that resolve to nobody, one row each, ready to be logged."""
+    out: list[dict[str, Any]] = []
+    for family, rows in report.items():
+        owners: dict[str, list[str]] = {}
+        for row in rows:
+            for handle in row.get("shared") or []:
+                owners.setdefault(handle, []).append(str(row.get("id")))
+        for handle, ids in sorted(owners.items()):
+            out.append({"family": family, "handle": handle, "ids": sorted(ids)})
+    return out
+
+
+def format_declared_names(report: dict[str, list[dict[str, Any]]], *, max_chars: int = 24_000) -> str:
+    """The report as a prompt block, or nothing when there is nothing to declare.
+
+    The same argument as the cast/state pointer block one level up: a phase is
+    already handed the entity nodes, but not which *words* reach them, and not
+    which words reach two of them and therefore reach neither. The second is the
+    part no agent can derive from its own slice — it needs every sibling at once,
+    and only the world phase ever had that.
+    """
+    lines: list[str] = []
+    any_clash = False
+    for family, rows in report.items():
+        if not rows:
+            continue
+        lines.append(f"### {family}")
+        for row in rows:
+            handles = ", ".join(row.get("handles") or [])
+            shared = row.get("shared") or []
+            note = f"   [!] resolves to nobody: {', '.join(shared)}" if shared else ""
+            any_clash = any_clash or bool(shared)
+            lines.append(f"{row.get('id')} | {row.get('name')} | {handles}{note}")
+    if not lines:
+        return ""
+    body = "\n".join(lines)
+    if len(body) > max_chars:
+        body = body[:max_chars].rsplit("\n", 1)[0] + "\n[... listing truncated ...]"
+    warning = (
+        "\nA `[!]` handle is shared by two entities in its family, so it identifies neither and the "
+        "pipeline declines to guess. Use the id, or one of that entity's unshared handles.\n"
+        if any_clash
+        else ""
+    )
+    return (
+        "\n## DECLARED NAMES (binding — the words that reach each id)\n"
+        "Every spelling a mechanical pass will match against these entities: their ids, their "
+        "declared names, and their aliases. **Select from this list.** A name you write that is not "
+        "here reaches the entity only by luck, and an id that is not here reaches nothing at all.\n"
+        + body
+        + "\n"
+        + warning
+    )

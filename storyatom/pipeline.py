@@ -84,6 +84,9 @@ class PipelineOrchestrator:
         # The dress idiom every wardrobe is cut in. None means "not yet read";
         # an empty list is a world that declared no cultures.
         self._world_cultures: list[dict[str, Any]] | None = None
+        # Handle table per entity family, cached like the two above. None means
+        # "not yet read"; an empty mapping is a world that declared nothing.
+        self._naming_report: dict[str, list[dict[str, Any]]] | None = None
         self._references: dict[str, list[dict[str, Any]]] | None = None
 
     def _status(self) -> dict[str, Any]:
@@ -147,6 +150,30 @@ class PipelineOrchestrator:
                 log.warning("Could not load world cultures from %s", P.GRAPH_WORLD, exc_info=True)
                 self._world_cultures = []
         return self._world_cultures
+
+    def _declared_names_block(self) -> str:
+        """Every word that reaches a minted id, as a prompt block.
+
+        Cached and disk-backed like the atmosphere and culture registers, so a
+        partial phase plan starting at scenes still receives it. Recomputed from
+        `world.json` when the artifact is absent — a run made before this
+        existed, or one whose world phase was skipped, should still get the
+        table rather than silently dropping the block.
+        """
+        from storyatom.graph.naming import format_declared_names, world_naming_report
+
+        if self._naming_report is None:
+            try:
+                if self.project.exists(P.GRAPH_NAMES):
+                    self._naming_report = self.project.read_json(P.GRAPH_NAMES)
+                elif self.project.exists(P.GRAPH_WORLD):
+                    self._naming_report = world_naming_report(self.project.read_json(P.GRAPH_WORLD))
+                else:
+                    self._naming_report = {}
+            except Exception:
+                log.warning("Could not load the naming report", exc_info=True)
+                self._naming_report = {}
+        return format_declared_names(self._naming_report)
 
     def _culture_block(self, node: dict[str, Any] | None, *, dresses: bool = True) -> str:
         """The cultures this entity belongs to, as a prompt block."""
@@ -746,6 +773,21 @@ class PipelineOrchestrator:
             log.info("WORLD %s: %s", remark["code"], remark["message"])
         self._references = None
 
+        # What each minted id can be reached by. This is the only phase that can
+        # compute it — every phase after receives a slice, and a clash is a fact
+        # about two entities at once. `canonical_report` existed and was called
+        # by nothing, so the handle table its docstring promised "written into
+        # the run" was neither on disk nor in any prompt.
+        from storyatom.graph.naming import naming_clashes, world_naming_report
+
+        self._naming_report = world_naming_report(data)
+        self.project.write_json(P.GRAPH_NAMES, self._naming_report)
+        for clash in naming_clashes(self._naming_report):
+            log.info(
+                "WORLD naming.clash %s %r reaches %s — resolves to neither",
+                clash["family"], clash["handle"], ", ".join(clash["ids"]),
+            )
+
         self.agents.dump_phase("world", data, P.GRAPH_WORLD)
         self.project.update_status(progress_pct=22)
         return data
@@ -1209,6 +1251,12 @@ class PipelineOrchestrator:
                 },
                 ensure_ascii=False,
             )[:100_000]
+            # Which *words* reach those ids. The nodes above carry `aliases`
+            # inside their JSON, but nothing says these are the spellings a
+            # mechanical pass matches on, and nothing can say — from a single
+            # node — that a handle is shared with a sibling and therefore
+            # resolves to neither. Same argument as the pointer block below.
+            + self._declared_names_block()
             + "\n## STORY\n"
             + json.dumps(story, ensure_ascii=False)[:80_000]
             # Cast age/state ids, not just enrichment key names. Scenes are required
@@ -1580,6 +1628,7 @@ class PipelineOrchestrator:
                 },
                 ensure_ascii=False,
             )[:100_000]
+            + self._declared_names_block()
             # The whole story doc, as the scene phase gets — not a hand-picked
             # subset. A cut that cannot see the time span or the themes is
             # choosing images without knowing what the piece is about.
@@ -1830,6 +1879,7 @@ class PipelineOrchestrator:
                 },
                 ensure_ascii=False,
             )[:100_000]
+            + self._declared_names_block()
             + "\n## STORY\n"
             + json.dumps(story, ensure_ascii=False)[:80_000]
             + "\n## SEQUENCES (scene_id groups your pages; run them in this order)\n"
