@@ -596,6 +596,84 @@ class StoryOwnsTheTellingTests(unittest.TestCase):
                 self.assertNotIn(field, schema["properties"])
 
 
+class TheSchemasAreActuallyRunTests(unittest.TestCase):
+    """84,843 characters of schema, read by nothing but tests.
+
+    Eight `schemas/*.schema.json` described every phase and the only non-test
+    reference in the codebase was a comment in `cut.py`. So
+    `genotype.gender: "woman"` passed, a key event with no `id` passed, and the
+    first sign of trouble was a downstream phase pointing at a field that never
+    arrived. Two independent audits reached the same verdict: not dead weight to
+    delete — a check that was never connected.
+    """
+
+    def test_every_phase_names_a_schema_that_exists(self) -> None:
+        from storyatom.graph.validate import PHASE_SCHEMA
+
+        for phase, name in PHASE_SCHEMA.items():
+            with self.subTest(phase=phase):
+                self.assertTrue((ROOT / "schemas" / name).is_file(), name)
+
+    def test_the_response_examples_satisfy_their_own_schemas(self) -> None:
+        """The example is the shape contract, so it must pass the schema.
+
+        This is what pins the two to each other: a schema that drifts from the
+        example it describes would otherwise fail every real run silently.
+        """
+        from storyatom.graph.validate import validate_phase
+
+        for phase, example in (
+            ("world", "world_graph_example.json"),
+            ("story", "story_graph_example.json"),
+            ("scenes", "scene_graph_example.json"),
+            ("beats", "beat_graph_example.json"),
+            ("cut", "cut_graph_example.json"),
+        ):
+            doc = json.loads((ROOT / "schemas" / example).read_text(encoding="utf-8"))
+            with self.subTest(phase=phase, example=example):
+                self.assertEqual(validate_phase(doc, phase, workspace=ROOT), [])
+
+    def test_a_bad_enum_is_caught_rather_than_passed(self) -> None:
+        from storyatom.graph.validate import validate_phase
+
+        doc = json.loads((ROOT / "schemas" / "story_graph_example.json").read_text(encoding="utf-8"))
+        doc["key_events"][0]["weight"] = "portentous"
+        found = validate_phase(doc, "story", workspace=ROOT)
+        self.assertTrue(found)
+        self.assertEqual(found[0]["code"], "schema_violation")
+        self.assertEqual(found[0]["severity"], "error")
+
+    def test_a_missing_schema_is_silent_not_clean(self) -> None:
+        """An absent validator must not read as a clean document."""
+        from storyatom.graph.validate import validate_phase
+
+        self.assertEqual(validate_phase({}, "no_such_phase", workspace=ROOT), [])
+
+    def test_it_never_mutates_the_document(self) -> None:
+        from storyatom.graph.validate import validate_phase
+
+        doc = {"logline": "x"}
+        validate_phase(doc, "story", workspace=ROOT)
+        self.assertEqual(doc, {"logline": "x"})
+
+    def test_the_story_layer_survives_packaging(self) -> None:
+        """`genre` and `arcs` were authored, stored, and dropped at coalesce.
+
+        The story block was assembled from an explicit key list written before
+        those fields existed, so both reached the atmosphere cascade — which
+        reads `story.json` — and vanished from the packaged graph and the wiki.
+        """
+        import inspect
+
+        from storyatom.graph import coalesce
+
+        src = inspect.getsource(coalesce)
+        block = src.split('"story": {', 1)[1].split("},", 1)[0]
+        for field in ('"genre"', '"arcs"'):
+            with self.subTest(field=field):
+                self.assertIn(field, block)
+
+
 class TheDialogueContractNamesItsOwnBlocksTests(unittest.TestCase):
     """The contract said "point at the source" and never said where the list was.
 

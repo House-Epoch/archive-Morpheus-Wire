@@ -215,6 +215,13 @@ class AgentBase:
         # of the per-call material.
         source_is_call_scoped: bool = False,
         schema_example: str | None = None,
+        # Which `schemas/*.schema.json` describes this call's response. The
+        # schemas existed and were read by nothing; validating here — on the raw
+        # response, before any normaliser has added a legacy alias or flattened
+        # a pointer — is the only place they describe exactly what is in front
+        # of them. Reported, never raised: a phase that produced usable content
+        # with one bad enum should not lose the run.
+        validate_as: str | None = None,
         policy: RunPolicy | None = None,
     ) -> dict[str, Any]:
         effective_policy = policy or resolve_policy(freedom, scope)
@@ -410,6 +417,7 @@ class AgentBase:
             data = parse_json_loose(result.content)
             if not isinstance(data, dict):
                 raise AgentError("Top-level JSON must be an object")
+            self._validate(data, validate_as, role)
             return data
         except Exception as first_err:
             repaired = await self._repair(
@@ -474,6 +482,28 @@ class AgentBase:
             temperature=self.TEMPERATURE,
             max_tokens=max_tokens,
         )
+
+    def _validate(self, data: dict[str, Any], phase: str | None, role: str) -> None:
+        """Check a raw response against its schema and log what fails.
+
+        Logged rather than returned because `run_json` hands back the document
+        itself and every caller normalises it immediately; a phase that wants
+        these in its remark stream reads them from `validate_phase` directly.
+        """
+        if not phase:
+            return
+        from storyatom.graph.validate import validate_phase
+
+        found = validate_phase(data, phase, workspace=self.config.workspace_root)
+        for flag in found:
+            log.warning("%s schema_violation %s — %s", role, flag["path"], flag["message"])
+        if found:
+            self.project.update_status(
+                provider_note=(
+                    f"{role}: {len(found)} schema violation(s) against "
+                    f"{phase} — see the log for paths"
+                )
+            )
 
     def _record_usage(self, role: str, result: LlmResult) -> None:
         from storyatom.usage.calculator import enrich_call_record

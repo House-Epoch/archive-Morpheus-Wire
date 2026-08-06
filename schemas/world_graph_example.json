@@ -349,7 +349,20 @@
       ],
       "function": "ties a hull to the pier cleats; carried coiled over the shoulder between berths",
       "operation": "flaked into a coil, thrown, then figure-eighted onto the cleat horn",
-      "appearance": "three-strand hemp gone dark and stiff with salt, whipped at both ends with waxed twine",
+      "appearance": {
+        "states": [
+          {
+            "id": "state_rope_coiled",
+            "label": "coiled",
+            "appearance": "three-strand hemp gone dark and stiff with salt, whipped at both ends with waxed twine"
+          },
+          {
+            "id": "state_rope_paid_out",
+            "label": "paid out",
+            "appearance": "the same three-strand hemp run out slack across the boards, kinks standing where it was flaked"
+          }
+        ]
+      },
       "source_excerpt": {
         "in": [
           9,
