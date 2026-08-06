@@ -14,9 +14,11 @@ const FORM_LABELS: Record<WorkspaceOutputItem['form'], string> = {
   video: 'Video',
   comic: 'Comic',
   images: 'Images',
+  reference: 'Reference',
 };
 
-const FORM_ORDER: Array<WorkspaceOutputItem['form']> = ['video', 'comic', 'images'];
+// Scope deliverables first, then the reference material every project has.
+const FORM_ORDER: Array<WorkspaceOutputItem['form']> = ['video', 'comic', 'images', 'reference'];
 
 function itemIcon(item: WorkspaceOutputItem) {
   if (item.kind === 'video') return <Film size={16} />;

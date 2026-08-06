@@ -851,7 +851,9 @@ export interface DialogueCoverageReport {
 // on-disk truth so pending deliverables render without inventing downloads.
 export interface WorkspaceOutputItem {
   id: string;
-  form: 'video' | 'comic' | 'images';
+  // `reference` is the material every project has regardless of scope — the
+  // script, the Story Atom wiki, the bible's rendered entity media.
+  form: 'video' | 'comic' | 'images' | 'reference';
   scope: ProjectScope | null;
   kind: 'video' | 'archive' | 'document';
   label: string;

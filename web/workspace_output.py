@@ -44,6 +44,58 @@ def comic_export_rels(project_dir: Path) -> dict[str, str | None]:
     return {"pagesZip": first("*_comic_pages.zip"), "pdf": first("*_comic.pdf")}
 
 
+def wiki_pdf_rel(project_dir: Path) -> str | None:
+    """The Story Atom wiki harvested into ``reports/``, when one was produced.
+
+    `storyatom.adapter.package_wiki` copies it to ``reports/<slug>_wiki.pdf``;
+    the slug comes from the project name, so it is matched by shape rather than
+    re-derived.
+    """
+    reports = project_dir / "reports"
+    matches = sorted(reports.glob("*_wiki.pdf")) if reports.is_dir() else []
+    return matches[0].relative_to(project_dir).as_posix() if matches else None
+
+
+def _entity_reference_count(graph: dict[str, Any]) -> int:
+    """Rendered reference images across the bible, deduplicated by path.
+
+    Mirrors `export_archives.entity_reference_entries`: the media hangs off
+    states, cast ages and location camera views, never off the entity node.
+    """
+    seen: set[str] = set()
+
+    def take(values: Any) -> None:
+        for value in values or []:
+            text = str(value or "").strip()
+            if text:
+                seen.add(text)
+
+    def states_of(item: Any) -> list[dict[str, Any]]:
+        return [state for state in (item.get("states") or []) if isinstance(state, dict)]
+
+    for member in graph.get("cast") or []:
+        if isinstance(member, dict):
+            for state in states_of(member):
+                take(state.get("reference_artifact_ids"))
+    for age in graph.get("ages") or []:
+        if isinstance(age, dict):
+            take(age.get("reference_artifact_ids"))
+            for state in states_of(age):
+                take(state.get("reference_artifact_ids"))
+    for location in [*(graph.get("locations") or []), *(graph.get("sublocations") or [])]:
+        if isinstance(location, dict):
+            for state in states_of(location):
+                take(state.get("reference_artifact_ids"))
+            for view in location.get("camera_views") or []:
+                if isinstance(view, dict):
+                    take([view.get("asset_path")])
+    for prop in graph.get("props") or []:
+        if isinstance(prop, dict):
+            for state in states_of(prop):
+                take(state.get("reference_artifact_ids"))
+    return len(seen)
+
+
 def _output_item(
     *,
     item_id: str,
@@ -219,5 +271,52 @@ def build_workspace_output(
                 error=comic_error,
             )
         )
+
+    # Reference deliverables: everything the project authored that is not the
+    # scope's headline artifact. These are listed whenever they exist, for
+    # every scope — a wiki, a script and a bible of rendered entity media are
+    # the same things whether the project ships a film, an issue or a cut, and
+    # gating them behind the render stage meant a project could sit on all
+    # three for hours with an Output tab that said it had nothing.
+    script_text = str(snapshot.get("scriptText") or "").strip()
+    outputs.append(
+        _output_item(
+            item_id="script-md",
+            form="reference",
+            scope=None,
+            kind="document",
+            label="Script",
+            description="The authored script in story order, as the Script tab renders it.",
+            url=f"/api/projects/{project_id}/script.md" if script_text else None,
+        )
+    )
+    wiki_rel = wiki_pdf_rel(project_dir)
+    outputs.append(
+        _output_item(
+            item_id="wiki-pdf",
+            form="reference",
+            scope=None,
+            kind="document",
+            label="Project wiki",
+            description="Story Atom's wiki for the project: world, cast, locations and continuity.",
+            url=_project_file_url(project_dir, wiki_rel),
+        )
+    )
+    entity_count = _entity_reference_count(graph)
+    outputs.append(
+        _output_item(
+            item_id="entities-zip",
+            form="reference",
+            scope=None,
+            kind="archive",
+            label="Bible media ZIP",
+            description=(
+                "Every rendered cast, location and prop reference — wardrobe and age "
+                "variants included — foldered by kind, plus an entity_index.json manifest."
+            ),
+            url=f"/api/projects/{project_id}/bible/entities.zip" if entity_count else None,
+            count=entity_count,
+        )
+    )
 
     return {"projectId": project_id, "scopes": scopes, "outputs": outputs}

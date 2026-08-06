@@ -257,6 +257,12 @@ const REFERENCE_GENERATION_COMPLETE_STATUSES = new Set<ProjectStatus>([
 
 export function isTabUnlocked(tabId: TabType, status?: ProjectStatus | null): boolean {
   if (tabId === 'outline') return true;
+  // Output is not a phase. It reads whatever the project has right now — the
+  // script, the wiki, the bible's rendered media, frames, pages, clips — and
+  // an item it cannot offer renders as pending rather than as a locked tab.
+  // Gating it on the render window meant a project sitting on a finished
+  // script, a wiki and a full bible reported an Output tab with nothing in it.
+  if (tabId === 'output') return true;
   // Pages is the comic stage-6 render; it unlocks on the same gate as video.
   if (tabId === 'pages') return isTabUnlocked('video', status);
   if (!status) return false;
@@ -267,10 +273,7 @@ export function isTabUnlocked(tabId: TabType, status?: ProjectStatus | null): bo
   // beats, so it opens on the same gate.
   if (tabId === 'script' || tabId === 'cut') return SCRIPT_UNLOCKED_STATUSES.has(status);
   if (tabId === 'storyboard') return STORYBOARD_UNLOCKED_STATUSES.has(status);
-  // Output shares the video unlock window: Stage 6 deliverables (final
-  // video, zips, comic pages/PDF) only start existing once media
-  // generation runs, for every scope mix.
-  if (tabId === 'video' || tabId === 'output') return VIDEO_UNLOCKED_STATUSES.has(status);
+  if (tabId === 'video') return VIDEO_UNLOCKED_STATUSES.has(status);
   return false;
 }
 
@@ -345,12 +348,18 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
     case 'pages':
       return (ctx.comicPages || []).some((page) => Boolean(page.imageUrl));
     case 'output':
-      // Any downloadable deliverable: the final video, at least one clip
-      // (clips zip), or at least one frame image (images zip — also the
-      // floor for comic-scope projects, whose pages compose frame renders).
+      // Anything the project can hand back right now. The render deliverables
+      // are the last to arrive, not the first: a script and an entity pass
+      // exist long before a clip does, and treating the final video as the
+      // floor left the tab reading empty on a project with plenty to download.
       return (
         Boolean(ctx.finalExport) ||
+        Boolean((ctx.scriptText ?? '').trim()) ||
+        ctx.cast.length > 0 ||
+        ctx.locations.length > 0 ||
+        ctx.props.length > 0 ||
         ctx.timelineFrames.some((f) => f.videoUrl) ||
+        (ctx.comicPages || []).some((page) => Boolean(page.imageUrl)) ||
         ctx.storyboardFrames.some((f) => f.imageUrl || f.thumbnailUrl)
       );
     default:
@@ -379,7 +388,7 @@ export function tabUnlockHint(tabId: TabType): string {
     case 'pages':
       return 'Pages unlock once the comic page render finishes after the timeline gate.';
     case 'output':
-      return 'Output unlocks once media generation produces downloadable deliverables.';
+      return 'Output lists everything the project can hand back so far, and fills in as each deliverable renders.';
     default:
       return 'Not available yet.';
   }

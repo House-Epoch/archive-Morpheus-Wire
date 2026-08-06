@@ -468,6 +468,103 @@ def frame_image_entries(graph: NarrativeGraphV5) -> list[ArchiveEntry]:
     return entries
 
 
+def entity_reference_entries(graph: NarrativeGraphV5) -> list[ArchiveEntry]:
+    """Every rendered reference image the bible holds, foldered by entity kind.
+
+    The media hangs off the states, not the entity: `CastNode`, `LocationNode`
+    and `PropNode` carry no artifact of their own, and every rendered image is
+    on an `EntityState`, a `CastAgeNode`, or a location's `camera_views`. That
+    is the wardrobe, age and view coverage that makes a character or a place
+    recognisable across a scene, and the only way to reach any of it was one
+    image at a time through the entity tabs.
+
+    Deduplicated by source path: a state that was never re-rendered points at
+    the same artifact as its base, and shipping that twice is just a bigger zip.
+    """
+    entries: list[ArchiveEntry] = []
+    seen: set[str] = set()
+
+    def add(kind: str, entity_id: str, label: str, artifact_ids: Sequence[str]) -> None:
+        for artifact in artifact_ids or []:
+            source_rel = str(artifact or "").strip()
+            if not source_rel or source_rel in seen:
+                continue
+            seen.add(source_rel)
+            index = len(entries) + 1
+            ext = _entry_ext(source_rel, IMAGE_EXTENSIONS, ".png")
+            entry_name = (
+                f"{kind}/{zip_safe_name(entity_id, f'{kind}_{index:03d}')}"
+                f"_{zip_safe_name(label, 'base')}{ext}"
+            )
+            entries.append(
+                ArchiveEntry(
+                    entry_name=entry_name,
+                    source_rel=source_rel,
+                    row={
+                        "kind": kind,
+                        "entityId": entity_id,
+                        "variant": label,
+                        "imagePath": None,
+                        "sourceImageRel": source_rel,
+                    },
+                    path_key="imagePath",
+                )
+            )
+
+    for member in graph.cast:
+        for state in member.states or []:
+            add("cast", member.cast_id, state.state_id, state.reference_artifact_ids)
+    for age in graph.ages or []:
+        add("cast", age.cast_id, age.label or age.age_id, age.reference_artifact_ids)
+        for state in age.states or []:
+            add("cast", age.cast_id, f"{age.age_id}_{state.state_id}", state.reference_artifact_ids)
+    for location in [*graph.locations, *graph.sublocations]:
+        for state in location.states or []:
+            add("locations", location.location_id, state.state_id, state.reference_artifact_ids)
+        # A location's rendered views are its media too — the tagged plate is
+        # the one a human reads, so the untagged variant is left out.
+        for view in location.camera_views or []:
+            add("locations", location.location_id, view.label or view.view_id, [view.asset_path])
+    for prop in graph.props:
+        for state in prop.states or []:
+            add("props", prop.prop_id, state.state_id, state.reference_artifact_ids)
+    return entries
+
+
+def build_entity_references_zip(
+    project_dir: Path,
+    archive_path: Path | None = None,
+    *,
+    graph: NarrativeGraphV5 | None = None,
+    strict: bool = True,
+) -> ArchiveAssembly:
+    """The bible's rendered media as one archive, plus an entity_index.json."""
+    project_dir = Path(project_dir)
+    graph = graph if graph is not None else _load_graph(project_dir)
+    entries = entity_reference_entries(graph)
+    if not entries:
+        raise ExportArchiveError("no rendered entity references are available to archive")
+    safe = zip_safe_name(graph.project.project_id, "project")
+    target = Path(archive_path) if archive_path else (
+        project_dir / "reports" / "exports" / f"{safe}_entity_references.zip"
+    )
+    return asyncio.run(
+        assemble_export_archive(
+            target,
+            entries,
+            index_name="entity_index.json",
+            index_meta={
+                "projectId": graph.project.project_id,
+                "projectName": graph.project.title or graph.project.project_id,
+            },
+            count_key="imageCount",
+            rows_key="entities",
+            read_asset=project_disk_reader(project_dir),
+            strict=strict,
+        )
+    )
+
+
 def video_clip_entries(graph: NarrativeGraphV5) -> list[ArchiveEntry]:
     """Rendered beat clips in story order, deduplicated by source path."""
     clips = {clip.beat_id: clip for clip in graph.video_clips}
@@ -741,8 +838,10 @@ __all__ = [
     "VIDEO_EXTENSIONS",
     "assemble_comic_pages_zip",
     "assemble_export_archive",
+    "build_entity_references_zip",
     "build_frame_images_zip",
     "build_video_clips_zip",
+    "entity_reference_entries",
     "comic_page_entries",
     "frame_image_entries",
     "frame_prompt_entry_name",
