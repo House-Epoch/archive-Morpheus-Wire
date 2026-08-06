@@ -43,6 +43,8 @@ import re
 from collections import Counter
 from typing import Any
 
+from storyatom.graph.naming import resolve_speaker
+
 _WS = re.compile(r"\s+")
 
 # A screenplay speaker tag at the head of a resolved line: `KIRYA:`, `ELDERLY
@@ -154,6 +156,7 @@ def route_unassigned_dialogue(
     scenes: list[dict[str, Any]],
     candidates: list[dict[str, Any]],
     cast_by_name: dict[str, str] | None = None,
+    cast_nodes: list[dict[str, Any]] | None = None,
 ) -> tuple[int, list[dict[str, Any]]]:
     """Attach every located line to the scene whose source range holds it.
 
@@ -208,6 +211,8 @@ def route_unassigned_dialogue(
     names = {k.strip().lower(): v for k, v in (cast_by_name or {}).items()}
     routed = 0
     unattributed = 0
+    unresolved_tokens: dict[str, int] = {}
+    ambiguous: dict[str, list[str]] = {}
 
     for candidate in candidates:
         at = candidate["line"]
@@ -228,10 +233,29 @@ def route_unassigned_dialogue(
             "line": candidate["said"],
             "auto_routed": True,
         }
-        speaker = names.get((candidate.get("speaker") or "").strip().lower())
+        token = (candidate.get("speaker") or "").strip()
+        speaker = names.get(token.lower()) if token else None
+        if not speaker and token:
+            # The exact-name lookup above is the historical behaviour and is
+            # kept as the first answer. Everything it misses goes through the
+            # shared resolver, which knows that `cast_lyra` answers to `LYRA`
+            # and that "Commander Lyron Alsire" is cued without its rank.
+            found = resolve_speaker(token, cast_nodes or [])
+            if found.ok:
+                speaker = found.entity_id
+            elif found.ambiguous:
+                ambiguous.setdefault(token, sorted(found.candidates))
         if speaker:
             entry["cast_age_state"] = {"cast_id": speaker, "age_id": None, "state_id": None}
         else:
+            # The source said who spoke. Dropping that on the way past made the
+            # line unrecoverable by anything downstream — including a human
+            # reading the graph — when the only thing actually missing was the
+            # id. The name travels even when the id cannot.
+            if token:
+                entry["speaker_name"] = token
+                unresolved_tokens.setdefault(token, 0)
+                unresolved_tokens[token] += 1
             unattributed += 1
         target.setdefault("dialogue", []).append(entry)
         routed += 1
@@ -251,16 +275,44 @@ def route_unassigned_dialogue(
             }
         )
     if unattributed:
+        # Naming the tokens is the difference between a number and a lead. The
+        # old message reported a count, so a run that lost 130 of the
+        # protagonist's lines read the same as one that lost a doorman's, and
+        # the shape of the fault — one cast name, spelled two ways — was
+        # invisible in the artifact.
+        worst = sorted(unresolved_tokens.items(), key=lambda kv: -kv[1])[:6]
+        detail = "; ".join(f"{tok!r} x{n}" for tok, n in worst)
         remarks.append(
             {
                 "code": "dialogue_auto_routed_without_speaker",
                 "path": "scenes",
                 "message": (
-                    f"{unattributed} auto-routed line(s) name a speaker the world has no cast id "
-                    "for, so they carry words but no attribution. A phase placing one has to "
-                    "decide who says it"
+                    f"{unattributed} auto-routed line(s) name a speaker no cast id could be "
+                    "resolved for, so they carry words and `speaker_name` but no id. "
+                    + (f"Unresolved: {detail}. " if detail else "")
+                    + "Declare the spelling on the cast node's `aliases`, or name the cast so its "
+                    "id handle matches the source cue"
                 ),
                 "severity": "warning",
+                "unresolved": dict(sorted(unresolved_tokens.items(), key=lambda kv: -kv[1])),
+            }
+        )
+    if ambiguous:
+        # Refused rather than guessed. Two cast answering to one token is a
+        # world-graph problem, and picking one silently would be the only
+        # outcome worse than leaving it unattributed.
+        remarks.append(
+            {
+                "code": "dialogue_speaker_ambiguous",
+                "path": "scenes",
+                "message": (
+                    f"{len(ambiguous)} speaker cue(s) matched more than one cast member and were "
+                    "left unattributed rather than guessed: "
+                    + "; ".join(f"{tok!r} -> {', '.join(ids)}" for tok, ids in sorted(ambiguous.items()))
+                    + ". Give the cast distinct `aliases` so the cue resolves to one"
+                ),
+                "severity": "warning",
+                "ambiguous": {k: list(v) for k, v in ambiguous.items()},
             }
         )
     return routed, remarks

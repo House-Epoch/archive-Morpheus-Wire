@@ -1391,7 +1391,7 @@ class PipelineOrchestrator:
                 if c.get("id") and c.get("name")
             }
             routed, routing_remarks = route_unassigned_dialogue(
-                collected, candidates, cast_by_name
+                collected, candidates, cast_by_name, cast_nodes=world.get("cast") or []
             )
             structure_remarks.extend(routing_remarks)
             if routed:

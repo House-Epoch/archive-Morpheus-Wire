@@ -28,6 +28,51 @@ RULES:
 - Never reuse `beat_1` / `evt_1` across different scenes.
 - Always set `parent_scene_id` / `parent_beat_id` when the schema provides them.
 
+## CANONICAL NAMING (mandatory — the id is a handle, not a label)
+
+Structural ids (`scene_*`, `beat_*`, `evt_*`, `frame_*`, `subloc_*`, `state_*`) are built by
+the pipeline from position, so they are predictable by construction. **Entity ids
+(`cast_*`, `loc_*`, `prop_*`, `fac_*`, `cul_*`, `nar_*`) are yours to mint**, and mechanical
+passes downstream have to find these entities again from the words the *source* uses. Those
+words are rarely the full name you wrote.
+
+**Rule 1 — the id carries the name the source calls it by.**
+Form an entity id as `<prefix>_<canonical>`, where `canonical` is the shortest form that
+identifies it in the source, lowercased with underscores. Drop titles, ranks and honorifics.
+
+| source cue | full name you write | id you mint |
+|---|---|---|
+| `LYRA:` | Lyra Alsire | `cast_lyra` |
+| `LYRON:` | Commander Lyron Alsire | `cast_lyron` |
+| `KIRYA:` | Kirya | `cast_kirya` |
+| "the falls" | Twin Moon Falls | `loc_twin_moon_falls` |
+
+A script cues `LYRON:`, never `COMMANDER LYRON ALSIRE:`. An id of `cast_commander_lyron_alsire`
+is not wrong, it is simply unreachable from the only spelling the source ever uses.
+
+**Rule 2 — declare every other spelling in `aliases`.**
+List every form the source uses for the entity: the speaker cue, the short name, the surname
+where it is used alone, nicknames, and the full name if the id does not carry it.
+
+```json
+{"id": "cast_lyron", "name": "Commander Lyron Alsire",
+ "aliases": ["LYRON", "Lyron", "Commander Alsire", "Father"]}
+```
+
+`aliases` is the only channel that makes this deterministic instead of inferred. Everything
+else is the pipeline guessing, and it declines to guess (see Rule 3).
+
+**Rule 3 — a spelling that fits two entities resolves to neither.**
+Lyra Alsire and Commander Lyron Alsire share a surname, so `Alsire` alone identifies nobody
+and the pipeline will leave the line unattributed rather than pick. Where two entities can be
+called the same thing, give each an alias that separates them, and do not list a shared
+surname as an alias of both.
+
+**Why this binds.** Attribution is joined mechanically, not re-read. On one live run a cast
+named `Lyra Alsire` against a script cueing `LYRA:` cost **176 of 468 spoken lines** their
+speaker — 130 of them the lead's. The lines kept their words and lost who said them, which no
+later phase can recover and no rendered artifact shows.
+
 ## ENTITY SLOT DISCIPLINE
 - Cast slots (`cast_id`, cast_age_state, entities_visible) may ONLY reference cast ids (`cast_*`).
 - Props go in prop_state / prop edges — **never** put a prop id in a cast_id field.
