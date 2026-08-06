@@ -356,7 +356,13 @@ async def handle_webhook(payload: bytes, signature: str) -> dict[str, Any]:
     if gateway is None or persistence is None:
         raise OrderError("Payments are not configured")
 
-    event = gateway.verify_webhook(payload, signature)
+    try:
+        event = gateway.verify_webhook(payload, signature)
+    except PaymentError as exc:
+        # Keep provider failures behind the order boundary so the HTTP adapter
+        # rejects malformed/forged webhook requests as a client error instead
+        # of leaking an unhandled exception as a 500.
+        raise OrderError(str(exc)) from exc
     if event.event_type != "checkout.session.completed" or not event.paid or not event.session_id:
         return {"received": True, "handled": False, "event_type": event.event_type}
 

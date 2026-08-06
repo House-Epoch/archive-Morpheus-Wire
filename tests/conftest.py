@@ -33,6 +33,10 @@ if not _ALLOW_NETWORK:
         "REPLICATE_API_TOKEN",
         "XAI_API_KEY",
         "STRIPE_SECRET_KEY",
+        "STRIPE_PUBLISHABLE_KEY",
+        "STRIPE_TEST_SANDBOX_SECRET",
+        "STRIPE_TEST_SANDBOX_PUBLISHABLE",
+        "STRIPE_WEBHOOK_SECRET",
     ):
         os.environ.pop(_credential_key, None)
     os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"

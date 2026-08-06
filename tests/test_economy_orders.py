@@ -13,7 +13,12 @@ import uuid
 import pytest
 
 from core import economy_orders, economy_subscriptions
-from core.payments.gateway import CheckoutSession, CheckoutStatus, WebhookEvent
+from core.payments.gateway import (
+    CheckoutSession,
+    CheckoutStatus,
+    PaymentError,
+    WebhookEvent,
+)
 
 
 class FakeGateway:
@@ -214,6 +219,17 @@ def test_webhook_fulfills_order(wired):
     assert out["handled"] is True
     assert persistence.orders[result["order_id"]]["status"] == "succeeded"
     assert persistence.wallet["balance_credits"] == 250.0
+
+
+def test_invalid_webhook_is_translated_to_order_error(wired, monkeypatch):
+    _, gateway = wired
+
+    def reject_webhook(payload, signature):
+        raise PaymentError("Stripe webhook verification failed")
+
+    monkeypatch.setattr(gateway, "verify_webhook", reject_webhook)
+    with pytest.raises(economy_orders.OrderError, match="verification failed"):
+        asyncio.run(economy_orders.handle_webhook(b"{}", "invalid"))
 
 
 def test_subscriber_pack_quote_is_snapshotted_before_checkout(wired):

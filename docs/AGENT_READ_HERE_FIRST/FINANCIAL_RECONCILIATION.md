@@ -135,6 +135,13 @@ For actual payment-processor fees:
 
 - `STRIPE_SECRET_KEY`
 
+The production checkout web service uses that same server-side key together
+with `STRIPE_PUBLISHABLE_KEY` and `STRIPE_WEBHOOK_SECRET`. The publishable and
+secret keys must both be test-mode or both be live-mode; a mixed pair disables
+checkout. Production fulfillment subscribes
+`POST /api/economy/webhooks/stripe` to `checkout.session.completed` so a
+customer closing the browser cannot strand a paid order.
+
 The job also revisits succeeded Stripe orders without a reconciled balance
 transaction and records actual fee and net revenue. The job is idempotent on
 provider/document ID and line ID. Every invocation

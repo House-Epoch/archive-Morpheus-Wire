@@ -1,11 +1,14 @@
 """Payments package — provider abstraction + config + factory.
 
-New code uses the ``morpheus``/Stripe naming. The Stripe test sandbox keys are
-read from the environment the deployment already provides:
+Stripe credentials are read from the canonical environment names in every
+deployment mode:
 
-    STRIPE_TEST_SANDBOX_SECRET        (sk_test_...)   — server only
-    STRIPE_TEST_SANDBOX_PUBLISHABLE   (pk_test_...)   — safe to expose to browser
-    STRIPE_WEBHOOK_SECRET             (whsec_...)      — optional, prod webhooks
+    STRIPE_SECRET_KEY       (sk_test_... / sk_live_...) — server only
+    STRIPE_PUBLISHABLE_KEY  (pk_test_... / pk_live_...) — browser safe
+    STRIPE_WEBHOOK_SECRET   (whsec_...)                  — production webhooks
+
+The former ``STRIPE_TEST_SANDBOX_*`` names remain fallback aliases so existing
+test and development environments do not break during migration.
 
 ``MORPHEUS_PAYMENTS_PROVIDER`` selects the provider (default ``stripe``).
 """
@@ -23,8 +26,10 @@ from core.payments.gateway import (
 )
 
 PROVIDER_ENV = "MORPHEUS_PAYMENTS_PROVIDER"
-SECRET_KEY_ENV = "STRIPE_TEST_SANDBOX_SECRET"
-PUBLISHABLE_KEY_ENV = "STRIPE_TEST_SANDBOX_PUBLISHABLE"
+SECRET_KEY_ENV = "STRIPE_SECRET_KEY"
+PUBLISHABLE_KEY_ENV = "STRIPE_PUBLISHABLE_KEY"
+LEGACY_SECRET_KEY_ENV = "STRIPE_TEST_SANDBOX_SECRET"
+LEGACY_PUBLISHABLE_KEY_ENV = "STRIPE_TEST_SANDBOX_PUBLISHABLE"
 WEBHOOK_SECRET_ENV = "STRIPE_WEBHOOK_SECRET"
 
 
@@ -33,11 +38,19 @@ def payment_provider() -> str:
 
 
 def stripe_secret_key() -> str:
-    return (os.getenv(SECRET_KEY_ENV) or "").strip()
+    return (
+        os.getenv(SECRET_KEY_ENV)
+        or os.getenv(LEGACY_SECRET_KEY_ENV)
+        or ""
+    ).strip()
 
 
 def stripe_publishable_key() -> str:
-    return (os.getenv(PUBLISHABLE_KEY_ENV) or "").strip()
+    return (
+        os.getenv(PUBLISHABLE_KEY_ENV)
+        or os.getenv(LEGACY_PUBLISHABLE_KEY_ENV)
+        or ""
+    ).strip()
 
 
 def stripe_webhook_secret() -> str:
@@ -45,9 +58,17 @@ def stripe_webhook_secret() -> str:
 
 
 def payments_enabled() -> bool:
-    """True when the selected provider has the credentials it needs."""
+    """True when the selected provider has a matching test or live key pair."""
     if payment_provider() == "stripe":
-        return bool(stripe_secret_key() and stripe_publishable_key())
+        secret_key = stripe_secret_key()
+        publishable_key = stripe_publishable_key()
+        return (
+            secret_key.startswith("sk_test_")
+            and publishable_key.startswith("pk_test_")
+        ) or (
+            secret_key.startswith("sk_live_")
+            and publishable_key.startswith("pk_live_")
+        )
     return False
 
 

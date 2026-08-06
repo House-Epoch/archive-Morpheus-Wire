@@ -1,4 +1,4 @@
-"""Stripe payment gateway (test sandbox).
+"""Stripe payment gateway.
 
 Implements :class:`PaymentGateway` against Stripe Checkout in embedded mode so
 the purchase UI stays inside the studio. Fulfillment is driven by retrieving the

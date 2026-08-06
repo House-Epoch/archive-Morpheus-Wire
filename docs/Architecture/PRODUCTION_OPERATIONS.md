@@ -279,10 +279,13 @@ PORT=8080          # REQUIRED — image default 8000 collides with the loopback
 ```
 
 Build-time (both): `GITHUB_TOKEN` (story_atom vendor restore fails the build
-without it). Stripe (`STRIPE_TEST_SANDBOX_SECRET` / `_PUBLISHABLE`) is
-deferred until after alpha — the Billing UI detects the absence via
-`GET /api/economy/config` and disables purchase buttons; credits are granted
-through the admin console allowances instead.
+without it). Live purchases require `STRIPE_SECRET_KEY`,
+`STRIPE_PUBLISHABLE_KEY`, and `STRIPE_WEBHOOK_SECRET` on the production web
+service. The webhook must subscribe the public
+`POST /api/economy/webhooks/stripe` endpoint to
+`checkout.session.completed`; browser polling remains a recovery path, not
+the sole fulfillment mechanism. The Billing UI detects missing or mismatched
+test/live keys via `GET /api/economy/config` and disables purchase buttons.
 
 The Railway healthcheck path is `/ready` (deep probe: Supabase reachable).
 Deploy web and worker from the same git SHA — `MORPHEUSWIRE_BUILD_REVISION`

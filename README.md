@@ -57,6 +57,9 @@ Recommended production values:
 - `MORPHEUSWIRE_LOG_LEVEL=INFO`
 - `SUPABASE_SIGNED_URL_TTL_SECONDS=3600`
 - `MORPHEUSWIRE_ECONOMY_ENABLED=true` + `MORPHEUSWIRE_ECONOMY_AUDIT_MODE=false` — credit charging (see docs/Architecture/CREDIT_ECONOMY.md)
+- `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, and
+  `STRIPE_WEBHOOK_SECRET` on the production web service when live purchases
+  are enabled
 
 ## Local Deployment-Parity Harness
 
