@@ -237,6 +237,10 @@ interface VideoPlayerSlot {
   poster: string | null;
 }
 
+// Distinguishes two uploads aimed at the same card. Module-scoped so it keeps
+// counting across a panel remount, which an in-flight upload can outlive.
+let referenceUploadSeq = 0;
+
 const EMPTY_VIDEO_PLAYER_SLOT: VideoPlayerSlot = {
   src: null,
   poster: null,
@@ -263,6 +267,8 @@ export function DetailPanel() {
     selectedItems,
     uploadEntityImage,
     updateEntity,
+    beginReferenceUpload,
+    endReferenceUpload,
     injectFocusToChat,
     reports,
     isObserver,
@@ -285,10 +291,10 @@ export function DetailPanel() {
     file: File;
     previewUrl: string;
   } | null>(null);
-  const [applyingStates, setApplyingStates] = useState(false);
-  // onApply/onSkip revoke the preview themselves, but neither runs if the panel
-  // unmounts with the modal still open — the blob would then be held for the
-  // life of the document.
+  // Both answers close the modal, so clearing pendingStateApply is what frees
+  // the preview blob — here, rather than in the handlers, so an unmount with
+  // the modal still open releases it too instead of holding it for the life of
+  // the document.
   useEffect(() => {
     const url = pendingStateApply?.previewUrl;
     if (!url) return;
@@ -773,7 +779,16 @@ export function DetailPanel() {
     await runImageUpload(entityId, stateTag, file);
   };
 
-  /** Perform the upload itself, optionally fanning out to `applyStateTags`. */
+  /**
+   * Perform the upload itself, optionally fanning out to `applyStateTags`.
+   *
+   * Runs detached: callers fire it and return, so the panel stays live and the
+   * apply modal is already gone by the time the first byte leaves. The only
+   * thing that must not slip past an in-flight upload is the pipeline itself,
+   * which is what the store's referenceUploads entry holds shut (the approve
+   * button reads it — see lib/referenceUploads.ts). Every exit path releases
+   * that entry in a finally, failures included.
+   */
   const runImageUpload = async (
     entityId: string,
     stateTag: string | null,
@@ -781,72 +796,127 @@ export function DetailPanel() {
     applyStateTags?: string[],
   ) => {
     if (!currentProject) return;
+    // Pin the project this upload belongs to. The operator can leave for
+    // another project mid-flight now, and a late response must not write its
+    // entity into whatever workspace is on screen when it lands.
+    const projectId = currentProject.id;
     const fanOut = applyStateTags && applyStateTags.length > 0 ? applyStateTags : undefined;
+    const entityName = entities.find((item) => item.id === entityId)?.name || 'reference';
+    const stateLabel = stateTag ? stateTag.replace(/_/g, ' ').replace(':', ' / ') : '';
+    // Unique per upload, not per card: re-dropping on a card that is still
+    // uploading starts a second request, and if the two shared an id the
+    // faster one would release the gate while the slower was still writing.
+    referenceUploadSeq += 1;
+    const uploadId = `reference-upload:${projectId}:${entityId}:${stateTag || 'base'}:${referenceUploadSeq}`;
+    const uploadLabel = `${entityName}${stateLabel ? ` — ${stateLabel}` : ''}`;
+    // State cards this upload writes. A drop on a state card counts itself; a
+    // drop on the base portrait does not, because the portrait is not one of
+    // the states — it only ever reaches them through the fan-out.
+    const stateWrites = (stateTag ? 1 : 0) + (fanOut?.length ?? 0);
+    /** Store writes are skipped once the workspace has moved on. */
+    const stillOnProject = () => useMorpheusStore.getState().currentProject?.id === projectId;
+
+    beginReferenceUpload({
+      id: uploadId,
+      projectId,
+      entityId,
+      label: uploadLabel,
+      stateCount: stateWrites,
+    });
+    // The toast is the only in-flight signal now that the modal exits on
+    // apply — without it a slow fan-out looks like a dead drop and invites
+    // duplicate re-drops. Keyed to the queue entry so the same toast becomes
+    // this upload's result rather than a second card appearing beneath it.
+    toast.loading(
+      fanOut
+        ? `Uploading ${uploadLabel} to ${stateWrites} state${stateWrites === 1 ? '' : 's'}...`
+        : `Uploading ${uploadLabel}...`,
+      { id: uploadId },
+    );
 
     /** Report a partial apply precisely — a count alone would read as success. */
     const reportFanOut = (result: Awaited<ReturnType<typeof API.entities.uploadImage>>) => {
-      if (!fanOut) return;
+      if (!fanOut) {
+        toast.success(`${uploadLabel} uploaded`, { id: uploadId });
+        return;
+      }
       const applied = result.appliedStateCount ?? 0;
       const failed = result.failedStates || [];
       if (failed.length > 0) {
         toast.warning(`Applied to ${applied} of ${fanOut.length} states`, {
+          id: uploadId,
           description: `${failed.map((item) => item.stateTag).join(', ')} could not be written — those cards still generate.`,
         });
-      } else if (applied > 0) {
-        toast.success(`Reference applied to ${applied} more state${applied === 1 ? '' : 's'}`);
+      } else {
+        // The dropped card counts only when it is itself a state.
+        const total = applied + (stateTag ? 1 : 0);
+        toast.success(`Reference applied to ${total} state${total === 1 ? '' : 's'}`, {
+          id: uploadId,
+        });
       }
     };
 
-    if (stateTag) {
-      // Unlike the base path there is no card status to flip, so a loading
-      // toast is the in-flight signal — without it a slow upload looks like
-      // a dead drop and invites duplicate re-drops.
-      const stateLabel = stateTag.replace(/_/g, ' ').replace(':', ' / ');
-      const pendingToast = toast.loading(`Uploading ${stateLabel} reference...`);
+    /**
+     * Pull the entity back after a committed write.
+     *
+     * Never throws. The upload has already succeeded by the time this runs, so
+     * letting a failed read reach the upload's catch would replace a reported
+     * success with "upload failed — the card remains uncommitted", which is
+     * the one thing that is not true: the backend has the image. The cards
+     * catch up on the next workspace poll either way.
+     */
+    const refreshEntity = async (updates: (fresh: Entity) => Partial<Entity>) => {
       try {
+        const fresh = await API.entities.get(projectId, entityId);
+        if (stillOnProject()) {
+          updateEntity(entityId, updates(fresh));
+        }
+      } catch (error) {
+        console.warn('Reference upload committed but the entity refresh failed:', error);
+      }
+    };
+
+    try {
+      if (stateTag) {
         const result = await API.entities.uploadImage(
-          currentProject.id, entityId, file, undefined, stateTag, fanOut,
+          projectId, entityId, file, undefined, stateTag, fanOut,
         );
         reportFanOut(result);
         // The uploaded image belongs to one state card, not the base
         // portrait — refresh the entity so its stateVariants pick up the
         // new variant imageUrl.
-        const fresh = await API.entities.get(currentProject.id, entityId);
-        updateEntity(entityId, { stateVariants: fresh.stateVariants, status: fresh.status });
-      } catch (error) {
-        console.error('Failed to upload entity state reference:', error);
-        toast.error('State reference upload failed', {
-          description:
-            error instanceof Error
-              ? `${error.message} — the state card remains uncommitted until you retry.`
-              : 'The state card remains uncommitted until you retry.',
-        });
-      } finally {
-        toast.dismiss(pendingToast);
+        await refreshEntity((fresh) => ({
+          stateVariants: fresh.stateVariants,
+          status: fresh.status,
+        }));
+        return;
       }
-      return;
-    }
-    updateEntity(entityId, { status: 'generating' });
-    try {
+      updateEntity(entityId, { status: 'generating' });
       const result = await API.entities.uploadImage(
-        currentProject.id, entityId, file, undefined, undefined, fanOut,
+        projectId, entityId, file, undefined, undefined, fanOut,
       );
-      uploadEntityImage(entityId, result.imageUrl);
+      if (stillOnProject()) {
+        uploadEntityImage(entityId, result.imageUrl);
+      }
       reportFanOut(result);
       if (fanOut) {
         // The fan-out wrote state cards the base upload does not refresh.
-        const fresh = await API.entities.get(currentProject.id, entityId);
-        updateEntity(entityId, { stateVariants: fresh.stateVariants });
+        await refreshEntity((fresh) => ({ stateVariants: fresh.stateVariants }));
       }
     } catch (error) {
-      console.error('Failed to upload entity image:', error);
-      toast.error('Entity image upload failed', {
+      console.error('Failed to upload entity reference:', error);
+      toast.error(`${uploadLabel} upload failed`, {
+        id: uploadId,
         description:
           error instanceof Error
             ? `${error.message} — the card remains uncommitted until you retry.`
             : 'The card remains uncommitted until you retry.',
       });
-      updateEntity(entityId, { status: 'error' });
+      if (!stateTag && stillOnProject()) {
+        updateEntity(entityId, { status: 'error' });
+      }
+    } finally {
+      endReferenceUpload(uploadId);
     }
   };
 
@@ -2684,24 +2754,24 @@ export function DetailPanel() {
           branchLabel={pendingStateApply.branchLabel}
           candidates={pendingStateApply.candidates}
           previewUrl={pendingStateApply.previewUrl}
-          busy={applyingStates}
           onApply={(tags) => {
             const pending = pendingStateApply;
-            setApplyingStates(true);
-            void runImageUpload(pending.entityId, pending.stateTag, pending.file, tags)
-              .finally(() => {
-                URL.revokeObjectURL(pending.previewUrl);
-                setApplyingStates(false);
-                setPendingStateApply(null);
-              });
+            // Close first, upload after. The question the modal existed to ask
+            // has been answered; holding the operator here through eight file
+            // writes made the bulk path slower to sit through than doing the
+            // states one at a time. The upload keeps the approve gate shut by
+            // itself (store.referenceUploads), so leaving early cannot outrun
+            // it. Clearing pendingStateApply also revokes the preview blob via
+            // the effect above — no manual revoke needed on either path.
+            setPendingStateApply(null);
+            void runImageUpload(pending.entityId, pending.stateTag, pending.file, tags);
           }}
           onSkip={() => {
             const pending = pendingStateApply;
             // Dismissing is "just the card I dropped on", never "discard my
             // upload" — the operator already chose the file.
             setPendingStateApply(null);
-            void runImageUpload(pending.entityId, pending.stateTag, pending.file)
-              .finally(() => URL.revokeObjectURL(pending.previewUrl));
+            void runImageUpload(pending.entityId, pending.stateTag, pending.file);
           }}
         />
       ) : null}

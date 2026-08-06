@@ -121,3 +121,72 @@ def test_ids_stay_unique_against_ids_already_in_the_graph() -> None:
 
     assert out[0].dialogue_id not in {"dlg_beat_scene_001_01_001"}
     assert out[0].dialogue_id.startswith("dlg_beat_scene_001_01_001")
+
+
+# --- speakers who are not cast members ------------------------------------
+#
+# Story Atom names every speaker it writes, and only some of them are cast
+# nodes: a harbour guard, a radio, a voice in the crowd. Those lines carried a
+# blank `speaker_id` and nothing else, so every surface downstream had to
+# invent an attribution — the comic page prompt labelled them "voice", the
+# script tab "UNKNOWN" — and, worse, two of them saying the same short words
+# keyed identically and the second was discarded as a repeat.
+
+
+def test_an_unmatched_speaker_keeps_the_name_the_author_wrote() -> None:
+    out = _lines([{"speaker_name": "HARBOUR GUARD", "line": "Get back!"}])
+
+    assert out[0].speaker_id == ""
+    assert out[0].speaker_name == "HARBOUR GUARD"
+
+
+def test_a_matched_speaker_keeps_the_name_too() -> None:
+    # The id is the identity, but the name still travels: a later pass that
+    # cannot resolve the id has something to show instead of "cast_mei".
+    out = _lines([{"speaker_name": "Mei", "line": "The lamp went out at four."}])
+
+    assert out[0].speaker_id == "cast_mei"
+    assert out[0].speaker_name == "Mei"
+
+
+def test_two_unmatched_speakers_sharing_a_line_keep_both() -> None:
+    """The loss this whole module exists to prevent, one level deeper.
+
+    `test_a_character_repeating_a_line_keeps_both_occurrences` covers the same
+    case for speakers who resolve. Before the name entered the key, two who did
+    not — a guard and a dockhand both shouting "Get back!" — collapsed into one
+    record, and a comic has no pass after the page to notice the missing line.
+    """
+    out = _lines(
+        [
+            {"speaker_name": "HARBOUR GUARD", "line": "Get back!"},
+            {"speaker_name": "DOCKHAND", "line": "Get back!"},
+        ],
+        seen=set(),
+    )
+
+    assert [line.speaker_name for line in out] == ["HARBOUR GUARD", "DOCKHAND"]
+
+
+def test_the_same_unmatched_line_from_event_and_beat_is_still_collapsed() -> None:
+    # The name distinguishes different speakers; it must not stop the vendor's
+    # own event/beat rollup of ONE line from collapsing, which is what the
+    # shared `seen` set is for.
+    shared: set[str] = set()
+    existing: set[str] = set()
+    block = [{"speaker_name": "HARBOUR GUARD", "line": "Get back!"}]
+
+    from_event = _lines(block, seen=shared, existing=existing)
+    from_beat = _lines(block, seen=shared, existing=existing)
+
+    assert len(from_event) == 1
+    assert from_beat == []
+
+
+def test_a_legacy_string_names_a_speaker_the_cast_does_not_have() -> None:
+    out = _lines(["HARBOUR GUARD: Get back!"])
+
+    assert out[0].speaker_id == ""
+    assert out[0].speaker_name == "HARBOUR GUARD"
+    # The tag is a label, not speech — it must not end up in the balloon.
+    assert out[0].text == "Get back!"

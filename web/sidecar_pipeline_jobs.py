@@ -153,10 +153,44 @@ def prelaunch_failure_detail(exc: BaseException) -> str:
     return f"{text} ({', '.join(parts)})" if parts else text
 
 
+#: First phase a user may stop. Entity reference rendering (phase 4) is the
+#: first pass that spends real time on image generation, so it is also the
+#: first one worth interrupting.
+USER_STOPPABLE_MIN_TARGET_PHASE = 4
+
+
+def target_phase_is_user_stoppable(target_phase: int, operation: str = "") -> bool:
+    """Whether Stop is offered for a job — and honoured when pressed.
+
+    One rule, read by the button and by the endpoint behind it. They used to
+    disagree. The worker payload marked every running job from phase 4 up
+    ``cancellable``, while the cancel route acted only on the phases that also
+    have an approval rollback (5, 6, script authoring). Entity reference
+    rendering is phase 4, so Stop was offered for the whole image-generation
+    pass, the route skipped the job, and the endpoint answered 200 with an
+    empty ``cancelled`` list — no error for the client to fall back on, and the
+    render carried on to completion with the button reporting success.
+
+    Stopping and rolling approvals back are separate questions.
+    :func:`stop_phase_and_approvals_for_target_phase` answers the second, and
+    it is allowed to say "nothing to roll back" about a phase that is still
+    perfectly stoppable — a phase-4 stop kills the run and keeps whatever
+    rendered, because there is no gate above it to retract.
+    """
+    if operation == "script_generation":
+        return True
+    return int(target_phase or 0) >= USER_STOPPABLE_MIN_TARGET_PHASE
+
+
 def stop_phase_and_approvals_for_target_phase(
     target_phase: int,
     operation: str = "",
 ) -> tuple[int, tuple[str, ...]] | None:
+    """Which phase a stop rewinds to, and the approvals it retracts.
+
+    ``None`` means "stop it, but there is nothing to invalidate" — not "this
+    cannot be stopped". See :func:`target_phase_is_user_stoppable`.
+    """
     if operation == "script_generation":
         return 5, ("scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt")
     if target_phase >= 6:

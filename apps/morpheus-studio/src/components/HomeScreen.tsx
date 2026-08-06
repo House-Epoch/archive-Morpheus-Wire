@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import {
   ArrowRight,
@@ -22,6 +23,12 @@ import type { Project } from '../types';
 import { statusLabelForScopes } from '../lib/pipelineDisplay';
 import { projectDisplayName } from '../lib/projectDisplay';
 import { projectPipelineAttention } from '../lib/projectPipelineState';
+import {
+  enqueueProjectDeletes,
+  pendingProjectDeleteIds,
+  subscribeProjectDeletes,
+  type ProjectDeleteOutcome,
+} from '../lib/projectDeleteQueue';
 
 const HOME_SPLASH_MIN_DURATION_MS = 3500;
 const HOME_SPLASH_SESSION_KEY = 'morpheus-home-splash-seen';
@@ -142,7 +149,15 @@ export function HomeScreen() {
     return () => window.removeEventListener('morpheus:show-how-it-works', handler);
   }, []);
   const [newProjectName, setNewProjectName] = useState('');
-  const [displayProjects, setDisplayProjects] = useState<Project[]>(projects);
+  // Seeded from the persisted store list, which still holds anything the
+  // background queue is currently deleting — a directory reopened mid-sweep
+  // would otherwise paint the cards the operator just cleared.
+  const [displayProjects, setDisplayProjects] = useState<Project[]>(() => {
+    const deleting = pendingProjectDeleteIds();
+    return deleting.length === 0
+      ? projects
+      : projects.filter((project) => !deleting.includes(project.id));
+  });
   const [isInitialProjectListLoading, setIsInitialProjectListLoading] = useState(() =>
     bridgeService.isAvailable(),
   );
@@ -156,7 +171,22 @@ export function HomeScreen() {
   const [isCreatingProject, setIsCreatingProject] = useState(false);
   const [openingProjectId, setOpeningProjectId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
-  const [deletingProjectId, setDeletingProjectId] = useState<string | null>(null);
+  // Deletes run behind the directory (lib/projectDeleteQueue), so this mirrors
+  // the queue rather than owning it: the ids survive this component being
+  // unmounted and remounted mid-sweep, which happens the moment the operator
+  // opens a project instead of watching the cascade finish.
+  const [deletingProjectIds, setDeletingProjectIds] = useState<string[]>(() =>
+    pendingProjectDeleteIds(),
+  );
+  // Mirrored into a ref as well, because the refresh poll reads it from inside
+  // a long-lived effect that must not restart every time the set changes.
+  const deletingProjectIdsRef = useRef<string[]>(deletingProjectIds);
+  useEffect(() => {
+    return subscribeProjectDeletes((ids) => {
+      deletingProjectIdsRef.current = ids;
+      setDeletingProjectIds(ids);
+    });
+  }, []);
   // Manage mode + per-card menu state. When manage mode is on, every
   // card gets an action menu overlay (edit / delete / share / upload
   // cover) instead of the bare click-to-open behaviour.
@@ -166,7 +196,6 @@ export function HomeScreen() {
   // before one bulk delete.
   const [selectedProjectIds, setSelectedProjectIds] = useState<Set<string>>(new Set());
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
-  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [renamingProjectId, setRenamingProjectId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [uploadingCoverId, setUploadingCoverId] = useState<string | null>(null);
@@ -335,10 +364,21 @@ export function HomeScreen() {
     let cancelled = false;
     let refreshTimer: number | undefined;
 
+    // A delete that is still cascading is still listed by the server, so a
+    // refresh landing mid-delete would put the card the operator just removed
+    // straight back on screen. Hide the in-flight ids until the queue settles
+    // — on failure the delete's own restore path re-lists them.
+    const withoutPendingDeletes = (items: Project[]) => {
+      const deleting = deletingProjectIdsRef.current;
+      return deleting.length === 0
+        ? items
+        : items.filter((project) => !deleting.includes(project.id));
+    };
+
     async function hydrateProjects(surfaceErrors: boolean) {
       if (!bridgeService.isAvailable()) {
         if (!cancelled) {
-          setDisplayProjects(projectsRef.current);
+          setDisplayProjects(withoutPendingDeletes(projectsRef.current));
           setProjectListTotal(projectsRef.current.length);
           setRecentOpenedProjects([]);
           setIsInitialProjectListLoading(false);
@@ -360,9 +400,11 @@ export function HomeScreen() {
           }),
         ]);
         if (!cancelled) {
-          setDisplayProjects(page.items);
+          setDisplayProjects(withoutPendingDeletes(page.items));
           setProjectListTotal(page.total);
-          setRecentOpenedProjects(recentPage.items.filter((project) => project.lastOpenedAt));
+          setRecentOpenedProjects(
+            withoutPendingDeletes(recentPage.items).filter((project) => project.lastOpenedAt),
+          );
           setIsInitialProjectListLoading(false);
           setIsProjectPageLoading(false);
         }
@@ -372,7 +414,9 @@ export function HomeScreen() {
           if (surfaceErrors) {
             setActionError('Failed to load web projects.');
           }
-          setDisplayProjects(bridgeService.isAvailable() ? [] : projectsRef.current);
+          setDisplayProjects(
+            bridgeService.isAvailable() ? [] : withoutPendingDeletes(projectsRef.current),
+          );
           setProjectListTotal(bridgeService.isAvailable() ? 0 : projectsRef.current.length);
           setRecentOpenedProjects([]);
           setIsInitialProjectListLoading(false);
@@ -499,33 +543,97 @@ export function HomeScreen() {
     }
   };
 
-  const handleConfirmDelete = async () => {
-    if (!deleteTarget || deletingProjectId) {
+  /**
+   * Hand projects to the background delete queue and drop their cards now.
+   *
+   * The cascade (rows, both Storage buckets, the volume copy) is slow enough
+   * that watching it was the whole cost of tidying a directory. Nothing about
+   * the result needs the operator present: on success the card is already
+   * gone, and on failure it comes back with the reason attached — through a
+   * toast rather than the inline banner, because by then they are likely
+   * somewhere else entirely.
+   */
+  const runBackgroundDeletes = (targets: Project[]) => {
+    if (targets.length === 0) {
       return;
     }
-    const targetId = deleteTarget.id;
-    setDeletingProjectId(targetId);
+    const removedIds = new Set(targets.map((project) => project.id));
     setActionError(null);
-    try {
-      await bridgeService.deleteProject(targetId);
-      // Optimistic + authoritative: drop the card immediately, then pull
-      // the refreshed list on the next hydrate tick. Keeps the UI
-      // responsive even if Storage-object deletion is slow.
-      setDisplayProjects((prev) => prev.filter((project) => project.id !== targetId));
-      setProjectListTotal((total) => Math.max(0, total - 1));
-      if (displayProjects.length <= 1 && projectListPage > 0) {
-        setProjectListPage((page) => Math.max(0, page - 1));
-      }
-      if (currentProject?.id === targetId) {
-        selectProject(null);
-      }
-      setDeleteTarget(null);
-    } catch (error) {
-      console.error('Failed to delete project:', error);
-      setActionError(error instanceof Error ? error.message : 'Failed to delete project.');
-    } finally {
-      setDeletingProjectId(null);
+    setDisplayProjects((prev) => prev.filter((project) => !removedIds.has(project.id)));
+    setRecentOpenedProjects((prev) => prev.filter((project) => !removedIds.has(project.id)));
+    setProjectListTotal((total) => Math.max(0, total - targets.length));
+    setSelectedProjectIds((prev) => {
+      const next = new Set(prev);
+      for (const id of removedIds) next.delete(id);
+      return next;
+    });
+    if (currentProject && removedIds.has(currentProject.id)) {
+      selectProject(null);
     }
+    // Emptying the last page would strand the operator on a page that no
+    // longer exists; step back so the next hydrate lands on real rows.
+    if (displayProjects.length <= targets.length && projectListPage > 0) {
+      setProjectListPage((page) => Math.max(0, page - 1));
+    }
+
+    // Only cards that were actually on this page can be put back verbatim. A
+    // sweep can also carry ids selected on pages that are no longer loaded;
+    // those have no row to restore, and the next hydrate re-lists them anyway.
+    const restorable = new Map(
+      displayProjects
+        .filter((project) => removedIds.has(project.id))
+        .map((project) => [project.id, project] as const),
+    );
+    const restore = (outcome: ProjectDeleteOutcome) => {
+      const failed = restorable.get(outcome.target.id);
+      if (!failed) return;
+      setDisplayProjects((prev) =>
+        prev.some((project) => project.id === failed.id) ? prev : [failed, ...prev],
+      );
+      setProjectListTotal((total) => total + 1);
+    };
+
+    void enqueueProjectDeletes(
+      // A project with no loaded card has no name to report, so it reports its
+      // id — which at least identifies the row that failed.
+      targets.map((project) => ({
+        id: project.id,
+        name: project.name ? projectDisplayName(project) : project.id,
+      })),
+      {
+        deleteProject: (projectId) => bridgeService.deleteProject(projectId),
+        onSettled: (outcome) => {
+          if (outcome.ok) return;
+          restore(outcome);
+          toast.error(`Could not delete "${outcome.target.name}"`, {
+            id: `project-delete:${outcome.target.id}`,
+            description:
+              outcome.error instanceof Error
+                ? `${outcome.error.message} — the project is back in your directory.`
+                : 'The project is back in your directory. Try again.',
+          });
+        },
+        onBatchSettled: (outcomes) => {
+          const deleted = outcomes.filter((outcome) => outcome.ok).length;
+          // One project reports itself by disappearing; a sweep is worth
+          // confirming, since its cards left the screen a while ago.
+          if (deleted > 1) {
+            toast.success(`Deleted ${deleted} project${deleted === 1 ? '' : 's'}`);
+          }
+        },
+      },
+    );
+  };
+
+  const handleConfirmDelete = () => {
+    if (!deleteTarget) {
+      return;
+    }
+    const target = deleteTarget;
+    // Close first: the answer has been given, and everything after it is
+    // clean-up the operator has no part in.
+    setDeleteTarget(null);
+    runBackgroundDeletes([target]);
   };
 
   const toggleProjectSelected = (projectId: string) => {
@@ -540,49 +648,28 @@ export function HomeScreen() {
     });
   };
 
-  const handleConfirmBulkDelete = async () => {
-    if (isBulkDeleting || selectedProjectIds.size === 0) {
+  const handleConfirmBulkDelete = () => {
+    if (selectedProjectIds.size === 0) {
       return;
     }
-    setIsBulkDeleting(true);
-    setActionError(null);
-    const ids = [...selectedProjectIds];
-    const failedIds: string[] = [];
-    let deletedFromPage = 0;
-    // Sequential on purpose: each delete cascades Storage + DB clean-up on
-    // the backend, and a parallel burst of those has produced 502s before.
-    for (const id of ids) {
-      try {
-        await bridgeService.deleteProject(id);
-        if (displayProjects.some((project) => project.id === id)) {
-          deletedFromPage += 1;
-        }
-        setDisplayProjects((prev) => prev.filter((project) => project.id !== id));
-        setRecentOpenedProjects((prev) => prev.filter((project) => project.id !== id));
-        setProjectListTotal((total) => Math.max(0, total - 1));
-        setSelectedProjectIds((prev) => {
-          const next = new Set(prev);
-          next.delete(id);
-          return next;
-        });
-        if (currentProject?.id === id) {
-          selectProject(null);
-        }
-      } catch (error) {
-        console.error('Failed to delete project:', error);
-        failedIds.push(id);
-      }
-    }
-    if (deletedFromPage >= displayProjects.length && projectListPage > 0) {
-      setProjectListPage((page) => Math.max(0, page - 1));
-    }
-    if (failedIds.length > 0) {
-      setActionError(
-        `Failed to delete ${failedIds.length} of ${ids.length} selected project${ids.length === 1 ? '' : 's'}. Try again.`,
-      );
-    }
+    // A sweep can select cards from pages that are no longer loaded, so the
+    // selection ids — not the current page — are the source of truth. Ids
+    // without a loaded card still get deleted; they just have no name to
+    // report with, so fall back to the id.
+    const targets = [...selectedProjectIds].map(
+      (id) =>
+        displayProjects.find((project) => project.id === id) ??
+        recentOpenedProjects.find((project) => project.id === id) ??
+        // No loaded card for this id. An empty name, not the id: passing the id
+        // as the name makes projectDisplayName answer "Untitled project", and a
+        // failed off-page delete then names nothing the operator can act on.
+        ({ id, name: '' } as Project),
+    );
     setShowBulkDeleteConfirm(false);
-    setIsBulkDeleting(false);
+    setSelectedProjectIds(new Set());
+    // The queue runs these one at a time — a parallel burst of cascading
+    // deletes has produced 502s from the bridge before.
+    runBackgroundDeletes(targets);
   };
 
   const handleProjectClick = async (project: Project) => {
@@ -749,7 +836,11 @@ export function HomeScreen() {
 
   const renderProjectCard = (project: Project) => {
     const isOpening = openingProjectId === project.id;
-    const isDeletingThis = deletingProjectId === project.id;
+    // A confirmed delete pulls the card straight out of the list, so this is
+    // the safety net for any path that puts a still-deleting project back on
+    // screen (a restored failure racing its own settle, a stale list write):
+    // the card reads as busy and cannot be opened or re-deleted.
+    const isDeletingThis = deletingProjectIds.includes(project.id);
     // Phase-driven glow color matching the user's spec:
     //   0–3 (draft → entity_review)        → red
     //   4 (generating_references / review) → orange
@@ -873,7 +964,6 @@ export function HomeScreen() {
                 type="checkbox"
                 checked={isSelected}
                 onChange={() => toggleProjectSelected(project.id)}
-                disabled={isBulkDeleting}
                 data-testid={`project-card-select-${project.id}`}
               />
               <span>{isSelected ? 'Selected' : 'Select'}</span>
@@ -945,7 +1035,7 @@ export function HomeScreen() {
                 e.stopPropagation();
                 setDeleteTarget(project);
               }}
-              disabled={isOpening || isDeletingThis || Boolean(deletingProjectId)}
+              disabled={isOpening || isDeletingThis}
               title="Delete project"
             >
               <Trash2 size={14} />
@@ -1120,7 +1210,6 @@ export function HomeScreen() {
                   type="button"
                   className="btn-danger directory-bulk-delete-btn"
                   onClick={() => setShowBulkDeleteConfirm(true)}
-                  disabled={isBulkDeleting || Boolean(deletingProjectId)}
                   data-testid="home-bulk-delete-projects"
                 >
                   <Trash2 size={14} />
@@ -1300,14 +1389,14 @@ export function HomeScreen() {
             <p className="modal-body-text">
               This removes the project from your directory, clears its generated frames,
               clips, and references from storage, and deletes its database rows. This
-              cannot be undone.
+              cannot be undone. The card goes now; the clean-up finishes in the
+              background, so you don't have to wait here.
             </p>
             <div className="modal-actions">
               <button
                 type="button"
                 className="btn-secondary"
                 onClick={() => setDeleteTarget(null)}
-                disabled={Boolean(deletingProjectId)}
               >
                 Cancel
               </button>
@@ -1315,17 +1404,9 @@ export function HomeScreen() {
                 type="button"
                 className="btn-danger"
                 data-testid="confirm-delete-project"
-                onClick={() => void handleConfirmDelete()}
-                disabled={Boolean(deletingProjectId)}
+                onClick={handleConfirmDelete}
               >
-                {deletingProjectId ? (
-                  <>
-                    <Loader2 size={14} className="btn-spinner" />
-                    <span>Deleting…</span>
-                  </>
-                ) : (
-                  'Delete project'
-                )}
+                Delete project
               </button>
             </div>
           </div>
@@ -1341,14 +1422,15 @@ export function HomeScreen() {
             <p className="modal-body-text">
               This removes the checked projects from your directory, clears their
               generated frames, clips, and references from storage, and deletes
-              their database rows. This cannot be undone.
+              their database rows. This cannot be undone. The cards go now; the
+              clean-up runs one project at a time in the background, so you don't
+              have to wait here.
             </p>
             <div className="modal-actions">
               <button
                 type="button"
                 className="btn-secondary"
                 onClick={() => setShowBulkDeleteConfirm(false)}
-                disabled={isBulkDeleting}
               >
                 Cancel
               </button>
@@ -1356,17 +1438,9 @@ export function HomeScreen() {
                 type="button"
                 className="btn-danger"
                 data-testid="confirm-bulk-delete-projects"
-                onClick={() => void handleConfirmBulkDelete()}
-                disabled={isBulkDeleting}
+                onClick={handleConfirmBulkDelete}
               >
-                {isBulkDeleting ? (
-                  <>
-                    <Loader2 size={14} className="btn-spinner" />
-                    <span>Deleting {selectedProjectIds.size} left…</span>
-                  </>
-                ) : (
-                  `Delete ${selectedProjectIds.size} project${selectedProjectIds.size === 1 ? '' : 's'}`
-                )}
+                {`Delete ${selectedProjectIds.size} project${selectedProjectIds.size === 1 ? '' : 's'}`}
               </button>
             </div>
           </div>

@@ -22185,6 +22185,12 @@ button.outline-section-item {
   gap: 8px;
   flex-wrap: wrap;
 }
+.apply-reference-background-note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
 .apply-reference-bulk-button {
   min-height: 30px;
   padding: 0 12px;

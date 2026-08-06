@@ -332,6 +332,44 @@ def spoken_key(speaker_id: str, text: str) -> str:
     return f"{speaker_id}|{body}"
 
 
+def speaker_display_name(source: Any) -> str:
+    """The name Story Atom gave a speaker, whichever key it used.
+
+    Not every speaker is a cast node — a harbour guard, a radio, a voice from
+    the crowd — and the vendor names all of them. Read as one function so the
+    passes that materialize a line and the passes that place it agree on who
+    said it even when the graph could not match them to a cast id.
+    """
+    if not isinstance(source, dict):
+        return ""
+    for key in ("speaker_name", "speaker", "name"):
+        value = str(source.get(key) or "").strip()
+        if value:
+            return value
+    return ""
+
+
+def dialogue_line_key(speaker_id: str, speaker_name: str, text: str) -> str:
+    """One spoken line's identity, including speakers the graph never resolved.
+
+    ``spoken_key`` keys on the cast id, which mirrors story-atom's own
+    ``line_key`` and is right for any speaker who is a cast node. A speaker the
+    vendor named but the graph could not match leaves that id empty — so two
+    different unmatched voices saying the same short line ("Get back!" from a
+    guard and from a dockhand) keyed identically, and the second was discarded
+    as a repeat of the first. A comic has no pass after the page, so that line
+    was simply never spoken in the finished issue.
+
+    Falling back to the name keeps them apart while leaving the resolved case
+    byte-identical to ``spoken_key`` — the id still wins whenever there is one,
+    so nothing that already compared equal stops doing so.
+    """
+    if speaker_id:
+        return spoken_key(speaker_id, text)
+    name = _WHITESPACE.sub(" ", str(speaker_name or "").strip()).strip().casefold()
+    return spoken_key(f"name:{name}" if name else "", text)
+
+
 def _join_traits(value: Any) -> str:
     if isinstance(value, dict):
         return ", ".join(f"{key}: {item}" for key, item in value.items() if item)
@@ -1083,6 +1121,9 @@ def _dialogue_lines(
             DialogueLine(
                 dialogue_id=dialogue_id,
                 speaker_id=speaker if speaker in cast_ids else "",
+                # Kept even when the id resolved: a story-level line whose
+                # cast_id later stops matching still knows who said it.
+                speaker_name=speaker_display_name(item),
                 text=text,
                 delivery=str(item.get("note") or ""),
             )
@@ -1142,6 +1183,11 @@ def _speaker_blocked_lines(
     out: list[DialogueLine] = []
     for position, raw in enumerate(blocks):
         speaker = ""
+        # The vendor's display name, kept whether or not it resolves to a cast
+        # node. It is the only attribution an unmatched speaker has, and every
+        # surface downstream — page prompt, script tab — had nothing but a
+        # blank id to work from without it.
+        speaker_name = ""
         text = ""
         delivery = ""
         if isinstance(raw, str):
@@ -1156,7 +1202,14 @@ def _speaker_blocked_lines(
                 elif name.casefold() in cast_by_name:
                     speaker = cast_by_name[name.casefold()]
                     text = tail.strip()
+                # A legacy "NAME: line" string names its speaker in the head
+                # even when the cast has no such member; keep that name and
+                # the speech apart either way.
+                if _SPEAKER_TAG.match(f"{name}:") or speaker:
+                    speaker_name = name
+                    text = tail.strip()
         elif isinstance(raw, dict):
+            speaker_name = speaker_display_name(raw)
             text = str(raw.get("line") or raw.get("text") or "").strip()
             if not text and grid:
                 # Coordinates without text: resolve the words rather than lose
@@ -1195,7 +1248,11 @@ def _speaker_blocked_lines(
         # function bracketed two ways (the scene phase keeps the speaker tag and
         # the quotes, the panel points at the speech alone), and comparing those
         # literally makes one line into two.
-        body_key = spoken_key(speaker, text)
+        #
+        # Keyed on the name when there is no cast id, or the collapse below
+        # cannot tell one unmatched voice from another and eats the second of
+        # two characters who say the same short line.
+        body_key = dialogue_line_key(speaker, speaker_name, text)
         if seen_bodies is not None:
             if body_key in seen_bodies:
                 continue
@@ -1212,6 +1269,7 @@ def _speaker_blocked_lines(
             DialogueLine(
                 dialogue_id=dialogue_id,
                 speaker_id=speaker,
+                speaker_name=speaker_name,
                 text=text,
                 delivery=delivery,
             )
@@ -1275,11 +1333,18 @@ def _panel_dialogue(
                 if name and name in cast_by_name:
                     speaker = cast_by_name[name]
                     break
+        # Same key the beat pass wrote, name fallback included — a panel row
+        # whose speaker never resolved must still find the record the beat
+        # minted for it, or the page loses the binding that lets the renderer
+        # letter it in the right balloon.
+        speaker_name = speaker_display_name(raw)
         rows.append(
             {
-                "dialogue_id": index.get(spoken_key(speaker, text), ""),
+                "dialogue_id": index.get(
+                    dialogue_line_key(speaker, speaker_name, text), ""
+                ),
                 "speaker": speaker,
-                "speaker_name": str(raw.get("speaker_name") or "").strip(),
+                "speaker_name": speaker_name,
                 "line": text,
                 # The lettering decision, not a stylistic note: `caption`,
                 # `off-panel` and `thought` say the speaker is not talking in
@@ -1633,7 +1698,9 @@ def translate_stage3(
     scene_order = {item.scene_id: item.ordinal for item in scenes}
     beats: list[BeatNode] = []
     frames: list[FrameNode] = []
-    page_records: list[PageNode] = []
+    # Keyed by authored page number, because a page is what several beats share
+    # — see the accumulation below for what appending per beat cost.
+    pages_by_number: dict[int, dict[str, Any]] = {}
 
     for raw_scene_id in sorted(by_scene, key=lambda key: scene_order.get(_safe_id(key, "scene_"), 10**6)):
         scene_id = _safe_id(raw_scene_id, "scene_")
@@ -2001,13 +2068,24 @@ def translate_stage3(
             layout = item.get("layout") if isinstance(item.get("layout"), dict) else {}
             page_number = layout.get("page")
             if isinstance(page_number, int) and page_number >= 1:
-                page_records.append(
-                    PageNode(
-                        page_id=f"page_{page_number:03d}",
-                        scene_id=scene_id,
-                        number=page_number,
-                        beat_ids=[beat_id],
-                        frame_ids=[frame.frame_id for frame in beat_frames],
+                # Accumulate onto the page, do NOT append a record per beat.
+                # A comic page is exactly the thing several beats share — that
+                # is what the layout's page number says — and one record each
+                # produced several `page_003`s, every one of them holding only
+                # its own beat's panels. The render loop writes them all to
+                # comic/pages/page_003.png, so the first wrote the file and the
+                # rest were skipped as already-present: the page shipped with
+                # one beat's panels drawn and the others simply missing, which
+                # reads as a page set in the wrong place. Both the paid page
+                # count and the export index counted every duplicate, so the
+                # issue also came out longer than it was authored, with one
+                # rendered image repeated under two page entries.
+                page = pages_by_number.setdefault(
+                    page_number,
+                    {
+                        "scene_id": scene_id,
+                        "beat_ids": [],
+                        "frame_ids": [],
                         # The page's lettering, panel by panel, in reading
                         # order. A page has no lettering of its own — every
                         # line belongs to one panel — so this is a map, not a
@@ -2016,15 +2094,22 @@ def translate_stage3(
                         # to the beat rollup, which knows the words and not the
                         # panel, and the page was drawn with its dialogue
                         # guessed onto the first frame.
-                        dialogue_map=[
-                            {"panel": position, "frame_id": frame_id, **row}
-                            for position, (frame_id, rows) in enumerate(
-                                panel_lettering, start=1
-                            )
-                            for row in rows
-                        ],
-                    )
+                        "dialogue_map": [],
+                        "panels": 0,
+                    },
                 )
+                # Panel numbers run across the whole page, not per beat. They
+                # are read as "which picture on this page", so restarting at 1
+                # for the page's second beat pointed its balloons back at the
+                # first beat's panels.
+                for position, (frame_id, rows) in enumerate(panel_lettering, start=1):
+                    panel = page["panels"] + position
+                    page["dialogue_map"].extend(
+                        {"panel": panel, "frame_id": frame_id, **row} for row in rows
+                    )
+                page["panels"] += len(panel_lettering)
+                page["beat_ids"].append(beat_id)
+                page["frame_ids"].extend(frame.frame_id for frame in beat_frames)
 
             beats.append(
                 BeatNode(
@@ -2098,7 +2183,17 @@ def translate_stage3(
             "frames": frames,
             "dialogue": dialogue,
             "video_clips": [],
-            "pages": sorted(page_records, key=lambda page: page.number),
+            "pages": [
+                PageNode(
+                    page_id=f"page_{number:03d}",
+                    scene_id=str(page["scene_id"]),
+                    number=number,
+                    beat_ids=list(page["beat_ids"]),
+                    frame_ids=list(dict.fromkeys(page["frame_ids"])),
+                    dialogue_map=list(page["dialogue_map"]),
+                )
+                for number, page in sorted(pages_by_number.items())
+            ],
             "dirty": [],
         }
     )

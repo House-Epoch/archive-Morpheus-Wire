@@ -2284,7 +2284,11 @@ export const WorkersAPI = {
     fetchApi(`/api/projects/${projectId}/events/${eventId}`),
 
   // POST /api/projects/:id/workers/cancel - Cancel all workers
-  cancelAll: (projectId: string): Promise<void> =>
+  // Answers which jobs it actually flagged. An empty list is a refusal, not a
+  // success: the route walks the project's active jobs and skips any it does
+  // not consider stoppable, so a caller that only checks for a thrown error
+  // reports "stopped" over a run that is still going.
+  cancelAll: (projectId: string): Promise<{ cancelled: string[] }> =>
     fetchApi(`/api/projects/${projectId}/workers/cancel`, { method: 'POST' }),
 
   // POST /api/projects/:id/workers/:workerId/clear-failure - Reset a failed /

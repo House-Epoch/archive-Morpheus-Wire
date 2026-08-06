@@ -68,12 +68,22 @@ async def cancel_ui_pipeline_job(
 def running_cancellable_jobs(
     ui_pipeline_jobs: dict[str, dict[str, Any]],
     *,
-    job_stop_phase_and_approvals: Callable[[dict[str, Any]], tuple[int, tuple[str, ...]] | None],
+    job_is_user_stoppable: Callable[[dict[str, Any]], bool],
 ) -> list[dict[str, Any]]:
+    """Local jobs the project-wide Stop may end.
+
+    Gated on "may the user stop this", not on "does stopping retract an
+    approval". Those are different questions, and asking the second one here
+    excluded the entity reference render (phase 4) from local Stop exactly as
+    it did from the queued one — with the worker payload advertising the
+    button the whole time. Under MORPHEUSWIRE_LOCAL_PIPELINE_EXECUTION the
+    Studio calls the project-wide route, so it got an empty list back and the
+    live render subprocess kept going.
+    """
     return [
         job
         for job in ui_pipeline_jobs.values()
-        if job.get("status") == "running" and job_stop_phase_and_approvals(job) is not None
+        if job.get("status") == "running" and job_is_user_stoppable(job)
     ]
 
 

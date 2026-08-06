@@ -1576,6 +1576,14 @@ def _job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[str, 
     )
 
 
+def _job_is_user_stoppable(job: dict[str, Any]) -> bool:
+    """Whether Stop applies to one local job. A local job's id is its operation."""
+    return _sidecar_pipeline_jobs.target_phase_is_user_stoppable(
+        int(job.get("targetPhase") or 0),
+        str(job.get("id") or ""),
+    )
+
+
 async def _terminate_job_process(job: dict[str, Any]) -> None:
     await _sidecar_ui_jobs.terminate_job_process(job)
 
@@ -1602,7 +1610,7 @@ async def _cancel_ui_pipeline_job(
 def _running_cancellable_jobs() -> list[dict[str, Any]]:
     return _sidecar_ui_jobs.running_cancellable_jobs(
         ui_pipeline_jobs,
-        job_stop_phase_and_approvals=_job_stop_phase_and_approvals,
+        job_is_user_stoppable=_job_is_user_stoppable,
     )
 
 

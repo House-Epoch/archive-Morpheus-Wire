@@ -106,9 +106,13 @@ def test_running_cancellable_jobs_filters_running_stoppable_jobs() -> None:
         "c": {"id": "c", "status": "complete", "targetPhase": 6},
     }
 
+    # An arbitrary predicate: what is asserted here is that the selector applies
+    # the one it is given AND the running check. Which phases are actually
+    # stoppable is `sidecar_pipeline_jobs.target_phase_is_user_stoppable`, and
+    # it is pinned against the routes in test_sidecar_workers_route.
     result = running_cancellable_jobs(
         jobs,
-        job_stop_phase_and_approvals=lambda job: (6, ()) if job.get("targetPhase") == 6 else None,
+        job_is_user_stoppable=lambda job: job.get("targetPhase") == 6,
     )
 
     assert [job["id"] for job in result] == ["a"]

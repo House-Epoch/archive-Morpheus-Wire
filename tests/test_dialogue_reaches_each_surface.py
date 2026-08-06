@@ -295,3 +295,137 @@ def test_a_frame_with_no_binding_of_its_own_still_falls_back_to_its_beat() -> No
     projected = project_graph_v5_for_workspace(payload)
 
     assert projected["frames"]["frame_1"]["dialogue_ids"] == ["dlg_1", "dlg_2", "dlg_3"]
+
+
+
+# --- speakers who are not cast members ------------------------------------
+#
+# Story Atom names every speaker it writes, and only some of them are cast
+# nodes: a harbour guard, a radio, a voice in the crowd. Reading the cast id
+# alone, the page prompt labelled all of those "voice" — a character who does
+# not exist, handed to a model that letters what it is given.
+
+
+def _spoken(page_map: list[dict[str, Any]]) -> list[str]:
+    """The balloons a page with no frames or beats behind it letters."""
+    graph = _graph(page_map=page_map)
+    graph.frames = []
+    graph.beats = []
+    return _runtime()._page_dialogue_lines(graph, graph.pages[0])
+
+
+def test_a_speaker_the_graph_never_matched_is_named_not_called_a_voice() -> None:
+    lines = _spoken(
+        [
+            {
+                "panel": 1,
+                "speaker": "",
+                "speaker_name": "HARBOUR GUARD",
+                "line": "Get back!",
+                "style": "balloon",
+            }
+        ]
+    )
+
+    assert lines == ["Panel 1 — HARBOUR GUARD: Get back!"]
+
+
+def test_a_line_with_no_speaker_at_all_goes_in_unattributed() -> None:
+    """No name is not a licence to invent one.
+
+    The clip script already decided this: label a line only when there is a
+    speaker to name, because a placeholder is a character the artist would then
+    draw. The prompt's lettering rule covers the shape.
+    """
+    lines = _spoken([{"panel": 1, "speaker": "", "speaker_name": "", "line": "Get back!"}])
+
+    assert lines == ["Panel 1 — Get back!"]
+
+
+def test_an_unattributed_off_panel_line_keeps_its_lettering_direction() -> None:
+    # The colon still separates direction from speech: "off-panel" says where
+    # the balloon goes, and losing it puts a tail on a mouth that is not there.
+    lines = _spoken(
+        [
+            {
+                "panel": 2,
+                "speaker": "",
+                "speaker_name": "",
+                "line": "Who's there?",
+                "style": "off-panel",
+            }
+        ]
+    )
+
+    assert lines == ["Panel 2 — (off-panel, speaker not in frame): Who's there?"]
+
+
+def test_two_unmatched_speakers_sharing_a_line_keep_both_balloons() -> None:
+    """A comic has no pass after the page — a balloon dropped here is silence."""
+    lines = _spoken(
+        [
+            {
+                "panel": 1,
+                "dialogue_id": "dlg_guard",
+                "speaker": "",
+                "speaker_name": "HARBOUR GUARD",
+                "line": "Get back!",
+            },
+            {
+                "panel": 2,
+                "dialogue_id": "dlg_dockhand",
+                "speaker": "",
+                "speaker_name": "DOCKHAND",
+                "line": "Get back!",
+            },
+        ]
+    )
+
+    assert lines == [
+        "Panel 1 — HARBOUR GUARD: Get back!",
+        "Panel 2 — DOCKHAND: Get back!",
+    ]
+
+
+def test_a_cast_id_is_never_printed_as_though_it_were_a_name() -> None:
+    # A speaker bound to a cast node this graph does not carry. An id is not a
+    # name, and a direction naming "cast_9" teaches the model a character is
+    # called that.
+    lines = _spoken([{"panel": 1, "speaker": "cast_9", "line": "Get back!"}])
+
+    assert lines == ["Panel 1 — Get back!"]
+
+
+def test_the_prompt_tells_the_artist_what_an_unnamed_line_means() -> None:
+    graph = _graph(
+        page_map=[{"panel": 1, "speaker": "", "speaker_name": "", "line": "Get back!"}]
+    )
+    graph.frames = []
+    graph.beats = []
+    runtime = _runtime()
+    runtime._style = lambda: ("comic", "comic book art. ")
+
+    prompt = runtime._page_prompt(graph, graph.pages[0], 1)
+
+    assert "A line given without a name is spoken by whoever that panel shows" in prompt
+
+
+def test_the_clip_script_names_an_unmatched_speaker_too() -> None:
+    """The whisper-check pass reads these labels back to name a character."""
+    graph = _graph()
+    graph.dialogue = [
+        DialogueLine(
+            dialogue_id="dlg_1",
+            speaker_id="",
+            speaker_name="HARBOUR GUARD",
+            text="Get back!",
+        )
+    ]
+    graph.frames = [_frame("frame_1", ["dlg_1"])]
+    graph.beats = [_Beat("beat_1", ["dlg_1"])]
+
+    script = _runtime()._clip_dialogue_script(
+        graph, graph.beats[0], {line.dialogue_id: line for line in graph.dialogue}
+    )
+
+    assert script == "HARBOUR GUARD: Get back!"
