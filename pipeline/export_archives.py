@@ -518,13 +518,18 @@ def entity_reference_entries(graph: NarrativeGraphV5) -> list[ArchiveEntry]:
         add("cast", age.cast_id, age.label or age.age_id, age.reference_artifact_ids)
         for state in age.states or []:
             add("cast", age.cast_id, f"{age.age_id}_{state.state_id}", state.reference_artifact_ids)
-    for location in [*graph.locations, *graph.sublocations]:
+    # Locations and sublocations are different models and only overlap on
+    # `camera_views`: a SubLocationNode has no `states` at all, so walking them
+    # as one list raised AttributeError and took the whole export down with a
+    # 500 on any project that had a sublocation — which is most of them.
+    for location in graph.locations:
         for state in location.states or []:
             add("locations", location.location_id, state.state_id, state.reference_artifact_ids)
-        # A location's rendered views are its media too — the tagged plate is
-        # the one a human reads, so the untagged variant is left out.
-        for view in location.camera_views or []:
-            add("locations", location.location_id, view.label or view.view_id, [view.asset_path])
+    for place in [*graph.locations, *graph.sublocations]:
+        # A place's rendered views are its media too — the tagged plate is the
+        # one a human reads, so the untagged variant is left out.
+        for view in place.camera_views or []:
+            add("locations", place.location_id, view.label or view.view_id, [view.asset_path])
     for prop in graph.props:
         for state in prop.states or []:
             add("props", prop.prop_id, state.state_id, state.reference_artifact_ids)
