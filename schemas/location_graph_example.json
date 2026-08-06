@@ -1,5 +1,5 @@
 {
-  "location_id": "loc_1",
+  "location_id": "loc_lila_flat",
   "scale": { "enum": "home", "custom": null },
   "interior": {
     "description": "Compact second-floor walk-up: scuffed paint, soft street light, lived-in furniture as fixtures.",
@@ -43,7 +43,7 @@
   },
   "notes": "Phase 3 assembled result. Primary LLM unit is per sub_location with six directional views. Neutral base state only.",
   "_per_sub_location_unit_example": {
-    "location_id": "loc_1",
+    "location_id": "loc_lila_flat",
     "zone": "interior",
     "sub_location": {
       "id": "subloc_kitchen",

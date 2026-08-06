@@ -9,9 +9,13 @@ Treat the supplied material as a deterministic slice of one coalescent DAG. Do n
 - `DIRECT TARGET` — the only node or node collection you may create or enrich in this call.
 - `ANCESTORS` — binding parent nodes. Preserve their ids and established facts.
 - `PARTICIPATING ENTITIES` — only graph nodes edged to the target. Reference those stable ids; do not mint replacements.
+- `DECLARED NAMES` — every word that reaches a minted entity id: the ids, the declared names and the aliases, per family. **Select from it.** A handle marked as shared reaches two entities and therefore resolves to neither; use the id instead. Where this block is present, an id you write that is not in it reaches nothing.
 - `ADJACENT CONTINUITY` — read-only prior/following context. Use it to preserve state, time, blocking, and causality without duplicating it.
 - `ORIGINAL SOURCE EXCERPT GRID` — coordinate-resolved source evidence for sliced calls. Do not claim support from unseen source text.
-- Broad partitioning calls (world / story / scenes) may instead receive the complete `SOURCE GRID` because their role is to discover or segment the whole input.
+- `THIS CALL` — the part of the slice that belongs to this call alone: the direct target, the entities and continuity resolved for it, and any staging or per-call material it is held to. Everything above it is shared with the sibling calls of the same parent. Ids you would otherwise stamp are set by the pipeline, which knows which node it asked about.
+- `CALL DIRECTIVE` — **binding instructions for this call**, delivered at the end of the user message rather than in the system prompt. It carries the ids you must set, the band you are held to, and any faults a previous pass left behind. Treat it with exactly the authority of the role prompt: it is your instruction, not context.
+
+Blocks arrive most-stable-first, so a shared block reaches you in the same words it reached your siblings. That ordering is what keeps the shared material cacheable; it is not a ranking of importance, and a block does not bind less for arriving late.
 
 ## Schema example forms
 

@@ -35,6 +35,15 @@ WORLD_ATMOSPHERE_FIELDS = (
     "population",
 )
 
+# The telling's own register, authored by the story phase.
+#
+# `genre` is the one channel that is a property of *this story* rather than of
+# the place it happens in: one world can host a romance, a noir and a comedy,
+# and none of them changes its weather baseline or its light signature. World
+# keeps the rest and remains the fallback, so a run whose story declares no
+# genre resolves exactly as it did before.
+STORY_ATMOSPHERE_FIELDS = ("genre",)
+
 # Per-scene overlay. Absent keys fall through to the world baseline.
 SCENE_ATMOSPHERE_FIELDS = ("mood", "weather", "light", "palette", "sound", "tone", "life")
 
@@ -117,6 +126,24 @@ def world_atmosphere(world_doc: dict[str, Any] | None) -> dict[str, Any]:
     return resolved
 
 
+def story_atmosphere(story_doc: dict[str, Any] | None) -> dict[str, Any]:
+    """The telling's register, from either `story.genre` or `story.atmosphere`.
+
+    Both spellings are read because the field is new: a story graph written
+    before it existed simply resolves to `{}` and the world stays authoritative.
+    """
+    if not isinstance(story_doc, dict):
+        return {}
+    raw = story_doc.get("atmosphere") if isinstance(story_doc.get("atmosphere"), dict) else {}
+    # Clean before choosing, so a blank or placeholder top-level spelling does
+    # not shadow a real nested one — the two spellings must stay equivalent.
+    merged = {
+        field: _clean(story_doc.get(field)) or raw.get(field)
+        for field in STORY_ATMOSPHERE_FIELDS
+    }
+    return normalize_atmosphere(merged, STORY_ATMOSPHERE_FIELDS)
+
+
 def scene_atmosphere(scene: dict[str, Any] | None) -> dict[str, Any]:
     if not isinstance(scene, dict):
         return {}
@@ -137,25 +164,34 @@ def _first(*candidates: Any) -> str | None:
     return None
 
 
-def resolve_frame_atmosphere(
-    frame: dict[str, Any],
+def effective_atmosphere(
     *,
-    beat: dict[str, Any] | None,
-    scene: dict[str, Any] | None,
     world: dict[str, Any] | None,
+    scene: dict[str, Any] | None = None,
+    beat: dict[str, Any] | None = None,
+    story: dict[str, Any] | None = None,
+    time_of_day: str | None = None,
 ) -> dict[str, Any]:
-    """Cascade beat → scene → world onto one frame.
+    """The resolved cascade as a value, with no frame to mutate.
 
-    Returns the frame with `atmosphere` set. `inherited_from` records which
-    level supplied each channel so a reviewer can see whether a shot's light is
-    a deliberate beat choice or a world default.
+    Split out of `resolve_frame_atmosphere` so the *same* record can be read by
+    anything that needs to know what a shot's register will be — a projection, a
+    prompt slice, a checker — instead of each caller re-walking the layers and
+    reaching a slightly different answer. `resolve_frame_atmosphere` is now a
+    thin stamp over this, so there is one cascade and one place it can be wrong.
+
+    Returns the resolved channels plus `inherited_from`, which records the level
+    that supplied each one — a shot's light being a deliberate beat choice and a
+    shot's light being a world default are different facts, and only this says
+    which happened.
     """
     wa = world if isinstance(world, dict) else {}
+    to = story_atmosphere(story)
     sa = scene_atmosphere(scene)
     ba = beat_atmosphere(beat)
 
     beat_tod = _clean((beat or {}).get("time_of_day"))
-    frame_tod = _clean(frame.get("time_of_day"))
+    frame_tod = _clean(time_of_day)
 
     resolved: dict[str, Any] = {}
     sources: dict[str, str] = {}
@@ -178,7 +214,9 @@ def resolve_frame_atmosphere(
     take("life", ("beat", ba.get("life")), ("scene", sa.get("life")), ("world", wa.get("population")))
     take("palette", ("scene", sa.get("palette")), ("world", wa.get("palette")))
     take("tone", ("scene", sa.get("tone")), ("world", wa.get("tone")))
-    take("genre", ("world", wa.get("genre")))
+    # Genre is the telling's, not the place's. World stays the fallback, so a
+    # story that declares none resolves exactly as it did before this existed.
+    take("genre", ("story", to.get("genre")), ("world", wa.get("genre")))
     take("register", ("world", wa.get("register")))
     take("season", ("world", wa.get("season")))
 
@@ -209,6 +247,31 @@ def resolve_frame_atmosphere(
 
     if resolved:
         resolved["inherited_from"] = sources
+    return resolved
+
+
+def resolve_frame_atmosphere(
+    frame: dict[str, Any],
+    *,
+    beat: dict[str, Any] | None,
+    scene: dict[str, Any] | None,
+    world: dict[str, Any] | None,
+    story: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Stamp the resolved cascade onto one frame.
+
+    All the deciding is in `effective_atmosphere`; this only writes the answer
+    down. `story` is optional so every existing caller keeps working unchanged —
+    without it the cascade is beat → scene → world exactly as before.
+    """
+    resolved = effective_atmosphere(
+        world=world,
+        scene=scene,
+        beat=beat,
+        story=story,
+        time_of_day=frame.get("time_of_day"),
+    )
+    if resolved:
         frame["atmosphere"] = resolved
         # Keep the legacy scalar in step so existing consumers stay correct.
         if resolved.get("time_of_day"):
@@ -221,6 +284,7 @@ def atmosphere_prompt_block(
     world: dict[str, Any] | None,
     scene: dict[str, Any] | None = None,
     beat: dict[str, Any] | None = None,
+    story: dict[str, Any] | None = None,
 ) -> str:
     """Render the inherited atmosphere for a prompt slice.
 
@@ -233,6 +297,11 @@ def atmosphere_prompt_block(
     wa = world if isinstance(world, dict) else {}
     if wa:
         layers["world_baseline"] = wa
+    # Between the world baseline and the scene overlay, because that is where it
+    # sits in the cascade: the telling's register narrows the place's.
+    to = story_atmosphere(story)
+    if to:
+        layers["story_register"] = to
     sa = scene_atmosphere(scene)
     if sa:
         layers["scene_overlay"] = sa

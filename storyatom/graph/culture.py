@@ -500,6 +500,52 @@ def wardrobe_culture_flags(
                         "severity": "warning",
                     }
                 )
+                continue
+
+            # Which *page* of that culture's dress this state was cut from.
+            #
+            # `DRESS_REGISTERS` existed and was read by nothing, so both ways of
+            # getting this wrong passed silently. An off-list register is the
+            # ordinary closed-vocabulary failure. The second one is worse and
+            # less obvious: a register that is on the list but which *this*
+            # culture never declared. The culture has dress, the pointer is
+            # well-formed, and the lookup still finds nothing — so the wardrobe
+            # falls back to generic period prose, which is the exact failure the
+            # whole culture channel exists to prevent, one level further down.
+            register = _clean(wardrobe.get("culture_register"))
+            if not register:
+                continue
+            path = f"{cast_id}/{age_id}/{state_id}/wardrobe.culture_register"
+            if register.lower() not in DRESS_REGISTERS:
+                flags.append(
+                    {
+                        "code": "wardrobe_register_unknown",
+                        "path": path,
+                        "message": (
+                            f"register {register!r} is not one of "
+                            + " / ".join(DRESS_REGISTERS)
+                            + " — it matches no page of any culture's dress"
+                        ),
+                        "severity": "warning",
+                    }
+                )
+                continue
+            culture = next((c for c in rows if c.get("id") == declared), None)
+            dress = culture.get("dress") if isinstance((culture or {}).get("dress"), dict) else {}
+            written = sorted(k for k, v in dress.items() if v)
+            if written and register.lower() not in {k.lower() for k in written}:
+                flags.append(
+                    {
+                        "code": "wardrobe_register_undeclared",
+                        "path": path,
+                        "message": (
+                            f"state is cut from the {register!r} register of {declared}, which "
+                            f"declares only {', '.join(written)} — the lookup resolves to nothing "
+                            "and the wardrobe falls back to generic prose"
+                        ),
+                        "severity": "warning",
+                    }
+                )
     if belongs and states and not named:
         flags.append(
             {

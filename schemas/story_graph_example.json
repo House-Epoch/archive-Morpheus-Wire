@@ -1,56 +1,137 @@
 {
   "logline": "A cartographer and a harbor cop chase vanishments through Marrow Bay until a blue door under the pier opens a dry starlit corridor.",
   "time_span": "three rainy nights in late autumn",
+  "genre": "salt-worn coastal mystery, patient and cold",
   "dialogue": [
     {
-      "excerpt": { "in": [12, 0], "out": [12, 48] },
+      "excerpt": {
+        "in": [
+          12,
+          0
+        ],
+        "out": [
+          12,
+          48
+        ]
+      },
       "cast_age_state": {
-        "cast_id": "cast_1",
-        "age_id": "age_1",
+        "cast_id": "cast_lila",
+        "age_id": "age_lila_adult",
         "state_id": null
       },
-      "cast_id": "cast_1",
-      "narrative_ids": ["nar_1"],
+      "cast_id": "cast_lila",
+      "narrative_ids": [
+        "nar_the_vanishing_fishermen"
+      ],
       "note": "Lila names the blue door"
     }
   ],
   "narratives": [
     {
-      "id": "nar_1",
+      "id": "nar_the_vanishing_fishermen",
       "title": "The vanishing fishermen",
       "synopsis": "Harbor workers disappear near the pier; official reports stall while Lila's maps show impossible corridors.",
       "edges": {
         "cast_age_state": [
-          { "cast_id": "cast_1", "age_id": "age_1", "state_id": null },
-          { "cast_id": "cast_2", "age_id": "age_2", "state_id": null }
+          {
+            "cast_id": "cast_lila",
+            "age_id": "age_lila_adult",
+            "state_id": null
+          },
+          {
+            "cast_id": "cast_marco",
+            "age_id": "age_marco_adult",
+            "state_id": null
+          }
         ],
         "props": [
-          { "prop_id": "prop_1", "state_id": null }
+          {
+            "prop_id": "prop_brass_compass",
+            "state_id": null
+          }
         ],
-        "main_locations": ["loc_1", "loc_3"],
-        "main_factions": ["fac_1"],
-        "factions": ["fac_1"],
+        "main_locations": [
+          "loc_lila_flat",
+          "loc_marrow_bay_pier"
+        ],
+        "main_factions": [
+          "fac_marrow_bay_police"
+        ],
+        "factions": [
+          "fac_marrow_bay_police"
+        ],
         "dialogue": [
-          { "in": [12, 0], "out": [12, 48] }
+          {
+            "in": [
+              12,
+              0
+            ],
+            "out": [
+              12,
+              48
+            ]
+          }
         ],
         "lore": [],
-        "scene": { "in": [9, 0], "out": [14, 0] },
+        "scene": {
+          "in": [
+            9,
+            0
+          ],
+          "out": [
+            14,
+            0
+          ]
+        },
         "description": [
-          { "in": [9, 0], "out": [9, 60] }
+          {
+            "in": [
+              9,
+              0
+            ],
+            "out": [
+              9,
+              60
+            ]
+          }
         ]
       }
     }
   ],
   "key_events": [
     {
-      "id": "key_1",
+      "id": "ke_compass_warms",
       "summary": "Lila's compass warms on the pier approach.",
-      "source_excerpt": { "in": [10, 0], "out": [10, 40] }
+      "source_excerpt": {
+        "in": [
+          10,
+          0
+        ],
+        "out": [
+          10,
+          40
+        ]
+      },
+      "weight": "reveal",
+      "narrative_ids": [
+        "nar_the_vanishing_fishermen"
+      ]
     }
   ],
   "assumptions": [
     "state_id filled after cast/prop enrich when wardrobe/prop mode is known",
     "main_locations reference world main location loc_* ids",
     "main_factions is the northstar field; factions is accepted as a legacy alias"
+  ],
+  "arcs": [
+    {
+      "cast_id": "cast_lila",
+      "from_state_id": "state_on_duty",
+      "to_state_id": "state_soaked",
+      "via_key_events": [
+        "ke_compass_warms"
+      ],
+      "change": "stops logging the readings and starts pocketing them"
+    }
   ]
 }

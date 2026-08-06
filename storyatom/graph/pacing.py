@@ -17,6 +17,7 @@ Everything here is deterministic and read-only.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 # Ordered slow → fast. Position in this list is the pace's numeric weight, which
@@ -37,18 +38,23 @@ _PACE_INDEX = {term: i for i, term in enumerate(PACE_SCALE)}
 
 
 def pace_weight(raw: Any) -> int | None:
-    """Map free-text pace prose onto the scale.
+    """The scale position of a pace, or None when it does not name one.
 
-    Models write "slow, lingering" or "measured advance" rather than a bare
-    token, so match on the first scale term that appears.
+    This used to scan for a scale term *anywhere* in the string, which read
+    `"unmeasured"` as `measured` — the same weight as the word it negates — and
+    `"breakneckish"` as `breakneck`. A guess that lands on the opposite of what
+    was written is worse than no answer, because the piece is then measured
+    against a rhythm nobody chose.
+
+    The contract asks agents to **lead with the term** and allows a qualifier
+    after it, so that is exactly what is read: the first word, and nothing else.
+    A value that does not begin with a scale term has no weight and is reported
+    rather than interpreted.
     """
     if not isinstance(raw, str) or not raw.strip():
         return None
-    text = raw.strip().lower()
-    for term, index in sorted(_PACE_INDEX.items(), key=lambda kv: -len(kv[0])):
-        if term in text:
-            return index
-    return None
+    head = re.split(r"[^a-z]+", raw.strip().lower(), maxsplit=1)[0]
+    return _PACE_INDEX.get(head)
 
 
 def _beats_in_order(beats_doc: dict[str, Any], scenes: list[dict[str, Any]]) -> list[dict[str, Any]]:

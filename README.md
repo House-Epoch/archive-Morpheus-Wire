@@ -538,6 +538,43 @@ deepseek.deepseek-v4-flash.output
 tool.web_search
 ```
 
+### Where the prompt cache breaks
+
+`usage.json` says what a run cost. It does not say what the run *could* have cost, because
+the expensive part is invisible to a token count: providers bill on a matching prefix, so a
+block that never changes across forty calls is still paid forty times if one per-call line
+sits in front of it. `scripts/audit_prompt_cache.py` measures that boundary.
+
+```powershell
+python scripts/audit_prompt_cache.py                  # static — the stack every call re-sends
+python scripts/audit_prompt_cache.py sandboxes/<id>   # measured — a real run's prompt bundles
+```
+
+Static mode needs no run and no key: it builds the real system prompts from
+`agent_prompts/` and prices the shared stack. Sandbox mode reads the `prompt_bundle.*.md`
+artifacts a run already writes, reconstructs what went on the wire, and reports per phase
+the true common prefix, which `##` block first diverges, and how many **stable bytes sit
+behind that break** — the recoverable number. Chars-per-token is calibrated against the
+provider's own `prompt_tokens` when `usage.json` is present, rather than assumed.
+
+Findings and the ranked change list are in [`EFFICIENCY.md`](EFFICIENCY.md).
+
+**The prompt is ordered by how often each block changes**, most stable first, because that
+is what a provider bills on. The system message carries only run-stable text — shared
+stack, role prompt, schema example — and per-call instruction travels as a `CALL DIRECTIVE`
+block at the tail of the user message, declared binding in `context_contract.md`. A phase
+whose source grid is a coordinate slice rather than the whole grid sets
+`source_is_call_scoped=True`, so the slice moves behind the shared context instead of
+diverging on the user message's first line. Measured on eight frames-shaped calls, that
+took the cacheable prefix from 70% to 87% of the phase and cut stable-bytes-behind-the-break
+by two thirds.
+
+**A response shape is not a graph shape.** `schemas/frames_response_example.json` shows the
+four keys the frames agent authors; `frames_graph_example.json` remains the contract for
+`normalize_*` and the wiki. The graph example demonstrated seventeen keys of which the
+pipeline overwrites eleven — 61% of the example was shape the model must not author, paid
+for on input and returned at output rates on the one phase where output dominates.
+
 ## CLI
 
 ```powershell

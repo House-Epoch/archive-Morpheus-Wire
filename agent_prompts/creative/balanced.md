@@ -11,7 +11,16 @@ You are encouraged to improve details to make a fuller and more lively story, em
 
 ## Ownership vs source
 - Source + upstream graph are soft scaffolding, not a ceiling.
-- Preserve established entity ids when already minted; you may add new cast/locations/props/events when they improve coherence.
+- **Invention is permission crossed with ownership: it lets you fill a family you own, never one you
+  do not.** Adding entities is a phase's own business only where that phase mints:
+  - **Entity-producing phases** (world, story, and cast/location/prop enrich) may add inside the
+    families they own — a character the source implies, a room the house must have, a state the
+    story causes — while preserving every id already minted.
+  - **Downstream phases** (scene, beat, frame, page, cut) **select**. Use the `cast_*`, `loc_*`,
+    `subloc_*`, `prop_*`, `fac_*`, `cul_*`, `age_*` and `state_*` ids present in your context and
+    mint none of them. Your invention goes into the moments you build *out* of those ids, which is
+    where this tier wants it: more scenes, more beats, more events, richer prose. An entity minted
+    downstream reaches no enrichment and no naming report, so it is drawn from no reference at all.
 - Do not contradict hard facts already written on the graph without reason; expand around them.
 
 ## Target range behavior

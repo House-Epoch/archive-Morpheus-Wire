@@ -128,6 +128,30 @@ class AgentBase:
                 # on while writing a single scene.
                 effective.directive_block(),
                 self.read_prompt("atmosphere_contract.md"),
+                # The same argument as the dialogue contract below, applied to
+                # the camera. Blocking is decided at the beat and the lens at
+                # the frame, and every relation between them is computed — but
+                # that split was stated nowhere, so each role prompt carried its
+                # own fragment of it and none carried the grammar. `axis_flags`
+                # and `eyeline_flags` graded frames against a 180-degree rule and
+                # an eyeline rule that appeared in no prompt, and `cross_axis` —
+                # the field that declares a deliberate cross — existed only in
+                # the checker. One contract in the stable prefix, in the same
+                # six-direction units the checkers measure in.
+                self.read_prompt("composition_contract.md"),
+                # The controlled vocabularies, in one place, because the failure
+                # they cause is silent. `normalize_role`, `pace_weight`,
+                # `normalize_facing_direction` and the lettering styles all return
+                # None for a term off their list — so an off-list value is not a
+                # slightly-wrong value, it is an absent one, and the artifact
+                # looks the same either way. Stating them was previously each
+                # role prompt's own business and three of them did not: the
+                # scene prompt never named `UNIT_ROLES` while emitting `role`,
+                # never named the six directions while its own example emits
+                # `view`, and the page prompt never named `PACE_SCALE` while its
+                # `pace` becomes the beat weight the piece is measured on.
+                # One list in the stable prefix, checked against the code.
+                self.read_prompt("vocabulary_contract.md"),
                 # Every phase that can carry a spoken line gets the same three
                 # rules — point at source rather than retyping it, place a line
                 # on the moment that speaks it, lose none of them. Kept as one
@@ -170,6 +194,11 @@ class AgentBase:
         role_prompt_file: str,
         source_grid: str,
         context_block: str = "",
+        # The part of the context that is unique to this call. Split from
+        # `context_block` so the stable majority can sit in front of it and stay
+        # inside the cached prefix; a phase that has no such split leaves it
+        # empty and nothing about its prompt changes.
+        call_context: str = "",
         freedom: str = "balanced",
         scope: str = "full-feature",
         max_tokens: int = 32_768,
@@ -177,13 +206,34 @@ class AgentBase:
         phase_dir_rel: str | None = None,
         extra_role_prompt: str = "",
         source_label: str = "SOURCE GRID",
+        # Whether `source_grid` is the same text for every call of the phase.
+        # World, story, scenes, cut and pages send the whole grid, which is
+        # run-stable and belongs at the front. Enrich, beats and frames send a
+        # coordinate slice resolved for one entity, scene or event — call-unique
+        # text, which at the front breaks the prefix before anything stable has
+        # been read. Those phases set this and the slice moves back with the rest
+        # of the per-call material.
+        source_is_call_scoped: bool = False,
         schema_example: str | None = None,
+        # Which `schemas/*.schema.json` describes this call's response. The
+        # schemas existed and were read by nothing; validating here — on the raw
+        # response, before any normaliser has added a legacy alias or flattened
+        # a pointer — is the only place they describe exactly what is in front
+        # of them. Reported, never raised: a phase that produced usable content
+        # with one bad enum should not lose the run.
+        validate_as: str | None = None,
         policy: RunPolicy | None = None,
     ) -> dict[str, Any]:
         effective_policy = policy or resolve_policy(freedom, scope)
         role_prompt = self.read_role_prompt(role_prompt_file, effective_policy.scope.key)
-        if extra_role_prompt:
-            role_prompt = role_prompt + "\n\n" + extra_role_prompt
+        # `extra_role_prompt` used to be spliced in here, between the role prompt
+        # and the schema example — per-call text in the middle of the system
+        # message. Since the request is [system, user], the system message *is*
+        # the cache prefix, so a per-call splice broke the prefix before the user
+        # message began, and every byte after it was billed uncached: the schema
+        # example (5,771 chars on frames, 8,048 on pages) and the whole user
+        # message with it. The directive now travels at the tail of the user
+        # message instead. Same text, same binding force, stated later.
         if schema_example:
             try:
                 example_body = self.read_schema_example(schema_example)
@@ -202,24 +252,51 @@ class AgentBase:
                     + "\n```\n"
                 )
         system = self.build_system(role_prompt, freedom, scope, effective_policy)
-        # Source grid first, slice second — ordered for the prompt cache, not for
-        # reading order.
+        # The whole prompt is ordered by **how often each block changes**, most
+        # stable first, because that is what a provider bills on.
         #
-        # Providers cache on a matching *prefix*. The source grid is the same
-        # text for every call in a run; the slice is rebuilt per call and is
-        # different every time. With the slice in front, the first token of the
-        # user message differed on every call, so nothing after it could ever
-        # match a cached prefix — including the grid, which is the largest and
-        # most stable block we send. A pages call runs into six figures of
-        # characters and paid full price for that grid on every pass while
-        # `conv_id` was already set for caching.
+        # Providers cache on a matching *prefix*: everything up to the first byte
+        # that differs from an earlier request is served from cache, everything
+        # after it is charged at the full input rate. So a block that is
+        # byte-identical across forty calls is still paid for forty times if one
+        # per-call line sits in front of it. Order is a price, not a reading
+        # preference.
         #
-        # Nothing about the instruction changes: the OUTPUT INSTRUCTION below
-        # still names which block binds and which is read-only, and the agent is
-        # told what it is looking at either way.
-        user = f"## {source_label}\n" + source_grid + "\n\n"
+        #   system  : shared stack -> role prompt -> schema example   (run-stable)
+        #   user    : source grid, when whole                         (run-stable)
+        #             GRAPH / AGENT CONTEXT                           (scene/beat-stable)
+        #             source grid, when a per-call slice              (call-unique)
+        #             THIS CALL                                       (call-unique)
+        #             CALL DIRECTIVE                                  (call-unique)
+        #             OUTPUT INSTRUCTION                              (run-stable, but tiny)
+        #
+        # The source block sits on whichever side of that line it belongs to.
+        # Putting it unconditionally first was right for the phases that read the
+        # whole grid and wrong for the three that resolve a slice per call — and
+        # those three are most of the calls in a run. A frames excerpt at the
+        # front diverges on the first line of the user message, which strands
+        # every stable block behind it however carefully the rest is ordered.
+        #
+        # `context_block` and `call_context` are split for the same reason the
+        # grid comes first: a frames call's ancestors and participating entities
+        # are identical for every event under one beat, while its direct target
+        # and adjacent continuity are not. Interleaving them made the stable
+        # nine-tenths uncacheable on account of the moving tenth.
+        #
+        # Nothing about the instruction changes: OUTPUT INSTRUCTION still names
+        # which block binds and which is read-only, and `context_contract.md`
+        # declares CALL DIRECTIVE as binding so authority does not depend on
+        # which message carries it.
+        source_block = f"## {source_label}\n" + source_grid + "\n\n"
+        user = "" if source_is_call_scoped else source_block
         if context_block.strip():
             user += "## GRAPH / AGENT CONTEXT\n" + context_block.strip() + "\n\n"
+        if source_is_call_scoped:
+            user += source_block
+        if call_context.strip():
+            user += "## THIS CALL\n" + call_context.strip() + "\n\n"
+        if extra_role_prompt.strip():
+            user += "## CALL DIRECTIVE (binding)\n" + extra_role_prompt.strip() + "\n\n"
         user += (
             "## OUTPUT INSTRUCTION\n"
             + "Return ONE complete JSON object now. Prefer fuller lists and richer prose fields "
@@ -227,6 +304,7 @@ class AgentBase:
             + "Honor DIRECT TARGET only when a slice is provided; use ANCESTORS / "
             + "PARTICIPATING ENTITIES / ADJACENT CONTINUITY / ORIGINAL SOURCE EXCERPT GRID as "
             + "read-only binding context.\n"
+            + "CALL DIRECTIVE is part of your instructions for this call and binds.\n"
         )
 
         # Fixed for every call, with no way to pass an override. Freedom is an
@@ -339,6 +417,7 @@ class AgentBase:
             data = parse_json_loose(result.content)
             if not isinstance(data, dict):
                 raise AgentError("Top-level JSON must be an object")
+            self._validate(data, validate_as, role)
             return data
         except Exception as first_err:
             repaired = await self._repair(
@@ -348,6 +427,7 @@ class AgentBase:
                 bad_content=result.content,
                 error=str(first_err),
                 max_tokens=max_tokens,
+                schema_hint=schema_example or "",
             )
             self._record_usage(f"{role}_repair", repaired)
             data = parse_json_loose(repaired.content)
@@ -364,22 +444,66 @@ class AgentBase:
         bad_content: str,
         error: str,
         max_tokens: int,
+        schema_hint: str = "",
     ) -> LlmResult:
-        repair_system = (
-            f"You are a repair agent for {role}. Fix the JSON to be valid and complete. "
-            "Return ONLY a JSON object. Do not omit required fields."
-        )
+        """Re-ask on the *same* system message the failed call used.
+
+        This built its own `repair_system` string, which cost twice over. A new
+        system message is a new cache prefix, so a repair was a guaranteed 0% hit
+        on top of a call that had already failed — the most expensive possible
+        response to the cheapest possible fault. And a repair agent briefed only
+        "fix the JSON" has not read the output mandate, the id discipline or the
+        pointer contract, so it was free to fix the JSON into a shape
+        `normalize_*` then rejected.
+
+        Reusing the phase's system keeps the warm prefix and keeps the contracts.
+        """
         repair_user = (
+            "## REPAIR\n"
+            "Your previous response for this call did not parse as one JSON object.\n\n"
             f"Parse/validation error:\n{error}\n\n"
             f"Broken content (may be truncated):\n{bad_content[:60000]}\n\n"
-            "Return corrected JSON only."
+            "Return the corrected JSON object only — same schema, same ids, nothing omitted. "
+            "No markdown fences, no commentary."
+            # A bare filename is not a shape. The reused system message already
+            # carries the whole `## SCHEMA EXAMPLE (<name>)` block, so naming
+            # the file on its own told the model nothing it could act on and
+            # read as an attachment that never arrived; pointing at the block it
+            # already holds costs the same handful of tokens and resolves.
+            + (
+                f"\nMatch the SCHEMA EXAMPLE ({schema_hint}) already given in your system message."
+                if schema_hint
+                else ""
+            )
         )
         return await client.chat_json(
-            repair_system,
+            system,
             repair_user,
             temperature=self.TEMPERATURE,
             max_tokens=max_tokens,
         )
+
+    def _validate(self, data: dict[str, Any], phase: str | None, role: str) -> None:
+        """Check a raw response against its schema and log what fails.
+
+        Logged rather than returned because `run_json` hands back the document
+        itself and every caller normalises it immediately; a phase that wants
+        these in its remark stream reads them from `validate_phase` directly.
+        """
+        if not phase:
+            return
+        from storyatom.graph.validate import validate_phase
+
+        found = validate_phase(data, phase, workspace=self.config.workspace_root)
+        for flag in found:
+            log.warning("%s schema_violation %s — %s", role, flag["path"], flag["message"])
+        if found:
+            self.project.update_status(
+                provider_note=(
+                    f"{role}: {len(found)} schema violation(s) against "
+                    f"{phase} — see the log for paths"
+                )
+            )
 
     def _record_usage(self, role: str, result: LlmResult) -> None:
         from storyatom.usage.calculator import enrich_call_record

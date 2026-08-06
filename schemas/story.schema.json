@@ -3,20 +3,40 @@
   "$id": "https://storyatom.local/schemas/story.schema.json",
   "title": "Story Atom Story Phase Output",
   "type": "object",
-  "required": ["logline", "narratives", "time_span"],
+  "required": [
+    "logline",
+    "narratives",
+    "time_span"
+  ],
   "properties": {
-    "logline": { "type": "string", "minLength": 1 },
-    "time_span": { "type": "string" },
+    "logline": {
+      "type": "string",
+      "minLength": 1
+    },
+    "time_span": {
+      "type": "string"
+    },
     "narratives": {
       "type": "array",
       "minItems": 1,
       "items": {
         "type": "object",
-        "required": ["id", "title", "synopsis"],
+        "required": [
+          "id",
+          "title",
+          "synopsis"
+        ],
         "properties": {
-          "id": { "type": "string" },
-          "title": { "type": "string" },
-          "synopsis": { "type": "string" },
+          "id": {
+            "type": "string",
+            "pattern": "^nar_"
+          },
+          "title": {
+            "type": "string"
+          },
+          "synopsis": {
+            "type": "string"
+          },
           "edges": {
             "type": "object",
             "properties": {
@@ -24,30 +44,57 @@
                 "type": "array",
                 "items": {
                   "type": "object",
-                  "required": ["cast_id"],
+                  "required": [
+                    "cast_id"
+                  ],
                   "properties": {
-                    "cast_id": { "type": "string" },
-                    "age_id": { "type": ["string", "null"] },
-                    "state_id": { "type": ["string", "null"] }
+                    "cast_id": {
+                      "type": "string"
+                    },
+                    "age_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "state_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
                   }
                 }
               },
               "cast": {
                 "type": "array",
                 "description": "Legacy bare cast ids; prefer cast_age_state",
-                "items": { "type": "string" }
+                "items": {
+                  "type": "string"
+                }
               },
               "props": {
                 "type": "array",
                 "items": {
                   "oneOf": [
-                    { "type": "string" },
+                    {
+                      "type": "string"
+                    },
                     {
                       "type": "object",
-                      "required": ["prop_id"],
+                      "required": [
+                        "prop_id"
+                      ],
                       "properties": {
-                        "prop_id": { "type": "string" },
-                        "state_id": { "type": ["string", "null"] }
+                        "prop_id": {
+                          "type": "string"
+                        },
+                        "state_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
                       }
                     }
                   ]
@@ -55,23 +102,31 @@
               },
               "main_locations": {
                 "type": "array",
-                "items": { "type": "string" },
+                "items": {
+                  "type": "string"
+                },
                 "description": "World main location loc_* ids"
               },
               "locations": {
                 "type": "array",
                 "description": "Alias for main_locations (northstar locations)",
-                "items": { "type": "string" }
+                "items": {
+                  "type": "string"
+                }
               },
               "main_factions": {
                 "type": "array",
-                "items": { "type": "string" },
+                "items": {
+                  "type": "string"
+                },
                 "description": "Northstar primary faction fac_* ids for this narrative"
               },
               "factions": {
                 "type": "array",
                 "description": "Legacy alias for main_factions",
-                "items": { "type": "string" }
+                "items": {
+                  "type": "string"
+                }
               },
               "dialogue": {
                 "description": "dg: coordinate/field excerpt edges for narrative dialogue",
@@ -84,9 +139,15 @@
               "scene": {
                 "description": "sn: full scene range excerpt(s) or registry token string (sn:01)",
                 "oneOf": [
-                  { "type": "object" },
-                  { "type": "array" },
-                  { "type": "string" }
+                  {
+                    "type": "object"
+                  },
+                  {
+                    "type": "array"
+                  },
+                  {
+                    "type": "string"
+                  }
                 ]
               },
               "description": {
@@ -106,21 +167,144 @@
           "cast_age_state": {
             "type": "object",
             "properties": {
-              "cast_id": { "type": "string" },
-              "age_id": { "type": ["string", "null"] },
-              "state_id": { "type": ["string", "null"] }
+              "cast_id": {
+                "type": "string"
+              },
+              "age_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "state_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
             }
           },
-          "cast_id": { "type": "string" },
-          "speaker_id": { "type": "string" },
-          "narrative_ids": { "type": "array", "items": { "type": "string" } },
-          "excerpt": { "type": "object" },
-          "line": { "type": "string" },
-          "note": { "type": "string" }
+          "cast_id": {
+            "type": "string"
+          },
+          "speaker_id": {
+            "type": "string"
+          },
+          "narrative_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "excerpt": {
+            "type": "object"
+          },
+          "line": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
         }
       }
     },
-    "key_events": { "type": "array" },
-    "assumptions": { "type": "array", "items": { "type": "string" } }
+    "key_events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^ke_"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "weight": {
+            "enum": [
+              "setup",
+              "turn",
+              "reveal",
+              "button"
+            ],
+            "description": "What job this event does. A cut selects its hook from a reveal and its last image from a button."
+          },
+          "narrative_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^nar_"
+            },
+            "minItems": 1
+          },
+          "source_excerpt": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "summary",
+          "weight"
+        ]
+      }
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "genre": {
+      "type": "string",
+      "description": "The kind of experience this telling is. Authored by story, not world: one world can host a romance, a noir and a comedy. Falls back to world.atmosphere.genre when absent."
+    },
+    "arcs": {
+      "type": "array",
+      "description": "Who the story changes, declared as the appearance states they pass through. Nothing else in the graph records that anyone changes. An arc naming no state reaches no drawing.",
+      "items": {
+        "type": "object",
+        "required": [
+          "cast_id",
+          "from_state_id",
+          "to_state_id",
+          "via_key_events",
+          "change"
+        ],
+        "properties": {
+          "cast_id": {
+            "type": "string",
+            "pattern": "^cast_"
+          },
+          "from_state_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^state_",
+            "description": "null only before cast enrich has declared states; once it has, point precisely."
+          },
+          "to_state_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^state_",
+            "description": "null only before cast enrich has declared states; once it has, point precisely."
+          },
+          "via_key_events": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^ke_"
+            },
+            "minItems": 1
+          },
+          "change": {
+            "type": "string",
+            "description": "Observable in a shot. 'Learns to trust' is not; 'stops checking the door' is."
+          }
+        }
+      }
+    }
   }
 }

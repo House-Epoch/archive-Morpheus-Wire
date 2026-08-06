@@ -53,18 +53,32 @@ _DIRECTION_ALIASES: dict[str, str] = {
     "sw": "southwest",
     "south-west": "southwest",
     "south_west": "southwest",
-    # Legacy pure east/west → nearest plan diagonals (right-of-north = NE in plan text)
-    "east": "northeast",
-    "e": "northeast",
-    "west": "northwest",
-    "w": "northwest",
 }
+
+# `east` and `west` used to map onto `northeast` and `northwest`. This plan has
+# six directions and no pure east or west, so that fold always landed the shot
+# against a wall the word did not name — a guess dressed as a translation. It is
+# gone: an unmappable facing is now reported and the field left empty, which is
+# the honest outcome and the one an agent can act on.
+_LOSSY_DIRECTION_ALIASES: set[str] = set()
 
 _VIEW_FIELD_BY_DIRECTION = {d: f"{d}_view" for d in DIRECTION_ENUM}
 
 
 def normalize_facing_direction(raw: Any) -> str | None:
-    """Map free text / aliases to one of DIRECTION_ENUM, or None if unmapped."""
+    """One of DIRECTION_ENUM, or None when the value does not name one.
+
+    Only spellings of the *same* direction are accepted — case, `north-east`,
+    `north_east`, `ne`, and a trailing `_view`. That is reading a value, not
+    choosing one.
+
+    What used to follow it was a substring scan over the whole string, so
+    `"facing north please"` resolved and, worse, any prose containing a compass
+    word resolved to whatever it happened to contain. Combined with the old
+    `east → northeast` fold it meant a shot could be composed against a wall
+    nobody named, silently. A facing that does not name one of the six is now
+    unmapped, and `normalize_frame` reports it.
+    """
     if raw is None:
         return None
     text = str(raw).strip().lower()
@@ -73,13 +87,7 @@ def normalize_facing_direction(raw: Any) -> str | None:
     # Strip trailing _view
     if text.endswith("_view"):
         text = text[: -len("_view")]
-    if text in _DIRECTION_ALIASES:
-        return _DIRECTION_ALIASES[text]
-    # Tolerate "facing north" / "camera north" style phrases
-    for key, canon in _DIRECTION_ALIASES.items():
-        if len(key) > 1 and key in text:
-            return canon
-    return None
+    return _DIRECTION_ALIASES.get(text)
 
 
 def direction_to_view_field(direction: str | None) -> str | None:
@@ -917,18 +925,18 @@ _DEPTH_RING_ALIASES: dict[str, str] = {
 
 
 def normalize_depth_ring(raw: Any) -> str | None:
-    """Map free text to near | mid | far, or None when unmapped."""
+    """One of `near` / `mid` / `far`, or None when the value does not name one.
+
+    The alias table is kept — `foreground` and `near` are two words for one
+    ring, and reading them the same way is parsing. The substring scan that
+    followed it is gone: it resolved `"close to camera"` and would resolve any
+    sentence that happened to contain one of these words, which is guessing at
+    a placement rather than reading one.
+    """
     if not isinstance(raw, str):
         return None
     text = raw.strip().lower().replace("_", "-")
-    if not text:
-        return None
-    if text in _DEPTH_RING_ALIASES:
-        return _DEPTH_RING_ALIASES[text]
-    for key, canon in _DEPTH_RING_ALIASES.items():
-        if key in text:
-            return canon
-    return None
+    return _DEPTH_RING_ALIASES.get(text)
 
 
 def _coerce_bool(raw: Any, default: bool = True) -> bool:
@@ -1015,7 +1023,25 @@ def normalize_beat_staging(
             )
         if facing:
             out["facing"] = facing
-        out["depth_ring"] = depth or "mid"
+        if depth:
+            out["depth_ring"] = depth
+        else:
+            # This used to substitute `mid` for anything unreadable, so a
+            # placement the beat never gave a depth — or gave an unmappable one
+            # — arrived downstream looking like a deliberate mid-ground choice.
+            # An absent depth is now absent, and says so.
+            remarks.append(
+                {
+                    "code": "staging_depth_missing",
+                    "path": f"{path}.placements[{idx}].depth_ring",
+                    "message": (
+                        f"{cast_id} has no resolvable depth_ring "
+                        f"({item.get('depth_ring') or item.get('depth')!r}); expected one of "
+                        + " / ".join(DEPTH_RINGS)
+                    ),
+                    "severity": "warning",
+                }
+            )
         out["in_room"] = _coerce_bool(item.get("in_room"), True)
         placements.append(out)
 
@@ -1543,6 +1569,46 @@ def normalize_frame(
         view_field = cfd_raw.get("view").strip()
         if not facing_canon:
             facing_canon = normalize_facing_direction(view_field)
+    # A facing that does not resolve builds no edge, so the shot points at none
+    # of the sub_location's six views and is composed against no set at all —
+    # the whole location enrichment reaches that frame not at all. Nothing
+    # reported it: there was no flag code for it in normalize, continuity or
+    # staging, and the unreadable string stayed on `camera.facing_direction`,
+    # so the graph carried an off-enum value in a field the vocabulary contract
+    # calls closed. The composition contract calls this the frame's one spatial
+    # decision; losing it silently is the most expensive silence available here.
+    if not facing_canon and str(facing_raw or "").strip():
+        remarks.append(
+            {
+                "code": "camera_facing_unresolved",
+                "path": f"{event_id_str}/camera.facing_direction",
+                "message": (
+                    f"camera faces {str(facing_raw).strip()!r}, which is not one of "
+                    + " / ".join(DIRECTION_ENUM)
+                    + " — no directional view is selected, so this shot is composed against "
+                    "none of the sub_location's six views"
+                ),
+                "severity": "error",
+            }
+        )
+    elif facing_canon and str(facing_raw or "").strip().lower() in _LOSSY_DIRECTION_ALIASES:
+        # It resolved, but to a different direction than the word names. Most of
+        # the alias table is synonyms — `ne` and `north-east` *are* northeast —
+        # but this plan vocabulary has no pure east or west, so those two are
+        # folded onto the nearest diagonal. That is a real wall of a real room
+        # and not the one that was asked for, and it happened silently.
+        remarks.append(
+            {
+                "code": "camera_facing_coerced",
+                "path": f"{event_id_str}/camera.facing_direction",
+                "message": (
+                    f"camera faces {str(facing_raw).strip()!r}, read as {facing_canon!r} — this "
+                    "plan has six directions and no pure east or west, so the shot is composed "
+                    "against a different wall than the word names"
+                ),
+                "severity": "warning",
+            }
+        )
     if facing_canon:
         cam["facing_direction"] = facing_canon
         view_field = view_field or direction_to_view_field(facing_canon)
@@ -2176,24 +2242,79 @@ def apply_cast_enrichment(
         if aid:
             enr_by_age[aid] = a
 
+    world_ages = [n for n in (normalize_world_age(a) for a in person.get("ages") or []) if n]
+
+    # Exact string was the whole join, and when it missed it deleted every state
+    # under the age — a character's entire wardrobe, logged as a warning. The
+    # naming contract pushes agents *toward* the miss: Rule 1 asks for the
+    # shortest identifying handle, so an enrich call told to match
+    # `age_lyra_adult` reasonably writes `age_adult`.
+    #
+    # Resolve the way every other family is resolved, on the handle rather than
+    # the whole id: `age_adult` and `age_lyra_adult` share "adult", which is the
+    # label the world age carries. Ordered passes, exact id first, and ambiguity
+    # refuses rather than picking — so this can only rescue an age that
+    # previously matched nothing, never re-point one that already matched.
+    from storyatom.graph.naming import id_suffix, resolve_entity
+
+    resolved_to: dict[str, str] = {}
+    rescued: list[tuple[str, str, str]] = []
+    world_by_id = {n["id"]: n for n in world_ages}
+    candidates = [
+        {"id": n["id"], "name": n.get("label") or n.get("name")} for n in world_ages
+    ]
+    for enrich_id in enr_by_age:
+        if enrich_id in world_by_id:
+            continue
+        got = resolve_entity(id_suffix(enrich_id, "age_"), candidates, prefix="age_")
+        if got.ok and got.entity_id and got.entity_id not in resolved_to.values():
+            resolved_to[enrich_id] = got.entity_id
+            rescued.append((enrich_id, got.entity_id, got.how))
+
     ages_out: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for age in person.get("ages") or []:
-        node = normalize_world_age(age)
-        if not node:
-            continue
+    matched_enrich: set[str] = set()
+    for node in world_ages:
         aid = node["id"]
         seen.add(aid)
         match = enr_by_age.get(aid)
+        if match is None:
+            hit = next((e for e, w in resolved_to.items() if w == aid), None)
+            match = enr_by_age.get(hit) if hit else None
+            if match is not None:
+                matched_enrich.add(hit or "")
         if match:
             node["states"] = list(match.get("states") or [])
+            matched_enrich.add(str(age_node_id(match) or ""))
             if match.get("years") is not None and node.get("years") is None:
                 node["years"] = match.get("years")
             if (match.get("name") or match.get("label")) and not node.get("label"):
                 node["label"] = match.get("name") or match.get("label")
         ages_out.append(node)
 
-    unmatched = [(aid, m) for aid, m in enr_by_age.items() if aid not in seen]
+    if rescued:
+        remarks.append(
+            {
+                "code": "cast_enrich_age_id_resolved",
+                "path": f"cast.{cid}.ages",
+                "message": (
+                    f"{cid}: "
+                    + "; ".join(
+                        f"enrich age {got!r} joined to world age {want!r} by {how}"
+                        for got, want, how in rescued
+                    )
+                    + " — the states were kept. Declare the world id exactly to make this a match "
+                    "rather than a resolution"
+                ),
+                "severity": "info",
+            }
+        )
+
+    unmatched = [
+        (aid, m)
+        for aid, m in enr_by_age.items()
+        if aid not in seen and aid not in matched_enrich
+    ]
     if unmatched:
         if not seen:
             # World declared no ages — allow a single default from enrich
@@ -2219,16 +2340,45 @@ def apply_cast_enrichment(
                         "value": [a for a, _ in unmatched[1:]],
                     }
                 )
+        elif len(ages_out) == 1 and not (ages_out[0].get("states") or []):
+            # One world age, and it has no states yet. There is exactly one place
+            # these can belong, so attaching them is a fact rather than a guess —
+            # and the alternative is deleting a whole character's wardrobe over a
+            # spelling. The world id stays canonical; only the states move.
+            landed = [s for _, m in unmatched for s in (m.get("states") or [])]
+            ages_out[0]["states"] = landed
+            remarks.append(
+                {
+                    "code": "cast_enrich_ages_folded",
+                    "path": f"cast.{cid}.ages",
+                    "message": (
+                        f"{cid}: {len(unmatched)} enrich age(s) matched no world age, but the cast "
+                        f"has exactly one age ({ages_out[0].get('id')!r}) and it was empty — "
+                        f"{len(landed)} state(s) attached there rather than discarded"
+                    ),
+                    "severity": "warning",
+                    "value": [a for a, _ in unmatched],
+                }
+            )
         else:
+            lost = sum(len(m.get("states") or []) for _, m in unmatched)
             remarks.append(
                 {
                     "code": "cast_enrich_unmatched_ages_dropped",
                     "path": f"cast.{cid}.ages",
                     "message": (
-                        f"{cid}: dropped {len(unmatched)} enrich age(s) not in world-declared ages "
-                        f"(typos must not become canonical cast_age nodes)"
+                        f"{cid}: {len(unmatched)} enrich age(s) match no world-declared age and "
+                        f"could not be resolved to one, so {lost} wardrobe state(s) are lost. "
+                        "Every pointer at them resolves to nothing and every shot of this "
+                        "character draws from no reference. World ages are "
+                        + ", ".join(repr(a.get("id")) for a in ages_out)
+                        + "; enrich sent " + ", ".join(repr(a) for a, _ in unmatched)
                     ),
-                    "severity": "warning",
+                    # A typo must not become a canonical age node — but losing a
+                    # character's entire wardrobe is not a warning. Nothing
+                    # downstream can recover it and no rendered artifact shows
+                    # the absence, which is the definition of a silent failure.
+                    "severity": "error" if lost else "warning",
                     "value": [a for a, _ in unmatched],
                 }
             )
