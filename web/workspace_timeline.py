@@ -481,10 +481,13 @@ def _build_comic_pages(project_dir: Path) -> list[dict[str, Any]]:
     reads timelineFrames[].videoUrl, which a comic-only project never
     populates because it renders no clips.
     """
+    from web.workspace_progress_v5 import _page_panel_ids
+
     graph = _load_graph_data(project_dir)
     pages = graph.get("pages") if isinstance(graph, dict) else None
     if not isinstance(pages, list):
         return []
+    beats = [item for item in (graph.get("beats") or []) if isinstance(item, dict)]
 
     def _order(item: dict[str, Any]) -> tuple[str, int]:
         return (str(item.get("scene_id") or ""), int(item.get("number") or 0))
@@ -500,7 +503,15 @@ def _build_comic_pages(project_dir: Path) -> list[dict[str, Any]]:
                 "sceneId": str(page.get("scene_id") or ""),
                 "number": int(page.get("number") or index),
                 "sequence": index,
-                "frameIds": [str(value) for value in (page.get("frame_ids") or [])],
+                # The panels the page actually draws, not just the authored
+                # list. `page_panel_frame_ids` (and its `_page_panel_ids`
+                # mirror) falls back to the page's beats' timeline selections
+                # when `frame_ids` is empty, and that fallback is what the
+                # renderer draws and what the pages spend plan prices. Emitting
+                # the raw field made a beats-authored page report zero panels
+                # to the studio -- the Pages card read "0 panels" under a page
+                # that had just been drawn from six of them.
+                "frameIds": list(_page_panel_ids(page, beats)),
                 "beatIds": [str(value) for value in (page.get("beat_ids") or [])],
                 "imageUrl": _project_file_url(project_dir, rel) if rel else None,
                 # Portrait, because a page is not a frame. project_thumbnail_url

@@ -169,13 +169,25 @@ FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     ("xai", "grok-imagine-image-pro"):        PricingRow("xai", "grok-imagine-image-pro",        per_call_usd=0.05, unit="image"),
     ("xai", "grok-imagine-image-quality"):    PricingRow("xai", "grok-imagine-image-quality",    per_call_usd=0.05, unit="image"),
     # Native video SKUs (api.x.ai/v1/videos, called outside Replicate).
-    # docs.x.ai lists ONE flat per-second price per model, with no resolution
-    # tier (480p / 720p / 1080p all bill the same) and no mode tier
-    # (text-, image- and reference-to-video alike). These rows are therefore
-    # the FULL price, not a 480p base: handlers must not apply the Replicate
-    # rows' 1.4x 720p scaling to them (see handlers/base._video_resolution_is_tiered).
+    #
+    # CORRECTION 2026-08-05: these rows previously carried a comment claiming
+    # xAI publishes ONE flat per-second price with no resolution tier. That is
+    # wrong. docs.x.ai/developers/pricing and the per-model pages both list a
+    # tier table, and the headline "$0.080 / sec" is the 480p rate, not a flat
+    # one:
+    #
+    #     grok-imagine-video-1.5   480p $0.08   720p $0.14   1080p $0.25
+    #     grok-imagine-video       480p $0.05   720p $0.07
+    #
+    # These rows are therefore the 480p BASE, exactly like the Replicate rows
+    # below, and handlers must scale them by resolution
+    # (see handlers/base._VIDEO_RESOLUTION_MULTIPLIERS). Recording a 720p clip
+    # at the base row under-bills it by 75%.
+    #
+    # Media input is billed separately and is NOT in these rows: 1.5 charges
+    # $0.01 per input image, which a 7-slot reference pack incurs on every
+    # clip (see _video_reference_image_cost_usd).
     ("xai", "grok-imagine-video"):            PricingRow("xai", "grok-imagine-video",            per_call_usd=0.05, unit="second"),
-    # docs.x.ai, verified 2026-08-04: "grok-imagine-video-1.5 | $0.080 / sec".
     ("xai", "grok-imagine-video-1.5"):        PricingRow("xai", "grok-imagine-video-1.5",        per_call_usd=0.08, unit="second"),
 
     # ── Replicate flat-rate generation ─────────────────────────────────────
@@ -187,13 +199,23 @@ FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     ("replicate", "google/nano-banana-pro"):   PricingRow("replicate", "google/nano-banana-pro",   per_call_usd=0.15,  unit="image"),
     ("replicate", "bytedance/seedream-4.5"):   PricingRow("replicate", "bytedance/seedream-4.5",   per_call_usd=0.04,  unit="image"),
     ("replicate", "xai/grok-imagine-video"):   PricingRow("replicate", "xai/grok-imagine-video",   per_call_usd=0.05,  unit="second"),
-    # Replicate SKU pricing: 480p base $0.05/s; handlers scale 1.4x for 720p
-    # ($0.07/s). This tiering is Replicate's, not the model's — the native xAI
-    # rows above are flat.
+    # 480p base $0.05/s; handlers scale 1.4x for 720p ($0.07/s). The native
+    # rows above tier the same way — this was long believed to be a Replicate
+    # quirk, but it is the model's own pricing on both APIs.
     ("replicate", "xai/grok-imagine-r2v"):     PricingRow("replicate", "xai/grok-imagine-r2v",     per_call_usd=0.05,  unit="second"),
     ("replicate", "xai/grok-imagine-video-extension"): PricingRow("replicate", "xai/grok-imagine-video-extension", per_call_usd=0.05, unit="second"),
     ("replicate", "bytedance/seedance-2.0-fast"): PricingRow("replicate", "bytedance/seedance-2.0-fast", per_call_usd=0.022, unit="second"),
-    # GPT Image 2 via Replicate — quality=high landscape grid estimate.
+    # GPT Image 2 via Replicate — the comic page route's model (quality="high",
+    # one image per call). UNVERIFIED: Replicate publishes no per-image number
+    # for this SKU and its own model page carries none, so this is a deliberate
+    # over-estimate — third-party trackers put high-tier output well under it.
+    #
+    # This row is not only the ceiling: recorded cost is rate_card x multiplier
+    # (handlers/base._track_replicate_cost never reads the prediction's own
+    # metrics), so whatever is here is what the customer is charged. Erring
+    # high protects the preflight hold and over-bills the ledger by the same
+    # margin; replace it with an authoritative number when one exists, and the
+    # `quality` recorded on each cost row is what makes that derivable.
     ("replicate", "openai/gpt-image-2"):       PricingRow("replicate", "openai/gpt-image-2",       per_call_usd=0.25,  unit="image"),
 
     # ── Transcription (runs on every dialogue clip in Phase 6) ─────────────

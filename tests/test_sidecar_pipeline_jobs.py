@@ -37,6 +37,32 @@ def test_pipeline_job_labels_and_statuses() -> None:
     assert default_job_complete_message("script_generation", 5) == "Script authoring completed"
 
 
+def test_atom_outline_phase_list_follows_the_scope_plan() -> None:
+    from web.sidecar_pipeline_jobs import atom_outline_phase_list
+
+    # A trailer's stage 1 stops after enrich -- its containers come from the
+    # stage-3 `cut` -- so naming `scenes` told a live trailer it was running a
+    # phase its plan excludes (adapter._SCOPE_STAGE_PHASES).
+    assert atom_outline_phase_list(["trailer"]) == "world → story → enrich"
+    assert atom_outline_phase_list(["comic"]) == "world → story → enrich → scenes"
+    assert atom_outline_phase_list(["film"]) == "world → story → enrich → scenes"
+
+
+def test_atom_outline_message_stays_silent_when_the_scope_is_unknown() -> None:
+    from web.sidecar_pipeline_jobs import atom_outline_phase_list
+
+    # Better no phase list than the film one: a cold summary that has not
+    # resolved the scope must not assert a plan the project may not run.
+    assert atom_outline_phase_list(None) == ""
+    assert atom_outline_phase_list([]) == ""
+    assert atom_outline_phase_list([""]) == ""
+    assert default_job_running_message("atom_outline", 1, 1) == "Running Story Atom outline..."
+    assert (
+        default_job_running_message("atom_outline", 1, 1, ["trailer"])
+        == "Running Story Atom outline (world → story → enrich)..."
+    )
+
+
 def test_build_pipeline_job_command_requires_a_project_dir() -> None:
     """Every job now runs through the worker bridge, which is project-scoped.
 
@@ -193,6 +219,25 @@ def test_build_pipeline_job_command_schedules_comic_pages_for_comic_scopes(tmp_p
     # Missing graph defaults to film: no comic lane for legacy-shaped projects.
     no_graph = _phase6_command(_ensemble_project(tmp_path / "legacy", scope=None))
     assert "--comic-pages" not in no_graph
+
+
+def test_build_pipeline_job_command_reads_the_scope_selection_without_a_graph(
+    tmp_path: Path,
+) -> None:
+    """A comic selection routes the phase-6 ladder with no graph on this pod.
+
+    The command is built on the web pod, which may hold a replica that never
+    hydrated `graph/narrative_graph.v5.json` (the worker pod runs the phases).
+    The missing scalar used to default the primary to film and get prepended to
+    the selection, so a comic-only project was handed `--compat-through-export`
+    and the clip render lane -- the film pipeline, for a project whose only
+    deliverable is a printed page.
+    """
+    comic_only = _phase6_command(
+        _ensemble_project(tmp_path / "comic", scope=None, project_scopes=["comic"])
+    )
+    assert "--comic-pages" in comic_only
+    assert "--compat-through-export" not in comic_only
 
 
 def test_build_pipeline_job_command_accepts_v31_migration_alias(tmp_path: Path) -> None:

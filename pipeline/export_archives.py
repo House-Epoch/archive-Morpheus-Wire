@@ -468,6 +468,108 @@ def frame_image_entries(graph: NarrativeGraphV5) -> list[ArchiveEntry]:
     return entries
 
 
+def entity_reference_entries(graph: NarrativeGraphV5) -> list[ArchiveEntry]:
+    """Every rendered reference image the bible holds, foldered by entity kind.
+
+    The media hangs off the states, not the entity: `CastNode`, `LocationNode`
+    and `PropNode` carry no artifact of their own, and every rendered image is
+    on an `EntityState`, a `CastAgeNode`, or a location's `camera_views`. That
+    is the wardrobe, age and view coverage that makes a character or a place
+    recognisable across a scene, and the only way to reach any of it was one
+    image at a time through the entity tabs.
+
+    Deduplicated by source path: a state that was never re-rendered points at
+    the same artifact as its base, and shipping that twice is just a bigger zip.
+    """
+    entries: list[ArchiveEntry] = []
+    seen: set[str] = set()
+
+    def add(kind: str, entity_id: str, label: str, artifact_ids: Sequence[str]) -> None:
+        for artifact in artifact_ids or []:
+            source_rel = str(artifact or "").strip()
+            if not source_rel or source_rel in seen:
+                continue
+            seen.add(source_rel)
+            index = len(entries) + 1
+            ext = _entry_ext(source_rel, IMAGE_EXTENSIONS, ".png")
+            entry_name = (
+                f"{kind}/{zip_safe_name(entity_id, f'{kind}_{index:03d}')}"
+                f"_{zip_safe_name(label, 'base')}{ext}"
+            )
+            entries.append(
+                ArchiveEntry(
+                    entry_name=entry_name,
+                    source_rel=source_rel,
+                    row={
+                        "kind": kind,
+                        "entityId": entity_id,
+                        "variant": label,
+                        "imagePath": None,
+                        "sourceImageRel": source_rel,
+                    },
+                    path_key="imagePath",
+                )
+            )
+
+    for member in graph.cast:
+        for state in member.states or []:
+            add("cast", member.cast_id, state.state_id, state.reference_artifact_ids)
+    for age in graph.ages or []:
+        add("cast", age.cast_id, age.label or age.age_id, age.reference_artifact_ids)
+        for state in age.states or []:
+            add("cast", age.cast_id, f"{age.age_id}_{state.state_id}", state.reference_artifact_ids)
+    # Locations and sublocations are different models and only overlap on
+    # `camera_views`: a SubLocationNode has no `states` at all, so walking them
+    # as one list raised AttributeError and took the whole export down with a
+    # 500 on any project that had a sublocation — which is most of them.
+    for location in graph.locations:
+        for state in location.states or []:
+            add("locations", location.location_id, state.state_id, state.reference_artifact_ids)
+    for place in [*graph.locations, *graph.sublocations]:
+        # A place's rendered views are its media too — the tagged plate is the
+        # one a human reads, so the untagged variant is left out.
+        for view in place.camera_views or []:
+            add("locations", place.location_id, view.label or view.view_id, [view.asset_path])
+    for prop in graph.props:
+        for state in prop.states or []:
+            add("props", prop.prop_id, state.state_id, state.reference_artifact_ids)
+    return entries
+
+
+def build_entity_references_zip(
+    project_dir: Path,
+    archive_path: Path | None = None,
+    *,
+    graph: NarrativeGraphV5 | None = None,
+    strict: bool = True,
+) -> ArchiveAssembly:
+    """The bible's rendered media as one archive, plus an entity_index.json."""
+    project_dir = Path(project_dir)
+    graph = graph if graph is not None else _load_graph(project_dir)
+    entries = entity_reference_entries(graph)
+    if not entries:
+        raise ExportArchiveError("no rendered entity references are available to archive")
+    safe = zip_safe_name(graph.project.project_id, "project")
+    target = Path(archive_path) if archive_path else (
+        project_dir / "reports" / "exports" / f"{safe}_entity_references.zip"
+    )
+    return asyncio.run(
+        assemble_export_archive(
+            target,
+            entries,
+            index_name="entity_index.json",
+            index_meta={
+                "projectId": graph.project.project_id,
+                "projectName": graph.project.title or graph.project.project_id,
+            },
+            count_key="imageCount",
+            rows_key="entities",
+            read_asset=project_disk_reader(project_dir),
+            strict=strict,
+        )
+    )
+
+
 def video_clip_entries(graph: NarrativeGraphV5) -> list[ArchiveEntry]:
     """Rendered beat clips in story order, deduplicated by source path."""
     clips = {clip.beat_id: clip for clip in graph.video_clips}
@@ -633,12 +735,62 @@ async def assemble_comic_pages_zip(
     )
 
 
+# Print resolution for a page embedded in the comic PDF, and the JPEG quality
+# it is encoded at.
+#
+# The pages went in at whatever the renderer produced, and fpdf2 embeds a PNG
+# losslessly — so an 11-page issue assembled to one PDF exceeded the Storage
+# bucket's per-object cap and the whole export died on the upload:
+# `PUT .../project_..._comic.pdf -> 413 EntityTooLarge` (live 2026-08-05). The
+# pages themselves had all rendered; only the deliverable was lost, and no
+# retry could have helped because the size was deterministic.
+#
+# Measured on that issue: each page is 3584x4800 and ~20 MB of PNG, so the PDF
+# carried ~223 MB of art against a 50 MB cap. The resize is what closes that —
+# 200 DPI over the 7.5x10in printable area is ~1500x2000, a ~5.7x linear
+# reduction on a page that is only ever printed at sheet size — and the JPEG
+# encode takes what is left down again.
+_PDF_PAGE_DPI = 200
+_PDF_PAGE_JPEG_QUALITY = 85
+_MM_PER_INCH = 25.4
+
+
+def _pdf_page_image(image: Any, draw_w_mm: float, draw_h_mm: float) -> Any:
+    """One page downsampled to its printed size and JPEG-encoded.
+
+    Returns a BytesIO fpdf2 embeds directly. Never upscales: a page rendered
+    below print resolution is embedded as-is rather than interpolated up.
+    """
+    from io import BytesIO
+
+    from PIL import Image
+
+    target_w = max(1, round(draw_w_mm / _MM_PER_INCH * _PDF_PAGE_DPI))
+    target_h = max(1, round(draw_h_mm / _MM_PER_INCH * _PDF_PAGE_DPI))
+    # JPEG has no alpha; flatten onto white so a transparent gutter does not
+    # come out black.
+    if image.mode in {"RGBA", "LA", "P"}:
+        rgba = image.convert("RGBA")
+        flattened = Image.new("RGB", rgba.size, (255, 255, 255))
+        flattened.paste(rgba, mask=rgba.split()[-1])
+    else:
+        flattened = image.convert("RGB")
+    if flattened.width > target_w or flattened.height > target_h:
+        flattened = flattened.resize((target_w, target_h), Image.LANCZOS)
+    buffer = BytesIO()
+    flattened.save(buffer, format="JPEG", quality=_PDF_PAGE_JPEG_QUALITY, optimize=True)
+    buffer.seek(0)
+    return buffer
+
+
 def write_comic_pdf(
     project_dir: Path,
     pages: Sequence[PageNode],
     pdf_path: Path,
 ) -> Path:
     """Full-bleed-within-margins comic PDF: one US-Letter sheet per rendered page."""
+    from io import BytesIO
+
     from PIL import Image
 
     from core.pdf_report import StandardReportPDF
@@ -660,14 +812,15 @@ def write_comic_pdf(
         try:
             with Image.open(image_path) as image:
                 width, height = image.size
+                scale = min(pdf.epw / width, pdf.eph / height)
+                draw_w = width * scale
+                draw_h = height * scale
+                sheet = _pdf_page_image(image, draw_w, draw_h)
         except OSError as exc:
             raise ExportArchiveError(f"page {page.page_id} image is unreadable: {exc}") from exc
         pdf.add_page()
-        scale = min(pdf.epw / width, pdf.eph / height)
-        draw_w = width * scale
-        draw_h = height * scale
         pdf.image(
-            str(image_path),
+            sheet,
             x=pdf.l_margin + (pdf.epw - draw_w) / 2,
             y=pdf.t_margin + (pdf.eph - draw_h) / 2,
             w=draw_w,
@@ -690,8 +843,10 @@ __all__ = [
     "VIDEO_EXTENSIONS",
     "assemble_comic_pages_zip",
     "assemble_export_archive",
+    "build_entity_references_zip",
     "build_frame_images_zip",
     "build_video_clips_zip",
+    "entity_reference_entries",
     "comic_page_entries",
     "frame_image_entries",
     "frame_prompt_entry_name",

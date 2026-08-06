@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
@@ -19,6 +19,8 @@ from pipeline.export_archives import (
     ExportArchiveError,
     StoryboardPanel,
     assemble_export_archive,
+    comic_page_entries,
+    entity_reference_entries,
     frame_prompt_entry_name,
     frame_prompt_sidecar_text,
     is_renderable_image,
@@ -26,6 +28,7 @@ from pipeline.export_archives import (
     write_frame_storyboard_pdf,
     zip_safe_name,
 )
+from pipeline.export_archives import _load_graph as _load_graph_v5_model
 from web.workspace_graph_v5 import attach_direct_frame_image
 
 
@@ -263,6 +266,155 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
             filename=f"{project_name}_storyboard.pdf",
             background=BackgroundTask(_cleanup_temp_file, tmp_path),
             headers={"Cache-Control": "no-store"},
+        )
+
+    @router.get("/api/projects/{project_id}/bible/entities.zip")
+    async def download_project_entity_references(project_id: str) -> FileResponse:
+        """Every rendered reference the bible holds, foldered by entity kind.
+
+        Cast wardrobe and age variants, location states and camera views, prop
+        states — all of it media the project already paid to render, and all of
+        it previously reachable only one image at a time through the entity
+        tabs.
+        """
+        project_dir = deps.assert_project(project_id)
+        await deps.refresh_project_scaffold(project_id, force=True)
+        snapshot = deps.workspace_snapshot(project_id)
+        try:
+            graph = _load_graph_v5_model(project_dir)
+        except ExportArchiveError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        entries = entity_reference_entries(graph)
+        if not entries:
+            raise HTTPException(
+                status_code=404,
+                detail="No entity reference images are available to export yet.",
+            )
+        tmp = tempfile.NamedTemporaryFile(
+            prefix=f"{zip_safe_name(project_id, 'project')}_entities_",
+            suffix=".zip",
+            delete=False,
+        )
+        tmp_path = Path(tmp.name)
+        tmp.close()
+
+        assembly = await assemble_export_archive(
+            tmp_path,
+            entries,
+            index_name="entity_index.json",
+            index_meta={
+                "projectId": project_id,
+                "projectName": (snapshot.get("project") or {}).get("name") or project_id,
+            },
+            count_key="imageCount",
+            rows_key="entities",
+            read_asset=_snapshot_asset_reader(project_dir),
+        )
+        if assembly.written <= 0:
+            _cleanup_temp_file(tmp_path)
+            raise HTTPException(
+                status_code=404,
+                detail="No entity reference images are available to export yet.",
+            )
+
+        project_name = zip_safe_name((snapshot.get("project") or {}).get("name"), project_id)
+        return FileResponse(
+            tmp_path,
+            media_type="application/zip",
+            filename=f"{project_name}_entity_references.zip",
+            background=BackgroundTask(_cleanup_temp_file, tmp_path),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @router.get("/api/projects/{project_id}/comic/pages.zip")
+    async def download_project_comic_pages(project_id: str) -> FileResponse:
+        """The issue's drawn pages in reading order, assembled per request.
+
+        The export pass also writes this archive and uploads it, and that is
+        where it died: a page renders at 3584x4800 and ~20 MB, so a 30-page
+        issue is ~600 MB against a 50 MB Storage object cap and the PUT came
+        back 413 EntityTooLarge — taking the whole export with it, including
+        the PDF beside it (live 2026-08-05).
+
+        Every other archive the studio offers — frame images, video clips,
+        bible media — is built on demand and streamed, never stored, and has
+        no size ceiling for exactly this reason. This is the comic's page zip
+        on that same footing; downsampling was the alternative and it is the
+        wrong one, because individual full-resolution pages are the point of
+        this deliverable.
+        """
+        project_dir = deps.assert_project(project_id)
+        await deps.refresh_project_scaffold(project_id, force=True)
+        snapshot = deps.workspace_snapshot(project_id)
+        try:
+            graph = _load_graph_v5_model(project_dir)
+        except ExportArchiveError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        rendered = [
+            page
+            for page in graph.pages
+            if page.render_status == "complete" and page.media_artifact_id
+        ]
+        if not rendered:
+            raise HTTPException(
+                status_code=404, detail="No comic pages have been drawn yet."
+            )
+        entries = comic_page_entries(sorted(rendered, key=lambda page: page.number))
+        tmp = tempfile.NamedTemporaryFile(
+            prefix=f"{zip_safe_name(project_id, 'project')}_pages_",
+            suffix=".zip",
+            delete=False,
+        )
+        tmp_path = Path(tmp.name)
+        tmp.close()
+
+        assembly = await assemble_export_archive(
+            tmp_path,
+            entries,
+            index_name="page_index.json",
+            index_meta={
+                "projectId": project_id,
+                "projectName": (snapshot.get("project") or {}).get("name") or project_id,
+            },
+            count_key="pageCount",
+            rows_key="pages",
+            read_asset=_snapshot_asset_reader(project_dir),
+        )
+        if assembly.written <= 0:
+            _cleanup_temp_file(tmp_path)
+            raise HTTPException(
+                status_code=404, detail="No comic pages have been drawn yet."
+            )
+
+        project_name = zip_safe_name((snapshot.get("project") or {}).get("name"), project_id)
+        return FileResponse(
+            tmp_path,
+            media_type="application/zip",
+            filename=f"{project_name}_comic_pages.zip",
+            background=BackgroundTask(_cleanup_temp_file, tmp_path),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @router.get("/api/projects/{project_id}/script.md")
+    async def download_project_script(project_id: str) -> Response:
+        """The script as the Script tab renders it, as a file.
+
+        Read straight off the snapshot rather than re-derived, so the download
+        and the tab can never disagree about what the script says.
+        """
+        deps.assert_project(project_id)
+        snapshot = deps.workspace_snapshot(project_id)
+        script_text = str(snapshot.get("scriptText") or "").strip()
+        if not script_text:
+            raise HTTPException(status_code=404, detail="No script has been authored yet.")
+        project_name = zip_safe_name((snapshot.get("project") or {}).get("name"), project_id)
+        return Response(
+            content=script_text + "\n",
+            media_type="text/markdown; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="{project_name}_script.md"',
+                "Cache-Control": "no-store",
+            },
         )
 
     @router.get("/api/projects/{project_id}/video/clips.zip")

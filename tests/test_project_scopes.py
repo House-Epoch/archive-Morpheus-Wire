@@ -59,6 +59,24 @@ def test_active_project_scopes_leads_with_graph_primary() -> None:
     assert active_project_scopes(config, "film") == ("film", "comic")
 
 
+def test_active_project_scopes_keeps_the_selection_when_the_graph_has_no_scope() -> None:
+    # The graph scalar is missing whenever the checkpoint has not been stamped
+    # (pre-phase-0) or this pod's replica has not hydrated it. Defaulting that
+    # to film used to prepend a scope the user never chose, so a comic ran as
+    # ("film", "comic") -- clip render, video export and frame images all
+    # scheduled for a project whose deliverable is a printed page.
+    config = {"projectScope": "comic", "projectScopes": ["comic"]}
+    assert active_project_scopes(config, "") == ("comic",)
+
+
+def test_active_project_scopes_selection_wins_over_a_stale_graph_scalar() -> None:
+    # Scope changed after the graph was stamped: the graph carries the old
+    # value until phase 0 re-runs, and it is a copy of this same selection, so
+    # it can never be the better answer.
+    config = {"projectScope": "comic", "projectScopes": ["comic"]}
+    assert active_project_scopes(config, "film") == ("comic",)
+
+
 def test_active_project_scopes_legacy_config_stays_single_scope() -> None:
     # A legacy config (no projectScopes list) must stay single-scope on the
     # graph's scalar even when its projectScope disagrees with a graph edited
@@ -228,6 +246,118 @@ def test_share_link_observer_payload_passes_project_scopes_through() -> None:
 
     fallback = _observer_project_payload({"id": "proj", "projectScope": "comic"})
     assert fallback["projectScopes"] == ["comic"]
+
+
+# --- the durable row is the record of the wizard's selection ------------------
+# Storage is not. Live on 2026-08-05 a project whose user_projects row read
+# `comic` hydrated a `film` onboarding_config on every pod -- the creation
+# scaffold -- so the Studio drew the film tab strip (Frames + Video, no Pages)
+# and the worker would have run the film phase plan for a comic.
+
+# What create_project.py writes before the wizard has run: an explicit scope,
+# defaulted to film, and no conceptSubmittedAt.
+SCAFFOLD_CONFIG = {
+    "projectName": "N",
+    "projectScope": "film",
+    "projectScopes": ["film"],
+    "beatBudget": "auto",
+}
+# What POST /concept writes, and mirrors to user_projects.concept.
+SUBMITTED_COMIC_CONFIG = {
+    **SCAFFOLD_CONFIG,
+    "projectScope": "comic",
+    "projectScopes": ["comic"],
+    "conceptSubmittedAt": "2026-08-05T10:03:17+00:00",
+}
+
+
+def test_only_a_wizard_submission_counts_as_a_recorded_selection() -> None:
+    from pipeline.project_runtime_config import onboarding_selection_recorded
+
+    # A scope alone proves nothing -- creation always writes one.
+    assert onboarding_selection_recorded(SCAFFOLD_CONFIG) is False
+    assert onboarding_selection_recorded(SUBMITTED_COMIC_CONFIG) is True
+    assert onboarding_selection_recorded({}) is False
+
+
+def test_durable_row_restores_the_selection_a_scaffold_replica_lost() -> None:
+    from pipeline.project_runtime_config import reconcile_project_selection
+
+    restored = reconcile_project_selection(SCAFFOLD_CONFIG, SUBMITTED_COMIC_CONFIG)
+    assert restored["projectScope"] == "comic"
+    assert restored["projectScopes"] == ["comic"]
+
+
+def test_reconcile_never_overrides_a_config_that_has_been_through_the_wizard() -> None:
+    from pipeline.project_runtime_config import reconcile_project_selection
+
+    # Disk is the newer write, or the same one; the row trails it by design for
+    # the upload-authored keys, so it must not win here.
+    local = dict(SUBMITTED_COMIC_CONFIG)
+    stale_row = {**SCAFFOLD_CONFIG, "conceptSubmittedAt": "2026-08-05T09:00:00+00:00"}
+    assert reconcile_project_selection(local, stale_row) == local
+    # Nor when the row records no submission at all.
+    assert reconcile_project_selection(SCAFFOLD_CONFIG, SCAFFOLD_CONFIG) == SCAFFOLD_CONFIG
+    assert reconcile_project_selection(SCAFFOLD_CONFIG, None) == SCAFFOLD_CONFIG
+
+
+def test_reconcile_keeps_locally_authored_keys() -> None:
+    from pipeline.project_runtime_config import reconcile_project_selection
+
+    # Concept uploads append sourceFiles/normalizedSources to disk without
+    # patching the row, so a blanket row-wins would delete them.
+    local = {**SCAFFOLD_CONFIG, "sourceFiles": ["source_files/brief.md"]}
+    restored = reconcile_project_selection(local, SUBMITTED_COMIC_CONFIG)
+    assert restored["sourceFiles"] == ["source_files/brief.md"]
+    assert restored["projectScope"] == "comic"
+
+
+def test_gateway_summary_prefers_the_row_scope_over_a_scaffold_replica(tmp_path: Path) -> None:
+    from web.gateway_project_summary import (
+        GatewayProjectSummaryDependencies,
+        build_project_summary_from_dir,
+    )
+
+    deps = GatewayProjectSummaryDependencies(
+        projects_root=tmp_path,
+        user_project_approval_columns={},
+        user_project_dir=lambda owner, project_id: tmp_path / owner / project_id,
+        gateway_log=lambda *args, **kwargs: None,
+    )
+    project_dir = tmp_path / "proj_comic"
+    _write_onboarding(project_dir, SCAFFOLD_CONFIG)
+    summary = build_project_summary_from_dir(
+        "proj_comic",
+        project_dir,
+        user_project_row={"id": "proj_comic", "concept": dict(SUBMITTED_COMIC_CONFIG)},
+        deps=deps,
+    )
+    assert summary["projectScope"] == "comic"
+    assert summary["projectScopes"] == ["comic"]
+
+
+def test_gateway_summary_keeps_disk_scope_when_the_row_has_no_submission(tmp_path: Path) -> None:
+    from web.gateway_project_summary import (
+        GatewayProjectSummaryDependencies,
+        build_project_summary_from_dir,
+    )
+
+    deps = GatewayProjectSummaryDependencies(
+        projects_root=tmp_path,
+        user_project_approval_columns={},
+        user_project_dir=lambda owner, project_id: tmp_path / owner / project_id,
+        gateway_log=lambda *args, **kwargs: None,
+    )
+    project_dir = tmp_path / "proj_trailer"
+    _write_onboarding(project_dir, dict(SUBMITTED_COMIC_CONFIG, projectScope="trailer", projectScopes=["trailer"]))
+    summary = build_project_summary_from_dir(
+        "proj_trailer",
+        project_dir,
+        user_project_row={"id": "proj_trailer", "concept": dict(SCAFFOLD_CONFIG)},
+        deps=deps,
+    )
+    assert summary["projectScope"] == "trailer"
+    assert summary["projectScopes"] == ["trailer"]
 
 
 def test_scene_less_direct_graph_with_submitted_concept_is_not_onboarding() -> None:

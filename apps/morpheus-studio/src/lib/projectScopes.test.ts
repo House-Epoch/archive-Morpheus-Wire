@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  DEFAULT_MEDIA_STYLE,
   PROJECT_SCOPE_OPTIONS,
   SELECTABLE_PROJECT_SCOPES,
+  defaultMediaStyleForScope,
   primaryProjectScope,
 } from './projectScopes';
 import { projectTabsForScopes } from './projectTabs';
+import { MEDIA_STYLES } from '../types';
 import type { ProjectScope } from '../types';
 
 // Every scope the wire supports must be offerable, or a project type exists
@@ -46,6 +49,40 @@ describe('PROJECT_SCOPE_OPTIONS', () => {
       const stage = tabs.filter((id) => id === 'video' || id === 'pages');
       expect(stage).toHaveLength(1);
     }
+  });
+});
+
+describe('defaultMediaStyleForScope', () => {
+  it('starts a comic inked, not as live-action photography', () => {
+    // `live_clear` is "live action, modern digital photography aesthetic ...
+    // ultra-sharp clinical resolution", and every project started on it. A
+    // comic is drawn, so its pages came out photographic rather than inked.
+    expect(defaultMediaStyleForScope('comic')).toBe('western_comic');
+    expect(defaultMediaStyleForScope('comic')).not.toBe(DEFAULT_MEDIA_STYLE);
+  });
+
+  it('leaves the shot scopes on the live-action default', () => {
+    for (const scope of ['film', 'short_story', 'trailer'] as ProjectScope[]) {
+      expect(defaultMediaStyleForScope(scope)).toBe(DEFAULT_MEDIA_STYLE);
+    }
+  });
+
+  it('resolves every selectable scope to a style the picker actually offers', () => {
+    const offered = new Set(MEDIA_STYLES.map((style) => style.id));
+    for (const scope of SELECTABLE_PROJECT_SCOPES) {
+      expect(offered).toContain(defaultMediaStyleForScope(scope));
+    }
+  });
+
+  it('falls back rather than throwing on a scope it has never heard of', () => {
+    // Called with whatever a stored summary holds, including nothing.
+    for (const value of ['', null, undefined, 'podcast']) {
+      expect(defaultMediaStyleForScope(value as ProjectScope)).toBe(DEFAULT_MEDIA_STYLE);
+    }
+  });
+
+  it('ignores casing and padding, like every other scope reader', () => {
+    expect(defaultMediaStyleForScope(' Comic ' as ProjectScope)).toBe('western_comic');
   });
 });
 

@@ -53,6 +53,41 @@ from web.workspace_timeline import (
 logger = logging.getLogger(__name__)
 
 
+_DIALOGUE_COVERAGE_REL = "reports/storyatom_dialogue_coverage.json"
+
+
+def _build_dialogue_coverage(project_dir: Path) -> dict[str, Any] | None:
+    """Story Atom's hop-by-hop line count, as something the studio can show.
+
+    A dropped line is the one authoring fault that leaves no trace in the
+    artifact — a silent panel and a panel that lost its balloon are the same
+    picture — so Story Atom counts the lines mechanically at each hop and the
+    runner writes the result here. Nothing read it back: the file sat in
+    `reports/` and the count was only ever a log line on a worker nobody was
+    tailing. Live on 2026-08-05 a comic shipped having lost both of its
+    authored lines to the project brief, green the whole way.
+
+    Returns None when the file is absent (a project that predates the check, or
+    one whose phase wrote no coverage) so the field simply stays empty rather
+    than inventing a clean bill of health.
+    """
+    path = project_dir / _DIALOGUE_COVERAGE_REL
+    payload = load_json(path, None)
+    if not isinstance(payload, dict) or not payload:
+        return None
+    losses = [str(item) for item in (payload.get("losses") or []) if str(item).strip()]
+    return {
+        # The lines carry their own severity prefix, written by
+        # storyatom.dialogue_coverage_losses. Kept as prose rather than
+        # re-parsed: severity is the vendor's call, not the shell's.
+        "losses": losses,
+        "lost": len(losses),
+        "stage": str(payload.get("stage") or ""),
+        "phase": str(payload.get("phase") or ""),
+        "url": _project_file_url(project_dir, _DIALOGUE_COVERAGE_REL),
+    }
+
+
 def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> dict[str, Any]:
     try:
         manifest = load_json(project_dir / "project_manifest.json", {})
@@ -66,8 +101,17 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
         entities = _build_entities(project_dir, manifest)
         timeline_frames = _build_timeline_frames(project_dir, manifest)
         beat_frame_sets = _build_beat_frame_sets(timeline_frames)
-        dialogue_blocks = _build_dialogue_blocks(project_dir, timeline_frames)
         storyboard_frames = _build_storyboard_frames(project_dir, manifest)
+        # Both frame surfaces, because dialogue is linked to frames and a comic
+        # has no timeline ones: it renders no clips, so the index was empty and
+        # every line was dropped for want of a frame to hang on. Live on
+        # 2026-08-05 a comic with four authored lines and drawn speech balloons
+        # reported zero dialogue blocks. The studio already captions off
+        # storyboard frames (dialogueDisplay.frameForOutlineItem), so only the
+        # read model was missing them.
+        dialogue_blocks = _build_dialogue_blocks(
+            project_dir, timeline_frames, storyboard_frames
+        )
         comic_pages = _build_comic_pages(project_dir)
         creative_output = read_text(project_dir / "creative_output" / "creative_output.md")
         graph_v5 = load_graph_v5(project_dir)
@@ -95,6 +139,7 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
         cover_summary_rel = Path(str(manifest_cover.get("summaryPath") or _PROJECT_COVER_SUMMARY_REL)).as_posix().lstrip("./")
         cover_meta_rel = Path(str(manifest_cover.get("metaPath") or _PROJECT_COVER_META_REL)).as_posix().lstrip("./")
         ui_phase_report = ui_phase_report_path(project_dir)
+        dialogue_coverage = _build_dialogue_coverage(project_dir)
         workspace_state = load_workspace_state(project_dir)
 
         return {
@@ -146,6 +191,7 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
                 "projectCoverMeta": _project_file_url(project_dir, cover_meta_rel) if cover_known or cover_meta.exists() else None,
                 "greenlightReport": _project_file_url(project_dir, ui_phase_report.relative_to(project_dir)) if ui_phase_report.exists() else None,
                 "uiPhaseReport": _project_file_url(project_dir, ui_phase_report.relative_to(project_dir)) if ui_phase_report.exists() else None,
+                "dialogueCoverage": dialogue_coverage,
             },
         }
     except Exception:
@@ -182,6 +228,7 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
                 "projectCoverMeta": None,
                 "greenlightReport": None,
                 "uiPhaseReport": None,
+                "dialogueCoverage": None,
             },
             "_incomplete": True,
         }

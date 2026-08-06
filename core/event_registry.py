@@ -89,6 +89,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "completed_queue_job_lookup_failed",
     "concept_project_ensure_failed",
     "concept_update_catchup_failed",
+    "concept_user_project_row_update_failed",
     "contact_request_persist_failed",
     # Emitted by web/routes/gateway_auth.py for the combined signup-bonus +
     # trial-credit grant. The code was renamed from trial_credit_grant_failed

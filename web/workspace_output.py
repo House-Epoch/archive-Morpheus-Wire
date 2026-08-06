@@ -44,6 +44,58 @@ def comic_export_rels(project_dir: Path) -> dict[str, str | None]:
     return {"pagesZip": first("*_comic_pages.zip"), "pdf": first("*_comic.pdf")}
 
 
+def wiki_pdf_rel(project_dir: Path) -> str | None:
+    """The Story Atom wiki harvested into ``reports/``, when one was produced.
+
+    `storyatom.adapter.package_wiki` copies it to ``reports/<slug>_wiki.pdf``;
+    the slug comes from the project name, so it is matched by shape rather than
+    re-derived.
+    """
+    reports = project_dir / "reports"
+    matches = sorted(reports.glob("*_wiki.pdf")) if reports.is_dir() else []
+    return matches[0].relative_to(project_dir).as_posix() if matches else None
+
+
+def _entity_reference_count(graph: dict[str, Any]) -> int:
+    """Rendered reference images across the bible, deduplicated by path.
+
+    Mirrors `export_archives.entity_reference_entries`: the media hangs off
+    states, cast ages and location camera views, never off the entity node.
+    """
+    seen: set[str] = set()
+
+    def take(values: Any) -> None:
+        for value in values or []:
+            text = str(value or "").strip()
+            if text:
+                seen.add(text)
+
+    def states_of(item: Any) -> list[dict[str, Any]]:
+        return [state for state in (item.get("states") or []) if isinstance(state, dict)]
+
+    for member in graph.get("cast") or []:
+        if isinstance(member, dict):
+            for state in states_of(member):
+                take(state.get("reference_artifact_ids"))
+    for age in graph.get("ages") or []:
+        if isinstance(age, dict):
+            take(age.get("reference_artifact_ids"))
+            for state in states_of(age):
+                take(state.get("reference_artifact_ids"))
+    for location in [*(graph.get("locations") or []), *(graph.get("sublocations") or [])]:
+        if isinstance(location, dict):
+            for state in states_of(location):
+                take(state.get("reference_artifact_ids"))
+            for view in location.get("camera_views") or []:
+                if isinstance(view, dict):
+                    take([view.get("asset_path")])
+    for prop in graph.get("props") or []:
+        if isinstance(prop, dict):
+            for state in states_of(prop):
+                take(state.get("reference_artifact_ids"))
+    return len(seen)
+
+
 def _output_item(
     *,
     item_id: str,
@@ -139,40 +191,48 @@ def build_workspace_output(
             )
         )
 
-    image_count = sum(
-        1
-        for frame in snapshot.get("storyboardFrames") or []
-        if frame.get("imageUrl") or frame.get("thumbnailUrl")
-    )
-    outputs.append(
-        _output_item(
-            item_id="images-zip",
-            form="images",
-            scope=None,
-            kind="archive",
-            label="Frame images + prompts ZIP",
-            description=(
-                "All approved frame images in story order, each paired with a .txt of its "
-                "prompt, plus a frame_index.json manifest."
-            ),
-            url=f"/api/projects/{project_id}/storyboard/images.zip" if image_count else None,
-            count=image_count,
+    # Both image deliverables read frame images, and a comic renders none: its
+    # `pages` phase replaced beats and frames, so the panels stay prose the page
+    # render consumes (FRAME_RENDER_SCOPES, and the Frames tab a comic is not
+    # offered either). Listing them anyway put two rows on a comic's Output tab
+    # that were pending on 11 drawn pages and could never become anything else.
+    from pipeline.ensemble.media_plan import FRAME_RENDER_SCOPES
+
+    if FRAME_RENDER_SCOPES & set(scopes):
+        image_count = sum(
+            1
+            for frame in snapshot.get("storyboardFrames") or []
+            if frame.get("imageUrl") or frame.get("thumbnailUrl")
         )
-    )
-    outputs.append(
-        _output_item(
-            item_id="storyboard-pdf",
-            form="images",
-            scope=None,
-            kind="document",
-            label="Storyboard PDF",
-            description="Paged storyboard — six captioned frames per sheet, in story order.",
-            url=(
-                f"/api/projects/{project_id}/storyboard/storyboard.pdf" if image_count else None
-            ),
-            count=image_count,
+        outputs.append(
+            _output_item(
+                item_id="images-zip",
+                form="images",
+                scope=None,
+                kind="archive",
+                label="Frame images + prompts ZIP",
+                description=(
+                    "All approved frame images in story order, each paired with a .txt of its "
+                    "prompt, plus a frame_index.json manifest."
+                ),
+                url=f"/api/projects/{project_id}/storyboard/images.zip" if image_count else None,
+                count=image_count,
+            )
         )
-    )
+        outputs.append(
+            _output_item(
+                item_id="storyboard-pdf",
+                form="images",
+                scope=None,
+                kind="document",
+                label="Storyboard PDF",
+                description="Paged storyboard — six captioned frames per sheet, in story order.",
+                url=(
+                    f"/api/projects/{project_id}/storyboard/storyboard.pdf" if image_count else None
+                ),
+                count=image_count,
+            )
+        )
 
     if "comic" in scopes:
         rels = comic_export_rels(project_dir)
@@ -193,7 +253,17 @@ def build_workspace_output(
                 kind="archive",
                 label="Comic pages ZIP",
                 description="Every rendered comic page in reading order, plus a page_index.json manifest.",
-                url=_project_file_url(project_dir, rels["pagesZip"]),
+                # Built per request, not read off the stored artifact. A page
+                # is ~20 MB, so the export pass's upload of this archive hit
+                # the 50 MB Storage object cap and 413'd from about three pages
+                # up -- taking the PDF beside it down too. Every other archive
+                # the studio offers is assembled on demand and streamed; this
+                # one now is as well, so it exists whenever the pages do.
+                url=(
+                    f"/api/projects/{project_id}/comic/pages.zip"
+                    if page_count
+                    else _project_file_url(project_dir, rels["pagesZip"])
+                ),
                 count=page_count,
                 error=comic_error,
             )
@@ -211,5 +281,52 @@ def build_workspace_output(
                 error=comic_error,
             )
         )
+
+    # Reference deliverables: everything the project authored that is not the
+    # scope's headline artifact. These are listed whenever they exist, for
+    # every scope — a wiki, a script and a bible of rendered entity media are
+    # the same things whether the project ships a film, an issue or a cut, and
+    # gating them behind the render stage meant a project could sit on all
+    # three for hours with an Output tab that said it had nothing.
+    script_text = str(snapshot.get("scriptText") or "").strip()
+    outputs.append(
+        _output_item(
+            item_id="script-md",
+            form="reference",
+            scope=None,
+            kind="document",
+            label="Script",
+            description="The authored script in story order, as the Script tab renders it.",
+            url=f"/api/projects/{project_id}/script.md" if script_text else None,
+        )
+    )
+    wiki_rel = wiki_pdf_rel(project_dir)
+    outputs.append(
+        _output_item(
+            item_id="wiki-pdf",
+            form="reference",
+            scope=None,
+            kind="document",
+            label="Project wiki",
+            description="Story Atom's wiki for the project: world, cast, locations and continuity.",
+            url=_project_file_url(project_dir, wiki_rel),
+        )
+    )
+    entity_count = _entity_reference_count(graph)
+    outputs.append(
+        _output_item(
+            item_id="entities-zip",
+            form="reference",
+            scope=None,
+            kind="archive",
+            label="Bible media ZIP",
+            description=(
+                "Every rendered cast, location and prop reference — wardrobe and age "
+                "variants included — foldered by kind, plus an entity_index.json manifest."
+            ),
+            url=f"/api/projects/{project_id}/bible/entities.zip" if entity_count else None,
+            count=entity_count,
+        )
+    )
 
     return {"projectId": project_id, "scopes": scopes, "outputs": outputs}

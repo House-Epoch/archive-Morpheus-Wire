@@ -46,6 +46,29 @@ MEDIA_STYLE_PREFIX = {
 
 DEFAULT_MEDIA_STYLE = "live_clear"
 
+# Scope → the style a project of that form starts on.
+#
+# `live_clear` is live-action photography ("modern digital photography
+# aesthetic ... ultra-sharp clinical resolution"), and every project got it
+# regardless of what it was making. A comic is drawn, so it came out
+# photographic instead of inked — and because `live_clear` is in
+# `handlers.models.LIVE_ACTION_STYLES` it also went through live-action
+# upscaling. Live on 2026-08-05 every comic on the instance carried it.
+#
+# Only the scopes whose medium contradicts the default appear here; a film, a
+# short story and a trailer are all shot, so they keep it. This is the default
+# a project *starts* on, never a constraint: the picker still offers all
+# eleven styles, and an explicit choice always wins.
+DEFAULT_MEDIA_STYLE_BY_SCOPE: dict[str, str] = {
+    "comic": "western_comic",
+}
+
+
+def default_media_style_for_scope(scope: str | None) -> str:
+    """The style a project of this scope starts on, before the user picks one."""
+    key = str(scope or "").strip().lower()
+    return DEFAULT_MEDIA_STYLE_BY_SCOPE.get(key, DEFAULT_MEDIA_STYLE)
+
 
 def _looks_like_slug(value: str) -> bool:
     """True when ``value`` is shaped like a table key rather than prefix prose.

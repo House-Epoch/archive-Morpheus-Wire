@@ -4,6 +4,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { SkeletonAPI, precacheWorkspaceMedia } from '../services/api';
 import type {
   Project,
+  ProjectScope,
   ProjectStatus,
   CreativeConcept,
   SkeletonPlan,
@@ -147,6 +148,7 @@ interface MorpheusState {
   selectProject: (project: Project | null) => void;
   updateProjectStatus: (projectId: string, status: ProjectStatus) => void;
   updateProjectProgress: (projectId: string, progress: number) => void;
+  updateProjectScopes: (projectId: string, scopes: ProjectScope[]) => void;
   // True when the user explicitly clicked "back to projects". Persisted so
   // page reloads don't undo the user's intent. The bridge reconciliation
   // effect in App.tsx checks this flag before auto-selecting the active
@@ -236,18 +238,10 @@ interface MorpheusState {
   // Video
   videoExports: VideoExport[];
   addVideoExport: (export_: VideoExport) => void;
-  reports: {
-    projectReport?: string | null;
-    videoPromptProjection?: string | null;
-    finalExport?: string | null;
-    comicPagesZip?: string | null;
-    comicPdf?: string | null;
-    projectCover?: string | null;
-    projectCoverSummary?: string | null;
-    projectCoverMeta?: string | null;
-    greenlightReport?: string | null;
-    uiPhaseReport?: string | null;
-  };
+  // The backend's WorkspaceSnapshot.reports, verbatim. Referenced rather than
+  // re-declared: the shape was written out twice here and a field added to the
+  // snapshot reached neither copy.
+  reports: import('../types').WorkspaceReports;
   workflow: WorkflowState;
   setWorkflow: (workflow: WorkflowState) => void;
   // Mirrors the backend's WorkspaceSnapshot.pipelineBlocked field — see
@@ -274,18 +268,7 @@ interface MorpheusState {
     workflow?: WorkflowState;
     pipelineBlocked?: import('../types').PipelineBlockedRecord | null;
     schemaUpdate?: import('../types').SchemaUpdateRecord | null;
-    reports?: {
-      projectReport?: string | null;
-      videoPromptProjection?: string | null;
-      finalExport?: string | null;
-      comicPagesZip?: string | null;
-      comicPdf?: string | null;
-      projectCover?: string | null;
-      projectCoverSummary?: string | null;
-      projectCoverMeta?: string | null;
-      greenlightReport?: string | null;
-      uiPhaseReport?: string | null;
-    };
+    reports?: import('../types').WorkspaceReports;
   }) => void;
 
   // UI State
@@ -477,6 +460,25 @@ export const useMorpheusStore = create<MorpheusState>()(
           currentProject: { ...currentProject, progress },
           projects: get().projects.map((p) =>
             p.id === projectId ? { ...p, progress } : p
+          ),
+        });
+      },
+      // The scope the backend just accepted. The wizard is where a project's
+      // scope is chosen, but the summary that carries it into the workspace
+      // (tab strip, page strip vs video timeline, gate copy) is fetched before
+      // that choice exists -- and a summary served off the durable row is
+      // whatever creation defaulted to. Without this the studio ran the film
+      // shell over a comic until a workspace snapshot happened to correct it.
+      updateProjectScopes: (projectId, scopes) => {
+        const { currentProject } = get();
+        if (!currentProject) return;
+        if (currentProject.id !== projectId) return;
+        if (!scopes.length) return;
+        const patch = { projectScope: scopes[0], projectScopes: scopes };
+        set({
+          currentProject: { ...currentProject, ...patch },
+          projects: get().projects.map((p) =>
+            p.id === projectId ? { ...p, ...patch } : p
           ),
         });
       },
@@ -1029,6 +1031,7 @@ export const useProjectSlice = () =>
     selectProject: s.selectProject,
     updateProjectStatus: s.updateProjectStatus,
     updateProjectProgress: s.updateProjectProgress,
+    updateProjectScopes: s.updateProjectScopes,
     userDismissedAutoSelect: s.userDismissedAutoSelect,
     setUserDismissedAutoSelect: s.setUserDismissedAutoSelect,
   })));

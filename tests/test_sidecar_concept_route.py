@@ -13,9 +13,15 @@ from web.routes.concept import ConceptRouteDependencies, create_concept_router
 class _FakeProjectsPersistence:
     def __init__(self) -> None:
         self.ensure_calls: list[tuple[Path, bool]] = []
+        self.listing_updates: list[tuple[str, dict[str, Any]]] = []
 
     async def ensure_project(self, project_dir: Path, *, include_graph_snapshot: bool) -> None:
         self.ensure_calls.append((project_dir, include_graph_snapshot))
+
+    async def update_user_project_listing_fields(
+        self, project_id: str, fields: dict[str, Any]
+    ) -> None:
+        self.listing_updates.append((project_id, fields))
 
 
 def _deps(
@@ -94,6 +100,32 @@ def test_concept_update_accepts_comic_scope(tmp_path: Path) -> None:
     )
     assert onboarding["projectScope"] == "comic"
     assert onboarding["projectScopes"] == ["comic"]
+
+
+def test_concept_update_persists_the_scope_to_the_durable_project_row(tmp_path: Path) -> None:
+    """The chosen scope must reach `user_projects.concept`, not just disk.
+
+    That column is the onboarding config every row-served summary reads, and it
+    was written once at creation -- where the Studio deliberately sends no
+    scope, because this route is the authority. So a comic stayed "film" on the
+    row forever: film status copy on the dashboard, the film tab strip and video
+    timeline whenever the workspace opened off a row summary, and a wizard
+    re-entry that pre-selected Film and wrote it back over the user's choice.
+    """
+    project_dir = tmp_path / "project-a"
+    persistence = _FakeProjectsPersistence()
+    client = _client_for(_deps(project_dir, persistence=persistence))
+
+    response = client.post(
+        "/api/projects/project-a/concept",
+        json={"projectScope": "comic"},
+    )
+
+    assert response.status_code == 200
+    assert [project_id for project_id, _fields in persistence.listing_updates] == ["project-a"]
+    concept = persistence.listing_updates[0][1]["concept"]
+    assert concept["projectScope"] == "comic"
+    assert concept["projectScopes"] == ["comic"]
 
 
 def test_concept_update_accepts_short_story_scope(tmp_path: Path) -> None:

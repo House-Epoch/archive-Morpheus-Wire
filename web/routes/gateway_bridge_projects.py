@@ -360,9 +360,12 @@ async def bridge_create_project(
         *requested_scopes,
         "--beat-budget",
         str(payload.beatBudget or "auto"),
-        "--media-style",
-        payload.mediaStyle or "live_clear",
     ]
+    # Omitted, not defaulted: create_project derives the style from the scope
+    # when none is sent, so a comic starts inked instead of on the live-action
+    # default this used to hardcode.
+    if payload.mediaStyle:
+        args.extend(["--media-style", payload.mediaStyle])
     if payload.seedFile:
         args.extend(["--seed", payload.seedFile])
 

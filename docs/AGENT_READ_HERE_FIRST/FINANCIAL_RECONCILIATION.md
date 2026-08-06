@@ -78,6 +78,13 @@ endpoints as it already does elsewhere.
 > would remove a real ambiguity — several of our assumptions were wrong before
 > we checked, including that 480p would be cheaper than 1080p.
 
+This is live, not prospective: `pipeline/handlers/video_clip.py` calls those
+endpoints as of 2026-08-05 (`MODEL_ROUTES["video_clip"].primary` is the bare
+`grok-imagine-video-1.5`, with the Replicate proxy behind it as fallback). Note
+the direction of the move — native is DEARER than the proxy it replaced,
+$0.080/sec flat against $0.05/sec scaled 1.4x at 720p, so anything that
+restates video cost must not keep quoting the Replicate row.
+
 If xAI ships option 1 the work here is small: route the native video handler's
 completed response through `core/cost_tracking.py`, which already harvests
 `usage.cost_in_usd_ticks` into `provider_reported_cost_usd`. Option 2 would

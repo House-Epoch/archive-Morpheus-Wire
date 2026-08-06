@@ -74,12 +74,33 @@ MODEL_ROUTES: dict[str, ModelRoute] = {
     # picks the route by the same name it picks RESOLUTION_SPECS by -- the two
     # used to disagree, so a page was drawn at page proportions and 4K on the
     # economy model.
+    # GPT Image 2 draws the page; the nano-banana tiers stay as fallback so an
+    # outage still produces an issue rather than none. Pages are the one lane
+    # where the model choice is the product — a reader looks at this image
+    # directly and at nothing else the pipeline makes.
     "comic_page": ModelRoute(
-        primary="google/nano-banana-2",
-        fallback=["google/nano-banana-pro"],
+        primary="openai/gpt-image-2",
+        fallback=["google/nano-banana-2", "google/nano-banana-pro"],
     ),
+    # Reference-to-video on xAI's own API rather than through Replicate's
+    # proxy of it. The lane was always r2v; this is the same capability from
+    # the vendor that owns it, and the native contract is a direct fit for the
+    # pack we already build: `reference_images` takes up to 7 (exactly
+    # R2V_REFERENCE_IMAGE_LIMIT) and caps at 720p (exactly what we request).
+    #
+    # A bare model id (no "provider/" prefix) is how the rest of the pipeline
+    # tells native xAI from Replicate — see `video_model_provider`. It decides
+    # which API the handler calls, which rate-card row prices the clip, and
+    # that the Replicate rows' 1.4x 720p scaling must NOT apply, because xAI
+    # publishes one flat per-second price across 480p/720p/1080p.
+    #
+    # No fallback, by direction: all video goes through xAI's own API. The
+    # Replicate proxy is deliberately NOT listed here — a second path would
+    # mean clips silently rendering on a different SKU at a different price,
+    # which is the drift this route exists to prevent. A native outage fails
+    # the clip and surfaces, rather than quietly billing elsewhere.
     "video_clip": ModelRoute(
-        primary="xai/grok-imagine-r2v",
+        primary="grok-imagine-video-1.5",
     ),
     "xai_image": ModelRoute(
         primary="grok-imagine-image-pro",
@@ -127,11 +148,22 @@ RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
     # the 1K cap above exists to keep frames inside the r2v payload limit, and
     # a page is never sent to r2v. It is also the only output a reader looks at
     # directly, at print proportions rather than screen ones.
-    # 3:4 is the comic page proportion (roughly US trim, 6.625" x 10.25"),
-    # not the 9:16 a phone screen wants — a page is read as a page, and the
-    # extra width is what makes a multi-panel tier legible.
-    "comic_page": ResolutionSpec(aspect_ratio="3:4", resolution="4K"),
-    "video_clip": ResolutionSpec(resolution="720p"),
+    # 2:3 is the page proportion GPT Image 2 offers: its aspect_ratio accepts
+    # 1:1, 3:2 and 2:3 and nothing else, so the 3:4 US trim this lane used to
+    # ask for is not reachable on the model that now draws it. 2:3 is the
+    # nearest portrait — slightly taller and narrower than a comic trim, still
+    # wide enough for a multi-panel tier to read.
+    #
+    # `quality` is GPT Image 2's tier knob, and it has no `resolution` at all;
+    # `resolution` stays for the nano-banana fallbacks, which do. Each is
+    # dropped for the model that does not accept it (adapt_input_for_model).
+    "comic_page": ResolutionSpec(aspect_ratio="2:3", resolution="4K", quality="high"),
+    # 480p by direction. On the native SKU this is a speed and bandwidth
+    # choice, NOT a saving: docs.x.ai prices grok-imagine-video-1.5 at one
+    # flat $0.080/sec across 480p/720p/1080p, so a clip costs the same at
+    # every tier. What it does buy is "faster processing" (xAI's own words)
+    # and it is the API's own default.
+    "video_clip": ResolutionSpec(resolution="480p"),
     "xai_image": ResolutionSpec(aspect_ratio="16:9", resolution="1k"),
 }
 
@@ -422,8 +454,8 @@ class VideoClipInput(BaseModel):
     """
     Input for video clip generation from a composed frame plus R2V references.
 
-    Model: xai/grok-imagine-r2v (via Replicate).
-    Resolution: 720p | Duration: suggested_duration clamped to 1-10s.
+    Model: grok-imagine-video-1.5 (native xAI reference-to-video).
+    Resolution: 480p | Duration: suggested_duration clamped to 1-10s.
     Prompt: dialogue text prefixed before the motion/action prompt.
     Audio: native generation — Grok synthesises dialogue + ambient.
     """

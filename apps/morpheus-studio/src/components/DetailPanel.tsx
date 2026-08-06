@@ -21,6 +21,7 @@ import {
   Check,
   Clock,
   AlertCircle,
+  AlertTriangle,
   Upload,
   Image as ImageIcon,
   FileText,
@@ -31,6 +32,7 @@ import {
   type StateApplyCandidate,
 } from './applyReferenceToStates';
 import type {
+  DialogueCoverageReport,
   Entity,
   Location,
   LocationCardinalDirection,
@@ -66,6 +68,46 @@ function TabWaitSurface({ message }: { message: string }) {
         totalDurationSeconds={52}
         bottomNote="Writing the first useful version"
       />
+    </div>
+  );
+}
+
+/**
+ * Story Atom's line count, where the lines are.
+ *
+ * A dropped line is the one authoring fault with no visible symptom — a silent
+ * panel and a panel that lost its balloon are the same picture — so the count
+ * is the only evidence it happened. It was written to `reports/` and logged on
+ * a worker, which is to say told to nobody: a comic shipped having lost both of
+ * its authored lines to the project brief, green the whole way (2026-08-05).
+ *
+ * Renders nothing when the count is clean, so the tab is unchanged for a run
+ * that placed everything it wrote.
+ */
+function DialogueCoverageNotice({ report }: { report?: DialogueCoverageReport | null }) {
+  const losses = report?.losses ?? [];
+  if (!losses.length) return null;
+  return (
+    <div className="dialogue-coverage-notice" data-testid="dialogue-coverage-notice" role="status">
+      <div className="dialogue-coverage-notice-head">
+        <AlertTriangle size={14} aria-hidden="true" />
+        <strong>
+          {report?.lost === 1 ? '1 dialogue check failed' : `${report?.lost} dialogue checks failed`}
+        </strong>
+        <span className="dialogue-coverage-notice-phase">
+          {[report?.stage, report?.phase].filter(Boolean).join(' · ')}
+        </span>
+      </div>
+      <ul className="dialogue-coverage-notice-list">
+        {losses.map((loss) => (
+          <li key={loss}>{loss}</li>
+        ))}
+      </ul>
+      {report?.url ? (
+        <a className="dialogue-coverage-notice-link" href={report.url} target="_blank" rel="noreferrer">
+          Full coverage report
+        </a>
+      ) : null}
     </div>
   );
 }
@@ -287,11 +329,21 @@ export function DetailPanel() {
   const showReferenceUploadNudge =
     referenceUploadWindow && populatedReferenceUploadTargets.length > 0;
 
+  // A tab has to be both unlocked AND part of this project's strip. The scope
+  // arrives after the tab does -- a summary served off the durable row opens
+  // the workspace film-shaped and a later snapshot corrects it to comic -- so
+  // Frames or Video can be the active tab at the moment the strip stops
+  // offering it, leaving the panel parked on a surface a comic never fills and
+  // the strip with nothing lit.
   useEffect(() => {
-    if (!isTabUnlocked(activeTab, currentProject?.status)) {
+    const available = projectTabsForScopes(currentProject?.projectScopes);
+    if (
+      !isTabUnlocked(activeTab, currentProject?.status)
+      || !available.some((tab) => tab.id === activeTab)
+    ) {
       setActiveTab('outline');
     }
-  }, [activeTab, currentProject?.status, setActiveTab]);
+  }, [activeTab, currentProject?.projectScopes, currentProject?.status, setActiveTab]);
   const selectedTimelineFrame = selectedFrameId
     ? timelineFrames.find((frame) => frame.id === selectedFrameId) ?? null
     : null;
@@ -1728,13 +1780,16 @@ export function DetailPanel() {
         ));
         return (
           scriptText || hasShotListFrames ? (
-            <ShotListView
-              skeletonPlan={skeletonPlan}
-              scriptText={scriptText}
-              dialogueBlocks={dialogueBlocks}
-              storyboardFrames={storyboardFrames}
-              timelineFrames={timelineFrames}
-            />
+            <>
+              <DialogueCoverageNotice report={reports?.dialogueCoverage} />
+              <ShotListView
+                skeletonPlan={skeletonPlan}
+                scriptText={scriptText}
+                dialogueBlocks={dialogueBlocks}
+                storyboardFrames={storyboardFrames}
+                timelineFrames={timelineFrames}
+              />
+            </>
           ) : (
             <TabWaitSurface message="Preparing the script..." />
           )

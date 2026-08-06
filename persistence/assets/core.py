@@ -33,6 +33,10 @@ from persistence.client import SupabaseRequestError
 from persistence.graph_snapshots import _lift_world_lock_pre_persist
 from persistence.economy import Economy
 from core.logging import configure_logging, log_event
+from core.morpheuswire_contracts import (
+    onboarding_selection_recorded,
+    reconcile_project_selection,
+)
 
 LOGGER = configure_logging("morpheuswire-runtime")
 
@@ -1997,7 +2001,82 @@ class Assets(Economy):
                     missing=still_missing,
                 )
 
+            await self._restore_onboarding_selection(project_id, project_dir)
+
             return project_dir
+
+    async def _restore_onboarding_selection(
+        self,
+        project_id: str,
+        project_dir: Path,
+    ) -> bool:
+        """Put the wizard's selection back on disk when Storage lost it.
+
+        Storage is not a reliable record of the onboarding choice. POST
+        /concept writes onboarding_config.json, syncs it, and patches
+        ``user_projects.concept`` — but only the row write is transactional
+        with the request. Live on 2026-08-05, a project whose row read ``comic``
+        hydrated a config reading ``film`` on every pod, which is the creation
+        scaffold (``scripts/create_project.py`` stamps ``projectScope`` from
+        ``--scopes``, defaulting to film because the Studio deliberately sends
+        no scope until the wizard runs).
+
+        Every consumer of that file then runs the wrong project: the workspace
+        snapshot hands the Studio a film scope, so a comic gets the Frames and
+        Video tabs it renders nothing into and no Pages tab at all, and the
+        worker picks the film phase plan (``adapter._SCOPE_STAGE_PHASES``), so
+        stage 3 authors ``beats`` instead of ``pages``.
+
+        Runs after the required-scaffold pass, so the file is present when it
+        can be. Best-effort: a failed row read leaves disk untouched rather
+        than blocking the hydrate its callers depend on.
+        """
+        # Deferred: persistence.projects imports back through this package.
+        from persistence.projects import USER_PROJECTS_TABLE
+
+        config_path = project_dir / "source_files" / "onboarding_config.json"
+        try:
+            local = json.loads(config_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        if not isinstance(local, dict) or onboarding_selection_recorded(local):
+            return False
+
+        try:
+            rows = await self.select_rows(
+                USER_PROJECTS_TABLE,
+                filters={"id": f"eq.{project_id}", "limit": "1"},
+                columns="id,concept",
+            )
+        except Exception as exc:  # noqa: BLE001 - restore is advisory
+            log_event(
+                LOGGER,
+                logging.WARNING,
+                "onboarding_selection_restore_lookup_failed",
+                project_id=project_id,
+                error_type=type(exc).__name__,
+                error=str(exc)[:200],
+            )
+            return False
+
+        durable = (rows[0].get("concept") if rows else None) or {}
+        restored = reconcile_project_selection(local, durable)
+        if restored is local or restored == local:
+            return False
+
+        _write_bytes_atomic(
+            config_path,
+            (json.dumps(restored, indent=2) + "\n").encode("utf-8"),
+        )
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "onboarding_selection_restored_from_row",
+            project_id=project_id,
+            scope=restored.get("projectScope"),
+            scopes=restored.get("projectScopes"),
+        )
+        return True
 
     async def _rehydrate_asset_by_logical_path(
         self,
