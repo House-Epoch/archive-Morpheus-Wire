@@ -2473,18 +2473,37 @@ class PipelineOrchestrator:
                 beat_parent = {key: value for key, value in beat.items() if key != "events"}
                 # Every camera facing resolved up front so the model reads geometry
                 # off a row instead of inventing blocking that contradicts the graph.
-                from storyatom.graph.staging import staging_preview
+                from storyatom.graph.staging import beat_coverage_brief, staging_preview
 
+                beat_event_order = [
+                    str(e.get("id"))
+                    for e in (beat.get("events") or [])
+                    if isinstance(e, dict) and e.get("id")
+                ]
                 staging_options = staging_preview(
                     staging=beat.get("staging"),
                     event_id=eid,
-                    event_order=[
-                        str(e.get("id"))
-                        for e in (beat.get("events") or [])
-                        if isinstance(e, dict) and e.get("id")
-                    ],
+                    event_order=beat_event_order,
                     focal_length=None,
                     cast_ids=cast_ids or None,
+                )
+                # What this event's siblings are doing, which it otherwise could
+                # never know: the whole beat is dispatched in one wave, so no
+                # frame can see another's choice.
+                #
+                # It does not need to. The 180-degree line is a property of the
+                # *staging*, which exists before any frame runs — so resolving it
+                # once gives every sibling the same reference frame, and agreeing
+                # on a shared reference is what waiting for each other would have
+                # bought. Sequencing the beat would have cost wall-clock on the
+                # phase with the most calls; this costs none, because nothing
+                # waits. It is also byte-identical for every event of the beat,
+                # so it rides the beat-stable tier the staged dispatch already
+                # warms rather than adding a tier of its own.
+                coverage = beat_coverage_brief(
+                    staging=beat.get("staging"),
+                    event_order=beat_event_order,
+                    focal_length=None,
                 )
                 # Split by how often each block changes, not by what it is about.
                 # Every event under one beat receives the same atmosphere and the
@@ -2505,6 +2524,12 @@ class PipelineOrchestrator:
                 stable_ctx = (
                     atmosphere_prompt_block(world=self._atmosphere(), scene=scene, beat=beat)
                     + f"\n## ANCESTORS\n{json.dumps({'scene': scene, 'beat': beat_parent}, ensure_ascii=False)}\n"
+                    + (
+                        "\n## BEAT COVERAGE (shared — every frame of this beat reads this same block)\n"
+                        f"{json.dumps(coverage, ensure_ascii=False)}\n"
+                        if coverage
+                        else ""
+                    )
                 )
                 call_ctx = (
                     f"## DIRECT TARGET\n{json.dumps(ev, ensure_ascii=False)}\n\n"

@@ -65,21 +65,45 @@ That is the ordinary coverage setup and it frames subjects on both sides of a ro
 the shot needs the camera somewhere specific — tight in a corner, or shooting past someone standing
 behind the lens.
 
+## `## BEAT COVERAGE` — what your neighbours are doing
+
+Every frame of a beat is written at the same time, so you cannot see what the others chose. You do
+not need to. The line all of you must respect comes from the **staging**, which was decided before
+any of you ran — so it is resolved once and handed to each of you identically:
+
+| field | what it gives you |
+|---|---|
+| `axis_between` / `axis_sectors` | the two subjects whose line this beat turns on, and where they stand |
+| `camera_side_by_facing` | which side of that line each of the six facings puts the lens on |
+| `established_side` | the side this beat's coverage is taken from |
+| `facings_that_cross` | the facings that cross the line — allowed, but declare `cross_axis` |
+| `facings_on_the_line` | facings that shoot *along* the axis rather than across it. Neutral: never a crossing, and a cut from one of these to either side is legal |
+| `events_in_this_beat` | every event of the beat in order, and where the beat placed each cast for it |
+
+Agreeing on a shared reference is what waiting for each other would have bought, and it costs
+nothing to wait for. Find your own `event_id` in `events_in_this_beat`: the entries around it are
+your neighbours.
+
 ## Rules
 
 - **Screen direction is a promise.** If A resolves screen-left of B, keep A screen-left for the rest
   of the exchange. It is the relation an audience tracks without noticing, and the one they notice
   when it breaks.
-- **The axis is a line you draw** — between the two people who matter in this moment, or along the
-  path of whoever is moving. It is not a property of the room, and it moves when the subject does.
-- **Crossing the line is allowed. Crossing it silently is not.** Where your facing sits **3 steps**
-  from the previous frame's, set `"cross_axis": true`. A declared cross reads as a decision; an
-  undeclared one is flagged, and nothing downstream can tell it apart from a mistake.
+- **The axis is already drawn for you.** `## BEAT COVERAGE` names the two subjects whose line it
+  runs between and which side of it each of the six facings puts the lens on. It is not a property
+  of the room — it comes from where the beat placed people.
+- **Crossing the line is allowed. Crossing it silently is not.** `facings_that_cross` lists the
+  facings that put the lens on the far side of the axis. Choose one and set `"cross_axis": true`.
+  A declared cross reads as a decision; an undeclared one is flagged, and nothing downstream can
+  tell it apart from a mistake.
 - **Eyelines oppose.** Two people facing each other — 3 steps apart in `facing`, standing 3 sectors
   apart — must resolve to opposite screen sides. If your facing choice puts them both screen-left,
   the choice is wrong. Pick another.
-- **Do not print the same shot twice.** Consecutive frames at 0 steps with the same focal length are
-  one setup repeated. Change the direction, the focal length, or the focus — or say what moved.
+- **Do not print the same shot twice.** `events_in_this_beat` lists your neighbours and where the
+  beat placed everyone for each of them. Find your own event in it; the entries on either side are
+  the shots adjacent to yours. Same facing and same focal length as a neighbour, with nobody moved
+  between you, is one setup printed twice. Change the direction, the focal length, or the focus —
+  or say what moved.
 - **Motivate the move.** Change the setup when the moment gives it a reason: a new speaker, an
   entrance, a reveal, a shift of weight. A cut that moves for no reason is worse than one that holds.
 - **Describe the geometry you were given; do not contradict it.** Stage context supplies resolved

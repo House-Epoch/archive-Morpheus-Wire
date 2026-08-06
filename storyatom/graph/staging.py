@@ -330,6 +330,165 @@ def staging_preview(
     }
 
 
+def axis_pair(staging: dict[str, Any] | None) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """The two placements whose line the camera must stay one side of.
+
+    The 180-degree line runs between the two subjects who matter. With no way to
+    ask which two those are, the most separated pair is the defensible answer:
+    it is the widest eyeline in the room, so it is the relation an audience reads
+    first and the one a crossing damages most. Ties break on cast_id so the same
+    beat always yields the same line.
+    """
+    if not isinstance(staging, dict):
+        return None
+    placed = [
+        p
+        for p in (staging.get("placements") or [])
+        if isinstance(p, dict) and p.get("cast_id") and polar_to_xy(p.get("sector"), p.get("depth_ring"))
+    ]
+    if len(placed) < 2:
+        return None
+    best: tuple[float, str, str] | None = None
+    best_pair: tuple[dict[str, Any], dict[str, Any]] | None = None
+    for i, a in enumerate(placed):
+        for b in placed[i + 1 :]:
+            pa = polar_to_xy(a.get("sector"), a.get("depth_ring"))
+            pb = polar_to_xy(b.get("sector"), b.get("depth_ring"))
+            distance = ((pb[0] - pa[0]) ** 2 + (pb[1] - pa[1]) ** 2) ** 0.5
+            key = (-distance, str(a.get("cast_id")), str(b.get("cast_id")))
+            if best is None or key < best:
+                best, best_pair = key, (a, b)
+    return best_pair
+
+
+def camera_side_of_axis(
+    pair: tuple[dict[str, Any], dict[str, Any]],
+    facing: Any,
+    *,
+    camera_position_sector: Any = None,
+) -> str | None:
+    """Which side of the subject line the lens stands on, for one facing.
+
+    Sign of the cross product of the axis vector with the vector to the lens. The
+    labels are arbitrary but stable, which is all a consistency rule needs: two
+    facings agreeing means the camera did not cross.
+    """
+    a, b = pair
+    pa = polar_to_xy(a.get("sector"), a.get("depth_ring"))
+    pb = polar_to_xy(b.get("sector"), b.get("depth_ring"))
+    lens = camera_xy(facing, camera_position_sector)
+    if pa is None or pb is None or lens is None:
+        return None
+    cross = (pb[0] - pa[0]) * (lens[1] - pa[1]) - (pb[1] - pa[1]) * (lens[0] - pa[0])
+    if abs(cross) < 1e-9:
+        return "on the line"
+    return "A" if cross > 0 else "B"
+
+
+def beat_coverage_brief(
+    *,
+    staging: dict[str, Any] | None,
+    event_order: list[str],
+    focal_length: Any = None,
+) -> dict[str, Any] | None:
+    """What every frame of one beat needs to know about its siblings.
+
+    A frame is dispatched in the same wave as the rest of its beat, so it can
+    never see what they chose. It does not have to: the line they must all
+    respect is a property of the *staging*, which exists before any of them runs.
+    Resolving it once per beat gives every sibling the same reference frame, and
+    agreement on a shared reference is what sequential agreement was for.
+
+    So this is not feedback. It travels down the graph with the beat, it is
+    identical for every event under it — which puts it in the cacheable half —
+    and it costs no wall-clock, because nothing waits for anything.
+    """
+    pair = axis_pair(staging)
+    if pair is None or not event_order:
+        return None
+    a, b = pair
+    sides = {
+        direction: camera_side_of_axis(pair, direction) for direction in DIRECTION_ENUM
+    }
+    sides = {d: s for d, s in sides.items() if s}
+    if not sides:
+        return None
+
+    # A lens sitting exactly on the axis is shooting *down* the line, not across
+    # it. That is the neutral setup — it establishes no side, and a cut from it
+    # to either side is legal — so it can be neither the established side nor a
+    # crossing. Two people facing each other across a space is the commonest
+    # staging there is, and it puts the default lens for two of the six facings
+    # exactly on the line, so this is the ordinary case rather than a corner.
+    definite = {d: s for d, s in sides.items() if s in ("A", "B")}
+    if not definite:
+        return None
+
+    # The established side is the one the first event's coverage would naturally
+    # take: the earliest facing in enum order that keeps both subjects in shot,
+    # falling back to the earliest facing that lands on a side at all.
+    # Deterministic, so every sibling computes the same answer from the block.
+    established = None
+    for direction in DIRECTION_ENUM:
+        if direction not in definite:
+            continue
+        resolved = resolve_frame_staging(
+            staging=staging,
+            event_id=event_order[0],
+            event_order=event_order,
+            camera_facing=direction,
+            focal_length=focal_length,
+            cast_ids=[a.get("cast_id"), b.get("cast_id")],
+        )
+        rows = (resolved or {}).get("placements") or []
+        if len(rows) == 2 and all(r.get("in_shot") for r in rows):
+            established = definite[direction]
+            break
+    if established is None:
+        established = next(definite[d] for d in DIRECTION_ENUM if d in definite)
+
+    events: list[dict[str, Any]] = []
+    for index, eid in enumerate(event_order, start=1):
+        placed = []
+        for placement in staging.get("placements") or []:
+            cast_id = placement.get("cast_id")
+            if not cast_id:
+                continue
+            at = placement_at_event(staging, cast_id, eid, event_order=event_order)
+            if at:
+                placed.append(
+                    {
+                        "cast_id": cast_id,
+                        "sector": at.get("sector"),
+                        "depth_ring": at.get("depth_ring"),
+                        "facing": at.get("facing"),
+                    }
+                )
+        events.append({"event_id": eid, "order": index, "placed": placed})
+
+    crossing = sorted(d for d, s in definite.items() if s != established)
+    on_line = sorted(d for d, s in sides.items() if s == "on the line")
+    return {
+        "axis_between": [a.get("cast_id"), b.get("cast_id")],
+        "axis_sectors": [a.get("sector"), b.get("sector")],
+        "established_side": established,
+        "camera_side_by_facing": sides,
+        "facings_that_cross": crossing,
+        "facings_on_the_line": on_line,
+        "events_in_this_beat": events,
+        "note": (
+            "Every frame of this beat sees this identical block, and none of them can see what "
+            "the others chose — so the line is agreed here rather than negotiated between you. "
+            f"Facings {crossing} put the lens on the far side of the axis: choosing one is a "
+            "crossing, which is allowed but must be declared with cross_axis: true. Facings "
+            f"{on_line} shoot along the line rather than across it — neutral, and never a "
+            "crossing. Your own event is in events_in_this_beat; the entries around it are your "
+            "neighbours, and repeating a neighbour's setup with nothing changed prints the same "
+            "shot twice."
+        ),
+    }
+
+
 # Beat staging speaks in rings from the sub_location centre; frame prose speaks in
 # distance from the lens. Map one to the other so downstream prose stays familiar.
 _DEPTH_PROSE = {"near": "foreground", "mid": "mid-ground", "far": "background"}

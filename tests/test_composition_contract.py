@@ -29,6 +29,9 @@ from storyatom.graph.staging import (  # noqa: E402
     _DEPTH_PROSE,
     apply_staging_to_visible,
     axis_flags,
+    axis_pair,
+    beat_coverage_brief,
+    camera_side_of_axis,
     field_of_view,
     resolve_placement_in_frame,
     sector_offset,
@@ -198,6 +201,140 @@ class LensPositionIsHonouredTests(unittest.TestCase):
             placement, "north", focal_length="35mm", camera_position_sector="northeast"
         )
         self.assertNotEqual(default.get("offset_degrees"), placed.get("offset_degrees"))
+
+
+class BeatCoverageBriefTests(unittest.TestCase):
+    """Sibling agreement without sibling communication.
+
+    Frames of a beat go out in one wave, so none can see another's choice. The
+    axis does not depend on any of those choices — it comes from the staging —
+    so resolving it once and handing every sibling the same block buys the
+    agreement that sequencing would have, at no wall-clock cost.
+    """
+
+    STAGING = {
+        "sub_location_id": "subloc_1",
+        "placements": [
+            {"cast_id": "cast_1", "sector": "north", "depth_ring": "near", "facing": "south"},
+            {"cast_id": "cast_2", "sector": "south", "depth_ring": "near", "facing": "north"},
+        ],
+    }
+    ORDER = ["evt_1", "evt_2", "evt_3"]
+
+    def brief(self, **kw):
+        return beat_coverage_brief(staging=self.STAGING, event_order=self.ORDER, **kw)
+
+    def test_the_axis_is_the_most_separated_pair(self):
+        pair = axis_pair(
+            {
+                "placements": [
+                    {"cast_id": "cast_1", "sector": "north", "depth_ring": "near"},
+                    {"cast_id": "cast_2", "sector": "south", "depth_ring": "far"},
+                    {"cast_id": "cast_3", "sector": "north", "depth_ring": "near"},
+                ]
+            }
+        )
+        self.assertEqual({p["cast_id"] for p in pair}, {"cast_1", "cast_2"})
+
+    def test_it_is_identical_for_every_event_of_the_beat(self):
+        # The whole point: byte-identical, so it sits in the cacheable half and
+        # every sibling reasons from the same reference.
+        one = json.dumps(self.brief(), sort_keys=True)
+        two = json.dumps(self.brief(), sort_keys=True)
+        self.assertEqual(one, two)
+
+    def test_opposite_facings_land_on_opposite_sides_of_the_line(self):
+        pair = axis_pair(self.STAGING)
+        # cast_1 north, cast_2 south: the line runs north-south, so an east-ish
+        # lens and a west-ish lens are on opposite sides of it.
+        east = camera_side_of_axis(pair, "northeast")
+        west = camera_side_of_axis(pair, "northwest")
+        self.assertIsNotNone(east)
+        self.assertIsNotNone(west)
+        self.assertNotEqual(east, west)
+
+    def test_crossing_facings_are_the_far_side_only(self):
+        # "Different from the established side" is not enough: a lens on the axis
+        # is on neither side, and counting it as crossing is what made every
+        # usable facing a violation.
+        brief = self.brief()
+        sides = brief["camera_side_by_facing"]
+        established = brief["established_side"]
+        expected = sorted(
+            d for d, s in sides.items() if s in ("A", "B") and s != established
+        )
+        self.assertEqual(brief["facings_that_cross"], expected)
+        for direction in brief["facings_that_cross"]:
+            self.assertIn(sides[direction], ("A", "B"))
+            self.assertNotEqual(sides[direction], established)
+
+    def test_shooting_along_the_axis_is_neutral_not_a_crossing(self):
+        # Two people facing each other is the commonest staging there is, and it
+        # puts the default lens for two of the six facings exactly on the line.
+        # Treating those as crossings marked every usable facing a violation and
+        # left established_side as "on the line", which is not a side.
+        brief = self.brief()
+        self.assertIn(brief["established_side"], ("A", "B"))
+        self.assertEqual(brief["facings_on_the_line"], ["north", "south"])
+        self.assertEqual(brief["facings_that_cross"], ["northeast", "southeast"])
+        self.assertFalse(
+            set(brief["facings_that_cross"]) & set(brief["facings_on_the_line"]),
+            "a facing cannot both cross the line and lie on it",
+        )
+
+    def test_every_facing_is_accounted_for_exactly_once(self):
+        brief = self.brief()
+        established = [
+            d for d, s in brief["camera_side_by_facing"].items() if s == brief["established_side"]
+        ]
+        buckets = set(established) | set(brief["facings_that_cross"]) | set(brief["facings_on_the_line"])
+        self.assertEqual(buckets, set(brief["camera_side_by_facing"]))
+        self.assertEqual(
+            len(established) + len(brief["facings_that_cross"]) + len(brief["facings_on_the_line"]),
+            len(brief["camera_side_by_facing"]),
+        )
+
+    def test_it_lists_every_event_with_its_placements(self):
+        brief = self.brief()
+        self.assertEqual([e["event_id"] for e in brief["events_in_this_beat"]], self.ORDER)
+        self.assertEqual([e["order"] for e in brief["events_in_this_beat"]], [1, 2, 3])
+        for entry in brief["events_in_this_beat"]:
+            self.assertEqual({p["cast_id"] for p in entry["placed"]}, {"cast_1", "cast_2"})
+
+    def test_transitions_move_a_neighbour_and_the_brief_shows_it(self):
+        staging = dict(self.STAGING)
+        staging["transitions"] = [
+            {"cast_id": "cast_1", "during_event_id": "evt_3", "to_sector": "southwest"}
+        ]
+        brief = beat_coverage_brief(staging=staging, event_order=self.ORDER)
+        by_event = {e["event_id"]: e for e in brief["events_in_this_beat"]}
+        first = next(p for p in by_event["evt_1"]["placed"] if p["cast_id"] == "cast_1")
+        last = next(p for p in by_event["evt_3"]["placed"] if p["cast_id"] == "cast_1")
+        self.assertEqual(first["sector"], "north")
+        self.assertEqual(last["sector"], "southwest")
+
+    def test_a_beat_with_one_placement_has_no_axis(self):
+        # One person defines no line, and inventing one would be worse than
+        # saying nothing — the block is omitted rather than guessed.
+        self.assertIsNone(
+            beat_coverage_brief(
+                staging={"placements": [{"cast_id": "cast_1", "sector": "north", "depth_ring": "near"}]},
+                event_order=self.ORDER,
+            )
+        )
+
+    def test_no_staging_means_no_brief(self):
+        self.assertIsNone(beat_coverage_brief(staging=None, event_order=self.ORDER))
+        self.assertIsNone(beat_coverage_brief(staging=self.STAGING, event_order=[]))
+
+    def test_the_contract_documents_every_field_the_brief_emits(self):
+        # Handing an agent a block no prompt explains is how BEAT COVERAGE would
+        # become another STAGE SPACE.
+        brief = self.brief()
+        for field in brief:
+            if field == "note":
+                continue
+            self.assertIn(field, CONTRACT, f"{field} is emitted but undocumented")
 
 
 class FrameAgentAgreesWithTheDirectiveTests(unittest.TestCase):
