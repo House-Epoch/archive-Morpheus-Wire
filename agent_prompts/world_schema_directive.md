@@ -59,6 +59,7 @@ Wrong (entities will be lost):
   "factions": [{
     "id": "fac_*",
     "name": "string",
+    "aliases": ["every other spelling the source uses — 'the Watch' for Harbour Watch"],
     "description": "string (organizations: work, teams, armies, labels, etc.)",
     "logo": "optional visual description or null",
     "attire": null | {"headware": "", "top": "", "bottoms": "", "footware": ""},
@@ -68,6 +69,7 @@ Wrong (entities will be lost):
   "cultures": [{
     "id": "cul_*",
     "name": "string",
+    "aliases": ["what this people call themselves, and what others call them"],
     "description": "string (who these people are and what they value, in terms that show)",
     "aesthetic": {
       "silhouette": "", "palette": "", "materials": "", "motifs": "",
@@ -134,11 +136,11 @@ Wrong (entities will be lost):
 Every id in this document is one you mint, and CANONICAL NAMING in the output mandate governs how.
 Two things are specific to this phase:
 
-- **`aliases` is required wherever the source uses more than one spelling** — on cast, locations and
-  props alike. The speaker cue, the short name, the nickname, the full name when the id does not
-  carry it. It is the only channel that makes downstream resolution deterministic rather than
-  inferred, and no later phase can add one: enrich, scenes, beats and frames all *point at* what you
-  declare here.
+- **`aliases` is required wherever the source uses more than one spelling** — on cast, locations,
+  props, factions and cultures alike. The speaker cue, the short name, the nickname, the full name
+  when the id does not carry it. It is the only channel that makes downstream resolution
+  deterministic rather than inferred, and no later phase can add one: enrich, scenes, beats and
+  frames all *point at* what you declare here.
 - **Walk your own lists before you close the JSON.** Two entities that answer to the same word
   resolve to neither, and you are the only phase that can see both at once. Where `Lyra Alsire` and
   `Commander Lyron Alsire` share `Alsire`, give each a separating alias and list the shared surname

@@ -154,6 +154,23 @@ class PipelineOrchestrator:
                 self._world_cultures = []
         return self._world_cultures
 
+    def _report_scoped_clashes(
+        self,
+        phase: str,
+        world: dict[str, Any],
+        entities: dict[str, Any] | None = None,
+    ) -> int:
+        """Log handle collisions inside an owner. Returns how many were found."""
+        from storyatom.graph.naming import scoped_clashes
+
+        found = scoped_clashes(world, entities)
+        for clash in found:
+            log.info(
+                "%s naming.scoped_clash %s under %s: %r reaches %s — resolves to neither",
+                phase, clash["family"], clash["owner"], clash["handle"], ", ".join(clash["ids"]),
+            )
+        return len(found)
+
     def _story_register(self) -> dict[str, Any]:
         """The telling's own register (currently `genre`), cached like the rest.
 
@@ -808,6 +825,10 @@ class PipelineOrchestrator:
                 "WORLD naming.clash %s %r reaches %s — resolves to neither",
                 clash["family"], clash["handle"], ", ".join(clash["ids"]),
             )
+        # `subloc_*` and `age_*` are scoped to an owner, so a global report says
+        # nothing about them. Two locations may each hold a kitchen; one location
+        # holding two is the collision, and it is invisible one level up.
+        self._report_scoped_clashes("WORLD", data)
 
         self.agents.dump_phase("world", data, P.GRAPH_WORLD)
         self.project.update_status(progress_pct=22)
@@ -857,6 +878,21 @@ class PipelineOrchestrator:
 
         data = normalize_story_doc(data)
         data = self._harvest_excerpts(data)
+
+        # `nar_*` and `ke_*` are minted here and are globally unique like the
+        # world families, so the handle table is rewritten now that they exist.
+        # A cut points every shot at a `ke_*` by exact string, so a key event id
+        # colliding with another is a shot that traces to the wrong moment.
+        from storyatom.graph.naming import naming_clashes, world_naming_report
+
+        self._naming_report = world_naming_report(world, data)
+        self.project.write_json(P.GRAPH_NAMES, self._naming_report)
+        for clash in naming_clashes(self._naming_report):
+            log.info(
+                "STORY naming.clash %s %r reaches %s — resolves to neither",
+                clash["family"], clash["handle"], ", ".join(clash["ids"]),
+            )
+
         self.agents.dump_phase("story", data, P.GRAPH_STORY)
         self.project.update_status(progress_pct=38)
         return data
@@ -1247,6 +1283,14 @@ class PipelineOrchestrator:
 
         self.project.write_json(P.GRAPH_ENTITIES, entities)
         self.project.write_json(P.phase_output("enrich"), entities)
+
+        # `state_*` is minted here, one list per cast age and one per prop, and
+        # it is the id every later phase points at by hand. Two states under one
+        # age answering to the same word is the collision that matters — and it
+        # is invisible to the global report, because states are scoped to their
+        # owner by design.
+        self._report_scoped_clashes("ENRICH", world, entities)
+
         self.project.update_status(progress_pct=55)
         return entities
 

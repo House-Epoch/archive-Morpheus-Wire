@@ -267,21 +267,151 @@ def canonical_report(entities: list[dict[str, Any]], *, prefix: str = "") -> lis
     return rows
 
 
-def world_naming_report(world: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
-    """`canonical_report` across every family the world phase mints.
+def world_naming_report(
+    world: dict[str, Any],
+    story: dict[str, Any] | None = None,
+) -> dict[str, list[dict[str, Any]]]:
+    """`canonical_report` across every globally-unique family that is minted.
 
     One call so the run has a single artifact answering "what can be reached by
     what", and so the clash list is computed *within* a family rather than
     across all of them — `cast_watch` and `fac_watch` both answering to "watch"
     is not a collision, because nothing resolves a speaker cue against factions.
+
+    `nar_*` and `ke_*` live in the story doc rather than the world one but are
+    globally unique like the rest, so they belong here when a story is supplied.
+    The families scoped to an owner — `age_*`, `state_*`, `subloc_*` — do not:
+    see `scoped_clashes`, which checks them inside the owner they resolve
+    through.
     """
-    return {
+    out = {
         family: canonical_report(
             [e for e in (world.get(family) or []) if isinstance(e, dict)],
             prefix=prefix,
         )
         for family, prefix in FAMILY_PREFIX
     }
+    if isinstance(story, dict):
+        for family, prefix in (("narratives", "nar_"), ("key_events", "ke_")):
+            # Id-derived handles only. A narrative's `title` and a key event's
+            # `summary` are prose, not names — feeding them to `name_tokens`
+            # would make every noun in a sentence a handle, so two events that
+            # both mention a compass would report as a clash over a word neither
+            # is reachable by. Nothing resolves free text to these families;
+            # they are cited by id, so the id is the handle.
+            rows = [
+                {"id": e["id"], "name": None}
+                for e in (story.get(family) or [])
+                if isinstance(e, dict) and e.get("id")
+            ]
+            if rows:
+                out[family] = canonical_report(rows, prefix=prefix)
+    return out
+
+
+def _sub_locations(world: dict[str, Any]) -> list[tuple[str, list[dict[str, Any]]]]:
+    """(location id, its sub_locations) across both zones."""
+    out: list[tuple[str, list[dict[str, Any]]]] = []
+    for loc in world.get("locations") or []:
+        if not isinstance(loc, dict) or not loc.get("id"):
+            continue
+        subs: list[dict[str, Any]] = []
+        for zone in ("interior", "exterior"):
+            z = loc.get(zone)
+            if isinstance(z, dict):
+                subs += [s for s in (z.get("sub_locations") or []) if isinstance(s, dict) and s.get("id")]
+        if subs:
+            out.append((str(loc["id"]), subs))
+    return out
+
+
+def _owned_state_lists(
+    world: dict[str, Any], entities: dict[str, Any] | None
+) -> list[tuple[str, list[dict[str, Any]]]]:
+    """(owner, its states) for every cast age and every prop.
+
+    An age owns its states and a prop owns its states, so those are the scopes a
+    clash is real inside. Cast enrichment nests them under ages; props do not.
+    """
+    out: list[tuple[str, list[dict[str, Any]]]] = []
+    enr = entities if isinstance(entities, dict) else {}
+    for cast_id, doc in (enr.get("cast") or {}).items():
+        if not isinstance(doc, dict):
+            continue
+        for age in doc.get("ages") or []:
+            if not isinstance(age, dict):
+                continue
+            states = [s for s in (age.get("states") or []) if isinstance(s, dict) and s.get("id")]
+            if states:
+                out.append((f"{cast_id}/{age.get('age_id') or 'age'}", states))
+    for prop_id, doc in (enr.get("props") or {}).items():
+        if not isinstance(doc, dict):
+            continue
+        states = [s for s in (doc.get("states") or []) if isinstance(s, dict) and s.get("id")]
+        if states:
+            out.append((str(prop_id), states))
+    # World drafts prop states too, before enrich expands them.
+    for prop in world.get("props") or []:
+        if not isinstance(prop, dict) or not prop.get("id"):
+            continue
+        appearance = prop.get("appearance") if isinstance(prop.get("appearance"), dict) else {}
+        states = [s for s in (appearance.get("states") or []) if isinstance(s, dict) and s.get("id")]
+        if states and not any(owner == str(prop["id"]) for owner, _ in out):
+            out.append((str(prop["id"]), states))
+    return out
+
+
+def scoped_clashes(
+    world: dict[str, Any] | None,
+    entities: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Handle collisions inside an owner, for the ids scoped to one.
+
+    `age_*`, `state_*` and `subloc_*` are not globally unique and are not meant
+    to be — they resolve through the pointer that carries their owner, so two
+    locations may each have a `subloc_kitchen` and two characters may each have
+    a `state_night`. Reporting those as clashes would push authors to rename
+    ids that never collide.
+
+    What *is* a collision is two of them under **one** owner answering to the
+    same word, and that is invisible to the global report: a location whose
+    interior and exterior both hold a "stair", or an age carrying two states
+    both reachable as "night". Same refusal, one scope down.
+    """
+    world = world if isinstance(world, dict) else {}
+    out: list[dict[str, Any]] = []
+
+    def collect(family: str, owner: str, rows: list[dict[str, Any]], prefix: str) -> None:
+        for row in canonical_report(rows, prefix=prefix):
+            for handle in row.get("shared") or []:
+                hit = next(
+                    (c for c in out if c["family"] == family and c["owner"] == owner and c["handle"] == handle),
+                    None,
+                )
+                if hit:
+                    if row["id"] not in hit["ids"]:
+                        hit["ids"].append(row["id"])
+                else:
+                    out.append(
+                        {"family": family, "owner": owner, "handle": handle, "ids": [row["id"]]}
+                    )
+
+    for loc_id, subs in _sub_locations(world):
+        collect("sub_locations", loc_id, subs, "subloc_")
+    for owner, states in _owned_state_lists(world, entities):
+        # States carry their human label under `name` (cast) or `label` (prop);
+        # `canonical_report` reads `name`, so normalise before comparing.
+        rows = [{**s, "name": s.get("name") or s.get("label")} for s in states]
+        collect("states", owner, rows, "state_")
+    for cast in world.get("cast") or []:
+        if isinstance(cast, dict) and cast.get("id"):
+            ages = [a for a in (cast.get("ages") or []) if isinstance(a, dict) and a.get("id")]
+            if ages:
+                rows = [{**a, "name": a.get("label") or a.get("name")} for a in ages]
+                collect("ages", str(cast["id"]), rows, "age_")
+    for row in out:
+        row["ids"] = sorted(row["ids"])
+    return sorted(out, key=lambda r: (r["family"], r["owner"], r["handle"]))
 
 
 def naming_clashes(report: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:

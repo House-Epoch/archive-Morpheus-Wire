@@ -541,6 +541,123 @@ class StoryOwnsTheTellingTests(unittest.TestCase):
                 self.assertNotIn(field, schema["properties"])
 
 
+class ScopedIdsClashInsideTheirOwnerTests(unittest.TestCase):
+    """`age_*`, `state_*` and `subloc_*` are scoped, so the global report is blind to them.
+
+    Two locations may each hold a kitchen and two characters may each have a
+    night state — those resolve through a pointer that carries the owner, so
+    reporting them would push authors to rename ids that never collide. One
+    location holding two "stair"s is the real collision, and it was invisible.
+    """
+
+    def test_two_locations_may_each_hold_a_kitchen(self) -> None:
+        from storyatom.graph.naming import scoped_clashes
+
+        world = {"locations": [
+            {"id": "loc_a", "interior": {"sub_locations": [{"id": "subloc_kitchen", "name": "kitchen"}]}},
+            {"id": "loc_b", "interior": {"sub_locations": [{"id": "subloc_kitchen", "name": "kitchen"}]}},
+        ]}
+        self.assertEqual(scoped_clashes(world), [])
+
+    def test_one_location_holding_two_stairs_is_a_clash(self) -> None:
+        from storyatom.graph.naming import scoped_clashes
+
+        world = {"locations": [{"id": "loc_tower", "interior": {"sub_locations": [
+            {"id": "subloc_stair_lower", "name": "stair"},
+            {"id": "subloc_stair_upper", "name": "stair"},
+        ]}}]}
+        found = scoped_clashes(world)
+        self.assertEqual([c["family"] for c in found], ["sub_locations"])
+        self.assertEqual(found[0]["owner"], "loc_tower")
+        self.assertEqual(found[0]["handle"], "stair")
+        self.assertEqual(found[0]["ids"], ["subloc_stair_lower", "subloc_stair_upper"])
+
+    def test_two_characters_may_each_have_a_night_state(self) -> None:
+        from storyatom.graph.naming import scoped_clashes
+
+        entities = {"cast": {
+            "cast_lyra": {"ages": [{"age_id": "age_1", "states": [{"id": "state_night", "name": "night"}]}]},
+            "cast_kirya": {"ages": [{"age_id": "age_1", "states": [{"id": "state_night", "name": "night"}]}]},
+        }}
+        self.assertEqual(scoped_clashes({}, entities), [])
+
+    def test_one_age_carrying_two_night_states_is_a_clash(self) -> None:
+        from storyatom.graph.naming import scoped_clashes
+
+        entities = {"cast": {"cast_lyra": {"ages": [{"age_id": "age_adult", "states": [
+            {"id": "state_night_walk", "name": "night"},
+            {"id": "state_night_vigil", "name": "night"},
+        ]}]}}}
+        found = scoped_clashes({}, entities)
+        self.assertEqual([c["family"] for c in found], ["states"])
+        self.assertEqual(found[0]["owner"], "cast_lyra/age_adult")
+
+    def test_story_families_join_the_global_report_by_id_only(self) -> None:
+        """A key event's summary is prose, not a name.
+
+        Feeding it to `name_tokens` would make every noun a handle, so two
+        events that both mention a compass would report as a clash over a word
+        neither is reachable by.
+        """
+        from storyatom.graph.naming import naming_clashes, world_naming_report
+
+        story = {
+            "narratives": [{"id": "nar_the_debt", "title": "The debt"}],
+            "key_events": [
+                {"id": "ke_compass_warms", "summary": "The compass warms on the pier."},
+                {"id": "ke_compass_cracks", "summary": "The compass cracks on the stones."},
+            ],
+        }
+        report = world_naming_report({}, story)
+        self.assertIn("narratives", report)
+        self.assertIn("key_events", report)
+        self.assertEqual(naming_clashes(report), [])
+        handles = {r["id"]: r["handles"] for r in report["key_events"]}
+        self.assertNotIn("compass", handles["ke_compass_warms"])
+
+
+class DressRegistersAreCheckedTests(unittest.TestCase):
+    """`DRESS_REGISTERS` was defined at culture.py:52 and read by nothing."""
+
+    CULTURES = [{
+        "id": "cul_kel", "name": "Kel Ashani",
+        "dress": {"everyday": {"top": "linen wrap"}, "labor": {"top": "oiled canvas"}},
+    }]
+
+    def _state(self, **wardrobe):
+        return {"cast_id": "cast_lyra", "ages": [{"age_id": "age_adult", "states": [
+            {"id": "state_x", "wardrobe": {"culture_id": "cul_kel", **wardrobe}}]}]}
+
+    def test_an_off_list_register_is_flagged(self) -> None:
+        from storyatom.graph.culture import wardrobe_culture_flags
+
+        flags = wardrobe_culture_flags(self._state(culture_register="court"), cultures=self.CULTURES)
+        self.assertIn("wardrobe_register_unknown", [f["code"] for f in flags])
+
+    def test_a_register_this_culture_never_declared_is_flagged(self) -> None:
+        """The worse failure: on the list, well-formed, and resolves to nothing."""
+        from storyatom.graph.culture import wardrobe_culture_flags
+
+        flags = wardrobe_culture_flags(
+            self._state(culture_register="ceremonial"), cultures=self.CULTURES
+        )
+        codes = [f["code"] for f in flags]
+        self.assertIn("wardrobe_register_undeclared", codes)
+        self.assertIn("declares only everyday, labor", flags[0]["message"])
+
+    def test_a_declared_register_passes(self) -> None:
+        from storyatom.graph.culture import wardrobe_culture_flags
+
+        flags = wardrobe_culture_flags(self._state(culture_register="labor"), cultures=self.CULTURES)
+        self.assertEqual([f["code"] for f in flags], [])
+
+    def test_every_family_carries_the_alias_channel(self) -> None:
+        schema = json.loads((ROOT / "schemas" / "world.schema.json").read_text(encoding="utf-8"))
+        for family in ("cast", "locations", "props", "factions", "cultures"):
+            with self.subTest(family=family):
+                self.assertIn("aliases", schema["properties"][family]["items"]["properties"])
+
+
 class FieldOwnershipIsStatedWhereItIsBrokenTests(unittest.TestCase):
     """Each phase says which neighbouring field it may not answer.
 
