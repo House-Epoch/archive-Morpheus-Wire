@@ -60,6 +60,12 @@ _DIRECTION_ALIASES: dict[str, str] = {
     "w": "northwest",
 }
 
+# The aliases above that change the direction rather than merely spelling it.
+# `ne` *is* northeast; `east` is not — this plan has six directions and no pure
+# east or west, so those two land on the nearest diagonal, which is a different
+# wall of the room than the word names. Worth saying out loud; the rest are not.
+_LOSSY_DIRECTION_ALIASES = {"east", "e", "west", "w"}
+
 _VIEW_FIELD_BY_DIRECTION = {d: f"{d}_view" for d in DIRECTION_ENUM}
 
 
@@ -1543,6 +1549,46 @@ def normalize_frame(
         view_field = cfd_raw.get("view").strip()
         if not facing_canon:
             facing_canon = normalize_facing_direction(view_field)
+    # A facing that does not resolve builds no edge, so the shot points at none
+    # of the sub_location's six views and is composed against no set at all —
+    # the whole location enrichment reaches that frame not at all. Nothing
+    # reported it: there was no flag code for it in normalize, continuity or
+    # staging, and the unreadable string stayed on `camera.facing_direction`,
+    # so the graph carried an off-enum value in a field the vocabulary contract
+    # calls closed. The composition contract calls this the frame's one spatial
+    # decision; losing it silently is the most expensive silence available here.
+    if not facing_canon and str(facing_raw or "").strip():
+        remarks.append(
+            {
+                "code": "camera_facing_unresolved",
+                "path": f"{event_id_str}/camera.facing_direction",
+                "message": (
+                    f"camera faces {str(facing_raw).strip()!r}, which is not one of "
+                    + " / ".join(DIRECTION_ENUM)
+                    + " — no directional view is selected, so this shot is composed against "
+                    "none of the sub_location's six views"
+                ),
+                "severity": "error",
+            }
+        )
+    elif facing_canon and str(facing_raw or "").strip().lower() in _LOSSY_DIRECTION_ALIASES:
+        # It resolved, but to a different direction than the word names. Most of
+        # the alias table is synonyms — `ne` and `north-east` *are* northeast —
+        # but this plan vocabulary has no pure east or west, so those two are
+        # folded onto the nearest diagonal. That is a real wall of a real room
+        # and not the one that was asked for, and it happened silently.
+        remarks.append(
+            {
+                "code": "camera_facing_coerced",
+                "path": f"{event_id_str}/camera.facing_direction",
+                "message": (
+                    f"camera faces {str(facing_raw).strip()!r}, read as {facing_canon!r} — this "
+                    "plan has six directions and no pure east or west, so the shot is composed "
+                    "against a different wall than the word names"
+                ),
+                "severity": "warning",
+            }
+        )
     if facing_canon:
         cam["facing_direction"] = facing_canon
         view_field = view_field or direction_to_view_field(facing_canon)

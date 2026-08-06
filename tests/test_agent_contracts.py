@@ -596,6 +596,63 @@ class StoryOwnsTheTellingTests(unittest.TestCase):
                 self.assertNotIn(field, schema["properties"])
 
 
+class ALostCameraFacingIsReportedTests(unittest.TestCase):
+    """The frame's one spatial decision could fail in total silence.
+
+    A facing that does not resolve builds no `camera_facing_direction` edge, so
+    the shot points at none of the sub_location's six views and is composed
+    against no set — the entire location enrichment reaches that frame not at
+    all. Nothing said so: there was no flag code for it in normalize, continuity
+    or staging, and the unreadable string stayed on `camera.facing_direction`,
+    leaving an off-enum value in a field the vocabulary contract calls closed.
+    """
+
+    def _frame(self, facing):
+        from storyatom.graph.normalize import normalize_frame
+
+        remarks: list = []
+        out = normalize_frame(
+            {"shot_description": "x", "camera": {"facing_direction": facing}},
+            parent_scene_id="scene_001", parent_beat_id="beat_scene_001_001",
+            event_id_str="evt_beat_scene_001_001_001", remarks=remarks,
+        )
+        view = (out.get("camera_facing_direction") or {}).get("view")
+        return view, [(r["code"], r["severity"]) for r in remarks]
+
+    def test_an_unreadable_facing_is_an_error_not_a_silence(self) -> None:
+        for facing in ("left", "toward the door", "behind her"):
+            with self.subTest(facing=facing):
+                view, remarks = self._frame(facing)
+                self.assertIsNone(view, "an unreadable facing selected a view anyway")
+                self.assertEqual(remarks, [("camera_facing_unresolved", "error")])
+
+    def test_a_synonym_resolves_without_complaint(self) -> None:
+        """`ne` *is* northeast. Warning on it would train agents to ignore the flag."""
+        for facing in ("north", "northeast", "NE", "north-east"):
+            with self.subTest(facing=facing):
+                view, remarks = self._frame(facing)
+                self.assertTrue(view)
+                self.assertEqual(remarks, [])
+
+    def test_east_and_west_warn_because_they_change_the_wall(self) -> None:
+        """This plan has six directions and no pure east or west.
+
+        They fold onto the nearest diagonal, which is a real wall of a real room
+        and not the one the word names.
+        """
+        for facing, expected in (("east", "northeast_view"), ("west", "northwest_view")):
+            with self.subTest(facing=facing):
+                view, remarks = self._frame(facing)
+                self.assertEqual(view, expected)
+                self.assertEqual(remarks, [("camera_facing_coerced", "warning")])
+
+    def test_an_absent_facing_stays_quiet(self) -> None:
+        """Not every frame decides a direction; only a stated-and-unreadable one is a fault."""
+        for facing in ("", None):
+            with self.subTest(facing=facing):
+                self.assertEqual(self._frame(facing)[1], [])
+
+
 class TheAgeJoinDoesNotEatTheWardrobeTests(unittest.TestCase):
     """The one deterministic pass that destroyed payload instead of flagging it.
 
