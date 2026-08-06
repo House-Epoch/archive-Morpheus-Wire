@@ -6,7 +6,9 @@ has to produce containers that are indistinguishable, structurally, from the
 ones the scene and beat agents would have written.
 """
 
+import tempfile
 import unittest
+from pathlib import Path
 
 from storyatom.graph.adherence import scope_adherence
 from storyatom.graph.cut import (
@@ -435,6 +437,508 @@ class ChronologyTests(unittest.TestCase):
         _, beats_doc, _ = synthesise_containers(cut, policy(), self.STORY)
         event = beats_doc["by_scene"]["scene_001"]["beats"][0]["events"][0]
         self.assertEqual(event["source_event_id"], "ke_4")
+
+
+class CutOutputSlotsTests(unittest.TestCase):
+    """The cut does the beat's job, so its projection must fill the beat's slots.
+
+    Two the beat agent has and the cut had no way to reach: the zone an event
+    sits in, and the `state_changes` that license a wardrobe flip. Both are
+    silent failures — the graph is well-formed either way, it is just wrong.
+    """
+
+    def _frames(self, cut):
+        """Project a cut and shape its events the way a frame carries them."""
+        _, beats_doc, _ = synthesise_containers(cut, policy())
+        by_id, frames = {}, []
+        for scene_beats in beats_doc["by_scene"].values():
+            for beat in scene_beats["beats"]:
+                by_id[beat["id"]] = beat
+                for event in beat["events"]:
+                    frames.append(
+                        {
+                            "parent_scene_id": beat["parent_scene_id"],
+                            "parent_beat_id": beat["id"],
+                            "event_id": event["id"],
+                            "visible": {
+                                "cast_age_state": event["entities"]["present"]["cast_age_state"]
+                            },
+                        }
+                    )
+        return beats_doc, by_id, frames
+
+    @staticmethod
+    def _shot(image, state, source, zone=None):
+        sub = {"id": "subloc_001", "name": "pier"}
+        if zone:
+            sub["zone"] = zone
+        return {
+            "image": image,
+            "pace": "quick",
+            "source_event_id": source,
+            "main_location_id": "loc_001",
+            "sub_location": sub,
+            "cast": [
+                {
+                    "cast_id": "cast_001",
+                    "age_id": "age_001",
+                    "state_id": state,
+                    "sector": "north",
+                    "depth_ring": "mid",
+                    "facing": "south",
+                }
+            ],
+        }
+
+    def _movement(self, *shots):
+        return {"movements": [{"movement": "escalation", "title": "Under the pier", "shots": list(shots)}]}
+
+    def test_a_cut_across_key_events_is_not_a_wardrobe_break(self):
+        """The trailer's defining move used to report as a continuity failure.
+
+        `appearance_continuity_flags` holds a state across a scene unless the
+        beat declares a change, which is right for a continuous scene and wrong
+        for a movement — whose two halves are routinely drawn from different
+        weeks of the story. The cut had no `state_changes` field to answer with,
+        so every reordered movement reported breaks it had not committed.
+        """
+        from storyatom.graph.continuity import appearance_continuity_flags
+
+        cut = self._movement(
+            self._shot("Marco pulls the chain.", "state_workclothes", "ke_2"),
+            self._shot("Marco drops the lamp.", "state_bloodied", "ke_7"),
+        )
+        _, by_id, frames = self._frames(cut)
+        self.assertEqual(appearance_continuity_flags(frames, beats_by_id=by_id), [])
+
+    def test_the_licence_names_the_event_it_lands_on(self):
+        """A declaration without a boundary licenses the whole beat, not one flip."""
+        cut = self._movement(
+            self._shot("Marco pulls the chain.", "state_workclothes", "ke_2"),
+            self._shot("Marco drops the lamp.", "state_bloodied", "ke_7"),
+        )
+        beats_doc, _, _ = self._frames(cut)
+        beats = beats_doc["by_scene"]["scene_001"]["beats"]
+        self.assertEqual(beats[0]["state_changes"], [])
+        change = beats[1]["state_changes"][0]
+        self.assertEqual(change["cast_id"], "cast_001")
+        self.assertEqual(change["from_state_id"], "state_workclothes")
+        self.assertEqual(change["to_state_id"], "state_bloodied")
+        self.assertEqual(change["during_event_id"], beats[1]["events"][0]["id"])
+        self.assertIn("ke_2", change["reason"])
+
+    def test_two_wardrobes_in_one_key_event_still_fires(self):
+        """The defect the sweep exists for is not licensed away with the rest.
+
+        One moment of the story with two outfits in it is a real break, and
+        `source_event_id` is what tells the two cases apart.
+        """
+        from storyatom.graph.continuity import appearance_continuity_flags
+
+        cut = self._movement(
+            self._shot("Marco pulls the chain.", "state_workclothes", "ke_2"),
+            self._shot("Marco drops the lamp.", "state_bloodied", "ke_2"),
+        )
+        _, by_id, frames = self._frames(cut)
+        self.assertEqual(
+            [f["code"] for f in appearance_continuity_flags(frames, beats_by_id=by_id)],
+            ["appearance_state_jump"],
+        )
+
+    def test_an_untraced_shot_does_not_launder_a_wardrobe_break(self):
+        """The licence needs positive evidence, not the absence of it.
+
+        A shot with no `source_event_id` establishes no jump, so licensing one
+        would let a real inconsistency past the sweep by omitting a field —
+        strictly worse than not declaring at all.
+        """
+        from storyatom.graph.continuity import appearance_continuity_flags
+
+        for label, first, second in (
+            ("both untraced", None, None),
+            ("second untraced", "ke_2", None),
+            ("first untraced", None, "ke_7"),
+        ):
+            with self.subTest(case=label):
+                shots = []
+                for state, source in (("state_workclothes", first), ("state_bloodied", second)):
+                    shot = self._shot("Marco moves.", state, source or "")
+                    if source is None:
+                        shot.pop("source_event_id")
+                    shots.append(shot)
+                beats_doc, by_id, frames = self._frames(self._movement(*shots))
+                declared = [
+                    c
+                    for beat in beats_doc["by_scene"]["scene_001"]["beats"]
+                    for c in beat["state_changes"]
+                ]
+                self.assertEqual(declared, [])
+                self.assertEqual(
+                    [f["code"] for f in appearance_continuity_flags(frames, beats_by_id=by_id)],
+                    ["appearance_state_jump"],
+                )
+
+    def test_an_id_naming_no_key_event_is_not_provenance(self):
+        """Ids are not validated on the way in, so membership is checked here."""
+        from storyatom.graph.continuity import appearance_continuity_flags
+
+        cut = self._movement(
+            self._shot("Marco pulls the chain.", "state_workclothes", "ke_invented"),
+            self._shot("Marco drops the lamp.", "state_bloodied", "ke_also_invented"),
+        )
+        _, beats_doc, _ = synthesise_containers(cut, policy(), ["ke_2", "ke_7"])
+        by_id, frames = {}, []
+        for scene_beats in beats_doc["by_scene"].values():
+            for beat in scene_beats["beats"]:
+                by_id[beat["id"]] = beat
+                self.assertEqual(beat["state_changes"], [])
+                for event in beat["events"]:
+                    frames.append(
+                        {
+                            "parent_scene_id": beat["parent_scene_id"],
+                            "parent_beat_id": beat["id"],
+                            "event_id": event["id"],
+                            "visible": {
+                                "cast_age_state": event["entities"]["present"]["cast_age_state"]
+                            },
+                        }
+                    )
+        self.assertEqual(
+            [f["code"] for f in appearance_continuity_flags(frames, beats_by_id=by_id)],
+            ["appearance_state_jump"],
+        )
+
+    def test_real_key_events_still_license_the_jump(self):
+        """The check tightened; the case it exists for still passes."""
+        from storyatom.graph.continuity import appearance_continuity_flags
+
+        cut = self._movement(
+            self._shot("Marco pulls the chain.", "state_workclothes", "ke_2"),
+            self._shot("Marco drops the lamp.", "state_bloodied", "ke_7"),
+        )
+        _, beats_doc, _ = synthesise_containers(cut, policy(), ["ke_2", "ke_7"])
+        by_id, frames = {}, []
+        for scene_beats in beats_doc["by_scene"].values():
+            for beat in scene_beats["beats"]:
+                by_id[beat["id"]] = beat
+                for event in beat["events"]:
+                    frames.append(
+                        {
+                            "parent_scene_id": beat["parent_scene_id"],
+                            "parent_beat_id": beat["id"],
+                            "event_id": event["id"],
+                            "visible": {
+                                "cast_age_state": event["entities"]["present"]["cast_age_state"]
+                            },
+                        }
+                    )
+        self.assertEqual(appearance_continuity_flags(frames, beats_by_id=by_id), [])
+
+    def test_a_state_that_holds_declares_nothing(self):
+        cut = self._movement(
+            self._shot("Marco pulls the chain.", "state_workclothes", "ke_2"),
+            self._shot("Marco drops the lamp.", "state_workclothes", "ke_7"),
+        )
+        beats_doc, _, _ = self._frames(cut)
+        for beat in beats_doc["by_scene"]["scene_001"]["beats"]:
+            self.assertEqual(beat["state_changes"], [])
+
+    def test_an_exterior_shot_is_filed_as_one(self):
+        """Every shot the cut authored used to arrive in the graph as interior.
+
+        A beat's event sets one or the other and nothing downstream can recover
+        the zone from a `subloc_*` id, so a pier at dawn was a room for good.
+        """
+        cut = self._movement(
+            self._shot("Marco pulls the chain.", "state_workclothes", "ke_2", zone="exterior")
+        )
+        beats_doc, _, _ = self._frames(cut)
+        event = beats_doc["by_scene"]["scene_001"]["beats"][0]["events"][0]
+        self.assertIsNone(event["interior"])
+        self.assertEqual(event["exterior"]["sub_location"]["id"], "subloc_001")
+
+    def test_an_unstated_zone_still_reads_as_interior(self):
+        """The default is what the projection did before the field existed."""
+        cut = self._movement(self._shot("Marco pulls the chain.", "state_workclothes", "ke_2"))
+        beats_doc, _, _ = self._frames(cut)
+        event = beats_doc["by_scene"]["scene_001"]["beats"][0]["events"][0]
+        self.assertEqual(event["interior"]["sub_location"]["id"], "subloc_001")
+        self.assertIsNone(event["exterior"])
+
+    def test_a_shot_with_no_sub_location_sets_neither(self):
+        cut = {"movements": [{"movement": "hook", "title": "A red sky", "shots": [
+            {"image": "A red sky.", "pace": "still", "source_event_id": "ke_1"}
+        ]}]}
+        beats_doc, _, _ = self._frames(cut)
+        event = beats_doc["by_scene"]["scene_001"]["beats"][0]["events"][0]
+        self.assertIsNone(event["interior"])
+        self.assertIsNone(event["exterior"])
+
+
+class PointerOnlyTests(unittest.TestCase):
+    """Where a line carries a pointer, the pointer is the line.
+
+    The resolver fills `line` in place, so the cut echoed into a revision pass
+    held both the id and the words — the exact pair the prompt tells the agent
+    never to send. `fill_dialogue_lines` only fills text that is *missing*, so a
+    reworded copy then survived re-resolution and a stinger promised verbatim
+    shipped as a paraphrase.
+    """
+
+    def _cut(self, line):
+        return {
+            "movements": [
+                {
+                    "movement": "escalation",
+                    "title": "Under the pier",
+                    "shots": [
+                        {"image": "The couplings snap taut.", "pace": "breakneck",
+                         "source_event_id": "ke_1", "line": line}
+                    ],
+                }
+            ],
+            "assumptions": [],
+        }
+
+    def _line(self, cut):
+        return cut["movements"][0]["shots"][0]["line"]
+
+    def test_text_beside_an_id_is_dropped(self):
+        from storyatom.graph.cut import pointer_only
+
+        cut = self._cut(
+            {
+                "speaker_id": "cast_marco",
+                "dlg_id": "dlg_00002",
+                "line": "Get him off the tracks.",
+                "excerpt": {"in": [2, 0], "out": [2, 0], "cat": "dg"},
+            }
+        )
+        line = self._line(pointer_only(cut))
+        self.assertEqual(line, {"speaker_id": "cast_marco", "dlg_id": "dlg_00002"})
+
+    def test_an_authored_line_is_left_alone(self):
+        """No pointer means the text is the record, with nothing to re-derive it."""
+        from storyatom.graph.cut import pointer_only
+
+        authored = {"speaker_id": "cast_marco", "speaker_name": "Marco", "line": "Don't."}
+        self.assertEqual(self._line(pointer_only(self._cut(authored))), authored)
+
+    def test_it_does_not_mutate_the_cut_it_is_given(self):
+        from storyatom.graph.cut import pointer_only
+
+        cut = self._cut({"speaker_id": "cast_marco", "dlg_id": "dlg_00002", "line": "Wrong."})
+        pointer_only(cut)
+        self.assertEqual(self._line(cut)["line"], "Wrong.")
+
+    def test_a_silent_shot_and_a_malformed_movement_survive(self):
+        from storyatom.graph.cut import pointer_only
+
+        cut = {"movements": ["a bare string", {"movement": "hook", "title": "A red sky",
+               "shots": [{"image": "A red sky.", "pace": "still"}]}]}
+        out = pointer_only(cut)
+        self.assertEqual(out["movements"][0], "a bare string")
+        self.assertNotIn("line", out["movements"][1]["shots"][0])
+
+    def test_a_miscopied_quote_is_corrected_rather_than_kept(self):
+        """End to end: the id wins over the text typed beside it."""
+        from storyatom.graph.cut import pointer_only
+        from storyatom.ingest.excerpts import fill_dialogue_lines
+        from storyatom.ingest.grid import SourceGrid
+
+        grid = SourceGrid()
+        grid.add_text("story.txt", "The yard was quiet.\nMARCO: Get him off the track.\nNobody moved.\n")
+
+        drifted = self._cut(
+            {"speaker_id": "cast_marco", "dlg_id": "dlg_00002", "line": "Get him off the tracks."}
+        )
+        # What the phase does: reduce to the pointer, then resolve from the grid.
+        repaired = pointer_only(drifted)
+        fill_dialogue_lines(repaired, grid)
+        self.assertEqual(self._line(repaired)["line"], "Get him off the track.")
+
+
+class CutContextTests(unittest.TestCase):
+    """What the cut agent is handed, asserted without a model call.
+
+    The cut replaces the scene *and* beat phases, so it is supposed to receive
+    what either of them receives. It did not: the beat agent gets
+    `## PARTICIPATING ENTITIES` carrying the enrichment behind its scene's
+    entities, and the cut got that map's **keys** — a list of ids with nothing
+    under them. It emitted `prop_state` pointers and was shown no prop states,
+    and it wrote the one line a viewer hears verbatim with no dialogue index to
+    quote from. Each of those is a way for a cut to invent what it was not given.
+    """
+
+    WORLD = {
+        "cast": [{"id": "cast_marco", "name": "Marco"}],
+        "locations": [{"id": "loc_crossing", "name": "Level crossing"}],
+        "props": [{"id": "prop_coupling", "name": "Coupling chain"}],
+    }
+    STORY = {
+        "logline": "A freight train stops in open country and nobody gets off.",
+        "key_events": [{"id": "ke_the_wheat_stops", "summary": "The wheat stops moving."}],
+    }
+    ENTITIES = {
+        "cast": {
+            "cast_marco": {
+                "ages": [
+                    {
+                        "age_id": "age_marco_adult",
+                        "states": [
+                            {
+                                "id": "state_marco_workclothes",
+                                "name": "work clothes",
+                                "wardrobe": {"torso": "canvas jacket gone pale at the shoulders"},
+                            }
+                        ],
+                    }
+                ]
+            }
+        },
+        "props": {
+            "prop_coupling": {
+                "appearance": {
+                    "summary": "a forged steel knuckle the size of a fist",
+                    "states": [
+                        {"id": "state_coupling_locked", "label": "locked"},
+                        {"id": "state_coupling_snapped_taut", "label": "snapped taut"},
+                    ],
+                },
+                "operation": "the knuckle drops shut under load and will not open again",
+            }
+        },
+        "locations": {
+            "loc_crossing": {
+                "interior": {"sub_locations": [{"id": "subloc_level_crossing", "name": "level crossing"}]}
+            }
+        },
+    }
+
+    def _context(self, root: Path) -> str:
+        from storyatom.config import Config
+        from storyatom.ingest.grid import SourceGrid
+        from storyatom.pipeline import PipelineOrchestrator
+        from storyatom.sandbox import paths as P
+        from storyatom.sandbox.project import SandboxProject
+
+        project = SandboxProject.create(root / "sandboxes", "cut", project_id="cut")
+        cfg = Config(
+            xai_api_key="test",
+            xai_base_url="https://example.invalid/v1",
+            xai_model="grok-latest",
+            xai_service_tier="standard",
+            deepseek_api="test",
+            deepseek_base_url="https://example.invalid/v1",
+            deepseek_model="deepseek-v4-flash",
+            host="127.0.0.1",
+            port=8787,
+            sandbox_root=root / "sandboxes",
+            creative_freedom="balanced",
+            scope="trailer",
+            max_concurrency=2,
+            max_upload_mb=25,
+            prompts_dir=Path(__file__).resolve().parents[1] / "agent_prompts",
+            workspace_root=Path(__file__).resolve().parents[1],
+        )
+        orch = PipelineOrchestrator(cfg, project)
+        grid = SourceGrid()
+        grid.add_text(
+            "story.txt",
+            "The train had been there since Tuesday.\n"
+            'MARCO: It\'s been there since Tuesday.\n'
+            "Nobody walked the length of it.\n",
+        )
+        project.write_json(P.SOURCE_GRID_JSON, grid.to_dict())
+        orch.source_grid = grid
+        project.write_json(P.GRAPH_WORLD, self.WORLD)
+        project.write_json(P.GRAPH_STORY, self.STORY)
+        project.write_json(P.GRAPH_ENTITIES, self.ENTITIES)
+        return orch._cut_context(self.WORLD, self.STORY, self.ENTITIES, policy())
+
+    def test_the_enrichment_arrives_as_content_not_as_a_list_of_keys(self):
+        """`## ENRICHMENT KEYS` named the ids and carried none of the answers.
+
+        A cut that cannot read what an object is or how it fails writes its
+        images from the object's name, which is exactly the invention this
+        phase is not supposed to be doing.
+        """
+        with tempfile.TemporaryDirectory() as td:
+            ctx = self._context(Path(td))
+        self.assertIn("## PARTICIPATING ENTITIES", ctx)
+        self.assertIn("a forged steel knuckle the size of a fist", ctx)
+        self.assertIn("the knuckle drops shut under load", ctx)
+        self.assertIn("canvas jacket gone pale at the shoulders", ctx)
+
+    def test_prop_state_pointers_reach_the_phase_that_emits_them(self):
+        """`prop_state` was required of the cut and its ids were shipped nowhere."""
+        with tempfile.TemporaryDirectory() as td:
+            ctx = self._context(Path(td))
+        self.assertIn("## PROP STATE POINTERS", ctx)
+        self.assertIn("state_coupling_snapped_taut", ctx)
+
+    def test_the_cast_state_pointers_are_still_there(self):
+        with tempfile.TemporaryDirectory() as td:
+            ctx = self._context(Path(td))
+        self.assertIn("## CAST AGE / STATE POINTERS", ctx)
+        self.assertIn("state_marco_workclothes", ctx)
+
+    def test_the_located_dialogue_reaches_the_cut(self):
+        """A trailer's stinger is the one line heard verbatim, so it is quoted.
+
+        The scene phase gets the index and the beat and page phases get their
+        container's worklist. The cut replaces the scene phase outright and was
+        given neither, so it had nothing to point at and wrote its own lines.
+        """
+        with tempfile.TemporaryDirectory() as td:
+            ctx = self._context(Path(td))
+        self.assertIn("DIALOGUE INDEX", ctx)
+        self.assertIn("dlg_", ctx)
+        self.assertIn("It's been there since Tuesday.", ctx)
+
+    def test_the_geography_and_the_story_are_unchanged(self):
+        """The blocks that were already right stay right."""
+        with tempfile.TemporaryDirectory() as td:
+            ctx = self._context(Path(td))
+        self.assertIn("## SUB_LOCATION GEOGRAPHY", ctx)
+        self.assertIn("subloc_level_crossing", ctx)
+        self.assertIn("## STORY", ctx)
+        self.assertIn("ke_the_wheat_stops", ctx)
+        self.assertIn("## WORLD", ctx)
+
+    def test_every_block_the_prompt_names_is_a_block_the_pipeline_ships(self):
+        """The rule and the heading it points at must not drift apart.
+
+        `cut_agent.md` now tells the agent *where* each answer is, by heading.
+        A rule pointing at a block the pipeline stopped sending — or never
+        sent — is worse than no rule: it reads as a complete instruction and
+        sends the agent to an empty shelf.
+        """
+        import re
+
+        prompt = (
+            Path(__file__).resolve().parents[1] / "agent_prompts" / "cut_agent.md"
+        ).read_text(encoding="utf-8")
+        named = sorted(set(re.findall(r"`(## [A-Z][A-Z_ /]+)`", prompt)))
+        self.assertTrue(named, "the prompt names no context block at all")
+        with tempfile.TemporaryDirectory() as td:
+            ctx = self._context(Path(td))
+        for block in named:
+            with self.subTest(block=block):
+                self.assertIn(block, ctx)
+
+    def test_locations_are_not_sent_twice(self):
+        """PARTICIPATING ENTITIES skips locations for the reason the beat does.
+
+        `## SUB_LOCATION GEOGRAPHY` carries the enriched locations already, and
+        one live beat call measured 15,343 characters of the same view prose
+        under two headings.
+        """
+        with tempfile.TemporaryDirectory() as td:
+            ctx = self._context(Path(td))
+        head, _, geography = ctx.partition("## SUB_LOCATION GEOGRAPHY")
+        self.assertNotIn("subloc_level_crossing", head.split("## PARTICIPATING ENTITIES")[-1])
+        self.assertIn("subloc_level_crossing", geography)
 
 
 class CutAdherenceTests(unittest.TestCase):
