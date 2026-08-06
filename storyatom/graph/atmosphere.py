@@ -135,7 +135,12 @@ def story_atmosphere(story_doc: dict[str, Any] | None) -> dict[str, Any]:
     if not isinstance(story_doc, dict):
         return {}
     raw = story_doc.get("atmosphere") if isinstance(story_doc.get("atmosphere"), dict) else {}
-    merged = {field: story_doc.get(field) or raw.get(field) for field in STORY_ATMOSPHERE_FIELDS}
+    # Clean before choosing, so a blank or placeholder top-level spelling does
+    # not shadow a real nested one — the two spellings must stay equivalent.
+    merged = {
+        field: _clean(story_doc.get(field)) or raw.get(field)
+        for field in STORY_ATMOSPHERE_FIELDS
+    }
     return normalize_atmosphere(merged, STORY_ATMOSPHERE_FIELDS)
 
 

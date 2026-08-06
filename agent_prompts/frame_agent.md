@@ -52,6 +52,12 @@ The **COMPOSITION CONTRACT** above owns this in full: blocking belongs to the be
 deterministically, and the six-direction step arithmetic is how the axis and eyeline rules are
 measured. Read it as your camera grammar.
 
+**The one exception.** When a beat carries no staging, your call directive says so and asks you to
+author `position` on each visible cast as a fallback. That directive is the only thing that can put
+`position` in your output, and on those calls it governs — the schema example omits `position`
+because the staged case forbids it, not because the unstaged case does. Absent that directive,
+blocking is inherited and authoring it is discarded work.
+
 What is specific to you here: stage context supplies the **resolved** placements. Write prose that
 *describes* that geometry rather than restating or contradicting it. If it says a character stands
 screen-left with their back to the lens, do not write them facing camera on the right.

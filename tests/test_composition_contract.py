@@ -27,6 +27,7 @@ from audit_prompt_cache import ROLES, offline_agent, role_system, shared_stack  
 from storyatom.graph.normalize import DIRECTION_ENUM, normalize_frame  # noqa: E402
 from storyatom.graph.staging import (  # noqa: E402
     _DEPTH_PROSE,
+    _FOCAL_LADDER,
     SHOT_ROLES,
     apply_staging_to_visible,
     axis_flags,
@@ -426,6 +427,27 @@ class CoveragePlanTests(unittest.TestCase):
                     all(a != b for a, b in zip(focals, focals[1:])),
                     f"adjacent shots share a lens: {focals}",
                 )
+
+    def test_a_repeated_role_steps_to_a_neighbouring_lens_not_the_widest(self):
+        # Breaking a tie by walking the ladder from the bottom sent every clash
+        # to 24mm — the establishment lens — so a run of dialogue read as a
+        # series of wide masters. The change of lens has to stay inside the
+        # role's own register to mean what the role says it means.
+        focals = [
+            row["suggested_focal_mm"]
+            for row in coverage_plan(
+                events=[{"id": f"e{i}", "dialogue_block": [{}]} for i in range(1, 5)],
+                staging=None,
+            )
+        ]
+        self.assertNotIn(24, focals, f"a dialogue run reached the establishment lens: {focals}")
+        for a, b in zip(focals, focals[1:]):
+            self.assertNotEqual(a, b)
+            self.assertLessEqual(
+                abs(_FOCAL_LADDER.index(a) - _FOCAL_LADDER.index(b)),
+                1,
+                f"the lens jumped more than one rung: {focals}",
+            )
 
     def test_the_field_of_view_matches_the_suggested_lens(self):
         for row in self.plan():

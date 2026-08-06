@@ -467,15 +467,13 @@ def coverage_plan(
 
         focal = _ROLE_FOCAL.get(role, 35)
         # Two shots at one length read as one setup, so neighbours are pushed
-        # apart. Walking the ladder keeps the change a real change of lens
-        # rather than a nudge nobody would see.
+        # apart. Step to an adjacent rung rather than the first on the ladder,
+        # so the role's own reading survives the change: two dialogue events in
+        # a row become 50mm then 85mm, not 50mm then the 24mm establishment
+        # lens, which would read as a different kind of shot entirely.
         if plan and plan[-1]["suggested_focal_mm"] == focal:
-            for candidate in _FOCAL_LADDER:
-                if candidate != focal:
-                    focal = candidate
-                    break
-            if plan[-1]["suggested_focal_mm"] == focal:
-                focal = next(c for c in _FOCAL_LADDER if c != focal)
+            rung = _FOCAL_LADDER.index(focal) if focal in _FOCAL_LADDER else 0
+            focal = _FOCAL_LADDER[rung + 1 if rung + 1 < len(_FOCAL_LADDER) else rung - 1]
 
         plan.append(
             {

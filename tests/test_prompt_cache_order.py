@@ -265,6 +265,7 @@ class RepairPrefixTests(unittest.IsolatedAsyncioTestCase):
             schema_example="frames_response_example.json",
             extra_role_prompt="event_id=evt_001",
         )
+        self.assertEqual(len(self.sent), 2, "no repair was sent — there is nothing to assert on")
         system, repair_user = self.sent[1]
         self.assertIn("SCHEMA EXAMPLE (frames_response_example.json)", system)
         self.assertIn("already given in your system message", repair_user)
