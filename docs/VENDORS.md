@@ -137,13 +137,31 @@ Rolling back is the same flow with an older `<sha>` in step 2.
   - The world prompt is tightened around the scout role, culture prose and
     extras. Culture stays **agent-internal** — it feeds wardrobe authoring and
     does not belong on the graph or in Studio.
-- **Railway carries no `STORY_ATOM_REF` service variable.** `railway.json`
-  builds the Dockerfile, so the `ARG` default above is what deploys; a variable
-  set in the Railway dashboard would silently override it and pin the image to
-  an older vendor than this repo's submodule. `core.vendor_pins` compares the
-  installed stamp against `STORY_ATOM_PINNED_REF` at runtime and the phase-1
-  evidence check fails on drift, so an override shows up as a `vendor lineage`
-  failure naming both shas rather than as mismatched output.
+- **Railway *does* carry a `STORY_ATOM_REF` service variable, on both `web` and
+  `worker` in `production`.** This section previously asserted the opposite.
+  Measured 2026-08-06 with `railway variables --service web --environment
+  production --kv` and the same for `worker`: both were set to
+  `1349dfcceedeef6268a23204a3c08b25992e0a78`, the pin *before* this one.
+
+  `railway.json` builds the Dockerfile, but a service variable is mapped to the
+  matching build `ARG`, so **the dashboard value wins over the `ARG` default
+  above** and pins the image to whatever vendor it names. It has to be moved by
+  hand with every bump here, or the deploy installs a Story Atom the repo is not
+  written against. This is the deploy variable the `core.vendor_pins` comment
+  blames for four days of trailer `cut` / comic `pages` argparse deaths; it was
+  never removed, only set to a value that happened to agree.
+
+  **Preferred fix: delete the variable on both services** so the Dockerfile
+  `ARG` is the single source of truth and the pin tracks this repo forever. It
+  is also the only sequencing with no mismatch window — the `ARG` on `main` is
+  correct both before and after a bump merges, whereas a variable is wrong on
+  one side of the merge whichever order you choose.
+
+  `core.vendor_pins` compares the installed stamp against
+  `STORY_ATOM_PINNED_REF` at runtime and the phase-1 evidence check fails on
+  drift, so an override shows up as a `vendor lineage` failure naming both shas
+  rather than as mismatched output. `GET /version` answers it directly:
+  `storyAtomRef`, `storyAtomPinnedRef`, `storyAtomPinMatches`.
 - **Runtime dependency for the default story engine:** the ensemble runner
   spawns ``python -m storyatom`` with ``cwd=vendors/story_atom`` (subprocess;
   no Python import of the package). Deploy images and local checkouts must
