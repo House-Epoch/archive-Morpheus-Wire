@@ -155,6 +155,30 @@ def _stage_route_primary(stage: MediaStage) -> str | None:
     return str(route.primary) if route is not None and route.primary else None
 
 
+def _model_provider(model: str) -> str:
+    """Which API a model id is billed through: ``"replicate"`` or ``"xai"``.
+
+    The rate card is keyed by (provider, model) and the SAME capability can
+    appear under both: Grok Imagine reference-to-video is a $0.05/sec
+    ``replicate`` row and a $0.08/sec native ``xai`` row. Looking the clip
+    route up under a hardcoded "replicate" once the route moved to xAI's own
+    model would find no row at all -- and no row means `_price("clips")`
+    raises SpendAuthorizationError, which 409s every video gate in the
+    product. Derived from the model id's shape, the same single fact the
+    handler uses to pick an API.
+    """
+    try:
+        from pipeline.handlers.base import video_model_provider
+    except Exception:  # noqa: BLE001 - mirror the helper's rule inline
+        return "replicate" if "/" in str(model or "") else "xai"
+    return video_model_provider(model)
+
+
+def _stage_route_provider(stage: MediaStage) -> str:
+    """Which API the stage's primary model is billed through."""
+    return _model_provider(_stage_route_primary(stage) or "")
+
+
 def _rate_card_row(stage: MediaStage) -> Any | None:
     """Rate-card row for the primary model the stage's route renders through."""
     try:
@@ -166,8 +190,9 @@ def _rate_card_row(stage: MediaStage) -> Any | None:
     route = MODEL_ROUTES.get(_STAGE_ROUTE_KEYS.get(stage, ""))
     if route is None or not route.primary:
         return None
-    normalized = normalize_pricing_model("replicate", route.primary)
-    row = FALLBACK_PRICING.get(("replicate", normalized))
+    provider = _stage_route_provider(stage)
+    normalized = normalize_pricing_model(provider, route.primary)
+    row = FALLBACK_PRICING.get((provider, normalized))
     if row is None or row.per_call_usd <= 0:
         return None
     return row
@@ -532,7 +557,12 @@ def build_spend_plan(
         os.getenv("MORPHEUSWIRE_XAI_IMAGE_MODEL" if image_stage else "MORPHEUSWIRE_VIDEO_MODEL") or ""
     ).strip()
     if env_model:
-        provider = "xai" if image_stage else "replicate"
+        # An override names a model, not an API. Image overrides go to xAI by
+        # construction (the env var is MORPHEUSWIRE_XAI_IMAGE_MODEL); a video
+        # override may name either, so read it off the id's shape rather than
+        # assuming Replicate — which is what would mis-key the rate card the
+        # moment someone overrode to a native model.
+        provider = "xai" if image_stage else _model_provider(env_model)
         model = env_model
     elif image_stage:
         # The stage's OWN route primary (pipeline/handlers/models.py
@@ -544,7 +574,13 @@ def build_spend_plan(
         provider = "replicate"
         model = _stage_route_primary(stage) or "google/nano-banana-2-lite"
     else:
-        provider, model = "replicate", "xai/grok-imagine-r2v"
+        # Derived from the clip route rather than restated, for the same
+        # reason the image stages are: a hardcoded pair here named
+        # xai/grok-imagine-r2v on Replicate long after the route could move,
+        # and the plan's `model` field is exactly what plan-vs-actual
+        # reconciliation compares the recorded call against.
+        model = _stage_route_primary("clips") or "xai/grok-imagine-r2v"
+        provider = _model_provider(model)
     unsigned = {
         "schemaVersion": 2,
         "projectId": graph.project.project_id,

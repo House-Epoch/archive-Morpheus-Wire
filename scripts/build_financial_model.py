@@ -247,7 +247,7 @@ def build(out_dir: str, with_png: bool = True) -> tuple[str, str | None]:
         ("cast_location_unit_cost", float(fin.MODEL_COSTS["prunaai/p-image"]["usd"]), "USD/image"),
         ("video_clips_per_job", a.video_clips_per_job, "clips"),
         ("video_seconds_per_clip", a.video_seconds_per_clip, "sec"),
-        ("video_unit_cost", float(fin.MODEL_COSTS["xai/grok-imagine-r2v"]["usd"]), "USD/sec"),
+        ("video_unit_cost", float(fin.MODEL_COSTS[a.video_model]["usd"]), "USD/sec"),
         ("llm_cost_per_job", round(fin.llm_cost_per_job(a), 4), "USD (grok-4.3)"),
         ("jobs_per_user_per_month", a.jobs_per_user_per_month, "jobs"),
         ("credit_utilization", a.credit_utilization, "fraction of bundle used"),
