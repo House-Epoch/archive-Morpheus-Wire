@@ -110,38 +110,67 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Branch pin: **`morpheus`** @ `d17dcce181ffbfafa4ad509dd9d57cea543a5d9a`
-  (*Merge pull request #24 from houseepoch/main* — canonical naming, staging and
-  composition contracts on top of the authored-units / knowledge-state and
-  dialogue work of the previous pin). Bump only via deliberate submodule update
-  + MW translate tests. Must match `STORY_ATOM_REF` in `Dockerfile` and the
-  default in `scripts/restore_story_atom.sh` for Railway.
-- What this pin adds over `1349dfc` (28 commits). Every graph change is
-  **additive and optional** — `policy.py` is untouched, so `PHASE_ORDER` and
-  the per-scope plans below are unchanged, and MW reads the same file contract:
-  - Entities carry `aliases`: every other spelling the source uses (speaker
-    cues, short names, nicknames). Mechanical passes resolve source text to an
-    id through these, so a spelling that fits two entities resolves to neither
-    — a shared surname must not be listed on both.
-  - A location that is the inside of an object the story enters (a shuttle, a
-    carriage, a lift) carries `prop_id`, and the `prop_*` node carries
-    `location_id`; both nodes exist and point at each other.
-  - Frames may declare `position_sector` (which of six sectors the lens stands
-    in; omitted means the ordinary coverage setup opposite `facing_direction`)
-    and `cross_axis` (a deliberate 180-degree line cross). `axis_flags` reads
-    `cross_axis` exactly, so an *undeclared* 3-step camera jump between
-    consecutive frames of a beat is reported as `axis_crossed` rather than
-    passed through as intent.
-  - Agent prompt blocks are ordered by how often each changes, for prompt-cache
-    hits, and `beats` no longer pays twice for the same two blocks.
-  - The world prompt is tightened around the scout role, culture prose and
-    extras. Culture stays **agent-internal** — it feeds wardrobe authoring and
-    does not belong on the graph or in Studio.
+- Branch pin: **`morpheus`** @ `78b8745058ab0033baccba46062ac76c2d02c669`
+  (*Merge pull request #27 from houseepoch/main* — the comic page release: an
+  issue runs as long as the story has to say, and a supplied image reaches the
+  entity it depicts). Bump only via deliberate submodule update + MW translate
+  tests. Must match `STORY_ATOM_REF` in `Dockerfile` and the default in
+  `scripts/restore_story_atom.sh` for Railway.
+- What this pin adds over `d17dcce` (4 commits). **`policy.py` did change this
+  time** — the previous two bumps left it alone — but only by *deleting* the
+  comic page budget. `PHASE_ORDER` and both `phase_plan`s below are byte-for-byte
+  what they were, so the phases MW sends are still the phases the vendor knows
+  and the file contract is unchanged:
+  - `ScopePolicy.page_count` (22 for comic) and `RunPolicy.page_band()` are
+    **gone**, not retuned. A page budget failed in both directions on live runs:
+    a 52-line pitch told a complete story in 13 pages and reached the 18-page
+    floor by replaying five pages of its own middle, and a 479-line script
+    dropped 356 lines to stay under the 33-page ceiling — 356 errors, re-asked
+    four times, unfixable, because 479 lines do not fit 33 pages at any
+    believable balloon density. Padding and dropping were both the *compliant*
+    answer, which is the tell that the constraint was wrong rather than the
+    agent. What bounds an issue now is coverage — every sequence drawn, every
+    supplied line placed — and the revision loop re-asks on those instead of on
+    a page count. Both symbols are replaced by comments explaining why they must
+    not come back; a band that always evaluates to nothing invites somebody to
+    set 22 again. **Nothing in MW read either symbol**, and short film is
+    untouched — its scene and beat bands still bound it, because committing to a
+    length is what a short is.
+  - Scope adherence still reports how long an issue ran, now marked `unbanded`:
+    worth knowing, never drift, since a measure with no band cannot drift from
+    one.
+  - A supplied image is read once by the world phase and becomes a graph node
+    routed to the agents working on the entity it pictures. Images used to
+    arrive as an ordered run of unlabelled parts while the prompt asked for an
+    `asset` field naming one, so with more than one image that field was a guess
+    — and a guess there files one character's description under another's
+    picture. A `SUPPLIED IMAGES` manifest now names them in attachment order and
+    `asset` resolves by id, filename or stem. `references` is added to
+    `world.schema.json`, where the prompt was already asking for it.
+  - An image that was uploaded and never written down used to look identical to
+    an image never sent; `reference_asset_unread` now says so, alongside
+    `reference_asset_unknown` and `reference_asset_unnamed`. The 8-image cap was
+    a bare slice, so a run that uploaded twelve read eight in silence — it now
+    reports what it dropped. (These are Story Atom graph error codes; they are
+    unrelated to MW's own similarly-named `reference_asset_*` state reasons.)
+  - The page prompt names dialogue coverage in its opening charge rather than
+    leaving it to the lettering section, and rule 9 adds a per-page ceiling of
+    300 characters of dialogue with the remedy stated. **Prompt guidance only —
+    nothing measures it**, so an issue that exceeds it is not reported.
 - **Railway *does* carry a `STORY_ATOM_REF` service variable, on both `web` and
-  `worker` in `production`.** This section previously asserted the opposite.
-  Measured 2026-08-06 with `railway variables --service web --environment
-  production --kv` and the same for `worker`: both were set to
-  `1349dfcceedeef6268a23204a3c08b25992e0a78`, the pin *before* this one.
+  `worker` in `production`.** Re-measured 2026-08-06 with Railway CLI 4.37.3,
+  `railway variables --service web --environment production --kv` and the same
+  for `worker`: both read `d17dcce181ffbfafa4ad509dd9d57cea543a5d9a`. They were
+  moved with #316, not left at the `1349dfc` recorded there, so the drift is one
+  pin and not two. `dev` and `stable-checkpoint` do not carry the variable at
+  all — this is a `production`-only override on those two services.
+
+  **Both were set to `78b8745058ab0033baccba46062ac76c2d02c669` ahead of this
+  merge**, with `--skip-deploys`, so no rebuild fired and the running deploy is
+  untouched. That leaves a window until this PR merges: `main` still pins
+  `d17dcce` in both the `ARG` and `STORY_ATOM_PINNED_REF`, so a production
+  rebuild triggered before the merge would install `78b8745` under code that
+  expects `d17dcce` and fail phase 1 on `vendor lineage`. Merging closes it.
 
   `railway.json` builds the Dockerfile, but a service variable is mapped to the
   matching build `ARG`, so **the dashboard value wins over the `ARG` default
@@ -155,7 +184,30 @@ Rolling back is the same flow with an older `<sha>` in step 2.
   `ARG` is the single source of truth and the pin tracks this repo forever. It
   is also the only sequencing with no mismatch window — the `ARG` on `main` is
   correct both before and after a bump merges, whereas a variable is wrong on
-  one side of the merge whichever order you choose.
+  one side of the merge whichever order you choose. Failing that, set both to
+  `78b8745058ab0033baccba46062ac76c2d02c669` when this merges:
+
+  Syntax below is Railway CLI 4.x, which took `variables set` / `variables
+  delete` subcommands. There is no `--unset` flag, and the top-level `--set`
+  flag is legacy; earlier revisions of this section documented both and neither
+  would have run.
+
+  ```sh
+  # preferred — the ARG then tracks the repo forever, and no future bump needs this step
+  railway variables delete STORY_ATOM_REF --service web    --environment production
+  railway variables delete STORY_ATOM_REF --service worker --environment production
+
+  # or, keeping the override, move it with this bump  ← what was done here
+  railway variables set STORY_ATOM_REF=78b8745058ab0033baccba46062ac76c2d02c669 \
+    --service web    --environment production --skip-deploys
+  railway variables set STORY_ATOM_REF=78b8745058ab0033baccba46062ac76c2d02c669 \
+    --service worker --environment production --skip-deploys
+  ```
+
+  `set` takes `--skip-deploys`; `delete` does not, so deleting always triggers a
+  redeploy of the service. Deleting is still safe to do at any time on a green
+  `main` — the rebuild installs whatever the `ARG` names, which is by definition
+  the sha the checked-out code expects.
 
   `core.vendor_pins` compares the installed stamp against
   `STORY_ATOM_PINNED_REF` at runtime and the phase-1 evidence check fails on
