@@ -880,31 +880,64 @@ class SpreadTests(unittest.TestCase):
         self.assertEqual([r["path"] for r in flat], ["pages 4-6"])
 
 
-class PageBandTests(unittest.TestCase):
-    """A floor the source cannot fill is a floor that gets padded.
+class AnIssueHasNoPageBandTests(unittest.TestCase):
+    """A page budget is the wrong instrument for this form, in both directions.
 
-    Live proof: a 52-line pitch was held to an 18-page floor, told a complete
-    story in 13, and reached 18 by replaying five pages of its own middle.
+    There was one — `page_band`, built from a declared 22-page count and running
+    18-33 around it. A 52-line pitch was held to the 18-page floor, told a
+    complete story in 13, and reached 18 by replaying five pages of its own
+    middle. A 479-line script was held to the 33-page ceiling and dropped 356 of
+    its lines to stay inside it: 356 errors, re-asked four times, unfixable,
+    because 479 lines do not go into 33 pages at any believable balloon density.
+    Padding and dropping were both the *compliant* answer rather than a lapse.
+
+    Both are one fault — a number taken from the format deciding a question only
+    the story can answer — so the band is gone rather than retuned. A short film
+    is the format that should be bounded, and it still is, by its scene and beat
+    bands.
     """
 
-    def band(self, sequences):
+    def policy(self, scope="comic"):
         from storyatom.policy import resolve_policy
 
-        return resolve_policy("balanced", "comic").page_band(sequences)
+        return resolve_policy("balanced", scope)
 
-    def test_a_short_story_gets_a_short_floor(self):
-        self.assertLess(self.band(5)[0], self.band(0)[0])
+    def test_the_band_is_gone_rather_than_set_to_zero(self):
+        """A band that always evaluates to nothing is a trap, not a removal."""
+        self.assertFalse(hasattr(self.policy(), "page_band"))
 
-    def test_a_long_story_keeps_the_formats_floor(self):
-        self.assertEqual(self.band(20)[0], self.band(0)[0])
+    def test_no_scope_declares_a_page_count(self):
+        from storyatom.policy import SCOPE_KEYS
 
-    def test_the_ceiling_is_always_the_formats(self):
-        self.assertEqual(self.band(2)[1], self.band(30)[1])
+        for scope in SCOPE_KEYS:
+            with self.subTest(scope=scope):
+                self.assertFalse(hasattr(self.policy(scope).scope, "page_count"))
 
-    def test_formats_without_pages_have_no_band(self):
-        from storyatom.policy import resolve_policy
+    def test_the_short_film_keeps_the_bands_that_bound_it(self):
+        short = self.policy("short-film")
+        self.assertGreater(short.scene_target(), 0)
+        self.assertGreaterEqual(short.scene_ceiling(), short.scene_target())
+        self.assertGreater(short.beat_ceiling(), 0)
 
-        self.assertEqual(resolve_policy("balanced", "trailer").page_band(9), (0, 0))
+    def test_a_page_count_is_reported_but_is_never_drift(self):
+        from storyatom.graph.adherence import scope_adherence
+
+        adherence = scope_adherence(
+            {"stats": {"scenes": 4, "beats": 97, "events": 300, "frames": 300}}, self.policy()
+        )
+        pages = next(m for m in adherence["measures"] if m["measure"] == "pages")
+        self.assertEqual(pages["value"], 97)
+        self.assertEqual(pages["state"], "unbanded")
+        self.assertNotIn("pages", " ".join(adherence["drift"]))
+
+    def test_a_ninety_seven_page_issue_is_in_scope(self):
+        """The old band called anything over 33 pages drift."""
+        from storyatom.graph.adherence import scope_adherence
+
+        adherence = scope_adherence(
+            {"stats": {"scenes": 4, "beats": 97, "events": 300, "frames": 300}}, self.policy()
+        )
+        self.assertTrue(adherence["in_scope"])
 
 
 class FrameAtmosphereTests(unittest.TestCase):

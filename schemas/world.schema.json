@@ -635,6 +635,38 @@
         }
       }
     },
+    "references": {
+      "type": "array",
+      "description": "One entry per supplied image. `depicts` is what routes it: only the agents working on those nodes are ever handed the description, so a reference naming nothing reaches nobody.",
+      "items": {
+        "type": "object",
+        "required": ["description"],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "asset": {
+            "type": "string",
+            "description": "The asset id of the supplied image this describes, from the SUPPLIED IMAGES list."
+          },
+          "depicts": {
+            "type": "array",
+            "description": "The entity ids this image is a picture of — cast_*, loc_*, subloc_* or prop_*.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["cast", "location", "prop", "style", "unassigned"]
+          },
+          "description": {
+            "type": "string",
+            "description": "What is visible, in enough detail to draw from without the picture."
+          }
+        }
+      }
+    },
     "assumptions": {
       "type": "array",
       "items": {

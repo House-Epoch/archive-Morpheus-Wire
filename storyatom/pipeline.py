@@ -69,6 +69,13 @@ class PipelineOrchestrator:
     # keeps a whole issue inside one response.
     TOK_PAGES = 100_000
 
+    # How many uploaded images ride along on a multimodal call. Every one is a
+    # payload on every call that carries it, and the world phase reads them once
+    # and turns them into `references` nodes — so the cap bounds cost, not how
+    # much of a picture reaches the finished piece. Anything past it is reported
+    # rather than dropped in silence.
+    MAX_ATTACHED_IMAGES = 8
+
     def __init__(self, config: Config, project: SandboxProject):
         self.config = config
         self.project = project
@@ -273,16 +280,69 @@ class PipelineOrchestrator:
         ids = [str(x) for x in entity_ids if x]
         return reference_block(self._reference_index(), *ids, include_style=include_style)
 
-    def _images(self, grid: SourceGrid) -> list[tuple[Path, str]]:
-        out: list[tuple[Path, str]] = []
-        for a in grid.assets[:8]:  # cap multimodal attach
+    def _attached_assets(self, grid: SourceGrid) -> list[Any]:
+        """The uploaded images that reach a call, in attachment order."""
+        found: list[Any] = []
+        for asset in grid.assets:
             try:
-                path = self.project.resolve(a.path)
-                if path.is_file():
-                    out.append((path, a.mime))
+                if self.project.resolve(asset.path).is_file():
+                    found.append(asset)
             except Exception:
                 continue
-        return out
+        return found[: self.MAX_ATTACHED_IMAGES]
+
+    def _supplied_assets(self) -> list[Any]:
+        """The attached images for this run, or none when no grid can be read.
+
+        A phase invoked directly — a partial plan, a test — has no ingest behind
+        it, and an unreadable grid should cost the run its asset manifest, not
+        the whole phase.
+        """
+        try:
+            return self._attached_assets(self._grid())
+        except Exception:
+            log.warning("Could not read the supplied assets from the source grid", exc_info=True)
+            return []
+
+    def _asset_manifest_block(self) -> str:
+        """Which attached picture is which, so a reference can name one.
+
+        The images arrive on the call as an ordered run of unlabelled parts, and
+        the world phase is asked to write an `asset` on every reference it
+        returns. Without this block the only handle it has is a filename it has
+        to guess at, and a guess there files one entity's description under
+        another's picture.
+        """
+        assets = self._supplied_assets()
+        if not assets:
+            return ""
+        rows = "\n".join(
+            f"{position}. `{asset.id}` — {asset.source_file or asset.path}"
+            for position, asset in enumerate(assets, start=1)
+        )
+        return (
+            f"\n\n## SUPPLIED IMAGES ({len(assets)} attached, in this order)\n"
+            "The images on this call arrive in the order below. Write the asset id as the "
+            "`asset` field of the reference you author from that picture — it is the only "
+            "thing that says which image an observation came from.\n"
+            f"{rows}\n"
+        )
+
+    def _images(self, grid: SourceGrid) -> list[tuple[Path, str]]:
+        attached = self._attached_assets(grid)
+        dropped = [a for a in grid.assets if a not in attached]
+        if dropped:
+            # The cap used to be a bare slice, so a run that uploaded twelve
+            # pictures read eight and the four that never arrived were, from
+            # every artifact, indistinguishable from four never sent.
+            log.info(
+                "INGEST %s image(s) attached, %s beyond the cap of %s are never read: %s",
+                len(attached),
+                len(dropped),
+                self.MAX_ATTACHED_IMAGES,
+                ", ".join(a.source_file or a.id for a in dropped),
+            )
+        return [(self.project.resolve(a.path), a.mime) for a in attached]
 
     def _grid(self) -> SourceGrid:
         if self.source_grid is None:
@@ -766,15 +826,20 @@ class PipelineOrchestrator:
                 # to do with the picture, and would not work at all on the
                 # text-only provider that writes the shot descriptions.
                 + (
-                    "\n\nREFERENCE IMAGES: images were supplied with the source and you are the "
+                    self._asset_manifest_block()
+                    + "\nREFERENCE IMAGES: images were supplied with the source and you are the "
                     "phase that reads them. Emit a top-level `references` array — one entry per "
-                    "image — and make each entry a NODE OF THIS GRAPH:\n"
-                    '  {"id": "ref_001", "asset": "<filename>", "depicts": ["cast_*|loc_*|prop_*"],\n'
+                    "supplied image — and make each entry a NODE OF THIS GRAPH:\n"
+                    '  {"id": "ref_001", "asset": "asset_001", "depicts": ["cast_*|loc_*|prop_*"],\n'
                     '   "kind": "cast|location|prop|style", "description": "…"}\n'
+                    "- `asset` is the asset id from the list above, so the run can tell which "
+                    "pictures were read from which were not.\n"
                     "- `depicts` names the entities the image is a picture OF, by the ids you "
                     "declared above. This is what routes the image: only the agents working on "
                     "those nodes will ever be handed this description, so an unassigned reference "
-                    "reaches nobody.\n"
+                    "reaches nobody. People edge to `cast_*` ids — one per person shown, and one "
+                    "image may depict several; places to `loc_*` or `subloc_*`; objects to "
+                    "`prop_*`.\n"
                     "- `description` is what is actually VISIBLE, in enough detail to draw from "
                     "without the picture: garment and its cut, colour, fabric, embroidery motif, "
                     "hair length and styling, build, fixtures, and the setting behind it. Name a "
@@ -885,7 +950,9 @@ class PipelineOrchestrator:
             for _zone, sub in self._iter_location_sublocs(loc)
             if sub.get("id")
         }
-        references, remarks = normalize_references(data.get("references"), known_ids)
+        references, remarks = normalize_references(
+            data.get("references"), known_ids, self._supplied_assets()
+        )
         if references:
             data["references"] = references
             log.info(
@@ -2025,9 +2092,9 @@ class PipelineOrchestrator:
         scenes_doc = self.project.read_json(P.GRAPH_SCENES) if self.project.exists(P.GRAPH_SCENES) else {}
         scenes = scenes_doc.get("scenes") or []
         policy = self.policy(story)
-        # The floor is clamped by how much story there is; a floor the source cannot
-        # fill is a floor that gets padded.
-        page_floor, page_ceiling = policy.page_band(len(scenes))
+        # A comic has no page band — see the note above `RunPolicy.shot_band`.
+        # What bounds the issue is coverage: every sequence drawn and every
+        # supplied line placed. The page count is whatever that costs.
 
         from storyatom.graph.slice import thin_location_enrichments
 
@@ -2087,8 +2154,10 @@ class PipelineOrchestrator:
             + "\n## SUB_LOCATION GEOGRAPHY (place panels against fixtures these views describe)\n"
             + json.dumps(thin_location_enrichments(entities, location_ids), ensure_ascii=False)[:40_000]
             + self._reference_block(*self._reference_index().keys(), include_style=True)
-            + f"\n\n## THE ISSUE\n{page_floor}–{page_ceiling} pages across "
-            f"{len(scenes)} sequences. Page 1 is a recto and is seen alone; every page after that "
+            + f"\n\n## THE ISSUE\n{len(scenes)} sequences, and no page count — the issue runs as "
+            "long as the story does. Every sequence is drawn and every supplied line is placed; "
+            "the page count is whatever that costs.\n"
+            "Page 1 is a recto and is seen alone; every page after that "
             "sits in a spread, so an even page is only visible once the reader has turned.\n"
             "Vary panel count page to page — no two consecutive pages on the same count — and put "
             "each sequence's reveal on an even page, marked `carries_turn`.\n"
@@ -2122,18 +2191,17 @@ class PipelineOrchestrator:
                 if isinstance(p, dict)
             }
             missing = [s.get("id") for s in scenes if s.get("id") and s.get("id") not in covered]
-            # The band and the coverage rule are not the only reasons to ask
-            # again: an issue can sit perfectly inside both and still contain
-            # pages the projection cannot draw. Only errors are worth a pass —
-            # re-generating a whole issue to clear a warning costs more than the
-            # warning does.
-            if pass_i and drawn >= page_floor and not missing and not blocking:
+            # Coverage is not the only reason to ask again: an issue can draw
+            # every sequence and still contain pages the projection cannot use.
+            # Only errors are worth a pass — re-generating a whole issue to
+            # clear a warning costs more than the warning does. A page *count*
+            # is not on this list, because there is no band to be under.
+            if pass_i and not missing and not blocking:
                 break
             pass_ctx = ctx
             if pass_i:
                 pass_ctx += (
-                    f"\n## YOUR OWN ISSUE, RETURNED TO YOU — {drawn} pages against a floor of "
-                    f"{page_floor}\n"
+                    f"\n## YOUR OWN ISSUE, RETURNED TO YOU — {drawn} pages\n"
                     + json.dumps(data, ensure_ascii=False)[:80_000]
                     + f"\n\nREVISION pass {pass_i}. Return the **complete issue again**, not extra "
                     "pages — this response replaces the one above.\n"
@@ -2143,13 +2211,12 @@ class PipelineOrchestrator:
                         if missing
                         else ""
                     )
-                    + f"The issue runs {page_floor}–{page_ceiling} pages. Reach that by giving the "
-                    "sequences you rushed more room **in place** — a moment worth a page should not "
-                    "be sharing one, and a page worth a splash should not be a grid.\n"
+                    + "There is no page count to reach. Fix what the remarks below name and let the "
+                    "issue be however many pages that takes — a sequence you rushed gets more room "
+                    "**in place**, and a moment worth a page stops sharing one.\n"
                     "**Each sequence appears once, in order, and the issue ends where the story "
                     "ends.** Do not return to a sequence you have already left: that replays the "
-                    "middle after the ending and is rejected. If you cannot reach the floor without "
-                    "repeating yourself, return fewer pages.\n"
+                    "middle after the ending and is rejected.\n"
                     "Keep varying panel count page to page.\n"
                     + self.remark_feedback(blocking)
                 )
