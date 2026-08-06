@@ -229,7 +229,7 @@ retyped one is the untrustworthy copy. A line you wrote yourself has neither; wr
           "pace": "still",
           "montage_run": false,
           "main_location_id": "loc_*",
-          "sub_location": {"id": "subloc_*", "name": "…"},
+          "sub_location": {"id": "subloc_*", "name": "…", "zone": "exterior"},
           "time_of_day": "…",
           "cast": [
             {
@@ -268,6 +268,7 @@ retyped one is the untrustworthy copy. A line you wrote yourself has neither; wr
 | `role` | the job the moment does: `establishment · motion · action · dialogue · reaction · weight · transition`. Not a shot size — `dialogue` means *this shot exists because someone speaks*. Never two `dialogue` shots in a row; the listener's face or a held beat belongs between them. A cut with no `weight` shot never stops, and a cut that never stops has no turn. |
 | `montage_run` | `true` groups a shot with its neighbours into one compressed run. At least one run in the escalation must carry several shots — that run *is* the montage. |
 | `main_location_id` / `sub_location` | must already exist in the supplied graph. |
+| `sub_location.zone` | `interior` or `exterior` — which side of the wall the image is on. Say it on every shot. Downstream a beat's event is one or the other and nothing can work it out from a `subloc_*` id, so a rooftop left unstated is filed as a room. |
 | `cast[].sector` / `facing` | six directions only: `northwest · north · northeast · southeast · south · southwest`. Where they stand and where they look. Downstream shots inherit this and never re-decide it, so it must be right here. |
 | `cast[].depth_ring` | exactly one of `near · mid · far` — distance from the sub_location centre, not from the lens. |
 | `knowledge` | required. `discloses` is the question you are selling; `withholds` is what you keep. A fact cannot sit on both sides. |
@@ -283,6 +284,11 @@ retyped one is the untrustworthy copy. A line you wrote yourself has neither; wr
 - **Consecutive `montage_run` shots at one `pace` become one beat downstream, and a change of pace
   closes the run.** So an accelerating montage is written as consecutive runs — several `quick`
   shots, then several `urgent`, then several `breakneck` — not as one long run labelled `quick`.
+- **One `source_event_id`, one wardrobe.** You may cut from a character in one state to the same
+  character in another — that is the form, and the jump between key events licenses it, so you do
+  not declare anything. What you may not do is give one character two different `state_id`s in two
+  shots drawn from the **same** key event: that is one moment of the story with two outfits in it,
+  nothing licenses it, and it is reported against the cut.
 - Place cast against fixtures the sub_location's directional views actually describe.
 - Give a shot the `time_of_day` its image needs, not the story's.
 - `assumptions` records anything you inferred that the graph did not state. Leave it `[]` if nothing.

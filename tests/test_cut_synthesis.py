@@ -439,6 +439,153 @@ class ChronologyTests(unittest.TestCase):
         self.assertEqual(event["source_event_id"], "ke_4")
 
 
+class CutOutputSlotsTests(unittest.TestCase):
+    """The cut does the beat's job, so its projection must fill the beat's slots.
+
+    Two the beat agent has and the cut had no way to reach: the zone an event
+    sits in, and the `state_changes` that license a wardrobe flip. Both are
+    silent failures — the graph is well-formed either way, it is just wrong.
+    """
+
+    def _frames(self, cut):
+        """Project a cut and shape its events the way a frame carries them."""
+        _, beats_doc, _ = synthesise_containers(cut, policy())
+        by_id, frames = {}, []
+        for scene_beats in beats_doc["by_scene"].values():
+            for beat in scene_beats["beats"]:
+                by_id[beat["id"]] = beat
+                for event in beat["events"]:
+                    frames.append(
+                        {
+                            "parent_scene_id": beat["parent_scene_id"],
+                            "parent_beat_id": beat["id"],
+                            "event_id": event["id"],
+                            "visible": {
+                                "cast_age_state": event["entities"]["present"]["cast_age_state"]
+                            },
+                        }
+                    )
+        return beats_doc, by_id, frames
+
+    @staticmethod
+    def _shot(image, state, source, zone=None):
+        sub = {"id": "subloc_001", "name": "pier"}
+        if zone:
+            sub["zone"] = zone
+        return {
+            "image": image,
+            "pace": "quick",
+            "source_event_id": source,
+            "main_location_id": "loc_001",
+            "sub_location": sub,
+            "cast": [
+                {
+                    "cast_id": "cast_001",
+                    "age_id": "age_001",
+                    "state_id": state,
+                    "sector": "north",
+                    "depth_ring": "mid",
+                    "facing": "south",
+                }
+            ],
+        }
+
+    def _movement(self, *shots):
+        return {"movements": [{"movement": "escalation", "title": "Under the pier", "shots": list(shots)}]}
+
+    def test_a_cut_across_key_events_is_not_a_wardrobe_break(self):
+        """The trailer's defining move used to report as a continuity failure.
+
+        `appearance_continuity_flags` holds a state across a scene unless the
+        beat declares a change, which is right for a continuous scene and wrong
+        for a movement — whose two halves are routinely drawn from different
+        weeks of the story. The cut had no `state_changes` field to answer with,
+        so every reordered movement reported breaks it had not committed.
+        """
+        from storyatom.graph.continuity import appearance_continuity_flags
+
+        cut = self._movement(
+            self._shot("Marco pulls the chain.", "state_workclothes", "ke_2"),
+            self._shot("Marco drops the lamp.", "state_bloodied", "ke_7"),
+        )
+        _, by_id, frames = self._frames(cut)
+        self.assertEqual(appearance_continuity_flags(frames, beats_by_id=by_id), [])
+
+    def test_the_licence_names_the_event_it_lands_on(self):
+        """A declaration without a boundary licenses the whole beat, not one flip."""
+        cut = self._movement(
+            self._shot("Marco pulls the chain.", "state_workclothes", "ke_2"),
+            self._shot("Marco drops the lamp.", "state_bloodied", "ke_7"),
+        )
+        beats_doc, _, _ = self._frames(cut)
+        beats = beats_doc["by_scene"]["scene_001"]["beats"]
+        self.assertEqual(beats[0]["state_changes"], [])
+        change = beats[1]["state_changes"][0]
+        self.assertEqual(change["cast_id"], "cast_001")
+        self.assertEqual(change["from_state_id"], "state_workclothes")
+        self.assertEqual(change["to_state_id"], "state_bloodied")
+        self.assertEqual(change["during_event_id"], beats[1]["events"][0]["id"])
+        self.assertIn("ke_2", change["reason"])
+
+    def test_two_wardrobes_in_one_key_event_still_fires(self):
+        """The defect the sweep exists for is not licensed away with the rest.
+
+        One moment of the story with two outfits in it is a real break, and
+        `source_event_id` is what tells the two cases apart.
+        """
+        from storyatom.graph.continuity import appearance_continuity_flags
+
+        cut = self._movement(
+            self._shot("Marco pulls the chain.", "state_workclothes", "ke_2"),
+            self._shot("Marco drops the lamp.", "state_bloodied", "ke_2"),
+        )
+        _, by_id, frames = self._frames(cut)
+        self.assertEqual(
+            [f["code"] for f in appearance_continuity_flags(frames, beats_by_id=by_id)],
+            ["appearance_state_jump"],
+        )
+
+    def test_a_state_that_holds_declares_nothing(self):
+        cut = self._movement(
+            self._shot("Marco pulls the chain.", "state_workclothes", "ke_2"),
+            self._shot("Marco drops the lamp.", "state_workclothes", "ke_7"),
+        )
+        beats_doc, _, _ = self._frames(cut)
+        for beat in beats_doc["by_scene"]["scene_001"]["beats"]:
+            self.assertEqual(beat["state_changes"], [])
+
+    def test_an_exterior_shot_is_filed_as_one(self):
+        """Every shot the cut authored used to arrive in the graph as interior.
+
+        A beat's event sets one or the other and nothing downstream can recover
+        the zone from a `subloc_*` id, so a pier at dawn was a room for good.
+        """
+        cut = self._movement(
+            self._shot("Marco pulls the chain.", "state_workclothes", "ke_2", zone="exterior")
+        )
+        beats_doc, _, _ = self._frames(cut)
+        event = beats_doc["by_scene"]["scene_001"]["beats"][0]["events"][0]
+        self.assertIsNone(event["interior"])
+        self.assertEqual(event["exterior"]["sub_location"]["id"], "subloc_001")
+
+    def test_an_unstated_zone_still_reads_as_interior(self):
+        """The default is what the projection did before the field existed."""
+        cut = self._movement(self._shot("Marco pulls the chain.", "state_workclothes", "ke_2"))
+        beats_doc, _, _ = self._frames(cut)
+        event = beats_doc["by_scene"]["scene_001"]["beats"][0]["events"][0]
+        self.assertEqual(event["interior"]["sub_location"]["id"], "subloc_001")
+        self.assertIsNone(event["exterior"])
+
+    def test_a_shot_with_no_sub_location_sets_neither(self):
+        cut = {"movements": [{"movement": "hook", "title": "A red sky", "shots": [
+            {"image": "A red sky.", "pace": "still", "source_event_id": "ke_1"}
+        ]}]}
+        beats_doc, _, _ = self._frames(cut)
+        event = beats_doc["by_scene"]["scene_001"]["beats"][0]["events"][0]
+        self.assertIsNone(event["interior"])
+        self.assertIsNone(event["exterior"])
+
+
 class CutContextTests(unittest.TestCase):
     """What the cut agent is handed, asserted without a model call.
 

@@ -223,6 +223,91 @@ def _present(shot: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _space(shot: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """The shot's sub_location, filed under the zone it is actually in.
+
+    A beat's event sets `interior` **or** `exterior`, and the beat agent is told
+    so explicitly. The cut had no way to say which: every shot it authored was
+    filed as interior, so a trailer of a pier at dawn, a wheat field and a level
+    crossing arrived in the graph as three interiors. Nothing downstream can
+    recover the zone from a sub_location id, so the mistake is permanent.
+
+    The cut declares it on the sub_location, in the same `zone` vocabulary the
+    scene phase uses for its own sub_locations. Interior stays the default for a
+    shot that does not say, which is what the projection did before this existed.
+    """
+    sub = shot.get("sub_location")
+    if not sub:
+        return None, None
+    space = {"sub_location": sub}
+    zone = _clean(sub.get("zone") if isinstance(sub, dict) else "").lower()
+    if zone in ("exterior", "ext", "outside", "outdoor", "outdoors"):
+        return None, space
+    return space, None
+
+
+def _state_changes(
+    shot: dict[str, Any],
+    event_id: str,
+    source: str,
+    wardrobe: dict[str, tuple[str, str]],
+) -> list[dict[str, Any]]:
+    """Declare the wardrobe flips a cut makes *by cutting*, and only those.
+
+    `appearance_continuity_flags` holds a character's `state_id` across a scene
+    unless the beat declares a change, because inside a continuous scene a silent
+    flip means somebody changed clothes between two shots. A movement is not a
+    continuous scene: its two halves are routinely drawn from different weeks of
+    the story, and that is the entire form. So the sweep fired on the trailer's
+    defining move, and the cut had no `state_changes` field to answer with —
+    every reordered movement reported wardrobe breaks it had not committed.
+
+    Asking the agent to declare them would be asking it to re-derive something
+    already determinate, which is the same mistake the dialogue index exists to
+    undo. `source_event_id` already says which key event each image came from,
+    so the boundary is computable: a state that changes **across** a jump to a
+    different key event is licensed by the cut itself and declared here.
+
+    A state that changes while `source_event_id` stays put is not licensed —
+    that is one story moment with two wardrobes, which is the real defect the
+    sweep was written to catch, and it is left to fire.
+
+    Mutates `wardrobe` in place: `{cast_id: (state_id, source_event_id)}`, the
+    last state each character was seen in and the key event it came from.
+    """
+    declared: list[dict[str, Any]] = []
+    for row in shot.get("cast") or []:
+        if not isinstance(row, dict) or not row.get("cast_id"):
+            continue
+        cast_id = str(row.get("cast_id"))
+        state_id = _clean(row.get("state_id"))
+        if not state_id:
+            continue
+        previous = wardrobe.get(cast_id)
+        wardrobe[cast_id] = (state_id, source)
+        if not previous:
+            continue
+        prev_state, prev_source = previous
+        if prev_state == state_id:
+            continue
+        # Same moment of the story, two wardrobes — a real break, not a cut.
+        if source and prev_source and source == prev_source:
+            continue
+        declared.append(
+            {
+                "cast_id": cast_id,
+                "from_state_id": prev_state,
+                "to_state_id": state_id,
+                "during_event_id": event_id,
+                "reason": (
+                    "the cut moves to a different point in the story "
+                    f"({prev_source or 'unknown'} → {source or 'unknown'})"
+                ),
+            }
+        )
+    return declared
+
+
 def _dialogue(shot: dict[str, Any]) -> list[dict[str, Any]]:
     line = shot.get("line")
     if not isinstance(line, dict) or not _clean(line.get("line")):
@@ -690,25 +775,33 @@ def synthesise_containers(
         scenes.append(scene)
 
         beats: list[dict[str, Any]] = []
+        # What each character was last wearing in this movement, and the shot it
+        # was seen in. Carried across beats because the appearance sweep runs per
+        # *scene*, which is what a movement projects to.
+        wardrobe: dict[str, tuple[str, str]] = {}
         for order, group in enumerate(_group_shots(shots), start=1):
             beat_id = f"beat_{scene_id}_{order:03d}"
             lead = group[0]
             events = []
+            changes: list[dict[str, Any]] = []
             for position, shot in enumerate(group, start=1):
-                space = {"sub_location": shot.get("sub_location")} if shot.get("sub_location") else None
+                event_id = f"evt_{beat_id}_{position:03d}"
+                source = _clean(shot.get("source_event_id"))
+                changes.extend(_state_changes(shot, event_id, source, wardrobe))
+                interior, exterior = _space(shot)
                 events.append(
                     {
-                        "id": f"evt_{beat_id}_{position:03d}",
+                        "id": event_id,
                         "description": _clean(shot.get("image")),
-                        "interior": space,
-                        "exterior": None,
+                        "interior": interior,
+                        "exterior": exterior,
                         "entities": {"present": _present(shot)},
                         "dialogue_block": _dialogue(shot),
                         "edges": {"dialogue": _dialogue(shot)},
                         # Where in the story this image came from, which is not
                         # where it sits in the cut. Kept on the event so the
                         # reordering survives into the finished graph.
-                        "source_event_id": _clean(shot.get("source_event_id")) or None,
+                        "source_event_id": source or None,
                     }
                 )
             beat_dialogue = [line for shot in group for line in _dialogue(shot)]
@@ -730,6 +823,7 @@ def synthesise_containers(
                         "placements": _placements(lead),
                         "transitions": [],
                     },
+                    "state_changes": changes,
                     "dialogue_present": bool(beat_dialogue),
                     "dialogue_block": beat_dialogue,
                     "events": events,

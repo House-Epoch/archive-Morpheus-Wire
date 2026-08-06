@@ -128,7 +128,11 @@
           "type": "object",
           "properties": {
             "id": {"type": "string"},
-            "name": {"type": "string"}
+            "name": {"type": "string"},
+            "zone": {
+              "enum": ["interior", "exterior"],
+              "description": "Which side of the wall this image is on. A beat's event sets `interior` OR `exterior` and the cut had no way to say which, so every shot it authored was filed as an interior — a pier at dawn and a wheat field included. Nothing downstream can recover the zone from a sub_location id. Omitted reads as interior, which is what the projection assumed before this existed."
+            }
           }
         },
         "time_of_day": {"type": "string"},
