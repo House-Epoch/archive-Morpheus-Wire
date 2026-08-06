@@ -1698,7 +1698,9 @@ def translate_stage3(
     scene_order = {item.scene_id: item.ordinal for item in scenes}
     beats: list[BeatNode] = []
     frames: list[FrameNode] = []
-    page_records: list[PageNode] = []
+    # Keyed by authored page number, because a page is what several beats share
+    # — see the accumulation below for what appending per beat cost.
+    pages_by_number: dict[int, dict[str, Any]] = {}
 
     for raw_scene_id in sorted(by_scene, key=lambda key: scene_order.get(_safe_id(key, "scene_"), 10**6)):
         scene_id = _safe_id(raw_scene_id, "scene_")
@@ -2066,13 +2068,24 @@ def translate_stage3(
             layout = item.get("layout") if isinstance(item.get("layout"), dict) else {}
             page_number = layout.get("page")
             if isinstance(page_number, int) and page_number >= 1:
-                page_records.append(
-                    PageNode(
-                        page_id=f"page_{page_number:03d}",
-                        scene_id=scene_id,
-                        number=page_number,
-                        beat_ids=[beat_id],
-                        frame_ids=[frame.frame_id for frame in beat_frames],
+                # Accumulate onto the page, do NOT append a record per beat.
+                # A comic page is exactly the thing several beats share — that
+                # is what the layout's page number says — and one record each
+                # produced several `page_003`s, every one of them holding only
+                # its own beat's panels. The render loop writes them all to
+                # comic/pages/page_003.png, so the first wrote the file and the
+                # rest were skipped as already-present: the page shipped with
+                # one beat's panels drawn and the others simply missing, which
+                # reads as a page set in the wrong place. Both the paid page
+                # count and the export index counted every duplicate, so the
+                # issue also came out longer than it was authored, with one
+                # rendered image repeated under two page entries.
+                page = pages_by_number.setdefault(
+                    page_number,
+                    {
+                        "scene_id": scene_id,
+                        "beat_ids": [],
+                        "frame_ids": [],
                         # The page's lettering, panel by panel, in reading
                         # order. A page has no lettering of its own — every
                         # line belongs to one panel — so this is a map, not a
@@ -2081,15 +2094,22 @@ def translate_stage3(
                         # to the beat rollup, which knows the words and not the
                         # panel, and the page was drawn with its dialogue
                         # guessed onto the first frame.
-                        dialogue_map=[
-                            {"panel": position, "frame_id": frame_id, **row}
-                            for position, (frame_id, rows) in enumerate(
-                                panel_lettering, start=1
-                            )
-                            for row in rows
-                        ],
-                    )
+                        "dialogue_map": [],
+                        "panels": 0,
+                    },
                 )
+                # Panel numbers run across the whole page, not per beat. They
+                # are read as "which picture on this page", so restarting at 1
+                # for the page's second beat pointed its balloons back at the
+                # first beat's panels.
+                for position, (frame_id, rows) in enumerate(panel_lettering, start=1):
+                    panel = page["panels"] + position
+                    page["dialogue_map"].extend(
+                        {"panel": panel, "frame_id": frame_id, **row} for row in rows
+                    )
+                page["panels"] += len(panel_lettering)
+                page["beat_ids"].append(beat_id)
+                page["frame_ids"].extend(frame.frame_id for frame in beat_frames)
 
             beats.append(
                 BeatNode(
@@ -2163,7 +2183,17 @@ def translate_stage3(
             "frames": frames,
             "dialogue": dialogue,
             "video_clips": [],
-            "pages": sorted(page_records, key=lambda page: page.number),
+            "pages": [
+                PageNode(
+                    page_id=f"page_{number:03d}",
+                    scene_id=str(page["scene_id"]),
+                    number=number,
+                    beat_ids=list(page["beat_ids"]),
+                    frame_ids=list(dict.fromkeys(page["frame_ids"])),
+                    dialogue_map=list(page["dialogue_map"]),
+                )
+                for number, page in sorted(pages_by_number.items())
+            ],
             "dirty": [],
         }
     )
