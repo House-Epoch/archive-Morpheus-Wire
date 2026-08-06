@@ -596,6 +596,44 @@ class StoryOwnsTheTellingTests(unittest.TestCase):
                 self.assertNotIn(field, schema["properties"])
 
 
+class ReferenceImagesAreAskedForTests(unittest.TestCase):
+    """Images reach world and story; nothing told either phase to look at them.
+
+    They did carry setting and species — a live run wrote `catfolk`, living-tree
+    terraces and rainbow-throwing falls straight off the pictures. What they did
+    not carry was a per-character constant: the reference shows Bok with white
+    hair and both runs encoded `earth brown`, which every state then inherited.
+    """
+
+    def test_both_phases_that_receive_images_are_told_to_read_them(self) -> None:
+        for name in ("world_prompt.md", "story_agent.md"):
+            with self.subTest(prompt=name):
+                text = (PROMPTS / name).read_text(encoding="utf-8")
+                self.assertIn("Reference images", text)
+
+    def test_the_world_prompt_says_an_observation_outranks_an_inference(self) -> None:
+        text = (PROMPTS / "world_prompt.md").read_text(encoding="utf-8")
+        self.assertIn("outranks an inferred one", text)
+        # and says why it cannot be repaired later
+        self.assertIn("the picture does not travel", text)
+
+    def test_the_story_prompt_does_not_let_images_reopen_the_world(self) -> None:
+        text = (PROMPTS / "story_agent.md").read_text(encoding="utf-8")
+        self.assertIn("must not do is re-decide what the world phase already declared", text)
+
+    def test_the_call_directive_is_conditional_on_images_being_attached(self) -> None:
+        from storyatom.pipeline import PipelineOrchestrator as P
+
+        self.assertEqual(P._image_directive(None, phase="world"), "")
+        self.assertEqual(P._image_directive([], phase="story"), "")
+        world = P._image_directive(["a", "b", "c"], phase="world")
+        self.assertIn("3 REFERENCE IMAGE(S)", world)
+        self.assertIn("permanent colouring", world)
+        story = P._image_directive(["a"], phase="story")
+        self.assertIn("1 REFERENCE IMAGE(S)", story)
+        self.assertIn("Do not re-decide entities", story)
+
+
 class AVehicleTheStoryEntersIsTwoNodesTests(unittest.TestCase):
     """The world prompt contradicted itself and both live runs lost a setting.
 

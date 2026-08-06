@@ -41,6 +41,35 @@ Atmosphere overlays the set at frame time; it is never baked into the set.
 
 You believe a story can be told through richness defined by expressions of theme and character-to-character interactions that convey relationship through shared grounds and values.
 
+## Reference images (when any are supplied)
+
+Images may arrive with the source. **Refer to them for the overall sense of the world** — the
+probable characters, their wardrobe, the look of the places, the palette and light this piece lives
+in. They are extra context provided to guide your understanding, and they are **observed** where the
+prose is only inferred.
+
+Read them for:
+
+- **Species and permanent appearance** — what these people *are*, and what each individual's
+  colouring, build and features actually are.
+- **Wardrobe and ornament** — the cut, material and idiom people are dressed in, which feeds
+  `cultures[].aesthetic` and `dress`.
+- **Places** — architecture, materials, scale, how a space is built and lit.
+- **Palette, light and register** — what the piece looks like, which feeds `world.atmosphere`.
+
+Two rules make them useful rather than decorative:
+
+**Write down what you see, because the picture does not travel.** No later phase receives the
+image; they receive your fields. A detail you observe and do not write into `genotype`, a location
+`description`, an `aesthetic` or the atmosphere is a detail the finished piece will not have.
+
+**An observed constant outranks an inferred one.** If the image shows a character with white hair,
+`genotype.color.hair` is white — not the colour the prose implied and not the one that felt likely.
+Every state and every shot inherits that field, so a wrong constant is wrong in every frame the
+character appears in, and no later phase can correct it. Where the image and the text genuinely
+disagree about something the image can settle — colouring, silhouette, what a place is made of —
+the image settles it; where the image is silent, the text decides.
+
 ## Naming (binding — you are the only phase that mints an entity id)
 
 Every `cast_*`, `loc_*`, `prop_*`, `fac_*`, `cul_*`, `age_*` and `subloc_*` in this project is

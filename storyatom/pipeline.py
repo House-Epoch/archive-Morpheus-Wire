@@ -189,6 +189,32 @@ class PipelineOrchestrator:
                 self._story_atmosphere = {}
         return self._story_atmosphere
 
+    @staticmethod
+    def _image_directive(images: list[Any] | None, *, phase: str) -> str:
+        """One line at the call tail, only when pictures were actually attached.
+
+        The role prompt carries the full rule. This is the reminder in the last
+        place the model reads, and it is conditional because a run with no
+        images should not be told to consult them.
+        """
+        n = len(images or [])
+        if not n:
+            return ""
+        if phase == "world":
+            return (
+                f" {n} REFERENCE IMAGE(S) are attached: read them for species, each character's "
+                "permanent colouring and build, wardrobe idiom, what the places are made of, and "
+                "the palette and light. Write what you see into the fields — no later phase "
+                "receives the picture, only your text. An observed constant (a character's hair "
+                "colour) outranks one the prose merely implies."
+            )
+        return (
+            f" {n} REFERENCE IMAGE(S) are attached: use them for the overall sense of the piece — "
+            "the world, the probable characters and their wardrobe, the register it is told in — "
+            "and spend that on genre and narrative tone. Do not re-decide entities the world phase "
+            "already declared; note any disagreement in assumptions."
+        )
+
     def _declared_names_block(self) -> str:
         """Every word that reaches a minted id, as a prompt block.
 
@@ -780,6 +806,7 @@ class PipelineOrchestrator:
                 "Species: prefer common enum single-words; custom only when not covered. "
                 "Props: declare appearance states for physical mode changes; fill function/operation. "
                 "Use excerpt coordinate objects or short tokens (dg:L12-L14) for source pointers."
+                + self._image_directive(images, phase="world")
             ),
         )
         from storyatom.graph.normalize import normalize_world_doc
@@ -915,6 +942,7 @@ class PipelineOrchestrator:
                 "(dialogue/lore/scene/description) as coordinate objects or short tokens "
                 "(dg:L12-L14, sn:L1-L40). "
                 "Do not collapse acts into single events."
+                + self._image_directive(images, phase="story")
             ),
         )
         from storyatom.graph.normalize import normalize_story_doc
