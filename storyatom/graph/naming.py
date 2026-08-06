@@ -26,6 +26,24 @@ surname, so a surname pass would answer "Alsire" with the protagonist or her
 father depending on dict order. Any pass matching more than one candidate
 returns nothing and says why. A wrong id is worse than an absent one: absent
 is visible downstream and wrong is not.
+
+Measured
+--------
+The scenes phase was re-run against the **same unchanged world graph** — still
+`Lyra Alsire`, still no declared aliases — so the only variable is this module:
+
+    attribution   292/468 (62.4%)  ->  455/468 (97.2%)   +163 lines
+    mechanical    157/333 (47.1%)  ->  429/442 (97.1%)
+
+Every named cast member went to 100%: Lyra 192, Kirya 117, Bok 61, Lyron 55,
+Obe 30. The thirteen still unattributed are not naming failures — eleven are
+walk-ons the world phase never minted a node for (BRIDGE WORKER, FISH COOK,
+OLDER HUNTER, HUNTER'S COMPANION, ELDERLY DANCER) and two are quoted strings
+that are not speech. All eleven now carry `speaker_name`, so a later pass or a
+reader can still see who spoke; before, that token was discarded.
+
+That residue is a *world coverage* question — whether minor speaking parts
+deserve cast nodes — and not something a resolver should paper over.
 """
 
 from __future__ import annotations
