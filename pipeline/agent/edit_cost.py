@@ -20,12 +20,10 @@ Two credit numbers come back, because the system charges twice in two ways:
 * ``credits_exact`` is continuous (:func:`core.financials.job_credits_exact`),
   matching :func:`core.economy.estimate_job_cost` and therefore the pre-flight
   hold. This is the honest "about this much" figure.
-* ``credits_billed`` applies the per-job ceiling and one-credit floor
-  (:func:`core.financials.job_credits_billed`) to each render item, matching
-  settlement. On lanes whose unit price is under one credit — every image lane
-  is, at ``nano-banana-2-lite`` $0.034 against a $0.10 credit — the floor
-  dominates and this is materially higher than the exact figure. Quoting only
-  the exact number would under-promise what the wallet actually loses.
+* ``credits_billed`` applies :func:`core.financials.job_credits_billed` once per
+  render stage, matching settlement: a stage render is one ``pipeline_job``
+  whose many usage rows are summed before a single conversion, so the ceiling
+  and the one-credit floor land once for the stage rather than once per image.
 
 Showing one and not the other is how a form ends up lying in the direction that
 suits it, so the form carries both and labels which is which.
@@ -384,11 +382,19 @@ def estimate_edit_cost(
 
         count = len(plan.expected_items)
         subtotal = float(plan.estimated_max_usd)
-        # Settlement converts per job, and every render item here is its own
-        # job with its own usage row. Summing the USD first and converting once
-        # would erase the per-job one-credit floor, which is the larger number
-        # on every image lane and the one the wallet actually sees.
-        billed = sum(job_credits_billed(float(plan.unit_max_usd)) for _ in range(count))
+        # Convert ONCE off the stage subtotal, because that is how settlement
+        # works: a stage render is one pipeline_job, `list_job_unit_costs`
+        # resolves it to many usage-job rows, and `settle_credits_for_units`
+        # sums their USD before a single `job_credits_billed` call — so there is
+        # one ceiling and one 1-credit floor for the whole stage, not one per
+        # image (core/economy_settlement.py, persistence/economy.py).
+        #
+        # Applying the floor per item instead is a large over-quote on any lane
+        # whose unit price is well under a credit: 42 images at $0.005 is 6
+        # credits settled but would read as 42. That is the same class of error
+        # spend.py's own comments record as having quoted a 64-frame comic at
+        # 22x its real cost.
+        billed = job_credits_billed(subtotal)
         lines.append(
             CostLine(
                 stage=stage,

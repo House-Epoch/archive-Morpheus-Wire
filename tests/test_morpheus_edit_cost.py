@@ -249,16 +249,43 @@ def test_frame_line_is_priced_from_the_rate_card_not_the_model() -> None:
     assert estimate.total_usd > 0
 
 
-def test_billed_credits_apply_the_per_job_floor_and_exceed_the_exact_quote() -> None:
+def test_billed_credits_convert_once_per_stage_like_settlement_does() -> None:
     graph = build_graph()
     estimate = quote_edit(graph, kind="entity", target_id="cast_nova", stages=["frames"])
     line = next(item for item in estimate.lines if item.stage == "frames")
 
-    # Every image render settles as its own job, so the one-credit floor lands
-    # once per frame. Summing USD first and converting once would erase it and
-    # under-quote what the wallet actually loses.
-    assert line.credits_billed == line.count * job_credits_billed(line.unit_usd)
+    # A stage render is ONE pipeline_job. list_job_unit_costs resolves it to
+    # many usage rows and settle_credits_for_units sums their USD before a
+    # single job_credits_billed call, so the ceiling and the 1-credit floor
+    # land once for the stage — not once per image.
+    assert line.credits_billed == job_credits_billed(line.subtotal_usd)
     assert line.credits_billed >= line.credits_exact
+
+
+def test_cheap_lanes_are_not_over_quoted_by_a_per_item_floor() -> None:
+    """The regression: flooring per item inflates sub-credit lanes enormously.
+
+    At a $0.005 unit against a $0.10 credit, each image is 0.14 credits. Charging
+    a 1-credit floor per image would quote 42 credits for work that settles at 6
+    — the same class of error spend.py records as a 22x quote on a 64-frame
+    comic.
+    """
+    per_item = 42 * job_credits_billed(0.005)
+    once_per_stage = job_credits_billed(42 * 0.005)
+
+    assert once_per_stage < per_item
+    # And the module must use the settlement rule, not the inflated one.
+    line = next(
+        item
+        for item in quote_edit(
+            build_graph(), kind="entity", target_id="cast_nova", stages=["frames"]
+        ).lines
+        if item.stage == "frames"
+    )
+    assert line.credits_billed != line.count * job_credits_billed(line.unit_usd) or (
+        job_credits_billed(line.unit_usd) * line.count
+        == job_credits_billed(line.subtotal_usd)
+    )
 
 
 def test_a_narrower_state_edit_costs_strictly_less_than_the_whole_entity() -> None:
