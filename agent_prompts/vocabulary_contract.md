@@ -4,20 +4,22 @@ Some fields on this graph hold **prose** and some hold **terms**. A prose field 
 or by the next agent, so a synonym costs nothing. A term field is matched against a fixed list and
 nothing else, so a synonym does not soften the value — **it changes what happens to it.**
 
-Both ways of getting that wrong are invisible in the artifact, which is why it is stated here
-rather than left to be noticed. A unit whose `role` is `"establishing shot"` is not a slightly-off
-establishment unit; it is a unit with **no** role, dropped from the rhythm check and afterwards
-indistinguishable from a moment nobody described. And a camera facing `"east"` is not a rejected
-value; it is silently read as `northeast` and composes the shot against **a different wall of the
-room**. Neither raises anything.
+The failure is invisible in the artifact, which is why it is stated here rather than left to be
+noticed. A unit whose `role` is `"establishing shot"` is not a slightly-off establishment unit; it
+is a unit with **no** role, dropped from the rhythm check and afterwards indistinguishable from a
+moment nobody described. A camera facing `"east"` selects **no wall at all** — this plan has six
+directions and no pure east — so the shot is composed against none of the set.
+
+**Nothing guesses on your behalf.** The pipeline reads a term or reports that it could not; it does
+not pick the nearest one. That is deliberate: a guess that lands on the wrong wall, or scores a beat
+at the pace of the word it negates, is worse than an empty field, because an empty field is visible
+and a wrong one is not.
 
 **The requirement is the same for every list: emit exactly one listed token, spelled exactly as
 written, with no synonym and no substitute.** Put nuance in a prose field, never in the term.
 
-Some fields coerce near-misses and some do not, and **you cannot tell which from the outside** —
-that is the point. A coercion is not a safety net: `east` is silently read as `northeast`, which
-does not fail, it selects a *different wall of the room*. Writing to a coercion is choosing a value
-you did not intend and will not be told about.
+Different spellings of the *same* term are read — `NE`, `north-east` and `north_east` are all
+`northeast`, and case never matters. A *different* word is not read as the nearest one.
 
 ## The lists
 
@@ -43,10 +45,9 @@ naming a field you do not author is not an invitation to author it.
 | `species.enum` | world | see the SPECIES ENUM directive — when none fits, use `species.custom[]` |
 
 **Two notes on `pace`.** A beat's and a page's may carry a qualifier *after* the term ("building,
-cuts tightening") and it is read — but **begin the value with the term** and do not bury it, because
-the match is a substring scan: a value containing "unmeasured" is read as `measured` and means the
-opposite of what you wrote. A **cut shot's** `pace` takes the bare term only; that one is an exact
-enum in the schema and a qualifier fails it.
+cuts tightening"), and only the **first word** is read — so begin the value with the term. A **cut
+shot's** `pace` takes the bare term alone; that one is an exact enum in the schema and a qualifier
+fails it.
 
 `role` is the same seven terms wherever it appears — a scene's `units`, a cut's shots, and the
 `coverage_plan` a frame is handed. One vocabulary, so a moment keeps its job as it travels down the

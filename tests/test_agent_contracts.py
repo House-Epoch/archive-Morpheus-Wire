@@ -634,17 +634,27 @@ class ALostCameraFacingIsReportedTests(unittest.TestCase):
                 self.assertTrue(view)
                 self.assertEqual(remarks, [])
 
-    def test_east_and_west_warn_because_they_change_the_wall(self) -> None:
+    def test_east_and_west_are_unresolved_rather_than_folded(self) -> None:
         """This plan has six directions and no pure east or west.
 
-        They fold onto the nearest diagonal, which is a real wall of a real room
-        and not the one the word names.
+        They used to fold onto the nearest diagonal, which put the shot against
+        a real wall of a real room that the word did not name — a guess dressed
+        as a translation. An unmappable facing is now reported and left empty,
+        which is the outcome an agent can actually act on.
         """
-        for facing, expected in (("east", "northeast_view"), ("west", "northwest_view")):
+        for facing in ("east", "west"):
             with self.subTest(facing=facing):
                 view, remarks = self._frame(facing)
-                self.assertEqual(view, expected)
-                self.assertEqual(remarks, [("camera_facing_coerced", "warning")])
+                self.assertIsNone(view)
+                self.assertEqual(remarks, [("camera_facing_unresolved", "error")])
+
+    def test_a_direction_buried_in_prose_is_not_read_out_of_it(self) -> None:
+        """A substring scan resolved any sentence containing a compass word."""
+        for facing in ("facing north please", "camera somewhere near the south wall"):
+            with self.subTest(facing=facing):
+                view, remarks = self._frame(facing)
+                self.assertIsNone(view)
+                self.assertEqual(remarks, [("camera_facing_unresolved", "error")])
 
     def test_an_absent_facing_stays_quiet(self) -> None:
         """Not every frame decides a direction; only a stated-and-unreadable one is a fault."""

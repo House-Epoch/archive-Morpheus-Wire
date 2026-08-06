@@ -53,24 +53,32 @@ _DIRECTION_ALIASES: dict[str, str] = {
     "sw": "southwest",
     "south-west": "southwest",
     "south_west": "southwest",
-    # Legacy pure east/west → nearest plan diagonals (right-of-north = NE in plan text)
-    "east": "northeast",
-    "e": "northeast",
-    "west": "northwest",
-    "w": "northwest",
 }
 
-# The aliases above that change the direction rather than merely spelling it.
-# `ne` *is* northeast; `east` is not — this plan has six directions and no pure
-# east or west, so those two land on the nearest diagonal, which is a different
-# wall of the room than the word names. Worth saying out loud; the rest are not.
-_LOSSY_DIRECTION_ALIASES = {"east", "e", "west", "w"}
+# `east` and `west` used to map onto `northeast` and `northwest`. This plan has
+# six directions and no pure east or west, so that fold always landed the shot
+# against a wall the word did not name — a guess dressed as a translation. It is
+# gone: an unmappable facing is now reported and the field left empty, which is
+# the honest outcome and the one an agent can act on.
+_LOSSY_DIRECTION_ALIASES: set[str] = set()
 
 _VIEW_FIELD_BY_DIRECTION = {d: f"{d}_view" for d in DIRECTION_ENUM}
 
 
 def normalize_facing_direction(raw: Any) -> str | None:
-    """Map free text / aliases to one of DIRECTION_ENUM, or None if unmapped."""
+    """One of DIRECTION_ENUM, or None when the value does not name one.
+
+    Only spellings of the *same* direction are accepted — case, `north-east`,
+    `north_east`, `ne`, and a trailing `_view`. That is reading a value, not
+    choosing one.
+
+    What used to follow it was a substring scan over the whole string, so
+    `"facing north please"` resolved and, worse, any prose containing a compass
+    word resolved to whatever it happened to contain. Combined with the old
+    `east → northeast` fold it meant a shot could be composed against a wall
+    nobody named, silently. A facing that does not name one of the six is now
+    unmapped, and `normalize_frame` reports it.
+    """
     if raw is None:
         return None
     text = str(raw).strip().lower()
@@ -79,13 +87,7 @@ def normalize_facing_direction(raw: Any) -> str | None:
     # Strip trailing _view
     if text.endswith("_view"):
         text = text[: -len("_view")]
-    if text in _DIRECTION_ALIASES:
-        return _DIRECTION_ALIASES[text]
-    # Tolerate "facing north" / "camera north" style phrases
-    for key, canon in _DIRECTION_ALIASES.items():
-        if len(key) > 1 and key in text:
-            return canon
-    return None
+    return _DIRECTION_ALIASES.get(text)
 
 
 def direction_to_view_field(direction: str | None) -> str | None:
@@ -923,18 +925,18 @@ _DEPTH_RING_ALIASES: dict[str, str] = {
 
 
 def normalize_depth_ring(raw: Any) -> str | None:
-    """Map free text to near | mid | far, or None when unmapped."""
+    """One of `near` / `mid` / `far`, or None when the value does not name one.
+
+    The alias table is kept — `foreground` and `near` are two words for one
+    ring, and reading them the same way is parsing. The substring scan that
+    followed it is gone: it resolved `"close to camera"` and would resolve any
+    sentence that happened to contain one of these words, which is guessing at
+    a placement rather than reading one.
+    """
     if not isinstance(raw, str):
         return None
     text = raw.strip().lower().replace("_", "-")
-    if not text:
-        return None
-    if text in _DEPTH_RING_ALIASES:
-        return _DEPTH_RING_ALIASES[text]
-    for key, canon in _DEPTH_RING_ALIASES.items():
-        if key in text:
-            return canon
-    return None
+    return _DEPTH_RING_ALIASES.get(text)
 
 
 def _coerce_bool(raw: Any, default: bool = True) -> bool:
@@ -1021,7 +1023,25 @@ def normalize_beat_staging(
             )
         if facing:
             out["facing"] = facing
-        out["depth_ring"] = depth or "mid"
+        if depth:
+            out["depth_ring"] = depth
+        else:
+            # This used to substitute `mid` for anything unreadable, so a
+            # placement the beat never gave a depth — or gave an unmappable one
+            # — arrived downstream looking like a deliberate mid-ground choice.
+            # An absent depth is now absent, and says so.
+            remarks.append(
+                {
+                    "code": "staging_depth_missing",
+                    "path": f"{path}.placements[{idx}].depth_ring",
+                    "message": (
+                        f"{cast_id} has no resolvable depth_ring "
+                        f"({item.get('depth_ring') or item.get('depth')!r}); expected one of "
+                        + " / ".join(DEPTH_RINGS)
+                    ),
+                    "severity": "warning",
+                }
+            )
         out["in_room"] = _coerce_bool(item.get("in_room"), True)
         placements.append(out)
 
