@@ -169,11 +169,15 @@ class ScopePolicy:
     # "derive it from the scene x beat bands".
     shot_floor: int = 0
     shot_ceiling: int = 0
-    # Physical page count, for formats that have one. A comic issue is 22 pages
-    # because that is what gets printed and bound — the page count is a
-    # constraint of the object, not an outcome of how much story there was.
-    # Zero means the format has no physical extent.
-    page_count: int = 0
+    # There is deliberately no `page_count` here. It existed, set to 22 for the
+    # comic scope, on the reasoning that a page count is a constraint of the
+    # printed object rather than an outcome of how much story there was — and
+    # `page_band` built an 18-33 band around it. That inverted the pipeline's
+    # own rule that a container band answers to the source, and it failed in
+    # both directions on live runs: a short pitch padded itself to reach the
+    # floor, a long script dropped 356 lines to stay under the ceiling. An issue
+    # is as long as what it has to say; see the note above `RunPolicy.shot_band`.
+    #
     # Role prompt overlays live in agent_prompts/scope/<key>/<role_file>.
     prompt_overlay_dir: str = ""
 
@@ -238,30 +242,27 @@ class RunPolicy:
         floor = max(1, len(self.scope.act_shape))
         return floor, floor * 2
 
-    def page_band(self, sequences: int = 0) -> tuple[int, int]:
-        """Pages the issue runs, for formats with a physical extent.
-
-        The declared count is the format's — 22 pages is what gets printed and
-        bound. But a floor the source cannot fill is a floor that gets padded:
-        live output told a complete story in 13 pages, was held to a floor of 18,
-        and reached it by replaying five pages of its own middle. Every other
-        band here already clamps to what the source supports; this one did not,
-        which made the padding the compliant answer rather than a lapse.
-
-        So the floor is clamped by the story's own size — roughly a page and a
-        half per sequence — while the ceiling stays the format's. A short pitch
-        yields a short issue, and that reads as an honest page count instead of
-        a padded one.
-        """
-        count = self.scope.page_count
-        if not count:
-            return 0, 0
-        mid = max(1, round(count * self.freedom.density_multiplier))
-        floor, ceiling = max(1, round(mid * 0.8)), round(mid * 1.5)
-        if sequences > 0:
-            by_source = max(1, round(sequences * 1.5 * self.freedom.density_multiplier))
-            floor = min(floor, by_source)
-        return floor, ceiling
+    # There is deliberately no `page_band` here.
+    #
+    # It existed, built around a declared `page_count` of 22 — what gets printed
+    # and bound — and ran 18-33 around it. Two live runs show why a page budget
+    # is the wrong instrument for this form, and they fail in opposite
+    # directions. A 52-line pitch was held to the 18-page floor, told a complete
+    # story in 13, and reached 18 by replaying five pages of its own middle. A
+    # 479-line script was held to the 33-page ceiling and dropped 356 of its
+    # lines to stay inside it — reported as 356 errors, re-asked four times, and
+    # unfixable, because 479 lines do not go into 33 pages at any believable
+    # balloon density. Padding and dropping were both the *compliant* answer
+    # rather than a lapse.
+    #
+    # Both are one fault: a number taken from the format deciding a question
+    # only the story can answer. An issue is as long as what it has to say, so
+    # what bounds it comes from the source — every sequence drawn, every
+    # supplied line placed — and the page count is whatever that costs.
+    #
+    # A short film is the format that *should* be bounded, and it still is, by
+    # its scene and beat bands: committing to a length is what a short is, and
+    # compression against that commitment is its whole craft.
 
     def shot_band(self) -> tuple[int, int]:
         """How many shots a cut carries — the authored density in `cut` mode."""
@@ -692,7 +693,6 @@ SCOPES: dict[str, ScopePolicy] = {
         # pass that can see every page at once, and projected onto the graph.
         phase_plan=("world", "story", "enrich", "scenes", "pages", "package"),
         container_mode="pages",
-        page_count=22,
     ),
     "trailer": ScopePolicy(
         key="trailer",

@@ -82,6 +82,123 @@ class NormalizeTests(unittest.TestCase):
         self.assertEqual([n["id"] for n in nodes], ["ref_001", "ref_002"])
 
 
+class AssetAssignmentTests(unittest.TestCase):
+    """An uploaded image has to end up assigned to the nodes it depicts.
+
+    The world phase is the only one that sees the pixels, so an image it does
+    not write down produces nothing anywhere: the file sits in the sandbox, the
+    call carried it, and every later phase behaves exactly as it would have on a
+    run with no images at all. From the artifacts an unread image and an
+    unsupplied one are identical, which is what these remarks exist to break.
+    """
+
+    ASSETS = [
+        {"id": "asset_001", "path": "source/assets/asset_001.png", "source_file": "mei.png"},
+        {"id": "asset_002", "path": "source/assets/asset_002.jpg", "source_file": "shop.jpg"},
+    ]
+
+    def test_a_named_asset_resolves_to_its_id(self):
+        nodes, remarks = normalize_references(
+            [{"asset": "asset_001", "depicts": ["cast_mei"], "description": "red qipao"}],
+            {"cast_mei"},
+            self.ASSETS,
+        )
+        self.assertEqual(nodes[0]["asset"], "asset_001")
+        self.assertEqual([r["code"] for r in remarks], ["reference_asset_unread"])
+        self.assertEqual(remarks[0]["path"], "asset_002")
+
+    def test_the_original_filename_resolves_too(self):
+        """A model writes back whichever handle it was shown."""
+        for token in ("shop.jpg", "shop", "SHOP.JPG", "source/assets/asset_002.jpg"):
+            with self.subTest(token=token):
+                nodes, _ = normalize_references(
+                    [{"asset": token, "depicts": ["loc_shop"], "description": "a shopfront"}],
+                    {"loc_shop"},
+                    self.ASSETS,
+                )
+                self.assertEqual(nodes[0]["asset"], "asset_002")
+
+    def test_every_image_read_is_silent(self):
+        _, remarks = normalize_references(
+            [
+                {"asset": "asset_001", "depicts": ["cast_mei"], "description": "red qipao"},
+                {"asset": "asset_002", "depicts": ["loc_shop"], "description": "a shopfront"},
+            ],
+            {"cast_mei", "loc_shop"},
+            self.ASSETS,
+        )
+        self.assertEqual(remarks, [])
+
+    def test_an_image_no_reference_describes_is_reported(self):
+        _, remarks = normalize_references([], {"cast_mei"}, self.ASSETS)
+        self.assertEqual(
+            [r["code"] for r in remarks],
+            ["reference_asset_unread", "reference_asset_unread"],
+        )
+
+    def test_an_asset_this_run_never_uploaded_is_reported(self):
+        nodes, remarks = normalize_references(
+            [{"asset": "lin.png", "depicts": ["cast_mei"], "description": "a figure"}],
+            {"cast_mei"},
+            self.ASSETS,
+        )
+        self.assertIn("reference_asset_unknown", [r["code"] for r in remarks])
+        # Kept, because the observation is still true — it just says nothing
+        # about which picture it came off.
+        self.assertEqual(nodes[0]["asset"], "lin.png")
+
+    def test_a_reference_naming_no_image_is_reported(self):
+        """Without it, no image can be reported as read or unread."""
+        _, remarks = normalize_references(
+            [{"depicts": ["cast_mei"], "description": "red qipao"}], {"cast_mei"}, self.ASSETS
+        )
+        self.assertIn("reference_asset_unnamed", [r["code"] for r in remarks])
+
+    def test_nothing_is_checked_when_no_assets_are_supplied(self):
+        """A run with no images must not report every reference as unnamed."""
+        _, remarks = normalize_references(
+            [{"depicts": ["cast_mei"], "description": "red qipao"}], {"cast_mei"}
+        )
+        self.assertEqual(remarks, [])
+
+    def test_one_image_can_depict_several_cast(self):
+        nodes, remarks = normalize_references(
+            [
+                {
+                    "asset": "asset_001",
+                    "depicts": ["cast_mei", "cast_lin"],
+                    "description": "two women at a board",
+                },
+                {"asset": "asset_002", "kind": "style", "description": "lantern gold"},
+            ],
+            {"cast_mei", "cast_lin"},
+            self.ASSETS,
+        )
+        self.assertEqual(nodes[0]["kind"], "cast")
+        self.assertEqual(nodes[0]["depicts"], ["cast_mei", "cast_lin"])
+        self.assertEqual(remarks, [])
+
+    def test_the_dataclass_form_is_accepted(self):
+        """The caller hands over whatever the source grid is already holding."""
+        from storyatom.ingest.grid import AssetRef
+
+        nodes, remarks = normalize_references(
+            [{"asset": "mei.png", "depicts": ["cast_mei"], "description": "red qipao"}],
+            {"cast_mei"},
+            [
+                AssetRef(
+                    id="asset_001",
+                    kind="image",
+                    path="source/assets/asset_001.png",
+                    mime="image/png",
+                    source_file="mei.png",
+                )
+            ],
+        )
+        self.assertEqual(nodes[0]["asset"], "asset_001")
+        self.assertEqual(remarks, [])
+
+
 class RoutingTests(unittest.TestCase):
     """The point of the node is that it reaches the right agent and no other."""
 
