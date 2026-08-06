@@ -110,14 +110,33 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Branch pin: **`morpheus`** @ `1349dfcceedeef6268a23204a3c08b25992e0a78`
-  (*Merge pull request #21 from houseepoch/main* — authored units and knowledge
-  state, plus the dialogue contract: a supplied line is pointed at by `excerpt`
-  rather than retyped, resolved to the words actually said, placed on the panel
-  or shot that speaks it, and counted hop by hop so a dropped line is reported
-  instead of read as silence). Bump only via deliberate submodule update + MW
-  translate tests. Must match `STORY_ATOM_REF` in `Dockerfile` and the default
-  in `scripts/restore_story_atom.sh` for Railway.
+- Branch pin: **`morpheus`** @ `d17dcce181ffbfafa4ad509dd9d57cea543a5d9a`
+  (*Merge pull request #24 from houseepoch/main* — canonical naming, staging and
+  composition contracts on top of the authored-units / knowledge-state and
+  dialogue work of the previous pin). Bump only via deliberate submodule update
+  + MW translate tests. Must match `STORY_ATOM_REF` in `Dockerfile` and the
+  default in `scripts/restore_story_atom.sh` for Railway.
+- What this pin adds over `1349dfc` (28 commits). Every graph change is
+  **additive and optional** — `policy.py` is untouched, so `PHASE_ORDER` and
+  the per-scope plans below are unchanged, and MW reads the same file contract:
+  - Entities carry `aliases`: every other spelling the source uses (speaker
+    cues, short names, nicknames). Mechanical passes resolve source text to an
+    id through these, so a spelling that fits two entities resolves to neither
+    — a shared surname must not be listed on both.
+  - A location that is the inside of an object the story enters (a shuttle, a
+    carriage, a lift) carries `prop_id`, and the `prop_*` node carries
+    `location_id`; both nodes exist and point at each other.
+  - Frames may declare `position_sector` (which of six sectors the lens stands
+    in; omitted means the ordinary coverage setup opposite `facing_direction`)
+    and `cross_axis` (a deliberate 180-degree line cross). `axis_flags` reads
+    `cross_axis` exactly, so an *undeclared* 3-step camera jump between
+    consecutive frames of a beat is reported as `axis_crossed` rather than
+    passed through as intent.
+  - Agent prompt blocks are ordered by how often each changes, for prompt-cache
+    hits, and `beats` no longer pays twice for the same two blocks.
+  - The world prompt is tightened around the scout role, culture prose and
+    extras. Culture stays **agent-internal** — it feeds wardrobe authoring and
+    does not belong on the graph or in Studio.
 - **Railway carries no `STORY_ATOM_REF` service variable.** `railway.json`
   builds the Dockerfile, so the `ARG` default above is what deploys; a variable
   set in the Railway dashboard would silently override it and pin the image to
