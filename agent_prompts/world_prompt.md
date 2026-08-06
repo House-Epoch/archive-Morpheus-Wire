@@ -155,6 +155,70 @@ edges off — everyone inherits it — but the culture itself is still declared.
 ornament, fixture and dish by that culture's own name, never the nearest lookalike from a
 neighbouring one: that substitution is the most common way a specific world turns generic.
 
+### Dress comes out of the world you just built, not out of a period
+
+You have already written `era`, `advancements`, `principles`, and the geography. **Dress is what
+those look like on a body**, and deriving it from them is the difference between a specific world
+and a costume-hire catalogue. Ask, in order:
+
+1. **What is the climate and the terrain?** Heat and humidity produce bare skin, wrapped cloth and
+   bare feet; cold produces layers, fur, laced closures; wet produces oiled and waxed surfaces.
+2. **What can they actually make?** `advancements` decides this. A people who weave but do not dye
+   wear undyed fibre with pattern in the *weave*. A people who work metal put it at the closures.
+   No people wears a material their world cannot produce or trade for.
+3. **What does the work do to the body?** A fisher's dress is cut for wet rope and salt; a rider's
+   for the saddle; a scribe's for sitting still. Labour shapes silhouette more than fashion does.
+4. **What do they believe, and what does that forbid?** `principles` reaches the body here — what
+   must be covered, what must never be cut, what is worn only after an event. This is where `codes`
+   and `taboos` come from, and they are the most legible thing in a shot after the silhouette.
+
+**Write this expansively.** This is one of the few fields where richness costs nothing downstream
+and starving it costs everything: the wardrobe phase can only cut from what you write, so a thin
+register produces a thin costume in every shot that character appears in.
+
+### The body is part of the dress
+
+The four slots (`headware`, `top`, `bottoms`, `footware`) assume a clothed silhouette, and plenty of
+peoples are not. **A culture that wears little is not a culture with little to describe** — for them
+the visual information moves off the garment and onto the body, and it must still be written down or
+the character renders as a blank figure:
+
+- `aesthetic.ornament` — paint, ink, scarification, beadwork, cord, shell, bone, metal at the ear,
+  nose, lip, wrist and ankle. What is worn *on the skin* when little is worn over it.
+- `aesthetic.grooming` — how hair is cut, bound, braided, shaved, greased, feathered, coloured. For
+  a minimally-dressed people this is usually the single largest visual channel they have.
+- `codes` — the same markers, saying something: a pattern earned rather than chosen, a colour only
+  worn after a first hunt, an ornament that says married or bereaved or exiled.
+
+So `"top": "bare chest, ochre and white banding across the collarbone and down both arms"` is a
+complete answer and `"top": "none"` is not. Write the absence *and* what stands in its place.
+
+### The registers must be tellable apart
+
+Do not fill all four with variations of one outfit. **The test: could a viewer name the register
+from the silhouette alone, with the face hidden?** If `labor` and `everyday` differ only in an
+adjective, they are one register and you should write one. What usually separates them honestly:
+
+- **`everyday`** — what is worn with no occasion at all, including at home.
+- **`labor`** — cut and bound for a specific task, and *marked by that task*: worn through where the
+  tool sits, tied off where it would catch, protected where the work damages.
+- **`formal`** — what is worn to be *seen by people who matter*: more cloth, better material,
+  restraint or display depending on what this people value.
+- **`ceremonial`** — what is worn for the thing that happens once: the material nobody wears twice,
+  the ornament that is put on and taken off in one day, the paint applied by somebody else.
+
+Write only the registers the story actually visits — but write those completely. A register you name
+and leave vague is worse than one you omit, because phase 3 will point at it and find nothing.
+
+### When an image is supplied, read the culture off it
+
+Reference images arrive with the source and are **observed, not inferred**. Where a picture shows a
+people, take the silhouette, materials, ornament, grooming and palette from it and write them into
+`aesthetic` and `dress` in words — because the picture reaches no later phase and the words do.
+Where the image is silent, the prose decides; where the prose is silent, the image decides. Do not
+translate what you see into the nearest familiar garment name: describe the cut and material you are
+actually looking at, and give it this culture's own name.
+
 ## Cast
 
 **A cast member is anyone who interacts with the story.** Not just the people it is about — anyone

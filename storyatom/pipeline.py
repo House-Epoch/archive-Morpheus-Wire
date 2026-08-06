@@ -722,6 +722,12 @@ class PipelineOrchestrator:
                 + self.agents.read_prompt("culture_contract.md")
                 + "\n\nCULTURES (mandatory when people wear anything): emit a top-level `cultures` "
                 "array — siblings of `world`, exactly like cast and factions. One entry per people "
+                "Derive dress from the world you built — climate, what this people can make, what "
+                "their work does to the body, what their principles forbid — not from a period "
+                "label. Where a people wears little, the visual channel moves to aesthetic.ornament "
+                "and aesthetic.grooming (paint, ink, beadwork, how hair is bound) and those must be "
+                "written; 'none' in a slot with nothing standing in its place renders a blank "
+                "figure. Registers must be tellable apart by silhouette alone. "
                 "whose look the piece will show, each with `dress` filled in the same four slots "
                 "the wardrobe phase fills (headware/top/bottoms/footware) for the registers the "
                 "story visits: everyday, labor, formal, ceremonial. Edge every cast member to "
