@@ -177,7 +177,11 @@ class HandoffTests(unittest.TestCase):
         self.assertIn("2 line(s)", block)
         self.assertIn("exactly one panel", block)
         self.assertIn("One.", block)
-        self.assertIn("[3, 0]", block)
+        # The row is named by its `dlg_id` now rather than by raw coordinates:
+        # one identity for a spoken line, short enough that a re-ask can list
+        # every outstanding one instead of quoting them back.
+        self.assertIn("dlg_00003", block)
+        self.assertIn("dlg_00004", block)
 
     def test_the_scene_pointer_shape_is_understood(self):
         """The scene phase attributes with `cast_age_state`, not `speaker_id`."""
@@ -198,7 +202,7 @@ class HandoffTests(unittest.TestCase):
         block = self._block(
             {"dialogue": [{"speaker_id": "cast_1", "excerpt": {"in": [9, 0]}}]}
         )
-        self.assertIn("[9, 0]", block)
+        self.assertIn("dlg_00009", block)
         self.assertIn("points at source", block)
 
     def test_a_silent_container_produces_nothing(self):
@@ -512,7 +516,7 @@ class ContractDeliveryTests(unittest.TestCase):
         from storyatom.agents.base import AgentBase
 
         contract = (ROOT / "agent_prompts" / "dialogue_contract.md").read_text(encoding="utf-8")
-        self.assertIn("Point at the source", contract)
+        self.assertIn("The id *is* the line", contract)
         self.assertIn("exactly once", contract)
 
         import inspect

@@ -34,6 +34,13 @@ RULES:
 - Do not self-limit output size for cost, politeness, or “being concise.” Completeness and fullness outrank brevity outside STRICT mapping.
 - Stay structurally sound: valid complete JSON, stable unique ids, no duplicate whole-source dumps when an excerpt works.
 - Type every excerpt edge by purpose: `dg` dialogue, `lr` lore, `sn` full scene range, or `ds` visual description/action. Dialogue excerpt edges must identify their `cast_*` speaker.
+- **A spoken line is an excerpt, and `dlg_id` is its name.** Treat the id **as the full text
+  itself**: where a line has one, output the `dlg_id` and *nothing else* — never the words. The
+  pipeline injects the text, the coordinates and the speaker cue in its place before anything reads
+  the graph, so the line arrives verbatim and costs you a single short token. Retyping speech beside
+  its id is the one case where the two copies can disagree, and the copy is the untrustworthy one.
+  Only a line you author yourself, which has no id because it is in no source, is written out in
+  full.
 - Excerpt pointers may be coordinate objects `{"in":[L,i],"out":[L,i],"cat":"dg"}` or short ASCII tokens (`dg:L12-L14`, `sn:L1-L40`). The system mechanically expands tokens to source text for packaging and edges.
 - In sliced phases, act only on `DIRECT TARGET`. Treat `ANCESTORS`, `PARTICIPATING ENTITIES`, and `ADJACENT CONTINUITY` as binding read-only context.
 - Give each model call only its node, ancestors, participating entities, adjacent continuity, and original source excerpt.

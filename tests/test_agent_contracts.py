@@ -596,6 +596,64 @@ class StoryOwnsTheTellingTests(unittest.TestCase):
                 self.assertNotIn(field, schema["properties"])
 
 
+class TheDialogueContractNamesItsOwnBlocksTests(unittest.TestCase):
+    """The contract said "point at the source" and never said where the list was.
+
+    Two blocks carry the work — `## DIALOGUE INDEX` for the scene phase and
+    `## DIALOGUE TO PLACE` for beats, pages and cut — and the shared contract in
+    every system prompt named neither. An agent was told to place every line
+    without being told which block held them or that the heading count was a
+    denominator it owed back.
+    """
+
+    CONTRACT = (PROMPTS / "dialogue_contract.md").read_text(encoding="utf-8")
+
+    def test_it_names_the_blocks_the_phases_actually_receive(self) -> None:
+        for block in ("## DIALOGUE INDEX", "## DIALOGUE TO PLACE"):
+            with self.subTest(block=block):
+                self.assertIn(block, self.CONTRACT)
+
+    def test_the_block_names_match_what_the_code_emits(self) -> None:
+        from storyatom.ingest.excerpts import format_dialogue_index
+        from storyatom.pipeline import PipelineOrchestrator as P
+
+        index = format_dialogue_index(
+            [{"line": 12, "speaker": "LYRA", "said": "It's warm.",
+              "excerpt": {"in": [12, 0], "out": [12, 0]}}]
+        )
+        self.assertIn("## DIALOGUE INDEX", index)
+        worklist = P._dialogue_to_place(
+            {"dialogue": [{"line": "It's warm.", "speaker_id": "cast_lyra",
+                           "excerpt": {"in": [12, 0], "out": [12, 0]}}]},
+            unit="panel",
+        )
+        self.assertIn("## DIALOGUE TO PLACE", worklist)
+
+    def test_it_states_the_count_as_a_denominator(self) -> None:
+        self.assertIn("denominator", self.CONTRACT)
+
+    def test_it_says_to_size_the_containers_from_the_line_count(self) -> None:
+        """Choosing the shape first is how a piece loses its script."""
+        self.assertIn("Size the containers from the line count", self.CONTRACT)
+
+    def test_an_overflow_must_be_declared_rather_than_dropped(self) -> None:
+        self.assertIn("do not quietly drop them", self.CONTRACT)
+        self.assertIn("assumptions", self.CONTRACT)
+
+    def test_every_role_receives_all_of_it(self) -> None:
+        import sys
+
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from audit_prompt_cache import ROLES, offline_agent, role_system
+
+        agent = offline_agent()
+        for name, role_file, example, _provider in ROLES:
+            system = role_system(agent, role_file, example, "balanced", "full-feature")
+            with self.subTest(role=name):
+                self.assertIn("## DIALOGUE TO PLACE", system)
+                self.assertIn("do not quietly drop them", system)
+
+
 class ReferenceImagesAreAskedForTests(unittest.TestCase):
     """Images reach world and story; nothing told either phase to look at them.
 

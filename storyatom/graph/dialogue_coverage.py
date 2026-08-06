@@ -107,6 +107,13 @@ def line_key(line: Any) -> str | None:
     """
     if not isinstance(line, dict):
         return None
+    # The id, when the line has one. It is the source's own identity for that
+    # utterance, so it survives a reword, tells two identical lines from one
+    # speaker apart, and lets a re-ask name what is missing instead of quoting
+    # it back. Text remains the fallback for authored lines, which have no id.
+    dlg_id = line.get("dlg_id") or line.get("dialogue_id")
+    if isinstance(dlg_id, str) and dlg_id.strip():
+        return dlg_id.strip().lower()
     # Two attribution shapes, both first-class. A panel or an event names the
     # speaker with `speaker_id`; the scene phase names them inside
     # `cast_age_state`, which is the pointer it edges every quoted line to.

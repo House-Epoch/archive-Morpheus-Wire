@@ -4,16 +4,42 @@ Three rules govern every spoken line in this pipeline, whatever phase you are.
 
 ---
 
-## 1. Point at the source. Do not retype it.
+## 0. Where your lines are
 
-Where the source supplies a line, **give the coordinates and leave `line` out**. The pipeline resolves
-the text from the grid before anything reads it.
+Every spoken line in the source has already been **found for you, mechanically**, and handed over as
+a list. You are never searching for dialogue; you are routing it. Two blocks carry it, and which one
+you get depends on your phase:
+
+- **`## DIALOGUE INDEX (N spoken lines in the source)`** — the whole manuscript's speech, one row
+  per line: `dlg_id | L<grid line> | <speaker cue> | <the words>`. The scene phase gets this.
+- **`## DIALOGUE TO PLACE (N line(s))`** — the lines *your specific container* already owns:
+  `dlg_id | <speaker id> | <the words>`, with a count in the heading. The beat, page and cut phases
+  get one of these per scene or sequence. These are not a suggestion and not context: they are a
+  worklist, and the heading number is the number you owe back.
+
+**The `dlg_id` in the left column is the line.** Return it and the pipeline supplies the rest.
+
+**The count in the heading is your denominator.** It was computed before your call was made, so it
+does not move because you found the material hard to fit.
+
+If you receive neither block, the source has no located speech and any dialogue is yours to author
+under your freedom tier.
+
+---
+
+## 1. The id *is* the line. Do not retype it.
+
+Dialogue is a form of excerpting, and `dlg_id` is the name of that excerpt. Where the source
+supplies a line, **give the id and leave `line` out**. The pipeline resolves the words, the
+coordinates and the speaker cue from the grid before anything reads them.
 
 ```json
-{"speaker_id": "cast_lila", "speaker_name": "Lila Chen", "excerpt": {"in": [12, 0], "out": [12, 48]}}
+{"speaker_id": "cast_lila", "speaker_name": "Lila Chen", "dlg_id": "dlg_00012"}
 ```
 
-That is a complete line. You do not write the words.
+That is a complete line. You do not write the words — treat `dlg_00012` **as** the sentence it
+names. Raw coordinates still work and mean the same line, but the id is shorter, it is what the
+index and every worklist give you, and it is what a re-ask names when something is missing.
 
 Two reasons, and the second matters more than the first:
 
@@ -89,3 +115,29 @@ Before you close the JSON:
 - A line you reword counts as lost, because the check compares the text and the source still holds
   the original.
 - Silence is a real choice and needs no line. Losing a line is not silence.
+
+### Size the containers from the line count, before you build them
+
+The number of containers you make is what decides whether the lines fit, and you choose that
+*after* you have been told how many lines there are. So do the arithmetic first:
+
+> lines in `## DIALOGUE TO PLACE` ÷ lines a container can carry = containers this material needs
+
+Then build that many. A dense exchange is a denser page, more events, more shots — not the same
+structure with two thirds of the talking dropped. Choosing the shape first and discovering the
+dialogue does not fit is how a piece silently loses its script, and it is the single most common way
+speech disappears in this pipeline.
+
+### If they genuinely will not fit, say so — do not quietly drop them
+
+A scope band can cap the containers below what the volume needs. When that happens you are in a
+real conflict, and there is exactly one honest way through it:
+
+1. **Fill to the ceiling first.** Use the full per-container budget before concluding anything is
+   impossible. Placing far below the budget and calling it a constraint is not a constraint.
+2. **Then declare what you left out**, in `assumptions`: how many lines, and on what principle you
+   selected — "kept the load-bearing exchanges, dropped overlapping chatter in the market scene".
+
+A declared selection is an editorial decision a reader can review. An undeclared one is
+indistinguishable from a failure, because a silent moment and a moment that lost its line are the
+same picture — which is exactly why nothing downstream can catch it for you.

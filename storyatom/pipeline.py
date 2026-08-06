@@ -416,17 +416,25 @@ class PipelineOrchestrator:
             at = excerpt.get("in")
             if not said and not at:
                 continue
+            dlg = entry.get("dlg_id") or (
+                f"dlg_{at[0]:05d}" if isinstance(at, list) and at and isinstance(at[0], int) else None
+            )
             rows.append(
-                "%s | %s | %s" % (at or "-", speaker or "-", said[:160] or "(points at source)")
+                "%s | %s | %s"
+                % (dlg or at or "-", speaker or "-", said[:160] or "(points at source)")
             )
         if not rows:
             return ""
         return (
             f"\n## DIALOGUE TO PLACE ({len(rows)} line(s))\n"
             f"Every one of these belongs on exactly one {unit}. They are already yours — the source "
-            "supplied them and this container was given them. Point at each with its coordinates and "
-            f"the words are filled in for you; a line you leave off every {unit} is absent from the "
-            "finished piece.\n" + "\n".join(rows) + "\n"
+            "supplied them and this container was given them. Each row is "
+            "`dlg_id | speaker | the words`.\n"
+            "**Return the `dlg_id` and nothing else** — `\"dlg_id\": \"dlg_00025\"` — and the "
+            "pipeline fills in the words and the coordinates. Do not retype the text.\n"
+            f"The count above is what you owe back. A line you leave off every {unit} is absent "
+            "from the finished piece, and a silent moment looks exactly like one that lost its "
+            "line.\n" + "\n".join(rows) + "\n"
         )
 
     def _dialogue_index_block(self) -> str:
