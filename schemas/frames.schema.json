@@ -226,6 +226,18 @@
           "type": "string",
           "description": "Wire/compat facing enum: northwest|north|northeast|southeast|south|southwest — maps to camera_facing_direction"
         },
+        "position_sector": {
+          "type": "string",
+          "enum": [
+            "northwest",
+            "north",
+            "northeast",
+            "southeast",
+            "south",
+            "southwest"
+          ],
+          "description": "Optional — which of the six sectors the lens stands in. Omitted, the lens is taken to stand opposite its facing_direction, outside the far ring, looking back across the space (the ordinary coverage setup). Read by resolve_placement_in_frame to place the lens before taking bearings."
+        },
         "sublocation_view": {
           "type": "object",
           "description": "Compatibility mirror of camera_facing_direction (pipeline-filled)",
@@ -322,6 +334,10 @@
     "time_of_day": {
       "type": "string",
       "description": "Deterministically mapped from parent beat when omitted"
+    },
+    "cross_axis": {
+      "type": "boolean",
+      "description": "Agent-declared: this shot deliberately crosses the 180-degree line from the previous setup (3 direction-steps from the previous frame's camera facing). axis_flags checks exactly this field — an undeclared 3-step jump between consecutive frames of a beat is flagged as axis_crossed, so a deliberate cross must say so to be told apart from a mistake."
     },
     "assigned_by_beat": {
       "type": "object",

@@ -342,6 +342,32 @@ mirrors come back populated.
 *Applied in `schemas/frames_response_example.json` + the frames call site. Locked by
 `tests/test_prompt_cache_order.py::FramesResponseShapeTests`.*
 
+**The saving was only half-collected, because the role prompt still taught the shape.**
+Trimming the schema example did nothing about `frame_agent.md`, which went on instructing
+the agent to "**Also mirror into** `entities_visible` … `props_visible`", to "Echo exact
+ids" under a heading marked *mandatory*, and — in a full `OUTPUT JSON shape` block — to
+demonstrate both. Counted on the assembled frames system message, `entities_visible`
+appeared four times and `parent_beat_id` four times, three of those as instructions to
+emit. The call directive said *author only* `shot_description`, `camera` and `visible`,
+so one system message carried both answers and the model was left to pick. The role
+prompt now defers to the COMPOSITION CONTRACT's ownership table and names those fields
+only to forbid them.
+
+**The contract costs cached input to save output, which is a good trade at 100:1.**
+`agent_prompts/composition_contract.md` adds ~5.2 KB to the shared stack — one cache
+write per run, ~1,313 tokens at cached-input rates on each call thereafter. A single
+suppressed mirror saves ~272 output tokens, and an output token is worth 100 cached input
+tokens, so the contract pays for itself if the mirror would have been emitted on **one
+call in twenty**. It also grounds two checkers that were previously ungrounded: `axis_flags`
+graded frames against a 180-degree rule, and `eyeline_flags` against an eyeline rule, that
+appeared in no prompt — and `cross_axis`, the field that declares a deliberate crossing,
+existed only inside the checker, so no agent could ever set it. Both rules are now stated
+in the same six-direction step arithmetic the checkers measure in, and `cross_axis` is in
+the schema. Locked by `tests/test_composition_contract.py`, which asserts the contract's
+direction enum, step table and focal-length figures against `DIRECTION_ENUM`,
+`sector_offset` and `field_of_view` — a prompt that describes the code is a second copy of
+the code, and the failure mode of a second copy is drift.
+
 Two things follow, and the second is the one that matters:
 
 - **Input** drops by ~2.6 KB per frame call (the demonstration nobody should copy).

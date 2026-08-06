@@ -47,26 +47,14 @@ Your job is **visual shot prose + structured visible/camera fields**. The pipeli
   placement, plus derived `screen_position`, `facing_to_lens` and `in_shot`
 
 ## Staging is inherited, not authored (binding)
-Cast blocking belongs to the **beat**. The camera moving is not the cast moving, so a frame never
-re-decides where anyone stands — that is what makes consecutive frames of one beat agree.
+The **COMPOSITION CONTRACT** above owns this in full: blocking belongs to the beat,
+`camera.facing_direction` is your one spatial decision, every screen relation follows from it
+deterministically, and the six-direction step arithmetic is how the axis and eyeline rules are
+measured. Read it as your camera grammar.
 
-**Your only spatial decision is `camera.facing_direction`.** Everything else about who is where
-follows from it deterministically:
-
-- `screen_position` — bearing from the lens to them, against where the lens points
-- `facing_to_lens` — front / three-quarter / profile / back
-- `in_shot` — whether that bearing falls inside the lens angle
-- `distance_from_lens` — depth order within the shot
-
-`camera.position_sector` is optional. Left out, the lens is taken to stand opposite its
-facing and look back across the space — the ordinary coverage setup, which frames subjects
-on both sides of the room. Set it only when the shot needs the camera somewhere specific
-(e.g. tight in a corner, or shooting past someone standing behind the lens).
-
-Stage context supplies the resolved placements. Write prose that **describes** that geometry.
-If it says a character is at screen left with their back to the lens, do not write them facing camera
-on the right. When no beat staging is supplied, the pipeline says so in the call and you author
-`position: {depth, facing, pose}` on each visible cast as a fallback — it is kept as-is.
+What is specific to you here: stage context supplies the **resolved** placements. Write prose that
+*describes* that geometry rather than restating or contradicting it. If it says a character stands
+screen-left with their back to the lens, do not write them facing camera on the right.
 
 Do not invent dialogue — focus on what the camera sees. Describe the shot consistently with the event’s assigned sub_location and the six directional views supplied in context.
 
@@ -113,7 +101,9 @@ exactly this reason: the lead had no night state of her own, and that id describ
 { "prop_id": "prop_*", "state_id": "state_*", "note": "optional framing note" }
 ```
 
-Also mirror into `entities_visible` (cast) and `props_visible` (prop_state list) for compatibility.
+Do **not** mirror these into `entities_visible` / `props_visible`. The pipeline builds both from
+`visible`, so a mirror you write is paid output that is then overwritten — and where your two copies
+disagree, the mirror is discarded without telling anyone.
 
 ## Camera facing → sublocation view (binding)
 Emit facing on `camera` (wire). Pipeline builds the first-class edge:
@@ -139,43 +129,18 @@ Emit facing on `camera` (wire). Pipeline builds the first-class edge:
 ```
 `view` is a **selection** among the six sublocation directional views supplied in stage context. Do not invent view prose — the pipeline edges description from location enrich.
 
-## Parent linkage (mandatory)
-- Echo exact ids: `event_id`, `parent_beat_id`, `parent_scene_id` from context.
+## What you return
 
-OUTPUT JSON shape (visual fields — dialogue/time_of_day/assigned space/view edge filled by the pipeline):
-{
-  "event_id": "evt_beat_scene_001_001_001",
-  "parent_beat_id": "beat_scene_001_001",
-  "parent_scene_id": "scene_001",
-  "shot_description": "full prose — what is happening, visible cast/props, blocking, camera angle/focus/focal length, camera facing direction",
-  "visible": {
-    "cast_age_state": [{
-      "cast_id": "cast_*",
-      "age_id": "age_*",
-      "state_id": "state_*",
-      "action": "string",
-      "interaction_with": {"cast": ["cast_*"], "environment": "string", "prop": ["prop_*"]},
-      "appearance_note": "string"
-    }],
-    "prop_state": [{
-      "prop_id": "prop_*",
-      "state_id": "state_*",
-      "note": "string"
-    }]
-  },
-  "entities_visible": [{
-    "cast_id": "cast_*",
-    "age_id": "age_*",
-    "state_id": "state_*",
-    "action": "string",
-    "interaction_with": {"cast": ["cast_*"], "environment": "string", "prop": ["prop_*"]},
-    "appearance_note": "string"
-  }],
-  "props_visible": [{"prop_id": "prop_*", "state_id": "state_*"}],
-  "camera": {
-    "angle": "string",
-    "focus": "string",
-    "focal_length": "string",
-    "facing_direction": "north"
-  }
-}
+**`shot_description`, `camera`, `visible` — and nothing else.** The `## SCHEMA EXAMPLE` block that
+follows is the shape contract; match it exactly.
+
+Do not author the ids. `event_id`, `parent_beat_id` and `parent_scene_id` are stamped by the
+pipeline, which knows which node it asked you about — echoing them back is paid output for a value
+you cannot affect. The same goes for `atmosphere`, `time_of_day`, `camera_facing_direction`,
+`assigned_by_beat`, `dialogue_block`, `description_edges`, and the `entities_visible` /
+`props_visible` mirrors. The COMPOSITION CONTRACT's ownership table is the full list.
+
+One optional field beyond the schema example: set **`"cross_axis": true`** at the top level when
+this shot deliberately crosses the line from the previous setup — 3 direction-steps from the
+previous frame's facing. Declared, it reads as a decision; undeclared, it is flagged and cannot be
+told apart from a mistake.

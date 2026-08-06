@@ -128,6 +128,17 @@ class AgentBase:
                 # on while writing a single scene.
                 effective.directive_block(),
                 self.read_prompt("atmosphere_contract.md"),
+                # The same argument as the dialogue contract below, applied to
+                # the camera. Blocking is decided at the beat and the lens at
+                # the frame, and every relation between them is computed — but
+                # that split was stated nowhere, so each role prompt carried its
+                # own fragment of it and none carried the grammar. `axis_flags`
+                # and `eyeline_flags` graded frames against a 180-degree rule and
+                # an eyeline rule that appeared in no prompt, and `cross_axis` —
+                # the field that declares a deliberate cross — existed only in
+                # the checker. One contract in the stable prefix, in the same
+                # six-direction units the checkers measure in.
+                self.read_prompt("composition_contract.md"),
                 # Every phase that can carry a spoken line gets the same three
                 # rules — point at source rather than retyping it, place a line
                 # on the moment that speaks it, lose none of them. Kept as one
