@@ -1503,6 +1503,27 @@ def make_project_tool_executor(
             raise FileNotFoundError("narrative graph not found")
         return store.load()
 
+    def _discovery_graph() -> Any:
+        """Read-only graph for frame discovery, on either schema.
+
+        Legacy projects keep the real GraphStore. Direct-v5 projects — which
+        never write narrative_graph.json — get the attribute-compatible view
+        from pipeline.agent.graph_read_v5 instead of a FileNotFoundError.
+
+        Kept separate from `_load_graph_store` on purpose: that function still
+        backs write paths (`_refresh_manifest_projection` → `materialize_all`)
+        which must not be handed a synthesized graph. Read tools call this;
+        writers keep calling the store and keep failing loudly on v5 rather
+        than silently materializing the wrong shape.
+        """
+        payload = load_graph_v5(project_root)
+        if is_direct_graph(payload):
+            from pipeline.agent.graph_read_v5 import build_read_view
+            from pipeline.graph.v5.models import NarrativeGraphV5
+
+            return build_read_view(NarrativeGraphV5.model_validate(payload))
+        return _load_graph_store()
+
     def _authoritative_graph_payload() -> dict[str, Any]:
         graph_v5 = load_graph_v5(project_root)
         if is_direct_graph(graph_v5):
@@ -2237,7 +2258,7 @@ def make_project_tool_executor(
         user_request: str = "",
         max_frames: int | None = None,
     ) -> str:
-        graph = _load_graph_store()
+        graph = _discovery_graph()
         max_count = max(1, int(max_issues or 20))
         issues, checked_ids = _collect_storyboard_issues(
             graph, scene_id=scene_id, max_issues=max_count
@@ -2283,7 +2304,7 @@ def make_project_tool_executor(
         )
 
     def _audit_project(max_issues: int | None = None, scene_id: str | None = None) -> str:
-        graph = _load_graph_store()
+        graph = _discovery_graph()
         issues, checked_ids = _collect_storyboard_issues(
             graph,
             scene_id=scene_id,
@@ -3053,7 +3074,7 @@ def make_project_tool_executor(
         return json.dumps(results, ensure_ascii=False, indent=2)
 
     def _get_frame_context_tool(frame_id: str) -> str:
-        graph = _load_graph_store()
+        graph = _discovery_graph()
         context = get_frame_context(graph, frame_id)
         return json.dumps(context, ensure_ascii=False, indent=2, default=str)
 
@@ -3070,7 +3091,7 @@ def make_project_tool_executor(
         direction: str = "out",
         max_results: int | None = None,
     ) -> str:
-        graph = _load_graph_store()
+        graph = _discovery_graph()
         direction_normalized = str(direction or "out").strip().lower()
         if direction_normalized not in {"out", "in", "both"}:
             raise ValueError(f"unsupported relation direction: {direction}")
@@ -3157,7 +3178,7 @@ def make_project_tool_executor(
         target = str(entity_id or "").strip()
         if not target:
             raise ValueError("entity_id is required")
-        graph = _load_graph_store()
+        graph = _discovery_graph()
         frames = getattr(graph, "frames", None) or {}
         scene_filter = str(scene_id or "").strip()
         matches: list[dict[str, Any]] = []
@@ -3228,7 +3249,7 @@ def make_project_tool_executor(
         raw = str(text or "").strip()
         if not raw:
             raise ValueError("text is required")
-        graph = _load_graph_store()
+        graph = _discovery_graph()
         order = _ordered_frame_ids(graph)
         kind_filter = str(kind or "").strip().lower() or None
 
@@ -3323,7 +3344,7 @@ def make_project_tool_executor(
 
     def _get_project_index() -> str:
         """Cheap orienting table-of-contents read (counts, id lists, rollups)."""
-        graph = _load_graph_store()
+        graph = _discovery_graph()
         order = _ordered_frame_ids(graph)
         frames = getattr(graph, "frames", None) or {}
         cast = getattr(graph, "cast", None) or {}
@@ -3412,7 +3433,7 @@ def make_project_tool_executor(
         top = matches[0]
         top_type, top_id = str(top.get("type")), str(top.get("id"))
         if top_type in ("scene", "beat"):
-            graph = _load_graph_store()
+            graph = _discovery_graph()
             beat = (getattr(graph, "beats", None) or {}).get(top_id)
             frame_ids = list(getattr(beat, "frame_ids", None) or []) if beat is not None else []
             if not frame_ids:
@@ -3432,7 +3453,7 @@ def make_project_tool_executor(
         confirm the references resolve, and describe exactly what would be touched
         BEFORE any mutation."""
         refs = [str(r).strip() for r in (target_refs or []) if str(r).strip()]
-        order = _ordered_frame_ids(_load_graph_store())
+        order = _ordered_frame_ids(_discovery_graph())
         order_index = {fid: i for i, fid in enumerate(order)}
         resolved: set[str] = set()
         per_ref: list[dict[str, Any]] = []
@@ -3475,7 +3496,7 @@ def make_project_tool_executor(
             raise ValueError("frame_ids is required")
         expect = expect if isinstance(expect, dict) else {}
         contains = str(expect.get("shot_description_contains") or "").strip().lower()
-        graph = _load_graph_store()
+        graph = _discovery_graph()
         frames = getattr(graph, "frames", None) or {}
         verified: list[dict[str, Any]] = []
         failed: list[dict[str, Any]] = []
@@ -4045,7 +4066,7 @@ def make_project_tool_executor(
                     return cached["frames"]
         except (OSError, json.JSONDecodeError):
             pass
-        corpus = _build_search_corpus(_load_graph_store())
+        corpus = _build_search_corpus(_discovery_graph())
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(
