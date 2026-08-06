@@ -5,7 +5,7 @@ conditioning image on its way to r2v, which is also why it is capped at 1K.
 A comic page is the opposite — it is the deliverable, the only output a reader
 looks at directly, and nothing downstream consumes it.
 
-`RESOLUTION_SPECS` already knew that (`comic_page` is 3:4 / 4K). The MODEL
+`RESOLUTION_SPECS` already knew that (`comic_page` is its own shape). The MODEL
 chain did not: `FrameHandler.generate` branched the spec on `reference_mode`
 but passed `self.handler_name` to `_run_model_chain`, so every page was drawn
 at print proportions and top resolution on the economy tier.
@@ -30,18 +30,80 @@ from pipeline.ensemble.spend import _price, _stage_route_primary, build_spend_pl
 from pipeline.handlers.models import MODEL_ROUTES, RESOLUTION_SPECS
 
 
-def test_the_page_route_is_the_full_model_and_the_frame_route_is_not() -> None:
-    assert MODEL_ROUTES["comic_page"].primary == "google/nano-banana-2"
+def test_the_page_route_is_its_own_model_and_the_frame_route_is_not() -> None:
+    assert MODEL_ROUTES["comic_page"].primary == "openai/gpt-image-2"
     assert MODEL_ROUTES["frame"].primary == "google/nano-banana-2-lite"
-    # Both keep the same rescue tier, so a capacity failure behaves as before.
-    assert MODEL_ROUTES["comic_page"].fallback == ["google/nano-banana-pro"]
+    # The nano-banana tiers stay behind it, so an outage still produces an
+    # issue rather than none.
+    assert MODEL_ROUTES["comic_page"].fallback == [
+        "google/nano-banana-2",
+        "google/nano-banana-pro",
+    ]
 
 
-def test_the_page_spec_is_print_shaped_and_top_tier() -> None:
+def test_the_page_spec_is_the_portrait_that_model_offers() -> None:
     spec = RESOLUTION_SPECS["comic_page"]
-    assert (spec.aspect_ratio, spec.resolution) == ("3:4", "4K")
+    # GPT Image 2's aspect_ratio accepts 1:1, 3:2 and 2:3 and nothing else, so
+    # the 3:4 US comic trim this lane used to ask for is not reachable on the
+    # model that now draws it. 2:3 is the nearest portrait.
+    assert spec.aspect_ratio == "2:3"
+    assert spec.aspect_ratio in {"1:1", "3:2", "2:3"}
+    # `quality` is GPT Image 2's tier knob and this lane takes the top one;
+    # `resolution` stays for the nano-banana fallbacks, which have one.
+    assert spec.quality == "high"
+    assert spec.resolution == "4K"
     # The frame lane is deliberately different; this is not a global bump.
     assert RESOLUTION_SPECS["frame"].resolution == "1K"
+
+
+def test_gpt_image_2_keeps_the_quality_tier_and_loses_the_resolution() -> None:
+    from pipeline.handlers.base import adapt_input_for_model
+
+    adapted = adapt_input_for_model(
+        "openai/gpt-image-2",
+        {"prompt": "a page", "aspect_ratio": "2:3", "quality": "high", "resolution": "4K"},
+    )
+
+    assert adapted["quality"] == "high"
+    assert adapted["aspect_ratio"] == "2:3"
+    assert "resolution" not in adapted
+
+
+def test_the_fallback_models_never_see_the_quality_tier() -> None:
+    """A stray input key is a rejected prediction, not an ignored one.
+
+    `quality` belongs to GPT Image 2, and these models are this route's
+    fallback — so it reaches them on every page the primary could not draw.
+    """
+    from pipeline.handlers.base import adapt_input_for_model
+
+    for model in ("google/nano-banana-2", "google/nano-banana-2-lite", "google/nano-banana-pro"):
+        adapted = adapt_input_for_model(
+            model,
+            {"prompt": "a page", "aspect_ratio": "2:3", "quality": "high", "resolution": "4K"},
+        )
+        assert "quality" not in adapted, model
+        assert adapted["resolution"] == "4K", model
+
+
+def test_the_local_sentinel_path_knows_the_page_shape() -> None:
+    """Without an entry the local path silently returns a landscape size."""
+    from pipeline.handlers.frame import LOCAL_FRAME_RENDER_SIZES
+
+    spec = RESOLUTION_SPECS["comic_page"]
+    width, height = LOCAL_FRAME_RENDER_SIZES[(spec.aspect_ratio, spec.resolution)]
+
+    assert height > width
+    # Exactly 2:3, not merely portrait.
+    assert width * 3 == height * 2
+
+
+def test_every_page_size_entry_matches_the_ratio_it_is_keyed_by() -> None:
+    from pipeline.handlers.frame import LOCAL_FRAME_RENDER_SIZES
+
+    for (ratio, _resolution), (width, height) in LOCAL_FRAME_RENDER_SIZES.items():
+        left, right = (int(part) for part in ratio.split(":"))
+        assert width * right == height * left, ratio
 
 
 def test_every_routed_model_has_a_rate_card_row() -> None:
@@ -56,7 +118,7 @@ def test_every_routed_model_has_a_rate_card_row() -> None:
 @pytest.mark.parametrize(
     ("stage", "expected"),
     [
-        ("pages", "google/nano-banana-2"),
+        ("pages", "openai/gpt-image-2"),
         ("frames", "google/nano-banana-2-lite"),
         ("references", "google/nano-banana-2-lite"),
     ],
@@ -68,7 +130,7 @@ def test_each_image_stage_resolves_its_own_route_model(stage: str, expected: str
 def test_a_page_is_priced_dearer_than_a_frame() -> None:
     # Not a magic number: the page ceiling must track the page route's own
     # rate-card row, so a model migration cannot leave a stale ceiling.
-    page_row = FALLBACK_PRICING[("replicate", "google/nano-banana-2")]
+    page_row = FALLBACK_PRICING[("replicate", "openai/gpt-image-2")]
     assert _price("pages") == pytest.approx(page_row.per_call_usd * 2)
     assert _price("pages") > _price("frames")
 
@@ -103,6 +165,6 @@ def test_the_plan_names_the_model_the_page_call_actually_runs(tmp_path: Path) ->
     graph = NarrativeGraphV5.model_validate(payload)
 
     plan = build_spend_plan(graph, "pages", project_dir=tmp_path, scopes=("comic",))
-    assert plan.model == "google/nano-banana-2"
+    assert plan.model == "openai/gpt-image-2"
     assert plan.provider == "replicate"
     assert plan.unit_max_usd == _price("pages")

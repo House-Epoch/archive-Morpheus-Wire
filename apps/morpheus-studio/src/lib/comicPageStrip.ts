@@ -11,12 +11,14 @@ import type { ComicPage } from '../types';
 export const COMPACT_PAGE_HEIGHT = 92;
 export const EXPANDED_PAGE_HEIGHT = 156;
 
-// A comic page is generated at 3:4 and printed at 3:4
-// (RESOLUTION_SPECS "comic_page", pipeline/handlers/models.py). Sizing it like
-// a 16:9 frame would letterbox every page in the strip, and the older 9:16
-// tile pillarboxed it.
-const PAGE_ASPECT_W = 3;
-const PAGE_ASPECT_H = 4;
+// A comic page is generated at 2:3 (RESOLUTION_SPECS "comic_page",
+// pipeline/handlers/models.py) — the portrait GPT Image 2 offers, since its
+// aspect_ratio takes 1:1, 3:2 and 2:3 and the 3:4 US trim this lane used to
+// ask for is not reachable on the model that draws it. Sizing the tile like a
+// 16:9 frame would letterbox every page, and the older 9:16 tile pillarboxed
+// it; a tile that disagrees with the render is the same bug either way.
+const PAGE_ASPECT_W = 2;
+const PAGE_ASPECT_H = 3;
 
 export function pageWidthForHeight(height: number): number {
   return Math.round((height * PAGE_ASPECT_W) / PAGE_ASPECT_H);

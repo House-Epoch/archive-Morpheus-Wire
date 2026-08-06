@@ -74,15 +74,20 @@ def test_conditioning_image_stages_price_off_nano_banana_2_lite():
         assert _price(stage) == pytest.approx(0.068)
 
 
-def test_a_comic_page_prices_off_the_full_model():
-    """$0.039 primary x one retry = $0.078/unit.
+def test_a_comic_page_prices_off_the_model_that_draws_it():
+    """$0.25 primary x one retry = $0.50/unit.
 
     A page is the deliverable, not a conditioning image: it renders through the
-    `comic_page` route on nano-banana-2 at 3:4/4K. Pricing it off the frame
-    route quoted the lite rate for a call that never runs lite, and made
-    plan-vs-actual reconciliation name the wrong model.
+    `comic_page` route on GPT Image 2 at 2:3, top quality tier. Pricing it off
+    the frame route quoted the lite rate for a call that never runs lite, and
+    made plan-vs-actual reconciliation name the wrong model.
+
+    Derived from the route's own rate-card row rather than restated, so a model
+    migration cannot leave a stale ceiling behind — which is the whole point of
+    this file.
     """
-    assert _price("pages") == pytest.approx(0.078)
+    page_row = FALLBACK_PRICING[("replicate", MODEL_ROUTES["comic_page"].primary)]
+    assert _price("pages") == pytest.approx(page_row.per_call_usd * _IMAGE_RETRY_HEADROOM)
     assert _price("pages") > _price("frames")
 
 

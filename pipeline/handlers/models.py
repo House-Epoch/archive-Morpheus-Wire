@@ -74,9 +74,13 @@ MODEL_ROUTES: dict[str, ModelRoute] = {
     # picks the route by the same name it picks RESOLUTION_SPECS by -- the two
     # used to disagree, so a page was drawn at page proportions and 4K on the
     # economy model.
+    # GPT Image 2 draws the page; the nano-banana tiers stay as fallback so an
+    # outage still produces an issue rather than none. Pages are the one lane
+    # where the model choice is the product — a reader looks at this image
+    # directly and at nothing else the pipeline makes.
     "comic_page": ModelRoute(
-        primary="google/nano-banana-2",
-        fallback=["google/nano-banana-pro"],
+        primary="openai/gpt-image-2",
+        fallback=["google/nano-banana-2", "google/nano-banana-pro"],
     ),
     "video_clip": ModelRoute(
         primary="xai/grok-imagine-r2v",
@@ -127,10 +131,16 @@ RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
     # the 1K cap above exists to keep frames inside the r2v payload limit, and
     # a page is never sent to r2v. It is also the only output a reader looks at
     # directly, at print proportions rather than screen ones.
-    # 3:4 is the comic page proportion (roughly US trim, 6.625" x 10.25"),
-    # not the 9:16 a phone screen wants — a page is read as a page, and the
-    # extra width is what makes a multi-panel tier legible.
-    "comic_page": ResolutionSpec(aspect_ratio="3:4", resolution="4K"),
+    # 2:3 is the page proportion GPT Image 2 offers: its aspect_ratio accepts
+    # 1:1, 3:2 and 2:3 and nothing else, so the 3:4 US trim this lane used to
+    # ask for is not reachable on the model that now draws it. 2:3 is the
+    # nearest portrait — slightly taller and narrower than a comic trim, still
+    # wide enough for a multi-panel tier to read.
+    #
+    # `quality` is GPT Image 2's tier knob, and it has no `resolution` at all;
+    # `resolution` stays for the nano-banana fallbacks, which do. Each is
+    # dropped for the model that does not accept it (adapt_input_for_model).
+    "comic_page": ResolutionSpec(aspect_ratio="2:3", resolution="4K", quality="high"),
     "video_clip": ResolutionSpec(resolution="720p"),
     "xai_image": ResolutionSpec(aspect_ratio="16:9", resolution="1k"),
 }

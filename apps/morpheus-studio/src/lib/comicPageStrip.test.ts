@@ -23,11 +23,12 @@ function page(overrides: Partial<ComicPage> & { id: string; number: number }): C
 }
 
 describe('pageWidthForHeight', () => {
-  // A page is generated and printed at 3:4 (RESOLUTION_SPECS "comic_page").
-  // Sizing it like a 16:9 frame would letterbox every page in the strip.
+  // A page is generated at 2:3 (RESOLUTION_SPECS "comic_page") — the portrait
+  // GPT Image 2 offers. Sizing the tile like a 16:9 frame would letterbox
+  // every page in the strip; sizing it at the old 3:4 now crops it.
   it('derives a portrait width from the rail height', () => {
-    expect(pageWidthForHeight(160)).toBe(120);
-    expect(pageWidthForHeight(92)).toBe(69);
+    expect(pageWidthForHeight(150)).toBe(100);
+    expect(pageWidthForHeight(90)).toBe(60);
   });
 
   it('is always narrower than it is tall', () => {

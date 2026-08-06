@@ -60,9 +60,12 @@ LOCAL_FRAME_RENDER_SIZES = {
     ("16:9", "4K"): (3840, 2160),
     ("16:9", "2K"): (2048, 1152),
     # Comic pages render portrait; without an entry the local sentinel path
-    # would silently fall back to a landscape frame size. 3:4 is the page
-    # shape (RESOLUTION_SPECS "comic_page"); 9:16 stays for any caller still
-    # asking for the taller portrait.
+    # would silently fall back to a landscape frame size. 2:3 is the page shape
+    # (RESOLUTION_SPECS "comic_page" — the portrait GPT Image 2 offers); 3:4
+    # stays for pages drawn before that route changed, and 9:16 for any caller
+    # still asking for the taller portrait.
+    ("2:3", "4K"): (2560, 3840),
+    ("2:3", "2K"): (1536, 2304),
     ("3:4", "4K"): (2880, 3840),
     ("3:4", "2K"): (1536, 2048),
     ("9:16", "4K"): (2160, 3840),
@@ -354,6 +357,12 @@ class FrameHandler(BaseHandler):
             "resolution": spec.resolution,  # "4K"
             "output_format": inp.output_format,
         }
+        # GPT Image 2 has no `resolution`; it has a quality tier, and the comic
+        # page lane asks for the top one. Sent only when the route declares it,
+        # and dropped again for any model that does not take it — a stray input
+        # key is a rejected prediction, not an ignored one.
+        if spec.quality:
+            full_prompt_input["quality"] = spec.quality
         pred_input: dict = dict(full_prompt_input)
         if image_uris:
             pred_input["image_input"] = image_uris
