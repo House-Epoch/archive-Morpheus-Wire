@@ -299,7 +299,13 @@ def local_project_workers_payload(
                 "targetPhase": int(job.get("targetPhase") or 0),
                 "activePhase": int(job.get("activePhase") or 0) or None,
                 "cancellable": bool(
-                    target_phase_is_user_stoppable(int(job.get("targetPhase") or 0))
+                    # A local job's id is its operation, and the predicate reads
+                    # it — script_generation is stoppable at any phase, so
+                    # omitting it reported those jobs uncancellable below 4.
+                    target_phase_is_user_stoppable(
+                        int(job.get("targetPhase") or 0),
+                        str(job.get("id") or ""),
+                    )
                     and job.get("status") == "running"
                 ),
                 "subStage": None,

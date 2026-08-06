@@ -34,7 +34,7 @@ export interface ProjectDeleteOutcome {
 }
 
 export interface ProjectDeleteRun {
-  /** Deletes each target in order; never rejects. */
+  /** Deletes one project. Reject to report that delete as failed. */
   deleteProject: (projectId: string) => Promise<unknown>;
   /** Fires per project as it settles, so the list can react immediately. */
   onSettled?: (outcome: ProjectDeleteOutcome) => void;
@@ -109,7 +109,17 @@ export function enqueueProjectDeletes(
   targets: ProjectDeleteTarget[],
   run: ProjectDeleteRun,
 ): Promise<ProjectDeleteOutcome[]> {
-  const accepted = targets.filter((target) => target.id && !pending.has(target.id));
+  // Deduped within the batch as well as against what is already pending. Both
+  // checks read `pending` before anything is written to it, so a repeated id in
+  // one call would otherwise pass twice: two DELETEs for one project, the first
+  // settle clearing the pending entry while the second is still in flight, and
+  // that second failing into a false failure and a spurious restore.
+  const seen = new Set<string>();
+  const accepted = targets.filter((target) => {
+    if (!target.id || pending.has(target.id) || seen.has(target.id)) return false;
+    seen.add(target.id);
+    return true;
+  });
   if (accepted.length === 0) {
     safeCall('batch-settled', () => run.onBatchSettled?.([]));
     return Promise.resolve([]);

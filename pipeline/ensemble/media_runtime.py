@@ -40,7 +40,7 @@ from pipeline.ensemble.media_plan import (
     scoped_render_plan,
 )
 from pipeline.ensemble.prompt_stack import read_prompt_module
-from pipeline.storyatom.translate import dialogue_line_key, spoken_key
+from pipeline.storyatom.translate import dialogue_line_key
 from pipeline.ensemble.spend import (
     SpendAuthorizationError,
     build_spend_plan,

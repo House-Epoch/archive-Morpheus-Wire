@@ -856,6 +856,26 @@ export function DetailPanel() {
       }
     };
 
+    /**
+     * Pull the entity back after a committed write.
+     *
+     * Never throws. The upload has already succeeded by the time this runs, so
+     * letting a failed read reach the upload's catch would replace a reported
+     * success with "upload failed — the card remains uncommitted", which is
+     * the one thing that is not true: the backend has the image. The cards
+     * catch up on the next workspace poll either way.
+     */
+    const refreshEntity = async (updates: (fresh: Entity) => Partial<Entity>) => {
+      try {
+        const fresh = await API.entities.get(projectId, entityId);
+        if (stillOnProject()) {
+          updateEntity(entityId, updates(fresh));
+        }
+      } catch (error) {
+        console.warn('Reference upload committed but the entity refresh failed:', error);
+      }
+    };
+
     try {
       if (stateTag) {
         const result = await API.entities.uploadImage(
@@ -865,10 +885,10 @@ export function DetailPanel() {
         // The uploaded image belongs to one state card, not the base
         // portrait — refresh the entity so its stateVariants pick up the
         // new variant imageUrl.
-        const fresh = await API.entities.get(projectId, entityId);
-        if (stillOnProject()) {
-          updateEntity(entityId, { stateVariants: fresh.stateVariants, status: fresh.status });
-        }
+        await refreshEntity((fresh) => ({
+          stateVariants: fresh.stateVariants,
+          status: fresh.status,
+        }));
         return;
       }
       updateEntity(entityId, { status: 'generating' });
@@ -881,10 +901,7 @@ export function DetailPanel() {
       reportFanOut(result);
       if (fanOut) {
         // The fan-out wrote state cards the base upload does not refresh.
-        const fresh = await API.entities.get(projectId, entityId);
-        if (stillOnProject()) {
-          updateEntity(entityId, { stateVariants: fresh.stateVariants });
-        }
+        await refreshEntity((fresh) => ({ stateVariants: fresh.stateVariants }));
       }
     } catch (error) {
       console.error('Failed to upload entity reference:', error);

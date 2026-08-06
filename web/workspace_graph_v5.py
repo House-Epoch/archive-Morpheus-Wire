@@ -561,9 +561,7 @@ def project_graph_v5_for_workspace(
             lambda item: {
                 **item,
                 "cast_id": item.get("speaker_id") or "",
-                "speaker": dialogue_speaker_label(
-                    item, cast_names, str(item.get("speaker_id") or "")
-                ),
+                "speaker": dialogue_speaker_label(item, cast_names),
                 "raw_line": item.get("text") or "",
                 "line": item.get("text") or "",
                 "performance_direction": item.get("delivery") or "",
@@ -691,9 +689,7 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
                 [
                     {
                         "dialogueId": str(line.get("dialogue_id") or ""),
-                        "speaker": dialogue_speaker_label(
-                            line, cast_names, str(line.get("speaker_id") or "")
-                        ),
+                        "speaker": dialogue_speaker_label(line, cast_names),
                         "line": str(line.get("text") or ""),
                         "text": str(line.get("text") or ""),
                         "performanceDirection": str(line.get("delivery") or "").strip(),
@@ -788,9 +784,7 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
             [
                 {
                     "dialogueId": str(dialogue_id),
-                    "speaker": dialogue_speaker_label(
-                        line, cast_names, str(line.get("speaker_id") or "") or "Dialogue"
-                    ),
+                    "speaker": dialogue_speaker_label(line, cast_names, "Dialogue"),
                     "text": str(line.get("text") or ""),
                     "line": str(line.get("text") or ""),
                     "performanceDirection": str(line.get("delivery") or "").strip(),
@@ -909,9 +903,7 @@ def render_script_markdown(graph: dict[str, Any]) -> str:
                     continue
                 if normalized_id:
                     seen_scene_dialogue.add(normalized_id)
-                speaker = dialogue_speaker_label(
-                    item, cast_names, str(item.get("speaker_id") or "")
-                )
+                speaker = dialogue_speaker_label(item, cast_names)
                 # An unattributed line is still a spoken line: label it rather
                 # than painting "**:** …" and leaving the reader to guess.
                 lines.append(f"**{speaker or 'SPEAKER'}:** {text}")

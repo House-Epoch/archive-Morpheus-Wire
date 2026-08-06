@@ -9,6 +9,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from web.routes.workers import WorkerRouteDependencies, create_worker_router
+from web.sidecar_pipeline_jobs import target_phase_is_user_stoppable
+from web.sidecar_ui_jobs import running_cancellable_jobs
 from web.sidecar_worker_payloads import WORKER_HEALTH_TABLE
 
 
@@ -142,7 +144,14 @@ def _client_for(
                 active_queue_jobs=active_queue_jobs,
                 queue_job_stop_phase_and_approvals=queue_job_stop_phase_and_approvals,
                 cancel_queue_job=cancel_queue_job,
-                running_cancellable_jobs=lambda: list((ui_jobs or {}).values()),
+                # The real selector, so a route test cannot pass through a
+                # filter the sidecar would actually apply.
+                running_cancellable_jobs=lambda: running_cancellable_jobs(
+                    ui_jobs or {},
+                    job_is_user_stoppable=lambda job: target_phase_is_user_stoppable(
+                        int(job.get("targetPhase") or 0), str(job.get("id") or "")
+                    ),
+                ),
                 cancel_ui_pipeline_job=cancel_ui_pipeline_job,
                 ui_pipeline_jobs=ui_jobs or {},
                 load_json=lambda path, default: json.loads(path.read_text(encoding="utf-8")) if path.exists() else default,
@@ -602,26 +611,107 @@ def test_stopping_one_reference_worker_is_not_a_409(tmp_path: Path) -> None:
     assert response.json() == {"cancelled": "reference_build"}
 
 
-def test_the_button_and_the_route_agree_on_every_phase() -> None:
-    """The contradiction itself, pinned.
+def test_the_button_and_the_route_agree_on_every_phase(tmp_path: Path) -> None:
+    """The contradiction itself, pinned — through the route, not the predicate.
 
-    `cancellable` in the worker payload and the route's filter are the same
-    predicate now. If one grows a phase rule the other does not, this fails.
+    `cancellable` in the worker payload and the cancel route's filter have to
+    answer the same question. They did not: the payload offered Stop from phase
+    4 up while the route acted only where an approval rollback existed, so the
+    entity reference render showed a button that returned an empty list.
+
+    Asserting the shared predicate against itself would prove nothing, so this
+    drives the route with a real job row per phase.
     """
-    from web.sidecar_pipeline_jobs import target_phase_is_user_stoppable
-
-    for phase, job_key in (
-        (3, "preproduction_build"),
-        (4, "reference_build"),
-        (5, "frame_generation"),
-        (6, "video_generation"),
-        (5, "script_generation"),
+    for phase, job_key, stoppable in (
+        (3, "preproduction_build", False),
+        (4, "reference_build", True),
+        (5, "frame_generation", True),
+        (6, "video_generation", True),
+        # Operation-specific: script authoring is stoppable at any phase, and a
+        # caller that drops the operation argument breaks it below 4.
+        (2, "script_generation", True),
     ):
-        row = {"job_key": job_key, "target_phase": phase, "status": "running"}
-        offered = bool(
-            row["status"] == "running"
-            and target_phase_is_user_stoppable(phase, job_key)
-            and not row.get("cancel_requested")
+        client = _client_for(
+            tmp_path / f"project-{job_key}-{phase}",
+            active_jobs=[
+                {
+                    "job_key": job_key,
+                    "target_phase": phase,
+                    "status": "running",
+                    "progress": 0,
+                }
+            ],
         )
-        honoured = target_phase_is_user_stoppable(phase, job_key)
-        assert offered == honoured, f"{job_key} (phase {phase}) offers Stop it will not honour"
+
+        cancelled = client.post("/api/projects/project-a/workers/cancel").json()["cancelled"]
+
+        assert bool(cancelled) is stoppable, (
+            f"{job_key} (phase {phase}) was handled as stoppable={bool(cancelled)}"
+        )
+
+
+def test_a_local_script_generation_job_is_stoppable_below_phase_four(tmp_path: Path) -> None:
+    """A local job carries its operation as `id`, and the shared rule reads it.
+
+    Dropping that argument reported local script authoring uncancellable
+    everywhere below phase 4, even though the rule allows it at any phase.
+    """
+    from web.sidecar_worker_payloads import local_project_workers_payload
+
+    job = {
+        "id": "script_generation",
+        "name": "Script Authoring",
+        "status": "running",
+        "progress": 10,
+        "message": "",
+        "targetPhase": 2,
+    }
+
+    payload = local_project_workers_payload({"script_generation": job}, "project-a")
+    assert payload[0]["cancellable"] is True
+
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-local",
+        queue_enabled=False,
+        ui_jobs={"script_generation": job},
+        calls=calls,
+    )
+    response = client.post("/api/workers/script_generation/cancel")
+
+    assert response.status_code == 200
+    assert ("cancel_ui", "script_generation") in calls
+
+
+def test_local_bulk_stop_reaches_the_entity_reference_render(tmp_path: Path) -> None:
+    """The local half of the same fix.
+
+    Under MORPHEUSWIRE_LOCAL_PIPELINE_EXECUTION the Studio calls the
+    project-wide route, which selects jobs through
+    `sidecar_ui_jobs.running_cancellable_jobs`. That still asked "does stopping
+    retract an approval", so phase 4 was skipped there long after the queued
+    path was fixed — and the client's bridge fallback only writes queue rows,
+    leaving the live local render subprocess running.
+    """
+    jobs = {
+        "reference_build": {
+            "id": "reference_build",
+            "name": "Entity Reference Rendering",
+            "status": "running",
+            "progress": 40,
+            "message": "",
+            "targetPhase": 4,
+        }
+    }
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-local-bulk",
+        queue_enabled=False,
+        ui_jobs=jobs,
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/cancel")
+
+    assert response.json() == {"cancelled": ["reference_build"]}
+    assert ("cancel_ui", "reference_build") in calls

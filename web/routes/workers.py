@@ -374,7 +374,8 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
         if job.get("status") != "running" or not target_phase_is_user_stoppable(
             int(job.get("targetPhase") or job.get("target_phase") or 0),
-            str(job.get("job_key") or ""),
+            # A local job carries its operation as `id`.
+            str(job.get("job_key") or job.get("id") or ""),
         ):
             raise HTTPException(status_code=409, detail=f"Worker '{worker_id}' cannot be stopped")
         await deps.cancel_ui_pipeline_job(job)

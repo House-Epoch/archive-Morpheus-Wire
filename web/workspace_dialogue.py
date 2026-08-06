@@ -196,6 +196,14 @@ def _graph_dialogue_lines(graph: dict[str, Any]) -> list[dict[str, Any]]:
     """Return dialogue.json-shaped rows from frame-owned dialogue or legacy registry."""
     frames = _graph_registry(graph, "frames")
     legacy_dialogue = _graph_registry(graph, "dialogue")
+    # Cast id -> the member's name, so a resolved speaker is shown by name and
+    # an unresolved one falls through to the authored `speaker_name` rather
+    # than to the raw id.
+    cast_display_names = {
+        str(cast_id): str(item.get("name") or "").strip()
+        for cast_id, item in _graph_registry(graph, "cast").items()
+        if isinstance(item, dict) and str(item.get("name") or "").strip()
+    }
     frame_order = [
         str(frame_id)
         for frame_id in (graph.get("frame_order") or [])
@@ -272,6 +280,8 @@ def _graph_dialogue_lines(graph: dict[str, Any]) -> list[dict[str, Any]]:
             turn.get("speaker_tag")
             or turn.get("speaker")
             or legacy.get("speaker")
+            # The cast member's own name whenever the id resolves to one.
+            or cast_display_names.get(cast_id, "")
             # `speaker_name` is the graph-v5 DialogueLine field holding whoever
             # the vendor said is speaking when that did not resolve to a cast
             # node — a guard, a radio, a voice in the crowd. Without it those
@@ -280,8 +290,13 @@ def _graph_dialogue_lines(graph: dict[str, Any]) -> list[dict[str, Any]]:
             # nobody.
             or turn.get("speaker_name")
             or legacy.get("speaker_name")
-            or cast_id
-            or "UNKNOWN"
+            # Empty, not "UNKNOWN", and deliberately not the id either. This
+            # field is a *label*, and an id reads as a character called
+            # "cast_9". Leaving it blank lets the `character` chain below fall
+            # through to `castId` — still the only identifier a line with no
+            # name anywhere has — instead of a placeholder that short-circuits
+            # it into "UNKNOWN".
+            or ""
         ).strip()
         # Where the line is spoken. Story Atom places every spoken line on the
         # moment that speaks it — a comic panel, a cut's shot, a film frame —

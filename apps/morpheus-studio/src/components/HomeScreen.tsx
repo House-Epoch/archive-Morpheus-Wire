@@ -594,7 +594,12 @@ export function HomeScreen() {
     };
 
     void enqueueProjectDeletes(
-      targets.map((project) => ({ id: project.id, name: projectDisplayName(project) })),
+      // A project with no loaded card has no name to report, so it reports its
+      // id — which at least identifies the row that failed.
+      targets.map((project) => ({
+        id: project.id,
+        name: project.name ? projectDisplayName(project) : project.id,
+      })),
       {
         deleteProject: (projectId) => bridgeService.deleteProject(projectId),
         onSettled: (outcome) => {
@@ -655,7 +660,10 @@ export function HomeScreen() {
       (id) =>
         displayProjects.find((project) => project.id === id) ??
         recentOpenedProjects.find((project) => project.id === id) ??
-        ({ id, name: id } as Project),
+        // No loaded card for this id. An empty name, not the id: passing the id
+        // as the name makes projectDisplayName answer "Untitled project", and a
+        // failed off-page delete then names nothing the operator can act on.
+        ({ id, name: '' } as Project),
     );
     setShowBulkDeleteConfirm(false);
     setSelectedProjectIds(new Set());
