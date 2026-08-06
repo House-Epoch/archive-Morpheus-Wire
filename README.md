@@ -48,6 +48,39 @@ states, because a model handed a photograph tends to return the one state in the
 and the culture and register the wardrobe belongs to — and the single state it shows. Every other
 state the story implies is still required, dressed consistently with it rather than copied from it.
 
+### Reading it once means proving it was read
+
+Everything above rests on one call actually looking at the picture. If it doesn't, nothing
+downstream can tell: every later phase is reading text that simply does not mention the image, and
+that reads exactly like a run where no image was supplied. So intake makes the claim checkable.
+
+**Each attachment is announced by name.** `asset_001 (mei.png)` is stated in the message directly in
+front of the pixels it belongs to, and the whole roster is listed in the call directive. Unlabelled
+attachments are fine with one picture and useless with three — the agent is asked which image each
+reference describes, and with nothing to answer by, `asset` is a guess.
+
+**`asset` is checked against what was supplied.** Either spelling resolves — the minted `asset_001`
+or the uploaded `mei.png`, since the source grid shows the agent both — and is stored in one
+canonical form. A name matching neither is kept, because the observation may still be true, and
+reported as `reference_unknown_asset`.
+
+**An image nobody described is reported.** `reference_unread_asset`, logged by the world phase while
+the graph can still be re-run. When every reference names its asset the named set is taken as
+complete; when some name nothing, the only evidence left is arithmetic — fewer references than
+images means at least one was passed over — and a run that describes as many pictures as it was
+given is not accused of anything.
+
+**Only world and story receive pixels.** Pages composes panels and so has every reason to want the
+picture, and used to be handed it — a second image payload for observations it already receives as
+resolved reference text a few lines earlier in the same prompt, with no directive saying what to do
+with the file. Scenes and cut took an `images` argument and never sent it.
+
+**The payload is capped in bytes, not just files.** Eight images was the only limit, and it counts
+files: eight phone photographs are tens of megabytes of base64 sent to world and again to story,
+inside a 25 MB upload allowance that may be entirely pictures. `MAX_IMAGE_BYTES` (16 MB) binds
+first, and anything either cap drops is named in the log — an image silently left out of a run looks
+exactly like one the agent ignored.
+
 ### Why frames is the only DeepSeek phase
 
 Every phase that reasons about what something *looks like* now reads reference nodes rather than

@@ -46,11 +46,17 @@ Read them for:
 - **Places** — architecture, materials, scale, how a space is built and lit.
 - **Palette, light and register** — what the piece looks like, which feeds `world.atmosphere`.
 
-Two rules make them useful rather than decorative:
+Three rules make them useful rather than decorative:
 
 **Write down what you see, because the picture does not travel.** No later phase receives the
 image; they receive your fields. A detail you observe and do not write into `genotype`, a location
 `description`, an `aesthetic` or the atmosphere is a detail the finished piece will not have.
+
+**Account for every image, by name.** Each attachment is announced in the message before it —
+`[IMAGE asset_001 (mei.png)]` — and the call directive lists them all. Write one `references` entry
+per image and put that name in `asset`. It is the only way the run can tell an image was looked at:
+an image no entry names is reported as unread, and since you are the phase that reads them, unread
+here means unread for the whole piece.
 
 **An observed constant outranks an inferred one.** If the image shows a character with white hair,
 `genotype.color.hair` is white — not the colour the prose implied and not the one that felt likely.

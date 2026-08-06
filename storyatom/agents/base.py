@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import logging
 import re
-from pathlib import Path
 from typing import Any
 
 from storyatom.config import Config
+from storyatom.ingest.image import ImageAttachment
 from storyatom.llm.xai_client import LlmError, LlmResult, OpenAICompatClient, parse_json_loose
 from storyatom.policy import RunPolicy, resolve_policy, resolve_scope
 from storyatom.sandbox.project import SandboxProject
@@ -202,7 +202,9 @@ class AgentBase:
         freedom: str = "balanced",
         scope: str = "full-feature",
         max_tokens: int = 32_768,
-        images: list[tuple[Path, str]] | None = None,
+        # `ImageAttachment`s. Only world and story pass any: the picture is read
+        # there, written into fields, and travels as reference text from then on.
+        images: list[ImageAttachment] | None = None,
         phase_dir_rel: str | None = None,
         extra_role_prompt: str = "",
         source_label: str = "SOURCE GRID",

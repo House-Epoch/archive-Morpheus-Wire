@@ -27,6 +27,7 @@ from storyatom.graph.knowledge import (
 )
 from storyatom.graph.units import normalize_units, unit_flags
 from storyatom.ingest.grid import SourceGrid
+from storyatom.ingest.image import ImageAttachment, attachment_manifest
 from storyatom.ingest.multi import load_grid
 from storyatom.policy import RunPolicy, ScopePolicy, resolve_policy
 from storyatom.sandbox import paths as P
@@ -273,15 +274,61 @@ class PipelineOrchestrator:
         ids = [str(x) for x in entity_ids if x]
         return reference_block(self._reference_index(), *ids, include_style=include_style)
 
-    def _images(self, grid: SourceGrid) -> list[tuple[Path, str]]:
-        out: list[tuple[Path, str]] = []
-        for a in grid.assets[:8]:  # cap multimodal attach
+    # Two ceilings on what gets attached, and the byte one is the one that
+    # binds. Eight images was the only cap, and it counts files rather than
+    # payload: eight phone photographs are ~50 MB of source, ~67 MB once
+    # base64 has added its third, sent whole to world and again to story. The
+    # upload limit does not help — it caps a 25 MB intake that may be entirely
+    # pictures. Whatever the caps drop is named in the log, because an image
+    # silently left out of the run looks exactly like one the agent ignored.
+    MAX_IMAGES = 8
+    MAX_IMAGE_BYTES = 16 * 1024 * 1024
+
+    def _images(self, grid: SourceGrid) -> list[ImageAttachment]:
+        """The supplied pictures, each carrying the name it can be called by."""
+        out: list[ImageAttachment] = []
+        dropped: list[str] = []
+        total = 0
+        for a in grid.assets:
+            label = f"{a.id} ({a.source_file})" if a.source_file else a.id
             try:
                 path = self.project.resolve(a.path)
-                if path.is_file():
-                    out.append((path, a.mime))
+                if not path.is_file():
+                    dropped.append(f"{label}: missing from the sandbox")
+                    continue
+                size = path.stat().st_size
             except Exception:
+                dropped.append(f"{label}: could not be read")
                 continue
+            if len(out) >= self.MAX_IMAGES:
+                dropped.append(f"{label}: over the {self.MAX_IMAGES}-image cap")
+                continue
+            if total + size > self.MAX_IMAGE_BYTES:
+                dropped.append(
+                    f"{label}: {size / 1e6:.1f} MB would pass the "
+                    f"{self.MAX_IMAGE_BYTES / 1e6:.0f} MB payload cap"
+                )
+                continue
+            total += size
+            out.append(
+                ImageAttachment(
+                    path=path,
+                    mime=a.mime,
+                    asset_id=a.id,
+                    filename=a.source_file or Path(a.path).name,
+                    bytes=size,
+                )
+            )
+        if dropped:
+            log.warning(
+                "intake attached %s of %s image(s); not sent: %s",
+                len(out), len(grid.assets), "; ".join(dropped),
+            )
+        elif out:
+            log.info(
+                "intake attached %s image(s), %.1f MB: %s",
+                len(out), total / 1e6, ", ".join(a.label for a in out),
+            )
         return out
 
     def _grid(self) -> SourceGrid:
@@ -716,13 +763,13 @@ class PipelineOrchestrator:
             if "enrich" in selected:
                 await self.phase_enrich(grid_text, freedom, scope)
             if "scenes" in selected:
-                await self.phase_scenes(grid_text, images, freedom, scope)
+                await self.phase_scenes(grid_text, freedom, scope)
             if "cut" in selected:
-                await self.phase_cut(grid_text, images, freedom, scope)
+                await self.phase_cut(grid_text, freedom, scope)
             if "beats" in selected:
                 await self.phase_beats(grid_text, freedom, scope)
             if "pages" in selected:
-                await self.phase_pages(grid_text, images, freedom, scope)
+                await self.phase_pages(grid_text, freedom, scope)
             if "frames" in selected:
                 await self.phase_frames(grid_text, freedom, scope)
             if "package" in selected:
@@ -738,7 +785,7 @@ class PipelineOrchestrator:
     async def phase_world(
         self,
         grid_text: str,
-        images: list[tuple[Path, str]],
+        images: list[ImageAttachment],
         freedom: str,
         scope: str,
     ) -> dict[str, Any]:
@@ -767,10 +814,16 @@ class PipelineOrchestrator:
                 # text-only provider that writes the shot descriptions.
                 + (
                     "\n\nREFERENCE IMAGES: images were supplied with the source and you are the "
-                    "phase that reads them. Emit a top-level `references` array — one entry per "
-                    "image — and make each entry a NODE OF THIS GRAPH:\n"
-                    '  {"id": "ref_001", "asset": "<filename>", "depicts": ["cast_*|loc_*|prop_*"],\n'
+                    "phase that reads them. Emit a top-level `references` array — **one entry per "
+                    "attached image, every one of them** — and make each entry a NODE OF THIS "
+                    "GRAPH:\n"
+                    '  {"id": "ref_001", "asset": "asset_001", "depicts": ["cast_*|loc_*|prop_*"],\n'
                     '   "kind": "cast|location|prop|style", "description": "…"}\n'
+                    + attachment_manifest(images)
+                    + "- `asset` says WHICH picture this entry describes, and must be one of the "
+                    "names listed above. It is the only way a run can tell that every supplied "
+                    "image was actually looked at, and an image no entry names is reported as "
+                    "unread.\n"
                     "- `depicts` names the entities the image is a picture OF, by the ids you "
                     "declared above. This is what routes the image: only the agents working on "
                     "those nodes will ever be handed this description, so an unassigned reference "
@@ -866,7 +919,7 @@ class PipelineOrchestrator:
 
         # A supplied image becomes a node here and travels as graph data from
         # now on, resolved per entity, so no later call needs to carry pixels.
-        from storyatom.graph.references import normalize_references
+        from storyatom.graph.references import normalize_references, unread_assets
 
         known_ids = {
             str(entity.get("id"))
@@ -885,16 +938,21 @@ class PipelineOrchestrator:
             for _zone, sub in self._iter_location_sublocs(loc)
             if sub.get("id")
         }
-        references, remarks = normalize_references(data.get("references"), known_ids)
+        references, remarks = normalize_references(data.get("references"), known_ids, images)
         if references:
             data["references"] = references
             log.info(
-                "WORLD references=%s depicting %s node(s)",
+                "WORLD references=%s of %s image(s), depicting %s node(s)",
                 len(references),
+                len(images),
                 len({rid for ref in references for rid in ref["depicts"]}),
             )
         elif "references" in data:
             data.pop("references")
+        # An image this phase passed over is an image the run never sees: it is
+        # read here or nowhere, and every phase after this one is reading text
+        # that does not mention it. Said while the world graph can still be re-run.
+        remarks += unread_assets(references, images)
         for remark in remarks:
             log.info("WORLD %s: %s", remark["code"], remark["message"])
         self._references = None
@@ -925,7 +983,7 @@ class PipelineOrchestrator:
     async def phase_story(
         self,
         grid_text: str,
-        images: list[tuple[Path, str]],
+        images: list[ImageAttachment],
         freedom: str,
         scope: str,
     ) -> dict[str, Any]:
@@ -1389,7 +1447,6 @@ class PipelineOrchestrator:
     async def phase_scenes(
         self,
         grid_text: str,
-        images: list[tuple[Path, str]],
         freedom: str,
         scope: str,
     ) -> dict[str, Any]:
@@ -1753,7 +1810,6 @@ class PipelineOrchestrator:
     async def phase_cut(
         self,
         grid_text: str,
-        images: list[tuple[Path, str]],
         freedom: str,
         scope: str,
     ) -> dict[str, Any]:
@@ -2003,7 +2059,6 @@ class PipelineOrchestrator:
     async def phase_pages(
         self,
         grid_text: str,
-        images: list[tuple[Path, str]],
         freedom: str,
         scope: str,
     ) -> dict[str, Any]:
@@ -2162,7 +2217,13 @@ class PipelineOrchestrator:
                 freedom=freedom,
                 scope=scope,
                 max_tokens=self.TOK_PAGES,
-                images=(images or None) if pass_i == 0 else None,
+                # No pixels. Pages composes panels and so has every reason to
+                # want the picture, but it already receives every reference in
+                # the graph as text a few lines up — and that text is the whole
+                # design: read once by world, resolved per entity, delivered to
+                # any provider. Attaching the file here paid a second image
+                # payload for an observation the call was being handed anyway,
+                # and did it with no directive saying what to do with it.
                 policy=policy,
                 phase_dir_rel=P.PHASE_DIRS["pages"],
                 schema_example="pages_graph_example.json",

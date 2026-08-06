@@ -53,18 +53,43 @@ def _kind_for(depicts: list[str], declared: str) -> str:
     return "unassigned"
 
 
+def _asset_lookup(assets: list[Any] | None) -> dict[str, str]:
+    """Every spelling of every supplied image → its canonical label.
+
+    Both the minted `asset_001` and the uploaded filename resolve, because the
+    source grid shows the agent both and neither is the more obvious answer.
+    """
+    lookup: dict[str, str] = {}
+    for asset in assets or []:
+        names = getattr(asset, "names", None)
+        label = getattr(asset, "label", "") or ""
+        if names is None:
+            names = [str(asset)]
+            label = str(asset)
+        for name in names:
+            lookup.setdefault(str(name).strip().lower(), label)
+    return lookup
+
+
 def normalize_references(
     raw: Any,
     known_ids: set[str] | None = None,
+    known_assets: list[Any] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Clean the world phase's `references` into nodes. Returns `(nodes, remarks)`.
 
     A reference pointing at an id that does not exist is kept but unlinked: the
     observation is still true, it just has nothing to attach to. Dropping it
     would silently discard the only description of a supplied image.
+
+    `known_assets` are the `ImageAttachment`s that were actually put in front of
+    the agent. Naming one of them is how a reference stays traceable to the file
+    somebody uploaded; naming anything else means the description belongs to no
+    picture in the run, which is worth saying out loud rather than storing.
     """
     nodes: list[dict[str, Any]] = []
     remarks: list[dict[str, Any]] = []
+    lookup = _asset_lookup(known_assets) if known_assets is not None else None
     for index, item in enumerate(raw or [], start=1):
         if not isinstance(item, dict):
             continue
@@ -91,9 +116,28 @@ def normalize_references(
                     }
                 )
             depicts = [entity_id for entity_id in depicts if entity_id in known_ids]
+        asset = _clean(item.get("asset"))
+        if lookup is not None and asset:
+            resolved = lookup.get(asset.lower())
+            if resolved:
+                # Stored under one spelling whichever the agent chose, so a
+                # later pass can match a reference to its file by string.
+                asset = resolved
+            else:
+                remarks.append(
+                    {
+                        "code": "reference_unknown_asset",
+                        "path": f"references[{index}]",
+                        "message": (
+                            f"reference names asset {asset!r}, which was not supplied with this "
+                            "run — the description is kept but belongs to no image on disk"
+                        ),
+                        "severity": "warning",
+                    }
+                )
         node = {
             "id": _clean(item.get("id")) or f"ref_{index:03d}",
-            "asset": _clean(item.get("asset")),
+            "asset": asset,
             "depicts": depicts,
             # Kind is decided from what the reference *claimed* to depict, so a
             # node lost to the unknown-id filter still reads as a broken cast
@@ -118,6 +162,58 @@ def normalize_references(
             )
         nodes.append(node)
     return nodes, remarks
+
+
+def unread_assets(
+    nodes: list[dict[str, Any]],
+    known_assets: list[Any] | None,
+) -> list[dict[str, Any]]:
+    """Remark on every supplied image that no reference accounts for.
+
+    This is the failure the whole design is exposed to: the picture is read
+    once, so a picture the world phase passed over is a picture the run never
+    sees. Nothing downstream can notice — every later phase is reading text that
+    simply does not mention it — and the wardrobe, the architecture or the
+    palette somebody uploaded a photograph of is quietly absent from the
+    finished piece. Said here, while the world graph can still be re-run.
+
+    `asset` is what makes this answerable, so when every reference names one the
+    named set is taken as complete and anything outside it is unread. When some
+    reference names nothing, that reference could be about any picture and the
+    only remaining evidence is arithmetic: fewer references than images means at
+    least one was passed over. More references than images, none of them named,
+    says nothing — and says it quietly, rather than accusing the agent of
+    ignoring a photograph it described twice.
+    """
+    assets = list(known_assets or [])
+    if not assets:
+        return []
+    described = [node for node in nodes if isinstance(node, dict)]
+    named = {
+        _clean(node.get("asset")).lower()
+        for node in described
+        if _clean(node.get("asset"))
+    }
+    if len(named) < len(described) and len(described) >= len(assets):
+        return []
+    remarks: list[dict[str, Any]] = []
+    for asset in assets:
+        names = {str(n).strip().lower() for n in (getattr(asset, "names", None) or [str(asset)])}
+        if names & named:
+            continue
+        label = getattr(asset, "label", "") or str(asset)
+        remarks.append(
+            {
+                "code": "reference_unread_asset",
+                "path": label,
+                "message": (
+                    f"image {label} was attached to this phase and no reference describes it — "
+                    "no later phase receives the picture, so nothing it shows reaches the piece"
+                ),
+                "severity": "warning",
+            }
+        )
+    return remarks
 
 
 def index_references(world_doc: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:

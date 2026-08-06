@@ -6,10 +6,11 @@ import base64
 import json
 import re
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 import httpx
+
+from storyatom.ingest.image import as_attachment
 
 
 @dataclass
@@ -89,19 +90,31 @@ class OpenAICompatClient:
         *,
         temperature: float = 0.65,
         max_tokens: int = 8192,
-        images: list[tuple[Path, str]] | None = None,
+        images: list[Any] | None = None,
     ) -> LlmResult:
-        """images: list of (path, mime)."""
+        """images: `ImageAttachment`s, or the bare `(path, mime)` pairs.
+
+        An attachment that knows its name is announced in a text part directly
+        in front of its payload, so a response naming an image — which is the
+        whole of `references[].asset` — has something to name it *by*. Three
+        unlabelled attachments give the model no way to tell which picture it is
+        describing, and the filename it returns is then a guess.
+        """
         user_content: Any
         if images:
             parts: list[dict[str, Any]] = [{"type": "text", "text": user}]
-            for path, mime in images:
-                data = path.read_bytes()
+            for item in images:
+                attachment = as_attachment(item)
+                data = attachment.path.read_bytes()
                 b64 = base64.standard_b64encode(data).decode("ascii")
+                if attachment.asset_id or attachment.filename:
+                    parts.append(
+                        {"type": "text", "text": f"[IMAGE {attachment.label}]"}
+                    )
                 parts.append(
                     {
                         "type": "image_url",
-                        "image_url": {"url": f"data:{mime};base64,{b64}"},
+                        "image_url": {"url": f"data:{attachment.mime};base64,{b64}"},
                     }
                 )
             user_content = parts

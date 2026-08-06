@@ -262,7 +262,7 @@ class MalformedModelOutputTests(unittest.TestCase):
                 return dict(payload) if calls["n"] == 1 else {"scenes": [], "has_more": False}
 
             with patch.object(orch.agents, "run_json", fake):
-                out = asyncio.run(orch.phase_scenes("", [], "balanced", "trailer"))
+                out = asyncio.run(orch.phase_scenes("", "balanced", "trailer"))
 
             scenes = out["scenes"]
             self.assertEqual(len(scenes), 2)
