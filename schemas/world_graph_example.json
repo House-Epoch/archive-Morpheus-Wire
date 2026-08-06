@@ -32,8 +32,12 @@
   },
   "locations": [
     {
-      "id": "loc_1",
+      "id": "loc_lila_flat",
       "name": "Lila's flat",
+      "aliases": [
+        "the flat",
+        "Lila's place"
+      ],
       "description": "Second-floor walk-up above a chandler shop; compact living space with a single street-facing window.",
       "scale": {
         "enum": "home",
@@ -71,8 +75,12 @@
       }
     },
     {
-      "id": "loc_3",
+      "id": "loc_marrow_bay_pier",
       "name": "Marrow Bay pier",
+      "aliases": [
+        "the pier",
+        "Marrow Bay"
+      ],
       "description": "Working timber pier over grey water; failing sodium lamps and open approach planks.",
       "scale": {
         "enum": "city",
@@ -105,7 +113,7 @@
   ],
   "factions": [
     {
-      "id": "fac_1",
+      "id": "fac_marrow_bay_police",
       "name": "Marrow Bay Police",
       "description": "Municipal harbor patrol and investigations unit.",
       "logo": "Shield with pier piling and wave line",
@@ -174,19 +182,36 @@
         "never wear another family's rope figure",
         "never step off the pier in bare feet"
       ],
-      "members": ["cast_1"],
-      "locations": ["loc_3"],
+      "members": [
+        "cast_lila"
+      ],
+      "locations": [
+        "loc_marrow_bay_pier"
+      ],
       "source_excerpt": {
-        "in": [3, 0],
-        "out": [3, 30]
+        "in": [
+          3,
+          0
+        ],
+        "out": [
+          3,
+          30
+        ]
       }
     }
   ],
   "cast": [
     {
-      "id": "cast_1",
+      "id": "cast_lila",
       "name": "Lila Chen",
-      "culture_ids": ["cul_harbor"],
+      "aliases": [
+        "Lila",
+        "Chen",
+        "Detective Chen"
+      ],
+      "culture_ids": [
+        "cul_harbor"
+      ],
       "genotype": {
         "gender": "female",
         "color": {
@@ -206,12 +231,12 @@
       ],
       "relations": [
         {
-          "entity_id": "cast_2",
+          "entity_id": "cast_marco",
           "entity_type": "cast",
           "description": "neighbor and collaborator on missing-person cases"
         },
         {
-          "entity_id": "prop_1",
+          "entity_id": "prop_brass_compass",
           "entity_type": "prop",
           "description": "owner of the brass compass"
         }
@@ -226,12 +251,67 @@
           30
         ]
       }
+    },
+    {
+      "id": "cast_marco",
+      "name": "Marco Alvarez",
+      "aliases": [
+        "Marco",
+        "Alvarez",
+        "the harbourmaster"
+      ],
+      "culture_ids": [
+        "cul_harbor"
+      ],
+      "genotype": {
+        "gender": "male",
+        "color": {
+          "eyes": "grey-green, deep-set",
+          "hair": "black going silver at the temple",
+          "skin": "weathered tan"
+        },
+        "species": "human"
+      },
+      "ages": [
+        {
+          "id": "age_2",
+          "label": "adult",
+          "years": 41,
+          "approx": "early 40s"
+        }
+      ],
+      "relations": [
+        {
+          "entity_id": "cast_lila",
+          "entity_type": "cast",
+          "description": "neighbour who walks the pier with her on cold nights"
+        },
+        {
+          "entity_id": "prop_mooring_rope",
+          "entity_type": "prop",
+          "description": "keeps the mooring line coiled on his shoulder"
+        }
+      ],
+      "source_excerpt": {
+        "in": [
+          7,
+          0
+        ],
+        "out": [
+          7,
+          44
+        ]
+      }
     }
   ],
   "props": [
     {
-      "id": "prop_1",
+      "id": "prop_brass_compass",
       "name": "brass compass",
+      "aliases": [
+        "the compass",
+        "brass compass"
+      ],
       "appearance": {
         "states": [
           {
@@ -256,6 +336,28 @@
         "out": [
           8,
           25
+        ]
+      }
+    },
+    {
+      "id": "prop_mooring_rope",
+      "name": "mooring rope",
+      "aliases": [
+        "the line",
+        "mooring line",
+        "the rope"
+      ],
+      "function": "ties a hull to the pier cleats; carried coiled over the shoulder between berths",
+      "operation": "flaked into a coil, thrown, then figure-eighted onto the cleat horn",
+      "appearance": "three-strand hemp gone dark and stiff with salt, whipped at both ends with waxed twine",
+      "source_excerpt": {
+        "in": [
+          9,
+          0
+        ],
+        "out": [
+          9,
+          38
         ]
       }
     }

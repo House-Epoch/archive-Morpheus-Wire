@@ -376,7 +376,9 @@ class FramesResponseShapeTests(unittest.TestCase):
         self.assertTrue(out["id"])
         self.assertEqual(len(out["entities_visible"]), 2)
         self.assertEqual(len(out["props_visible"]), 2)
-        self.assertEqual(out["visible"]["cast_age_state"][0]["cast_id"], "cast_1")
+        # Canonical handle, not a number: the examples teach the id form the
+        # naming contract requires, because a model shown a shape returns it.
+        self.assertEqual(out["visible"]["cast_age_state"][0]["cast_id"], "cast_lila")
 
 
 if __name__ == "__main__":

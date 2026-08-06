@@ -27,7 +27,7 @@
       "name": "pier face"
     },
     "zone": "exterior",
-    "main_location_id": "loc_3"
+    "main_location_id": "loc_marrow_bay_pier"
   },
   "edges": {
     "camera_facing_direction": {
@@ -39,13 +39,13 @@
         "name": "pier face"
       },
       "zone": "exterior",
-      "main_location_id": "loc_3"
+      "main_location_id": "loc_marrow_bay_pier"
     }
   },
   "visible": {
     "cast_age_state": [
       {
-        "cast_id": "cast_1",
+        "cast_id": "cast_lila",
         "age_id": "age_1",
         "state_id": "state_on_duty",
         "action": "holds compass open toward pilings",
@@ -57,17 +57,17 @@
         },
         "interaction_with": {
           "cast": [
-            "cast_2"
+            "cast_marco"
           ],
           "environment": "fog and sodium spill on wet planks",
           "prop": [
-            "prop_1"
+            "prop_brass_compass"
           ]
         },
         "appearance_note": "rain shell, dark jeans, focused eyes"
       },
       {
-        "cast_id": "cast_2",
+        "cast_id": "cast_marco",
         "age_id": "age_2",
         "state_id": "state_on_duty",
         "action": "watches waterline under third piling",
@@ -79,7 +79,7 @@
         },
         "interaction_with": {
           "cast": [
-            "cast_1"
+            "cast_lila"
           ],
           "environment": "rail and waterline under third piling",
           "prop": []
@@ -89,7 +89,7 @@
     ],
     "prop_state": [
       {
-        "prop_id": "prop_1",
+        "prop_id": "prop_brass_compass",
         "state_id": "state_compass_active",
         "note": "open in Lila's palms; needle spinning"
       }
@@ -97,17 +97,17 @@
   },
   "entities_visible": [
     {
-      "cast_id": "cast_1",
+      "cast_id": "cast_lila",
       "age_id": "age_1",
       "state_id": "state_on_duty",
       "action": "holds compass open toward pilings",
       "interaction_with": {
         "cast": [
-          "cast_2"
+          "cast_marco"
         ],
         "environment": "fog and sodium spill",
         "prop": [
-          "prop_1"
+          "prop_brass_compass"
         ]
       },
       "interactions": {
@@ -127,12 +127,12 @@
   ],
   "props_visible": [
     {
-      "prop_id": "prop_1",
+      "prop_id": "prop_brass_compass",
       "state_id": "state_compass_active"
     }
   ],
   "assigned_by_beat": {
-    "main_location_id": "loc_3",
+    "main_location_id": "loc_marrow_bay_pier",
     "exterior": {
       "sub_location": {
         "id": "subloc_pier_face",
@@ -144,10 +144,10 @@
   "dialogue_block": [
     {
       "order": 1,
-      "speaker_id": "cast_1",
+      "speaker_id": "cast_lila",
       "speaker_name": "Lila Chen",
       "cast_age_state": {
-        "cast_id": "cast_1",
+        "cast_id": "cast_lila",
         "age_id": "age_1",
         "state_id": "state_on_duty"
       },

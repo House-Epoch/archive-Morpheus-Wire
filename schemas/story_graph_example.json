@@ -5,11 +5,11 @@
     {
       "excerpt": { "in": [12, 0], "out": [12, 48] },
       "cast_age_state": {
-        "cast_id": "cast_1",
+        "cast_id": "cast_lila",
         "age_id": "age_1",
         "state_id": null
       },
-      "cast_id": "cast_1",
+      "cast_id": "cast_lila",
       "narrative_ids": ["nar_1"],
       "note": "Lila names the blue door"
     }
@@ -21,15 +21,15 @@
       "synopsis": "Harbor workers disappear near the pier; official reports stall while Lila's maps show impossible corridors.",
       "edges": {
         "cast_age_state": [
-          { "cast_id": "cast_1", "age_id": "age_1", "state_id": null },
-          { "cast_id": "cast_2", "age_id": "age_2", "state_id": null }
+          { "cast_id": "cast_lila", "age_id": "age_1", "state_id": null },
+          { "cast_id": "cast_marco", "age_id": "age_2", "state_id": null }
         ],
         "props": [
-          { "prop_id": "prop_1", "state_id": null }
+          { "prop_id": "prop_brass_compass", "state_id": null }
         ],
-        "main_locations": ["loc_1", "loc_3"],
-        "main_factions": ["fac_1"],
-        "factions": ["fac_1"],
+        "main_locations": ["loc_lila_flat", "loc_marrow_bay_pier"],
+        "main_factions": ["fac_marrow_bay_police"],
+        "factions": ["fac_marrow_bay_police"],
         "dialogue": [
           { "in": [12, 0], "out": [12, 48] }
         ],

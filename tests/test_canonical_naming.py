@@ -218,5 +218,62 @@ class ContractIsStatedTests(unittest.TestCase):
                 self.assertIn("aliases", schema["properties"][family]["items"]["properties"])
 
 
+class ExamplesTeachTheContractTests(unittest.TestCase):
+    """A rule the schema example contradicts is a rule the model will not follow.
+
+    The examples ride in the same system message as the mandate, and this repo
+    has already established that a model shown a shape returns it. They taught
+    `cast_1` — a number that answers to no cue a script would ever use — while
+    the mandate above them asked for a canonical handle.
+    """
+
+    EXAMPLES = sorted((ROOT / "schemas").glob("*_example.json"))
+
+    def _world(self) -> dict:
+        d = json.loads((ROOT / "schemas" / "world_graph_example.json").read_text(encoding="utf-8"))
+        return d.get("world") if "cast" in (d.get("world") or {}) else d
+
+    def test_no_example_demonstrates_a_numbered_entity_id(self):
+        import re
+
+        for path in self.EXAMPLES:
+            with self.subTest(example=path.name):
+                found = re.findall(r'"(cast_\d+|loc_\d+|prop_\d+|fac_\d+)"', path.read_text(encoding="utf-8"))
+                self.assertEqual(found, [], f"{path.name} teaches numbered ids: {sorted(set(found))}")
+
+    def test_the_world_example_demonstrates_the_alias_channel(self):
+        world = self._world()
+        for family in ("cast", "locations", "props"):
+            entities = world.get(family) or []
+            self.assertTrue(entities, f"{family} missing from the world example")
+            with self.subTest(family=family):
+                self.assertTrue(
+                    any(e.get("aliases") for e in entities),
+                    f"no {family} entity declares aliases, so the channel is never shown",
+                )
+
+    def test_every_cue_the_examples_use_resolves_to_exactly_one_cast(self):
+        cast = self._world()["cast"]
+        for cue in ("LILA", "Lila", "Lila Chen", "Chen", "Detective Chen",
+                    "MARCO", "Marco", "Marco Alvarez", "Alvarez", "the harbourmaster"):
+            with self.subTest(cue=cue):
+                got = resolve_speaker(cue, cast)
+                self.assertTrue(got.ok, f"{cue!r} does not resolve against the example world")
+
+    def test_the_example_cast_share_no_handle(self):
+        # If the teaching material contained an ambiguity, it would be teaching
+        # agents to build one.
+        for row in canonical_report(self._world()["cast"], prefix="cast_"):
+            self.assertEqual(row["shared"], [], f"{row['id']} shares a handle: {row['shared']}")
+
+    def test_one_character_carries_one_name_across_every_example(self):
+        # `cast_2` was "Marco" in beat/frames/scene prose and "Ruth" in the cut
+        # example's speaker_name — the same drift the contract exists to stop,
+        # sitting inside the material agents learn from.
+        for path in self.EXAMPLES:
+            with self.subTest(example=path.name):
+                self.assertNotIn("Ruth", path.read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

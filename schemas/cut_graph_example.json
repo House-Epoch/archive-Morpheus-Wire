@@ -17,7 +17,7 @@
           "pace": "still",
           "role": "establishment",
           "montage_run": false,
-          "main_location_id": "loc_2",
+          "main_location_id": "loc_harbor_road",
           "sub_location": {
             "id": "subloc_5",
             "name": "east field"
@@ -43,7 +43,7 @@
           "source_event_id": "ke_1",
           "pace": "measured",
           "montage_run": false,
-          "main_location_id": "loc_1",
+          "main_location_id": "loc_lila_flat",
           "sub_location": {
             "id": "subloc_1",
             "name": "crossing fence"
@@ -51,7 +51,7 @@
           "time_of_day": "morning",
           "cast": [
             {
-              "cast_id": "cast_4",
+              "cast_id": "cast_dockhand",
               "age_id": "age_9",
               "state_id": "state_sunburnt",
               "sector": "southwest",
@@ -72,7 +72,7 @@
           "source_event_id": "ke_2",
           "pace": "deliberate",
           "montage_run": false,
-          "main_location_id": "loc_1",
+          "main_location_id": "loc_lila_flat",
           "sub_location": {
             "id": "subloc_2",
             "name": "level crossing"
@@ -81,8 +81,8 @@
           "cast": [],
           "props": [],
           "line": {
-            "speaker_id": "cast_2",
-            "speaker_name": "Ruth",
+            "speaker_id": "cast_marco",
+            "speaker_name": "Marco",
             "line": "It's been there since Tuesday."
           }
         }
@@ -103,7 +103,7 @@
           "source_event_id": "ke_14",
           "pace": "quick",
           "montage_run": true,
-          "main_location_id": "loc_1",
+          "main_location_id": "loc_lila_flat",
           "sub_location": {
             "id": "subloc_2",
             "name": "level crossing"
@@ -111,7 +111,7 @@
           "time_of_day": "afternoon",
           "cast": [
             {
-              "cast_id": "cast_2",
+              "cast_id": "cast_marco",
               "age_id": "age_4",
               "state_id": "state_workclothes",
               "sector": "north",
@@ -132,7 +132,7 @@
           "source_event_id": "ke_6",
           "pace": "quick",
           "montage_run": true,
-          "main_location_id": "loc_1",
+          "main_location_id": "loc_lila_flat",
           "sub_location": {
             "id": "subloc_2",
             "name": "level crossing"
@@ -140,7 +140,7 @@
           "time_of_day": "afternoon",
           "cast": [
             {
-              "cast_id": "cast_4",
+              "cast_id": "cast_dockhand",
               "age_id": "age_9",
               "state_id": "state_sunburnt",
               "sector": "south",
@@ -156,7 +156,7 @@
           "source_event_id": "ke_9",
           "pace": "urgent",
           "montage_run": true,
-          "main_location_id": "loc_1",
+          "main_location_id": "loc_lila_flat",
           "sub_location": {
             "id": "subloc_3",
             "name": "trackside verge"
@@ -164,7 +164,7 @@
           "time_of_day": "afternoon",
           "cast": [
             {
-              "cast_id": "cast_2",
+              "cast_id": "cast_marco",
               "age_id": "age_4",
               "state_id": "state_workclothes",
               "sector": "northwest",
@@ -180,7 +180,7 @@
           "source_event_id": "ke_15",
           "pace": "breakneck",
           "montage_run": true,
-          "main_location_id": "loc_1",
+          "main_location_id": "loc_lila_flat",
           "sub_location": {
             "id": "subloc_2",
             "name": "level crossing"
@@ -194,8 +194,8 @@
             }
           ],
           "line": {
-            "speaker_id": "cast_2",
-            "speaker_name": "Ruth",
+            "speaker_id": "cast_marco",
+            "speaker_name": "Marco",
             "line": "Get him off the track."
           }
         }
@@ -216,7 +216,7 @@
           "source_event_id": "ke_1",
           "pace": "still",
           "montage_run": false,
-          "main_location_id": "loc_1",
+          "main_location_id": "loc_lila_flat",
           "sub_location": {
             "id": "subloc_1",
             "name": "crossing fence"

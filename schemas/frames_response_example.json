@@ -10,33 +10,33 @@
   "visible": {
     "cast_age_state": [
       {
-        "cast_id": "cast_1",
+        "cast_id": "cast_lila",
         "age_id": "age_1",
         "state_id": "state_on_duty",
         "action": "holds the compass open toward the pilings",
         "interaction_with": {
-          "cast": ["cast_2"],
+          "cast": ["cast_marco"],
           "environment": "fog and sodium spill on wet planks",
-          "prop": ["prop_1"]
+          "prop": ["prop_brass_compass"]
         },
         "appearance_note": "rain shell darkened at the shoulders, dark jeans, focused eyes"
       },
       {
-        "cast_id": "cast_2",
+        "cast_id": "cast_marco",
         "age_id": "age_2",
         "state_id": "state_soaked",
         "action": "holds the coiled line slack, watching the water",
         "interaction_with": {
-          "cast": ["cast_1"],
+          "cast": ["cast_lila"],
           "environment": "rain running off the coil",
-          "prop": ["prop_2"]
+          "prop": ["prop_mooring_rope"]
         },
         "appearance_note": "canvas coat gone black with water, cap brim dripping"
       }
     ],
     "prop_state": [
-      { "prop_id": "prop_1", "state_id": "state_compass_active", "note": "open in Lila's palms; needle spinning" },
-      { "prop_id": "prop_2", "state_id": "state_line_coiled", "note": "slack in Marco's fist" }
+      { "prop_id": "prop_brass_compass", "state_id": "state_compass_active", "note": "open in Lila's palms; needle spinning" },
+      { "prop_id": "prop_mooring_rope", "state_id": "state_line_coiled", "note": "slack in Marco's fist" }
     ]
   }
 }
