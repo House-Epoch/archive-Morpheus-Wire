@@ -16,7 +16,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from core import economy_subscriptions
+from core import economy_subscriptions, email_notifications
 from core.financials import SUBSCRIBER_TIERS, credit_pack_quote
 from core.payments import CheckoutRequest, PaymentError, get_payment_gateway
 from persistence import get_economy_persistence
@@ -255,6 +255,18 @@ async def fulfill_order(order_id: str) -> dict[str, Any]:
         },
     )
     logger.info("payment_order_fulfilled order=%s user=%s credits=%.2f", order_id, user_id, credits)
+    # Receipt email is fail-open: the purchase is already fulfilled, so a
+    # notification error must never surface as a payment failure. The
+    # sender no-ops when RESEND_API_KEY is unset and dedups by order id,
+    # covering the webhook/poll double-fulfillment race.
+    try:
+        buyer_email = await email_notifications.resolve_user_email(user_id)
+        if buyer_email:
+            await email_notifications.send_purchase_receipt_email(
+                to=buyer_email, order=updated or order
+            )
+    except Exception:
+        logger.warning("purchase_receipt_email_failed order=%s", order_id)
     return updated
 
 

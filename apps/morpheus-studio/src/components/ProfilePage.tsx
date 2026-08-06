@@ -33,6 +33,9 @@ export function ProfilePage({
   const [displayName, setDisplayName] = useState(initialProfile?.display_name || '');
   const [socialHandle, setSocialHandle] = useState(initialProfile?.social_handle || '');
   const [newsletter, setNewsletter] = useState(initialProfile?.newsletter_opt_in || false);
+  const [phaseEmails, setPhaseEmails] = useState(
+    initialProfile?.phase_complete_email_opt_in ?? true,
+  );
   const [privacyPreferences, setPrivacyPreferences] = useState<PrivacyPreferences | null>(
     initialPrivacyPreferences,
   );
@@ -101,6 +104,7 @@ export function ProfilePage({
         setDisplayName(next.display_name || '');
         setSocialHandle(next.social_handle || '');
         setNewsletter(next.newsletter_opt_in);
+        setPhaseEmails(next.phase_complete_email_opt_in ?? true);
       })
       .catch(() => {
         // Saving over a failed load would overwrite the user's real
@@ -143,6 +147,7 @@ export function ProfilePage({
         display_name: displayName.trim(),
         social_handle: socialHandle.trim(),
         newsletter_opt_in: newsletter,
+        phase_complete_email_opt_in: phaseEmails,
       });
       if (next) setProfile(next);
       if (
@@ -296,6 +301,20 @@ export function ProfilePage({
               <span>
                 <strong>Newsletter</strong>
                 <em>Product updates + roadmap notes. About one email per month.</em>
+              </span>
+            </label>
+            <label className="profile-toggle">
+              <input
+                type="checkbox"
+                checked={phaseEmails}
+                onChange={(e) => setPhaseEmails(e.target.checked)}
+              />
+              <span>
+                <strong>Phase completion emails</strong>
+                <em>
+                  Get an email when your project finishes a pipeline phase, so you can
+                  come back and continue where it left off. Purchase receipts are always sent.
+                </em>
               </span>
             </label>
             {viewer.role === 'beta_user' ? (
