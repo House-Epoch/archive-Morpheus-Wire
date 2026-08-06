@@ -1,5 +1,5 @@
 {
-  "_comment": "RESPONSE shape for the frames phase — what the agent authors, and nothing else. The graph shape is frames_graph_example.json; the pipeline builds the difference (ids, atmosphere, camera_facing_direction, assigned_by_beat, dialogue_block, description_edges, entities_visible/props_visible mirrors) from the graph it already holds. Do not emit those fields: they are overwritten, and writing them is paid output.",
+  "_comment": "RESPONSE shape for the frames phase — what the agent authors, and nothing else. The graph shape is frames_graph_example.json; the pipeline builds the difference (ids, atmosphere, camera_facing_direction, assigned_by_beat, dialogue_block, description_edges, entities_visible/props_visible mirrors) from the graph it already holds. Do not emit those fields: they are overwritten, and writing them is paid output. position.depth is the only depth to write — normalize_frame fills its ground_depth alias.",
   "shot_description": "Medium-wide on fogged pier planks under failing sodium lamps. Lila crouches at the third piling with the compass open in both palms, the needle swinging past north and refusing to settle; Marco stands a half-step back with the coil of line slack in his fist, watching the water rather than the instrument. Rain beads on the shell of her jacket and runs the length of the rope. The far end of the pier dissolves before the third lamp.",
   "camera": {
     "angle": "slight low angle, medium-wide",
@@ -16,7 +16,6 @@
         "action": "holds the compass open toward the pilings",
         "position": {
           "depth": "foreground right",
-          "ground_depth": "foreground right",
           "facing": "north",
           "pose": "crouched, shoulders forward, elbows tight"
         },
@@ -34,7 +33,6 @@
         "action": "holds the coiled line slack, watching the water",
         "position": {
           "depth": "midground left",
-          "ground_depth": "midground left",
           "facing": "north",
           "pose": "standing square, weight back"
         },

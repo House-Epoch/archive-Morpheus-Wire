@@ -250,6 +250,26 @@ class RepairPrefixTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("## REPAIR", self.sent[1][1])
         self.assertIn("not json at all", self.sent[1][1])
 
+    async def test_the_repair_points_at_the_schema_block_it_already_holds(self):
+        # The hint is a *file name*. Rendered as a bare "Shape contract:
+        # frames_response_example.json." it named an attachment the model had no
+        # way to open, on the one call where it is already confused. The system
+        # message it is re-sent with carries the whole example, so the hint
+        # points there instead of implying something missing.
+        await self.agent.run_json(
+            role="FRAME:x",
+            provider="xai",
+            role_prompt_file="frame_agent.md",
+            source_grid="G",
+            max_tokens=64,
+            schema_example="frames_response_example.json",
+            extra_role_prompt="event_id=evt_001",
+        )
+        system, repair_user = self.sent[1]
+        self.assertIn("SCHEMA EXAMPLE (frames_response_example.json)", system)
+        self.assertIn("already given in your system message", repair_user)
+        self.assertNotIn("Shape contract: frames_response_example.json.", repair_user)
+
 
 class FramesResponseShapeTests(unittest.TestCase):
     """The frames agent authors four keys; the pipeline owns the rest."""
@@ -285,6 +305,31 @@ class FramesResponseShapeTests(unittest.TestCase):
         self.assertIn("facing_direction", response["camera"])
         self.assertIn("cast_age_state", response["visible"])
         self.assertIn("prop_state", response["visible"])
+
+    def test_only_one_depth_key_is_demonstrated(self):
+        # `normalize_frame` backfills `ground_depth` from `depth`, so showing
+        # both taught the model to author an alias the pipeline fills in — paid
+        # output for a field that is overwritten.
+        response = self._load("frames_response_example.json")
+        for entry in response["visible"]["cast_age_state"]:
+            self.assertIn("depth", entry["position"])
+            self.assertNotIn("ground_depth", entry["position"])
+
+    def test_normalize_frame_backfills_the_depth_alias(self):
+        # Which is what makes dropping it safe: consumers still see both.
+        from storyatom.graph.normalize import normalize_frame
+
+        response = self._load("frames_response_example.json")
+        response.pop("_comment", None)
+        out = normalize_frame(
+            response,
+            parent_scene_id="scene_001",
+            parent_beat_id="beat_scene_001_001",
+            event_id_str="evt_beat_scene_001_001_001",
+            remarks=[],
+        )
+        for entry in out["visible"]["cast_age_state"]:
+            self.assertEqual(entry["position"]["ground_depth"], entry["position"]["depth"])
 
     def test_camera_sublocation_view_is_not_demonstrated(self):
         # The pipeline mirrors it from the resolved facing direction.

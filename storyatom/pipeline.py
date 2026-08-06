@@ -2185,7 +2185,6 @@ class PipelineOrchestrator:
                             else ""
                         )
                         + f"## ADJACENT CONTINUITY\n{json.dumps(self._adjacent_scenes(scenes, scene_index), ensure_ascii=False)}\n"
-                        + (f"\n## COMMITTED BEAT IDS\n{[b.get('id') for b in committed]}\n" if committed else "")
                         # DIRECT TARGET already carries this scene's `units`, so
                         # the data is present either way. What it does not carry
                         # is that they bind — and a field the agent is left to
@@ -2196,6 +2195,18 @@ class PipelineOrchestrator:
                         # as a list that has to be exhausted.
                         + self._dialogue_to_place(sc, unit="event")
                     )
+                    # A scene's beats are written over several passes, and only
+                    # this block changes between them — the source excerpt and
+                    # the rest of the context are byte-identical on every pass.
+                    # Left inside `ctx` it sat in front of both, so pass 2 paid
+                    # full rate for an excerpt pass 1 had already cached. On the
+                    # call side it is the last thing before the directive, which
+                    # is where the only per-pass bytes belong.
+                    committed_ctx = (
+                        f"## COMMITTED BEAT IDS\n{[b.get('id') for b in committed]}\n"
+                        if committed
+                        else ""
+                    )
                     data = await self.agents.run_json(
                         role=f"BEAT:{sid}:p{pass_i}",
                         provider="xai",
@@ -2204,6 +2215,7 @@ class PipelineOrchestrator:
                         source_is_call_scoped=True,
                         source_label="ORIGINAL SOURCE EXCERPT GRID",
                         context_block=ctx,
+                        call_context=committed_ctx,
                         freedom=freedom,
                         scope=scope,
                         max_tokens=self.TOK_BEAT,
@@ -2481,13 +2493,27 @@ class PipelineOrchestrator:
                 # serve them to the rest of the beat. Everything keyed to the
                 # event follows. Same blocks, same bytes, regrouped: a frames
                 # call reads exactly what it read before.
+                # `narratives` is resolved from the *event's* own edges first
+                # (`ev.edges.narratives`), falling back to the scene's. Two
+                # events under one beat can therefore resolve different lists,
+                # so carrying it in ANCESTORS would make this block beat-stable
+                # only when the data happened to cooperate — and when it did
+                # not, the divergence would land inside the very block the
+                # staged dispatch warms. It travels on the call side instead,
+                # which keeps what each call reads identical and makes the
+                # stable half stable by construction.
                 stable_ctx = (
                     atmosphere_prompt_block(world=self._atmosphere(), scene=scene, beat=beat)
-                    + f"\n## ANCESTORS\n{json.dumps({'scene': scene, 'beat': beat_parent, 'narratives': narratives}, ensure_ascii=False)}\n"
+                    + f"\n## ANCESTORS\n{json.dumps({'scene': scene, 'beat': beat_parent}, ensure_ascii=False)}\n"
                 )
                 call_ctx = (
                     f"## DIRECT TARGET\n{json.dumps(ev, ensure_ascii=False)}\n\n"
-                    f"## PARTICIPATING ENTITIES\n{json.dumps(self._world_participants(world, cast_ids=cast_ids, location_ids=[x for x in location_ids if x], prop_ids=prop_ids, enrichments=enrichments), ensure_ascii=False)}\n\n"
+                    + (
+                        f"## NARRATIVES FOR THIS EVENT\n{json.dumps(narratives, ensure_ascii=False)}\n\n"
+                        if narratives
+                        else ""
+                    )
+                    + f"## PARTICIPATING ENTITIES\n{json.dumps(self._world_participants(world, cast_ids=cast_ids, location_ids=[x for x in location_ids if x], prop_ids=prop_ids, enrichments=enrichments), ensure_ascii=False)}\n\n"
                     f"## ADJACENT CONTINUITY\n{json.dumps({'previous_event': previous_event, 'next_event': next_event}, ensure_ascii=False)}\n\n"
                     f"## ASSIGNED SUBLOCATION / STAGE SPACE\n{json.dumps(stage_space, ensure_ascii=False)}\n\n"
                     + (

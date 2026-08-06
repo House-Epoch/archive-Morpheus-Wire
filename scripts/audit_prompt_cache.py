@@ -63,7 +63,10 @@ ROLES = [
     ("cut", "cut_agent.md", "cut_graph_example.json", "xai"),
     ("beats", "beat_agent.md", "beat_graph_example.json", "xai"),
     ("pages", "page_agent.md", "pages_graph_example.json", "xai"),
-    ("frames", "frame_agent.md", "frames_graph_example.json", "deepseek"),
+    # The response shape, not the graph shape — this is what the frames call
+    # site sends. Auditing the graph example here would price a prompt the
+    # pipeline no longer builds, and overstate frames by the difference.
+    ("frames", "frame_agent.md", "frames_response_example.json", "deepseek"),
 ]
 
 
@@ -185,9 +188,27 @@ class Bundle:
         return self.system + "\n" + self.user
 
 
+def phase_of(root: Path, path: Path) -> str:
+    """The phase label for a bundle: its directory relative to `agents/`.
+
+    Enrichment writes one level deeper than the rest — `phase_03_enrich/cast`,
+    `/locations`, `/props` — so the directory *name* alone would both collide
+    across phases and lose which role wrote it. The relative path keeps each
+    role's calls in their own group, which is the unit a prefix is shared over.
+    """
+    try:
+        rel = path.parent.relative_to(root / "agents")
+    except ValueError:
+        return path.parent.name
+    return str(rel)
+
+
 def load_bundles(root: Path) -> list[Bundle]:
     out: list[Bundle] = []
-    for path in sorted(root.glob("agents/*/prompt_bundle.*.md")):
+    # Recursive: a one-level glob silently dropped every enrichment bundle,
+    # which is a whole phase missing from the call count, the prompt total and
+    # the recoverable figure — an audit that reports less than it measured.
+    for path in sorted(root.glob("agents/**/prompt_bundle.*.md")):
         text = path.read_text(encoding="utf-8", errors="replace")
         i = text.find(SYSTEM_DELIM)
         j = text.find(USER_DELIM, i + 1 if i >= 0 else 0)
@@ -207,7 +228,7 @@ def load_bundles(root: Path) -> list[Bundle]:
             cut = int(hit.group(1).replace(",", ""))
             user = user[: hit.start()]
         role = text.split("\n", 1)[0].lstrip("# ").strip()
-        out.append(Bundle(path.parent.name, role, system, user, cut))
+        out.append(Bundle(phase_of(root, path), role, system, user, cut))
     return out
 
 
@@ -235,7 +256,7 @@ def calibrate(root: Path) -> tuple[float, str]:
             by_slug[slug] = prompt_tok
 
     chars = toks = 0
-    for path in sorted(root.glob("agents/*/prompt_bundle.*.md")):
+    for path in sorted(root.glob("agents/**/prompt_bundle.*.md")):
         slug = path.name[len("prompt_bundle.") : -len(".md")]
         if slug not in by_slug:
             continue
@@ -285,6 +306,80 @@ def blocks(text: str) -> list[tuple[str, str]]:
     return out
 
 
+@dataclass
+class PhaseAudit:
+    """What one phase's calls share, and what they needlessly re-pay for."""
+
+    prefix: int  # chars every call of the phase has in common
+    broke_in: str  # the block the first divergence falls inside
+    stable_behind: int  # chars that never varied yet sit behind the break
+    rows: list[tuple[str, int, int, bool]]  # label, distinct bodies, size, recoverable
+
+
+def audit_wires(wires: list[str]) -> PhaseAudit:
+    """The finding, separated from the printing so it can be tested directly.
+
+    This lived inline in `report_sandbox`, which meant the only way to check it
+    was to restate it — and a test that restates the logic it is checking agrees
+    with every bug the logic has.
+    """
+    pre = common_prefix(wires)
+
+    # Where the break lands, named by the block it falls inside.
+    broke_in = "(start)"
+    cursor = 0
+    for header, body in blocks(wires[0] if wires else ""):
+        if cursor + len(body) > pre:
+            broke_in = header
+            break
+        cursor += len(body)
+
+    # Blocks that never vary across this phase's calls. Any of them lying
+    # behind the break is paid at full rate for no reason other than where it
+    # sits in the string.
+    #
+    # Keyed by (header, nth occurrence), not by header alone. Markdown allows a
+    # heading to repeat — the excerpt grid and the embedded source both emit
+    # `##` lines this splitter cannot tell apart from a prompt section. Merging
+    # the occurrences corrupts the answer in both directions: two
+    # stable-but-different bodies read as one variable block, and `position`
+    # taking whichever came first can place a block in front of a break it
+    # actually sits behind.
+    seen: dict[tuple[str, int], set[str]] = defaultdict(set)
+    size: dict[tuple[str, int], int] = defaultdict(int)
+    position: dict[tuple[str, int], int] = {}
+    for wire in wires:
+        at = 0
+        nth: dict[str, int] = defaultdict(int)
+        for header, body in blocks(wire):
+            nth[header] += 1
+            key = (header, nth[header])
+            seen[key].add(body)
+            size[key] = max(size[key], len(body))
+            position.setdefault(key, at)
+            at += len(body)
+
+    # A cache is written by the first request that misses it, so the first call
+    # of a phase cannot be a hit however the prompt is ordered — it is what
+    # populates the prefix. Only the other `len(wires) - 1` copies can move from
+    # miss pricing to hit pricing, and counting the warming call among them
+    # overstates every byte and dollar reported as recoverable. This is the same
+    # rule the staged frames dispatch is built on.
+    billable = max(0, len(wires) - 1)
+
+    stable_behind = 0
+    rows: list[tuple[str, int, int, bool]] = []
+    for (header, occurrence), values in seen.items():
+        behind = position.get((header, occurrence), 0) >= pre
+        stable = len(values) == 1
+        if stable and behind:
+            stable_behind += size[(header, occurrence)] * billable
+        label = header if occurrence == 1 else f"{header}  (#{occurrence})"
+        rows.append((label, len(values), size[(header, occurrence)], stable and behind))
+
+    return PhaseAudit(prefix=pre, broke_in=broke_in, stable_behind=stable_behind, rows=rows)
+
+
 def report_sandbox(root: Path) -> int:
     bundles = load_bundles(root)
     if not bundles:
@@ -317,38 +412,9 @@ def report_sandbox(root: Path) -> int:
             print(f"   one call — nothing to share a prefix with. {tokens(len(wires[0]), ratio):,} tok\n")
             continue
 
-        pre = common_prefix(wires)
-        # Where the break lands, named by the block it falls inside.
-        broke_in = "(start)"
-        cursor = 0
-        for header, body in blocks(wires[0]):
-            if cursor + len(body) > pre:
-                broke_in = header
-                break
-            cursor += len(body)
-
-        # Blocks that never vary across this phase's calls. Any of them lying
-        # behind the break is paid at full rate on every call for no reason
-        # other than where it sits in the string.
-        seen: dict[str, set[str]] = defaultdict(set)
-        size: dict[str, int] = defaultdict(int)
-        position: dict[str, int] = {}
-        for wire in wires:
-            at = 0
-            for header, body in blocks(wire):
-                seen[header].add(body)
-                size[header] = max(size[header], len(body))
-                position.setdefault(header, at)
-                at += len(body)
-
-        stable_behind = 0
-        rows: list[tuple[str, int, int, bool]] = []
-        for header, values in seen.items():
-            behind = position.get(header, 0) >= pre
-            stable = len(values) == 1
-            if stable and behind:
-                stable_behind += size[header] * len(calls)
-            rows.append((header, len(values), size[header], stable and behind))
+        audit = audit_wires(wires)
+        pre, broke_in = audit.prefix, audit.broke_in
+        stable_behind, rows = audit.stable_behind, audit.rows
 
         grand_stable_behind += stable_behind
         share = pre * len(calls) / max(1, total_chars)
@@ -386,7 +452,9 @@ def report_sandbox(root: Path) -> int:
     print(
         "\n   'Recoverable' means the block never changed across the phase's calls\n"
         "   and sat behind the first byte that did. Moving it in front of the\n"
-        "   variance is all that stands between the two prices.\n"
+        "   variance is all that stands between the two prices. Counted over\n"
+        "   calls 2..N: the first call of a phase writes the cache rather than\n"
+        "   reading it, and no ordering can make it a hit.\n"
     )
     return 0
 

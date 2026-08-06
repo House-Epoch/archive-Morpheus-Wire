@@ -433,7 +433,16 @@ class AgentBase:
             f"Broken content (may be truncated):\n{bad_content[:60000]}\n\n"
             "Return the corrected JSON object only — same schema, same ids, nothing omitted. "
             "No markdown fences, no commentary."
-            + (f"\nShape contract: {schema_hint}." if schema_hint else "")
+            # A bare filename is not a shape. The reused system message already
+            # carries the whole `## SCHEMA EXAMPLE (<name>)` block, so naming
+            # the file on its own told the model nothing it could act on and
+            # read as an attachment that never arrived; pointing at the block it
+            # already holds costs the same handful of tokens and resolves.
+            + (
+                f"\nMatch the SCHEMA EXAMPLE ({schema_hint}) already given in your system message."
+                if schema_hint
+                else ""
+            )
         )
         return await client.chat_json(
             system,

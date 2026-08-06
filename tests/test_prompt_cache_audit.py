@@ -20,11 +20,14 @@ if str(ROOT) not in sys.path:
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from audit_prompt_cache import (  # noqa: E402
+    ROLES,
     Bundle,
+    audit_wires,
     blocks,
     common_prefix,
     load_bundles,
     offline_agent,
+    role_system,
     shared_stack,
 )
 
@@ -108,36 +111,27 @@ class BundleLoadTests(unittest.TestCase):
 
 
 class RecoverableBytesTests(unittest.TestCase):
-    """The finding the script exists to produce, on a sandbox built to have it."""
+    """The finding the script exists to produce, on a sandbox built to have it.
+
+    These call `audit_wires` rather than restating what it does. The earlier
+    version of this class reimplemented the aggregation inline, which made it
+    agree with the implementation by construction — including where the
+    implementation was wrong.
+    """
 
     def test_a_stable_block_behind_a_varying_one_is_recoverable(self):
         # Two calls. The per-event target differs; the 400-char world dossier
-        # after it does not. Because the dossier sits behind the break, both
-        # calls pay full rate for it — that is the recoverable byte count.
+        # after it does not. Because the dossier sits behind the break, the
+        # second call pays full rate for it — that is the recoverable count.
         stable = "## WORLD\n" + ("w" * 400)
         wires = [
             f"SYS\n## TARGET\nevt_001\n{stable}",
             f"SYS\n## TARGET\nevt_002\n{stable}",
         ]
-        pre = common_prefix(wires)
-        self.assertLess(pre, len(wires[0]))
-        self.assertIn("## TARGET", wires[0][pre - 20 : pre + 20])
-
-        position, size, seen = {}, {}, {}
-        for wire in wires:
-            at = 0
-            for header, body in blocks(wire):
-                seen.setdefault(header, set()).add(body)
-                size[header] = max(size.get(header, 0), len(body))
-                position.setdefault(header, at)
-                at += len(body)
-
-        recoverable = sum(
-            size[h] * len(wires)
-            for h, values in seen.items()
-            if len(values) == 1 and position[h] >= pre
-        )
-        self.assertEqual(recoverable, len(stable) * 2)
+        audit = audit_wires(wires)
+        self.assertLess(audit.prefix, len(wires[0]))
+        self.assertEqual(audit.broke_in, "## TARGET")
+        self.assertEqual(audit.stable_behind, len(stable))
 
     def test_the_same_blocks_reordered_recover_nothing(self):
         # Identical content, stable block moved in front of the variance. There
@@ -148,22 +142,53 @@ class RecoverableBytesTests(unittest.TestCase):
             f"SYS\n{stable}\n## TARGET\nevt_001",
             f"SYS\n{stable}\n## TARGET\nevt_002",
         ]
-        pre = common_prefix(wires)
-        position, size, seen = {}, {}, {}
-        for wire in wires:
-            at = 0
-            for header, body in blocks(wire):
-                seen.setdefault(header, set()).add(body)
-                size[header] = max(size.get(header, 0), len(body))
-                position.setdefault(header, at)
-                at += len(body)
-        recoverable = sum(
-            size[h] * len(wires)
-            for h, values in seen.items()
-            if len(values) == 1 and position[h] >= pre
-        )
-        self.assertEqual(recoverable, 0)
-        self.assertGreater(pre, len(stable))
+        audit = audit_wires(wires)
+        self.assertEqual(audit.stable_behind, 0)
+        self.assertGreater(audit.prefix, len(stable))
+
+    def test_the_call_that_warms_the_cache_is_not_counted_as_savings(self):
+        # A cache is written by the first request that misses it. No ordering
+        # makes call 1 a hit, so recoverable scales with N-1, not N — the same
+        # rule the staged frames dispatch is built on. Counting the warming call
+        # inflated every byte and dollar this script reported.
+        stable = "## WORLD\n" + ("w" * 100)
+        for n in (2, 3, 8):
+            wires = [f"SYS\n## TARGET\nevt_{i}\n{stable}" for i in range(n)]
+            self.assertEqual(audit_wires(wires).stable_behind, len(stable) * (n - 1))
+
+    def test_a_single_call_recovers_nothing(self):
+        # One call is all warming and no hit; claiming savings on it would be
+        # claiming a cache read that never happened.
+        stable = "## WORLD\n" + ("w" * 100)
+        self.assertEqual(audit_wires([f"SYS\n## TARGET\nevt_1\n{stable}"]).stable_behind, 0)
+
+    def test_a_repeated_heading_is_two_blocks_not_one(self):
+        # Markdown lets a heading repeat, and the source excerpts this pipeline
+        # embeds carry their own `##` lines. Keyed by header alone, a stable
+        # occurrence and a varying one merge: the stable one is reported
+        # variable and its bytes vanish from the recoverable total.
+        stable = "## NOTE\n" + ("s" * 200)
+        wires = [
+            f"SYS\n## TARGET\nevt_001\n{stable}\n## NOTE\nvaries_001",
+            f"SYS\n## TARGET\nevt_002\n{stable}\n## NOTE\nvaries_002",
+        ]
+        audit = audit_wires(wires)
+        labels = {label: distinct for label, distinct, _, _ in audit.rows}
+        self.assertEqual(labels["## NOTE"], 1)  # first occurrence never varied
+        self.assertEqual(labels["## NOTE  (#2)"], 2)  # second always did
+        # +1: a block runs to the start of the next `##`, so it owns the newline
+        # that separates them.
+        self.assertEqual(audit.stable_behind, len(stable) + 1)
+
+    def test_repeated_headings_with_different_bodies_stay_separate(self):
+        # Both occurrences stable, different bodies. Merged, they would read as
+        # one variable block and recover nothing.
+        wires = [
+            "SYS\n## TARGET\nevt_001\n## R\n" + ("a" * 50) + "\n## R\n" + ("b" * 70),
+            "SYS\n## TARGET\nevt_002\n## R\n" + ("a" * 50) + "\n## R\n" + ("b" * 70),
+        ]
+        audit = audit_wires(wires)
+        self.assertEqual(audit.stable_behind, len("## R\n" + "a" * 50 + "\n") + len("## R\n" + "b" * 70))
 
 
 class SharedStackTests(unittest.TestCase):
@@ -181,6 +206,73 @@ class SharedStackTests(unittest.TestCase):
         feature = shared_stack(agent, "balanced", "full-feature")
         comic = shared_stack(agent, "balanced", "comic")
         self.assertNotEqual(feature, comic)
+
+
+class NestedBundleDiscoveryTests(unittest.TestCase):
+    """Enrichment writes a level deeper than every other phase."""
+
+    def test_enrichment_bundles_under_a_role_subdirectory_are_found(self):
+        # `agents/phase_03_enrich/{cast,locations,props}/`. A one-level glob
+        # matched none of them, so the audit silently dropped a whole phase —
+        # the call count, the prompt total and the recoverable figure all
+        # reported less than the run actually spent, with nothing saying so.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_bundle(root, "phase_03_enrich/cast", "cast_enrich_cast_1", "S", "U")
+            write_bundle(root, "phase_03_enrich/props", "prop_enrich_prop_1", "S", "U")
+            write_bundle(root, "phase_06_frames", "frame_evt_001", "S", "U")
+            loaded = load_bundles(root)
+            self.assertEqual(len(loaded), 3)
+            self.assertEqual(
+                sorted({b.phase for b in loaded}),
+                ["phase_03_enrich/cast", "phase_03_enrich/props", "phase_06_frames"],
+            )
+
+    def test_the_role_directory_keeps_its_phase_prefix(self):
+        # Grouping on the bare directory name would file cast and prop calls
+        # under `cast` and `props`, losing which phase issued them — and two
+        # phases with a like-named subdirectory would merge into one prefix
+        # group that never shared a prefix.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_bundle(root, "phase_03_enrich/cast", "cast_enrich_cast_1", "S", "U")
+            self.assertEqual(load_bundles(root)[0].phase, "phase_03_enrich/cast")
+
+
+class StaticRoleTableTests(unittest.TestCase):
+    """Static mode must price the prompt the pipeline actually builds."""
+
+    def test_frames_is_audited_with_the_response_schema_it_now_sends(self):
+        # The frames call site sends `frames_response_example.json`. While this
+        # table still named the graph example, static mode reported a frames
+        # system message the pipeline had stopped building — and overstated it
+        # by the difference between the two schemas.
+        frames = [r for r in ROLES if r[0] == "frames"]
+        self.assertEqual(len(frames), 1)
+        self.assertEqual(frames[0][2], "frames_response_example.json")
+
+    def test_the_reconstructed_frames_system_carries_that_example(self):
+        agent = offline_agent()
+        _name, role_file, example, _provider = next(r for r in ROLES if r[0] == "frames")
+        system = role_system(agent, role_file, example, "balanced", "full-feature")
+        self.assertIn("## SCHEMA EXAMPLE (frames_response_example.json)", system)
+        self.assertIn("shot_description", system)
+        # And it is the smaller of the two, which is the whole point: auditing
+        # the graph example reported a system message larger than the one the
+        # pipeline builds.
+        with_graph = role_system(
+            agent, role_file, "frames_graph_example.json", "balanced", "full-feature"
+        )
+        self.assertLess(len(system), len(with_graph))
+
+    def test_every_role_names_a_schema_file_that_exists(self):
+        for name, role_file, example, _provider in ROLES:
+            with self.subTest(role=name):
+                self.assertTrue(
+                    (ROOT / "schemas" / example).is_file(),
+                    f"{name} names {example}, which is not in schemas/",
+                )
+                self.assertTrue((ROOT / "agent_prompts" / role_file).is_file())
 
 
 if __name__ == "__main__":

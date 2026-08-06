@@ -18,6 +18,18 @@ Static mode needs no run and no key. Sandbox mode reads the `prompt_bundle.*.md`
 real common prefix, which `##` block first diverges, and how many stable bytes sit behind
 that break.
 
+A measuring tool gets the same scrutiny as the thing it measures, so three faults in this
+one are worth naming rather than quietly patching. It globbed one level under `agents/`,
+which is where every phase writes except enrichment (`phase_03_enrich/cast`, `/locations`,
+`/props`) — so the enrichment phase was absent from the call count, the prompt total and
+the recoverable figure, and nothing in the output said a phase was missing. It keyed blocks
+by `##` heading alone, so a heading that repeats — which the embedded source excerpts
+readily produce — merged distinct blocks and could report a stable one as varying. And it
+counted the phase's cache-warming call among the calls that could have been hits. All three
+are fixed and covered in `tests/test_prompt_cache_audit.py`, which now calls the
+aggregation instead of restating it: the previous tests reimplemented the logic inline,
+which is how they agreed with it about all three.
+
 ---
 
 ## What changed, and what it did
@@ -30,12 +42,19 @@ through the real `run_json` on both revisions — same blocks, same sizes, same 
 | prompt sent | 397,384 chars | 379,832 chars |
 | cacheable prefix | 34,648 chars — **70%** of the phase | 41,167 chars — **87%** |
 | first divergence | `## Parent linkage (mandatory)` — inside the *system* message | `## excerpt_01` — the per-call slice, in the user message |
-| stable bytes behind the break | 106,288 (~26,571 tok) | **36,376 (~9,093 tok)** |
+| stable bytes behind the break | 93,002 (~23,250 tok) | **31,829 (~7,957 tok)** |
 
 Recoverable waste fell **66%**, and the break moved out of the system message and into the
 one block that genuinely cannot be shared. The "before" divergence landing inside
 `## Parent linkage (mandatory)` — the closing section of `frame_agent.md`, which is exactly
 where `extra_role_prompt` was spliced — is the diagnosis confirming itself.
+
+The last row counts calls 2..8, not all eight. A cache is written by the first request that
+misses it, so no ordering can make the first call of a phase a hit — it is what populates
+the prefix. Counting it among the savings is the same error the staged frames dispatch
+exists to avoid, and the audit made it in print while the pipeline avoided it in code. Both
+columns were computed the same way, so the 66% is unaffected; the absolute figures are
+7/8 of what an earlier draft of this table reported.
 
 Reproduce with `python scripts/audit_prompt_cache.py sandboxes/<id>` before and after.
 
@@ -128,7 +147,7 @@ they never are.
 message*, not the middle of the first. As applied, the whole prompt is now ordered by how
 often each block changes:
 
-```
+```text
 system : shared stack → role prompt → schema example              run-stable
 user   : source grid, when whole                                  run-stable
          GRAPH / AGENT CONTEXT                                    scene/beat-stable
@@ -205,7 +224,8 @@ by how often each block actually changes:
 | reference block | entity set | most events in a scene |
 | `DIRECT TARGET` | **event** | nothing |
 | `ADJACENT CONTINUITY` | **event** | nothing |
-| `REQUIRED IDS` | **event** | nothing |
+| `narratives` (resolved from the event's own edges) | **event** | nothing |
+| `REQUIRED IDS` (since removed — `normalize_frame` stamps them) | **event** | nothing |
 | source excerpt | **event** | nothing |
 
 Three of eleven blocks are genuinely per-event, and they are among the smallest. The rest
@@ -238,12 +258,27 @@ deliberately:
   flags it as *recoverable* when a run makes it so. Hoisting it requires computing the
   beat's union, which changes what a call reads, so it is a content decision rather than a
   reorder and is not being made silently.
-- `beats`, `enrich`, `cut` and `pages` still pass one undifferentiated `context_block`.
-  They get §1 and the `source_is_call_scoped` fix, not the split. Frames was done first
-  because it is one call per event and therefore where the multiplier lives.
+- `enrich`, `cut` and `pages` still pass one undifferentiated `context_block`. They get §1
+  and the `source_is_call_scoped` fix, not the split. Frames was done first because it is
+  one call per event and therefore where the multiplier lives.
 
-*Applied in `AgentBase.run_json` (`call_context`, `source_is_call_scoped`) and
-`PipelineOrchestrator.frames`.*
+`beats` takes a narrow version of the split, for a reason worth stating: a scene's beats are
+written over several **passes**, and only `COMMITTED BEAT IDS` changes between them. Left
+inside `context_block` it sat in front of both the source excerpt and the rest of the
+context, which are byte-identical on every pass of that scene — so with the source moved
+behind the context by `source_is_call_scoped`, pass 2 paid full rate for an excerpt pass 1
+had already cached. It travels as `call_context` now, which is the only per-pass block and
+therefore the only thing that should sit that late.
+
+The same trap caught frames from the other direction. `narratives` is resolved from the
+**event's** own edges first, falling back to the scene's — so carrying it inside `ANCESTORS`
+made that block beat-stable only when the data happened to agree, and when it did not, the
+divergence landed inside the very block the staged dispatch of §2 exists to warm. It moved
+to the call half. Neither change alters what a call reads; both make a claimed-stable block
+stable by construction rather than by luck of the graph.
+
+*Applied in `AgentBase.run_json` (`call_context`, `source_is_call_scoped`),
+`PipelineOrchestrator.frames` and `PipelineOrchestrator.beats`.*
 
 ---
 
