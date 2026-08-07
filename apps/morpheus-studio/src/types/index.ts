@@ -664,6 +664,32 @@ export interface AgentApprovalPlan {
   acceptLabel?: string;
   declineLabel?: string;
   reinstructLabel?: string;
+  /**
+   * Computed by `estimate_edit_cost` during planning, never written by the
+   * model. Absent when the agent could not resolve a priceable target — the
+   * card then says so rather than implying the edit is free.
+   */
+  cost?: AgentEditCost;
+}
+
+export interface AgentEditCost {
+  credits_billed?: number;
+  credits_exact?: number;
+  total_usd?: number;
+  affected?: {
+    entities?: string[];
+    frames?: string[];
+    clips?: string[];
+    pages?: string[];
+    deferred_frames?: string[];
+    total_nodes?: number;
+  };
+  lines?: Array<{
+    stage?: string;
+    label?: string;
+    count?: number;
+    credits_billed?: number;
+  }>;
 }
 
 export interface AgentMessageAttachment {

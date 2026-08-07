@@ -3,7 +3,7 @@ import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
 import { Check, ChevronDown, Focus, MessageSquarePlus, Pencil, RefreshCw, RotateCcw, SendHorizontal, Sparkles, Trash2, XCircle } from 'lucide-react';
-import type { AgentMessage } from '../types';
+import type { AgentEditCost, AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
 import { useCheckpointActions, type CheckpointAction } from '../hooks/useCheckpointActions';
 import { gateLabelForScopes } from '../lib/pipelineDisplay';
@@ -527,6 +527,49 @@ export function AgentChat() {
     window.setTimeout(() => inputRef.current?.focus(), 0);
   };
 
+  // What the edit will actually cost, straight from `estimate_edit_cost`.
+  // Rendered as "N credits" plus the work it covers, because the number only
+  // means something next to the count it was derived from — approving "12
+  // credits" is guesswork until you know it is 12 credits for 4 frames.
+  const renderApprovalCost = (cost?: AgentEditCost) => {
+    if (!cost) {
+      return (
+        <div className="morpheus-approval-cost is-unpriced">
+          <span className="morpheus-approval-cost-note">
+            No price yet — Morpheus could not resolve which items this affects.
+          </span>
+        </div>
+      );
+    }
+    const credits = cost.credits_billed ?? cost.credits_exact;
+    const affected = cost.affected || {};
+    const parts: string[] = [];
+    const push = (items: string[] | undefined, one: string, many: string) => {
+      const count = items?.length || 0;
+      if (count > 0) parts.push(`${count} ${count === 1 ? one : many}`);
+    };
+    push(affected.frames, 'frame', 'frames');
+    push(affected.entities, 'reference', 'references');
+    push(affected.clips, 'clip', 'clips');
+    push(affected.pages, 'page', 'pages');
+    const deferred = affected.deferred_frames?.length || 0;
+    return (
+      <div className="morpheus-approval-cost">
+        <span className="morpheus-approval-cost-amount">
+          {typeof credits === 'number' ? `${credits} credits` : 'Price unavailable'}
+        </span>
+        {parts.length > 0 && (
+          <span className="morpheus-approval-cost-scope">for {parts.join(', ')}</span>
+        )}
+        {deferred > 0 && (
+          <span className="morpheus-approval-cost-note">
+            {deferred} more beyond this batch — re-run to cover them.
+          </span>
+        )}
+      </div>
+    );
+  };
+
   const renderApprovalPlan = (message: AgentMessage) => {
     const plan = message.approvalPlan;
     if (!plan) return null;
@@ -537,6 +580,7 @@ export function AgentChat() {
         <div className="morpheus-approval-title">{plan.title || 'Review execution plan'}</div>
         {plan.summary && <p className="morpheus-approval-summary">{plan.summary}</p>}
         <div className="morpheus-approval-task">{plan.task}</div>
+        {renderApprovalCost(plan.cost)}
         {steps.length > 0 && (
           <ol className="morpheus-approval-steps">
             {steps.map((step, index) => (

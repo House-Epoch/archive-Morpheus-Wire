@@ -273,6 +273,29 @@ export function MobileAgentChat() {
         <div className="morpheus-approval-title">{plan.title || 'Review execution plan'}</div>
         {plan.summary && <p className="morpheus-approval-summary">{plan.summary}</p>}
         <div className="morpheus-approval-task">{plan.task}</div>
+        {/* Same computed price as the desktop card — a mobile approval must
+            not be the cheap-looking one. */}
+        {plan.cost ? (
+          <div className="morpheus-approval-cost">
+            <span className="morpheus-approval-cost-amount">
+              {typeof (plan.cost.credits_billed ?? plan.cost.credits_exact) === 'number'
+                ? `${plan.cost.credits_billed ?? plan.cost.credits_exact} credits`
+                : 'Price unavailable'}
+            </span>
+            {(plan.cost.affected?.frames?.length || 0) > 0 && (
+              <span className="morpheus-approval-cost-scope">
+                for {plan.cost.affected?.frames?.length} frame
+                {(plan.cost.affected?.frames?.length || 0) === 1 ? '' : 's'}
+              </span>
+            )}
+          </div>
+        ) : (
+          <div className="morpheus-approval-cost is-unpriced">
+            <span className="morpheus-approval-cost-note">
+              No price yet — Morpheus could not resolve which items this affects.
+            </span>
+          </div>
+        )}
         {steps.length > 0 && (
           <ol className="morpheus-approval-steps">
             {steps.map((step, index) => (
