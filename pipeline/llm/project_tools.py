@@ -3511,14 +3511,21 @@ def make_project_tool_executor(
         per_ref: list[dict[str, Any]] = []
         missing: list[str] = []
         def _names_this_node(ref_text: str, resolved_as: str) -> bool:
-            """Did the caller name this node outright, rather than near it?
+            """Did the caller name this node, rather than land near it?
 
-            `resolve_reference` matches fuzzily: on a project with one cast
-            member, the invented id `cast_nobody_at_all` comes back as
-            `cast:cast_ines_varo`. A fuzzy hit with zero frames must stay in
-            `missing_refs` — promoting it to "resolved, just unframed" would
-            hand the agent a confident-looking target it never asked for, and
-            the next step is an edit applied to the wrong entity.
+            `resolve_reference` matches fuzzily on ids: on a project with one
+            cast member, the invented id `cast_nobody_at_all` comes back as
+            `cast:cast_ines_varo`. A guess like that with zero frames must stay
+            in `missing_refs` — promoting it would hand the agent a
+            confident-looking target it never asked for, and the next step is
+            an edit applied to the wrong entity.
+
+            But people write "Captain Ines Varo" for a node named "Ines Varo",
+            and requiring an exact string rejected that — the live World-gate
+            edit resolved the location and then stalled on the cast because of
+            the honorific. Containment of the node's NAME is the discriminator
+            that admits the title while still rejecting the invented id, which
+            shares an id prefix but none of the name.
             """
             kind, _, node_id = str(resolved_as or "").partition(":")
             if not node_id:
@@ -3526,8 +3533,12 @@ def make_project_tool_executor(
             candidate = ref_text.strip().lower()
             if candidate in {node_id.lower(), f"{kind.lower()}:{node_id.lower()}"}:
                 return True
-            node = get_graph_node(project_root, kind, node_id) or {}
-            return candidate == str(node.get("name") or "").strip().lower()
+            name = str((get_graph_node(project_root, kind, node_id) or {}).get("name") or "").strip().lower()
+            if not name:
+                return False
+            # Either direction: "Captain Ines Varo" contains "Ines Varo", and
+            # "Ines" is contained by it. Both are the human naming the node.
+            return name in candidate or candidate in name
 
         # Resolved to a real node, but that node has no frames yet. Before this
         # was split out, these were reported as `missing_refs` — so at a World

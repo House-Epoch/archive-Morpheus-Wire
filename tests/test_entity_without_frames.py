@@ -126,6 +126,25 @@ def test_an_exact_name_with_no_frames_is_resolved(project) -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    "phrasing",
+    ["Captain Ines Varo", "ines varo", "Ines"],
+)
+def test_a_human_phrasing_of_the_name_resolves(project, phrasing: str) -> None:
+    """People add titles and drop surnames; that is still naming the node.
+
+    Requiring an exact string stalled the live World-gate edit: the location
+    resolved and the cast did not, purely because the request said "Captain
+    Ines Varo" for a node named "Ines Varo".
+    """
+    payload = _plan_edit(project(with_frames=False), phrasing)
+
+    assert payload["missing_refs"] == []
+    assert [i["resolved_as"] for i in payload["resolved_without_frames"]] == [
+        "cast:cast_ines_varo"
+    ]
+
+
 def test_an_entity_with_frames_still_resolves_to_them(project) -> None:
     """The normal path is unchanged: frames resolve as frames."""
     payload = _plan_edit(project(with_frames=True), "cast_ines_varo")
