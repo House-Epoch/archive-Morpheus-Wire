@@ -5352,10 +5352,26 @@ def make_project_tool_executor(
         an edit that could not be applied must never be narratable as done.
         """
         from pipeline.agent.graph_sdk import GraphSDK
+        from web.workspace_graph_v5 import _normalize_v5_updates
 
         kind = _INJECT_KIND_BY_NODE_TYPE.get(str(node_type or "").strip().lower())
         if kind is None:
             raise ValueError(f"unsupported node_type for an edit: {node_type!r}")
+
+        # Same normalization the legacy door applies, because this is now the
+        # ONLY door for a v5 project. CastNode is _Strict and has no free-text
+        # field — physical detail lives in `phenotype` — so `_normalize_v5_updates`
+        # folds identity/appearance/description/physical_description into it.
+        # The inject layer validates keys straight against model_fields, so
+        # without this every one of those keys is rejected before it can be
+        # translated. Live on Phycho Cheer, "change Julie's hair everywhere"
+        # died on
+        #     no field in this edit is writable on the target node —
+        #     identity: CastNode has no field 'identity'
+        # while the exact alias for `identity` sat unused one layer over. The
+        # alias table was written for the legacy path and #347 moved every
+        # write off it.
+        updates = _normalize_v5_updates(node_type, updates)
 
         receipt = GraphSDK(project_root).edit(
             kind, node_id, updates, reason="morpheus_edit", actor="morpheus"
