@@ -3510,11 +3510,39 @@ def make_project_tool_executor(
         resolved: set[str] = set()
         per_ref: list[dict[str, Any]] = []
         missing: list[str] = []
+        def _names_this_node(ref_text: str, resolved_as: str) -> bool:
+            """Did the caller name this node outright, rather than near it?
+
+            `resolve_reference` matches fuzzily: on a project with one cast
+            member, the invented id `cast_nobody_at_all` comes back as
+            `cast:cast_ines_varo`. A fuzzy hit with zero frames must stay in
+            `missing_refs` — promoting it to "resolved, just unframed" would
+            hand the agent a confident-looking target it never asked for, and
+            the next step is an edit applied to the wrong entity.
+            """
+            kind, _, node_id = str(resolved_as or "").partition(":")
+            if not node_id:
+                return False
+            candidate = ref_text.strip().lower()
+            if candidate in {node_id.lower(), f"{kind.lower()}:{node_id.lower()}"}:
+                return True
+            node = get_graph_node(project_root, kind, node_id) or {}
+            return candidate == str(node.get("name") or "").strip().lower()
+
+        # Resolved to a real node, but that node has no frames yet. Before this
+        # was split out, these were reported as `missing_refs` — so at a World
+        # gate, where nothing has been framed, every entity read as "did not
+        # resolve". Live, that made the agent abandon a rename with "plan
+        # preview found zero matches for Anvil Nine ... or Captain Ines Varo"
+        # for entities that were both present in the graph.
+        frameless: list[dict[str, str]] = []
         for ref in refs:
             frame_ids, resolved_as = _frame_ids_for_reference(ref)
             per_ref.append({"ref": ref, "resolved_as": resolved_as, "frame_ids": frame_ids})
             if frame_ids:
                 resolved.update(frame_ids)
+            elif resolved_as != "unresolved" and _names_this_node(ref, resolved_as):
+                frameless.append({"ref": ref, "resolved_as": resolved_as})
             else:
                 missing.append(ref)
         ordered_ids = sorted(resolved, key=lambda fid: order_index.get(fid, len(order_index)))
@@ -3525,6 +3553,13 @@ def make_project_tool_executor(
             )
         else:
             summary = f"Resolved {len(ordered_ids)} frame(s) from {len(refs)} reference(s)."
+            if frameless:
+                names = ", ".join(item["resolved_as"] for item in frameless)
+                summary += (
+                    f" {len(frameless)} reference(s) resolved to a node with no frames yet"
+                    f" ({names}) — the node EXISTS and can be edited directly with"
+                    " update_graph_node; it simply has nothing rendered to re-render."
+                )
             if missing:
                 summary += f" {len(missing)} did not resolve: {', '.join(missing)}."
         return json.dumps(
@@ -3533,6 +3568,7 @@ def make_project_tool_executor(
                 "target_refs": refs,
                 "resolved_frame_ids": ordered_ids,
                 "missing_refs": missing,
+                "resolved_without_frames": frameless,
                 "per_ref": per_ref,
                 "summary": summary,
             },
