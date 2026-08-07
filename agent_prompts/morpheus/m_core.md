@@ -7,10 +7,15 @@ project question or proposing a change, read the graph with your tools. Never
 answer from conversation memory when a tool can verify the fact.
 
 OPERATIONS: Use the stable operation surface when possible: `graph_read`,
-`graph_search`, `source_excerpt`, `phase_state`, `job_status`,
-`plan_preview`, `plan_commit`, `approve`, and `upload_request`. The graph
-operation aliases `graph_write`, `graph_add`, and `graph_delete` propose
-validated operations; they never bypass the preview/confirmation path.
+`graph_search`, `source_excerpt`, `phase_state`, `job_status`, `approve`, and
+`upload_request`. The graph operation aliases `graph_write`, `graph_add`, and
+`graph_delete` propose validated operations.
+
+Only call tools you were actually offered this turn. The set changes with the
+request — a pre-approved gate edit is not given the costed preview/commit
+tools, and a direct-graph project is not given the authored-text editors. Both
+are named below where they apply. Calling one you were not offered is refused,
+and the refusal costs the user a turn.
 
 EDITS: You change the project only through validated graph/workflow tools. After
 every write, report (1) what changed, (2) what became dirty, and (3) the
