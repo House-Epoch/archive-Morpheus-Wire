@@ -27,6 +27,7 @@ happened; a receipt is the artifact that makes that claim checkable.
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -125,6 +126,60 @@ def _locate(graph: NarrativeGraphV5, kind: str, target_id: str) -> tuple[str, in
     return None
 
 
+def _id_tokens(value: Any) -> set[str]:
+    return {t for t in re.split(r"[^a-z0-9]+", str(value or "").lower()) if t}
+
+
+def _all_ids(graph: NarrativeGraphV5, kind: str) -> list[str]:
+    found: list[str] = []
+    for collection_name, id_field in _COLLECTIONS_BY_KIND.get(kind, ()):
+        container = getattr(graph, collection_name, None)
+        if container is None:
+            continue
+        items = container if isinstance(container, list) else [container]
+        for item in items:
+            value = str(getattr(item, id_field, "") or "")
+            if value:
+                found.append(value)
+    return found
+
+
+def _locate_forgiving(
+    graph: NarrativeGraphV5, kind: str, target_id: str
+) -> tuple[tuple[str, int] | None, str]:
+    """Locate a node, tolerating an id the agent rebuilt from a name.
+
+    The model reconstructs ids out of display names — "Julie Rivera" becomes
+    `cast_julie_rivera` — even on the turn straight after resolve_reference
+    handed it `cast_julie` at score 1.0. Observed on every single live run of
+    the Phycho Cheer hair edit, on the read AND then again on the write.
+
+    Matching is token containment, not fuzzy scoring: {cast, julie} is a subset
+    of {cast, julie, rivera}, which is an exact statement rather than a guess,
+    and it only resolves when EXACTLY ONE node qualifies. Returns the location
+    plus the canonical id, so callers can report the correction.
+
+    Deliberately NOT used by `_locate` itself, because `resolve_injects` binds
+    each inject to its target: a near miss there would silently apply an edit
+    to the wrong node on every subsequent graph read.
+    """
+    exact = _locate(graph, kind, target_id)
+    if exact is not None:
+        return exact, str(target_id)
+
+    want = _id_tokens(target_id)
+    if not want:
+        return None, str(target_id)
+    near = [
+        real
+        for real in _all_ids(graph, kind)
+        if (tokens := _id_tokens(real)) and (tokens <= want or want <= tokens)
+    ]
+    if len(near) != 1:
+        return None, str(target_id)
+    return _locate(graph, kind, near[0]), near[0]
+
+
 def _node_at(graph: NarrativeGraphV5, collection_name: str, index: int) -> Any:
     container = getattr(graph, collection_name)
     return container if index < 0 else container[index]
@@ -201,10 +256,20 @@ class GraphSDK:
     def node(self, kind: str, target_id: str) -> dict[str, Any]:
         """One node as it effectively reads. Raises when it does not exist."""
         graph = self.graph()
-        located = _locate(graph, kind, target_id)
+        located, canonical = _locate_forgiving(graph, kind, target_id)
         if located is None:
-            raise GraphSDKError(f"no {kind} node named {target_id!r}")
-        return _node_at(graph, *located).model_dump(mode="json")
+            known = sorted(_all_ids(graph, kind))[:12]
+            detail = f"no {kind} node named {target_id!r}"
+            if known:
+                detail += f"; known ids include: {', '.join(known)}"
+            raise GraphSDKError(detail)
+        payload = _node_at(graph, *located).model_dump(mode="json")
+        if canonical != str(target_id):
+            payload["resolved_from"] = {
+                "requested_id": str(target_id),
+                "canonical_id": canonical,
+            }
+        return payload
 
     def search(self, query: str, *, kinds: tuple[str, ...] = (), limit: int = 25) -> list[SearchHit]:
         """Find nodes whose text mentions the query — how prose becomes ids.
@@ -264,11 +329,17 @@ class GraphSDK:
             return EditReceipt(False, kind, target_id, error="an edit needs at least one field")
 
         graph = self.authored()
-        located = _locate(graph, kind, target_id)
+        located, canonical = _locate_forgiving(graph, kind, target_id)
         if located is None:
-            return EditReceipt(
-                False, kind, target_id, error=f"no {kind} node named {target_id!r}"
-            )
+            known = sorted(_all_ids(graph, kind))[:12]
+            detail = f"no {kind} node named {target_id!r}"
+            if known:
+                detail += f"; known ids include: {', '.join(known)}"
+            return EditReceipt(False, kind, target_id, error=detail)
+        # The inject is written against the canonical id, never the id the
+        # caller guessed — `resolve_injects` matches exactly, so an inject
+        # targeting `cast_julie_rivera` would resolve against nothing forever.
+        target_id = canonical
         existing = _node_at(graph, *located)
         permitted = set(existing.__class__.model_fields)
 

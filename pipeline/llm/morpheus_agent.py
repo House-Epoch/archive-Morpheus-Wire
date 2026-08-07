@@ -42,10 +42,28 @@ _INVOKE_XML_RE = re.compile(
     re.DOTALL | re.IGNORECASE,
 )
 # User signals that approve a pending plan.
+#
+# The previous pattern joined an affirmative to its follow-on with `\s+`, so a
+# comma broke it: "yes do it" approved and "yes, do it" did not. That is not a
+# cosmetic miss. An unmatched approval does not stop the turn — it falls through
+# to intent classification with no pending task, and the model is free to invent
+# one. Live on Phycho Cheer, "yes, do it" after a hair-change plan came back
+# proposing video generation across all 50 frames.
+#
+# So separators are punctuation-tolerant and approval is a chain of affirmative
+# or action words: "yes", "yes, do it", "ok", "yes, please do it", "do it".
+# Anything carrying NEW instruction ("yes, but make it red") must not match —
+# that is a reinstruction, and the trailing `$` is what keeps it out.
+_APPROVE_WORD = (
+    r"(?:yes|yeah|yep|yup|ok|okay|sure|absolutely|definitely|affirmative|correct|"
+    r"confirm|confirmed|approve|approved|lgtm|sounds good|looks good|"
+    r"do it|do that|apply it|apply that|apply|proceed|go ahead|go for it|"
+    r"continue|run it|execute|send it|ship it|make it so|"
+    r"make the change|make that change|make those changes|please)"
+)
+_APPROVE_SEP = r"[\s,;:.!–—-]+"
 _APPROVAL_RE = re.compile(
-    r"^\s*((yes|yep|yeah)(\s+(please|do it|proceed|go ahead|apply it|continue))?|"
-    r"confirm|confirmed|approve|approved|proceed|go ahead|do it|apply it|"
-    r"execute|run it|make the change|make those changes|continue)\b[\s.!,-]*(please)?\s*$",
+    rf"^\s*{_APPROVE_WORD}(?:{_APPROVE_SEP}{_APPROVE_WORD})*[\s.!,;:-]*$",
     re.IGNORECASE,
 )
 # User signals that decline a pending plan.
@@ -61,6 +79,12 @@ _REINSTRUCT_RE = re.compile(
     r"update the plan|different approach|another way)\b[\s.!,-]*$",
     re.IGNORECASE,
 )
+
+
+# The only tools offered on a write-or-nothing retry. Reads are removed on
+# purpose: leaving them in is what let the retry answer with a third
+# resolve_reference instead of the edit.
+_RETRY_WRITE_TOOLS = frozenset({"update_graph_node", "update_graph_nodes"})
 
 
 @dataclass
@@ -328,6 +352,21 @@ OPERATIONAL:
         if user_action == "approve":
             approved_plan = self._approved_pending_task(prompt, conversation_history or [])
             approved_task = str((approved_plan or {}).get("task") or "").strip() or None
+            if not approved_task:
+                # "yes" with nothing to say yes to. Falling through to intent
+                # classification here is what let a bare approval become a
+                # brand-new plan: on Phycho Cheer it answered "yes, do it" by
+                # proposing video generation for all 50 frames. An approval can
+                # only ever approve something already on the table.
+                return MorpheusResult(
+                    text=(
+                        "I don't have a pending plan to apply — I may have lost it if the "
+                        "conversation was cleared. Tell me the change again and I'll put a "
+                        "plan up for you to confirm."
+                    ),
+                    intent="execute",
+                    action="pending",
+                )
         elif user_action == "decline":
             return MorpheusResult(
                 text="Got it — I won't make that change. Let me know if you'd like to go in a different direction.",
@@ -577,13 +616,30 @@ OPERATIONAL:
         # Blocked-tool calls, so a turn that only ever reached for a withheld
         # tool can be retried instead of reported as impossible.
         blocked_calls: list[str] = []
+        # Ids the turn actually resolved, so a retry can hand them back instead
+        # of making the model resolve them a fourth time.
+        resolved_ids: dict[str, str] = {}
+
+        def _remember_resolved(payload: str) -> None:
+            try:
+                matches = (json.loads(payload) or {}).get("matches") or []
+            except (json.JSONDecodeError, AttributeError, TypeError):
+                return
+            for match in matches:
+                if not isinstance(match, dict):
+                    continue
+                if float(match.get("score") or 0) >= 0.9 and match.get("id"):
+                    resolved_ids[str(match["id"])] = str(match.get("name") or "")
 
         def tool_executor(name: str, arguments_json: str) -> str:
             if name in withheld:
                 blocked_calls.append(name)
                 return raw_tool_executor(name, arguments_json)
             if name not in _MUTATING_PROJECT_TOOLS:
-                return raw_tool_executor(name, arguments_json)
+                result = raw_tool_executor(name, arguments_json)
+                if name == "resolve_reference":
+                    _remember_resolved(result)
+                return result
             try:
                 result = raw_tool_executor(name, arguments_json)
             except Exception as exc:  # noqa: BLE001 - recorded, then re-raised
@@ -605,13 +661,35 @@ OPERATIONAL:
             # prose with no buttons, so an approved edit sat there waiting for
             # the user to approve it a second time by typing. That is what
             # "I approved it and nothing happened" looks like from the outside.
-            execute_prompt += (
-                "APPROVAL ALREADY GIVEN: the user approved this exact plan on the "
-                "approval card. Do NOT ask them to confirm again. Run plan_preview "
-                "and then plan_commit(confirmed=true) in THIS turn, and report what "
-                "changed. Stop and ask only if the preview reveals a materially "
-                "wider scope or higher price than the plan they approved.\n\n"
-            )
+            #
+            # But this block named plan_preview/plan_commit unconditionally,
+            # including on the turns where both are WITHHELD because the edit is
+            # free graph text. The model was then told, in the most emphatic
+            # line of the prompt, to run two tools absent from its tool list —
+            # while the guidance further down said the opposite ("call
+            # update_graph_node DIRECTLY"). Live on Phycho Cheer that read as
+            # "the tool for this isn't here": it researched, wrote nothing, and
+            # answered "staged and ready ... but the node edit hasn't run yet".
+            # Not even a blocked call to retry, since a withheld tool is never
+            # offered in the first place.
+            if "plan_commit" in withheld:
+                execute_prompt += (
+                    "APPROVAL ALREADY GIVEN: the user approved this exact plan on the "
+                    "approval card. Do NOT ask them to confirm again. This edit is free "
+                    "graph text, so plan_preview and plan_commit are NOT available this "
+                    "turn — do not reach for them. Apply the change directly with "
+                    "update_graph_node (or update_graph_nodes for several), then report "
+                    "what changed. Research is not the deliverable: a turn that ends "
+                    "without a write has not done the job.\n\n"
+                )
+            else:
+                execute_prompt += (
+                    "APPROVAL ALREADY GIVEN: the user approved this exact plan on the "
+                    "approval card. Do NOT ask them to confirm again. Run plan_preview "
+                    "and then plan_commit(confirmed=true) in THIS turn, and report what "
+                    "changed. Stop and ask only if the preview reveals a materially "
+                    "wider scope or higher price than the plan they approved.\n\n"
+                )
         if intent.task_steps:
             execute_prompt += "Task plan:\n" + "\n".join(
                 f"{idx + 1}. {step}" for idx, step in enumerate(intent.task_steps)
@@ -720,23 +798,77 @@ OPERATIONAL:
         # remains unapplied" — the model treated a refusal as a dead end rather
         # than a redirection. `on_no_actions` does not cover this because
         # actions WERE returned; they were just all refused.
-        if blocked_calls and not any(item["committed"] for item in receipts):
-            LOGGER.info("morpheus_execute_retry_after_block tools=%s", sorted(set(blocked_calls)))
+        #
+        # Widened to cover the research-only turn, which neither guard caught.
+        # `on_no_actions` fires only when the model returns NOTHING; a turn that
+        # calls resolve_reference and then narrates the write it did not make
+        # has returned actions, so it stayed silent. Live on Phycho Cheer that
+        # was the whole turn: one resolve_reference, then "The update is ready
+        # to write into cast_julie's phenotype via update_graph_node" — correct
+        # tool, correct node id, never called.
+        #
+        # An ATTEMPTED write that failed is deliberately excluded: that is the
+        # receipt gate's job, and retrying a genuine rejection just spends the
+        # turn twice. So the trigger is "no mutating tool was ever reached for",
+        # which is `not receipts`.
+        committed_any = any(item["committed"] for item in receipts)
+        research_only = from_approved_plan and not receipts
+        if (blocked_calls or research_only) and not committed_any:
+            if blocked_calls:
+                nudge = (
+                    "RETRY: you called "
+                    + ", ".join(sorted(set(blocked_calls)))
+                    + ", which is not available for this request, and then stopped. "
+                    "That refusal is a redirection, not a refusal of the edit itself. "
+                )
+            else:
+                nudge = (
+                    "RETRY: you researched the change and then described it instead of "
+                    "making it. No write tool was called, so nothing changed. "
+                )
+            LOGGER.info(
+                "morpheus_execute_retry blocked=%s research_only=%s resolved=%s",
+                sorted(set(blocked_calls)),
+                research_only,
+                sorted(resolved_ids),
+            )
+            # Telling the model to write did not make it write: across live runs
+            # it answered the retry with a THIRD resolve_reference on the name it
+            # had already resolved twice. Prompt guidance has lost every contest
+            # with what the tool list permits, so the retry removes the reads. It
+            # keeps the write tools only, and hands back the ids the turn already
+            # resolved so there is nothing left to look up. Now the model either
+            # writes or returns no actions — and no-actions is already covered.
+            already = ""
+            if resolved_ids:
+                already = "Already resolved this turn: " + ", ".join(
+                    f"{node_id} ({name})" if name else node_id
+                    for node_id, name in sorted(resolved_ids.items())
+                ) + ". Use these ids verbatim.\n\n"
+            retry_tools = [
+                tool
+                for tool in build_project_tools(
+                    allow_mutations=True,
+                    allow_plan_ceremony=not from_approved_plan,
+                    allow_legacy_text_tools=not self._project_is_direct_graph(),
+                )
+                if (tool.get("name") or (tool.get("function") or {}).get("name"))
+                in _RETRY_WRITE_TOOLS
+            ]
             with activate_usage_context(tier="execute", handler="morpheus_execute_retry"):
                 execute_result = self.client.generate_with_action_plan(
                     prompt=(
                         f"{execute_prompt}\n\n"
-                        "RETRY: you called "
-                        + ", ".join(sorted(set(blocked_calls)))
-                        + ", which is not available for this request, and then stopped. "
-                        "That refusal is a redirection, not a refusal of the edit itself. "
-                        "The edit is approved and still needs applying. Call "
+                        + nudge
+                        + already
+                        + "The edit is approved and still needs applying. Call "
                         "update_graph_node(node_type, node_id, updates) directly with the "
                         "node you already resolved — it needs no preview and no commit. "
-                        "Do not call the unavailable tools again."
+                        "Only write tools are available this turn; there is nothing left "
+                        "to research. Make the call now; describing it is not doing it."
                     ),
                     system_prompt=full_system_prompt,
-                    tools=build_project_tools(
+                    tools=retry_tools or build_project_tools(
                         allow_mutations=True,
                         allow_plan_ceremony=not from_approved_plan,
                         allow_legacy_text_tools=not self._project_is_direct_graph(),
@@ -870,12 +1002,24 @@ OPERATIONAL:
             )
         raw_steps = [str(step or "").strip() for step in (intent.task_steps or []) if str(step or "").strip()]
         if not raw_steps or (len(raw_steps) <= 1 and raw_steps[0] == task):
-            steps = [
-                "Read the active project context and selected/focused items so I target the right frames or entities.",
-                "Confirm the smallest manifest/source edit needed before touching generated media.",
-                "Apply only the approved change, then use targeted audit/regeneration tools when the visual side needs to refresh.",
-                "Report exactly what changed, what still needs review, and any follow-up render step.",
-            ]
+            # These steps are replayed to the execute tier as the plan to follow,
+            # so "the smallest manifest/source edit" was actively misleading on a
+            # direct-graph-v5 project, where there is no manifest and no source
+            # text — and no step here ever said to WRITE anything.
+            if self._project_is_direct_graph():
+                steps = [
+                    "Read the project context and resolve the request to the exact graph node ids it touches.",
+                    "Apply the approved change to those nodes with update_graph_node.",
+                    "Mark what the change invalidates so the affected media can be re-rendered on request.",
+                    "Report exactly what changed, what still needs review, and any follow-up render step.",
+                ]
+            else:
+                steps = [
+                    "Read the active project context and selected/focused items so I target the right frames or entities.",
+                    "Confirm the smallest manifest/source edit needed before touching generated media.",
+                    "Apply only the approved change, then use targeted audit/regeneration tools when the visual side needs to refresh.",
+                    "Report exactly what changed, what still needs review, and any follow-up render step.",
+                ]
         else:
             steps = raw_steps[:6]
         plan = {
