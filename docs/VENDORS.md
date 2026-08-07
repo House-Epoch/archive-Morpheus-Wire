@@ -110,12 +110,17 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Branch pin: **`morpheus`** @ `78b8745058ab0033baccba46062ac76c2d02c669`
-  (*Merge pull request #27 from houseepoch/main* — the comic page release: an
-  issue runs as long as the story has to say, and a supplied image reaches the
-  entity it depicts). Bump only via deliberate submodule update + MW translate
-  tests. Must match `STORY_ATOM_REF` in `Dockerfile` and the default in
-  `scripts/restore_story_atom.sh` for Railway.
+- Branch pin: **`morpheus`** @ `b54fd354ef1c76079d250c3ab57f7eb7a7310213`
+  (*Merge main into morpheus* — the cut-agent release: the cut agent gets what
+  the beat agent gets so it stops inventing, the beat-side output slots it
+  could not reach are closed, and a state change now needs verified provenance
+  to be licensed). Bump only via deliberate submodule update + MW translate
+  tests. Must match `STORY_ATOM_REF` in `Dockerfile`, `STORY_ATOM_PINNED_REF`
+  in `core/vendor_pins.py`, and the default in `scripts/restore_story_atom.sh`.
+  All four move together — `core.vendor_pins` compares the installed stamp
+  against `STORY_ATOM_PINNED_REF` at runtime, so a bump that misses that
+  constant fails phase 1 on `vendor lineage` rather than on anything that
+  points at the real cause.
 - What this pin adds over `d17dcce` (4 commits). **`policy.py` did change this
   time** — the previous two bumps left it alone — but only by *deleting* the
   comic page budget. `PHASE_ORDER` and both `phase_plan`s below are byte-for-byte
@@ -165,12 +170,21 @@ Rolling back is the same flow with an older `<sha>` in step 2.
   pin and not two. `dev` and `stable-checkpoint` do not carry the variable at
   all — this is a `production`-only override on those two services.
 
-  **Both were set to `78b8745058ab0033baccba46062ac76c2d02c669` ahead of this
-  merge**, with `--skip-deploys`, so no rebuild fired and the running deploy is
-  untouched. That leaves a window until this PR merges: `main` still pins
-  `d17dcce` in both the `ARG` and `STORY_ATOM_PINNED_REF`, so a production
-  rebuild triggered before the merge would install `78b8745` under code that
-  expects `d17dcce` and fail phase 1 on `vendor lineage`. Merging closes it.
+  **2026-08-07 (`b54fd35` bump): the variable is being DELETED on both
+  services**, which is the preferred fix below rather than another hand-moved
+  value. Sequencing matters and is the safe direction: the code pins
+  (`ARG`, `STORY_ATOM_PINNED_REF`, `restore_story_atom.sh`) merge to `main`
+  first, and only then is the variable removed. The rebuild that the delete
+  triggers installs whatever the `ARG` names, which by then is `b54fd35` — the
+  sha the merged code expects — so there is no lineage window in that order.
+  Deleting first would leave the running services rebuilding onto the old
+  `ARG` value.
+
+  Confirmed empirically on this bump: after #324 merged the `ARG` and the
+  submodule pointer, `GET /version` still reported
+  `storyAtomRef = storyAtomPinnedRef = 78b8745`, i.e. the production image was
+  still built from the variable's sha and not the repo's. That is exactly the
+  override this section warns about, observed rather than inferred.
 
   `railway.json` builds the Dockerfile, but a service variable is mapped to the
   matching build `ARG`, so **the dashboard value wins over the `ARG` default
@@ -185,7 +199,7 @@ Rolling back is the same flow with an older `<sha>` in step 2.
   is also the only sequencing with no mismatch window — the `ARG` on `main` is
   correct both before and after a bump merges, whereas a variable is wrong on
   one side of the merge whichever order you choose. Failing that, set both to
-  `78b8745058ab0033baccba46062ac76c2d02c669` when this merges:
+  `b54fd354ef1c76079d250c3ab57f7eb7a7310213` when this merges:
 
   Syntax below is Railway CLI 4.x, which took `variables set` / `variables
   delete` subcommands. There is no `--unset` flag, and the top-level `--set`
@@ -194,13 +208,14 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
   ```sh
   # preferred — the ARG then tracks the repo forever, and no future bump needs this step
+  #             ← what was done for b54fd35, AFTER the code pins merged
   railway variables delete STORY_ATOM_REF --service web    --environment production
   railway variables delete STORY_ATOM_REF --service worker --environment production
 
-  # or, keeping the override, move it with this bump  ← what was done here
-  railway variables set STORY_ATOM_REF=78b8745058ab0033baccba46062ac76c2d02c669 \
+  # or, keeping the override, move it with this bump
+  railway variables set STORY_ATOM_REF=b54fd354ef1c76079d250c3ab57f7eb7a7310213 \
     --service web    --environment production --skip-deploys
-  railway variables set STORY_ATOM_REF=78b8745058ab0033baccba46062ac76c2d02c669 \
+  railway variables set STORY_ATOM_REF=b54fd354ef1c76079d250c3ab57f7eb7a7310213 \
     --service worker --environment production --skip-deploys
   ```
 
