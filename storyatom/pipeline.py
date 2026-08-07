@@ -215,6 +215,21 @@ class PipelineOrchestrator:
                 "receives the picture, only your text. An observed constant (a character's hair "
                 "colour) outranks one the prose merely implies."
             )
+        if phase == "cut":
+            # The cut chooses what the piece looks like in twenty-odd images, so
+            # the references bear on it directly. What they are *not* is a second
+            # source of entities: the world phase already read them and wrote
+            # what it saw into the graph, and a cut that shoots an object it can
+            # see in a photograph and cannot find a `prop_id` for has invented
+            # one from a picture instead of from nothing.
+            return (
+                f" {n} REFERENCE IMAGE(S) are attached: read them for the look of the piece — the "
+                "register, the palette, the light, how these places and people carry themselves — "
+                "and spend that on which images you choose and on atmosphere. They add no "
+                "entities: everything you can point at is in the graph blocks, and something "
+                "visible in a reference with no id in the graph is not a shot you can take. Note "
+                "any disagreement between a reference and the graph in assumptions."
+            )
         return (
             f" {n} REFERENCE IMAGE(S) are attached: use them for the overall sense of the piece — "
             "the world, the probable characters and their wardrobe, the register it is told in — "
@@ -497,13 +512,19 @@ class PipelineOrchestrator:
             "line.\n" + "\n".join(rows) + "\n"
         )
 
-    def _dialogue_index_block(self) -> str:
-        """The index as a prompt block, or nothing when the source has no speech."""
+    def _dialogue_index_block(self, *, phase: str = "SCENES") -> str:
+        """The index as a prompt block, or nothing when the source has no speech.
+
+        Two phases read it now: the scene phase, and the cut phase that replaces
+        the scene phase outright under the trailer scope. `phase` only names the
+        caller in the log — the block itself is the same text either way, which
+        is the point of it being one block.
+        """
         from storyatom.ingest.excerpts import format_dialogue_index
 
         found = self._dialogue_candidates()
         if found:
-            log.info("SCENES dialogue index: %s spoken line(s) located in source", len(found))
+            log.info("%s dialogue index: %s spoken line(s) located in source", phase, len(found))
         return format_dialogue_index(found)
 
     def _resolve_dialogue_text(self, doc: Any, *, phase: str) -> Any:
@@ -660,6 +681,30 @@ class PipelineOrchestrator:
             "valid on any other, however well the name fits the moment you are writing.\n"
             + json.dumps(pointers, ensure_ascii=False)[:40_000]
             + note
+        )
+
+    @staticmethod
+    def _prop_pointer_block(entities: dict[str, Any]) -> str:
+        """The `prop_state` pointer targets, for the same reason the cast has one.
+
+        `prop_state` is half of the entity contract every container emits, and
+        the ids for it were shipped to nobody: `thin_prop_states` was written
+        alongside `thin_cast_states` and then wired into no phase. A container
+        told to point at a prop state and handed no prop states either omits the
+        pointer or mints one, and a minted `state_id` is a broken edge that
+        renders as the prop's default mode however specifically the moment was
+        written.
+        """
+        from storyatom.graph.slice import thin_prop_states
+
+        pointers = thin_prop_states(entities)
+        if not pointers:
+            return ""
+        return (
+            "\n## PROP STATE POINTERS (binding — point at these, do not mint)\n"
+            "A prop is in one of its authored modes. A `state_id` that is not on this list does\n"
+            "not exist, and the object arrives in whatever mode the enrichment called first.\n"
+            + json.dumps(pointers, ensure_ascii=False)[:20_000]
         )
 
     @classmethod
@@ -1817,6 +1862,93 @@ class PipelineOrchestrator:
             + "\nChronology has no claim on the order.\n"
         )
 
+    def _cut_context(
+        self,
+        world: dict[str, Any],
+        story: dict[str, Any],
+        entities: dict[str, Any],
+        policy: RunPolicy,
+    ) -> str:
+        """Everything the cut agent is given, in one block.
+
+        The cut stands in for BOTH the scene and beat phases, so it is given
+        everything either of them receives. Choosing and ordering is a small
+        job next to decomposing a story, but it is only small when the agent
+        can see the whole graph — a cut starved of ids invents them, a cut
+        starved of geography stages against fixtures that are not there, and
+        a cut starved of the located speech writes its own.
+
+        Assembled here rather than inline in the phase so that what the agent
+        is handed can be asserted without a model call. Every block below was
+        added because its absence had a name in a live run.
+        """
+        from storyatom.graph.slice import thin_location_enrichments
+
+        location_ids = [loc.get("id") for loc in (world.get("locations") or []) if loc.get("id")]
+        return (
+            atmosphere_prompt_block(world=self._atmosphere(), story=self._story_register())
+            + "## WORLD (ids are binding)\n"
+            + json.dumps(
+                {
+                    "cast_ids": [c.get("id") for c in (world.get("cast") or [])],
+                    "location_ids": location_ids,
+                    "prop_ids": [c.get("id") for c in (world.get("props") or [])],
+                    "cast": world.get("cast"),
+                    "locations": world.get("locations"),
+                    "props": world.get("props"),
+                },
+                ensure_ascii=False,
+            )[:100_000]
+            + self._declared_names_block()
+            # The whole story doc, as the scene phase gets — not a hand-picked
+            # subset. A cut that cannot see the time span or the themes is
+            # choosing images without knowing what the piece is about.
+            + "\n## STORY — select from any of it, in any order\n"
+            + json.dumps(story, ensure_ascii=False)[:80_000]
+            + self._cast_pointer_block(entities)
+            + self._prop_pointer_block(entities)
+            # The beat agent is handed `## PARTICIPATING ENTITIES` — the world
+            # nodes for its scene *and the enrichment behind them*: a character's
+            # states, an object's appearance and how it works. The cut was handed
+            # that map's **keys**, a list of ids with nothing under them, so every
+            # image it wrote about an object was written from the object's name.
+            # That is the whole of "the cut invents": the detail existed, it was
+            # one block away, and it was not in the prompt.
+            #
+            # Locations are left out on the same argument the beat phase uses —
+            # `## SUB_LOCATION GEOGRAPHY` below carries the enriched locations,
+            # so including them here would send the six views twice.
+            + "\n## PARTICIPATING ENTITIES (the detail every image is built from)\n"
+            + "Read this before you write a shot. What a character wears, what an object looks\n"
+            "like and how it fails are answered here — you do not restate those answers in an\n"
+            "`image`, you point at them and write what happens.\n"
+            + json.dumps(
+                {
+                    family: entities.get(family)
+                    for family in ("cast", "props")
+                    if isinstance(entities.get(family), dict) and entities.get(family)
+                },
+                ensure_ascii=False,
+            )[:60_000]
+            # From the beat phase: the cut authors staging, so it needs the same
+            # six-direction geography the beat agent stages against.
+            + "\n## SUB_LOCATION GEOGRAPHY (stage against fixtures these views describe)\n"
+            + json.dumps(thin_location_enrichments(entities, location_ids), ensure_ascii=False)[:40_000]
+            + self._cut_shape_brief(policy, len(story.get("key_events") or []))
+            # The cut chooses and describes images, so every reference bears
+            # on it — including the style ones that picture no single node.
+            + self._reference_block(
+                *self._reference_index().keys(), include_style=True
+            )
+            # The located speech. Every other phase that can carry a spoken line
+            # is handed the lines mechanically — the scene phase gets the index,
+            # the beat and page phases get their container's worklist — and the
+            # cut, which replaces the scene phase outright, was handed neither.
+            # It had the raw grid and no `dlg_id` to point at, so a trailer's one
+            # verbatim element was the one element it had to retype from memory.
+            + self._dialogue_index_block(phase="CUT")
+        )
+
     async def phase_cut(
         self,
         grid_text: str,
@@ -1838,52 +1970,8 @@ class PipelineOrchestrator:
         story = self.project.read_json(P.GRAPH_STORY)
         entities = self.project.read_json(P.GRAPH_ENTITIES) if self.project.exists(P.GRAPH_ENTITIES) else {}
         policy = self.policy(story)
-        from storyatom.graph.slice import thin_location_enrichments
-
-        location_ids = [loc.get("id") for loc in (world.get("locations") or []) if loc.get("id")]
         shot_floor, shot_ceiling = policy.shot_band()
-        # The cut stands in for BOTH the scene and beat phases, so it is given
-        # everything either of them receives. Choosing and ordering is a small
-        # job next to decomposing a story, but it is only small when the agent
-        # can see the whole graph — a cut starved of ids invents them, and a cut
-        # starved of geography stages against fixtures that are not there.
-        base_ctx = (
-            atmosphere_prompt_block(world=self._atmosphere(), story=self._story_register())
-            + "## WORLD (ids are binding)\n"
-            + json.dumps(
-                {
-                    "cast_ids": [c.get("id") for c in (world.get("cast") or [])],
-                    "location_ids": location_ids,
-                    "prop_ids": [c.get("id") for c in (world.get("props") or [])],
-                    "cast": world.get("cast"),
-                    "locations": world.get("locations"),
-                    "props": world.get("props"),
-                },
-                ensure_ascii=False,
-            )[:100_000]
-            + self._declared_names_block()
-            # The whole story doc, as the scene phase gets — not a hand-picked
-            # subset. A cut that cannot see the time span or the themes is
-            # choosing images without knowing what the piece is about.
-            + "\n## STORY — select from any of it, in any order\n"
-            + json.dumps(story, ensure_ascii=False)[:80_000]
-            + self._cast_pointer_block(entities)
-            + "\n## ENRICHMENT KEYS\n"
-            + json.dumps(
-                {k: list(v.keys()) for k, v in entities.items() if isinstance(v, dict)},
-                ensure_ascii=False,
-            )
-            # From the beat phase: the cut authors staging, so it needs the same
-            # six-direction geography the beat agent stages against.
-            + "\n## SUB_LOCATION GEOGRAPHY (stage against fixtures these views describe)\n"
-            + json.dumps(thin_location_enrichments(entities, location_ids), ensure_ascii=False)[:40_000]
-            + self._cut_shape_brief(policy, len(story.get("key_events") or []))
-            # The cut chooses and describes images, so every reference bears
-            # on it — including the style ones that picture no single node.
-            + self._reference_block(
-                *self._reference_index().keys(), include_style=True
-            )
-        )
+        base_ctx = self._cut_context(world, story, entities, policy)
         extra = (
             policy.scope.segmentation_directive
             + " "
@@ -1891,7 +1979,20 @@ class PipelineOrchestrator:
             + " Entities: cast_age_state + prop_state pointers, main_location_id and a "
             "sub_location the location's directional views actually describe. "
             "Use excerpt tokens (sn:L1-L20, dg:L12) or coordinate objects on a shot where the "
-            "source carries the image, so the cut stays traceable to the manuscript."
+            "source carries the image, so the cut stays traceable to the manuscript. "
+            # The cut selects and orders; it does not add to the world. Said here
+            # as well as in the role prompt because this is the phase with the
+            # most room to drift: it is handed the whole graph at once and asked
+            # for images, and an image is the easiest place to quietly add an
+            # object, a room or a line that no earlier phase authored.
+            "INVENT NOTHING. Every person, place, object and spoken line in this cut already "
+            "exists in the blocks above — you are choosing among them and ordering them, not "
+            "adding to them. Build each image out of the detail PARTICIPATING ENTITIES and "
+            "SUB_LOCATION GEOGRAPHY already state; where the graph is silent on something your "
+            "image needs, either choose a different image or record the inference in "
+            "`assumptions`. A shot naming a prop, a sub_location or a line the graph does not "
+            "hold is a broken edge, not a flourish."
+            + self._image_directive(images, phase="cut")
         )
 
         # The scene phase gets continuation passes to reach its floor, and
@@ -1910,6 +2011,7 @@ class PipelineOrchestrator:
         from storyatom.graph.cut import (
             dedupe_shots,
             order_movements,
+            pointer_only,
             synthesise_containers,
         )
 
@@ -1934,7 +2036,12 @@ class PipelineOrchestrator:
                 ctx += (
                     f"\n## YOUR OWN CUT, RETURNED TO YOU — {shots} shots against a floor of "
                     f"{shot_floor}\n"
-                    + json.dumps(data, ensure_ascii=False)[:60_000]
+                    # Echoed as pointers, not as resolved text. The resolver fills
+                    # `line` in place, so this block used to hand the model the id
+                    # *and* the words — the exact pair the prompt tells it never
+                    # to send — and a reworded copy then survived, because
+                    # `fill_dialogue_lines` only fills text that is missing.
+                    + json.dumps(pointer_only(data), ensure_ascii=False)[:60_000]
                     + f"\n\nREVISION pass {pass_i}. This cut is thin: {shots} shots where the form "
                     f"needs {shot_floor}–{shot_ceiling}. Return the **complete cut again**, not a "
                     "list of additions — this response replaces the one above.\n"
@@ -1958,11 +2065,32 @@ class PipelineOrchestrator:
                 freedom=freedom,
                 scope=scope,
                 max_tokens=self.TOK_CUT,
+                # The uploaded references reached this phase's signature and
+                # went no further — `images` was accepted and never handed to
+                # the call. The cut is the phase that decides what the piece
+                # *looks like* in twenty-odd images, so it is the last one that
+                # should be choosing them without seeing what was supplied. On
+                # the first pass only, as the pages phase does: the revision
+                # already carries its own cut and re-sending the attachments
+                # costs the whole prefix behind them.
+                images=(images or None) if pass_i == 0 else None,
                 policy=policy,
                 phase_dir_rel=P.PHASE_DIRS["cut"],
                 schema_example="cut_graph_example.json",
                 extra_role_prompt=extra,
             )
+            # A `dlg_id` is a complete pointer and the words arrive from the
+            # grid, so this runs before anything counts, dedupes or projects the
+            # cut — a line still holding an id and no text reads as silence to
+            # every one of them.
+            #
+            # `pointer_only` first, so the id is authoritative rather than merely
+            # preferred: a response that sends the id *and* text has the text
+            # dropped and re-derived here. Otherwise the resolver leaves whatever
+            # was typed alone — it only fills a line that is missing — and a
+            # stinger the viewer is promised verbatim ships as a paraphrase.
+            revised = pointer_only(revised)
+            self._resolve_dialogue_text(revised, phase="cut")
             revised, dropped = dedupe_shots(revised)
             if dropped:
                 log.info("CUT dropped %s shot(s) that restated another", dropped)

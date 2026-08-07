@@ -128,7 +128,11 @@
           "type": "object",
           "properties": {
             "id": {"type": "string"},
-            "name": {"type": "string"}
+            "name": {"type": "string"},
+            "zone": {
+              "enum": ["interior", "exterior"],
+              "description": "Which side of the wall this image is on. A beat's event sets `interior` OR `exterior` and the cut had no way to say which, so every shot it authored was filed as an interior — a pier at dawn and a wheat field included. Nothing downstream can recover the zone from a sub_location id. Omitted reads as interior, which is what the projection assumed before this existed."
+            }
           }
         },
         "time_of_day": {"type": "string"},
@@ -162,13 +166,39 @@
         },
         "line": {
           "type": "object",
-          "description": "A stinger, not coverage. Omit entirely on a silent shot rather than emitting null.",
-          "required": ["line"],
+          "description": "A stinger, not coverage. Omit entirely on a silent shot rather than emitting null. A line the source holds is POINTED AT, not retyped: give `dlg_id` and the pipeline fills in the words, the coordinates and the speaker cue before anything reads the cut. `line` is written out only for speech authored under creative freedom, which has no id because it is in no source.",
+          "allOf": [
+            {
+              "anyOf": [
+                {"required": ["line"]},
+                {"required": ["dlg_id"]},
+                {"required": ["excerpt"]}
+              ],
+              "$comment": "A stinger is either pointed at or written out. Neither is not a line."
+            },
+            {
+              "not": {
+                "allOf": [
+                  {"required": ["line"]},
+                  {"anyOf": [{"required": ["dlg_id"]}, {"required": ["excerpt"]}]}
+                ]
+              },
+              "$comment": "Never both. Sending a pointer AND the text is the one case where the two copies can disagree, and the retyped copy is the untrustworthy one — a clause goes missing, a contraction normalises. The pipeline resolves the pointer into `line` on the way through, so a response carrying both has retyped speech it was told to point at."
+            }
+          ],
           "properties": {
             "speaker_id": {"type": "string"},
             "speaker_name": {"type": "string"},
             "age_id": {"type": "string"},
             "state_id": {"type": "string"},
+            "dlg_id": {
+              "type": "string",
+              "description": "The id of a line in the supplied DIALOGUE INDEX. Treat it AS the sentence it names: send the id and no text, and the words arrive verbatim by construction rather than by careful retyping."
+            },
+            "excerpt": {
+              "type": "object",
+              "description": "Where in the grid this line is, when it is quoted by coordinate rather than by id. Same `dg` form the scene phase uses: {\"in\": [line, indent], \"out\": [line, indent], \"cat\": \"dg\"}."
+            },
             "line": {"type": "string", "minLength": 1}
           }
         }

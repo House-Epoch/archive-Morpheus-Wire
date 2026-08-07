@@ -223,6 +223,155 @@ def _present(shot: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _space(shot: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """The shot's sub_location, filed under the zone it is actually in.
+
+    A beat's event sets `interior` **or** `exterior`, and the beat agent is told
+    so explicitly. The cut had no way to say which: every shot it authored was
+    filed as interior, so a trailer of a pier at dawn, a wheat field and a level
+    crossing arrived in the graph as three interiors. Nothing downstream can
+    recover the zone from a sub_location id, so the mistake is permanent.
+
+    The cut declares it on the sub_location, in the same `zone` vocabulary the
+    scene phase uses for its own sub_locations. Interior stays the default for a
+    shot that does not say, which is what the projection did before this existed.
+    """
+    sub = shot.get("sub_location")
+    if not sub:
+        return None, None
+    space = {"sub_location": sub}
+    zone = _clean(sub.get("zone") if isinstance(sub, dict) else "").lower()
+    if zone in ("exterior", "ext", "outside", "outdoor", "outdoors"):
+        return None, space
+    return space, None
+
+
+def _licensed_jump(source: str, prev_source: str, known: frozenset[str]) -> bool:
+    """Whether these two shots are provably drawn from different key events.
+
+    The whole licence rests on this, so it is granted on **positive evidence
+    only**. Absence of a `source_event_id`, or an id that names no key event in
+    the story, is not evidence of a jump — and treating it as one is worse than
+    useless, because it suppresses the very `appearance_state_jump` the missing
+    provenance should have left exposed. An untraced shot could otherwise launder
+    a genuine wardrobe inconsistency past the sweep simply by omitting a field.
+
+    `known` is the story's key event ids. Empty means the projection was called
+    without story order and membership cannot be checked; two distinct declared
+    ids are then the most that can be established, and that is what is required.
+    """
+    if not source or not prev_source or source == prev_source:
+        return False
+    if known and (source not in known or prev_source not in known):
+        return False
+    return True
+
+
+def _state_changes(
+    shot: dict[str, Any],
+    event_id: str,
+    source: str,
+    wardrobe: dict[str, tuple[str, str]],
+    known: frozenset[str],
+) -> list[dict[str, Any]]:
+    """Declare the wardrobe flips a cut makes *by cutting*, and only those.
+
+    `appearance_continuity_flags` holds a character's `state_id` across a scene
+    unless the beat declares a change, because inside a continuous scene a silent
+    flip means somebody changed clothes between two shots. A movement is not a
+    continuous scene: its two halves are routinely drawn from different weeks of
+    the story, and that is the entire form. So the sweep fired on the trailer's
+    defining move, and the cut had no `state_changes` field to answer with —
+    every reordered movement reported wardrobe breaks it had not committed.
+
+    Asking the agent to declare them would be asking it to re-derive something
+    already determinate, which is the same mistake the dialogue index exists to
+    undo. `source_event_id` already says which key event each image came from,
+    so the boundary is computable: a state that changes **across a verified jump**
+    to a different key event is licensed by the cut itself and declared here.
+
+    Everything else is left to fire. A state that changes while `source_event_id`
+    stays put is one story moment with two wardrobes, which is the real defect
+    the sweep was written to catch. So is a state that changes across shots whose
+    provenance cannot be established — see `_licensed_jump`.
+
+    Mutates `wardrobe` in place: `{cast_id: (state_id, source_event_id)}`, the
+    last state each character was seen in and the key event it came from.
+    """
+    declared: list[dict[str, Any]] = []
+    for row in shot.get("cast") or []:
+        if not isinstance(row, dict) or not row.get("cast_id"):
+            continue
+        cast_id = str(row.get("cast_id"))
+        state_id = _clean(row.get("state_id"))
+        if not state_id:
+            continue
+        previous = wardrobe.get(cast_id)
+        wardrobe[cast_id] = (state_id, source)
+        if not previous:
+            continue
+        prev_state, prev_source = previous
+        if prev_state == state_id:
+            continue
+        if not _licensed_jump(source, prev_source, known):
+            continue
+        declared.append(
+            {
+                "cast_id": cast_id,
+                "from_state_id": prev_state,
+                "to_state_id": state_id,
+                "during_event_id": event_id,
+                "reason": f"the cut moves from {prev_source} to {source}",
+            }
+        )
+    return declared
+
+
+def pointer_only(cut: dict[str, Any]) -> dict[str, Any]:
+    """The cut with every quoted line reduced back to the pointer that names it.
+
+    Two jobs, one rule — **where a line carries a pointer, the pointer is the
+    line** — applied at the two moments the text and the id can drift apart:
+
+    * On the way in, so a response that sends `dlg_id` *and* text has its text
+      dropped and re-derived from the grid. The contract says send one or the
+      other; this is what makes the id actually authoritative rather than merely
+      preferred.
+    * On the way back out to a revision pass. The resolver fills `line` in place,
+      so the cut echoed into the next prompt as YOUR OWN CUT held both the id and
+      the words — handing the model the exact pair the prompt tells it never to
+      send, and inviting it to edit the copy. A reworded line then survives,
+      because `fill_dialogue_lines` only fills text that is missing. Measured:
+      "Get him off the track." came back as "…the tracks." and re-resolution
+      corrected nothing.
+
+    A line the agent authored itself has no pointer and is left exactly as it is;
+    that text is the record and there is nothing to re-derive it from.
+    """
+    def strip(line: Any) -> Any:
+        if not isinstance(line, dict):
+            return line
+        if not (line.get("dlg_id") or line.get("dialogue_id")):
+            return line
+        # `excerpt` is what the resolver expands the id into, so it is the same
+        # redundancy one layer down and goes with the text.
+        return {k: v for k, v in line.items() if k not in ("line", "excerpt", "source_excerpt")}
+
+    movements = []
+    for movement in cut.get("movements") or []:
+        if not isinstance(movement, dict):
+            movements.append(movement)
+            continue
+        shots = []
+        for shot in movement.get("shots") or []:
+            if not isinstance(shot, dict) or "line" not in shot:
+                shots.append(shot)
+                continue
+            shots.append({**shot, "line": strip(shot.get("line"))})
+        movements.append({**movement, "shots": shots})
+    return {**cut, "movements": movements}
+
+
 def _dialogue(shot: dict[str, Any]) -> list[dict[str, Any]]:
     line = shot.get("line")
     if not isinstance(line, dict) or not _clean(line.get("line")):
@@ -579,6 +728,10 @@ def synthesise_containers(
         )
         return {"scenes": [], "assumptions": []}, {"by_scene": {}}, remarks
 
+    # The key events a `source_event_id` may name. A wardrobe change is licensed
+    # by a jump between two of *these* — an id naming nothing is not provenance.
+    known_events = frozenset(e for e in (story_order or []) if e)
+
     scenes: list[dict[str, Any]] = []
     by_scene: dict[str, Any] = {}
 
@@ -690,25 +843,33 @@ def synthesise_containers(
         scenes.append(scene)
 
         beats: list[dict[str, Any]] = []
+        # What each character was last wearing in this movement, and the shot it
+        # was seen in. Carried across beats because the appearance sweep runs per
+        # *scene*, which is what a movement projects to.
+        wardrobe: dict[str, tuple[str, str]] = {}
         for order, group in enumerate(_group_shots(shots), start=1):
             beat_id = f"beat_{scene_id}_{order:03d}"
             lead = group[0]
             events = []
+            changes: list[dict[str, Any]] = []
             for position, shot in enumerate(group, start=1):
-                space = {"sub_location": shot.get("sub_location")} if shot.get("sub_location") else None
+                event_id = f"evt_{beat_id}_{position:03d}"
+                source = _clean(shot.get("source_event_id"))
+                changes.extend(_state_changes(shot, event_id, source, wardrobe, known_events))
+                interior, exterior = _space(shot)
                 events.append(
                     {
-                        "id": f"evt_{beat_id}_{position:03d}",
+                        "id": event_id,
                         "description": _clean(shot.get("image")),
-                        "interior": space,
-                        "exterior": None,
+                        "interior": interior,
+                        "exterior": exterior,
                         "entities": {"present": _present(shot)},
                         "dialogue_block": _dialogue(shot),
                         "edges": {"dialogue": _dialogue(shot)},
                         # Where in the story this image came from, which is not
                         # where it sits in the cut. Kept on the event so the
                         # reordering survives into the finished graph.
-                        "source_event_id": _clean(shot.get("source_event_id")) or None,
+                        "source_event_id": source or None,
                     }
                 )
             beat_dialogue = [line for shot in group for line in _dialogue(shot)]
@@ -730,6 +891,7 @@ def synthesise_containers(
                         "placements": _placements(lead),
                         "transitions": [],
                     },
+                    "state_changes": changes,
                     "dialogue_present": bool(beat_dialogue),
                     "dialogue_block": beat_dialogue,
                     "events": events,
