@@ -302,3 +302,70 @@ def test_direct_tool_calls_cannot_pass_a_spend_grant() -> None:
 def test_spend_grant_carries_actor_and_ceiling() -> None:
     grant = SpendGrant(actor_id="user-1", max_usd=3.5, idempotency_key="k")
     assert (grant.actor_id, grant.max_usd) == ("user-1", 3.5)
+
+
+# ── a plan must never be reported as free just because nobody priced it ──
+
+def _executor(project: Path):
+    from pipeline.llm.project_tools import make_project_tool_executor
+
+    return make_project_tool_executor(
+        project_root=project, repo_root=Path.cwd(), skills_dir=Path.cwd()
+    )
+
+
+@pytest.mark.parametrize("ref_form", ["f_001", "frame:f_001"])
+def test_a_frame_id_resolves_to_itself(v5_project: Path, ref_form: str) -> None:
+    """The reference the agent is most likely to hold must resolve.
+
+    `_frame_ids_for_reference` handled entity kinds, ranges and scenes but had
+    no branch for a literal frame id — so a frame id the agent had just got
+    back from its own discovery tools came back as `missing`. Observed live:
+    plan_preview then resolved zero frames and reported the edit as costing
+    nothing.
+    """
+    payload = json.loads(
+        _executor(v5_project)(
+            "plan_edit", json.dumps({"request": "x", "target_refs": [ref_form]})
+        )
+    )
+    assert payload["resolved_frame_ids"] == ["f_001"]
+    assert payload["missing_refs"] == []
+
+
+def test_plan_preview_prices_itself_from_the_frames_it_resolved(
+    v5_project: Path,
+) -> None:
+    """A preview that knows which images it touches knows what it costs.
+
+    The operation-based quote needs a node_kind/node_id the model only supplies
+    with a full operation payload. Called with target_refs alone — how the live
+    agent calls it — nothing was priced, and the flat fields reported 0 provider
+    calls, which the agent relayed to the user as "no cost".
+    """
+    payload = json.loads(
+        _executor(v5_project)(
+            "plan_preview",
+            json.dumps({"request": "put her in a bathrobe", "target_refs": ["f_001"]}),
+        )
+    )
+    assert payload["priced"] is True
+    assert payload["cost"]["affected"]["frames"] == ["f_001"]
+    assert payload["estimated_cost_units"] > 0
+    assert payload["estimated_provider_calls"] > 0
+    assert payload["pricing_note"] == ""
+
+
+def test_an_unpriceable_preview_says_so_instead_of_implying_free(
+    v5_project: Path,
+) -> None:
+    """Unresolvable target -> explicitly unpriced, never a silent zero."""
+    payload = json.loads(
+        _executor(v5_project)(
+            "plan_preview",
+            json.dumps({"request": "x", "target_refs": ["no_such_thing"]}),
+        )
+    )
+    assert payload["priced"] is False
+    assert payload["cost"] is None
+    assert "not free" in payload["pricing_note"]
