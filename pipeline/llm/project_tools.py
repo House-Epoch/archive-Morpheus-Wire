@@ -453,12 +453,30 @@ def _morpheus_operation_tool_specs() -> list[dict[str, Any]]:
 # preview that resolves nothing cannot be committed.
 _PLAN_CEREMONY_TOOLS = frozenset({"plan_preview", "plan_commit"})
 
+# Tools that edit the legacy authored-text pipeline: outline_skeleton.md,
+# scene_NN_draft.md, creative_output/manifest.md, and the rehydration that
+# rebuilds a graph from them. On a direct-graph-v5 project none of those files
+# exist — Story Atom authors the graph, and the graph is the truth — so
+# offering these to Morpheus there is offering it a way to fail. It is a graph
+# agent: it reads the graph, changes the graph, and explains the graph.
+_LEGACY_TEXT_PIPELINE_TOOLS = frozenset(
+    {
+        "edit_skeleton_section",
+        "edit_scene_draft",
+        "reassemble_creative_output",
+        "mark_text_dirty",
+        "update_manifest_frame_blocks",
+        "refresh_manifest_projection",
+    }
+)
+
 
 def build_project_tools(
     *,
     allow_raw_writes: bool = False,
     allow_mutations: bool = True,
     allow_plan_ceremony: bool = True,
+    allow_legacy_text_tools: bool = True,
 ) -> list[dict[str, Any]]:
     """Return JSON-schema tool specs for project-scoped agent execution.
 
@@ -1446,6 +1464,12 @@ def build_project_tools(
         tools = [tool for tool in tools if str(tool.get("name") or "") not in _MUTATING_PROJECT_TOOLS]
     if not allow_plan_ceremony:
         tools = [tool for tool in tools if str(tool.get("name") or "") not in _PLAN_CEREMONY_TOOLS]
+    if not allow_legacy_text_tools:
+        tools = [
+            tool
+            for tool in tools
+            if str(tool.get("name") or "") not in _LEGACY_TEXT_PIPELINE_TOOLS
+        ]
     return tools
 
 
