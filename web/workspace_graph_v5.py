@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import tempfile
 from pathlib import Path
@@ -25,6 +26,8 @@ from pipeline.graph.v5.models import (
 )
 from web.workspace_dialogue import dedupe_dialogue_records
 
+LOGGER = logging.getLogger(__name__)
+
 
 def _resolved_payload(value: dict[str, Any]) -> dict[str, Any]:
     """Apply agent injects to a raw graph payload, if it carries any.
@@ -41,13 +44,31 @@ def _resolved_payload(value: dict[str, Any]) -> dict[str, Any]:
     """
     if not value.get("injects"):
         return value
-    try:
-        from pipeline.agent.graph_sdk import resolve_injects
-        from pipeline.graph.v5.models import NarrativeGraphV5
+    from pipeline.agent.graph_sdk import resolve_injects
+    from pipeline.graph.v5.models import NarrativeGraphV5
 
+    # A resolution failure used to be swallowed and the AUTHORED payload
+    # returned — which is what the paragraph above calls the exact pairing that
+    # produced a fabricated "I read it back and it's already there". Silently
+    # serving pre-edit values as if they were current is the worst available
+    # outcome: the user sees their change missing, the agent verifies against
+    # the same wrong read, and nothing anywhere records that resolution failed.
+    #
+    # It stays non-fatal, because a malformed inject must not brick a
+    # workspace, but it is now loud and it is labelled: readers can tell
+    # "no override applies" from "the override could not be applied".
+    try:
         resolved = resolve_injects(NarrativeGraphV5.model_validate(value))
-    except Exception:  # noqa: BLE001 - a graph we cannot resolve still reads
-        return value
+    except Exception as exc:  # noqa: BLE001 - reported, then degraded
+        LOGGER.error(
+            "inject_resolution_failed injects=%d error=%s",
+            len(value.get("injects") or []),
+            exc,
+            exc_info=True,
+        )
+        degraded = dict(value)
+        degraded["inject_resolution_error"] = f"{type(exc).__name__}: {exc}"[:300]
+        return degraded
     return resolved.model_dump(mode="json")
 
 
