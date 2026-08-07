@@ -84,6 +84,10 @@ async def test_completed_listing_syncs_for_direct_project_without_manifest(
     completes, atom_outline finished with a full graph while the listing row
     stayed pinned at generating_assets/30% -- no scenes, no gate, no error, no
     retry. Reproduced live on two fresh projects 2026-07-26.
+
+    A direct project is graded by the gate ladder rather than by
+    ``_status_from_phase_files``' legacy tail, so the seam patched here is
+    ``_direct_graph_listing_fields``; the sync behaviour under test is the same.
     """
     _write_direct_graph(tmp_path)
     assert not (tmp_path / "project_manifest.json").exists()
@@ -97,8 +101,8 @@ async def test_completed_listing_syncs_for_direct_project_without_manifest(
 
     monkeypatch.setattr(
         worker,
-        "_status_from_phase_files",
-        lambda _project_dir, _manifest: ("skeleton_review", 20),
+        "_direct_graph_listing_fields",
+        lambda _project_dir: {"status": "skeleton_review", "progress": 20},
     )
     persistence = FakePersistence()
 
@@ -600,6 +604,10 @@ async def test_derivation_exception_does_not_double_signal(
     Two ERROR-class signals for one cause blur alerting and metrics. The
     contract event is reserved for "nothing was derivable" -- the silent-wedge
     condition -- which is a different thing from "the derivation crashed".
+
+    A direct project derives through `_direct_graph_listing_fields`, which
+    deliberately does NOT catch: the single handler in
+    `_completed_project_listing_fields` is what keeps this one signal.
     """
     _write_direct_graph(tmp_path)
     events: list[str] = []
@@ -614,10 +622,10 @@ async def test_derivation_exception_does_not_double_signal(
         lambda _logger, event, _exc, **fields: events.append(event),
     )
 
-    def _boom(_project_dir, _manifest):
+    def _boom(_project_dir):
         raise RuntimeError("derivation exploded")
 
-    monkeypatch.setattr(worker, "_status_from_phase_files", _boom)
+    monkeypatch.setattr(worker, "_direct_graph_listing_fields", _boom)
 
     class FakePersistence:
         async def update_user_project_listing_fields(self, project_id, fields):

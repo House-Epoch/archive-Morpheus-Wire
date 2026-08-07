@@ -1550,6 +1550,32 @@ def _is_direct_graph_project(project_dir: Path) -> bool:
         return False
 
 
+def _direct_graph_listing_fields(project_dir: Path) -> dict[str, Any] | None:
+    """The listing checkpoint for a graph-v5 project, from the gate ladder only.
+
+    Returns ``None`` when the ladder could not answer — the graph did not load,
+    or `ensemble_phase_status` declined it. The caller treats that as a
+    derivation failure and says so, rather than substituting a legacy guess.
+
+    Raises rather than catching: the caller already wraps every derivation in
+    one try/except that logs ``worker_project_listing_status_derivation_failed``
+    exactly once, and a second handler here would put two ERROR signals on one
+    cause.
+    """
+    from web.workspace_progress_v5 import ensemble_runtime_progress
+    from web.workspace_state import load_workspace_state
+
+    approvals = load_workspace_state(project_dir).get("approvals") or {}
+    resolved = ensemble_runtime_progress(project_dir, approvals)
+    status = str((resolved or {}).get("status") or "").strip()
+    if not status:
+        return None
+    return {
+        "status": status,
+        "progress": max(0, min(100, int((resolved or {}).get("progress") or 0))),
+    }
+
+
 def _completed_project_listing_fields(project_dir: Path) -> dict[str, Any] | None:
     """Derive the Studio listing checkpoint from the completed project state.
 
@@ -1575,7 +1601,28 @@ def _completed_project_listing_fields(project_dir: Path) -> dict[str, Any] | Non
     # empty dict for a direct project is correct rather than merely tolerated.
     if not manifest and not _is_direct_graph_project(project_dir):
         return {}
+    # A project that HAS a graph-v5 artifact is graded by the gate ladder, full
+    # stop. `_status_from_phase_files` resolves that ladder first, but falls
+    # through to the legacy `resolve_clean_phase_status` heuristic whenever the
+    # v5 branch yields nothing -- and that heuristic reads approvals and
+    # artifact counts, not the facts the gate opens on. The two ladders then
+    # disagree about the same project, and this function is the writer of
+    # `user_projects`, so the disagreement becomes what the Studio directory
+    # advertises.
+    #
+    # Live on `Interknotted Issue 1` 2026-08-07: a completing frame_generation
+    # stamped the listing `timeline_review` / 75% on a graph whose ladder said
+    # `generating_frames` / 70%. The directory offered "Page Layout Approval",
+    # the Studio rendered the checkpoint off that listing row, and Accept could
+    # not be honoured -- the pages spend plan prices nothing when no page
+    # resolves to a panel. A gate no backend will accept is worse than no gate.
+    #
+    # So: for a v5 project the ladder answers or nobody does. `None` here is
+    # already the "derivation failed" signal the caller reports loudly.
+    direct = (project_dir / "graph" / "narrative_graph.v5.json").is_file()
     try:
+        if direct:
+            return _direct_graph_listing_fields(project_dir)
         status, progress = _status_from_phase_files(project_dir, manifest)
     except Exception as exc:  # pragma: no cover - defensive completion path
         log_exception(
@@ -2029,8 +2076,33 @@ def _gate_fact_success_contract_issues(
 
     graph = load_graph_v5(project_dir)
     if not is_direct_graph(graph):
-        # Legacy (non graph-v5) projects keep the previous exit-code contract.
-        return []
+        # Two very different things used to share this `return []`.
+        #
+        # A LEGACY project genuinely has no graph-v5 artifact and keeps the
+        # previous exit-code contract. But `load_graph_v5` also returns `{}`
+        # for a v5 project whose graph it could not read -- file missing from
+        # this pod, malformed JSON, a `schema_version` that is not 5 -- and for
+        # one whose engine marker is missing because `onboarding_config.json`
+        # did not resolve either. In that second case the contract silently
+        # stopped asserting anything, which is precisely the hole it exists to
+        # close: the media phase is graded on exit code alone again, and a job
+        # that wrote nothing goes `complete` behind a gate that can never open.
+        #
+        # Live on `Interknotted Issue 1` 2026-08-07: frame_generation ran ten
+        # seconds and reported complete on a comic with 30 authored pages, zero
+        # panels and zero frames -- a graph state `frames_rendered` rejects on
+        # either branch, so the contract cannot have evaluated it.
+        #
+        # The graph file on disk is the discriminator, because it is the one
+        # signal that survives a failed parse.
+        if not (project_dir / "graph" / "narrative_graph.v5.json").is_file():
+            return []
+        return [
+            "the graph-v5 artifact is present but did not load as a direct "
+            f"graph after {operation or f'phase {target_phase}'} -- the gate "
+            "fact could not be evaluated, so completing this job would grade a "
+            "media phase on its exit code alone"
+        ]
 
     try:
         facts = _graph_facts(graph, project_dir=project_dir)
