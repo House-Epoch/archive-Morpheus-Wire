@@ -100,7 +100,9 @@ export interface PaymentConfig {
   provider: string;
   publishable_key: string;
   economy_enabled?: boolean;
-  /** Flat fee (credits) charged when a project is created (~$3 = 50 CR). */
+  /** Balance (credits) a wallet must show to open a project. Nothing is taken. */
+  project_open_minimum_credits?: number;
+  /** @deprecated Same number under the old key; kept for cached bundles. */
   project_open_fee_credits?: number;
   usd_per_credit_payg?: number;
 }

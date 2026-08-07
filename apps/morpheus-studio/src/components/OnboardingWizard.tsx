@@ -179,17 +179,21 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
   const [showMediaStylePicker, setShowMediaStylePicker] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  // Project-open fee (credits) charged at creation — shown next to the
-  // submit button so the cost is visible BEFORE the click. 0/null hides it.
-  const [openFee, setOpenFee] = useState<{ credits: number; usd: number } | null>(null);
+  // Balance the wallet must SHOW to start a project — nothing is taken. Shown
+  // next to the submit button so the requirement is visible BEFORE the click.
+  // 0/null hides it.
+  const [openMinimum, setOpenMinimum] = useState<{ credits: number; usd: number } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     void getPaymentConfigQuiet().then((config) => {
       if (cancelled) return;
-      const credits = Number(config?.project_open_fee_credits) || 0;
+      // Prefer the current key; fall back to the deprecated alias so a browser
+      // on a cached bundle against a new server still renders the requirement.
+      const credits =
+        Number(config?.project_open_minimum_credits ?? config?.project_open_fee_credits) || 0;
       const perCredit = Number(config?.usd_per_credit_payg) || 0;
-      setOpenFee(credits > 0 ? { credits, usd: credits * perCredit } : null);
+      setOpenMinimum(credits > 0 ? { credits, usd: credits * perCredit } : null);
     });
     return () => {
       cancelled = true;
@@ -893,14 +897,15 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
           </div>
         )}
 
-        {step === 2 && openFee ? (
+        {step === 2 && openMinimum ? (
           <div
             className="wizard-open-fee-note"
             data-testid="onboarding-open-fee"
-            title="Charged from your wallet when the project is created. If creation fails, the fee is refunded automatically."
+            title="A balance check only. Nothing is charged, held, or deducted to start a project — you pay for the generation you actually run."
           >
-            Starting this project uses {Math.round(openFee.credits).toLocaleString('en-US')} CR
-            {openFee.usd > 0 ? ` (~$${openFee.usd.toFixed(2)})` : ''} from your wallet.
+            Starting a project needs a balance of at least{' '}
+            {Math.round(openMinimum.credits).toLocaleString('en-US')} CR
+            {openMinimum.usd > 0 ? ` (~$${openMinimum.usd.toFixed(2)})` : ''}. Nothing is deducted.
           </div>
         ) : null}
         <div className="wizard-actions">
