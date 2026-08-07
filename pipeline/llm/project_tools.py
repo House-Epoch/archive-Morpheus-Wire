@@ -5761,6 +5761,41 @@ def make_project_tool_executor(
         "prop": ("image_path", "image_status"),
     }
 
+    def _canonical_entity_id(target: str) -> str:
+        """Resolve an id the model rebuilt from a display name.
+
+        The model reconstructs ids out of names — "Julie Rivera" becomes
+        `julie` or `cast_julie_rivera` — even straight after resolve_reference
+        handed it `cast_julie`. The inject door already tolerates this via
+        `_locate_forgiving`, whose docstring notes it was seen "on every single
+        live run of the Phycho Cheer hair edit". This tool did not, and the
+        consequence was worse than a clean miss: an unknown id fell through to
+        `cast_composite_path(target)`, which happily fabricated
+        `cast/composites/julie_ref.png` for a character that does not exist
+        under that id. The user then got a missing-image error naming a file
+        nobody ever should have looked for, three layers from the actual cause.
+
+        Raises with the real ids when nothing matches, so a wrong name is
+        reported as a wrong name.
+        """
+        if not is_direct_graph(load_graph_v5(project_root)):
+            return target
+        from pipeline.agent.graph_sdk import _all_ids, _locate_forgiving
+        from pipeline.graph.v5.models import NarrativeGraphV5
+
+        try:
+            graph = NarrativeGraphV5.model_validate(load_graph_v5(project_root))
+        except Exception:  # noqa: BLE001 - a graph we cannot parse is not ours to correct
+            return target
+        located, canonical = _locate_forgiving(graph, "entity", target)
+        if located is None:
+            known = sorted(_all_ids(graph, "entity"))[:12]
+            detail = f"no entity node named {target!r}"
+            if known:
+                detail += f"; known ids include: {', '.join(known)}"
+            raise ValueError(detail)
+        return canonical
+
     def _update_entity_reference_and_propagate(
         entity_kind: str,
         entity_id: str,
@@ -5780,6 +5815,10 @@ def make_project_tool_executor(
         target = str(entity_id or "").strip()
         if not target:
             raise ValueError("entity_id is required")
+        # Before ANY path is built from it: the convention fallback below turns
+        # an unrecognised id into a plausible-looking filename rather than an
+        # error, so an id that never existed has to die here.
+        target = _canonical_entity_id(target)
         pointer_field, status_field = _ENTITY_POINTER_FIELDS[kind]
         report: dict[str, Any] = {
             "entity_kind": kind,
