@@ -820,17 +820,28 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
               <div className="scope-grid" role="radiogroup" aria-labelledby="onboarding-scope-label">
                 {PROJECT_SCOPE_OPTIONS.map((scope) => {
                   const Icon = scope.icon;
-                  const selected = projectScopes[0] === scope.id;
+                  const comingSoon = Boolean(scope.comingSoon);
+                  const selected = !comingSoon && projectScopes[0] === scope.id;
                   return (
                     <button
                       key={scope.id}
                       type="button"
-                      className={`scope-card ${selected ? 'selected' : ''}`.trim()}
+                      className={`scope-card ${selected ? 'selected' : ''} ${comingSoon ? 'coming-soon' : ''}`.replace(/\s+/g, ' ').trim()}
                       role="radio"
                       aria-checked={selected}
+                      // Disabled rather than hidden: the scope exists and gets
+                      // asked for, so saying "not yet" is more honest than a
+                      // gap that reads as "cannot".
+                      aria-disabled={comingSoon}
+                      disabled={comingSoon}
+                      title={comingSoon ? `${scope.name} is coming soon` : undefined}
                       data-testid={`onboarding-scope-${scope.id}`}
-                      onClick={() => selectProjectScope(scope.id)}
+                      onClick={() => {
+                        if (comingSoon) return;
+                        selectProjectScope(scope.id);
+                      }}
                     >
+                      {comingSoon && <span className="scope-coming-soon">Coming soon</span>}
                       <span className="scope-card-icon"><Icon size={17} /></span>
                       <span className="scope-card-copy">
                         <strong>{scope.name}</strong>
