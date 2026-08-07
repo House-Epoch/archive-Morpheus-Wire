@@ -951,6 +951,40 @@ class EnsemblePipeline:
             self.storyatom_engine = SubprocessStoryAtomEngine()
         return self.storyatom_engine
 
+    def _carry_forward(
+        self,
+        translated: NarrativeGraphV5,
+        previous: NarrativeGraphV5,
+        *,
+        phase: int,
+        **extra: Any,
+    ) -> NarrativeGraphV5:
+        """Re-authoring replaces Story Atom's output. It must not replace OURS.
+
+        A translated checkpoint is a fresh graph built from vendor output, so
+        every repo-owned field on it is empty. Each stage remembered to carry
+        ``dirty`` and none of them carried ``injects`` — the word appeared
+        nowhere in this module or in translate.py. So a phase re-run silently
+        destroyed every agent edit on the project, which is the exact failure
+        the inject model exists to prevent, and worse than an in-place edit:
+        that would at least have been visibly overwritten.
+
+        Centralised rather than repeated at each ``model_copy`` site, because
+        the bug was three stages independently forgetting the same field, and a
+        fourth stage would have forgotten it too.
+
+        Injects whose target no longer exists after re-authoring are harmless —
+        ``resolve_injects`` skips an inject it cannot locate — so they are
+        carried unconditionally rather than filtered against the new id set.
+        """
+        return translated.model_copy(
+            update={
+                "injects": list(previous.injects),
+                "dirty": carry_over_dirty(previous, REBUILT_KINDS_BY_PHASE[phase]),
+                **extra,
+            }
+        )
+
     def _phase1_storyatom(self) -> NarrativeGraphV5:
         """Atom outline: Story Atom phases 1–4 (world/story/enrich/scenes).
 
@@ -985,9 +1019,7 @@ class EnsemblePipeline:
             project_id=graph.project.project_id,
             existing_graph=graph,
         )
-        self.graph = translated.model_copy(
-            update={"dirty": carry_over_dirty(graph, REBUILT_KINDS_BY_PHASE[1])}
-        )
+        self.graph = self._carry_forward(translated, graph, phase=1)
         self._save_graph(phase=1)
         # Studio outline/review UI: always project Story Atom 1–4 graph facts.
         materialize_atom_outline_artifacts(self.project_dir, self._graph())
@@ -1027,14 +1059,11 @@ class EnsemblePipeline:
             spatial_world = spatial_world.model_copy(
                 update={"registry_hash": load_registry().sha256}
             )
-        self.graph = translated.model_copy(
-            update={
-                "spatial_world": spatial_world,
-                # Same carry-over as the inline phase 3: scene/beat/act/frame
-                # records clear with the rerun; entity records survive to
-                # drive a scoped reference re-render.
-                "dirty": carry_over_dirty(graph, REBUILT_KINDS_BY_PHASE[3]),
-            }
+        # Same carry-over as the inline phase 3: scene/beat/act/frame records
+        # clear with the rerun; entity records survive to drive a scoped
+        # reference re-render.
+        self.graph = self._carry_forward(
+            translated, graph, phase=3, spatial_world=spatial_world
         )
         self._save_graph(phase=3)
         self._harvest_storyatom_observability(stage="stage3")
@@ -1067,11 +1096,8 @@ class EnsemblePipeline:
             spatial_world = spatial_world.model_copy(
                 update={"registry_hash": load_registry().sha256}
             )
-        self.graph = translated.model_copy(
-            update={
-                "spatial_world": spatial_world,
-                "dirty": carry_over_dirty(graph, REBUILT_KINDS_BY_PHASE[4]),
-            }
+        self.graph = self._carry_forward(
+            translated, graph, phase=4, spatial_world=spatial_world
         )
         self._save_graph(phase=4)
         self._harvest_storyatom_observability(stage="stage4")

@@ -10,11 +10,13 @@ time a phase runs, with no record it existed. An inject states what to use
 instead, and readers resolve authored + inject. The vendored process is never
 patched and its output is never overwritten.
 
-**Fields are validated when the inject is made, not when it is read.** The v5
-node models are strict on purpose — that strictness is what catches vendor
-drift. An edit naming a field the schema has no home for fails at the point of
-the edit, where the agent can report it and the user can see it, rather than
-being accepted and quietly discarded later. That silent discard is precisely
+**Fields are validated when the inject is made, not when it is read.** This
+module checks each field against ``model_fields`` explicitly, and it has to:
+the v5 models are ``extra="ignore"``, not ``extra="forbid"`` (forbid-mode
+aborted video_generation after frames had completed), so an unknown field is
+dropped in silence rather than raising. An edit naming a field the schema has
+no home for fails at the point of the edit, where the agent can report it and
+the user can see it, rather than being accepted and quietly discarded later. That silent discard is precisely
 how "no field in this update is writable on the graph-v5 cast model" became an
 edit that vanished while the agent reported success.
 
@@ -33,6 +35,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from pipeline.graph.v5.identity_projection import apply_identity_projection
 from pipeline.graph.v5.models import InjectRecord, NarrativeGraphV5
 
 # Dirty kind -> the collections carrying nodes of that kind, and the id field.
@@ -88,6 +91,13 @@ class EditReceipt:
     written: dict[str, Any] = field(default_factory=dict)
     rejected: dict[str, str] = field(default_factory=dict)
     readback: dict[str, Any] = field(default_factory=dict)
+    # Derived nodes the edit also moved, read back from the resolved graph.
+    #
+    # "committed, and phenotype matches" was how the agent overclaimed: it
+    # proved the inject landed on the node it named, and said nothing about the
+    # age rows that feed the render cascade. A receipt that cannot see the
+    # derived copies will certify an edit whose pixels come out wrong.
+    projected: dict[str, Any] = field(default_factory=dict)
     error: str = ""
 
     def to_dict(self) -> dict[str, Any]:
@@ -99,6 +109,7 @@ class EditReceipt:
             "written": self.written,
             "rejected": self.rejected,
             "readback": self.readback,
+            "projected": self.projected,
             "error": self.error,
         }
 
@@ -220,7 +231,13 @@ def resolve_injects(graph: NarrativeGraphV5) -> NarrativeGraphV5:
             updated = list(getattr(resolved, collection_name))
             updated[index] = rebuilt
             resolved = resolved.model_copy(update={collection_name: updated})
-    return resolved
+
+    # An inject names one node; an identity fact lives on several. Projecting
+    # here — rather than in the Studio adapter — is what makes the Cast tab,
+    # the render prompt and the agent's own read-back agree, because all three
+    # already come through this function. Doing it in the projection layer
+    # would have fixed the card while the pixels stayed wrong.
+    return apply_identity_projection(graph, resolved)
 
 
 class GraphSDK:
@@ -403,8 +420,29 @@ class GraphSDK:
             written=landed,
             rejected=rejected,
             readback={key: readback.get(key) for key in written},
+            projected=self._projected_identity(kind, target_id),
             error="" if len(landed) == len(written) else "the read-after-write did not match",
         )
+
+    def _projected_identity(self, kind: str, target_id: str) -> dict[str, Any]:
+        """Effective physiology on the age rows the edited cast owns.
+
+        Read from the resolved graph, so it reports what the render cascade
+        will actually be handed rather than what the edit intended.
+        """
+        if kind != "entity":
+            return {}
+        try:
+            ages = [
+                age for age in self.graph().ages if age.cast_id == target_id
+            ]
+        except Exception:  # noqa: BLE001 - a receipt must not fail the edit
+            return {}
+        return {
+            age.age_id: dict(age.physiological or {})
+            for age in ages
+            if age.physiological
+        }
 
     def withdraw(self, inject_id: str) -> bool:
         """Turn an inject off without erasing that it was made."""

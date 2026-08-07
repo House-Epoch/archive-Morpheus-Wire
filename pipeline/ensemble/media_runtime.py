@@ -1606,7 +1606,23 @@ class EnsembleMediaRuntime:
                 lines.append(f"Physiological / appearance delta: {appearance}.")
             description = str(getattr(state, "description", "") or "").strip()
             if description:
-                lines.append(f"State description: {description}.")
+                # Authored narrative prose, and it embeds physical facts as
+                # sentences ("her loose waves catching the pool light"). When an
+                # agent edit changes identity, structured fields follow it and
+                # this prose cannot — it is multi-fact narrative, so
+                # substituting a phrase inside it is both brittle and wrong.
+                #
+                # It stays, because it carries situation the structured fields
+                # do not, but it is explicitly demoted below identity. Without
+                # this the prompt asserted two hairstyles and let the renderer
+                # choose.
+                lines.append(f"State description (situational): {description}.")
+                lines.append(
+                    "Where that description conflicts with the identity and age "
+                    "references above on any physical trait — hair, eyes, skin, "
+                    "build — the references win; treat the description as scene "
+                    "context only."
+                )
             trigger = str(getattr(state, "trigger", "") or "").strip()
             if trigger:
                 lines.append(f"State trigger: {trigger}.")
