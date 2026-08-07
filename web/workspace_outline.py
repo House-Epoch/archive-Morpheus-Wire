@@ -148,21 +148,28 @@ def _build_outline_bible(project_dir: Path) -> dict[str, Any]:
     story = graph.get("story") if isinstance(graph.get("story"), dict) else {}
     scenes = [item for item in graph.get("scenes") or [] if isinstance(item, dict)]
     entity_counts = summary_source.get("entity_counts") if isinstance(summary_source.get("entity_counts"), dict) else {}
+    # Same rule as the entity registries above, applied to the story prose:
+    # the graph wins and the bible is the fallback. It used to be inverted here
+    # -- `summary_source.get("story_premise")` first -- so a graph edit to the
+    # story node was shadowed by a stale bible file that nothing rewrites.
+    #
+    # That is what made a synopsis edit look like it silently failed: Morpheus
+    # correctly reported "the story synopsis picked up the new rig name" and
+    # the Studio kept rendering the old one, because the Studio was reading the
+    # cache and the agent had written the truth. An edit the user cannot see is
+    # indistinguishable from an edit that never happened.
+    story_prose = (
+        story.get("synopsis")
+        or story.get("premise")
+        or story.get("logline")
+        or story.get("summary")
+        or ""
+    )
     summary_source = {
         **summary_source,
-        "foundation_excerpt": summary_source.get("foundation_excerpt")
-        or story.get("synopsis")
-        or story.get("premise")
-        or story.get("logline")
-        or story.get("summary")
-        or "",
-        "story_premise": summary_source.get("story_premise")
-        or story.get("synopsis")
-        or story.get("premise")
-        or story.get("logline")
-        or story.get("summary")
-        or "",
-        "arc_summary": summary_source.get("arc_summary") or story.get("arc") or "",
+        "foundation_excerpt": story_prose or summary_source.get("foundation_excerpt") or "",
+        "story_premise": story_prose or summary_source.get("story_premise") or "",
+        "arc_summary": story.get("arc") or summary_source.get("arc_summary") or "",
         "scene_count": summary_source.get("scene_count") or len(scenes),
         "scene_titles": summary_source.get("scene_titles")
         or [
