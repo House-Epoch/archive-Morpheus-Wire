@@ -970,11 +970,46 @@ def _direct_model(project_dir: Path) -> NarrativeGraphV5 | None:
     return NarrativeGraphV5.model_validate(payload)
 
 
+# Prose an author writes about how a cast member LOOKS. CastNode is _Strict
+# and has no free-text field — physical detail lives in the `phenotype` dict
+# alongside hair_length / height / stature — so without this every one of these
+# keys was rejected with "no field in this update is writable on the graph-v5
+# cast model". Live, that is the "model error on the cast node" that stopped
+# "give Ines a burn scar on her right forearm" from ever applying.
+#
+# Folded into `phenotype` rather than dropped: patch_direct_graph_node merges
+# dict values, so this adds the key without disturbing the descriptors already
+# there. `personality` is deliberately NOT here — it is not physical, and
+# filing it under phenotype would put it in the prompt path that renders a
+# face.
+_CAST_APPEARANCE_PROSE_KEYS = (
+    "description",
+    "appearance",
+    "physical_description",
+    "identity",
+)
+
+
 def _normalize_v5_updates(node_type: str, updates: dict[str, Any]) -> dict[str, Any]:
     aliases: dict[str, str] = {}
     normalized_type = str(node_type or "").strip().lower().rstrip("s")
     if normalized_type == "cast":
         aliases = {"display_name": "name", "state_variants": "states"}
+        prose = [
+            str(updates[key]).strip()
+            for key in _CAST_APPEARANCE_PROSE_KEYS
+            if str(updates.get(key) or "").strip()
+        ]
+        if prose:
+            updates = {
+                key: value
+                for key, value in updates.items()
+                if key not in _CAST_APPEARANCE_PROSE_KEYS
+            }
+            updates["phenotype"] = {
+                **(updates.get("phenotype") if isinstance(updates.get("phenotype"), dict) else {}),
+                "appearance": " ".join(prose),
+            }
     elif normalized_type == "location":
         aliases = {"state_variants": "states"}
     elif normalized_type == "prop":
