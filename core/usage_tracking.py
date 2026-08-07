@@ -530,9 +530,27 @@ class UsageTracker:
     # ---- lifecycle ----
 
     def ensure_running(self, loop: asyncio.AbstractEventLoop | None = None) -> None:
+        # A drain task is only worth anything on a loop that will actually RUN.
+        # `asyncio.get_event_loop()` does not raise when there is no running
+        # loop — on 3.12 it returns a brand-new, never-started one — so the old
+        # unconditional call bound `self._loop` to a dead loop and created
+        # `_drain` on it. Python said so out loud at exit ("Task was destroyed
+        # but it is pending: UsageTracker._drain"), and the damage was upstream:
+        # `_submit_coroutine` sees a non-None `_loop`, takes the create_task
+        # branch onto that dead loop, and every usage row is silently dropped
+        # before it is ever queued — which is what `drain_pending` was written
+        # to rescue. Leaving `_loop` as None keeps the synchronous fallback in
+        # `_submit_coroutine` reachable, which is the path that actually writes.
         if self._task is not None and not self._task.done():
             return
-        resolved_loop = loop or asyncio.get_event_loop()
+        resolved_loop = loop
+        if resolved_loop is None:
+            try:
+                resolved_loop = asyncio.get_running_loop()
+            except RuntimeError:
+                return
+        if not resolved_loop.is_running():
+            return
         self._loop = resolved_loop
         self._task = resolved_loop.create_task(self._drain())
 
@@ -792,6 +810,18 @@ class UsageTracker:
         resolved_project = project_id or (usage_job.project_id if usage_job else None)
         resolved_team = team_id or (usage_job.team_id if usage_job else None)
         resolved_user = user_id or (usage_job.user_id if usage_job else None)
+        # Fall back to the ambient UsageContext, the same way usage_job_id does
+        # below. Sync callers inside the orchestrator subprocess (the Story Atom
+        # usage harvest, most notably) pass neither an explicit project nor a
+        # usage_job handle, so their rows landed with project/team/user all
+        # NULL — billable via usage_job_id, but invisible to every per-project
+        # and per-team cost view. The orchestrator already publishes all three
+        # at boot via set_current_context; nothing was reading them.
+        if resolved_project is None or resolved_team is None or resolved_user is None:
+            ambient = get_current_context()
+            resolved_project = resolved_project or (ambient.project_id or None)
+            resolved_team = resolved_team or (ambient.team_id or None)
+            resolved_user = resolved_user or (ambient.user_id or None)
         if resolved_team is None or resolved_user is None:
             project_team, project_owner = await self._attribution_for_project(resolved_project)
             resolved_team = resolved_team or project_team
@@ -899,6 +929,18 @@ class UsageTracker:
         resolved_project = project_id or (usage_job.project_id if usage_job else None)
         resolved_team = team_id or (usage_job.team_id if usage_job else None)
         resolved_user = user_id or (usage_job.user_id if usage_job else None)
+        # Fall back to the ambient UsageContext, the same way usage_job_id does
+        # below. Sync callers inside the orchestrator subprocess (the Story Atom
+        # usage harvest, most notably) pass neither an explicit project nor a
+        # usage_job handle, so their rows landed with project/team/user all
+        # NULL — billable via usage_job_id, but invisible to every per-project
+        # and per-team cost view. The orchestrator already publishes all three
+        # at boot via set_current_context; nothing was reading them.
+        if resolved_project is None or resolved_team is None or resolved_user is None:
+            ambient = get_current_context()
+            resolved_project = resolved_project or (ambient.project_id or None)
+            resolved_team = resolved_team or (ambient.team_id or None)
+            resolved_user = resolved_user or (ambient.user_id or None)
         if resolved_team is None or resolved_user is None:
             project_team, project_owner = await self._attribution_for_project(resolved_project)
             resolved_team = resolved_team or project_team
@@ -1041,15 +1083,25 @@ def _submit_coroutine(coro: Any) -> None:
     if loop is not None and loop.is_running():
         asyncio.run_coroutine_threadsafe(coro, loop)
         return
+    # `asyncio.get_event_loop()` was the bug: it only raises RuntimeError when
+    # a loop is both absent AND unset, so on the orchestrator subprocess it
+    # quietly handed back a never-started loop, `create_task` parked the
+    # coroutine on it, and the row died there — no exception, no log, no queue
+    # entry for `flush_usage_tracker_sync` to find. `get_running_loop` is the
+    # one that tells the truth, so the synchronous fallback below is reachable.
     try:
-        asyncio.get_event_loop().create_task(coro)
+        running = asyncio.get_running_loop()
     except RuntimeError:
-        # No running loop: last-resort synchronous drain. Swallow errors — the
-        # data is advisory.
-        try:
-            asyncio.run(coro)
-        except Exception as _exc:
-            logger.warning("Synchronous usage drain failed: %s", _exc, exc_info=True)
+        running = None
+    if running is not None:
+        running.create_task(coro)
+        return
+    # No running loop anywhere: drain synchronously. Swallow errors — the data
+    # is advisory, but losing it silently is what this branch exists to stop.
+    try:
+        asyncio.run(coro)
+    except Exception as _exc:
+        logger.warning("Synchronous usage drain failed: %s", _exc, exc_info=True)
 
 
 def record_token_usage_sync(**kwargs: Any) -> None:
