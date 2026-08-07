@@ -75,6 +75,22 @@ def test_the_retry_names_the_tool_that_was_refused(tmp_path: Path) -> None:
     assert "plan_preview" in client.prompts[1]
 
 
+def test_a_research_only_turn_is_retried(tmp_path: Path) -> None:
+    """Reading and then narrating the write is not doing the write.
+
+    Live on Phycho Cheer the whole turn was one resolve_reference followed by
+    "The update is ready to write into cast_julie's phenotype via
+    update_graph_node" — right tool, right node id, never called. Neither guard
+    caught it: `on_no_actions` needs zero actions, and nothing was blocked.
+    """
+    client = _Client([[("resolve_reference", '{"text":"Julie Rivera","kind":"cast"}')], []])
+    _run(_agent(tmp_path, client))
+
+    assert len(client.prompts) == 2, "a turn that wrote nothing must try again"
+    assert "RETRY" in client.prompts[1]
+    assert "describing it is not doing it" in client.prompts[1]
+
+
 def test_no_retry_when_nothing_was_blocked(tmp_path: Path) -> None:
     """An ordinary failing edit must not be retried — that is the receipt gate's
     job, and retrying a genuine rejection just spends the turn twice."""

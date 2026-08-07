@@ -3843,10 +3843,36 @@ def make_project_tool_executor(
                 ensure_ascii=False,
                 indent=2,
             )
+        # quote_edit expands the DAG from the target but never checks the target
+        # is real, so a hallucinated id came back `available: true` with a price
+        # attached — on Phycho Cheer it quoted cast_julie_rivera, which does not
+        # exist. A quote for a node that isn't there is worse than no quote:
+        # the approval card shows the user a cost for nothing.
+        kind_norm = str(node_kind or "").strip().lower()
+        target = str(node_id or "").strip()
+        check_types: tuple[str, ...] = ()
+        if kind_norm == "entity":
+            check_types = ("cast", "location", "prop")
+        elif kind_norm in {"scene", "beat", "frame"}:
+            check_types = (kind_norm,)
+        if target and check_types:
+            known = {i for t in check_types for i in _known_node_ids(t)}
+            if known and target not in known:
+                near = sorted({n for t in check_types for n in _near_miss_node_ids(t, target)})
+                return json.dumps(
+                    {
+                        "available": False,
+                        "reason": f"no {kind_norm} node with id '{target}' — nothing to price",
+                        "did_you_mean": near,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+
         estimate = quote_edit(
             graph,
             kind=str(node_kind or "").strip(),
-            target_id=str(node_id or "").strip(),
+            target_id=target,
             mode="cascade" if str(mode or "").strip().lower() == "cascade" else "targeted",
             state_tag=str(state_tag or ""),
             scene_id=str(scene_id or ""),
@@ -5209,11 +5235,90 @@ def make_project_tool_executor(
         response["prompt_path"] = _project_relative(prompt_path)
         return json.dumps(response, ensure_ascii=False, indent=2)
 
+    _NODE_ID_COLLECTIONS = {
+        "event": "events",
+        "cast": "cast",
+        "location": "locations",
+        "prop": "props",
+        "scene": "scenes",
+        "beat": "beats",
+        "frame": "frames",
+        "dialogue": "dialogue",
+    }
+
+    def _known_node_ids(node_type: str) -> list[str]:
+        normalized = str(node_type or "").strip().lower().rstrip("s")
+        payload = _authoritative_graph_payload()
+        collection = payload.get(_NODE_ID_COLLECTIONS.get(normalized, normalized))
+        items = collection.values() if isinstance(collection, dict) else collection or []
+        id_keys = ("id", f"{normalized}_id", "node_id")
+        found: list[str] = []
+        for candidate in items:
+            if not isinstance(candidate, dict):
+                continue
+            value = next((candidate.get(key) for key in id_keys if candidate.get(key)), "")
+            if value:
+                found.append(str(value))
+        return found
+
+    def _id_tokens(value: Any) -> set[str]:
+        return {t for t in re.split(r"[^a-z0-9]+", str(value or "").lower()) if t}
+
+    def _near_miss_node_ids(node_type: str, node_id: str) -> list[str]:
+        """Real ids whose tokens contain, or are contained by, the requested id.
+
+        Deliberately a containment rule rather than the fuzzy score used by
+        resolve_reference: `cast_julie_rivera` only scores 0.5 against
+        `cast_julie`, which is not a margin worth trusting. Token containment
+        is exact — {cast, julie} is a subset of {cast, julie, rivera} — so a
+        single hit is a real answer rather than a guess.
+        """
+        want = _id_tokens(node_id)
+        if not want:
+            return []
+        return [
+            real
+            for real in _known_node_ids(node_type)
+            if (tokens := _id_tokens(real)) and (tokens <= want or want <= tokens)
+        ]
+
     def _get_graph_node(node_type: str, node_id: str) -> str:
         node = get_graph_node(project_root, node_type, node_id)
-        if node is None:
-            raise FileNotFoundError(f"graph node not found: {node_type}:{node_id}")
-        return json.dumps(node, ensure_ascii=False, indent=2)
+        if node is not None:
+            return json.dumps(node, ensure_ascii=False, indent=2)
+
+        # The model rebuilds an id out of the character's NAME — "Julie Rivera"
+        # becomes cast_julie_rivera — even on the turn right after
+        # resolve_reference handed it cast_julie at score 1.0. A bare 404 ends
+        # the turn there: live on Phycho Cheer the hair edit died at exactly
+        # this call, three runs running, and the agent reported the node fetch
+        # failed rather than trying the id it had already resolved. This is a
+        # read, so resolving an unambiguous near miss costs nothing and is
+        # reported back so the model learns the canonical id for its write.
+        near = _near_miss_node_ids(node_type, node_id)
+        if len(near) == 1:
+            resolved_id = near[0]
+            node = get_graph_node(project_root, node_type, resolved_id)
+            if node is not None:
+                payload = dict(node) if isinstance(node, dict) else {"node": node}
+                payload["resolved_from"] = {
+                    "requested_id": str(node_id),
+                    "canonical_id": resolved_id,
+                    "note": (
+                        f"'{node_id}' does not exist; resolved to the one node it could "
+                        f"mean. Use '{resolved_id}' for any write."
+                    ),
+                }
+                return json.dumps(payload, ensure_ascii=False, indent=2)
+
+        detail = f"graph node not found: {node_type}:{node_id}"
+        if near:
+            detail += f". Did you mean one of: {', '.join(sorted(near))}? Use the id exactly."
+        else:
+            sample = sorted(_known_node_ids(node_type))[:12]
+            if sample:
+                detail += f". Known {node_type} ids include: {', '.join(sample)}."
+        raise FileNotFoundError(detail)
 
     # Graph node type -> the dirty kind it belongs to. cast/prop/location are
     # all "entity" to the invalidation planner and the inject layer.
