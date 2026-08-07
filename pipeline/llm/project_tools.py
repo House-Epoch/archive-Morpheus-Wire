@@ -3458,12 +3458,24 @@ def make_project_tool_executor(
         ref = str(ref or "").strip()
         if not ref:
             return [], "unresolved"
+        # An exact frame id resolves to itself. Nothing did this before, so the
+        # one reference the agent is most likely to hold — a frame id it just
+        # got back from its own discovery tools — came back as `missing`, and
+        # `plan_preview` then priced an empty set and reported the edit as
+        # costing nothing. Checked before the `kind:` split because a frame id
+        # may legitimately contain a colon.
+        frames_registry = getattr(_discovery_graph(), "frames", None) or {}
+        if ref in frames_registry:
+            return [ref], "frame"
         if ":" in ref:
             kind, _, rid = ref.partition(":")
             kind, rid = kind.strip().lower(), rid.strip()
             if kind in _ENTITY_KINDS and rid:
                 payload = json.loads(_find_frames_with_entity(kind, rid))
                 return payload["frame_ids"], f"{kind}:{rid}"
+            # `frame:<id>` is the form the agent's own prose markup uses.
+            if kind == "frame" and rid in frames_registry:
+                return [rid], "frame"
         resolved = json.loads(_resolve_reference(ref))
         if resolved.get("kind") == "frame" and resolved.get("expanded_frame_ids") is not None:
             return list(resolved["expanded_frame_ids"]), "frame_range"
@@ -3795,6 +3807,53 @@ def make_project_tool_executor(
             return None
         return estimate.to_form()
 
+    def _cost_for_frames(frame_ids: list[str]) -> dict[str, Any] | None:
+        """Price a re-render of exactly these frames.
+
+        The operation-based quote above needs a node_kind/node_id the model
+        only supplies when it passes a full operation payload. A preview that
+        merely resolved target_refs has something better — the actual frame
+        list — and the number of images IS the cost. Without this the preview
+        reported "zero provider calls, no cost" for a real edit, which the
+        agent then relayed to the user as free.
+        """
+        ids = [str(item).strip() for item in frame_ids if str(item).strip()]
+        if not ids:
+            return None
+        graph = _direct_graph_model()
+        if graph is None:
+            return None
+        try:
+            from pipeline.agent.edit_cost import EditScope, estimate_edit_cost
+
+            frame_set = set(ids)
+            scope = EditScope(
+                kind="frame",
+                target_id=ids[0],
+                mode="targeted",
+                frame_ids=tuple(ids),
+                # Clips and pages ride the frames they are built from, so a
+                # frame re-render that feeds one has to carry its cost too.
+                clip_beat_ids=tuple(
+                    dict.fromkeys(
+                        clip.beat_id
+                        for clip in graph.video_clips
+                        if clip.hero_frame_id in frame_set
+                    )
+                ),
+                page_ids=tuple(
+                    page.page_id
+                    for page in graph.pages
+                    if any(fid in frame_set for fid in page.frame_ids)
+                ),
+            )
+            return estimate_edit_cost(
+                graph, scope, project_dir=project_root
+            ).to_form()
+        except Exception:  # noqa: BLE001 - a preview still previews without a price
+            logging.getLogger(__name__).debug("frame_cost_unavailable", exc_info=True)
+            return None
+
     def _plan_preview(
         request: str = "",
         target_refs: list[str] | None = None,
@@ -3820,6 +3879,15 @@ def make_project_tool_executor(
         # are derived from it so older readers see the same numbers instead of
         # the model's own guess.
         cost = _auto_cost_for_operation(operation_payload) if operation_payload else None
+        if cost is None:
+            # No operation payload (or one without a target) — price the frames
+            # the refs actually resolved to. A preview that knows which images
+            # it touches always knows what it costs.
+            cost = _cost_for_frames(list(resolved.get("resolved_frame_ids") or []))
+        # Distinguishes "priced at zero" from "never priced". Reporting an
+        # unpriced plan as 0 provider calls is what let the agent tell a user
+        # an edit was free, which is worse than admitting it is unknown.
+        priced = cost is not None
         payload = {
             "preview_id": preview_id,
             "project_id": project_root.name,
@@ -3841,6 +3909,16 @@ def make_project_tool_executor(
             ),
             "estimated_cost_units": (
                 cost["credits_billed"] if cost else operation_payload.get("estimated_cost_units")
+            ),
+            "priced": priced,
+            "pricing_note": (
+                ""
+                if priced
+                else (
+                    "This plan is UNPRICED, not free. Do not tell the user it costs "
+                    "nothing — say the price could not be computed, or call "
+                    "estimate_edit_cost for the target before proposing it."
+                )
             ),
             "status": "ready" if not resolved.get("missing_refs") else "needs_review",
         }
