@@ -14,7 +14,7 @@ import asyncio
 import json
 import os
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -43,6 +43,7 @@ from pipeline.ensemble.prompt_stack import read_prompt_module
 from pipeline.storyatom.translate import dialogue_line_key
 from pipeline.ensemble.spend import (
     SpendAuthorizationError,
+    authorize_spend_plan,
     build_spend_plan,
     persist_spend_plan,
     require_spend_authorization,
@@ -88,6 +89,24 @@ class MediaRuntimeError(RuntimeError):
 # single empty response used to drop the whole branch. Retry before falling
 # back to the cast base.
 _CAST_AGE_RENDER_ATTEMPTS = 2
+
+
+@dataclass(frozen=True)
+class SpendGrant:
+    """An approved edit's permission to pay for the run it priced.
+
+    Morpheus quotes a price with ``estimate_edit_cost``, the user approves that
+    quote, and ``plan_commit`` turns the approval into this. It exists so the
+    agent can finish an edit the user already said yes to, without becoming
+    able to spend on its own initiative: the grant is minted per commit, and
+    ``max_usd`` is the quote. If the plan the engine actually builds costs more
+    than was quoted, authorization fails and nothing renders — the user is
+    re-quoted rather than billed for a number they never saw.
+    """
+
+    actor_id: str
+    max_usd: float
+    idempotency_key: str
 
 
 @dataclass
@@ -185,8 +204,13 @@ class EnsembleMediaRuntime:
         xai_key: str | None = None,
         handler_factory: Callable[..., Any] | None = None,
         require_spend: bool | None = None,
+        spend_grant: SpendGrant | None = None,
     ) -> None:
         self.pipeline = pipeline
+        # An approved, priced edit's permission to pay for exactly this run.
+        # None (the default) leaves the gate exactly as it was: a render must
+        # find an authorization someone else already wrote.
+        self.spend_grant = spend_grant
         self.project_dir = Path(pipeline.project_dir)
         self.replicate_token = (
             replicate_token
@@ -335,6 +359,19 @@ class EnsembleMediaRuntime:
         persist_spend_plan(self.project_dir, plan)
         if not self.require_spend:
             return
+        if self.spend_grant is not None:
+            # Authorize the plan built right here, rather than re-deriving it
+            # in the caller: a plan authorized under a different hash would not
+            # match this run, and the gate would reject it for the wrong
+            # reason. Over-ceiling raises out of this call and stops the render
+            # before a provider is touched.
+            authorize_spend_plan(
+                self.project_dir,
+                plan,
+                actor_id=self.spend_grant.actor_id,
+                max_usd=self.spend_grant.max_usd,
+                idempotency_key=self.spend_grant.idempotency_key,
+            )
         try:
             require_spend_authorization(self.project_dir, plan)
             return
@@ -601,6 +638,7 @@ class EnsembleMediaRuntime:
         operation: str,
         kind: str,
         dirty_only: bool,
+        only: Collection[str] | None = None,
     ) -> tuple[dict[str, Any], bool]:
         """Return (records-in-scope, degrade-to-full) for a dirty_only run.
 
@@ -608,10 +646,31 @@ class EnsembleMediaRuntime:
         rows with an empty graph ledger degrade to the full operation (and
         the caller clears the consumed phase row on success) — no guessing
         coarse rows into fake node records, no double render.
+
+        ``only`` names the exact node ids the caller is willing to pay for —
+        how Morpheus asks for one frame or one entity rather than "everything
+        currently dirty". It is a hard ceiling, and it disables the legacy
+        degrade above: a targeted regeneration that found no matching record
+        must render *nothing*, never fall back to the full operation. Widening
+        an explicit single-node request into a whole-film re-render is the one
+        outcome that spends real money against an intent nobody expressed.
         """
         if not dirty_only:
             return {}, False
         records = dirty_targets(graph, kind)
+        if only is not None:
+            wanted = {str(item) for item in only}
+            records = {
+                node_id: record
+                for node_id, record in records.items()
+                if node_id in wanted
+            }
+            if not records:
+                report.notes.append(
+                    f"dirty_only: no dirty {kind} records among the requested "
+                    f"target(s) {sorted(wanted)}; nothing to render"
+                )
+            return records, False
         if records:
             return records, False
         if legacy_rows_present(self.project_dir, operation):
@@ -1101,11 +1160,18 @@ class EnsembleMediaRuntime:
             "location": self._heal_location_reference_stamps(),
         }
 
-    async def render_references(self, *, dirty_only: bool = False) -> MediaRenderReport:
+    async def render_references(
+        self, *, dirty_only: bool = False, only: Collection[str] | None = None
+    ) -> MediaRenderReport:
         report = MediaRenderReport(operation="reference_build")
         graph = self._graph()
         dirty_entities, degrade = self._resolve_dirty_scope(
-            report, graph, operation="references", kind="entity", dirty_only=dirty_only
+            report,
+            graph,
+            operation="references",
+            kind="entity",
+            dirty_only=dirty_only,
+            only=only,
         )
         if dirty_only and not degrade and not dirty_entities:
             return report
@@ -3932,7 +3998,9 @@ class EnsembleMediaRuntime:
             clear_legacy_rows(self.project_dir, "frames")
         return report
 
-    async def render_frames(self, *, dirty_only: bool = False) -> MediaRenderReport:
+    async def render_frames(
+        self, *, dirty_only: bool = False, only: Collection[str] | None = None
+    ) -> MediaRenderReport:
         report = MediaRenderReport(operation="frame_generation")
         graph = self._graph()
         scopes = self._active_scopes()
@@ -3945,7 +4013,12 @@ class EnsembleMediaRuntime:
             )
             return report
         dirty_frames, degrade = self._resolve_dirty_scope(
-            report, graph, operation="frames", kind="frame", dirty_only=dirty_only
+            report,
+            graph,
+            operation="frames",
+            kind="frame",
+            dirty_only=dirty_only,
+            only=only,
         )
         if dirty_only and not degrade and not dirty_frames:
             return report
@@ -4270,7 +4343,9 @@ class EnsembleMediaRuntime:
                         break
         return list(dict.fromkeys(refs))
 
-    async def render_pages(self, *, dirty_only: bool = False) -> MediaRenderReport:
+    async def render_pages(
+        self, *, dirty_only: bool = False, only: Collection[str] | None = None
+    ) -> MediaRenderReport:
         """Compose approved beat frames into rendered comic pages (northstar Stage 6)."""
         report = MediaRenderReport(operation="page_generation")
         graph = self._graph()
@@ -4283,7 +4358,12 @@ class EnsembleMediaRuntime:
             )
             return report
         dirty_pages, degrade = self._resolve_dirty_scope(
-            report, graph, operation="pages", kind="page", dirty_only=dirty_only
+            report,
+            graph,
+            operation="pages",
+            kind="page",
+            dirty_only=dirty_only,
+            only=only,
         )
         scoped = dirty_only and not degrade
         if scoped and not dirty_pages:
@@ -4551,6 +4631,7 @@ class EnsembleMediaRuntime:
         *,
         multi_frame_r2v_verified: bool = False,
         dirty_only: bool = False,
+        only: Collection[str] | None = None,
     ) -> MediaRenderReport:
         report = MediaRenderReport(operation="video_generation")
         graph = self._graph()
@@ -4563,8 +4644,29 @@ class EnsembleMediaRuntime:
             dirty_clips = dirty_targets(graph, "clip")
         elif dirty_only:
             dirty_clips, degrade = self._resolve_dirty_scope(
-                report, graph, operation="clips", kind="clip", dirty_only=True
+                report,
+                graph,
+                operation="clips",
+                kind="clip",
+                dirty_only=True,
+                only=only,
             )
+        # A targeted request names hero frames or `clip_{beat_id}` ids; both
+        # tables feed the plan filter below, so both have to be narrowed or the
+        # untouched one would re-admit clips the caller did not ask for.
+        if dirty_only and only is not None:
+            wanted = {str(item) for item in only}
+            dirty_frames = {
+                node_id: record
+                for node_id, record in dirty_frames.items()
+                if node_id in wanted
+            }
+            dirty_clips = {
+                node_id: record
+                for node_id, record in dirty_clips.items()
+                if node_id in wanted
+            }
+            degrade = False
         scoped = dirty_only and not degrade
         if scoped and not dirty_clips and not dirty_frames:
             return report
@@ -4925,21 +5027,28 @@ RENDER_OPERATIONS = ("references", "frames", "clips", "pages", "export")
 
 def run_render_operation(pipeline: Any, operation: str, **kwargs: Any) -> MediaRenderReport:
     """Synchronous entry point used by the ensemble CLI/worker bridge."""
-    runtime = EnsembleMediaRuntime(pipeline)
+    runtime = EnsembleMediaRuntime(pipeline, spend_grant=kwargs.get("spend_grant"))
     # Opt-in dirty scoping: never the default, so a full
     # renders (and its stage-check/agent-call assertions) are untouched.
     dirty_only = bool(kwargs.get("dirty_only", False))
+    # Explicit node ids the caller will pay for. Only meaningful alongside
+    # dirty_only — the ceiling narrows the dirty ledger, it does not select
+    # out of a full render.
+    only = kwargs.get("only")
+    if only is not None:
+        only = [str(item) for item in only]
     if operation == "references":
-        return asyncio.run(runtime.render_references(dirty_only=dirty_only))
+        return asyncio.run(runtime.render_references(dirty_only=dirty_only, only=only))
     if operation == "frames":
-        return asyncio.run(runtime.render_frames(dirty_only=dirty_only))
+        return asyncio.run(runtime.render_frames(dirty_only=dirty_only, only=only))
     if operation == "pages":
-        return asyncio.run(runtime.render_pages(dirty_only=dirty_only))
+        return asyncio.run(runtime.render_pages(dirty_only=dirty_only, only=only))
     if operation == "clips":
         return asyncio.run(
             runtime.render_clips(
                 multi_frame_r2v_verified=bool(kwargs.get("multi_frame_r2v_verified", False)),
                 dirty_only=dirty_only,
+                only=only,
             )
         )
     if operation == "export":
@@ -4958,5 +5067,6 @@ __all__ = [
     "MediaRenderReport",
     "MediaRuntimeError",
     "RENDER_OPERATIONS",
+    "SpendGrant",
     "run_render_operation",
 ]

@@ -1643,6 +1643,33 @@ def make_project_tool_executor(
         from pipeline.graph.materializer import materialize_all
         from pipeline.graph.runtime_state import save_graph_projection
 
+        if _is_direct_v5_project():
+            # Direct-v5 keeps no project_manifest.json to rebuild: the workspace
+            # view is projected from narrative_graph.v5.json on every read
+            # (web.workspace_graph_v5.project_graph_v5_for_workspace). Saying so
+            # is the honest answer; the alternative was FileNotFoundError on a
+            # graph that is present and current, which read to the agent as a
+            # broken project and stopped edits that had already landed.
+            payload = load_graph_v5(project_root)
+            return json.dumps(
+                {
+                    "ok": True,
+                    "graph": "graph/narrative_graph.v5.json",
+                    "manifest": None,
+                    "schema": "direct_graph_v5",
+                    "counts": {
+                        key: len(payload.get(key) or [])
+                        for key in ("frames", "cast", "props", "locations", "scenes", "beats")
+                    },
+                    "note": (
+                        "Direct-v5 project: the graph is authoritative and the "
+                        "workspace view is projected on read, so there is no "
+                        "manifest to refresh."
+                    ),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
         graph = _load_graph_store()
         save_graph_projection(graph, project_root)
         counts = materialize_all(graph, project_root)
@@ -2404,20 +2431,33 @@ def make_project_tool_executor(
         if mode_normalized not in {"edit", "regenerate"}:
             raise ValueError("mode must be one of: edit, regenerate")
 
-        graph = _load_graph_store()
+        # Read-only frame lookup, so it goes through the schema-agnostic
+        # discovery view — the legacy store raised "narrative graph not found"
+        # here on every direct-v5 project, which killed REP fixes outright.
+        graph = _discovery_graph()
         target_frame = (getattr(graph, "frames", None) or {}).get(target_id)
         if target_frame is None:
             raise ValueError(f"unknown target_frame_id: {target_id}")
-        target_image_rel = str(getattr(target_frame, "composed_image_path", "") or "").strip()
+
+        def _existing_image_rel(frame: Any, frame_id: str) -> str:
+            """The frame's image on disk, by node pointer or convention.
+
+            The v5 read view carries no composed_image_path (v5 renders land on
+            the conventional path), so reading the attribute alone reported
+            "nothing to edit" for frames whose image was right there. Existence
+            is checked because the caller's next move is to edit this file.
+            """
+            rel = _frame_image_rel(frame, frame_id)
+            return rel if rel and (project_root / rel).exists() else ""
+
+        target_image_rel = _existing_image_rel(target_frame, target_id)
 
         anchor_id = str(anchor_frame_id or "").strip() or None
         anchor_image_rel = ""
         if anchor_id:
             anchor_frame = (getattr(graph, "frames", None) or {}).get(anchor_id)
             if anchor_frame is not None:
-                anchor_image_rel = str(
-                    getattr(anchor_frame, "composed_image_path", "") or ""
-                ).strip()
+                anchor_image_rel = _existing_image_rel(anchor_frame, anchor_id)
 
         fix_id = (
             "fix_"
@@ -3808,7 +3848,55 @@ def make_project_tool_executor(
         _record_operation_event("morpheus_plan_preview", {"preview_id": preview_id, "affected_ids": affected_ids})
         return json.dumps(payload, ensure_ascii=False, indent=2)
 
-    def _apply_operation(operation: dict[str, Any]) -> str:
+    def _spend_actor_id() -> str:
+        """The human this commit is billed to.
+
+        The authenticated caller of the current sidecar request first, then the
+        owner this process was spawned for. Never the agent: a spend
+        authorization records who consented, and an agent-authored actor id
+        would make an unattributable charge look approved.
+        """
+        try:
+            from web.sidecar_identity_context import (
+                current_request_user_ctx,
+                resolve_spawn_owner_user_id,
+            )
+
+            actor = str((current_request_user_ctx() or {}).get("id") or "").strip()
+            return actor or str(resolve_spawn_owner_user_id() or "").strip()
+        except Exception:  # noqa: BLE001 - no identity surface (CLI/tests)
+            return ""
+
+    def _spend_grant_for_preview(preview: dict[str, Any], idempotency_key: str) -> Any:
+        """Permission to pay for this commit, capped at the quoted price.
+
+        Returns None — meaning "no permission" — whenever the pieces that make
+        consent meaningful are missing: no computed cost (nothing was quoted),
+        or no identifiable actor (nobody to attribute the charge to). The
+        render then fails at the spend gate, which is the correct outcome: a
+        plan the user was never shown a price for must not bill them.
+        """
+        cost = preview.get("cost")
+        if not isinstance(cost, dict):
+            return None
+        try:
+            quoted_usd = float(cost.get("total_usd") or 0.0)
+        except (TypeError, ValueError):
+            return None
+        if quoted_usd <= 0:
+            return None
+        actor = _spend_actor_id()
+        if not actor:
+            return None
+        from pipeline.ensemble.media_runtime import SpendGrant
+
+        return SpendGrant(
+            actor_id=actor,
+            max_usd=quoted_usd,
+            idempotency_key=f"morpheus-commit:{idempotency_key}"[:200],
+        )
+
+    def _apply_operation(operation: dict[str, Any], spend_grant: Any = None) -> str:
         kind = str(operation.get("kind") or operation.get("type") or "").strip().lower()
         if kind in {"update_graph_node", "graph_write"}:
             patches = operation.get("patches")
@@ -3823,6 +3911,73 @@ def make_project_tool_executor(
             return _create_graph_node(str(operation.get("node_type") or ""), dict(operation.get("data") or {}))
         if kind in {"delete_graph_node", "graph_delete"}:
             return _delete_graph_node(str(operation.get("node_type") or ""), str(operation.get("node_id") or ""))
+        if kind in {"render", "regenerate"}:
+            # The whole point of the costed approval card. Before this, a
+            # confirmed plan could only rewrite graph *text*: the user approved
+            # "make her jacket red", paid the quoted credits, and the pictures
+            # never changed. A commit that cannot re-render cannot deliver the
+            # edit it charged for.
+            targets = operation.get("targets")
+            if not isinstance(targets, list) or not targets:
+                targets = [
+                    {
+                        "node_type": operation.get("node_type"),
+                        "node_id": operation.get("node_id"),
+                    }
+                ]
+            results: list[dict[str, Any]] = []
+            for item in targets:
+                if not isinstance(item, dict):
+                    continue
+                node_type = str(item.get("node_type") or item.get("kind") or "").strip().lower()
+                node_id = str(item.get("node_id") or item.get("id") or "").strip()
+                handler = {
+                    "frame": _regenerate_frame_image,
+                    "cast": _regenerate_cast_composite,
+                    "location": _regenerate_location_reference,
+                    "prop": _regenerate_prop_reference,
+                    "clip": _regenerate_video_clip,
+                }.get(node_type)
+                if handler is None:
+                    raise ValueError(
+                        f"unsupported render target kind: {node_type or 'missing node_type'}"
+                    )
+                if not node_id:
+                    raise ValueError(f"render target of kind {node_type} requires an id")
+                # Keep going after a per-target failure so one dead node cannot
+                # strand the rest of an approved batch half-rendered with no
+                # record of which half. Every outcome is reported.
+                try:
+                    results.append(
+                        {
+                            "node_type": node_type,
+                            "node_id": node_id,
+                            "ok": True,
+                            "result": json.loads(
+                                handler(node_id, spend_grant=spend_grant)
+                            ),
+                        }
+                    )
+                except Exception as exc:  # noqa: BLE001 - reported, not swallowed
+                    results.append(
+                        {
+                            "node_type": node_type,
+                            "node_id": node_id,
+                            "ok": False,
+                            "failure": f"{type(exc).__name__}: {exc}"[:300],
+                        }
+                    )
+            return json.dumps(
+                {
+                    "applied": True,
+                    "kind": "render",
+                    "rendered": [item for item in results if item["ok"]],
+                    "failed": [item for item in results if not item["ok"]],
+                    "ok": all(item["ok"] for item in results),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
         raise ValueError(f"unsupported plan operation: {kind or 'missing kind'}")
 
     def _plan_commit(preview_id: str, idempotency_key: str, confirmed: bool) -> str:
@@ -3840,12 +3995,23 @@ def make_project_tool_executor(
         if current_hash != preview.get("graph_content_hash"):
             raise ValueError("graph changed after preview; create a new plan_preview")
         operation = dict(preview.get("operation") or {})
-        result = json.loads(_apply_operation(operation)) if operation else {"applied": False, "detail": "preview had no mutation operation"}
+        # The approval the user actually gave, turned into permission to pay.
+        # The ceiling is the quote from `estimate_edit_cost` that was shown on
+        # the card — not a number the model chose here, and not open-ended. A
+        # preview with no computed cost mints no grant, so an unpriced plan can
+        # never spend: it fails at the gate exactly as before.
+        grant = _spend_grant_for_preview(preview, key)
+        result = (
+            json.loads(_apply_operation(operation, spend_grant=grant))
+            if operation
+            else {"applied": False, "detail": "preview had no mutation operation"}
+        )
         payload = {
             "committed": bool(operation),
             "preview_id": preview_id,
             "idempotency_key": key,
             "graph_content_hash_before": current_hash,
+            "authorized_max_usd": getattr(grant, "max_usd", None),
             "result": result,
         }
         encoded = json.dumps(payload, ensure_ascii=False, indent=2)
@@ -4306,7 +4472,74 @@ def make_project_tool_executor(
             payload["frame_id"] = frame_id
         return _post_internal_api("/internal/extend-video", payload, timeout=1800.0)
 
-    def _regenerate_frame_image(frame_id: str, force: bool = False) -> str:
+    def _is_direct_v5_project() -> bool:
+        from pipeline.agent.render_v5 import project_is_direct_v5
+
+        return project_is_direct_v5(project_root)
+
+    def _v5_regenerate(
+        node_type: str,
+        target_id: str,
+        *,
+        expected_rel: str = "",
+        pointer_field: str = "",
+        path_key: str = "graph_image_path",
+        reason: str = "morpheus_regenerate",
+        spend_grant: Any = None,
+    ) -> str:
+        """Re-render one node through the v5 ensemble engine.
+
+        The legacy siblings of this function assemble a prompt from the v3
+        GraphStore and POST it to an /internal render route. A direct-v5
+        project has no v3 graph, so on those projects this drives
+        `pipeline.agent.render_v5` — the same media runtime the pipeline uses —
+        scoped to this one node.
+
+        The response keeps the legacy key names (`graph_image_path` /
+        `graph_video_path`, `prompt_path`) because callers read them:
+        `_update_entity_reference_and_propagate` attaches the returned
+        reference to every frame it then sweeps, and would silently propagate
+        "no reference" if this reported the new artifact under a new name.
+        """
+        from pipeline.agent.render_v5 import render_target
+
+        payload = render_target(
+            project_root,
+            kind=node_type,
+            target_id=target_id,
+            reason=reason,
+            spend_grant=spend_grant,
+        )
+        # The engine writes to the convention path and records it on the node;
+        # prefer what the graph actually says over what we expected, so a
+        # relocated artifact is reported where it really landed.
+        produced = str(expected_rel or "")
+        if pointer_field:
+            node = get_graph_node(project_root, node_type, target_id) or {}
+            produced = str(node.get(pointer_field) or produced)
+        # Only claim a path the render actually produced. Reporting a
+        # conventional path for a render that failed is what lets a caller
+        # attach a missing file as a reference and propagate the failure.
+        if produced and not (project_root / produced).exists():
+            produced = ""
+        payload[path_key] = produced
+        if produced:
+            mark_project_file_change(
+                project_root, produced, source=f"morpheus_regenerate_{node_type}"
+            )
+        return json.dumps(payload, ensure_ascii=False, indent=2)
+
+    def _regenerate_frame_image(
+        frame_id: str, force: bool = False, spend_grant: Any = None
+    ) -> str:
+        if _is_direct_v5_project():
+            return _v5_regenerate(
+                "frame",
+                frame_id,
+                expected_rel=frame_image_path(frame_id),
+                reason="morpheus_regenerate_frame",
+                spend_grant=spend_grant,
+            )
         graph = _load_graph_store()
         prompt_payload = assemble_image_prompt(graph, frame_id, project_dir=project_root)
         output_rel = str(prompt_payload.get("out_path") or frame_image_path(frame_id))
@@ -4343,7 +4576,9 @@ def make_project_tool_executor(
         response["prompt_path"] = _project_relative(prompt_path)
         return json.dumps(response, ensure_ascii=False, indent=2)
 
-    def _regenerate_cast_composite(cast_id: str, force: bool = False) -> str:
+    def _regenerate_cast_composite(
+        cast_id: str, force: bool = False, spend_grant: Any = None
+    ) -> str:
         """Rebuild a cast composite portrait from the current graph-assembled
         prompt. Mirrors `_regenerate_frame_image` but pipes through the
         composite-prompt assembler (which carries the current identity,
@@ -4353,6 +4588,15 @@ def make_project_tool_executor(
         Added so the agent's execute mode can finish wardrobe-edit punch
         lists without bouncing the user out to "click Continue on Phase 4".
         """
+        if _is_direct_v5_project():
+            return _v5_regenerate(
+                "cast",
+                cast_id,
+                expected_rel=cast_composite_path(cast_id),
+                pointer_field="composite_path",
+                reason="morpheus_regenerate_cast",
+                spend_grant=spend_grant,
+            )
         from pipeline.graph.prompt_assembler import (
             assemble_composite_prompt,
             cast_uploaded_reference_path,
@@ -4581,7 +4825,27 @@ def make_project_tool_executor(
             )
         return summary
 
-    def _regenerate_location_reference(location_id: str, force: bool = False) -> str:
+    def _regenerate_location_reference(
+        location_id: str, force: bool = False, spend_grant: Any = None
+    ) -> str:
+        if _is_direct_v5_project():
+            payload = json.loads(
+                _v5_regenerate(
+                    "location",
+                    location_id,
+                    expected_rel=f"locations/primary/{location_id}.png",
+                    pointer_field="primary_image_path",
+                    reason="morpheus_regenerate_location",
+                    spend_grant=spend_grant,
+                )
+            )
+            # Frames resolve a location through the cut view cells, never the
+            # primary grid, so a fresh grid that is not re-cut leaves every
+            # frame on the pre-edit cells. Same follow-up the legacy path does.
+            if payload.get("graph_image_path"):
+                payload["location_views"] = _refresh_location_view_cells(location_id)
+            payload["location_id"] = location_id
+            return json.dumps(payload, ensure_ascii=False, indent=2)
         from pipeline.graph.prompt_assembler import assemble_location_prompt
 
         graph = _load_graph_store()
@@ -4641,7 +4905,22 @@ def make_project_tool_executor(
         response["location_id"] = location_id
         return json.dumps(response, ensure_ascii=False, indent=2)
 
-    def _regenerate_prop_reference(prop_id: str, force: bool = False) -> str:
+    def _regenerate_prop_reference(
+        prop_id: str, force: bool = False, spend_grant: Any = None
+    ) -> str:
+        if _is_direct_v5_project():
+            payload = json.loads(
+                _v5_regenerate(
+                    "prop",
+                    prop_id,
+                    expected_rel=f"props/generated/{prop_id}.png",
+                    pointer_field="image_path",
+                    reason="morpheus_regenerate_prop",
+                    spend_grant=spend_grant,
+                )
+            )
+            payload["prop_id"] = prop_id
+            return json.dumps(payload, ensure_ascii=False, indent=2)
         from pipeline.graph.prompt_assembler import assemble_prop_prompt
 
         graph = _load_graph_store()
@@ -4682,7 +4961,36 @@ def make_project_tool_executor(
         response["prop_id"] = prop_id
         return json.dumps(response, ensure_ascii=False, indent=2)
 
-    def _regenerate_video_clip(frame_id: str, duration: int | None = None, force: bool = False) -> str:
+    def _regenerate_video_clip(
+        frame_id: str,
+        duration: int | None = None,
+        force: bool = False,
+        spend_grant: Any = None,
+    ) -> str:
+        if _is_direct_v5_project():
+            # v5 renders video per beat, not per frame: the clip covers the
+            # beat its hero frame belongs to. Marking the frame id dirty would
+            # plan a *frame* record and re-render the still instead, so resolve
+            # the owning beat and target the clip node itself.
+            frame = (_discovery_graph().frames or {}).get(frame_id)
+            beat_id = str(getattr(frame, "beat_id", "") or "").strip()
+            if not beat_id:
+                raise FileNotFoundError(
+                    f"frame {frame_id} not found in the graph, or has no beat to clip"
+                )
+            payload = json.loads(
+                _v5_regenerate(
+                    "clip",
+                    f"clip_{beat_id}",
+                    expected_rel=frame_video_path(frame_id),
+                    path_key="graph_video_path",
+                    reason="morpheus_regenerate_clip",
+                    spend_grant=spend_grant,
+                )
+            )
+            payload["frame_id"] = frame_id
+            payload["beat_id"] = beat_id
+            return json.dumps(payload, ensure_ascii=False, indent=2)
         graph = _load_graph_store()
         prompt_payload = assemble_video_prompt(graph, frame_id, project_dir=project_root)
         if duration is not None:
