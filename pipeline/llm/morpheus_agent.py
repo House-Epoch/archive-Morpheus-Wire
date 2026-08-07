@@ -482,7 +482,13 @@ OPERATIONAL:
                 "update_manifest_frame_blocks and edit_skeleton_section do NOT apply — do not call "
                 "them, and never report an edit as blocked on them. Write with update_graph_node "
                 "(one node) or update_graph_nodes (several); resolve a name to its node id first "
-                "with resolve_reference or get_graph_node.\n"
+                "with resolve_reference or get_graph_node. A node text edit (name, description, "
+                "wardrobe or appearance wording) costs nothing to apply, so call update_graph_node "
+                "DIRECTLY — plan_preview / plan_commit are for costed render work, and routing a "
+                "text edit through them only adds a way to fail. Note that plan_edit resolves "
+                "references to FRAMES: before anything is framed, an entity that exists resolves "
+                "to zero frames. That is reported as resolved_without_frames, not as missing, and "
+                "it does NOT mean the node is absent — edit it directly.\n"
             )
         return (
             "  - Canonical manifest edits: update_manifest_frame_blocks for //:Frames changes in "
