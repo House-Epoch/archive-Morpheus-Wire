@@ -133,6 +133,12 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     # balance -- `hold_failed` is a persistence fault. Reporting that as
     # "insufficient credits" sends a user with a healthy wallet to top it up.
     "pipeline_job_blocked_economy_preflight",
+    # `next_pipeline_target` only names a job whose gate fact is still false, so
+    # a `complete` queue row for that same job is a contradiction: the job
+    # claimed success without delivering what it exists to deliver. Catch-up
+    # used to read it as "target already covered" and idle there forever, with
+    # no job, no gate and no failed row for the Studio to offer a retry against.
+    "pipeline_completion_did_not_satisfy_gate",
     "graph_snapshot_sync_failed",
     "handler_model_http_retry_exhausted",
     "handler_model_retries_exhausted",

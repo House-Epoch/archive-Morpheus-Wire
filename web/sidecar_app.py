@@ -1671,6 +1671,96 @@ async def _completed_queue_job_covers_dirty_state(
     )
 
 
+# How stale a `complete` row must be before catch-up calls it a contradiction.
+# The graph sync that satisfies a gate fact lands moments after the queue row
+# flips, and catch-up runs on every /workers poll, so a young completion that
+# the ladder has not caught up with yet is a race, not a fault.
+_GATE_CONTRADICTION_MIN_AGE_SECONDS = 180.0
+
+
+async def _flag_completed_job_that_missed_its_gate(
+    project_id: str,
+    row: dict[str, Any],
+    *,
+    job_key: str,
+    target_phase: int,
+) -> None:
+    """A `complete` row for the job the ladder is still asking for is a fault.
+
+    `next_pipeline_target` is `ensemble_next_operation`, which is driven purely
+    by gate facts. If it names a job, that job's fact is still false. A queue row
+    saying the same job already completed is therefore not "the target is
+    covered" -- it is a job that claimed success without delivering what it
+    exists to deliver, and idling on it is permanent.
+
+    That combination wedged `Interknotted Issue 1` for twelve hours: phase 5
+    reported complete on a comic with zero panels, `frames_rendered` stayed
+    false, the ladder kept asking for `frame_generation`, and this branch kept
+    declining to run it. No job, no gate, no failure, and so no RETRY in the
+    Studio either -- the whole recovery surface keys on a row in `error`.
+
+    So put the row where the truth already is. `error` is the state the phase-5
+    gate contract should have written at completion; from there catch-up's own
+    `_failed_queue_job` branch requires an explicit operator retry (no re-queue
+    loop) and the Studio offers the button that triggers it. Idempotent: the
+    flip leaves the row in `error`, so this branch stops being reached.
+    """
+    from web.sidecar_pipeline_jobs import parse_utc_datetime
+
+    completed_at = parse_utc_datetime(
+        row.get("updated_at") or row.get("completed_at") or row.get("created_at")
+    )
+    if completed_at is None:
+        return
+    age = (datetime.now(timezone.utc) - completed_at).total_seconds()
+    if age < _GATE_CONTRADICTION_MIN_AGE_SECONDS:
+        return
+    persistence = get_pipeline_jobs_persistence(supabase_http_client)
+    if persistence is None:
+        return
+    payload = dict(row.get("payload") or {}) if isinstance(row.get("payload"), dict) else {}
+    payload["gate_contradiction"] = {
+        "job_key": job_key,
+        "target_phase": target_phase,
+        "detected_at": datetime.now(timezone.utc).isoformat(),
+    }
+    message = (
+        f"{job_key} reported complete but the gate it owes is still closed, so "
+        "the project could not advance. Retry the step."
+    )
+    log_event(
+        logging.getLogger("PipelineCatchup"),
+        logging.ERROR,
+        "pipeline_completion_did_not_satisfy_gate",
+        project_id=project_id,
+        job_key=job_key,
+        target_phase=target_phase,
+        completed_at=completed_at.isoformat(),
+        age_seconds=round(age, 1),
+        message=message,
+    )
+    try:
+        await persistence.update_pipeline_job(
+            project_id=project_id,
+            job_key=job_key,
+            status="error",
+            progress=100,
+            message=message,
+            active_phase=target_phase,
+            target_phase=target_phase,
+            payload=payload,
+        )
+    except Exception as exc:  # noqa: BLE001 - recovery must not break the poll
+        log_exception_with_context(
+            "PipelineCatchup",
+            "gate_contradiction_mark_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            job_key=job_key,
+        )
+
+
 async def _clear_queue_invalidations_covered_by_completion(
     project_id: str,
     row: dict[str, Any],
@@ -2172,6 +2262,17 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
                     or completed_job.get("created_at")
                     or ""
                 ),
+            )
+            # ...but "already completed the current target" cannot be true. The
+            # ladder only names a job whose gate fact is still false, so a
+            # `complete` row for it is a contradiction, not coverage. Left
+            # alone it is a permanent stall with no failure for the Studio to
+            # offer a retry against.
+            await _flag_completed_job_that_missed_its_gate(
+                project_id,
+                completed_job,
+                job_key=job_name,
+                target_phase=target_phase,
             )
             return
     log("PipelineCatchup", "Scheduling pipeline catch-up", project_id=project_id, job_name=job_name, target_phase=target_phase)
