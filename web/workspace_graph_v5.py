@@ -26,7 +26,51 @@ from pipeline.graph.v5.models import (
 from web.workspace_dialogue import dedupe_dialogue_records
 
 
+def _resolved_payload(value: dict[str, Any]) -> dict[str, Any]:
+    """Apply agent injects to a raw graph payload, if it carries any.
+
+    This is the read boundary the Studio and Morpheus's own read tools share,
+    so an inject becomes visible to both at the same moment. Reading the
+    authored values here is what would make an agent edit invisible in the UI
+    and unverifiable by the agent — the exact pairing that produced a
+    fabricated "I read it back and it's already there".
+
+    The empty case returns the payload untouched. Nearly every project has no
+    injects and this sits on a hot path, so it must not pay to validate a whole
+    graph through pydantic to discover there was nothing to apply.
+    """
+    if not value.get("injects"):
+        return value
+    try:
+        from pipeline.agent.graph_sdk import resolve_injects
+        from pipeline.graph.v5.models import NarrativeGraphV5
+
+        resolved = resolve_injects(NarrativeGraphV5.model_validate(value))
+    except Exception:  # noqa: BLE001 - a graph we cannot resolve still reads
+        return value
+    return resolved.model_dump(mode="json")
+
+
+def load_graph_v5_authored(project_dir: Path) -> dict[str, Any]:
+    """The graph exactly as Story Atom left it. Writers use this.
+
+    Injects are NOT applied. A writer that read the resolved graph would save
+    an agent override into the authored node and the override would stop being
+    reversible.
+    """
+    return _load_graph_v5_payload(project_dir, resolve=False)
+
+
 def load_graph_v5(project_dir: Path) -> dict[str, Any]:
+    """What the project currently says: authored, with agent injects resolved.
+
+    This is the reader default, shared by the Studio projection and Morpheus's
+    own read tools, so an edit becomes visible to both at the same moment.
+    """
+    return _load_graph_v5_payload(project_dir, resolve=True)
+
+
+def _load_graph_v5_payload(project_dir: Path, *, resolve: bool) -> dict[str, Any]:
     path = project_dir / "graph" / "narrative_graph.v5.json"
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
@@ -34,6 +78,8 @@ def load_graph_v5(project_dir: Path) -> dict[str, Any]:
         return {}
     if not isinstance(value, dict) or value.get("schema_version") != 5:
         return {}
+    if resolve:
+        value = _resolved_payload(value)
     project = value.get("project") if isinstance(value.get("project"), dict) else {}
     if not project.get("pipeline_engine"):
         try:
@@ -964,7 +1010,18 @@ def _write_graph_v5(project_dir: Path, graph: NarrativeGraphV5) -> NarrativeGrap
 
 
 def _direct_model(project_dir: Path) -> NarrativeGraphV5 | None:
-    payload = load_graph_v5(project_dir)
+    """The AUTHORED model — injects deliberately not applied.
+
+    Every writer goes through here and saves what it returns. Handing it the
+    resolved graph would write an agent's override into the authored node on
+    the next unrelated patch, so the override would stop being an override and
+    stop being reversible — the base would quietly absorb it.
+
+    Readers that want what the project currently says use `load_graph_v5`,
+    which resolves. Writers read authored, write authored, and let injects stay
+    a separate layer on top.
+    """
+    payload = load_graph_v5_authored(project_dir)
     if not is_direct_graph(payload):
         return None
     return NarrativeGraphV5.model_validate(payload)
