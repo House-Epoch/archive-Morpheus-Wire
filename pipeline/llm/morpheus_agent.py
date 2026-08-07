@@ -443,6 +443,7 @@ OPERATIONAL:
             intent=intent,
             full_system_prompt=full_system_prompt,
             cache_key=cache_key,
+            from_approved_plan=bool(approved_task),
         )
 
     def _run_execute_tier(
@@ -452,6 +453,7 @@ OPERATIONAL:
         intent: "MorpheusIntent",
         full_system_prompt: str,
         cache_key: str,
+        from_approved_plan: bool = False,
     ) -> MorpheusResult:
         import time as _time
         tool_executor = make_project_tool_executor(
@@ -464,6 +466,21 @@ OPERATIONAL:
             f"Confirmed user request:\n{effective_prompt}\n\n"
             f"Execute task summary:\n{intent.execute_task or effective_prompt}\n\n"
         )
+        if from_approved_plan:
+            # The standing instruction to "obtain explicit approval before
+            # plan_commit" is right in general and wrong here: the user already
+            # gave it by clicking Accept on the plan card. Without this the turn
+            # ran plan_preview and then asked "Confirm to commit?" as plain
+            # prose with no buttons, so an approved edit sat there waiting for
+            # the user to approve it a second time by typing. That is what
+            # "I approved it and nothing happened" looks like from the outside.
+            execute_prompt += (
+                "APPROVAL ALREADY GIVEN: the user approved this exact plan on the "
+                "approval card. Do NOT ask them to confirm again. Run plan_preview "
+                "and then plan_commit(confirmed=true) in THIS turn, and report what "
+                "changed. Stop and ask only if the preview reveals a materially "
+                "wider scope or higher price than the plan they approved.\n\n"
+            )
         if intent.task_steps:
             execute_prompt += "Task plan:\n" + "\n".join(
                 f"{idx + 1}. {step}" for idx, step in enumerate(intent.task_steps)
