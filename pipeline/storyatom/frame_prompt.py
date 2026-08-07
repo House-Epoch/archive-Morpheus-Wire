@@ -138,6 +138,23 @@ def assemble_storyatom_shot_prompt(
     )
     if frame_slice:
         lines.append(frame_slice)
+        # The authored shot is narrative and can describe a character's physical
+        # appearance in passing — "her loose waves catching the pool light".
+        # That text is authored once and never revisited, so after an agent
+        # identity edit the frame is handed a correct cast reference image and
+        # a caption contradicting it, and the renderer picks.
+        #
+        # Only frames whose shot prose happens to mention appearance are
+        # affected (1 of 50 on Phycho Cheer), but the failure is silent and
+        # looks like the edit not working. The cast plates already subordinate
+        # their state prose the same way; this is the same rule one layer down,
+        # where the references — not the caption — carry identity.
+        lines.append(
+            "Where the shot text describes a character's physical appearance "
+            "and the attached canonical cast references disagree, the "
+            "references are correct: draw hair, eyes, skin and build from them "
+            "and treat the shot text as action, framing and mood only."
+        )
     return "\n".join(lines).strip()
 
 
