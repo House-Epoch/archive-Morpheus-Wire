@@ -496,6 +496,39 @@ OPERATIONAL:
             "from the manifest. Use graph write tools only as legacy fallback when the manifest source is absent.\n"
         )
 
+    def _legacy_text_pipeline_guidance(self) -> str:
+        """The authored-text tools, offered only where that text exists.
+
+        Morpheus is a graph agent: it reads the graph, changes the graph, and
+        explains the graph. Story Atom is a separate agent and owns authoring
+        from source text. On a direct-v5 project the artifacts this section
+        described — outline_skeleton.md, scene_NN_draft.md, creative_output/ —
+        are not present, and neither is the premise that "Phase 3+ rebuilds the
+        graph from the new text". Describing them there advertised a way to
+        fail, which is how a rename ended up reported as blocked on manifest
+        blocks that never existed.
+        """
+        if self._project_is_direct_graph():
+            return (
+                "  - There is NO authored-text layer on this project. No "
+                "outline_skeleton.md, no scene_NN_draft.md, no creative_output/, "
+                "and nothing rebuilds the graph from prose. Story Atom authored "
+                "this graph and your edits land on the graph itself. Text you are "
+                "asked to change — a synopsis, a beat, a scene title, a "
+                "description — is a field on a graph node: change it with "
+                "update_graph_node.\n"
+            )
+        return (
+            "  - Legacy text edits via skill wrappers (auto-stash prior version into "
+            "creative_output/.morpheus_stash/, max 2 prior versions kept):\n"
+            "      edit_skeleton_section — replaces one tagged block in outline_skeleton.md\n"
+            "      edit_scene_draft       — replaces or amends one scene_NN_draft.md\n"
+            "  - Legacy text rehydration: reassemble_creative_output → mark_text_dirty after editing text, "
+            "so Phase 3+ rebuilds the graph from the new text.\n"
+            "  - Versioning: list_stash_versions, restore_previous_version (version 0 = most recent, "
+            "1 = the one before). Restoring re-stashes the current contents first, so it's reversible.\n"
+        )
+
     def _run_execute_tier(
         self,
         *,
@@ -562,19 +595,9 @@ OPERATIONAL:
             "when available. For each fix in the returned rep_storyboard_audit.fixes list, call "
             "apply_rep_fix(target_frame_id, anchor_frame_id, edit_prompt, source, severity, issue_type, mode) "
             "ONCE per item — it does a localized image edit anchored to the original contact-point image, "
-            "patches only that frame's pointer, and appends a fix-node ledger entry to graph/fix_log.jsonl. "
-            "Do NOT batch fixes through update_graph_nodes + refresh_manifest_projection — that triggers a "
-            "full graph rehydration loop. apply_rep_fix is the per-item path; refresh_manifest_projection is "
-            "reserved for the rare case where the manifest text source itself was rewritten.\n"
-            "  - Legacy text edits via skill wrappers (auto-stash prior version into "
-            "creative_output/.morpheus_stash/, max 2 prior versions kept):\n"
-            "      edit_skeleton_section — replaces one tagged block in outline_skeleton.md\n"
-            "      edit_scene_draft       — replaces or amends one scene_NN_draft.md\n"
-            "  - Legacy text rehydration: reassemble_creative_output → mark_text_dirty after editing text, "
-            "so Phase 3+ rebuilds the graph from the new text.\n"
-            "  - Versioning: list_stash_versions, restore_previous_version (version 0 = most recent, "
-            "1 = the one before). Restoring re-stashes the current contents first, so it's reversible.\n"
-            "  - Media-tools surface (PREFERRED for frame/clip edits, ride the additive revert stack):\n"
+            "patches only that frame's pointer, and appends a fix-node ledger entry to graph/fix_log.jsonl.\n"
+            + self._legacy_text_pipeline_guidance()
+            + "  - Media-tools surface (PREFERRED for frame/clip edits, ride the additive revert stack):\n"
             "      edit_frame(frame_id, user_prompt) — apply a user-style prompt to a frame's head image.\n"
             "      regenerate_frame(frame_id, prompt?, reuse_seed?) — re-render from the stored prompt.\n"
             "      extend_clip(frame_id, extend_seconds, prompt?) — extend a video clip.\n"
@@ -616,6 +639,10 @@ OPERATIONAL:
                 tools=build_project_tools(
                     allow_mutations=True,
                     allow_plan_ceremony=not from_approved_plan,
+                    # A v5 project has no authored-text layer to edit. Offering
+                    # the skeleton/manifest writers there is offering a way to
+                    # fail, and the model reliably takes it.
+                    allow_legacy_text_tools=not self._project_is_direct_graph(),
                 ),
                 tool_executor=tool_executor,
                 model=self.EXECUTE_MODEL,
