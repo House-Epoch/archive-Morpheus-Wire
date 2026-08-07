@@ -347,6 +347,48 @@ def _morpheus_operation_tool_specs() -> list[dict[str, Any]]:
         },
         {
             "type": "function",
+            "name": "estimate_edit_cost",
+            "description": (
+                "Price a proposed edit BEFORE proposing it. Expands the target through the "
+                "graph DAG, finds every downstream node that would re-render, and costs each "
+                "render lane from the rate card. Returns affected ids plus credits. "
+                "Never state a price you did not get from this tool — you cannot estimate "
+                "credits yourself. mode='targeted' (default) costs a character/entity swap: "
+                "only the frames that actually show the entity. mode='cascade' costs a full "
+                "invalidation re-render: every frame in every beat the entity plays in, which "
+                "is wider and dearer. Narrow with state_tag to price one wardrobe/age variant "
+                "instead of the whole entity."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "node_kind": {
+                        "type": "string",
+                        "enum": ["entity", "frame", "scene", "beat", "act", "clip", "page", "world", "story"],
+                        "description": "Graph kind of the node being edited. Cast, props and locations are all 'entity'.",
+                    },
+                    "node_id": {"type": "string", "description": "Id of the node being edited."},
+                    "mode": {
+                        "type": "string",
+                        "enum": ["targeted", "cascade"],
+                        "description": "targeted = only frames showing the entity; cascade = full invalidation closure.",
+                    },
+                    "state_tag": {
+                        "type": "string",
+                        "description": "Restrict to one state variant (e.g. a wardrobe or age state id).",
+                    },
+                    "scene_id": {"type": "string", "description": "Restrict to one beat/scene."},
+                    "max_frames": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "Cap the frames priced; the remainder is reported as deferred.",
+                    },
+                },
+                "required": ["node_kind", "node_id"],
+            },
+        },
+        {
+            "type": "function",
             "name": "plan_commit",
             "description": "Apply a previously previewed operation only after explicit confirmation and hash validation.",
             "parameters": {
@@ -1461,6 +1503,27 @@ def make_project_tool_executor(
             raise FileNotFoundError("narrative graph not found")
         return store.load()
 
+    def _discovery_graph() -> Any:
+        """Read-only graph for frame discovery, on either schema.
+
+        Legacy projects keep the real GraphStore. Direct-v5 projects — which
+        never write narrative_graph.json — get the attribute-compatible view
+        from pipeline.agent.graph_read_v5 instead of a FileNotFoundError.
+
+        Kept separate from `_load_graph_store` on purpose: that function still
+        backs write paths (`_refresh_manifest_projection` → `materialize_all`)
+        which must not be handed a synthesized graph. Read tools call this;
+        writers keep calling the store and keep failing loudly on v5 rather
+        than silently materializing the wrong shape.
+        """
+        payload = load_graph_v5(project_root)
+        if is_direct_graph(payload):
+            from pipeline.agent.graph_read_v5 import build_read_view
+            from pipeline.graph.v5.models import NarrativeGraphV5
+
+            return build_read_view(NarrativeGraphV5.model_validate(payload))
+        return _load_graph_store()
+
     def _authoritative_graph_payload() -> dict[str, Any]:
         graph_v5 = load_graph_v5(project_root)
         if is_direct_graph(graph_v5):
@@ -1580,6 +1643,33 @@ def make_project_tool_executor(
         from pipeline.graph.materializer import materialize_all
         from pipeline.graph.runtime_state import save_graph_projection
 
+        if _is_direct_v5_project():
+            # Direct-v5 keeps no project_manifest.json to rebuild: the workspace
+            # view is projected from narrative_graph.v5.json on every read
+            # (web.workspace_graph_v5.project_graph_v5_for_workspace). Saying so
+            # is the honest answer; the alternative was FileNotFoundError on a
+            # graph that is present and current, which read to the agent as a
+            # broken project and stopped edits that had already landed.
+            payload = load_graph_v5(project_root)
+            return json.dumps(
+                {
+                    "ok": True,
+                    "graph": "graph/narrative_graph.v5.json",
+                    "manifest": None,
+                    "schema": "direct_graph_v5",
+                    "counts": {
+                        key: len(payload.get(key) or [])
+                        for key in ("frames", "cast", "props", "locations", "scenes", "beats")
+                    },
+                    "note": (
+                        "Direct-v5 project: the graph is authoritative and the "
+                        "workspace view is projected on read, so there is no "
+                        "manifest to refresh."
+                    ),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
         graph = _load_graph_store()
         save_graph_projection(graph, project_root)
         counts = materialize_all(graph, project_root)
@@ -2195,7 +2285,7 @@ def make_project_tool_executor(
         user_request: str = "",
         max_frames: int | None = None,
     ) -> str:
-        graph = _load_graph_store()
+        graph = _discovery_graph()
         max_count = max(1, int(max_issues or 20))
         issues, checked_ids = _collect_storyboard_issues(
             graph, scene_id=scene_id, max_issues=max_count
@@ -2241,7 +2331,7 @@ def make_project_tool_executor(
         )
 
     def _audit_project(max_issues: int | None = None, scene_id: str | None = None) -> str:
-        graph = _load_graph_store()
+        graph = _discovery_graph()
         issues, checked_ids = _collect_storyboard_issues(
             graph,
             scene_id=scene_id,
@@ -2341,20 +2431,33 @@ def make_project_tool_executor(
         if mode_normalized not in {"edit", "regenerate"}:
             raise ValueError("mode must be one of: edit, regenerate")
 
-        graph = _load_graph_store()
+        # Read-only frame lookup, so it goes through the schema-agnostic
+        # discovery view — the legacy store raised "narrative graph not found"
+        # here on every direct-v5 project, which killed REP fixes outright.
+        graph = _discovery_graph()
         target_frame = (getattr(graph, "frames", None) or {}).get(target_id)
         if target_frame is None:
             raise ValueError(f"unknown target_frame_id: {target_id}")
-        target_image_rel = str(getattr(target_frame, "composed_image_path", "") or "").strip()
+
+        def _existing_image_rel(frame: Any, frame_id: str) -> str:
+            """The frame's image on disk, by node pointer or convention.
+
+            The v5 read view carries no composed_image_path (v5 renders land on
+            the conventional path), so reading the attribute alone reported
+            "nothing to edit" for frames whose image was right there. Existence
+            is checked because the caller's next move is to edit this file.
+            """
+            rel = _frame_image_rel(frame, frame_id)
+            return rel if rel and (project_root / rel).exists() else ""
+
+        target_image_rel = _existing_image_rel(target_frame, target_id)
 
         anchor_id = str(anchor_frame_id or "").strip() or None
         anchor_image_rel = ""
         if anchor_id:
             anchor_frame = (getattr(graph, "frames", None) or {}).get(anchor_id)
             if anchor_frame is not None:
-                anchor_image_rel = str(
-                    getattr(anchor_frame, "composed_image_path", "") or ""
-                ).strip()
+                anchor_image_rel = _existing_image_rel(anchor_frame, anchor_id)
 
         fix_id = (
             "fix_"
@@ -3011,7 +3114,7 @@ def make_project_tool_executor(
         return json.dumps(results, ensure_ascii=False, indent=2)
 
     def _get_frame_context_tool(frame_id: str) -> str:
-        graph = _load_graph_store()
+        graph = _discovery_graph()
         context = get_frame_context(graph, frame_id)
         return json.dumps(context, ensure_ascii=False, indent=2, default=str)
 
@@ -3028,7 +3131,7 @@ def make_project_tool_executor(
         direction: str = "out",
         max_results: int | None = None,
     ) -> str:
-        graph = _load_graph_store()
+        graph = _discovery_graph()
         direction_normalized = str(direction or "out").strip().lower()
         if direction_normalized not in {"out", "in", "both"}:
             raise ValueError(f"unsupported relation direction: {direction}")
@@ -3115,7 +3218,7 @@ def make_project_tool_executor(
         target = str(entity_id or "").strip()
         if not target:
             raise ValueError("entity_id is required")
-        graph = _load_graph_store()
+        graph = _discovery_graph()
         frames = getattr(graph, "frames", None) or {}
         scene_filter = str(scene_id or "").strip()
         matches: list[dict[str, Any]] = []
@@ -3186,7 +3289,7 @@ def make_project_tool_executor(
         raw = str(text or "").strip()
         if not raw:
             raise ValueError("text is required")
-        graph = _load_graph_store()
+        graph = _discovery_graph()
         order = _ordered_frame_ids(graph)
         kind_filter = str(kind or "").strip().lower() or None
 
@@ -3281,7 +3384,7 @@ def make_project_tool_executor(
 
     def _get_project_index() -> str:
         """Cheap orienting table-of-contents read (counts, id lists, rollups)."""
-        graph = _load_graph_store()
+        graph = _discovery_graph()
         order = _ordered_frame_ids(graph)
         frames = getattr(graph, "frames", None) or {}
         cast = getattr(graph, "cast", None) or {}
@@ -3370,7 +3473,7 @@ def make_project_tool_executor(
         top = matches[0]
         top_type, top_id = str(top.get("type")), str(top.get("id"))
         if top_type in ("scene", "beat"):
-            graph = _load_graph_store()
+            graph = _discovery_graph()
             beat = (getattr(graph, "beats", None) or {}).get(top_id)
             frame_ids = list(getattr(beat, "frame_ids", None) or []) if beat is not None else []
             if not frame_ids:
@@ -3390,7 +3493,7 @@ def make_project_tool_executor(
         confirm the references resolve, and describe exactly what would be touched
         BEFORE any mutation."""
         refs = [str(r).strip() for r in (target_refs or []) if str(r).strip()]
-        order = _ordered_frame_ids(_load_graph_store())
+        order = _ordered_frame_ids(_discovery_graph())
         order_index = {fid: i for i, fid in enumerate(order)}
         resolved: set[str] = set()
         per_ref: list[dict[str, Any]] = []
@@ -3433,7 +3536,7 @@ def make_project_tool_executor(
             raise ValueError("frame_ids is required")
         expect = expect if isinstance(expect, dict) else {}
         contains = str(expect.get("shot_description_contains") or "").strip().lower()
-        graph = _load_graph_store()
+        graph = _discovery_graph()
         frames = getattr(graph, "frames", None) or {}
         verified: list[dict[str, Any]] = []
         failed: list[dict[str, Any]] = []
@@ -3594,6 +3697,104 @@ def make_project_tool_executor(
             indent=2,
         )
 
+    def _direct_graph_model() -> Any | None:
+        """The validated v5 graph, or None on legacy-manifest projects."""
+        from pipeline.graph.v5.models import NarrativeGraphV5
+
+        payload = load_graph_v5(project_root)
+        if not is_direct_graph(payload):
+            return None
+        try:
+            return NarrativeGraphV5.model_validate(payload)
+        except Exception:  # noqa: BLE001 - costing degrades, it never blocks
+            return None
+
+    def _estimate_edit_cost(
+        node_kind: str,
+        node_id: str,
+        mode: str = "targeted",
+        state_tag: str = "",
+        scene_id: str = "",
+        max_frames: int | None = None,
+    ) -> str:
+        from pipeline.agent.edit_cost import quote_edit
+
+        graph = _direct_graph_model()
+        if graph is None:
+            # Legacy manifest projects have no v5 DAG to expand, so there is no
+            # honest quote to give. Say so rather than returning a zero the
+            # model would read as "free".
+            return json.dumps(
+                {
+                    "available": False,
+                    "reason": "cost estimation requires a direct graph-v5 project",
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        estimate = quote_edit(
+            graph,
+            kind=str(node_kind or "").strip(),
+            target_id=str(node_id or "").strip(),
+            mode="cascade" if str(mode or "").strip().lower() == "cascade" else "targeted",
+            state_tag=str(state_tag or ""),
+            scene_id=str(scene_id or ""),
+            max_frames=int(max_frames) if max_frames else None,
+            project_dir=project_root,
+        )
+        payload = {"available": True, **estimate.to_form()}
+        _record_operation_event(
+            "morpheus_estimate_edit_cost",
+            {
+                "node_kind": node_kind,
+                "node_id": node_id,
+                "mode": payload["target"]["mode"],
+                "credits_billed": payload["credits_billed"],
+                "total_nodes": payload["affected"]["total_nodes"],
+            },
+        )
+        return json.dumps(payload, ensure_ascii=False, indent=2)
+
+    def _auto_cost_for_operation(operation: dict[str, Any]) -> dict[str, Any] | None:
+        """Cost a preview's operation without waiting to be asked.
+
+        The model is not a reliable narrator of its own price: before this,
+        ``estimated_cost_units`` was whatever it put in the payload and
+        ``estimated_provider_calls`` defaulted to 1. Deriving the quote from
+        the operation's own target means the form carries computed numbers even
+        when the model skips ``estimate_edit_cost`` — which is exactly the case
+        where a fabricated price would otherwise reach the user.
+        """
+        node_kind = str(
+            operation.get("node_type") or operation.get("node_kind") or ""
+        ).strip()
+        node_id = str(operation.get("node_id") or operation.get("target_id") or "").strip()
+        if not node_kind or not node_id:
+            return None
+        graph = _direct_graph_model()
+        if graph is None:
+            return None
+        # cast/prop/location are all `entity` to the DAG; anything else passes
+        # through so frame/scene/page edits cost against their own kind.
+        if node_kind in {"cast", "prop", "location", "sublocation"}:
+            node_kind = "entity"
+        try:
+            from pipeline.agent.edit_cost import quote_edit
+
+            estimate = quote_edit(
+                graph,
+                kind=node_kind,
+                target_id=node_id,
+                mode="cascade" if operation.get("cascade") else "targeted",
+                state_tag=str(operation.get("state_tag") or ""),
+                scene_id=str(operation.get("scene_id") or ""),
+                project_dir=project_root,
+            )
+        except Exception:  # noqa: BLE001 - a preview still previews without a price
+            logging.getLogger(__name__).debug("auto_cost_unavailable", exc_info=True)
+            return None
+        return estimate.to_form()
+
     def _plan_preview(
         request: str = "",
         target_refs: list[str] | None = None,
@@ -3614,6 +3815,11 @@ def make_project_tool_executor(
             *(str(item) for item in resolved.get("resolved_frame_ids") or []),
             *(str(item) for item in operation_payload.get("target_ids") or []),
         ]))
+        # Computed, never quoted from the model. `cost` carries the affected-node
+        # breakdown and both credit figures; the flat estimated_* fields below
+        # are derived from it so older readers see the same numbers instead of
+        # the model's own guess.
+        cost = _auto_cost_for_operation(operation_payload) if operation_payload else None
         payload = {
             "preview_id": preview_id,
             "project_id": project_root.name,
@@ -3624,16 +3830,73 @@ def make_project_tool_executor(
             "missing_refs": resolved.get("missing_refs") or [],
             "affected_ids": affected_ids,
             "operation": operation_payload,
-            "estimated_provider_calls": int(operation_payload.get("estimated_provider_calls") or (1 if operation_payload else 0)),
-            "estimated_asset_count": len(affected_ids),
-            "estimated_cost_units": operation_payload.get("estimated_cost_units"),
+            "cost": cost,
+            "estimated_provider_calls": (
+                sum(line["count"] for line in cost["lines"])
+                if cost
+                else int(operation_payload.get("estimated_provider_calls") or (1 if operation_payload else 0))
+            ),
+            "estimated_asset_count": (
+                cost["affected"]["total_nodes"] if cost else len(affected_ids)
+            ),
+            "estimated_cost_units": (
+                cost["credits_billed"] if cost else operation_payload.get("estimated_cost_units")
+            ),
             "status": "ready" if not resolved.get("missing_refs") else "needs_review",
         }
         preview_store[preview_id] = payload
         _record_operation_event("morpheus_plan_preview", {"preview_id": preview_id, "affected_ids": affected_ids})
         return json.dumps(payload, ensure_ascii=False, indent=2)
 
-    def _apply_operation(operation: dict[str, Any]) -> str:
+    def _spend_actor_id() -> str:
+        """The human this commit is billed to.
+
+        The authenticated caller of the current sidecar request first, then the
+        owner this process was spawned for. Never the agent: a spend
+        authorization records who consented, and an agent-authored actor id
+        would make an unattributable charge look approved.
+        """
+        try:
+            from web.sidecar_identity_context import (
+                current_request_user_ctx,
+                resolve_spawn_owner_user_id,
+            )
+
+            actor = str((current_request_user_ctx() or {}).get("id") or "").strip()
+            return actor or str(resolve_spawn_owner_user_id() or "").strip()
+        except Exception:  # noqa: BLE001 - no identity surface (CLI/tests)
+            return ""
+
+    def _spend_grant_for_preview(preview: dict[str, Any], idempotency_key: str) -> Any:
+        """Permission to pay for this commit, capped at the quoted price.
+
+        Returns None — meaning "no permission" — whenever the pieces that make
+        consent meaningful are missing: no computed cost (nothing was quoted),
+        or no identifiable actor (nobody to attribute the charge to). The
+        render then fails at the spend gate, which is the correct outcome: a
+        plan the user was never shown a price for must not bill them.
+        """
+        cost = preview.get("cost")
+        if not isinstance(cost, dict):
+            return None
+        try:
+            quoted_usd = float(cost.get("total_usd") or 0.0)
+        except (TypeError, ValueError):
+            return None
+        if quoted_usd <= 0:
+            return None
+        actor = _spend_actor_id()
+        if not actor:
+            return None
+        from pipeline.ensemble.media_runtime import SpendGrant
+
+        return SpendGrant(
+            actor_id=actor,
+            max_usd=quoted_usd,
+            idempotency_key=f"morpheus-commit:{idempotency_key}"[:200],
+        )
+
+    def _apply_operation(operation: dict[str, Any], spend_grant: Any = None) -> str:
         kind = str(operation.get("kind") or operation.get("type") or "").strip().lower()
         if kind in {"update_graph_node", "graph_write"}:
             patches = operation.get("patches")
@@ -3648,6 +3911,73 @@ def make_project_tool_executor(
             return _create_graph_node(str(operation.get("node_type") or ""), dict(operation.get("data") or {}))
         if kind in {"delete_graph_node", "graph_delete"}:
             return _delete_graph_node(str(operation.get("node_type") or ""), str(operation.get("node_id") or ""))
+        if kind in {"render", "regenerate"}:
+            # The whole point of the costed approval card. Before this, a
+            # confirmed plan could only rewrite graph *text*: the user approved
+            # "make her jacket red", paid the quoted credits, and the pictures
+            # never changed. A commit that cannot re-render cannot deliver the
+            # edit it charged for.
+            targets = operation.get("targets")
+            if not isinstance(targets, list) or not targets:
+                targets = [
+                    {
+                        "node_type": operation.get("node_type"),
+                        "node_id": operation.get("node_id"),
+                    }
+                ]
+            results: list[dict[str, Any]] = []
+            for item in targets:
+                if not isinstance(item, dict):
+                    continue
+                node_type = str(item.get("node_type") or item.get("kind") or "").strip().lower()
+                node_id = str(item.get("node_id") or item.get("id") or "").strip()
+                handler = {
+                    "frame": _regenerate_frame_image,
+                    "cast": _regenerate_cast_composite,
+                    "location": _regenerate_location_reference,
+                    "prop": _regenerate_prop_reference,
+                    "clip": _regenerate_video_clip,
+                }.get(node_type)
+                if handler is None:
+                    raise ValueError(
+                        f"unsupported render target kind: {node_type or 'missing node_type'}"
+                    )
+                if not node_id:
+                    raise ValueError(f"render target of kind {node_type} requires an id")
+                # Keep going after a per-target failure so one dead node cannot
+                # strand the rest of an approved batch half-rendered with no
+                # record of which half. Every outcome is reported.
+                try:
+                    results.append(
+                        {
+                            "node_type": node_type,
+                            "node_id": node_id,
+                            "ok": True,
+                            "result": json.loads(
+                                handler(node_id, spend_grant=spend_grant)
+                            ),
+                        }
+                    )
+                except Exception as exc:  # noqa: BLE001 - reported, not swallowed
+                    results.append(
+                        {
+                            "node_type": node_type,
+                            "node_id": node_id,
+                            "ok": False,
+                            "failure": f"{type(exc).__name__}: {exc}"[:300],
+                        }
+                    )
+            return json.dumps(
+                {
+                    "applied": True,
+                    "kind": "render",
+                    "rendered": [item for item in results if item["ok"]],
+                    "failed": [item for item in results if not item["ok"]],
+                    "ok": all(item["ok"] for item in results),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
         raise ValueError(f"unsupported plan operation: {kind or 'missing kind'}")
 
     def _plan_commit(preview_id: str, idempotency_key: str, confirmed: bool) -> str:
@@ -3665,12 +3995,23 @@ def make_project_tool_executor(
         if current_hash != preview.get("graph_content_hash"):
             raise ValueError("graph changed after preview; create a new plan_preview")
         operation = dict(preview.get("operation") or {})
-        result = json.loads(_apply_operation(operation)) if operation else {"applied": False, "detail": "preview had no mutation operation"}
+        # The approval the user actually gave, turned into permission to pay.
+        # The ceiling is the quote from `estimate_edit_cost` that was shown on
+        # the card — not a number the model chose here, and not open-ended. A
+        # preview with no computed cost mints no grant, so an unpriced plan can
+        # never spend: it fails at the gate exactly as before.
+        grant = _spend_grant_for_preview(preview, key)
+        result = (
+            json.loads(_apply_operation(operation, spend_grant=grant))
+            if operation
+            else {"applied": False, "detail": "preview had no mutation operation"}
+        )
         payload = {
             "committed": bool(operation),
             "preview_id": preview_id,
             "idempotency_key": key,
             "graph_content_hash_before": current_hash,
+            "authorized_max_usd": getattr(grant, "max_usd", None),
             "result": result,
         }
         encoded = json.dumps(payload, ensure_ascii=False, indent=2)
@@ -3891,7 +4232,7 @@ def make_project_tool_executor(
                     return cached["frames"]
         except (OSError, json.JSONDecodeError):
             pass
-        corpus = _build_search_corpus(_load_graph_store())
+        corpus = _build_search_corpus(_discovery_graph())
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(
@@ -4131,7 +4472,74 @@ def make_project_tool_executor(
             payload["frame_id"] = frame_id
         return _post_internal_api("/internal/extend-video", payload, timeout=1800.0)
 
-    def _regenerate_frame_image(frame_id: str, force: bool = False) -> str:
+    def _is_direct_v5_project() -> bool:
+        from pipeline.agent.render_v5 import project_is_direct_v5
+
+        return project_is_direct_v5(project_root)
+
+    def _v5_regenerate(
+        node_type: str,
+        target_id: str,
+        *,
+        expected_rel: str = "",
+        pointer_field: str = "",
+        path_key: str = "graph_image_path",
+        reason: str = "morpheus_regenerate",
+        spend_grant: Any = None,
+    ) -> str:
+        """Re-render one node through the v5 ensemble engine.
+
+        The legacy siblings of this function assemble a prompt from the v3
+        GraphStore and POST it to an /internal render route. A direct-v5
+        project has no v3 graph, so on those projects this drives
+        `pipeline.agent.render_v5` — the same media runtime the pipeline uses —
+        scoped to this one node.
+
+        The response keeps the legacy key names (`graph_image_path` /
+        `graph_video_path`, `prompt_path`) because callers read them:
+        `_update_entity_reference_and_propagate` attaches the returned
+        reference to every frame it then sweeps, and would silently propagate
+        "no reference" if this reported the new artifact under a new name.
+        """
+        from pipeline.agent.render_v5 import render_target
+
+        payload = render_target(
+            project_root,
+            kind=node_type,
+            target_id=target_id,
+            reason=reason,
+            spend_grant=spend_grant,
+        )
+        # The engine writes to the convention path and records it on the node;
+        # prefer what the graph actually says over what we expected, so a
+        # relocated artifact is reported where it really landed.
+        produced = str(expected_rel or "")
+        if pointer_field:
+            node = get_graph_node(project_root, node_type, target_id) or {}
+            produced = str(node.get(pointer_field) or produced)
+        # Only claim a path the render actually produced. Reporting a
+        # conventional path for a render that failed is what lets a caller
+        # attach a missing file as a reference and propagate the failure.
+        if produced and not (project_root / produced).exists():
+            produced = ""
+        payload[path_key] = produced
+        if produced:
+            mark_project_file_change(
+                project_root, produced, source=f"morpheus_regenerate_{node_type}"
+            )
+        return json.dumps(payload, ensure_ascii=False, indent=2)
+
+    def _regenerate_frame_image(
+        frame_id: str, force: bool = False, spend_grant: Any = None
+    ) -> str:
+        if _is_direct_v5_project():
+            return _v5_regenerate(
+                "frame",
+                frame_id,
+                expected_rel=frame_image_path(frame_id),
+                reason="morpheus_regenerate_frame",
+                spend_grant=spend_grant,
+            )
         graph = _load_graph_store()
         prompt_payload = assemble_image_prompt(graph, frame_id, project_dir=project_root)
         output_rel = str(prompt_payload.get("out_path") or frame_image_path(frame_id))
@@ -4168,7 +4576,9 @@ def make_project_tool_executor(
         response["prompt_path"] = _project_relative(prompt_path)
         return json.dumps(response, ensure_ascii=False, indent=2)
 
-    def _regenerate_cast_composite(cast_id: str, force: bool = False) -> str:
+    def _regenerate_cast_composite(
+        cast_id: str, force: bool = False, spend_grant: Any = None
+    ) -> str:
         """Rebuild a cast composite portrait from the current graph-assembled
         prompt. Mirrors `_regenerate_frame_image` but pipes through the
         composite-prompt assembler (which carries the current identity,
@@ -4178,6 +4588,15 @@ def make_project_tool_executor(
         Added so the agent's execute mode can finish wardrobe-edit punch
         lists without bouncing the user out to "click Continue on Phase 4".
         """
+        if _is_direct_v5_project():
+            return _v5_regenerate(
+                "cast",
+                cast_id,
+                expected_rel=cast_composite_path(cast_id),
+                pointer_field="composite_path",
+                reason="morpheus_regenerate_cast",
+                spend_grant=spend_grant,
+            )
         from pipeline.graph.prompt_assembler import (
             assemble_composite_prompt,
             cast_uploaded_reference_path,
@@ -4406,7 +4825,27 @@ def make_project_tool_executor(
             )
         return summary
 
-    def _regenerate_location_reference(location_id: str, force: bool = False) -> str:
+    def _regenerate_location_reference(
+        location_id: str, force: bool = False, spend_grant: Any = None
+    ) -> str:
+        if _is_direct_v5_project():
+            payload = json.loads(
+                _v5_regenerate(
+                    "location",
+                    location_id,
+                    expected_rel=f"locations/primary/{location_id}.png",
+                    pointer_field="primary_image_path",
+                    reason="morpheus_regenerate_location",
+                    spend_grant=spend_grant,
+                )
+            )
+            # Frames resolve a location through the cut view cells, never the
+            # primary grid, so a fresh grid that is not re-cut leaves every
+            # frame on the pre-edit cells. Same follow-up the legacy path does.
+            if payload.get("graph_image_path"):
+                payload["location_views"] = _refresh_location_view_cells(location_id)
+            payload["location_id"] = location_id
+            return json.dumps(payload, ensure_ascii=False, indent=2)
         from pipeline.graph.prompt_assembler import assemble_location_prompt
 
         graph = _load_graph_store()
@@ -4466,7 +4905,22 @@ def make_project_tool_executor(
         response["location_id"] = location_id
         return json.dumps(response, ensure_ascii=False, indent=2)
 
-    def _regenerate_prop_reference(prop_id: str, force: bool = False) -> str:
+    def _regenerate_prop_reference(
+        prop_id: str, force: bool = False, spend_grant: Any = None
+    ) -> str:
+        if _is_direct_v5_project():
+            payload = json.loads(
+                _v5_regenerate(
+                    "prop",
+                    prop_id,
+                    expected_rel=f"props/generated/{prop_id}.png",
+                    pointer_field="image_path",
+                    reason="morpheus_regenerate_prop",
+                    spend_grant=spend_grant,
+                )
+            )
+            payload["prop_id"] = prop_id
+            return json.dumps(payload, ensure_ascii=False, indent=2)
         from pipeline.graph.prompt_assembler import assemble_prop_prompt
 
         graph = _load_graph_store()
@@ -4507,7 +4961,36 @@ def make_project_tool_executor(
         response["prop_id"] = prop_id
         return json.dumps(response, ensure_ascii=False, indent=2)
 
-    def _regenerate_video_clip(frame_id: str, duration: int | None = None, force: bool = False) -> str:
+    def _regenerate_video_clip(
+        frame_id: str,
+        duration: int | None = None,
+        force: bool = False,
+        spend_grant: Any = None,
+    ) -> str:
+        if _is_direct_v5_project():
+            # v5 renders video per beat, not per frame: the clip covers the
+            # beat its hero frame belongs to. Marking the frame id dirty would
+            # plan a *frame* record and re-render the still instead, so resolve
+            # the owning beat and target the clip node itself.
+            frame = (_discovery_graph().frames or {}).get(frame_id)
+            beat_id = str(getattr(frame, "beat_id", "") or "").strip()
+            if not beat_id:
+                raise FileNotFoundError(
+                    f"frame {frame_id} not found in the graph, or has no beat to clip"
+                )
+            payload = json.loads(
+                _v5_regenerate(
+                    "clip",
+                    f"clip_{beat_id}",
+                    expected_rel=frame_video_path(frame_id),
+                    path_key="graph_video_path",
+                    reason="morpheus_regenerate_clip",
+                    spend_grant=spend_grant,
+                )
+            )
+            payload["frame_id"] = frame_id
+            payload["beat_id"] = beat_id
+            return json.dumps(payload, ensure_ascii=False, indent=2)
         graph = _load_graph_store()
         prompt_payload = assemble_video_prompt(graph, frame_id, project_dir=project_root)
         if duration is not None:
@@ -4704,6 +5187,18 @@ def make_project_tool_executor(
             request=kwargs.get("request") or "",
             target_refs=kwargs.get("target_refs") or [],
             operation=kwargs.get("operation"),
+        ),
+        # Read-only by construction: it loads the graph and prices it, and is
+        # deliberately absent from _MUTATING_PROJECT_TOOLS so a suggest-mode
+        # session can still quote. Withholding the quote from the mode that
+        # only ever proposes work is what forced the model to make prices up.
+        "estimate_edit_cost": lambda **kwargs: _estimate_edit_cost(
+            kwargs["node_kind"],
+            kwargs["node_id"],
+            mode=str(kwargs.get("mode") or "targeted"),
+            state_tag=str(kwargs.get("state_tag") or ""),
+            scene_id=str(kwargs.get("scene_id") or ""),
+            max_frames=kwargs.get("max_frames"),
         ),
         "plan_commit": lambda **kwargs: _plan_commit(
             kwargs["preview_id"], kwargs["idempotency_key"], bool(kwargs.get("confirmed")),
@@ -4910,6 +5405,180 @@ def make_project_tool_executor(
             "ok": True,
         }
 
+        def _resolve_frame_scope() -> tuple[list[str], str, Any]:
+            """Frames this edit would touch. Read-only — safe before mutating.
+
+            Ledger first on direct-graph projects (records carrying this
+            entity's provenance), entity sweep as the legacy-manifest fallback
+            and as the safety net when the ledger holds nothing for the target.
+            Returns ``(matched_ids, scope_source, graph_model_or_None)``.
+            """
+            model = None
+            matched: list[str] = []
+            wanted = str(state_tag or "").strip().lower()
+            if is_direct_graph(load_graph_v5(project_root)):
+                from pipeline.graph.v5.invalidation import dirty_targets
+                from pipeline.graph.v5.models import NarrativeGraphV5
+
+                try:
+                    model = NarrativeGraphV5.model_validate(load_graph_v5(project_root))
+                except Exception:  # noqa: BLE001 - fall back to the sweep on any load fault
+                    model = None
+                if model is not None:
+                    from pipeline.agent.edit_cost import beat_ids_for_scope, shows_entity
+
+                    frame_records = dirty_targets(model, "frame")
+                    # Resolved to beat ids so everything below stays beat-keyed
+                    # (tests/test_scene_beat_compatibility_allowlist.py). A beat
+                    # id passes through; a real scene id expands to its beats.
+                    allowed_beats = beat_ids_for_scope(model, str(scene_id or ""))
+                    # scene_id filters on the owning beat, matching the legacy
+                    # sweep's beat-keyed scope contract. state_tag filters on
+                    # the frame's state binding for this entity (mirroring the
+                    # sweep's per-frame state semantics; locations bind no
+                    # states and correctly match nothing).
+                    scene_only = str(scene_id or "").strip()
+                    matched = [
+                        frame.frame_id
+                        for frame in model.frames
+                        if frame.frame_id in frame_records
+                        and frame_records[frame.frame_id].source_id == target
+                        # Visibility, not just provenance. `mark_dirty` in step 1
+                        # writes the FULL entity->scene->beat->act->frame cascade,
+                        # stamping source_id=<entity> on every frame in the
+                        # entity's beats — including frames the entity is not in.
+                        # Matching on provenance alone made the preview and the
+                        # run disagree: a dry_run quoted 4 targeted frames, then
+                        # the node patch seeded 6 records and the sweep edited 6.
+                        # The user approved one scope and paid for another, which
+                        # is the exact failure the costed form exists to prevent.
+                        and shows_entity(frame, target)
+                        and (not scene_only or frame.beat_id in allowed_beats)
+                        and (
+                            not wanted
+                            or any(
+                                binding.entity_id == target
+                                and wanted in str(binding.state_id).strip().lower()
+                                for binding in frame.bound_states
+                            )
+                        )
+                    ]
+            if matched:
+                return matched, "graph_dirty_records", model
+            if model is not None:
+                # Ledger empty for this entity — the normal state when previewing
+                # an edit that has not happened yet. Walk the graph instead of
+                # dropping to the sweep below, which reads the legacy GraphStore
+                # a direct-v5 project does not have (it raised "narrative graph
+                # not found" and took the whole preview with it). Targeted mode
+                # matches what step 4 edits: frames showing the entity.
+                from pipeline.agent.edit_cost import resolve_edit_scope
+
+                scope = resolve_edit_scope(
+                    model,
+                    kind="entity",
+                    target_id=target,
+                    mode="targeted",
+                    state_tag=str(state_tag or ""),
+                    scene_id=str(scene_id or ""),
+                )
+                if scope.frame_ids:
+                    return list(scope.frame_ids), "graph_dag_scope", model
+                return [], "graph_dag_scope", model
+            frames_payload = json.loads(
+                _find_frames_with_entity(kind, target, scene_id=scene_id)
+            )
+            frames = list(frames_payload.get("frames") or [])
+            if wanted:
+                frames = [
+                    f for f in frames
+                    if wanted in str(f.get("detail") or "").strip().lower()
+                ]
+            return (
+                [str(f.get("frame_id")) for f in frames if f.get("frame_id")],
+                "entity_sweep_fallback",
+                model,
+            )
+
+        # 0. Dry run returns before anything is touched.
+        #
+        # The dry_run check used to sit just above the per-frame sweep, four
+        # steps down. By then the node patch had already landed, the ledger had
+        # already been marked dirty, and — worst — the reference edit had
+        # already run a paid /internal/edit-image call and repointed the entity
+        # at its output. So "dry_run=true, returns the matched frames without
+        # changing anything" both mutated the graph and spent money, which is
+        # precisely the promise a preview exists to keep.
+        #
+        # Scope resolution is unchanged and unconditionally read-only, so the
+        # preview reports exactly the frames the real run would sweep. Only the
+        # costing is new, and it degrades to absent on legacy manifests rather
+        # than blocking the preview those projects always had.
+        if dry_run:
+            matched_ids, scope_source, graph_model = _resolve_frame_scope()
+            scoped_ids = matched_ids[: max(0, int(max_frames))]
+            report.update(
+                {
+                    "dry_run": True,
+                    "mutated": False,
+                    "propagated": False,
+                    "frame_scope_source": scope_source,
+                    "frames_matched": matched_ids,
+                    "frames_planned": scoped_ids,
+                    "frames_beyond_max": matched_ids[len(scoped_ids):],
+                }
+            )
+            cost_form: dict[str, Any] | None = None
+            if graph_model is not None:
+                from pipeline.agent.edit_cost import EditScope, estimate_edit_cost
+
+                # Price exactly the ids the sweep resolved rather than
+                # re-deriving them, so preview cost and preview scope cannot
+                # disagree. Clips and pages ride the surviving frames.
+                frame_set = set(scoped_ids)
+                scope = EditScope(
+                    kind="entity",
+                    target_id=target,
+                    mode="targeted",
+                    state_tag=str(state_tag or ""),
+                    scene_id=str(scene_id or ""),
+                    entity_ids=(target,),
+                    frame_ids=tuple(scoped_ids),
+                    clip_beat_ids=tuple(
+                        dict.fromkeys(
+                            clip.beat_id
+                            for clip in graph_model.video_clips
+                            if clip.hero_frame_id in frame_set
+                        )
+                    ),
+                    page_ids=tuple(
+                        page.page_id
+                        for page in graph_model.pages
+                        if any(fid in frame_set for fid in page.frame_ids)
+                    ),
+                    deferred_frame_ids=tuple(matched_ids[len(scoped_ids):]),
+                    narrowed_by_state=bool(str(state_tag or "").strip()),
+                )
+                estimate = estimate_edit_cost(
+                    graph_model,
+                    scope,
+                    project_dir=project_root,
+                    stages=["references"] if not propagate else None,
+                )
+                cost_form = estimate.to_form()
+                report["cost"] = cost_form
+            report["summary"] = (
+                f"Preview only — nothing changed. {len(scoped_ids)} frame(s) would be "
+                f"re-edited for {target}"
+                + (f" in state '{state_tag}'" if state_tag else "")
+                + (
+                    f", about {cost_form['credits_billed']} credit(s)."
+                    if cost_form
+                    else " (cost estimate unavailable on this project)."
+                )
+            )
+            return json.dumps(report, ensure_ascii=False, indent=2)
+
         # 1. Node property updates (description, state variant text, name...).
         # Northstar edit tree: graph dirty is the single cascade authority.
         node_before = get_graph_node(project_root, kind, target) or {}
@@ -5030,66 +5699,20 @@ def make_project_tool_executor(
             new_ref_rel = str(node.get(pointer_field) or "").strip()
         report["reference_path"] = new_ref_rel
 
-        # 3. Scope: on direct-graph projects the authoritative scope is the
-        # graph-v5 dirty ledger (records planned by the node patch above,
-        # filtered to this entity's provenance). The entity sweep stays as
-        # the legacy-manifest fallback and as the safety net when the ledger
-        # carries no records for this entity.
-        direct_graph_model = None
-        matched_ids: list[str] = []
-        wanted_state = str(state_tag or "").strip().lower()
-        if is_direct_graph(load_graph_v5(project_root)):
-            from pipeline.graph.v5.invalidation import dirty_targets
-            from pipeline.graph.v5.models import NarrativeGraphV5
-
-            try:
-                direct_graph_model = NarrativeGraphV5.model_validate(
-                    load_graph_v5(project_root)
-                )
-            except Exception:  # noqa: BLE001 - fall back to the sweep on any load fault
-                direct_graph_model = None
-            if direct_graph_model is not None:
-                frame_records = dirty_targets(direct_graph_model, "frame")
-                # scene_id filters on the owning beat, matching the legacy
-                # sweep's beat-keyed scope contract. state_tag filters on the
-                # frame's state binding for this entity (mirroring the
-                # sweep's per-frame state semantics; locations bind no states
-                # and correctly match nothing).
-                scene_filter = str(scene_id or "").strip()
-                matched_ids = [
-                    frame.frame_id
-                    for frame in direct_graph_model.frames
-                    if frame.frame_id in frame_records
-                    and frame_records[frame.frame_id].source_id == target
-                    and (not scene_filter or frame.beat_id == scene_filter)
-                    and (
-                        not wanted_state
-                        or any(
-                            binding.entity_id == target
-                            and wanted_state in str(binding.state_id).strip().lower()
-                            for binding in frame.bound_states
-                        )
-                    )
-                ]
-        if matched_ids:
-            report["frame_scope_source"] = "graph_dirty_records"
-        else:
-            frames_payload = json.loads(
-                _find_frames_with_entity(kind, target, scene_id=scene_id)
-            )
-            frames = list(frames_payload.get("frames") or [])
-            if wanted_state:
-                frames = [
-                    f for f in frames
-                    if wanted_state in str(f.get("detail") or "").strip().lower()
-                ]
-            matched_ids = [str(f.get("frame_id")) for f in frames if f.get("frame_id")]
-            report["frame_scope_source"] = "entity_sweep_fallback"
+        # 3. Scope: the same read-only resolver the dry_run preview used, so a
+        # preview and the run it previews can never disagree about which frames
+        # are in scope. Re-read here rather than hoisted above the mutations
+        # because the node patch in step 1 plans fresh dirty records this must
+        # see.
+        matched_ids, scope_source, direct_graph_model = _resolve_frame_scope()
+        report["frame_scope_source"] = scope_source
         report["frames_matched"] = matched_ids
         scoped_ids = matched_ids[: max(0, int(max_frames))]
         report["frames_beyond_max"] = matched_ids[len(scoped_ids):]
 
-        if dry_run or not propagate:
+        if not propagate:
+            # dry_run already returned at step 0; reaching here means the caller
+            # wanted the reference refreshed for real but the frames left alone.
             report["frames_planned"] = scoped_ids
             report["propagated"] = False
             return json.dumps(report, ensure_ascii=False, indent=2)
