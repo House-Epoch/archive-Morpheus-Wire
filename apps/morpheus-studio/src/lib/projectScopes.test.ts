@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  CHOOSABLE_PROJECT_SCOPES,
   DEFAULT_MEDIA_STYLE,
   PROJECT_SCOPE_OPTIONS,
   SELECTABLE_PROJECT_SCOPES,
   defaultMediaStyleForScope,
+  isScopeChoosable,
   primaryProjectScope,
 } from './projectScopes';
 import { projectTabsForScopes } from './projectTabs';
@@ -33,6 +35,35 @@ describe('PROJECT_SCOPE_OPTIONS', () => {
 
   it('has no duplicate ids', () => {
     expect(new Set(SELECTABLE_PROJECT_SCOPES).size).toBe(SELECTABLE_PROJECT_SCOPES.length);
+  });
+
+  // Trailer is shown but not startable: the cut lands, the frames and video
+  // after it do not hold up, so a new trailer project would spend a user's
+  // credits on a deliverable we would not ship. It stays on the card because
+  // people ask for it, and "coming soon" answers that where a missing card
+  // reads as "cannot".
+  it('shows trailer but does not let a new project start on it', () => {
+    expect(SELECTABLE_PROJECT_SCOPES).toContain('trailer');
+    expect(CHOOSABLE_PROJECT_SCOPES).not.toContain('trailer');
+    expect(isScopeChoosable('trailer')).toBe(false);
+  });
+
+  it('still lets a project start on every other scope', () => {
+    for (const scope of ['film', 'short_story', 'comic'] as ProjectScope[]) {
+      expect(isScopeChoosable(scope)).toBe(true);
+    }
+  });
+
+  it('marks exactly the coming-soon options as unchoosable', () => {
+    const flagged = PROJECT_SCOPE_OPTIONS.filter((option) => option.comingSoon).map((o) => o.id);
+    const missing = SELECTABLE_PROJECT_SCOPES.filter(
+      (scope) => !CHOOSABLE_PROJECT_SCOPES.includes(scope),
+    );
+    expect([...missing].sort()).toEqual([...flagged].sort());
+  });
+
+  it('never leaves the picker with nothing to choose', () => {
+    expect(CHOOSABLE_PROJECT_SCOPES.length).toBeGreaterThan(0);
   });
 
   // Each scope runs its own Story Atom pipeline, so each must produce a
