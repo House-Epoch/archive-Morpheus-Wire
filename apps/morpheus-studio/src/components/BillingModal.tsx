@@ -61,11 +61,10 @@ const TXN_LABELS: Record<string, string> = {
   job_refund: 'Refund',
   refund: 'Refund',
   hold_release: 'Hold refund',
-  // Not a fee: the credits are reserved so a project can't be opened against a
-  // wallet that could never fund it, and released once real usage starts being
-  // billed (core/economy.release_project_open_reserve). Calling it a "fee"
-  // told users they'd been charged for something they get back.
-  project_open: 'Project reserve',
+  // Historical only. Opening a project now just checks the balance and moves
+  // nothing (core/economy.require_project_open_balance), so no new rows of this
+  // kind are written — but old reserves still sit in ledgers and need a label.
+  project_open: 'Project reserve (legacy)',
   expiry: 'Credits expired',
   manual_grant: 'Credits granted',
   admin_grant: 'Credits granted',

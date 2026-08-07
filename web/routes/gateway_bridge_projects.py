@@ -13,7 +13,7 @@ from typing import Any, Awaitable, Callable
 from fastapi import FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel
 
-from core.economy import charge_project_open_fee, refund_project_open_fee
+from core.economy import require_project_open_balance
 from core.ulid import new_ulid
 from pipeline.project_runtime_config import project_scopes_from_config
 
@@ -330,17 +330,19 @@ async def bridge_create_project(
     project_ulid = new_ulid()
     project_id = f"{deps.slugify_project_id(payload.name)}_{project_ulid.lower()}"
 
-    # Flat project-open fee (~$3 = 50 credits, every tier) debited up front.
-    # Insufficient balance blocks creation with the same 402 shape the
-    # pipeline preflight uses, so the studio opens the Billing modal.
-    open_fee = await charge_project_open_fee(owner_user_id, project_id)
-    if not open_fee.get("allowed"):
+    # Doorway check, not a charge: the wallet must SHOW the minimum balance,
+    # and keeps every credit of it. Nothing is debited, held, or refunded here,
+    # so a failed creation below has no economy state to unwind. Insufficient
+    # balance blocks with the same 402 shape the pipeline preflight uses, so
+    # the studio opens the Billing modal.
+    open_balance = await require_project_open_balance(owner_user_id, project_id)
+    if not open_balance.get("allowed"):
         raise HTTPException(
             status_code=402,
             detail={
                 "error": "insufficient_credits",
-                "reason": "project_open_fee",
-                "economy": open_fee,
+                "reason": "project_open_balance",
+                "economy": open_balance,
             },
         )
 
@@ -386,10 +388,8 @@ async def bridge_create_project(
     )
     stdout, stderr = await process.communicate()
     if process.returncode != 0:
-        if open_fee.get("charged"):
-            await refund_project_open_fee(
-                owner_user_id, project_id, float(open_fee.get("credits") or 0)
-            )
+        # No refund branch: the balance check above moved nothing, so a failed
+        # creation leaves the wallet exactly as it found it.
         detail = stderr.decode("utf-8", errors="ignore").strip() or stdout.decode("utf-8", errors="ignore").strip()
         raise HTTPException(status_code=500, detail=detail or "Project creation failed.")
 

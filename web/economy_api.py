@@ -16,7 +16,7 @@ from core.economy import (
     economy_enabled,
     estimate_base_cost_for_phases,
     estimate_job_cost,
-    project_open_fee_credits,
+    project_open_minimum_credits,
     resolve_user_tier,
     stage_label_from_job_ref,
     FALLBACK_MARKUP_RATES,
@@ -370,7 +370,15 @@ async def payment_config() -> JSONResponse:
         "provider": "stripe",
         "publishable_key": stripe_publishable_key() if payments_enabled() else "",
         "economy_enabled": economy_enabled(),
-        "project_open_fee_credits": project_open_fee_credits() if economy_enabled() else 0,
+        # Balance a wallet must SHOW to open a project. Nothing is taken.
+        "project_open_minimum_credits": (
+            project_open_minimum_credits() if economy_enabled() else 0
+        ),
+        # Deprecated alias, same number under the old key. A browser holding a
+        # cached bundle still reads this one; drop it once those have rolled.
+        "project_open_fee_credits": (
+            project_open_minimum_credits() if economy_enabled() else 0
+        ),
         "usd_per_credit_payg": USD_PER_CREDIT_PAYG,
     })
 
