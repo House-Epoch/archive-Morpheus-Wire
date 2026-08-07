@@ -190,9 +190,21 @@ def emit_spatial_projection(
 
 
 def _load_direct(project_dir: Path) -> NarrativeGraphV5 | None:
-    from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
+    """The AUTHORED graph. This module reads to write, so it must not resolve.
 
-    payload = load_graph_v5(Path(project_dir))
+    Every writer here — record_graph_dirty, clear_resolved_records,
+    clear_legacy_rows — loads through this and saves the result. Loading the
+    resolved graph would write an agent's inject into the authored node as a
+    side effect of marking something dirty, and the override would stop being
+    an override: the base would have absorbed it, silently, from a call that
+    was only ever meant to touch the dirty ledger.
+
+    Caught by a batch-edit test, which marked dirty after injecting and found
+    the authored location renamed underneath it.
+    """
+    from web.workspace_graph_v5 import is_direct_graph, load_graph_v5_authored
+
+    payload = load_graph_v5_authored(Path(project_dir))
     if not is_direct_graph(payload):
         return None
     return NarrativeGraphV5.model_validate(payload)

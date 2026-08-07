@@ -5201,7 +5201,74 @@ def make_project_tool_executor(
             raise FileNotFoundError(f"graph node not found: {node_type}:{node_id}")
         return json.dumps(node, ensure_ascii=False, indent=2)
 
+    # Graph node type -> the dirty kind it belongs to. cast/prop/location are
+    # all "entity" to the invalidation planner and the inject layer.
+    _INJECT_KIND_BY_NODE_TYPE = {
+        "cast": "entity",
+        "prop": "entity",
+        "location": "entity",
+        "sublocation": "entity",
+        "scene": "scene",
+        "beat": "beat",
+        "frame": "frame",
+        "clip": "clip",
+        "page": "page",
+        "story": "story",
+        "world": "world",
+    }
+
+    def _inject_edit(node_type: str, node_id: str, updates: dict[str, Any]) -> str:
+        """Record an agent edit as an inject over Story Atom's output.
+
+        Story Atom owns the authored nodes and regenerates them on a phase
+        re-run, so an in-place edit is gone the next time it runs with no
+        record it existed. An inject states what to use instead and readers
+        resolve the two, so the edit survives re-authoring and the vendored
+        process is never touched.
+
+        Raises on failure rather than returning a report of it: the execute
+        tier's receipt gate reads a raised tool call as "did not commit", and
+        an edit that could not be applied must never be narratable as done.
+        """
+        from pipeline.agent.graph_sdk import GraphSDK
+
+        kind = _INJECT_KIND_BY_NODE_TYPE.get(str(node_type or "").strip().lower())
+        if kind is None:
+            raise ValueError(f"unsupported node_type for an edit: {node_type!r}")
+
+        receipt = GraphSDK(project_root).edit(
+            kind, node_id, updates, reason="morpheus_edit", actor="morpheus"
+        )
+        if not receipt.committed:
+            detail = receipt.error or "the edit did not apply"
+            if receipt.rejected:
+                detail += " — " + "; ".join(
+                    f"{key}: {why}" for key, why in receipt.rejected.items()
+                )
+            raise ValueError(detail)
+
+        # Trickle-down: the nodes built from this one are now stale. Marked
+        # after the inject lands so a failed edit cannot leave the project
+        # claiming work is outstanding that nothing asked for.
+        try:
+            from pipeline.graph.v5.invalidation import mark_dirty
+
+            mark_dirty(
+                project_root,
+                kind=kind,
+                target_id=node_id,
+                reason="morpheus_inject",
+                source="morpheus_edit",
+            )
+        except Exception as exc:  # noqa: BLE001 - the edit landed either way
+            logging.getLogger(__name__).warning(
+                "inject_dirty_failed node=%s:%s error=%s", kind, node_id, exc
+            )
+        return json.dumps(receipt.to_dict(), ensure_ascii=False, indent=2)
+
     def _update_graph_node(node_type: str, node_id: str, updates: dict[str, Any]) -> str:
+        if _is_direct_v5_project():
+            return _inject_edit(node_type, node_id, updates)
         patched = patch_graph_node(project_root, node_type, node_id, updates, modified_by="morpheus_apply_mode")
         return json.dumps(patched, ensure_ascii=False, indent=2)
 
@@ -5218,6 +5285,22 @@ def make_project_tool_executor(
             updates = patch.get("updates")
             if not node_type or not node_id or not isinstance(updates, dict):
                 raise ValueError(f"patch {index} requires node_type, node_id, and object updates")
+            # Same path as the single-node edit, so a batch cannot quietly
+            # bypass the inject layer and write straight into the authored
+            # graph. A batch that edited the base while a single edit injected
+            # would make "did this survive a re-author" depend on which tool
+            # the model happened to pick.
+            if _is_direct_v5_project():
+                receipt = json.loads(_inject_edit(node_type, node_id, updates))
+                results.append(
+                    {
+                        "node_type": node_type,
+                        "node_id": node_id,
+                        "updated_keys": sorted(updates.keys()),
+                        **({"verified": receipt.get("readback") or {}} if verify else {}),
+                    }
+                )
+                continue
             patched = patch_graph_node(
                 project_root,
                 node_type,
