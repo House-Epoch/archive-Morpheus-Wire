@@ -1479,8 +1479,22 @@ def make_project_tool_executor(
     repo_root: Path,
     skills_dir: Path,
     api_key: str | None = None,
+    blocked_tools: frozenset[str] = frozenset(),
 ) -> Any:
-    """Create a callable that executes project-scoped tool requests."""
+    """Create a callable that executes project-scoped tool requests.
+
+    ``blocked_tools`` names tools this caller withheld from the offered spec.
+    They must be refused HERE too, because leaving a tool out of the spec is
+    not enforcement: the model can still name it from memory or from the system
+    prompt, and the executor's tool map contains every tool regardless of what
+    was offered.
+
+    Observed live on a timeline gate: `plan_commit` was withheld from the spec
+    for a pre-approved edit and the model called it anyway — m_core.md lists it
+    by name — so the executor ran it and the edit died on
+    `KeyError: 'preview_id'`. Withholding the menu while leaving the kitchen
+    open just moves the failure.
+    """
     project_root = project_root.resolve()
     repo_root = repo_root.resolve()
     skills_dir = skills_dir.resolve()
@@ -6034,6 +6048,15 @@ def make_project_tool_executor(
     )
 
     def _execute(name: str, arguments_json: str) -> str:
+        if name in blocked_tools:
+            # Named, not silently ignored: the model needs to know the tool is
+            # unavailable for THIS turn and what to use instead, or it retries
+            # the same call and burns the turn.
+            raise ValueError(
+                f"{name} is not available for this request. Apply a graph edit "
+                "directly with update_graph_node (or update_graph_nodes); the "
+                "preview/commit tools are for costed render work."
+            )
         if name not in tool_map:
             raise ValueError(f"unknown tool: {name}")
         try:

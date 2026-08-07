@@ -13,7 +13,9 @@ from typing import Any
 from core.usage_tracking import activate_usage_context
 
 from .project_tools import (
+    _LEGACY_TEXT_PIPELINE_TOOLS,
     _MUTATING_PROJECT_TOOLS,
+    _PLAN_CEREMONY_TOOLS,
     build_project_tools,
     make_project_tool_executor,
 )
@@ -543,11 +545,23 @@ OPERATIONAL:
         from_approved_plan: bool = False,
     ) -> MorpheusResult:
         import time as _time
+        # The spec and the executor must withhold the SAME set. Leaving a tool
+        # out of the offered spec is not enforcement — m_core.md names
+        # plan_preview/plan_commit, so the model calls them from the system
+        # prompt and the executor's tool map runs them anyway. Live, that is
+        # exactly what happened: a withheld plan_commit ran and died on
+        # KeyError: 'preview_id'.
+        withheld: set[str] = set()
+        if from_approved_plan:
+            withheld |= set(_PLAN_CEREMONY_TOOLS)
+        if self._project_is_direct_graph():
+            withheld |= set(_LEGACY_TEXT_PIPELINE_TOOLS)
         raw_tool_executor = make_project_tool_executor(
             project_root=self.project_root,
             repo_root=self.repo_root,
             skills_dir=self.skills_dir,
             api_key=getattr(self.client, "api_key", None),
+            blocked_tools=frozenset(withheld),
         )
         # Mutation receipts. Whether an edit landed is decided here, from what
         # the tools actually did, and never from what the model says about it.
