@@ -12,7 +12,11 @@ from typing import Any
 
 from core.usage_tracking import activate_usage_context
 
-from .project_tools import build_project_tools, make_project_tool_executor
+from .project_tools import (
+    _MUTATING_PROJECT_TOOLS,
+    build_project_tools,
+    make_project_tool_executor,
+)
 from .xai_client import SyncXAIClient
 
 LOGGER = logging.getLogger("pipeline.llm.morpheus_agent")
@@ -539,12 +543,36 @@ OPERATIONAL:
         from_approved_plan: bool = False,
     ) -> MorpheusResult:
         import time as _time
-        tool_executor = make_project_tool_executor(
+        raw_tool_executor = make_project_tool_executor(
             project_root=self.project_root,
             repo_root=self.repo_root,
             skills_dir=self.skills_dir,
             api_key=getattr(self.client, "api_key", None),
         )
+        # Mutation receipts. Whether an edit landed is decided here, from what
+        # the tools actually did, and never from what the model says about it.
+        #
+        # Observed live: the agent reported "Done — Ines Varo's cast appearance
+        # now includes the burn scar", and a later read of the node showed no
+        # such field. It reported success three times for writes that never
+        # happened, once by describing a read-back it had not performed. The
+        # existing defence is HONESTY RULES in the stitch prompt, which hands
+        # the transcript to another model and asks it to be truthful — prompt
+        # enforcement, which has lost every time it was tried today.
+        receipts: list[dict[str, Any]] = []
+
+        def tool_executor(name: str, arguments_json: str) -> str:
+            if name not in _MUTATING_PROJECT_TOOLS:
+                return raw_tool_executor(name, arguments_json)
+            try:
+                result = raw_tool_executor(name, arguments_json)
+            except Exception as exc:  # noqa: BLE001 - recorded, then re-raised
+                receipts.append(
+                    {"tool": name, "committed": False, "error": f"{type(exc).__name__}: {exc}"[:300]}
+                )
+                raise
+            receipts.append({"tool": name, "committed": True, "error": ""})
+            return result
         execute_prompt = (
             f"Confirmed user request:\n{effective_prompt}\n\n"
             f"Execute task summary:\n{intent.execute_task or effective_prompt}\n\n"
@@ -655,10 +683,40 @@ OPERATIONAL:
                 ),
             )
         LOGGER.info(
-            "morpheus_execute_completed elapsed=%.2fs result_len=%d",
+            "morpheus_execute_completed elapsed=%.2fs result_len=%d receipts=%d committed=%d",
             _time.monotonic() - _t_execute_start,
             len(execute_result or ""),
+            len(receipts),
+            sum(1 for item in receipts if item["committed"]),
         )
+
+        # The receipt gate. Tried to write and every write failed -> say so
+        # deterministically and do NOT let a model narrate this turn. Asking a
+        # second model to be honest about a transcript is what produced "Done —
+        # the cast appearance now includes the burn scar" for a write that was
+        # rejected by the schema.
+        #
+        # Only fires when a write was ATTEMPTED and none committed. A turn that
+        # calls no mutating tool is left alone: a question routed through this
+        # tier is not a failed edit, and treating it as one would make Morpheus
+        # unable to answer anything.
+        attempted = [item for item in receipts if item["tool"]]
+        if attempted and not any(item["committed"] for item in attempted):
+            failures = "; ".join(
+                f"{item['tool']}: {item['error']}" for item in attempted if item["error"]
+            )
+            LOGGER.warning(
+                "morpheus_execute_no_commit attempts=%d detail=%s", len(attempted), failures[:500]
+            )
+            return MorpheusResult(
+                text=(
+                    "That did not apply — nothing in the project changed. "
+                    + (f"The write failed with: {failures}. " if failures else "")
+                    + "I have not changed anything, so you can retry or reword it."
+                ),
+                intent="execute",
+                action="error",
+            )
 
         stitch_prompt = (
             "The execute tier has completed. Present the result to the user in Morpheus's voice.\n"
