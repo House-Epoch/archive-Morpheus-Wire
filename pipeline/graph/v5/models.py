@@ -668,6 +668,38 @@ class DirtyRecord(_Strict):
     source_id: str = ""
 
 
+class InjectRecord(_Strict):
+    """A Morpheus edit applied over the authored graph, never into it.
+
+    Story Atom is a vendored process and owns the authored nodes. Morpheus
+    edits its OUTPUT by injection: the authored value stays, the inject states
+    what to use instead, and readers resolve the two. That boundary is why an
+    agent edit survives a phase re-run instead of being overwritten by it.
+
+    Stored here rather than in a side file for the same reason ``dirty`` is:
+    the project directory is a hydrated cache rebuilt from asset rows, so
+    anything outside the graph artifact is not guaranteed to come back. Living
+    in the graph makes an inject persist, validate, and travel with the file.
+
+    ``fields`` is validated against the target node's model at creation, so an
+    inject can never carry a field the schema has no home for — an unwritable
+    edit fails when it is made, not silently on read.
+    """
+
+    inject_id: str = Field(min_length=1)
+    kind: DirtyKind
+    target_id: str = Field(min_length=1)
+    fields: dict[str, Any] = Field(default_factory=dict)
+    reason: str = ""
+    actor: str = ""
+    created_at: str = ""
+    # withdrawn keeps the record while turning it off, so an edit can be undone
+    # without erasing the evidence that it was ever made.
+    status: Literal["active", "withdrawn"] = "active"
+    # "kind:id" -> media this inject produced, beside the authored media.
+    media: dict[str, str] = Field(default_factory=dict)
+
+
 class NarrativeGraphV5(_Strict):
     """Direct typed graph; authored facts never contain generated media blobs."""
 
@@ -696,6 +728,7 @@ class NarrativeGraphV5(_Strict):
     exports: list[ExportNode] = Field(default_factory=list)
     pages: list[PageNode] = Field(default_factory=list)
     dirty: list[DirtyRecord] = Field(default_factory=list)
+    injects: list[InjectRecord] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _validate_graph(self) -> "NarrativeGraphV5":
@@ -866,6 +899,12 @@ def stamp_content_hash(graph: NarrativeGraphV5) -> NarrativeGraphV5:
     authored.pop("authoring_hash", None)
     authored.pop("frame_grids", None)
     authored.pop("exports", None)
+    # Injects are Morpheus's overrides ON the authored output, not part of what
+    # Story Atom authored. They must not move the authoring hash: spend.py
+    # keys approved spend plans on it, so an agent edit would silently
+    # invalidate an authorization the user already gave and the next render
+    # would demand re-approval for work they had already paid to approve.
+    authored.pop("injects", None)
     for frame in authored.get("frames") or []:
         for key in (
             "act_frame", "act_frame_hash", "reference_artifact_ids",

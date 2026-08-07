@@ -1,7 +1,7 @@
 {
   "schema_version": 5,
   "revision": 1,
-  "content_hash": "8b2640b4a25b489f122911e536eea6325ce421dcdca654aa3d77c8ad05f1bc84",
+  "content_hash": "6a4d0d8f505bb8fe0e93e6cc780b041173a6f8b170d9de31a242477223709a8c",
   "authoring_hash": "8bd5b321231ccfe945f56a7e8c6d0a7fd523d900259ffc62cb13199c2940187f",
   "project": {
     "project_id": "testbed_hash-stability-fixture",
@@ -1573,5 +1573,6 @@
   "frame_grids": [],
   "exports": [],
   "pages": [],
-  "dirty": []
+  "dirty": [],
+  "injects": []
 }

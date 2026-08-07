@@ -51,6 +51,25 @@ page renderer put every line on the first panel. Binding the lines to the frame
 is what a page needs to be drawn with its balloons where they were written, and
 it cannot be carried anywhere else: the beat is the container above the moment,
 which is the placement the dialogue contract calls unplaceable.
+
+Re-stamped since, deliberately:
+
+    injects
+
+    pre-drift content_hash:   8b2640b4a25b489f122911e536eea6325ce421dcdca654aa3d77c8ad05f1bc84
+    pre-drift authoring_hash: 8bd5b321231ccfe945f56a7e8c6d0a7fd523d900259ffc62cb13199c2942b3a0
+
+Morpheus edits Story Atom's output by injection rather than in place, so an
+agent edit survives a phase re-run instead of being overwritten by it. The
+records live on the graph because the project directory is a hydrated cache
+rebuilt from asset rows — anything outside the graph artifact is not
+guaranteed to come back, and an edit layer that loses edits is worse than none.
+
+``content_hash`` moves because the file genuinely gained a field.
+``authoring_hash`` does NOT: ``stamp_content_hash`` pops ``injects`` before
+computing it, because an override is not part of what Story Atom authored.
+Letting it count would mean every agent edit invalidated an approved spend
+plan and demanded re-approval for work the user had already authorized.
 """
 from __future__ import annotations
 
@@ -89,12 +108,18 @@ def describe_model_dump_drift(stored: Any, current: Any, path: str = "") -> list
     return list(dict.fromkeys(out))
 
 
+# encoding='utf-8' on BOTH ends is load-bearing, not decoration. The test reads
+# the fixture as utf-8; on a platform whose default codec is not utf-8 (any
+# Windows checkout) a re-stamp without it rewrites every non-ASCII character as
+# different bytes, so the hash the fixture stores is not the hash the test
+# computes and the guard stays red for a reason that has nothing to do with the
+# model change being re-stamped.
 _RESTAMP_HINT = (
     "python -c \"import json,pathlib;"
     "from pipeline.graph.v5.models import NarrativeGraphV5,stamp_content_hash;"
     "p=pathlib.Path('tests/fixtures/graph_v5/smoke_project_graph.v5.json');"
-    "g=stamp_content_hash(NarrativeGraphV5.model_validate_json(p.read_text()));"
-    "p.write_text(json.dumps(json.loads(g.model_dump_json()),indent=2,ensure_ascii=False)+chr(10))\""
+    "g=stamp_content_hash(NarrativeGraphV5.model_validate_json(p.read_text(encoding='utf-8')));"
+    "p.write_text(json.dumps(json.loads(g.model_dump_json()),indent=2,ensure_ascii=False)+chr(10),encoding='utf-8')\""
 )
 
 
