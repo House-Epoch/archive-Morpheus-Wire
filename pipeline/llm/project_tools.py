@@ -5806,17 +5806,28 @@ def make_project_tool_executor(
                     matched = [
                         frame.frame_id
                         for frame in model.frames
+                        # Stale AND shows them. Provenance decides who dirtied a
+                        # frame; visibility decides whether THIS edit changes it,
+                        # and only the second is sound here.
+                        #
+                        # `shows_entity` came first, because provenance alone
+                        # over-selected: mark_dirty writes the full
+                        # entity->scene->beat->act->frame cascade, stamping
+                        # source_id on frames the entity is not even in, so a
+                        # dry_run quoted 4 frames and the run edited 6 — the user
+                        # approving one scope and paying for another.
+                        #
+                        # But `source_id == target` also UNDER-selects, because
+                        # merge_dirty keys records by (kind, target_id): one
+                        # record per frame, last writer wins. Live on Phycho
+                        # Cheer after editing three characters, Julie was visible
+                        # in 50 frames and owned the provenance of 25 — the rest
+                        # relabelled by the later edits. Half her frames would
+                        # have kept the old hair, silently, and the sweep
+                        # fallback never runs because the ledger is not empty.
+                        # Dalin showed the same fault inverted: visible in 9,
+                        # attributed 10.
                         if frame.frame_id in frame_records
-                        and frame_records[frame.frame_id].source_id == target
-                        # Visibility, not just provenance. `mark_dirty` in step 1
-                        # writes the FULL entity->scene->beat->act->frame cascade,
-                        # stamping source_id=<entity> on every frame in the
-                        # entity's beats — including frames the entity is not in.
-                        # Matching on provenance alone made the preview and the
-                        # run disagree: a dry_run quoted 4 targeted frames, then
-                        # the node patch seeded 6 records and the sweep edited 6.
-                        # The user approved one scope and paid for another, which
-                        # is the exact failure the costed form exists to prevent.
                         and shows_entity(frame, target)
                         and (not scene_only or frame.beat_id in allowed_beats)
                         and (
@@ -5948,9 +5959,15 @@ def make_project_tool_executor(
         # Northstar edit tree: graph dirty is the single cascade authority.
         node_before = get_graph_node(project_root, kind, target) or {}
         if updates:
-            patch_graph_node(
-                project_root, kind, target, dict(updates), modified_by="morpheus_apply_mode"
-            )
+            # Through the same door as the single-node edit, so the tool that
+            # manages the MEDIA cannot quietly bypass the inject layer that the
+            # text edit respects. It called patch_graph_node directly, which
+            # writes Story Atom's authored node in place: the propagation
+            # worked, and the edit behind it was gone on the next re-author with
+            # no record it existed. An appearance change is the case most likely
+            # to be re-authored and most expensive to lose, because the renders
+            # it paid for no longer match anything on the graph.
+            _update_graph_node(kind, target, dict(updates))
             report["steps"].append({"step": "update_node", "ok": True, "fields": sorted(updates)})
             try:
                 from pipeline.graph.v5.invalidation import mark_dirty

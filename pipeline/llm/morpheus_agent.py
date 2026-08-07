@@ -84,7 +84,20 @@ _REINSTRUCT_RE = re.compile(
 # The only tools offered on a write-or-nothing retry. Reads are removed on
 # purpose: leaving them in is what let the retry answer with a third
 # resolve_reference instead of the edit.
-_RETRY_WRITE_TOOLS = frozenset({"update_graph_node", "update_graph_nodes"})
+#
+# update_entity_reference_and_propagate is here because "change her hair" is a
+# request about the MEDIA, not about a field. Offering only the node writers
+# made a text edit the single possible outcome of a retry: the graph said one
+# thing, every rendered frame still showed another, and the user was handed a
+# dirty flag instead of the change they asked for. Spend stays gated at
+# _check_spend, so widening the tool list cannot widen what it may spend.
+_RETRY_WRITE_TOOLS = frozenset(
+    {
+        "update_graph_node",
+        "update_graph_nodes",
+        "update_entity_reference_and_propagate",
+    }
+)
 
 
 @dataclass
@@ -861,11 +874,20 @@ OPERATIONAL:
                         f"{execute_prompt}\n\n"
                         + nudge
                         + already
-                        + "The edit is approved and still needs applying. Call "
-                        "update_graph_node(node_type, node_id, updates) directly with the "
-                        "node you already resolved — it needs no preview and no commit. "
-                        "Only write tools are available this turn; there is nothing left "
-                        "to research. Make the call now; describing it is not doing it."
+                        + "The edit is approved and still needs applying. Only write "
+                        "tools are available this turn; there is nothing left to "
+                        "research. Make the call now — describing it is not doing it.\n"
+                        "Pick by what the user actually asked for:\n"
+                        "- They changed how someone or something LOOKS, and the project "
+                        "has rendered media: call "
+                        "update_entity_reference_and_propagate ONCE. It updates the node, "
+                        "refreshes the reference image, and carries the new look into "
+                        "every frame showing them. A node edit alone would leave every "
+                        "existing image showing the old look.\n"
+                        "- They changed wording only — a name, a synopsis, a description "
+                        "with no visual consequence: call "
+                        "update_graph_node(node_type, node_id, updates) with the node you "
+                        "already resolved. It needs no preview and no commit."
                     ),
                     system_prompt=full_system_prompt,
                     tools=retry_tools or build_project_tools(
