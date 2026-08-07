@@ -380,7 +380,6 @@ function StudioRuntime({
     currentProject,
     selectProject,
     setProjects,
-    userDismissedAutoSelect,
     isBillingOpen,
     isExportWizardOpen,
   } = useMorpheusStore(
@@ -390,19 +389,12 @@ function StudioRuntime({
       currentProject: s.currentProject,
       selectProject: s.selectProject,
       setProjects: s.setProjects,
-      userDismissedAutoSelect: s.userDismissedAutoSelect,
       isBillingOpen: s.billing.open,
       isExportWizardOpen: s.isExportWizardOpen,
     })),
   );
   const currentProjectId = currentProject?.id ?? null;
   const currentProjectStatus = currentProject?.status ?? null;
-  // Init from the persisted "user wants home" flag so a fresh tab after the
-  // user explicitly went home doesn't re-trigger the auto-select branch on
-  // mount. Without this, the bridge reconciliation snaps the user back
-  // into the project they just left because returnToProjects() is async and
-  // the backend may still report the project as currentProjectId.
-  const autoSelectedBackendRef = useRef(userDismissedAutoSelect);
   // /?project=<id> deep link. Captured once on mount and consumed by the
   // first reconciliation below — before this, the param was parsed only to
   // pick the studio surface and then silently ignored, so a shared project
@@ -525,28 +517,28 @@ function StudioRuntime({
           }
         }
 
-        // Only auto-select the active backend once per app boot, and only
-        // while the user is still on the home surface. This still lets the
-        // app recover after auth/bootstrap finishes, but avoids snapping the
-        // user back into a project after they intentionally returned home.
-        // userDismissedAutoSelect is the persisted version of that intent so
-        // the recovery doesn't trigger across page reloads either.
-        if (
-          !autoSelectedBackendRef.current
-          && !userDismissedAutoSelect
-          && !currentProjectId
-          && currentView === 'home'
-        ) {
-          const activeProjectId = backendState?.currentProjectId || null;
-          const activeProject = activeProjectId
-            ? bridgeProjects.find((project) => project.id === activeProjectId) || null
-            : null;
-          if (activeProject) {
-            autoSelectedBackendRef.current = true;
-            selectProject(activeProject);
-            return;
-          }
-        }
+        // NO auto-select. Reaching the directory with no project selected is a
+        // destination, not a state to recover from.
+        //
+        // This used to open `backendState.currentProjectId` — the server's
+        // "active project" pointer — whenever the user landed on home without
+        // one. It was guarded by `userDismissedAutoSelect`, a persisted "the
+        // user chose to leave" flag, except NOTHING EVER SET THAT FLAG: the
+        // setter existed on the store and had no call sites, so the guard was
+        // always false and the branch always fired.
+        //
+        // Two user-visible bugs came out of that. Opening the studio dropped
+        // you into the last project instead of the picker. And Back was worse:
+        // it clears the project locally and fires `returnToProjects()`
+        // fire-and-forget, so while that POST is in flight the server still
+        // names the project you just left — this effect read that stale
+        // pointer and put you straight back in. The store comment predicted
+        // exactly this ("leaving a project would just snap the user right back
+        // in because returnToProjects() is async").
+        //
+        // A deep link still opens its project: that path is
+        // `deepLinkProjectIdRef`, handled above and driven by an explicit URL,
+        // not by whatever the server happened to have open last.
 
         if (currentProjectId && !persistedStillValid) {
           selectProject(null);
@@ -574,37 +566,23 @@ function StudioRuntime({
     selectProject,
     setCurrentView,
     setProjects,
-    userDismissedAutoSelect,
     viewer.allowed,
     viewer.email,
   ]);
 
-  useEffect(() => {
-    if (!currentProjectId || !currentProject) {
-      return;
-    }
-    if (currentView === 'project') {
-      return;
-    }
-    // The store persists currentProject so the user's last project is
-    // remembered across reloads. But we should NOT auto-jump back into the
-    // workspace if the user explicitly went home — they may have hit reload
-    // from the projects list intentionally. Treat the dismissed flag as
-    // "user wants the home surface" and clear the stale currentProject.
-    if (userDismissedAutoSelect) {
-      selectProject(null);
-      return;
-    }
-    // Auto-resume only ACTIVE projects. Drafts and onboarding state
-    // are too easy to leave half-finished, and ambushing the user
-    // back into a months-old wizard step on a routine `/` visit
-    // hides the home / Admin Console / New Project affordances. Stay on
-    // home in those cases so the user picks the card they want.
-    if (currentProjectStatus === 'onboarding' || currentProjectStatus === 'draft') {
-      return;
-    }
-    setCurrentView('project');
-  }, [currentProject, currentProjectId, currentProjectStatus, currentView, setCurrentView, selectProject, userDismissedAutoSelect]);
+  // The "resume the persisted project" effect that used to live here is gone.
+  //
+  // `currentProject` is persisted; `currentView` was NOT. So every reload came
+  // back as view='home' holding a project, and this effect read that as "the
+  // user was interrupted" and jumped into the workspace — which is why opening
+  // the studio landed on the last project instead of the picker. Its only
+  // guard was `userDismissedAutoSelect`, whose setter had no call sites, so it
+  // never fired.
+  //
+  // `currentView` is persisted now (store partialize), which answers the same
+  // question honestly: a reload inside a project comes back inside it because
+  // that is where the user was, and Back writes view='home' so the next visit
+  // opens the directory. Neither needs inferring from a leftover project.
 
   useEffect(() => {
     if (currentView !== 'project' || !currentProjectId) {
