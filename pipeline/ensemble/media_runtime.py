@@ -49,6 +49,7 @@ from pipeline.ensemble.spend import (
     require_spend_authorization,
     spend_authorization_required,
 )
+from pipeline.agent.graph_sdk import resolve_injects
 from pipeline.graph.progress_markers import (
     emit_activity,
     emit_checkpoint,
@@ -232,7 +233,22 @@ class EnsembleMediaRuntime:
     # ── shared helpers ──────────────────────────────────────────────────
 
     def _graph(self) -> NarrativeGraphV5:
-        return self.pipeline._graph()
+        """The graph as it should RENDER: authored, with agent injects resolved.
+
+        Resolution belongs here rather than in ``EnsemblePipeline.load_existing``
+        because that method serves two callers with opposite needs. Authoring
+        re-runs mutate ``self.graph`` and write it back, so if the checkpoint
+        arrived with injects already folded in, Story Atom would bake an agent's
+        override into the authored base and the override would stop being
+        reversible. Rendering has the opposite need: a prompt built from the
+        authored text would draw the thing the user just changed away from.
+
+        So the split is: the checkpoint stays authored, and the render side
+        resolves. Without this an inject would show in the Studio and never
+        reach the picture, which is worse than not applying it at all — the
+        text and the image would disagree with nothing saying why.
+        """
+        return resolve_injects(self.pipeline._graph())
 
     def _handler(self, name: str) -> Any:
         return self.handler_factory(
