@@ -447,7 +447,19 @@ def _morpheus_operation_tool_specs() -> list[dict[str, Any]]:
     ]
 
 
-def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool = True) -> list[dict[str, Any]]:
+# The costed-plan ceremony. Correct for work that spends credits; actively
+# harmful for a text edit, because `plan_edit` resolves references to FRAMES —
+# prose on a world/story/scene/beat node cannot resolve through it, and a
+# preview that resolves nothing cannot be committed.
+_PLAN_CEREMONY_TOOLS = frozenset({"plan_preview", "plan_commit"})
+
+
+def build_project_tools(
+    *,
+    allow_raw_writes: bool = False,
+    allow_mutations: bool = True,
+    allow_plan_ceremony: bool = True,
+) -> list[dict[str, Any]]:
     """Return JSON-schema tool specs for project-scoped agent execution.
 
     `allow_raw_writes` (default False): chat-mode operator agent doesn't
@@ -1432,6 +1444,8 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
     tools.extend(_morpheus_operation_tool_specs())
     if not allow_mutations:
         tools = [tool for tool in tools if str(tool.get("name") or "") not in _MUTATING_PROJECT_TOOLS]
+    if not allow_plan_ceremony:
+        tools = [tool for tool in tools if str(tool.get("name") or "") not in _PLAN_CEREMONY_TOOLS]
     return tools
 
 

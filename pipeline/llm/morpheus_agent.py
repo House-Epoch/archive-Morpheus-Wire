@@ -601,7 +601,22 @@ OPERATIONAL:
             execute_result = self.client.generate_with_action_plan(
                 prompt=execute_prompt,
                 system_prompt=full_system_prompt,
-                tools=build_project_tools(allow_mutations=True),
+                # A pre-approved gate edit does not get the costed-plan tools.
+                # Telling the model not to use them for text edits did not work
+                # — twice, in the execute prompt and then in m_core — and the
+                # failure mode is silent: plan_edit resolves to FRAMES, so
+                # prose on a world/story/beat node resolves to nothing, and
+                # plan_commit then rejects its own empty preview. Live, that
+                # loop ate three separate attempts.
+                #
+                # This removes the wrong tool rather than asking again. It does
+                # NOT remove the money guard: spend authorization lives in
+                # require_spend_authorization at render time, so a costed
+                # regenerate_* from a gate is still gated on an authorization.
+                tools=build_project_tools(
+                    allow_mutations=True,
+                    allow_plan_ceremony=not from_approved_plan,
+                ),
                 tool_executor=tool_executor,
                 model=self.EXECUTE_MODEL,
                 task_hint="",
