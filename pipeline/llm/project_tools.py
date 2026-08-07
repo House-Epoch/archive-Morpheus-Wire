@@ -21,11 +21,13 @@ import httpx
 
 from core.usage_tracking import usage_job_forward_headers
 from pipeline.agent.operations.edit_ledger import append_ledger_entry as _append_ledger_entry
+from pipeline.agent.operations.media_tools.revisions import ensure_media_head_local_sync
 from pipeline.graph.api import get_frame_context, query_graph
 from pipeline.graph.prompt_assembler import assemble_image_prompt, assemble_video_prompt
 from pipeline.graph.store import GraphStore
 from media.paths import cast_composite_path, frame_image_path, frame_video_path
 from web.workspace_api import (
+    attach_entity_image,
     create_graph_node,
     delete_graph_node,
     get_graph_node,
@@ -6003,7 +6005,28 @@ def make_project_tool_executor(
                 )
             input_abs = _resolve_read_path(current_rel)
             if not Path(input_abs).exists():
-                raise FileNotFoundError(f"reference image missing on disk: {current_rel}")
+                # "Not on this disk" is not "does not exist". A runtime
+                # container holds only what it generated itself; every other
+                # asset lives in Supabase Storage and is pulled on demand.
+                # Every other media path already does this before reading —
+                # edit_media, regenerate_media, extend_clip, add_frame,
+                # transition_clips, mass_edit, and frame_compose's ref
+                # resolver. This one read straight from disk, so the normal
+                # appearance-change path died with "reference image missing on
+                # disk: cast/composites/cast_julie_ref.png" on a deployed
+                # project while the Studio was rendering that exact file from
+                # storage two panes away.
+                try:
+                    input_abs = ensure_media_head_local_sync(project_root, current_rel)
+                except Exception as hydrate_exc:  # noqa: BLE001 - reported below
+                    raise FileNotFoundError(
+                        f"reference image {current_rel} is not on local disk and could not "
+                        f"be hydrated from storage: {type(hydrate_exc).__name__}: {hydrate_exc}"
+                    ) from hydrate_exc
+                if not Path(input_abs).exists():
+                    raise FileNotFoundError(
+                        f"reference image missing on disk and in storage: {current_rel}"
+                    )
             stem, _dot, ext = current_rel.rpartition(".")
             out_rel = f"{stem or current_rel}_edit_{int(datetime.now(timezone.utc).timestamp())}.{ext or 'png'}"
             output_abs = _resolve_write_path(out_rel)
@@ -6031,11 +6054,24 @@ def make_project_tool_executor(
                 convention_abs.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(output_abs, convention_abs)
                 new_ref_rel = _project_relative(convention_abs)
-            patch_graph_node(
+            # attach_entity_image, not patch_graph_node: the pointer fields
+            # this used to write by hand (composite_path / primary_image_path /
+            # image_path) exist only on the LEGACY node model. On a graph-v5
+            # project patch_graph_node rejects them —
+            #     ValueError: No field in this update is writable on the
+            #     graph-v5 cast model: composite_path, composite_status
+            # — which lands AFTER the image edit has already been paid for and
+            # takes the whole call down with it, so the new reference is never
+            # recorded and no frame is ever propagated to. attach_entity_image
+            # is the same door the Studio's own upload uses: it routes v5
+            # through attach_direct_entity_image, keeps the legacy write for
+            # legacy projects, and records the review-change and invalidation
+            # bookkeeping a hand-rolled patch skipped.
+            attach_entity_image(
                 project_root,
                 kind,
                 target,
-                {pointer_field: new_ref_rel, status_field: "agent_locked"},
+                project_root / new_ref_rel,
                 modified_by="morpheus_apply_mode",
             )
             mark_project_file_change(project_root, new_ref_rel, source="morpheus_entity_reference_edit")
