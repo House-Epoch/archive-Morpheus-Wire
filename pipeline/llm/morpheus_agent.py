@@ -308,6 +308,10 @@ OPERATIONAL:
                 ),
                 full_system_prompt=full_system_prompt,
                 cache_key=cache_key,
+                # Pre-approved by construction: the user typed this edit at an
+                # explicit review gate. Without this the turn could still stop
+                # to ask for the confirmation they already gave by submitting.
+                from_approved_plan=True,
             )
 
         # Detect explicit user actions (approve / decline / reinstruct) before
@@ -446,6 +450,46 @@ OPERATIONAL:
             from_approved_plan=bool(approved_task),
         )
 
+    def _project_is_direct_graph(self) -> bool:
+        """Does this project keep its truth in the v5 graph rather than a manifest?"""
+        try:
+            from web.workspace_graph_v5 import project_is_direct_graph
+
+            return bool(project_is_direct_graph(self.project_root))
+        except Exception:  # noqa: BLE001 - unreadable graph reads as legacy
+            return False
+
+    def _write_contact_point_guidance(self) -> str:
+        """Which write path this project's edits actually go through.
+
+        This paragraph used to say, for every project, that the manifest is
+        "the primary write contact point because the graph is derived from the
+        manifest", and that graph writes are a legacy fallback. On a direct-v5
+        project that is exactly inverted: the graph IS the source of truth and
+        there is no creative_output/manifest.md at all.
+
+        It mattered more than the system prompt did. A World-gate rename on a
+        v5 trailer resolved loc_anvil_nine and cast_ines_varo and then executed
+        nothing, because this line — more specific, and phrased as a rule about
+        precedence — outranked the correct guidance elsewhere. Naming the wrong
+        tool as primary is worse than naming no tool at all.
+        """
+        if self._project_is_direct_graph():
+            return (
+                "  - Canonical graph edits: this is a direct-graph-v5 project. The GRAPH is the "
+                "source of truth and is the primary write contact point. There is no "
+                "creative_output/manifest.md and no outline_skeleton.md here, so "
+                "update_manifest_frame_blocks and edit_skeleton_section do NOT apply — do not call "
+                "them, and never report an edit as blocked on them. Write with update_graph_node "
+                "(one node) or update_graph_nodes (several); resolve a name to its node id first "
+                "with resolve_reference or get_graph_node.\n"
+            )
+        return (
+            "  - Canonical manifest edits: update_manifest_frame_blocks for //:Frames changes in "
+            "creative_output/manifest.md. This is the primary write contact point because the graph is derived "
+            "from the manifest. Use graph write tools only as legacy fallback when the manifest source is absent.\n"
+        )
+
     def _run_execute_tier(
         self,
         *,
@@ -494,10 +538,8 @@ OPERATIONAL:
             "find_frames_with_entity (or search_frames for an action/event), preflight with plan_edit, then "
             "feed resolved_frame_ids into run_mass_edit / edit_frame. After acting, confirm with verify_edit; "
             "pass idempotency_key on media edits you might retry; poll long sweeps with get_operation_status.\n"
-            "  - Canonical manifest edits: update_manifest_frame_blocks for //:Frames changes in "
-            "creative_output/manifest.md. This is the primary write contact point because the graph is derived "
-            "from the manifest. Use graph write tools only as legacy fallback when the manifest source is absent.\n"
-            "  - Cast / location / prop NODE edits (a focused change to a character, location, or prop — "
+            + self._write_contact_point_guidance()
+            + "  - Cast / location / prop NODE edits (a focused change to a character, location, or prop — "
             "appearance, wardrobe/state variant, description, or name): call update_graph_node(node_id, updates) "
             "for one node (or update_graph_nodes for several), passing the focused node_id (e.g. cast_lin) and "
             "the field(s) to change. THIS is the path when the focus is a cast/location/prop node — do not stop "
