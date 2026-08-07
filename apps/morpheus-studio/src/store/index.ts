@@ -1019,7 +1019,13 @@ export const useMorpheusStore = create<MorpheusState>()(
         currentProject: state.currentProject
           ? stripPersistedCoverToken(state.currentProject)
           : state.currentProject,
-        userDismissedAutoSelect: state.userDismissedAutoSelect,
+        // Persisted so a reload lands where the user actually was. Without it
+        // every reload came back as 'home' while still holding currentProject,
+        // and App.tsx inferred "resume the project" from that mismatch —
+        // opening the studio dropped you into the last project instead of the
+        // directory. The view is the user's own last navigation; it does not
+        // need reconstructing from a leftover selection.
+        currentView: state.currentView,
         creativeConcept: state.creativeConcept,
         creativityLevel: state.creativityLevel,
         generationMode: state.generationMode,

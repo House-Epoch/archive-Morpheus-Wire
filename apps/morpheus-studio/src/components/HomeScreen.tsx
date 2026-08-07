@@ -402,9 +402,22 @@ export function HomeScreen() {
         if (!cancelled) {
           setDisplayProjects(withoutPendingDeletes(page.items));
           setProjectListTotal(page.total);
-          setRecentOpenedProjects(
-            withoutPendingDeletes(recentPage.items).filter((project) => project.lastOpenedAt),
+          const recents = withoutPendingDeletes(recentPage.items).filter(
+            (project) => project.lastOpenedAt,
           );
+          setRecentOpenedProjects(recents);
+          // Take the headline card from the server's ordering too, not from
+          // localStorage. `last_opened_at` is stamped by the select route
+          // (mark_opened=True) on EVERY open, however the project was reached;
+          // the localStorage copy is only written by `rememberProject`, which
+          // runs on one path — a card click here. Open a project any other way
+          // — a deep link, a recents entry, the resume that used to fire on
+          // boot — and the two disagreed, which is how the header ended up
+          // announcing a project the user had not touched in hours while they
+          // had been working in another one all along.
+          if (recents.length > 0) {
+            setLastOpenedProjectId(recents[0].id);
+          }
           setIsInitialProjectListLoading(false);
           setIsProjectPageLoading(false);
         }
