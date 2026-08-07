@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -672,18 +673,49 @@ OPERATIONAL:
         }
         learned = ""
         if hasattr(self.client, "generate_with_action_plan"):
-            tool_executor = make_project_tool_executor(
+            raw_tool_executor = make_project_tool_executor(
                 project_root=self.project_root,
                 repo_root=self.repo_root,
                 skills_dir=self.skills_dir,
                 api_key=getattr(self.client, "api_key", None),
             )
+            # The price shown on the card is the one `estimate_edit_cost`
+            # computed from the affected node count during research — captured
+            # off the tool result rather than re-derived here, and never read
+            # out of the model's prose. The model can restate a number wrongly;
+            # it cannot restate this one, because the card does not use its
+            # words. Without this the card carried no price at all: the user
+            # was asked to approve an edit spanning 69 frames with no idea what
+            # it cost.
+            captured_cost: dict[str, Any] = {}
+
+            def tool_executor(name: str, arguments_json: str) -> str:
+                result = raw_tool_executor(name, arguments_json)
+                if name == "estimate_edit_cost":
+                    try:
+                        parsed = json.loads(result)
+                    except (TypeError, ValueError):
+                        return result
+                    if isinstance(parsed, dict):
+                        # Last estimate wins: when the model prices a couple of
+                        # scopings, the final one is the one its proposal ends
+                        # up describing.
+                        captured_cost.clear()
+                        captured_cost.update(parsed)
+                return result
             planning_prompt = (
                 "The user appears to want a project change, but you must not mutate anything yet.\n"
                 "Research first using only read-only tools. If the user references selected/focused "
                 "storyboards or frames, inspect that focus and run audit_storyboard_continuity with "
                 "user_request set to the user's wording and frame_ids inferred from the current focus "
                 "selection when available.\n\n"
+                "Once you know which entity or frames the change targets, you MUST call "
+                "estimate_edit_cost for that target so the approval card can show a price. "
+                "It is read-only and mutates nothing. Price the scope you are actually "
+                "proposing (use mode='targeted' for an entity change unless the user asked "
+                "for a full re-render), and narrow with state_tag or scene_id when the user "
+                "scoped the request. Never write a credit figure of your own — the card "
+                "takes its number from that tool, not from your text.\n\n"
                 "Return a conversational approval preview, not a tool call. Include:\n"
                 "1. What you learned about the selected frames/entities.\n"
                 "2. What seems mismatched or ambiguous.\n"
@@ -708,6 +740,8 @@ OPERATIONAL:
             except Exception as exc:
                 LOGGER.warning("morpheus_approval_planning_failed error=%s", exc)
                 learned = ""
+            if captured_cost:
+                plan["cost"] = captured_cost
         if learned:
             text = (
                 learned.rstrip()
