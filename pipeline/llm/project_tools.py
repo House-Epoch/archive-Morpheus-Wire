@@ -6073,9 +6073,23 @@ def make_project_tool_executor(
             }[kind]
             regen_payload = json.loads(regen(target, force=True))
             new_ref_rel = str(regen_payload.get("graph_image_path") or "")
+            regen_ok = bool(new_ref_rel)
             report["steps"].append(
-                {"step": "regenerate_reference", "ok": bool(new_ref_rel), "reference_path": new_ref_rel}
+                {"step": "regenerate_reference", "ok": regen_ok, "reference_path": new_ref_rel}
             )
+            if not regen_ok:
+                # The step recorded its own failure and the report still said
+                # ok: true, because nothing carried a failed step up. Observed
+                # live: both models rejected Julie's identity plate with
+                # SAFETY_FILTER, the only requested step reported ok: false, and
+                # the tool returned ok: true — which an agent reads as done. A
+                # media operation that produced no image is not a success, and
+                # the receipt gate can only see what the tool admits to.
+                report["ok"] = False
+                report["detail"] = (
+                    f"{kind} {target}: reference regeneration produced no image. "
+                    "Nothing downstream was propagated."
+                )
         else:
             node = get_graph_node(project_root, kind, target) or {}
             new_ref_rel = str(node.get(pointer_field) or "").strip()
