@@ -219,8 +219,20 @@ Rolling back is the same flow with an older `<sha>` in step 2.
     --service worker --environment production --skip-deploys
   ```
 
-  `set` takes `--skip-deploys`; `delete` does not, so deleting always triggers a
-  redeploy of the service. Deleting is still safe to do at any time on a green
+  **`delete` does NOT trigger a rebuild — measured, 2026-08-07, CLI 4.37.3.**
+  This section previously claimed it always does, reasoning from the absence of
+  a `--skip-deploys` flag. It does not: after deleting the variable on both
+  services, `railway deployment list` showed no new deployment on either, and
+  the running image kept the vendor the deleted variable had named
+  (`storyAtomRef` `78b8745` against `storyAtomPinnedRef` `b54fd35`, i.e.
+  `storyAtomPinMatches: false` — a live lineage mismatch that fails phase 1).
+
+  So the delete must be followed by an explicit rebuild. `railway redeploy` is
+  NOT it: that re-releases the existing image digest, so the cached vendor
+  layer comes back with it. Land a commit on `main` instead — a real build is
+  the only thing that re-reads the `ARG`.
+
+  `set` takes `--skip-deploys`. Deleting is still safe to do at any time on a green
   `main` — the rebuild installs whatever the `ARG` names, which is by definition
   the sha the checked-out code expects.
 
