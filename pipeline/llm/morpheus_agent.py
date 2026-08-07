@@ -574,8 +574,14 @@ OPERATIONAL:
         # the transcript to another model and asks it to be truthful — prompt
         # enforcement, which has lost every time it was tried today.
         receipts: list[dict[str, Any]] = []
+        # Blocked-tool calls, so a turn that only ever reached for a withheld
+        # tool can be retried instead of reported as impossible.
+        blocked_calls: list[str] = []
 
         def tool_executor(name: str, arguments_json: str) -> str:
+            if name in withheld:
+                blocked_calls.append(name)
+                return raw_tool_executor(name, arguments_json)
             if name not in _MUTATING_PROJECT_TOOLS:
                 return raw_tool_executor(name, arguments_json)
             try:
@@ -697,12 +703,49 @@ OPERATIONAL:
                 ),
             )
         LOGGER.info(
-            "morpheus_execute_completed elapsed=%.2fs result_len=%d receipts=%d committed=%d",
+            "morpheus_execute_completed elapsed=%.2fs result_len=%d receipts=%d committed=%d blocked=%d",
             _time.monotonic() - _t_execute_start,
             len(execute_result or ""),
             len(receipts),
             sum(1 for item in receipts if item["committed"]),
+            len(blocked_calls),
         )
+
+        # Reached for a withheld tool, got refused, and wrote nothing. Retry
+        # once naming the tool it should have used.
+        #
+        # Withholding the tool stopped the wrong call but did not produce the
+        # right one: live, an edit resolved cast_julie and then reported "plan
+        #_preview and plan_commit weren't offered this turn, so the change
+        # remains unapplied" — the model treated a refusal as a dead end rather
+        # than a redirection. `on_no_actions` does not cover this because
+        # actions WERE returned; they were just all refused.
+        if blocked_calls and not any(item["committed"] for item in receipts):
+            LOGGER.info("morpheus_execute_retry_after_block tools=%s", sorted(set(blocked_calls)))
+            with activate_usage_context(tier="execute", handler="morpheus_execute_retry"):
+                execute_result = self.client.generate_with_action_plan(
+                    prompt=(
+                        f"{execute_prompt}\n\n"
+                        "RETRY: you called "
+                        + ", ".join(sorted(set(blocked_calls)))
+                        + ", which is not available for this request, and then stopped. "
+                        "That refusal is a redirection, not a refusal of the edit itself. "
+                        "The edit is approved and still needs applying. Call "
+                        "update_graph_node(node_type, node_id, updates) directly with the "
+                        "node you already resolved — it needs no preview and no commit. "
+                        "Do not call the unavailable tools again."
+                    ),
+                    system_prompt=full_system_prompt,
+                    tools=build_project_tools(
+                        allow_mutations=True,
+                        allow_plan_ceremony=not from_approved_plan,
+                        allow_legacy_text_tools=not self._project_is_direct_graph(),
+                    ),
+                    tool_executor=tool_executor,
+                    model=self.EXECUTE_MODEL,
+                    task_hint="",
+                    cache_key="",
+                )
 
         # The receipt gate. Tried to write and every write failed -> say so
         # deterministically and do NOT let a model narrate this turn. Asking a
