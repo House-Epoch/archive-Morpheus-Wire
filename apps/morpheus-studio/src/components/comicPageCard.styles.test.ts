@@ -24,7 +24,6 @@ const detailPanel = readFileSync(join(__dirname, 'DetailPanel.tsx'), 'utf8');
 const PAGE_CARD_CLASSES = [
   'storyboard-card',
   'storyboard-card-label',
-  'storyboard-card-sub',
 ];
 
 describe('comic page card styling', () => {
@@ -37,15 +36,33 @@ describe('comic page card styling', () => {
 
   it('still renders those classes, so the test tracks the real markup', () => {
     for (const className of PAGE_CARD_CLASSES) {
-      expect(detailPanel).toContain(`"${className}"`);
+      // Matched as a class token rather than as a quoted attribute: the card's
+      // class list is a template literal now, because it carries `is-selected`
+      // when the strip is pointed at that page.
+      expect(detailPanel).toMatch(new RegExp(`\\b${className}(?![\\w-])`));
     }
   });
 
-  it('separates the page number from the panel count', () => {
-    // The label is a flex row; without a layout the two spans butt together.
+  it('captions a page with one short line and nothing else', () => {
+    // `.detail-content` is 360px tall and the page image alone is 360px, so
+    // every row the caption takes is a row of artwork pushed off screen. The
+    // panel count that used to sit beside the number is on the card's tooltip
+    // and under the page in the lightbox instead.
+    expect(detailPanel).not.toContain('storyboard-card-sub');
+    expect(detailPanel).toMatch(
+      /className="storyboard-card-label">Page \{page\.number\}<\/span>/,
+    );
     const label = css.slice(css.indexOf('.storyboard-card-label'));
     const block = label.slice(0, label.indexOf('}'));
-    expect(block).toMatch(/display:\s*flex/);
+    expect(block).toMatch(/white-space:\s*nowrap/);
+    // A caption taller than a line is the thing this guards against, so only
+    // the VERTICAL padding is bounded — the horizontal inset costs no height.
+    const padding = (block.match(/padding:\s*([^;]+);/)?.[1] ?? '').trim().split(/\s+/);
+    const [top = '', right = '', bottom = top] = padding;
+    void right;
+    for (const side of [top, bottom]) {
+      expect(Number.parseFloat(side)).toBeLessThanOrEqual(6);
+    }
   });
 
   it('shows a page at the proportions it was drawn', () => {
