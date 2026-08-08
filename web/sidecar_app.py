@@ -1632,6 +1632,15 @@ async def _failed_queue_job(project_id: str, job_key: str) -> dict[str, Any] | N
     )
 
 
+async def _paused_queue_job(project_id: str, job_key: str) -> dict[str, Any] | None:
+    return await _sidecar_queue_jobs.paused_queue_job(
+        project_id,
+        job_key,
+        persistence=get_pipeline_jobs_persistence(supabase_http_client),
+        log_exception=log_exception_with_context,
+    )
+
+
 async def _maybe_heal_stale_rep_converge_block(
     project_id: str,
     manifest: dict[str, Any],
@@ -2227,6 +2236,25 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
 
     job_name, target_phase = next_target
     if _queue_execution_enabled():
+        # A user Stop parks the row and waits for an explicit Resume. Checked
+        # BEFORE the failed-job guard because a cancel in flight
+        # (status='cancel_requested') is not an `error` row and slipped past
+        # every guard here — so catch-up re-queued the phase the user had just
+        # cancelled, usually on the workspace refresh the Stop button itself
+        # fires, and wrote cancel_requested=False over a request the worker had
+        # not yet read. See sidecar_queue_jobs.queue_job_is_user_paused.
+        paused_job = await _paused_queue_job(project_id, job_name)
+        if paused_job is not None:
+            log(
+                "PipelineCatchup",
+                "Skipped automatic catch-up because the user stopped this job; waiting for an explicit resume",
+                project_id=project_id,
+                job_name=job_name,
+                target_phase=target_phase,
+                job_status=str(paused_job.get("status") or ""),
+                paused_message=str(paused_job.get("message") or ""),
+            )
+            return
         failed_job = await _failed_queue_job(project_id, job_name)
         if failed_job is not None:
             log(
@@ -3141,6 +3169,35 @@ async def _spawn_pipeline_phase_job(
             else {}
         )
         if existing_persisted is not None:
+            existing_status = str(existing_persisted.get("status") or "").strip().lower()
+            # Never queue over a cancel the owning worker has not yet observed.
+            # This write sets status='queued' + cancel_requested=False, so it
+            # silently retracts the user's Stop: the worker's next poll reads a
+            # row it no longer owns, aborts via the ownership-lost path without
+            # finalizing, and the freshly queued row is claimed and run from the
+            # top. To the user, Stop restarted the phase.
+            #
+            # The catch-up scheduler no longer reaches here for a paused job,
+            # but /retry, the internal generation routes and any future caller
+            # share this function, so the invariant belongs at the write.
+            # Recovery for a genuinely wedged cancel (worker died mid-drain) is
+            # /clear-failure, which applies the same worker-liveness test the
+            # worker-side sweeper does.
+            if existing_status == "cancel_requested":
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "error": "job_cancel_in_progress",
+                        "job_key": job_name,
+                        "project_id": project_id,
+                        "status": existing_status,
+                        "message": (
+                            f"Worker '{job_name}' is stopping. Wait for the cancel to "
+                            f"finalize, then retry. If it stays stuck, POST "
+                            f"/api/projects/{project_id}/workers/{job_name}/clear-failure."
+                        ),
+                    },
+                )
             if existing_payload.get("dead_lettered"):
                 raise HTTPException(
                     status_code=409,

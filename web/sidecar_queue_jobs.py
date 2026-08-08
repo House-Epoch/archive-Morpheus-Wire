@@ -31,6 +31,86 @@ def queue_job_is_unclaimed(job: dict[str, Any]) -> bool:
     return str(job.get("status") or "").strip().lower() == "queued"
 
 
+def queue_job_is_user_paused(job: dict[str, Any] | None) -> bool:
+    """Whether a row is parked because a user pressed Stop.
+
+    A cancel lands in one of two shapes, and both mean "the user does not want
+    this running":
+
+    1. ``status='cancel_requested'`` — in flight. The owning worker has not yet
+       observed the flag and written its terminal row.
+    2. ``status='error'`` + ``cancel_requested=True`` — finalized, by the
+       worker's drain, its pre-spawn check, or the unclaimed-cancel path in
+       :func:`cancel_queue_job`.
+
+    Only shape 2 was ever recognised anywhere, by :func:`failed_queue_job`'s
+    ``status == 'error'`` test — and that was an accident of the shape, not an
+    intent to honour the pause. Shape 1 was invisible to every scheduler guard:
+    ``active_queue_jobs`` filters ``status in (queued, running)`` and
+    ``failed_queue_job`` demands exactly ``error``. So in the seconds between
+    the Stop and the worker's next 2s poll, catch-up saw a project with no
+    active job, no failed job, and an unmet phase gate — and re-queued the very
+    phase being cancelled, stamping ``cancel_requested=False`` over the request
+    before the worker could read it.
+
+    ``mark_pipeline_invalidation`` made that certain rather than merely likely:
+    stopping phase 5 or 6 rewinds the phase and retracts its approval, which is
+    exactly the state that makes ``_next_pipeline_target`` name it again. Stop
+    re-armed the thing it stopped, and the Studio's own post-Stop workspace
+    refresh was usually the poll that did it.
+
+    The workspace already renders both shapes as "Paused by user" with a Resume
+    CTA (``web/workspace_phase_status.py``). This is the scheduler-side half of
+    that contract.
+    """
+    if not isinstance(job, dict):
+        return False
+    status = str(job.get("status") or "").strip().lower()
+    if status == "cancel_requested":
+        return True
+    if status != "error":
+        return False
+    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    return bool(
+        job.get("cancel_requested")
+        or payload.get("cancelRequested")
+        or payload.get("cancel_requested")
+    )
+
+
+async def paused_queue_job(
+    project_id: str,
+    job_key: str,
+    *,
+    persistence: Any,
+    log_exception: Callable[..., None],
+) -> dict[str, Any] | None:
+    """The row for ``job_key`` when a user Stop has parked it, else ``None``.
+
+    Fails closed to ``None`` on a lookup error, matching
+    :func:`failed_queue_job`: a Supabase blip must not permanently freeze
+    automatic catch-up for a project.
+    """
+    if persistence is None:
+        return None
+    get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
+    if get_pipeline_job is None:
+        return None
+    try:
+        row = await get_pipeline_job(project_id, job_key)
+    except Exception as exc:
+        log_exception(
+            "SupabasePersistence",
+            "paused_queue_job_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            job_key=job_key,
+        )
+        return None
+    return row if queue_job_is_user_paused(row) else None
+
+
 async def active_queue_jobs(
     project_id: str,
     *,

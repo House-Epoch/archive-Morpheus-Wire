@@ -12,7 +12,9 @@ from web.sidecar_queue_jobs import (
     clear_queue_invalidations_covered_by_completion,
     completed_queue_job_covers_dirty_state,
     failed_queue_job,
+    paused_queue_job,
     queue_job_is_unclaimed,
+    queue_job_is_user_paused,
     queue_job_stop_phase_and_approvals,
 )
 
@@ -280,6 +282,113 @@ def test_queue_job_is_unclaimed_for_every_queued_row() -> None:
     assert queue_job_is_unclaimed({"status": "queued", "claimed_by": "worker-1"}) is True
     assert queue_job_is_unclaimed({"status": "running"}) is False
     assert queue_job_is_unclaimed({"status": "cancel_requested"}) is False
+
+
+def test_queue_job_is_user_paused_recognises_both_cancel_shapes() -> None:
+    """The in-flight shape is the one every scheduler guard used to miss.
+
+    `status='cancel_requested'` is what `cancel_queue_job` writes for a claimed
+    row, and it is neither `queued`/`running` (so `active_queue_jobs` cannot see
+    it) nor `error` (so `failed_queue_job` returns None). Catch-up therefore
+    read the project as idle-and-behind and re-queued the phase being cancelled.
+    """
+    # Shape 1: in flight, worker has not drained it yet.
+    assert queue_job_is_user_paused({"status": "cancel_requested"}) is True
+    # Shape 2: finalized, in each of the flavours the writers produce.
+    assert queue_job_is_user_paused({"status": "error", "cancel_requested": True}) is True
+    assert queue_job_is_user_paused(
+        {"status": "error", "payload": {"cancelRequested": True}}
+    ) is True
+    assert queue_job_is_user_paused(
+        {"status": "error", "payload": {"cancel_requested": True}}
+    ) is True
+
+    # A plain failure is not a pause — it keeps the red Retry treatment.
+    assert queue_job_is_user_paused({"status": "error"}) is False
+    assert queue_job_is_user_paused({"status": "error", "payload": {}}) is False
+    assert queue_job_is_user_paused({"status": "running"}) is False
+    assert queue_job_is_user_paused({"status": "queued"}) is False
+    assert queue_job_is_user_paused({"status": "complete"}) is False
+    assert queue_job_is_user_paused(None) is False
+
+
+@pytest.mark.asyncio
+async def test_paused_queue_job_returns_the_row_catchup_must_not_requeue() -> None:
+    persistence = FakePipelineJobsPersistence()
+    persistence.row_by_key = {
+        "project_1:frame_generation": {
+            "job_key": "frame_generation",
+            "status": "cancel_requested",
+        },
+        "project_1:video_generation": {"job_key": "video_generation", "status": "running"},
+    }
+
+    assert await paused_queue_job(
+        "project_1",
+        "frame_generation",
+        persistence=persistence,
+        log_exception=lambda *args, **kwargs: None,
+    ) == {"job_key": "frame_generation", "status": "cancel_requested"}
+    assert await paused_queue_job(
+        "project_1",
+        "video_generation",
+        persistence=persistence,
+        log_exception=lambda *args, **kwargs: None,
+    ) is None
+
+
+@pytest.mark.asyncio
+async def test_paused_queue_job_fails_open_when_the_lookup_errors() -> None:
+    """A Supabase blip must not freeze catch-up for the project forever."""
+
+    class Boom(FakePipelineJobsPersistence):
+        async def get_pipeline_job(self, project_id: str, job_key: str) -> dict[str, Any] | None:
+            raise RuntimeError("supabase unavailable")
+
+    logged: list[tuple[Any, ...]] = []
+    assert await paused_queue_job(
+        "project_1",
+        "frame_generation",
+        persistence=Boom(),
+        log_exception=lambda *args, **kwargs: logged.append(args),
+    ) is None
+    assert logged and logged[0][1] == "paused_queue_job_lookup_failed"
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_running_job_is_paused_the_moment_the_stop_lands(tmp_path: Path) -> None:
+    """End-to-end on the two helpers that used to disagree.
+
+    `cancel_queue_job` writes the row, and the guard catch-up consults has to
+    recognise that exact write. Asserting the predicate against a hand-built
+    dict would not catch a drift in what the writer produces.
+    """
+    persistence = FakePipelineJobsPersistence()
+    job = {
+        "job_key": "frame_generation",
+        "status": "running",
+        "progress": 30,
+        "target_phase": 5,
+        "payload": {},
+        "result": {},
+        "claimed_by": "worker-1",
+    }
+
+    await cancel_queue_job(
+        job,
+        project_id="project_1",
+        project_dir=tmp_path,
+        persistence=persistence,
+        requester={"id": "user_1", "email": "user@example.com"},
+        mark_pipeline_invalidation=lambda *args, **kwargs: None,
+        log=lambda *args, **kwargs: None,
+    )
+
+    written = persistence.updates[0]
+    assert queue_job_is_user_paused(written) is True
+    # ...and the guard that predates this fix still cannot see it, which is
+    # precisely why a second guard was needed rather than a wider `error` test.
+    assert str(written["status"]) != "error"
 
 
 def test_queue_job_stop_phase_and_approvals_preserves_phase_mapping() -> None:

@@ -378,7 +378,15 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
       } else {
         // Pause = cancel_requested on the active job (same path as WorkerStopButton).
         try {
-          await API.workers.cancelAll(projectId);
+          const result = await API.workers.cancelAll(projectId);
+          // A 200 carrying an empty `cancelled` list is the runtime declining,
+          // not obeying — it walks the project's active jobs and skips any it
+          // does not consider stoppable. WorkerStopButton already treats that
+          // as a failure and falls through to the bridge; this path did not,
+          // so Pause could report success while generation carried on.
+          if (!result?.cancelled?.length) {
+            throw new Error('The runtime paused no jobs.');
+          }
         } catch (primaryError) {
           console.warn('Runtime pause failed, falling back to bridge:', primaryError);
           await bridgeService.cancelProjectJobsViaBridge(projectId);

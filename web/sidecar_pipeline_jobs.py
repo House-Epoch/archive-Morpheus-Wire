@@ -153,10 +153,19 @@ def prelaunch_failure_detail(exc: BaseException) -> str:
     return f"{text} ({', '.join(parts)})" if parts else text
 
 
-#: First phase a user may stop. Entity reference rendering (phase 4) is the
-#: first pass that spends real time on image generation, so it is also the
-#: first one worth interrupting.
-USER_STOPPABLE_MIN_TARGET_PHASE = 4
+#: First phase a user may stop. Every phase the pipeline runs is interruptible:
+#: a run the user no longer wants is wasted wall-clock and wasted spend
+#: whichever phase it is in, and phase 1 (the Story Atom outline) is one of the
+#: longest single stretches in the ladder.
+#:
+#: This used to be 4, on the reasoning that phase 4 is the first pass to spend
+#: real money on image generation. That confused "expensive to let run" with
+#: "allowed to stop": phases 1-3 got no Stop button at all
+#: (``WorkerStopButton`` hides itself when nothing reports ``cancellable``), so
+#: an outline that had gone wrong could only be waited out. It also made the
+#: Studio's bridge fallback unreachable for exactly those phases, because that
+#: fallback only fires from the button the gate had already hidden.
+USER_STOPPABLE_MIN_TARGET_PHASE = 1
 
 
 def target_phase_is_user_stoppable(target_phase: int, operation: str = "") -> bool:
@@ -174,8 +183,8 @@ def target_phase_is_user_stoppable(target_phase: int, operation: str = "") -> bo
     Stopping and rolling approvals back are separate questions.
     :func:`stop_phase_and_approvals_for_target_phase` answers the second, and
     it is allowed to say "nothing to roll back" about a phase that is still
-    perfectly stoppable — a phase-4 stop kills the run and keeps whatever
-    rendered, because there is no gate above it to retract.
+    perfectly stoppable — a phase-1..4 stop kills the run and keeps whatever
+    was produced, because there is no gate above it to retract.
     """
     if operation == "script_generation":
         return True

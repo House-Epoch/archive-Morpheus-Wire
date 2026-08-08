@@ -306,7 +306,9 @@ def local_project_workers_payload(
                         int(job.get("targetPhase") or 0),
                         str(job.get("id") or ""),
                     )
-                    and job.get("status") == "running"
+                    # Mirrors the queue payload: a job still waiting to start is
+                    # stoppable too, and `running_cancellable_jobs` honours it.
+                    and str(job.get("status") or "") in {"running", "queued"}
                 ),
                 "subStage": None,
                 "currentActivity": None,
@@ -458,8 +460,17 @@ def supabase_job_to_worker_payload(
         "activePhase": int(row.get("active_phase") or 0) or None,
         # Same predicate the cancel route uses. Inlining the phase rule here is
         # how the button came to be offered for a phase the route then skipped.
+        #
+        # `queued` counts. Both cancel routes have always accepted a queued row
+        # -- /workers/{id}/cancel gates on `status in {queued, running}` and the
+        # project-wide route walks every active job -- but this flag said
+        # `running` only, so the button was hidden for a job still waiting on a
+        # worker. Queue waits are routinely the longest part of a generation
+        # run, and cancelling there is the cheapest moment to do it: the
+        # unclaimed path in cancel_queue_job parks the row terminally without
+        # any worker ever spending on it.
         "cancellable": bool(
-            status == "running"
+            status in {"running", "queued"}
             and target_phase_is_user_stoppable(
                 target_phase, str(row.get("job_key") or "")
             )
