@@ -2478,7 +2478,10 @@ export function DetailPanel() {
           );
         }
         return (
-          <div className="storyboard-grid" data-testid="comic-pages-grid">
+          <div
+            className="storyboard-grid comic-pages-grid"
+            data-testid="comic-pages-grid"
+          >
             {rendered.map((page, pageIndex) => (
               <button
                 key={page.id}

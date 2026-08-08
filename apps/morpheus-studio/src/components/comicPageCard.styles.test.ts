@@ -66,9 +66,34 @@ describe('comic page card styling', () => {
   });
 
   it('shows a page at the proportions it was drawn', () => {
-    // 3:4 (RESOLUTION_SPECS "comic_page"). A 16:9 tile crops panels off.
+    // 2:3 — the portrait GPT Image 2 offers, and what RESOLUTION_SPECS
+    // "comic_page" asks for. The tile said 3:4, the US trim this lane wanted
+    // before the model that draws it turned out not to take that ratio, so the
+    // grid disagreed with the render (and with lib/comicPageStrip.ts, which
+    // had already been corrected). A tile that disagrees with the render
+    // letterboxes or pillarboxes every page in it.
     const img = css.slice(css.indexOf('.storyboard-card img'));
     const block = img.slice(0, img.indexOf('}'));
-    expect(block).toMatch(/aspect-ratio:\s*3\s*\/\s*4/);
+    expect(block).toMatch(/aspect-ratio:\s*2\s*\/\s*3/);
+  });
+
+  it('runs narrower columns than the frames grid it shares a class with', () => {
+    // A 2:3 tile at the frames grid's width is 405px tall in a 360px panel, so
+    // the aspect correction only helps if the tile narrows with it. Without
+    // this the page ends up LESS visible than it was at the wrong aspect.
+    expect(detailPanel).toMatch(/className="storyboard-grid comic-pages-grid"/);
+    const grid = css.slice(css.indexOf('.comic-pages-grid'));
+    const block = grid.slice(0, grid.indexOf('}'));
+    const columns = Number(block.match(/repeat\((\d+),/)?.[1]);
+    expect(columns).toBeGreaterThanOrEqual(4);
+  });
+
+  it('agrees with the strip about the page aspect', () => {
+    // Two surfaces drawing the same object from two different constants is
+    // how they came to disagree in the first place.
+    const strip = readFileSync(join(SRC, 'lib', 'comicPageStrip.ts'), 'utf8');
+    const aspectW = strip.match(/PAGE_ASPECT_W\s*=\s*(\d+)/)?.[1];
+    const aspectH = strip.match(/PAGE_ASPECT_H\s*=\s*(\d+)/)?.[1];
+    expect([aspectW, aspectH]).toEqual(['2', '3']);
   });
 });

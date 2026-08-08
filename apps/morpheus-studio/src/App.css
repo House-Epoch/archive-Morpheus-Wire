@@ -11409,13 +11409,29 @@ button.nav-project-spend:hover {
 
 .storyboard-card img {
   width: 100%;
-  /* The proportions the page was drawn and will be printed at
-     (RESOLUTION_SPECS "comic_page"). `contain` because a page is the finished
-     artwork — cropping it to fill a tile cuts panels off. */
-  aspect-ratio: 3 / 4;
+  /* The proportions the page was drawn and will be printed at: 2:3, the
+     portrait GPT Image 2 offers (RESOLUTION_SPECS "comic_page" in
+     pipeline/handlers/models.py, and what write_comic_pdf cuts each sheet to).
+     This tile said 3:4 — the US trim the lane asked for before the model that
+     draws it could not take that ratio — so the grid disagreed with the render
+     while lib/comicPageStrip.ts had already been corrected to 2:3. `contain`
+     because a page is the finished artwork: cropping it to fill a tile cuts
+     panels off. */
+  aspect-ratio: 2 / 3;
   object-fit: contain;
   background: rgba(0, 0, 0, 0.24);
   display: block;
+}
+
+/* Four pages across, where the frames grid beside it runs three.
+   A page is 2:3, so at the frames grid's column width the tile is 405px tall
+   inside a 360px `.detail-content` — correcting the aspect from 3:4 without
+   narrowing the tile would have left LESS of a page visible than the wrong
+   aspect did (the 3:4 tile was 360px and already overflowed by 41px). At four
+   columns the tile is about 200x300, so a whole page and its caption fit on
+   screen. The frames grid keeps three: a frame is 16:9 and short. */
+.comic-pages-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 /* One line, the page number, as short as it can be.
