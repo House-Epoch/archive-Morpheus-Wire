@@ -4400,28 +4400,31 @@
   margin-left: 10px;
 }
 
+/* Help sits beside the project name in the top bar. It used to be pink,
+   which in this palette is the failure colour — a permanent "something is
+   wrong" dot next to every project name. It is a quiet control now, and
+   lights up in the accent colour like every other one. */
 .help-menu-trigger {
   width: 28px;
   height: 28px;
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: 0;
+  border-radius: 999px;
   background: transparent;
-  color: rgba(255, 139, 160, 0.7);
+  color: var(--text-muted);
   cursor: pointer;
   transition: color 140ms ease, transform 140ms ease, filter 140ms ease;
 }
 
 .help-menu-trigger:hover {
   background: transparent;
-  color: rgba(255, 154, 174, 0.7);
-  filter: drop-shadow(0 0 10px rgba(255, 139, 160, 0.22));
+  color: var(--accent);
 }
 
 .help-menu-trigger.is-open {
   background: transparent;
-  color: rgba(255, 154, 174, 0.7);
+  color: var(--accent);
 }
 
 .help-menu-icon {
@@ -14655,10 +14658,14 @@ button.outline-section-item {
 
 .agent-input {
   flex: 1;
-  min-height: 50px;
-  max-height: 140px;
+  /* Two lines, not one and a half. At 50px the box was shorter than its
+     own placeholder, so the second line was sliced through the middle
+     (measured live: 54px of room for 79px of text). */
+  min-height: 76px;
+  max-height: 160px;
   resize: none;
-  padding: 14px 16px;
+  padding: var(--space-3) var(--space-4);
+  line-height: 1.45;
   border-radius: 22px;
   border: 1px solid var(--border-subtle);
   background: rgba(6, 11, 18, 0.72);
@@ -14706,7 +14713,14 @@ button.outline-section-item {
   position: relative;
   display: flex;
   flex-direction: column;
-  min-height: 210px;
+  /* Measured on a 759px-tall laptop: this strip claimed 210px of a 655px
+     workspace — a third of it, for one row of 112px thumbnails — while the
+     panel above had 360px of window for 749px of content. Trimming the
+     chrome (header 62→54, content padding 22/18→12/12) lets the strip
+     settle around 190px, so ~24px goes back to the panel without the
+     thumbnails losing a pixel. The split itself is still fixed; making it
+     draggable is the real fix and a bigger change than this. */
+  min-height: 184px;
 }
 
 .timeline-bar.clip-modal-open {
@@ -14715,7 +14729,7 @@ button.outline-section-item {
 
 .timeline-bar-header {
   position: relative;
-  min-height: 62px;
+  min-height: 54px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
@@ -14923,7 +14937,7 @@ button.outline-section-item {
   flex: 1;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 22px 20px 18px;
+  padding: var(--space-3) var(--space-5) var(--space-3);
   background:
     radial-gradient(ellipse at left center, var(--timeline-edge-left-core, transparent) 0%, var(--timeline-edge-left-color, transparent) 42%, transparent 100%) left center / 15% 100% no-repeat,
     radial-gradient(ellipse at right center, var(--timeline-edge-right-core, transparent) 0%, var(--timeline-edge-right-color, transparent) 42%, transparent 100%) right center / 15% 100% no-repeat;

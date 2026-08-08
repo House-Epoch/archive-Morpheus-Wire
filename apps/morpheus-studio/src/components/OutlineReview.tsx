@@ -157,7 +157,7 @@ export function OutlineReview() {
   const locationCount = summary?.entityCounts?.locations || bible?.locations?.length || sectionCount(skeletonPlan, 'locations');
   const propCount = summary?.entityCounts?.props || bible?.props?.length || sectionCount(skeletonPlan, 'props');
   const narratives = bible?.narratives ?? [];
-  const span = skeletonPlan?.estimatedDuration ? `span: ${skeletonPlan.estimatedDuration}s` : 'span: (time span)';
+  const span = skeletonPlan?.estimatedDuration ? `about ${Math.round(skeletonPlan.estimatedDuration / 60)} min` : '';
 
   return (
     <div className="outline-artifact-review" data-testid="outline-review">

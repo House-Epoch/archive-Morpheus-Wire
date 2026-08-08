@@ -107,8 +107,7 @@ export function OutputTab() {
         <div>
           <h3 style={{ margin: 0, fontSize: '15px' }}>Your files</h3>
           <p style={{ margin: '4px 0 0', fontSize: '12px', color: 'var(--text-secondary)' }}>
-            Deliverables for the active scope{(output?.scopes.length ?? 0) === 1 ? '' : 's'}
-            {output?.scopes.length ? `: ${output.scopes.join(', ')}` : ''}.
+            Everything this project has made, ready to download.
           </p>
         </div>
         <button
