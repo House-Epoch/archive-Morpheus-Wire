@@ -372,7 +372,9 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
         job = deps.ui_pipeline_jobs.get(worker_id)
         if job is None:
             raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
-        if job.get("status") != "running" or not target_phase_is_user_stoppable(
+        # {queued, running}, matching the queue-mode branch above and the
+        # `cancellable` flag the local worker payload publishes.
+        if str(job.get("status") or "") not in {"running", "queued"} or not target_phase_is_user_stoppable(
             int(job.get("targetPhase") or job.get("target_phase") or 0),
             # A local job carries its operation as `id`.
             str(job.get("job_key") or job.get("id") or ""),
@@ -583,6 +585,25 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                 job = await get_pipeline_job(project_id, worker_id) if get_pipeline_job is not None else None
                 if job is None:
                     raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
+                # Resume pressed while the stop is still draining. The row only
+                # becomes retryable once the owning worker finalizes it to
+                # status='error' + cancel_requested=True, which takes at most
+                # one worker poll. "Not in a retryable failed state" reads as a
+                # bug to anyone who just pressed Stop; say what is actually
+                # happening so the Studio can surface a wait, not a failure.
+                if str(job.get("status") or "").strip().lower() == "cancel_requested":
+                    raise HTTPException(
+                        status_code=409,
+                        detail={
+                            "error": "cancel_in_progress",
+                            "job_key": worker_id,
+                            "status": "cancel_requested",
+                            "message": (
+                                f"Worker '{worker_id}' is still stopping. Wait a moment "
+                                "and resume again."
+                            ),
+                        },
+                    )
                 raise HTTPException(
                     status_code=409,
                     detail=f"Worker '{worker_id}' is not in a retryable failed state",

@@ -192,7 +192,9 @@ def test_worker_cancel_routes_cover_queue_and_local_modes(tmp_path: Path) -> Non
     queue_client = _client_for(
         tmp_path / "project-a",
         active_jobs=[
-            {"job_key": "keep", "target_phase": 1, "stoppable": False},
+            # No resolved target phase — the one shape the route still skips
+            # now that every real phase is stoppable.
+            {"job_key": "keep", "target_phase": 0, "stoppable": False},
             {"job_key": "stop", "target_phase": 6},
         ],
         jobs_persistence=FakeJobsPersistence({"job_key": "single", "status": "running", "target_phase": 6}),
@@ -579,13 +581,19 @@ def test_stop_cancels_the_entity_reference_render(tmp_path: Path) -> None:
     assert ("cancel_queue", "reference_build") in calls
 
 
-def test_stop_leaves_phases_the_button_never_offers(tmp_path: Path) -> None:
-    # The spatial scene plan (phase 3) is not marked cancellable, so the route
-    # must not cancel it either — the two rules are one rule now.
+def test_stop_leaves_rows_with_no_resolved_target_phase(tmp_path: Path) -> None:
+    """The only rows Stop still skips are the ones with no phase to stop.
+
+    Every real phase is stoppable now (USER_STOPPABLE_MIN_TARGET_PHASE == 1),
+    so the button and the route agree by covering everything. A row whose
+    `target_phase` never resolved is not a phase the user can reason about;
+    skipping it keeps the route from acting on a shape it cannot roll back or
+    describe.
+    """
     calls: list[tuple[str, Any]] = []
     client = _client_for(
         tmp_path / "project-a",
-        active_jobs=[{"job_key": "preproduction_build", "target_phase": 3, "status": "running"}],
+        active_jobs=[{"job_key": "unknown_phase", "target_phase": 0, "status": "running"}],
         calls=calls,
     )
 
@@ -593,6 +601,28 @@ def test_stop_leaves_phases_the_button_never_offers(tmp_path: Path) -> None:
 
     assert response.json() == {"cancelled": []}
     assert not any(name == "cancel_queue" for name, _ in calls)
+
+
+def test_stop_covers_the_early_phases_it_used_to_hide(tmp_path: Path) -> None:
+    """Phases 1-3 are stoppable — the floor used to be 4.
+
+    With the old floor the Studio hid the Stop button entirely for the Story
+    Atom outline and preproduction, which also made the bridge fallback
+    unreachable for them: that fallback only fires from the button the gate had
+    already hidden. A long outline that had gone wrong could only be waited out.
+    """
+    for phase, job_key in ((1, "atom_outline"), (2, "preproduction_build"), (3, "preproduction_build")):
+        calls: list[tuple[str, Any]] = []
+        client = _client_for(
+            tmp_path / f"project-early-{job_key}-{phase}",
+            active_jobs=[{"job_key": job_key, "target_phase": phase, "status": "running"}],
+            calls=calls,
+        )
+
+        response = client.post("/api/projects/project-a/workers/cancel")
+
+        assert response.json() == {"cancelled": [job_key]}, f"phase {phase} was not stoppable"
+        assert ("cancel_queue", job_key) in calls
 
 
 def test_stopping_one_reference_worker_is_not_a_409(tmp_path: Path) -> None:
@@ -623,12 +653,15 @@ def test_the_button_and_the_route_agree_on_every_phase(tmp_path: Path) -> None:
     drives the route with a real job row per phase.
     """
     for phase, job_key, stoppable in (
-        (3, "preproduction_build", False),
+        # A row with no resolved target phase is the only skip left.
+        (0, "unknown_phase", False),
+        (1, "atom_outline", True),
+        (2, "preproduction_build", True),
+        (3, "preproduction_build", True),
         (4, "reference_build", True),
         (5, "frame_generation", True),
         (6, "video_generation", True),
-        # Operation-specific: script authoring is stoppable at any phase, and a
-        # caller that drops the operation argument breaks it below 4.
+        # Operation-specific: script authoring is stoppable whatever its phase.
         (2, "script_generation", True),
     ):
         client = _client_for(

@@ -79,11 +79,17 @@ def running_cancellable_jobs(
     button the whole time. Under MORPHEUSWIRE_LOCAL_PIPELINE_EXECUTION the
     Studio calls the project-wide route, so it got an empty list back and the
     live render subprocess kept going.
+
+    ``queued`` is included to match the `cancellable` flag the local worker
+    payload publishes. A queued local job has no subprocess yet, and
+    :func:`cancel_ui_pipeline_job` handles that — `terminate_job_process`
+    no-ops when the job carries no live process — so the row is still marked
+    stopped and dropped from the registry instead of starting moments later.
     """
     return [
         job
         for job in ui_pipeline_jobs.values()
-        if job.get("status") == "running" and job_is_user_stoppable(job)
+        if str(job.get("status") or "") in {"running", "queued"} and job_is_user_stoppable(job)
     ]
 
 

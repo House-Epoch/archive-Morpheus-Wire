@@ -67,9 +67,15 @@ export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
   const { currentProject, workers, hydrateWorkspace, setWorkers, isObserver } = useMorpheusStore();
   const [isStopping, setIsStopping] = useState(false);
 
+  // Trust `cancellable` alone. It is the backend's single answer to "may the
+  // user stop this", already folding in status and phase (see
+  // web/sidecar_pipeline_jobs.target_phase_is_user_stoppable), and the cancel
+  // routes act on the same predicate. Re-testing `status === 'running'` here
+  // narrowed it a second time and hid the button for a job still queued —
+  // which is both the longest part of many generation runs and the cheapest
+  // moment to stop one, since no worker has spent anything on it yet.
   const canStop =
-    Boolean(currentProject) &&
-    workers.some((worker) => worker.status === 'running' && worker.cancellable);
+    Boolean(currentProject) && workers.some((worker) => worker.cancellable);
 
   if (!currentProject || !canStop || isObserver) {
     return null;
