@@ -200,6 +200,12 @@ interface MorpheusState {
   // Comic pages (stage-6 render for the comic scope)
   comicPages: ComicPage[];
   setComicPages: (pages: ComicPage[]) => void;
+  // The page the strip is pointed at. A comic's strip replaces the video
+  // timeline, and the timeline has always had a current thing — selecting a
+  // page is what lets the strip step through the issue and what tells the
+  // Pages grid which card to bring into view.
+  selectedComicPageId: string | null;
+  setSelectedComicPageId: (id: string | null) => void;
 
   // Timeline
   timelineFrames: TimelineFrame[];
@@ -432,6 +438,7 @@ export const useMorpheusStore = create<MorpheusState>()(
                   timelineBeatSlots: [],
                   dialogueBlocks: [],
                   selectedFrameId: null,
+                  selectedComicPageId: null,
                   workers: [],
                   messages: [],
                   conversations: [],
@@ -567,6 +574,8 @@ export const useMorpheusStore = create<MorpheusState>()(
 
       comicPages: [],
       setComicPages: (pages) => set({ comicPages: pages }),
+      selectedComicPageId: null,
+      setSelectedComicPageId: (id) => set({ selectedComicPageId: id }),
 
       // Timeline
       timelineFrames: [],
@@ -792,6 +801,16 @@ export const useMorpheusStore = create<MorpheusState>()(
             : snapshot.beatFrameSets?.find((beatSet) => beatSet.selectedFrameId)?.selectedFrameId
               ?? snapshot.timelineFrames[0]?.id
               ?? null;
+          // The strip's pointer survives a poll — pages keep arriving during a
+          // render, and resetting the selection every few seconds would drag
+          // the operator back to page 1 mid-read. It only clears if the page
+          // it names is genuinely gone from the issue.
+          const incomingPages = snapshot.comicPages ?? [];
+          const selectedComicPageId =
+            state.selectedComicPageId
+            && incomingPages.some((page) => page.id === state.selectedComicPageId)
+              ? state.selectedComicPageId
+              : null;
           return {
             // Shallow-merge into the existing currentProject so partial WS
             // snapshots (status/progress absent) do not overwrite those fields
@@ -804,11 +823,12 @@ export const useMorpheusStore = create<MorpheusState>()(
             scriptText: snapshot.scriptText,
             entities: snapshot.entities,
             storyboardFrames: snapshot.storyboardFrames,
-            comicPages: snapshot.comicPages ?? [],
+            comicPages: incomingPages,
             timelineFrames: snapshot.timelineFrames,
             beatFrameSets: snapshot.beatFrameSets || [],
             timelineBeatSlots: snapshot.timelineBeatSlots || [],
             selectedFrameId,
+            selectedComicPageId,
             dialogueBlocks: snapshot.dialogueBlocks,
             workers: snapshot.workers || [],
             // Conversation history is owned by /chat/conversations now. A

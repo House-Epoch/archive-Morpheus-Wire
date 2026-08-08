@@ -254,6 +254,7 @@ export function DetailPanel() {
     storyboardFrames,
     timelineFrames,
     comicPages,
+    selectedComicPageId,
     beatFrameSets,
     selectedFrameId,
     setSelectedFrameId,
@@ -675,6 +676,24 @@ export function DetailPanel() {
     setLightboxIndex(Math.max(0, Math.min(index, items.length - 1)));
     setLightboxOpen(true);
   }, []);
+
+  // The strip points at a page; the grid is where the page is readable. Without
+  // this, selecting page 14 moved a border the operator could not see — a
+  // 23-page issue runs far past the fold in a 360px panel. Aligned to the top
+  // of the card rather than the nearest edge because a page is taller than the
+  // panel, and the top is where it starts.
+  useEffect(() => {
+    if (activeTab !== 'pages' || !selectedComicPageId) return;
+    // Matched on the dataset rather than interpolated into a selector: page
+    // ids come from the graph, and a selector needs CSS.escape to take one
+    // safely — which is not defined everywhere this renders.
+    const card = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '[data-testid="comic-pages-grid"] [data-page-id]',
+      ),
+    ).find((node) => node.dataset.pageId === selectedComicPageId);
+    card?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [activeTab, selectedComicPageId, comicPages]);
 
   // Shift+left-click → toggle highlight + prime the chat agent.
   // Multi-select via successive Shift+left-clicks. Bare left-click
@@ -2459,12 +2478,18 @@ export function DetailPanel() {
           );
         }
         return (
-          <div className="storyboard-grid" data-testid="comic-pages-grid">
+          <div
+            className="storyboard-grid comic-pages-grid"
+            data-testid="comic-pages-grid"
+          >
             {rendered.map((page, pageIndex) => (
               <button
                 key={page.id}
                 type="button"
-                className="storyboard-card"
+                className={`storyboard-card ${
+                  page.id === selectedComicPageId ? 'is-selected' : ''
+                }`.trim()}
+                data-page-id={page.id}
                 onClick={() =>
                   openLightbox(
                     rendered.map((item) => ({
@@ -2476,17 +2501,19 @@ export function DetailPanel() {
                     pageIndex,
                   )
                 }
-                title={`Page ${page.number}`}
+                title={`Page ${page.number} — ${page.frameIds.length} panels`}
               >
                 <img
                   src={page.thumbnailUrl || page.imageUrl || ''}
                   alt={`Comic page ${page.number}`}
                   loading="lazy"
                 />
-                <span className="storyboard-card-label">
-                  Page {page.number}
-                  <span className="storyboard-card-sub">{page.frameIds.length} panels</span>
-                </span>
+                {/* One short line, the page number and nothing else. The card
+                    is 401px inside a 360px scroller, so every row the caption
+                    takes is a row of artwork pushed off screen — and the panel
+                    count it used to carry is already on the card's tooltip and
+                    under the page in the lightbox. */}
+                <span className="storyboard-card-label">Page {page.number}</span>
               </button>
             ))}
           </div>

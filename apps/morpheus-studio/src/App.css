@@ -11409,30 +11409,58 @@ button.nav-project-spend:hover {
 
 .storyboard-card img {
   width: 100%;
-  /* The proportions the page was drawn and will be printed at
-     (RESOLUTION_SPECS "comic_page"). `contain` because a page is the finished
-     artwork — cropping it to fill a tile cuts panels off. */
-  aspect-ratio: 3 / 4;
+  /* The proportions the page was drawn and will be printed at: 2:3, the
+     portrait GPT Image 2 offers (RESOLUTION_SPECS "comic_page" in
+     pipeline/handlers/models.py, and what write_comic_pdf cuts each sheet to).
+     This tile said 3:4 — the US trim the lane asked for before the model that
+     draws it could not take that ratio — so the grid disagreed with the render
+     while lib/comicPageStrip.ts had already been corrected to 2:3. `contain`
+     because a page is the finished artwork: cropping it to fill a tile cuts
+     panels off. */
+  aspect-ratio: 2 / 3;
   object-fit: contain;
   background: rgba(0, 0, 0, 0.24);
   display: block;
 }
 
-.storyboard-card-label {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 14px;
-  font-size: 12px;
-  color: var(--text-secondary);
+/* Four pages across, where the frames grid beside it runs three.
+   A page is 2:3, so at the frames grid's column width the tile is 405px tall
+   inside a 360px `.detail-content` — correcting the aspect from 3:4 without
+   narrowing the tile would have left LESS of a page visible than the wrong
+   aspect did (the 3:4 tile was 360px and already overflowed by 41px). At four
+   columns the tile is about 200x300, so a whole page and its caption fit on
+   screen. The frames grid keeps three: a frame is 16:9 and short. */
+.comic-pages-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-.storyboard-card-sub {
+/* One line, the page number, as short as it can be.
+   `.detail-content` is 360px tall while the page image alone is 360px, so the
+   caption is the whole difference between seeing a page and seeing most of
+   one. It used to be a two-part row (page number + panel count) at 10px/14px
+   padding = 39px; the panel count now lives on the card's tooltip and under
+   the page in the lightbox, where there is room for it. */
+.storyboard-card-label {
+  display: block;
+  padding: 3px 10px 4px;
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 11px;
-  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1.3;
+  letter-spacing: 0.04em;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+}
+
+/* The page the strip is pointed at. */
+.storyboard-card.is-selected {
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 1px var(--accent-border), 0 18px 42px rgba(0, 0, 0, 0.28);
+}
+
+.storyboard-card.is-selected .storyboard-card-label {
+  color: var(--text-secondary);
 }
 
 .skeleton-viewer {
@@ -22097,6 +22125,27 @@ button.outline-section-item {
 
 .comic-page-strip-item:hover .comic-page-strip-thumb {
   border-color: var(--accent-border);
+}
+
+/* The page the strip is pointed at, and the one prev/next step from. */
+.comic-page-strip-item.is-selected .comic-page-strip-thumb {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 16px 34px rgba(0, 0, 0, 0.22);
+}
+
+.comic-page-strip-item.is-selected .comic-page-strip-number {
+  color: var(--text-primary);
+}
+
+/* Reads "7 / 23" once a page is selected, so stepping has a position and not
+   just a moving highlight. */
+.comic-page-strip-position {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  color: var(--text-muted);
+  min-width: 46px;
+  text-align: center;
+  white-space: nowrap;
 }
 
 .comic-page-strip-thumb img {
