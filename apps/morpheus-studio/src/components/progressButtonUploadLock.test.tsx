@@ -51,9 +51,9 @@ describe('ProgressButton reference-upload lock', () => {
     render(<ProgressButton status="entity_review" canApprove uploadsPending={1} />);
     const button = progressButton();
     expect(button.getAttribute('title')).toBe(
-      'Uploading a reference — approve unlocks when it lands',
+      'Uploading a reference — you can approve once it finishes',
     );
-    expect(button.getAttribute('aria-label')).toContain('approve unlocks');
+    expect(button.getAttribute('aria-label')).toContain('you can approve once');
   });
 
   it('lets the caller name what is uploading, since the button cannot', () => {

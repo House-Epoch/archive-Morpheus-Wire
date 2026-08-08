@@ -176,7 +176,7 @@ export function LeftPanel() {
       case 'outline': {
         return (
           <div className="left-idea-summary">
-            <p>{currentProject?.description || 'Project idea will appear here.'}</p>
+            <p>{currentProject?.description || 'Your idea will show up here.'}</p>
             <div>
               <span>{cast.length} cast</span>
               <span>{locations.length} locations</span>
@@ -419,7 +419,7 @@ export function LeftPanel() {
                 border: '1px dashed var(--border-subtle)'
               }}>
                 <Package size={32} style={{ margin: '0 auto 12px', opacity: 0.5 }} />
-                <p>No props generated yet.</p>
+                <p>No props yet.</p>
                 <p style={{ fontSize: '13px', marginTop: '8px' }}>
                   Props will be identified during the script and frame-planning pass.
                 </p>

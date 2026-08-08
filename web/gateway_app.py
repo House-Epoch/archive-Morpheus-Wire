@@ -41,6 +41,7 @@ from access.tiers import (
     ROLE_PERMISSIONS,
     ROLE_PRIORITY,
     build_locked_viewer,
+    build_self_serve_viewer,
     is_grant_active,
     parse_datetime,
     resolve_viewer_capabilities,
@@ -567,14 +568,10 @@ async def resolve_viewer_from_email(email: str) -> dict[str, Any]:
         effective_role = bootstrap_role
 
     if effective_role == "locked":
-        expired_trial = await fetch_latest_expired_trial_grant(normalized)
-        if expired_trial:
-            return build_locked_viewer(
-                normalized,
-                locked_reason="trial_expired",
-                trial_expired_at=expired_trial.get("expires_at"),
-            )
-        return build_locked_viewer(normalized)
+        # Signup is open. An account with no live grant — never had one, or
+        # its trial window closed — is a self-serve customer, not a locked
+        # applicant: it keeps its projects and buys credits to keep going.
+        return build_self_serve_viewer(normalized)
 
     permissions = strongest_grant.get("permissions") if strongest_grant else ROLE_PERMISSIONS.get(effective_role, [])
     if effective_role == "super_admin":
@@ -2270,7 +2267,6 @@ def _gateway_auth_dependencies() -> _gateway_auth.GatewayAuthDependencies:
         supabase_rest_write=supabase_rest_write,
         supabase_admin_has_user=supabase_admin_has_user,
         fetch_access_grants=fetch_access_grants,
-        fetch_latest_expired_trial_grant=fetch_latest_expired_trial_grant,
         is_grant_active=is_grant_active,
         parse_datetime=parse_datetime,
         now_utc=now_utc,

@@ -99,7 +99,7 @@ describe('tail pipeline worker fallback', () => {
     expect(fallbackWorkers('generating_export', 96)).toEqual([
       expect.objectContaining({
         id: 'phase-export',
-        name: 'Deliverable Assembly',
+        name: 'Final package',
         status: 'running',
         progress: 96,
       }),

@@ -2,21 +2,28 @@ import type { ProjectStatus, WorkerSubProgress } from '../types';
 
 export type WorkflowGate = 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video';
 
+/**
+ * What a project is doing right now, in the words a customer would use.
+ *
+ * These read on project cards next to a percentage, so they are short and
+ * describe the work rather than the machinery behind it — a reader should
+ * not need to know what an entity, an atom, or a spatial graph is.
+ */
 export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
   draft: 'Draft',
-  onboarding: 'Project Setup',
-  skeleton_review: 'Outline Approval',
-  generating_assets: 'Outline & Spatial Scene Plan',
-  entity_review: 'Reference Upload',
-  generating_references: 'Rendering Entity References',
-  reference_review: 'Reference Approval',
-  generating_script: 'Writing Script',
-  script_review: 'Script Approval',
-  generating_frames: 'Rendering Story Atom Frame Images',
-  timeline_review: 'Timeline Approval',
-  generating_video: 'Rendering Film Clips',
-  video_review: 'Video Approval',
-  generating_export: 'Assembling Deliverables',
+  onboarding: 'Setting up',
+  skeleton_review: 'Outline ready',
+  generating_assets: 'Planning the scenes',
+  entity_review: 'Add your references',
+  generating_references: 'Making reference images',
+  reference_review: 'References ready',
+  generating_script: 'Writing the script',
+  script_review: 'Script ready',
+  generating_frames: 'Drawing the frames',
+  timeline_review: 'Timeline ready',
+  generating_video: 'Rendering the video',
+  video_review: 'Video ready',
+  generating_export: 'Packaging your film',
   complete: 'Complete',
 };
 
@@ -30,12 +37,12 @@ export const GENERATING_PROJECT_STATUSES: readonly ProjectStatus[] = [
 ];
 
 export const WORKFLOW_GATE_LABELS: Record<WorkflowGate, string> = {
-  skeleton: 'Outline Approval',
-  entity_review: 'Reference Upload',
-  references: 'Reference Approval',
-  script: 'Script Approval',
-  timeline: 'Timeline Approval',
-  video: 'Film Review',
+  skeleton: 'Outline review',
+  entity_review: 'Reference upload',
+  references: 'Reference review',
+  script: 'Script review',
+  timeline: 'Timeline review',
+  video: 'Final review',
 };
 
 /**
@@ -52,25 +59,25 @@ export const WORKFLOW_GATE_LABELS: Record<WorkflowGate, string> = {
  */
 const SCOPE_STATUS_LABELS: Record<string, Partial<Record<ProjectStatus, string>>> = {
   comic: {
-    generating_frames: 'Authoring the Issue',
+    generating_frames: 'Laying out the pages',
     // A comic has no timeline: its stage-5 gate reviews the page layout and
     // its panels, and the checkpoint body already says so ("The page layout
     // is ready ... accept it to draw the issue"). Only the heading still read
-    // "Timeline Approval", over a strip captioned "0 of 11 pages drawn".
-    timeline_review: 'Page Layout Approval',
-    generating_video: 'Rendering Comic Pages',
-    video_review: 'Page Approval',
+    // like a timeline, over a strip captioned "0 of 11 pages drawn".
+    timeline_review: 'Page layout ready',
+    generating_video: 'Drawing the pages',
+    video_review: 'Pages ready',
   },
   trailer: {
     // A trailer's stage 1 runs world/story/enrich and stops: there is no
     // scene outline to approve, because the `cut` phase builds the containers
     // at stage 3. The first rung approves the world, the second the cut.
-    generating_assets: 'Building the World',
-    skeleton_review: 'World Approval',
-    generating_script: 'Building the Cut',
-    script_review: 'Cut Approval',
-    generating_video: 'Rendering the Trailer',
-    video_review: 'Trailer Review',
+    generating_assets: 'Building the world',
+    skeleton_review: 'World ready',
+    generating_script: 'Building the cut',
+    script_review: 'Cut ready',
+    generating_video: 'Rendering the trailer',
+    video_review: 'Trailer ready',
   },
 };
 
@@ -78,13 +85,13 @@ const SCOPE_GATE_LABELS: Record<string, Partial<Record<WorkflowGate, string>>> =
   comic: {
     // The authored layout, before any of it is drawn. The `video` gate below
     // approves the drawn pages; two different things to look at, so two names.
-    timeline: 'Page Layout Approval',
-    video: 'Page Review',
+    timeline: 'Page layout review',
+    video: 'Page review',
   },
   trailer: {
-    skeleton: 'World Approval',
-    script: 'Cut Approval',
-    video: 'Trailer Review',
+    skeleton: 'World review',
+    script: 'Cut review',
+    video: 'Trailer review',
   },
 };
 
@@ -113,16 +120,17 @@ export function gateLabelForScopes(
   return override || checkpointLabelForGate(gate);
 }
 
+/** Names for the jobs shown in the activity strip, one plain noun each. */
 export const PIPELINE_WORKER_NAMES = {
   /** Story Atom stage 1. The phase set is per-scope; see adapter.stage_phases. */
-  creativeOutline: 'Atom Outline',
-  atomOutline: 'Atom Outline',
-  creativeBuild: 'Spatial Scene Plan',
-  referencePopulate: 'Entity Reference Rendering',
-  scriptAuthoring: 'Script Authoring',
-  frameGeneration: 'Story Atom Frame Images',
-  videoGeneration: 'Film Render',
-  exportAssembly: 'Deliverable Assembly',
+  creativeOutline: 'Outline',
+  atomOutline: 'Outline',
+  creativeBuild: 'Scene plan',
+  referencePopulate: 'Reference images',
+  scriptAuthoring: 'Script',
+  frameGeneration: 'Frame images',
+  videoGeneration: 'Video render',
+  exportAssembly: 'Final package',
 } as const;
 
 /**
@@ -134,16 +142,17 @@ export function pipelineOperationCopy(value: string | null | undefined): string 
   const text = String(value ?? '').trim();
   if (!text) return '';
   return text
-    .replace(/Stage 2 frame authoring/gi, 'Building spatial scene plan')
-    .replace(/Stage 2 node-REP scene construction/gi, 'Building spatial scene plan')
-    .replace(/Stage 2 node-REP scene writers/gi, 'Building spatial scene plan')
-    .replace(/Stage 2 specialist cast\/prop bundles/gi, 'Completing entity placement')
-    .replace(/Stage 2 assembling creative output/gi, 'Finalizing spatial scene plan')
-    .replace(/Stage 2 frame contracts?/gi, 'spatial scene plan')
-    .replace(/node-REP frame contracts?/gi, 'spatial scene plan')
-    .replace(/Running spatial scene plan/gi, 'Building spatial scene plan')
-    .replace(/Running Stage 2/gi, 'Building the spatial scene plan')
-    .replace(/Building the shot list/gi, 'Solving the spatial scene graph')
+    .replace(/Stage 2 frame authoring/gi, 'Planning the scenes')
+    .replace(/Stage 2 node-REP scene construction/gi, 'Planning the scenes')
+    .replace(/Stage 2 node-REP scene writers/gi, 'Planning the scenes')
+    .replace(/Stage 2 specialist cast\/prop bundles/gi, 'Placing cast and props')
+    .replace(/Stage 2 assembling creative output/gi, 'Finishing the scene plan')
+    .replace(/Stage 2 frame contracts?/gi, 'scene plan')
+    .replace(/node-REP frame contracts?/gi, 'scene plan')
+    .replace(/spatial scene (plan|graph)/gi, 'scene plan')
+    .replace(/Running scene plan/gi, 'Planning the scenes')
+    .replace(/Running Stage 2/gi, 'Planning the scenes')
+    .replace(/Building the shot list/gi, 'Planning the scenes')
     // No phase list here: this rewrite is scope-blind, and stage 1 is not the
     // same set for every scope (adapter._SCOPE_STAGE_PHASES). A trailer stops
     // after `enrich` -- its containers come from the stage-3 `cut` -- so naming
@@ -151,17 +160,18 @@ export function pipelineOperationCopy(value: string | null | undefined): string 
     // which reads as a lost scope during exactly the checks meant to catch one.
     // The backend renders the accurate list when it knows the scope
     // (sidecar_pipeline_jobs.atom_outline_phase_list).
-    .replace(/Drafting the story outline/gi, 'Running Story Atom outline')
-    .replace(/Drafting the scene outline/gi, 'Running Story Atom outline')
-    .replace(/Outline Generation/g, 'Atom Outline')
-    .replace(/Creative Outline/g, 'Atom Outline')
+    .replace(/Drafting the story outline/gi, 'Writing the outline')
+    .replace(/Drafting the scene outline/gi, 'Writing the outline')
+    .replace(/Outline Generation/g, 'Outline')
+    .replace(/Creative Outline/g, 'Outline')
+    .replace(/Atom Outline/g, 'Outline')
     .replace(/skeleton_generation/g, 'atom_outline')
-    .replace(/Reference Image Populate/g, 'Entity Reference Rendering')
-    .replace(/reference image populate/gi, 'entity reference rendering')
-    .replace(/Frame Generation/g, 'Story Atom Frame Images')
-    .replace(/frame generation/gi, 'Story Atom frame image rendering')
-    .replace(/Video Generation/g, 'Film Render')
-    .replace(/video generation/gi, 'film rendering');
+    .replace(/Reference Image Populate/g, 'Reference images')
+    .replace(/reference image populate/gi, 'making reference images')
+    .replace(/Frame Generation/g, 'Frame images')
+    .replace(/frame generation/gi, 'drawing frames')
+    .replace(/Video Generation/g, 'Video render')
+    .replace(/video generation/gi, 'video rendering');
 }
 
 export function checkpointLabelForGate(gate: WorkflowGate | string): string {
@@ -310,19 +320,19 @@ export function isOutlineJobPending(status?: string | null): boolean {
  */
 export function humanizeWorkerFailure(message?: string | null): string {
   const raw = String(message || '').trim();
-  if (!raw) return 'The job stopped before it finished.';
+  if (!raw) return 'This stopped before it finished.';
   if (/UnicodeDecodeError|codec can't decode/i.test(raw)) {
-    return 'A source file could not be read as text. Check the uploaded source documents.';
+    return "One of your files couldn't be read. Check the files you uploaded.";
   }
   if (/no readable narrative source/i.test(raw)) {
-    return 'No readable story document was found. Add a .md, .txt, .pdf, or .docx source.';
+    return 'No readable story file was found. Upload a .md, .txt, .pdf, or .docx.';
   }
-  if (/timed out|timeout/i.test(raw)) return 'The job timed out before it finished.';
-  if (/quota|rate limit|429/i.test(raw)) return 'A provider rate limit stopped the job. Retry shortly.';
-  if (/insufficient credit|balance/i.test(raw)) return 'The job stopped for insufficient credits.';
+  if (/timed out|timeout/i.test(raw)) return 'This took too long and stopped. Try again.';
+  if (/quota|rate limit|429/i.test(raw)) return 'Things are busy right now. Try again in a minute.';
+  if (/insufficient credit|balance/i.test(raw)) return 'You ran out of credits. Add more to keep going.';
   // Unknown failure: keep it short and non-technical rather than leaking a
-  // traceback line. `exit 1` style text tells a member nothing actionable.
-  if (/Traceback|Error:|exit \d+/i.test(raw)) return 'The job stopped with an unexpected error.';
+  // traceback line. `exit 1` style text tells a customer nothing actionable.
+  if (/Traceback|Error:|exit \d+/i.test(raw)) return 'Something went wrong. Try again.';
   return raw;
 }
 
@@ -539,7 +549,7 @@ const SUB_PROGRESS_SENTINEL_KINDS: ReadonlySet<string> = new Set([
 export function subProgressKindLabel(kind: string): string {
   switch (kind) {
     case 'scenes_written': return 'scenes';
-    case 'frame_contracts': return 'frame contracts';
+    case 'frame_contracts': return 'shots';
     case 'reference_entities': return 'references';
     case 'frames_composed': return 'frames';
     case 'clips_rendered': return 'clips';

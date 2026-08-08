@@ -57,7 +57,7 @@ export function CreditsBadge({ onClick }: CreditsBadgeProps) {
     credits == null ? (loading ? '…' : '—') : formatCredits(balance);
   const title =
     credits == null
-      ? 'Wallet balance unavailable'
+      ? 'Balance unavailable right now'
       : `${formatCredits(balance, 2)} credits in wallet`;
 
   const className = [

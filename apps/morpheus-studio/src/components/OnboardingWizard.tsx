@@ -32,50 +32,50 @@ const creativityLevels: {
 }[] = [
   {
     level: 'strict',
-    name: 'Strict',
-    description: 'Follow the plan exactly. Maximum fidelity to your creative vision.',
+    name: 'Stick to it',
+    description: 'Match what you wrote, shot for shot.',
     icon: Lock,
     freedoms: [
-      'Exact shot composition matching the frame plan',
-      'Precise color grading per scene',
-      'Character continuity enforced',
+      'Shots framed the way you described them',
+      'Colour kept consistent scene to scene',
+      'Faces stay the same throughout',
     ],
     constraints: [
-      'No creative deviations from plan',
-      'Limited improvisation on set',
-      'Strict adherence to script',
+      'No changes to your plan',
+      'Little room to improvise',
+      'Follows the script closely',
     ],
   },
   {
     level: 'balanced',
     name: 'Balanced',
-    description: 'Follow the story with room for organic moments.',
+    description: 'Follow your story, with room to breathe.',
     icon: Scale,
     freedoms: [
-      'Minor framing adjustments allowed',
-      'Natural lighting variations',
-      'Subtle character expression freedom',
+      'Small framing changes allowed',
+      'Natural variation in the light',
+      'Some freedom in performances',
     ],
     constraints: [
-      'Core story beats preserved',
-      'Location integrity maintained',
-      'Dialogue timing respected',
+      'Your main story beats are kept',
+      'Locations stay recognisable',
+      'Dialogue timing is respected',
     ],
   },
   {
     level: 'creative',
-    name: 'Creative',
-    description: 'Keep the story, but allow creative reframes and interpretations.',
+    name: 'Surprise me',
+    description: 'Keep the story, but take the visuals further.',
     icon: Zap,
     freedoms: [
-      'Alternative shot angles explored',
-      'Creative color interpretations',
-      'Emphasis on mood over precision',
+      'New camera angles explored',
+      'Bolder use of colour',
+      'Mood favoured over exactness',
     ],
     constraints: [
-      'Narrative arc preserved',
-      'Character motivations intact',
-      'Scene transitions maintained',
+      'The arc of your story is kept',
+      'Characters keep their motivations',
+      'Scenes still connect the same way',
     ],
   },
 ];
@@ -364,7 +364,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
       }
 
       if (!bridgeService.isAvailable()) {
-        setSubmitError('Morpheus web runtime is unavailable. Check the deployment logs and try again.');
+        setSubmitError('Morpheus is not responding right now. Try again in a moment.');
         return;
       }
 
@@ -441,7 +441,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
             name: PIPELINE_WORKER_NAMES.creativeOutline,
             status: 'queued',
             progress: 0,
-            message: job.message || 'Preparing the creative outline, Bible, and scene packs...',
+            message: job.message || 'Working out the story and the scenes…',
           },
         ]);
         // Status only — the ProgressButton renders its "waiting" treatment for
@@ -451,7 +451,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
       } catch (error) {
         console.error('Failed to submit onboarding:', error);
         const message =
-          error instanceof Error ? error.message : 'Failed to submit onboarding.';
+          error instanceof Error ? error.message : 'Could not start this project. Try again.';
         setSubmitError(message);
         // Toast in addition to the inline banner because the wizard's
         // banner sits below the fold on small screens and the user is
@@ -476,7 +476,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
         setCurrentView('home');
       } catch (error) {
         console.error('Failed to return to projects:', error);
-        setSubmitError(error instanceof Error ? error.message : 'Failed to return to projects.');
+        setSubmitError(error instanceof Error ? error.message : 'Could not go back. Try again.');
       }
     }
   };
@@ -520,12 +520,12 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
       data-testid="onboarding-wizard"
     >
       <div className="wizard-header">
-        <span className="wizard-overline">Dream intake</span>
+        <span className="wizard-overline">New project</span>
         <h1 className="wizard-title">
-          {currentProject?.name || 'New Project'}
+          {currentProject?.name || 'Untitled project'}
         </h1>
         <p className="wizard-subtitle">
-          Prompt to film starts here: share the idea, script, or reference images.
+          Tell us what you want to make. An idea, a script, or a few images is enough.
         </p>
         <div className="wizard-progress">
           {[1, 2].map((stepNumber) => (
@@ -546,7 +546,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
           <div className="wizard-step">
             <div className="step-label">Step 1 of 2</div>
             <h2 className="step-title">
-              Share the dream
+              What are you making?
             </h2>
             
             <div className="wizard-stack">
@@ -561,7 +561,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
                   data-testid="onboarding-idea"
                   value={ideaText}
                   onChange={(e) => setIdeaText(e.target.value)}
-                  placeholder="Write the idea, paste a scene, describe the film, or drop reference images..."
+                  placeholder="Describe it, paste your script, or drop images in here."
                   className="story-intake-input"
                   style={{ minHeight: isMobile ? '150px' : '200px' }}
                 />
@@ -619,7 +619,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
                         <input
                           value={file.referenceLabel}
                           onChange={(event) => updateVisualReference(index, { referenceLabel: event.target.value })}
-                          placeholder="namebox"
+                          placeholder="Name this"
                           className="visual-reference-namebox"
                           aria-label={`Namebox for ${file.name}`}
                         />
@@ -709,7 +709,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
                       ) : null}
                     </span>
                     <span className="media-style-trigger-copy">
-                      <span className="media-style-trigger-kicker">Selected style</span>
+                      <span className="media-style-trigger-kicker">Look and feel</span>
                       <span className="media-style-trigger-name">{selectedStyle.name}</span>
                       <span className="media-style-trigger-description">{selectedStyle.description}</span>
                     </span>
@@ -735,14 +735,14 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
                       >
                         <div className="media-style-modal-header">
                           <div>
-                            <span className="wizard-field-label">Visual language</span>
-                            <h3 id="media-style-picker-title">Choose a media style</h3>
+                            <span className="wizard-field-label">Look and feel</span>
+                            <h3 id="media-style-picker-title">Pick a look</h3>
                           </div>
                           <button
                             type="button"
                             className="media-style-modal-close"
                             onClick={() => setShowMediaStylePicker(false)}
-                            aria-label="Close media style picker"
+                            aria-label="Close"
                           >
                             <X size={18} />
                           </button>
@@ -813,14 +813,14 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
           <div className="wizard-step">
             <div className="step-label">Step 2 of 2</div>
             <h2 className="step-title">
-              How should Morpheus dream with you?
+              How closely should we stick to it?
             </h2>
              <p className="wizard-step-copy">
-              Choose how closely Morpheus Wire should follow your script and references while turning language into visuals.
+              Pick what you are making, then how much room Morpheus has to interpret it.
              </p>
 
             <div className="scope-section" data-testid="onboarding-scope-selector">
-              <span className="wizard-field-label" id="onboarding-scope-label">Production scope</span>
+              <span className="wizard-field-label" id="onboarding-scope-label">What are you making?</span>
               <div className="scope-grid" role="radiogroup" aria-labelledby="onboarding-scope-label">
                 {PROJECT_SCOPE_OPTIONS.map((scope) => {
                   const Icon = scope.icon;
@@ -855,7 +855,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
                 })}
               </div>
               <p className="wizard-note">
-                Pick the deliverable this project makes. Each scope runs its own pipeline, so a project is one of them.
+                One per project — each is built a different way.
               </p>
             </div>
             
@@ -901,11 +901,11 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
           <div
             className="wizard-open-fee-note"
             data-testid="onboarding-open-fee"
-            title="A balance check only. Nothing is charged, held, or deducted to start a project — you pay for the generation you actually run."
+            title="We only check your balance. Nothing is charged until you render something."
           >
-            Starting a project needs a balance of at least{' '}
-            {Math.round(openMinimum.credits).toLocaleString('en-US')} CR
-            {openMinimum.usd > 0 ? ` (~$${openMinimum.usd.toFixed(2)})` : ''}. Nothing is deducted.
+            You need at least{' '}
+            {Math.round(openMinimum.credits).toLocaleString('en-US')} credits
+            {openMinimum.usd > 0 ? ` (about $${openMinimum.usd.toFixed(2)})` : ''} to start. Nothing is charged yet.
           </div>
         ) : null}
         <div className="wizard-actions">
@@ -916,7 +916,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
             onClick={() => void handleBack()}
             disabled={isSubmitting}
           >
-            {step === 1 ? 'Back to Projects' : 'Back'}
+            {step === 1 ? 'Back to projects' : 'Back'}
           </button>
           <button
             type="button"
@@ -930,10 +930,10 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
               isSubmitting ? (
                 <>
                   <Loader2 size={14} className="btn-spinner" />
-                  <span>Wiring the dream…</span>
+                  <span>Setting things up…</span>
                 </>
               ) : (
-                'Create Visual Plan'
+                'Start building'
               )
             ) : (
               'Next'

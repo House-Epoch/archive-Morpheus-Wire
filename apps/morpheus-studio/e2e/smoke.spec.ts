@@ -5,7 +5,7 @@ import { test, expect, Page } from '@playwright/test';
  *
  * Prerequisites:
  *   1. Local dev stack running (bin/local-dev.sh)
- *   2. Test user whitelisted in Supabase (allowed_emails table)
+ *   2. A test account that already exists in Supabase
  *   3. Environment variables set (or defaults used):
  *      - MORPHEUS_TEST_EMAIL    (default: test@morpheuswire.io)
  *      - MORPHEUS_TEST_PASSWORD (default: TestPass123!)
@@ -49,7 +49,7 @@ test.describe('@smoke Login Flow', () => {
     await expect(page.locator('input[type="email"]')).toBeVisible();
   });
 
-  test('successful login with whitelisted user', async ({ page }) => {
+  test('successful login with an existing account', async ({ page }) => {
     test.skip(!process.env.CI && !process.env.MORPHEUS_TEST_EMAIL, 'Skip: no test user configured');
     await login(page, TEST_EMAIL, TEST_PASSWORD);
     await expect(page.locator('text=Projects')).toBeVisible();

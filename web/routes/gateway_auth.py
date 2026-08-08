@@ -54,7 +54,6 @@ class GatewayAuthDependencies:
     supabase_rest_write: Callable[..., Awaitable[list[dict[str, Any]]]]
     supabase_admin_has_user: Callable[[str], Awaitable[bool]]
     fetch_access_grants: Callable[[str], Awaitable[list[dict[str, Any]]]]
-    fetch_latest_expired_trial_grant: Callable[[str], Awaitable[dict[str, Any] | None]]
     is_grant_active: Callable[[dict[str, Any]], bool]
     parse_datetime: Callable[[Any], datetime | None]
     now_utc: Callable[[], datetime]
@@ -201,22 +200,29 @@ async def redeem_trial_invite(
 
 
 async def auth_lookup(email: str, *, deps: GatewayAuthDependencies) -> dict[str, Any]:
+    """Answer the one question the sign-in form asks: new here, or returning?
+
+    Signup is open, so this no longer decides whether the email is allowed
+    in — only whether to show "sign in" or "create account". Access grants
+    are still reported because they carry trial windows and staff roles,
+    but an email without one is a perfectly ordinary new customer.
+    """
     normalized = deps.normalize_email(email)
     if not normalized:
-        raise HTTPException(status_code=400, detail="Email is required.")
+        raise HTTPException(status_code=400, detail="Enter an email address.")
 
     grants = await deps.fetch_access_grants(normalized)
     strongest_grant = grants[0] if grants else None
-    has_grant = bool(strongest_grant or normalized in deps.super_admin_emails)
-    expired_trial = None if has_grant else await deps.fetch_latest_expired_trial_grant(normalized)
-    has_account = await deps.supabase_admin_has_user(normalized) if has_grant else False
+    is_super_admin = normalized in deps.super_admin_emails
+    has_account = await deps.supabase_admin_has_user(normalized)
+    role = strongest_grant.get("role") if strongest_grant else ("super_admin" if is_super_admin else None)
     return {
         "email": normalized,
-        "hasGrant": has_grant,
+        "hasGrant": bool(strongest_grant or is_super_admin),
         "hasAccount": has_account,
-        "role": strongest_grant.get("role") if strongest_grant else ("trial" if expired_trial else ("super_admin" if normalized in deps.super_admin_emails else None)),
-        "grantExpiresAt": strongest_grant.get("expires_at") if strongest_grant else (expired_trial.get("expires_at") if expired_trial else None),
-        "recommendedFlow": "credentials" if has_grant else "invite_only",
+        "role": role,
+        "grantExpiresAt": strongest_grant.get("expires_at") if strongest_grant else None,
+        "recommendedFlow": "sign_in" if has_account else "sign_up",
     }
 
 

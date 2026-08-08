@@ -219,7 +219,7 @@ export function HomeScreen() {
         );
       } catch (err) {
         console.error('rename failed:', err);
-        setActionError('Could not rename project. Try again.');
+        setActionError('Could not rename this project. Try again.');
       }
     },
     [renameDraft],
@@ -252,7 +252,7 @@ export function HomeScreen() {
       // "progress the project further" is actionable, "could not regenerate"
       // just looks broken.
       const detail = err instanceof Error ? err.message.trim() : '';
-      setActionError(detail || 'Could not regenerate project cover.');
+      setActionError(detail || 'Could not make a new cover. Try again.');
     } finally {
       setRegeneratingCoverId(null);
     }
@@ -268,7 +268,7 @@ export function HomeScreen() {
   const handleCoverUpload = useCallback(
     async (projectId: string, file: File) => {
       if (!file.type.startsWith('image/')) {
-        setActionError('Cover must be an image file.');
+        setActionError('Pick an image file for the cover.');
         return;
       }
       setActionError(null);
@@ -293,7 +293,7 @@ export function HomeScreen() {
         );
       } catch (err) {
         console.error('cover upload failed:', err);
-        setActionError('Could not upload cover image.');
+        setActionError('Could not upload that cover. Try again.');
       } finally {
         setUploadingCoverId(null);
         setCoverDragOverId(null);
@@ -425,7 +425,7 @@ export function HomeScreen() {
         console.error('Failed to load Morpheus projects:', error);
         if (!cancelled) {
           if (surfaceErrors) {
-            setActionError('Failed to load web projects.');
+            setActionError('Could not load your projects. Refresh to try again.');
           }
           setDisplayProjects(
             bridgeService.isAvailable() ? [] : withoutPendingDeletes(projectsRef.current),
@@ -496,7 +496,7 @@ export function HomeScreen() {
       return;
     }
     if (!bridgeService.isAvailable()) {
-      setActionError('Morpheus web runtime is unavailable. Check the deployment logs and try again.');
+      setActionError('Morpheus is not responding right now. Try again in a moment.');
       return;
     }
     setIsCreatingProject(true);
@@ -520,7 +520,7 @@ export function HomeScreen() {
         beatBudget: 'auto',
       });
       if (!created) {
-        setActionError('Project creation returned no project. Restart Morpheus and try again.');
+        setActionError('That project did not get created. Try again.');
         return;
       }
       // Project row exists — surface it immediately and close the modal so a
@@ -539,7 +539,7 @@ export function HomeScreen() {
         const selected = await bridgeService.selectProject(created.id);
         if (!selected) {
           setActionError(
-            'Project was created but the runtime failed to start. Open it from the list to retry.',
+            'Your project was created but did not open. Open it from the list below.',
           );
           return;
         }
@@ -550,7 +550,7 @@ export function HomeScreen() {
       }
     } catch (error) {
       console.error('Failed to create Morpheus project:', error);
-      setActionError(error instanceof Error ? error.message : 'Failed to create project.');
+      setActionError(error instanceof Error ? error.message : 'Could not create that project. Try again.');
     } finally {
       setIsCreatingProject(false);
     }
@@ -623,7 +623,7 @@ export function HomeScreen() {
             description:
               outcome.error instanceof Error
                 ? `${outcome.error.message} — the project is back in your directory.`
-                : 'The project is back in your directory. Try again.',
+                : 'The project is back in your list. Try again.',
           });
         },
         onBatchSettled: (outcomes) => {
@@ -694,7 +694,7 @@ export function HomeScreen() {
     }
     setActionError(null);
     if (!bridgeService.isAvailable()) {
-      setActionError('Morpheus web runtime is unavailable. Check the deployment logs and try again.');
+      setActionError('Morpheus is not responding right now. Try again in a moment.');
       return;
     }
     // Navigate to ProjectWorkspace immediately so the user sees the
@@ -724,12 +724,12 @@ export function HomeScreen() {
     try {
       const selected = await bridgeService.selectProject(project.id);
       if (!selected) {
-        restoreHomeWithError('Project runtime failed to start. Check the deployment logs and try again.');
+        restoreHomeWithError('That project would not open. Try again in a moment.');
         return;
       }
     } catch (error) {
       console.error('Failed to select Morpheus project:', error);
-      restoreHomeWithError(error instanceof Error ? error.message : 'Failed to open project.');
+      restoreHomeWithError(error instanceof Error ? error.message : 'That project would not open. Try again.');
     } finally {
       setOpeningProjectId(null);
     }
@@ -840,7 +840,7 @@ export function HomeScreen() {
   const projectSummary = (project: Project) =>
     project.description ||
     project.coverSummary ||
-    'Open the workspace to keep turning the idea into scenes, entities, script, frames, and film.';
+    'Open this project to keep building it out.';
 
   // Stat counts retired with the old "Creation pulse" panel — recompute
   // here only if a future surface re-introduces them.
@@ -970,7 +970,7 @@ export function HomeScreen() {
           <div className="directory-project-card-manage-overlay" data-testid={`project-card-manage-${project.id}`}>
             <label
               className={`directory-project-card-select${isSelected ? ' is-selected' : ''}`}
-              title="Select for bulk delete"
+              title="Select to delete"
               onClick={(e) => e.stopPropagation()}
             >
               <input
@@ -1035,7 +1035,7 @@ export function HomeScreen() {
                 e.stopPropagation();
                 handleShareProject(project);
               }}
-              title="Share a view-only link to this project"
+              title="Share a view-only link"
             >
               <LinkIcon size={14} />
               <span>Share</span>
@@ -1056,7 +1056,7 @@ export function HomeScreen() {
             </button>
 
             {isDragOver ? (
-              <div className="directory-project-card-drop-hint">Drop image to set cover</div>
+              <div className="directory-project-card-drop-hint">Drop an image to use as the cover</div>
             ) : null}
           </div>
         ) : null}
@@ -1073,8 +1073,8 @@ export function HomeScreen() {
           data-testid="home-projects-loading"
         >
           <LoadingScreen
-            message="Loading your prompt-to-film workspace, reference worlds, and recent visual projects."
-            bottomNote="Morpheus Wire · Project library · Visual projects"
+            message="Loading your projects."
+            bottomNote="Morpheus Wire · Dream · Prompt · See"
             totalDurationSeconds={HOME_SPLASH_MIN_DURATION_MS / 1000}
           />
         </div>
@@ -1120,7 +1120,7 @@ export function HomeScreen() {
 
             {/* CENTER: project description + Open workspace CTA. */}
             <div className="directory-feature-description glass-panel">
-              <span className="directory-feature-kicker">Keep shaping the dream</span>
+              <span className="directory-feature-kicker">Pick up where you left off</span>
               <h2 className="directory-feature-title">{projectDisplayName(featuredProject)}</h2>
               <p className="directory-feature-summary">{projectSummary(featuredProject)}</p>
               <div className="directory-feature-meta">
@@ -1145,11 +1145,11 @@ export function HomeScreen() {
                 {openingProjectId === featuredProject.id ? (
                   <>
                     <Loader2 size={14} className="btn-spinner" />
-                    Opening film workspace…
+                    Opening…
                   </>
                 ) : (
                   <>
-                    Open film workspace
+                    Open project
                     <ArrowRight size={14} />
                   </>
                 )}
@@ -1198,9 +1198,9 @@ export function HomeScreen() {
               </div>
             ) : (
               <div className="directory-empty-state glass-panel">
-            <span className="workspace-empty-kicker">Dream queue empty</span>
+            <span className="workspace-empty-kicker">Nothing here yet</span>
             <h2>Start with an idea.</h2>
-            <p>Share a prompt, script, or reference images. Morpheus Wire will create the first visual workspace from there.</p>
+            <p>Bring a prompt, a script, or a few reference images. Morpheus builds the rest around it.</p>
             <div className="directory-empty-actions">
               <button type="button" className="btn-accent" onClick={openCreateProjectModal}>
                 <Plus size={15} />
@@ -1215,7 +1215,7 @@ export function HomeScreen() {
             <section className={`directory-recent-section glass-panel${isManageMode ? ' is-managing' : ''}`}>
           <div className="directory-section-header">
             <div>
-              <span className="section-kicker">All Projects</span>
+              <span className="section-kicker">All projects</span>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               {isManageMode && selectedProjectIds.size > 0 ? (
@@ -1239,7 +1239,7 @@ export function HomeScreen() {
                   setIsManageMode((v) => !v);
                 }}
                 data-testid="home-manage-projects-toggle"
-                title={isManageMode ? 'Exit manage mode' : 'Manage projects'}
+                title={isManageMode ? 'Finish managing' : 'Rename, share or delete projects'}
               >
                 {isManageMode ? 'Done' : 'Manage projects'}
               </button>
@@ -1299,7 +1299,7 @@ export function HomeScreen() {
             </>
           ) : featuredProject ? (
             <div className="directory-recent-empty">
-              <p>The featured project is currently the only project in the directory.</p>
+              <p>This is your only project so far.</p>
             </div>
           ) : null}
             </section>
@@ -1331,7 +1331,7 @@ export function HomeScreen() {
             }}
           >
             <div className="modal-header">
-              <h3 className="modal-title">Start a Morpheus Wire project</h3>
+              <h3 className="modal-title">New project</h3>
               <p className="modal-subtitle">
                 Name the dream first. You will add the idea, script, and reference images next.
               </p>
@@ -1381,7 +1381,7 @@ export function HomeScreen() {
                     <span>Creating…</span>
                   </>
                 ) : (
-                  'Start Project'
+                  'Create project'
                 )}
               </button>
             </div>

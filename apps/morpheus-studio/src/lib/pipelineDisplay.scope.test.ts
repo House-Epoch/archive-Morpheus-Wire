@@ -13,30 +13,30 @@ import {
 
 describe('statusLabelForScopes', () => {
   it('renames the render stage and its gate for a comic', () => {
-    expect(statusLabelForScopes('generating_video', ['comic'])).toBe('Rendering Comic Pages');
-    expect(statusLabelForScopes('video_review', ['comic'])).toBe('Page Approval');
+    expect(statusLabelForScopes('generating_video', ['comic'])).toBe('Drawing the pages');
+    expect(statusLabelForScopes('video_review', ['comic'])).toBe('Pages ready');
   });
 
   it('names the cut for a trailer', () => {
-    expect(statusLabelForScopes('generating_script', ['trailer'])).toBe('Building the Cut');
-    expect(statusLabelForScopes('generating_video', ['trailer'])).toBe('Rendering the Trailer');
+    expect(statusLabelForScopes('generating_script', ['trailer'])).toBe('Building the cut');
+    expect(statusLabelForScopes('generating_video', ['trailer'])).toBe('Rendering the trailer');
   });
 
   it('approves a world, not an outline, at a trailer first rung', () => {
     // A trailer's stage 1 runs world/story/enrich and stops — the `cut` phase
     // builds its containers at stage 3 — so there is no scene outline to
-    // approve here. Calling the rung "Outline Approval" described a pass the
-    // scope never runs.
-    expect(statusLabelForScopes('generating_assets', ['trailer'])).toBe('Building the World');
-    expect(statusLabelForScopes('skeleton_review', ['trailer'])).toBe('World Approval');
+    // approve here. Calling the rung an outline described a pass the scope
+    // never runs.
+    expect(statusLabelForScopes('generating_assets', ['trailer'])).toBe('Building the world');
+    expect(statusLabelForScopes('skeleton_review', ['trailer'])).toBe('World ready');
   });
 
   it('reviews a page layout, not a timeline, at a comic stage-5 rung', () => {
     // A comic has no timeline — the workspace draws a page strip there, and
     // the checkpoint body already reads "The page layout is ready ... accept
-    // it to draw the issue". Only the heading still said "Timeline Approval",
-    // over a strip captioned "0 of 11 pages drawn" (live 2026-08-05).
-    expect(statusLabelForScopes('timeline_review', ['comic'])).toBe('Page Layout Approval');
+    // it to draw the issue". Only the heading still named a timeline, over a
+    // strip captioned "0 of 11 pages drawn" (live 2026-08-05).
+    expect(statusLabelForScopes('timeline_review', ['comic'])).toBe('Page layout ready');
     // A trailer does render a timeline of clips, so it keeps the default.
     expect(statusLabelForScopes('timeline_review', ['trailer'])).toBe(
       PROJECT_STATUS_LABELS.timeline_review,
@@ -66,29 +66,29 @@ describe('statusLabelForScopes', () => {
   });
 
   it('ignores casing and padding in the scope list', () => {
-    expect(statusLabelForScopes('generating_video', [' Comic '])).toBe('Rendering Comic Pages');
+    expect(statusLabelForScopes('generating_video', [' Comic '])).toBe('Drawing the pages');
   });
 
   it('treats a repeated scope as a single scope', () => {
     expect(statusLabelForScopes('generating_video', ['comic', 'comic'])).toBe(
-      'Rendering Comic Pages',
+      'Drawing the pages',
     );
   });
 });
 
 describe('gateLabelForScopes', () => {
   it('approves a page for a comic and a cut for a trailer', () => {
-    expect(gateLabelForScopes('video', ['comic'])).toBe('Page Review');
-    expect(gateLabelForScopes('script', ['trailer'])).toBe('Cut Approval');
-    expect(gateLabelForScopes('video', ['trailer'])).toBe('Trailer Review');
+    expect(gateLabelForScopes('video', ['comic'])).toBe('Page review');
+    expect(gateLabelForScopes('script', ['trailer'])).toBe('Cut review');
+    expect(gateLabelForScopes('video', ['trailer'])).toBe('Trailer review');
   });
 
   it('approves the world at a trailer first gate', () => {
-    expect(gateLabelForScopes('skeleton', ['trailer'])).toBe('World Approval');
+    expect(gateLabelForScopes('skeleton', ['trailer'])).toBe('World review');
   });
 
   it('approves a page layout at a comic stage-5 gate', () => {
-    expect(gateLabelForScopes('timeline', ['comic'])).toBe('Page Layout Approval');
+    expect(gateLabelForScopes('timeline', ['comic'])).toBe('Page layout review');
     // Distinct from the `video` gate above: that one approves drawn pages,
     // this one the layout they will be drawn from.
     expect(gateLabelForScopes('timeline', ['trailer'])).toBe(
@@ -97,10 +97,10 @@ describe('gateLabelForScopes', () => {
   });
 
   it('keeps the default gate labels elsewhere', () => {
-    expect(gateLabelForScopes('video', ['film'])).toBe('Film Review');
-    expect(gateLabelForScopes('skeleton', ['comic'])).toBe('Outline Approval');
-    expect(gateLabelForScopes('skeleton', ['film'])).toBe('Outline Approval');
-    expect(gateLabelForScopes('references', ['trailer'])).toBe('Reference Approval');
+    expect(gateLabelForScopes('video', ['film'])).toBe('Final review');
+    expect(gateLabelForScopes('skeleton', ['comic'])).toBe('Outline review');
+    expect(gateLabelForScopes('skeleton', ['film'])).toBe('Outline review');
+    expect(gateLabelForScopes('references', ['trailer'])).toBe('Reference review');
   });
 
   it('still humanizes an unknown gate rather than dropping it', () => {

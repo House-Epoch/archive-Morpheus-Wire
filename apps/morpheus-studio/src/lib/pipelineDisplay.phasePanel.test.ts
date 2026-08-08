@@ -21,22 +21,22 @@ describe('humanizeWorkerFailure', () => {
   it('never leaks a raw decode error to a member', () => {
     const copy = humanizeWorkerFailure(failedOutlineWorker.message);
     expect(copy).not.toMatch(/UnicodeDecodeError|0x89|utf-8/i);
-    expect(copy).toMatch(/source file could not be read as text/i);
+    expect(copy).toMatch(/one of your files couldn't be read/i);
   });
 
   it('maps the new phase-0 guard message', () => {
     expect(
       humanizeWorkerFailure('ValueError: onboarding sourceFiles declares no readable narrative source (1 entry)'),
-    ).toMatch(/No readable story document/i);
+    ).toMatch(/No readable story file/i);
   });
 
   it('collapses unknown tracebacks instead of showing them', () => {
     const copy = humanizeWorkerFailure('Traceback (most recent call last): ... RuntimeError: boom');
-    expect(copy).toBe('The job stopped with an unexpected error.');
+    expect(copy).toBe('Something went wrong. Try again.');
   });
 
   it('falls back to a plain sentence when there is no message', () => {
-    expect(humanizeWorkerFailure(null)).toBe('The job stopped before it finished.');
+    expect(humanizeWorkerFailure(null)).toBe('This stopped before it finished.');
   });
 });
 
@@ -50,7 +50,7 @@ describe('phasePanelState', () => {
       hasContent: false,
     });
     expect(state.kind).toBe('failed');
-    expect(state.reason).toMatch(/source file could not be read as text/i);
+    expect(state.reason).toMatch(/one of your files couldn't be read/i);
   });
 
   it('still reports pending while the job is actually running', () => {

@@ -20,15 +20,17 @@ export interface AuthRuntimeConfig {
 
 export interface AuthEmailLookup {
   email: string;
+  // An access grant carries a trial window or a staff role. Signup is open,
+  // so most accounts have none — this is extra detail, never a gate.
   hasGrant: boolean;
-  // True when an auth.users row exists for this email. Whitelisted users
-  // who never completed signup return hasGrant=true, hasAccount=false —
-  // forgot-password silently no-ops for that combination, so the UI
-  // routes them to sign-up instead.
+  // True when this email already has an account. This is what decides
+  // between the sign-in and create-account forms: forgot-password silently
+  // no-ops for an email with no account, so sending those users to reset
+  // would be a dead end.
   hasAccount: boolean;
   role: AuthViewerRole | null;
   grantExpiresAt: string | null;
-  recommendedFlow: 'credentials' | 'invite_only';
+  recommendedFlow: 'sign_in' | 'sign_up';
 }
 
 export interface AuthViewerState {

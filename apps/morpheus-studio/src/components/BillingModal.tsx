@@ -53,18 +53,18 @@ type Phase = 'browse' | 'pay' | 'done';
 const FEATURED_TIER_ID = 'creator';
 
 const TXN_LABELS: Record<string, string> = {
-  pack_purchase: 'Credit pack purchase',
-  subscription_grant: 'Monthly plan credits',
+  pack_purchase: 'Credits bought',
+  subscription_grant: 'Monthly credits',
   trial_grant: 'Trial credits',
-  job_hold: 'Generation hold',
-  job_settle: 'Generation charge',
+  job_hold: 'Set aside for a render',
+  job_settle: 'Render charge',
   job_refund: 'Refund',
   refund: 'Refund',
-  hold_release: 'Hold refund',
+  hold_release: 'Returned to your balance',
   // Historical only. Opening a project now just checks the balance and moves
   // nothing (core/economy.require_project_open_balance), so no new rows of this
   // kind are written — but old reserves still sit in ledgers and need a label.
-  project_open: 'Project reserve (legacy)',
+  project_open: 'Set aside for a project',
   expiry: 'Credits expired',
   manual_grant: 'Credits granted',
   admin_grant: 'Credits granted',
@@ -128,12 +128,12 @@ function formatPeriodDate(iso: string): string {
 // Mirrors the pipeline phase vocabulary used by the worker's usage_jobs rows
 // (phase = "phase_N"). Unknown phases fall back to a prettified job key.
 const USAGE_PHASE_LABELS: Record<string, string> = {
-  phase_1: 'Script parsing',
-  phase_2: 'Frame enrichment',
-  phase_3: 'Prompt direction',
-  phase_4: 'Reference imagery',
-  phase_5: 'Frame composition',
-  phase_6: 'Video generation',
+  phase_1: 'Reading your script',
+  phase_2: 'Filling in the shots',
+  phase_3: 'Directing the shots',
+  phase_4: 'Reference images',
+  phase_5: 'Frame images',
+  phase_6: 'Video',
 };
 
 // Worker job keys → human stage names (mirrors core/economy.py STAGE_LABELS).
@@ -141,9 +141,9 @@ const USAGE_JOB_KEY_LABELS: Record<string, string> = {
   reference_build: 'Reference renders',
   frame_generation: 'Frame renders',
   video_generation: 'Video renders',
-  script_generation: 'Script generation',
+  script_generation: 'Script',
   page_generation: 'Page renders',
-  skeleton_generation: 'Story outline',
+  skeleton_generation: 'Outline',
   entity_generation: 'Cast & locations',
 };
 
@@ -306,7 +306,7 @@ export default function BillingModal() {
           ? await createPackCheckout(id, opts)
           : await createSubscriptionCheckout(id, opts);
         if (!session.client_secret || !session.publishable_key) {
-          throw new Error('Checkout could not be started');
+          throw new Error("We couldn't open checkout. Try again.");
         }
         setCheckout({
           clientSecret: session.client_secret,
@@ -315,7 +315,7 @@ export default function BillingModal() {
         });
         setPhase('pay');
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Checkout failed');
+        setError(err instanceof Error ? err.message : "Checkout didn't go through. Try again.");
       } finally {
         setBusyId(null);
       }
@@ -335,7 +335,7 @@ export default function BillingModal() {
             setPhase('done');
             refreshBalance();
           } else if (order.status === 'failed' || order.status === 'cancelled') {
-            setError(order.failure_reason || 'Payment was not completed');
+            setError(order.failure_reason || 'That payment did not go through.');
             setPhase('browse');
           } else if (attempts < 20) {
             pollRef.current = window.setTimeout(poll, 1200);
@@ -352,7 +352,7 @@ export default function BillingModal() {
             // The card may already be charged; going silent here parked the
             // UI on the checkout frame forever and invited a re-purchase.
             setError(
-              'Payment submitted, but confirming it is taking longer than expected. Your balance will update automatically — do not purchase again.',
+              'Payment received. Confirming is taking a moment — your balance will update on its own, so please do not pay again.',
             );
             setPhase('browse');
           }
@@ -370,7 +370,7 @@ export default function BillingModal() {
       setConfirmCancel(false);
       refreshBalance();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to cancel subscription');
+      setError(err instanceof Error ? err.message : 'Could not cancel your plan. Try again.');
     } finally {
       setCancelling(false);
     }
@@ -385,7 +385,7 @@ export default function BillingModal() {
 
   const renderTab = () => {
     if (!accessToken) {
-      return <p className="billing-muted" style={{ padding: '24px 0' }}>Sign in to view billing and purchase credits.</p>;
+      return <p className="billing-muted" style={{ padding: '24px 0' }}>Sign in to see your billing and buy credits.</p>;
     }
     if (tab === 'usage') return renderUsage();
     if (loading) {
@@ -405,8 +405,11 @@ export default function BillingModal() {
         </div>
         {balance?.usd_per_credit ? (
           <div className="billing-muted" style={{ marginTop: 4 }}>
-            ≈ ${((balance.balance_credits ?? 0) * balance.usd_per_credit).toFixed(2)} at your tier
-            (${balance.usd_per_credit.toFixed(4)}/credit)
+            {`About $${((balance.balance_credits ?? 0) * balance.usd_per_credit).toFixed(2)} · $${
+              balance.usd_per_credit >= 0.01
+                ? balance.usd_per_credit.toFixed(2)
+                : balance.usd_per_credit.toFixed(4)
+            } per credit`}
           </div>
         ) : null}
         <div className="billing-lifetime">
@@ -428,9 +431,9 @@ export default function BillingModal() {
         </button>
       </div>
 
-      <div className="billing-section-label">Transaction history</div>
+      <div className="billing-section-label">History</div>
       {transactions.length === 0 ? (
-        <p className="billing-muted">No transactions yet.</p>
+        <p className="billing-muted">Nothing here yet.</p>
       ) : (
         <div>
           {transactions.map((txn) => {
@@ -475,7 +478,7 @@ export default function BillingModal() {
             <span className="billing-usage-tile-sub">credits · {summary?.month_jobs ?? 0} jobs</span>
           </div>
           <div className="billing-usage-tile">
-            <span className="billing-stat-label">API cost</span>
+            <span className="billing-stat-label">Render cost</span>
             <span className="billing-usage-tile-value">${(summary?.month_cost_usd ?? 0).toFixed(2)}</span>
             <span className="billing-usage-tile-sub">this month</span>
           </div>
@@ -486,11 +489,10 @@ export default function BillingModal() {
           </div>
         </div>
 
-        <div className="billing-section-label">Per-job breakdown</div>
+        <div className="billing-section-label">What you spent it on</div>
         {!usage || usage.jobs.length === 0 ? (
           <p className="billing-muted">
-            No jobs yet. Costs are tracked per pipeline run — token usage and
-            credits will appear here after your first generation.
+            Nothing yet. Once you render something, what it cost shows up here.
           </p>
         ) : (
           <div>
@@ -512,7 +514,7 @@ export default function BillingModal() {
                       {job.total_tokens > 0 ? ` · ${formatTokens(job.total_tokens)} tokens` : ''}
                       {job.media_calls > 0 ? ` · ${job.media_calls} media` : ''}
                     </div>
-                    <div className="billing-txn-desc">API cost ${job.cost_usd.toFixed(3)}</div>
+                    <div className="billing-txn-desc">Render cost ${job.cost_usd.toFixed(3)}</div>
                   </div>
                   <div className="billing-usage-charge">
                     {job.hold_status === 'held' ? (
@@ -553,7 +555,7 @@ export default function BillingModal() {
       return (
         <>
           {error ? <div className="billing-error">{error}</div> : null}
-          <p className="billing-muted">No credit packs available.</p>
+          <p className="billing-muted">No credit packs right now.</p>
         </>
       );
     }
@@ -580,7 +582,7 @@ export default function BillingModal() {
         type="button"
         className="billing-btn billing-btn-accent"
         disabled={busyId !== null || paymentsEnabled === false}
-        title={paymentsEnabled === false ? 'Purchases open after alpha — credits are granted by the team for now.' : undefined}
+        title={paymentsEnabled === false ? 'Buying credits is temporarily unavailable.' : undefined}
         onClick={() => startCheckout('pack', pack.id)}
       >
         {busyId === pack.id ? <Loader2 size={14} className="billing-spin" /> : <Zap size={14} />} Buy
@@ -683,13 +685,13 @@ export default function BillingModal() {
       ) : (
         <p className="billing-muted" style={{ marginBottom: 14 }}>
           {balance?.tier_id === 'trial'
-            ? 'You are on the trial plan. Subscribe to unlock lower markup and monthly credits.'
-            : 'No active subscription. Subscribe to unlock lower markup rates and monthly credits.'}
+            ? 'You are on the free trial. Pick a plan for better rates and credits every month.'
+            : 'You are not on a plan yet. Pick one for better rates and credits every month.'}
         </p>
       )}
 
       {tiers.length === 0 ? (
-        <p className="billing-muted">No subscription plans available.</p>
+        <p className="billing-muted">No plans right now.</p>
       ) : (
         <div className="billing-grid">
           {tiers.map((tier) => {
@@ -720,7 +722,7 @@ export default function BillingModal() {
                     type="button"
                     className={`billing-btn ${isFeatured ? 'billing-btn-accent' : 'billing-btn-ghost'}`}
                     disabled={busyId !== null || paymentsEnabled === false}
-                    title={paymentsEnabled === false ? 'Subscriptions open after alpha.' : undefined}
+                    title={paymentsEnabled === false ? 'Plans are temporarily unavailable.' : undefined}
                     onClick={() => startCheckout('subscription', tier.id)}
                   >
                     {busyId === tier.id ? <Loader2 size={14} className="billing-spin" /> : <Sparkles size={14} />}
@@ -777,7 +779,7 @@ export default function BillingModal() {
           <>
             <div className="billing-header">
               <div className="billing-eyebrow">Morpheus Wire</div>
-              <h2 className="billing-title">Billing &amp; Credits</h2>
+              <h2 className="billing-title">Billing</h2>
               {balance && tab !== 'wallet' ? (
                 <div className="billing-balance-pill">
                   <Wallet size={14} />

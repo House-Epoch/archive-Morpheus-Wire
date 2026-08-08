@@ -60,7 +60,12 @@ export async function fetchAuthConfig(): Promise<AuthRuntimeConfig> {
   return fetchJson<AuthRuntimeConfig>('/auth/config');
 }
 
-export async function lookupWhitelistAccess(email: string): Promise<AuthEmailLookup> {
+/**
+ * Ask whether this email already has an account, so the form can open on
+ * "sign in" or "create account". Signup is open — this never decides
+ * whether someone is allowed in.
+ */
+export async function lookupAccountStatus(email: string): Promise<AuthEmailLookup> {
   const params = new URLSearchParams({ email });
   return fetchJson<AuthEmailLookup>(`/auth/lookup?${params.toString()}`);
 }
@@ -80,29 +85,6 @@ export interface TrialInviteRedeemResult {
 
 export async function redeemTrialInvite(payload: TrialInviteRedeemPayload): Promise<TrialInviteRedeemResult> {
   return fetchJson<TrialInviteRedeemResult>('/auth/trial-invite/redeem', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-}
-
-export interface BetaAccessRequestPayload {
-  email: string;
-  name?: string | null;
-  company?: string | null;
-  interest?: string | null;
-  source_role?: string | null;
-}
-
-/**
- * Public-form ingress: capture a non-whitelisted user's email so an
- * operator can review + invite. Hits the gateway endpoint that lands
- * in `beta_signups`. Errors are surfaced to the caller — the form
- * UI swallows failures with a toast since a duplicate or transient
- * fail shouldn't block the user.
- */
-export async function requestBetaAccess(payload: BetaAccessRequestPayload): Promise<void> {
-  await fetchJson<{ ok: boolean }>('/api/access/request-beta', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),

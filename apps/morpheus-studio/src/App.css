@@ -5357,13 +5357,13 @@
 .navigation {
   position: fixed;
   top: 18px;
-  left: 20px;
-  right: 20px;
+  left: var(--shell-gutter);
+  right: var(--shell-gutter);
   z-index: 120;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 16px;
+  gap: var(--space-4);
   height: 64px;
   min-height: 64px;
   padding: 0 18px;
@@ -5956,11 +5956,11 @@ button.nav-project-spend:hover {
 }
 
 .nav-profile-section {
-  padding: 8px 8px 2px;
+  padding: var(--space-3) var(--space-2) var(--space-1);
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 8.5px;
+  font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--text-muted);
   user-select: none;
@@ -7077,7 +7077,10 @@ button.nav-project-spend:hover {
   display: flex;
   align-items: end;
   justify-content: space-between;
-  gap: 20px;
+  /* Title and its actions wrap onto separate rows instead of crowding
+     into one line that neither of them fits on. */
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-5);
 }
 
 .project-directory-title {
@@ -8378,9 +8381,27 @@ button.nav-project-spend:hover {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 18px;
+  padding: var(--space-5);
   background: rgba(2, 6, 10, 0.72);
   backdrop-filter: blur(18px);
+  /* A dialog taller than a short window (laptop, phone in landscape) used
+     to be clipped with no way to reach its buttons. Let the overlay
+     scroll, and cap the dialog to the window it sits in. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Whatever class a dialog uses, it is capped to the window it sits in
+   rather than running off the bottom. Scrolling is left to each dialog:
+   most already manage their own (the billing modal scrolls its body, not
+   its frame), so forcing it here would double the scrollbars. */
+.modal-overlay > * {
+  max-height: calc(100dvh - (2 * var(--space-5)));
+}
+
+/* The one overlay child with no scroll of its own. */
+.modal-overlay > .admin-console-card {
+  overflow-y: auto;
 }
 
 .modal-content,
@@ -8388,7 +8409,8 @@ button.nav-project-spend:hover {
   width: 100%;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: hidden auto;
+  max-height: calc(100dvh - (2 * var(--space-5)));
   background: linear-gradient(180deg, rgba(14, 22, 34, 0.96), rgba(7, 12, 18, 0.98));
   border: 1px solid var(--border-subtle);
   border-radius: 30px;
@@ -8397,7 +8419,7 @@ button.nav-project-spend:hover {
 
 .modal-content {
   max-width: 520px;
-  padding: 28px;
+  padding: var(--space-6);
 }
 
 /* Delete-project confirmation dialog. Uses the same glass panel as
@@ -8406,14 +8428,16 @@ button.nav-project-spend:hover {
 .modal-dialog {
   width: 100%;
   max-width: 460px;
-  padding: 24px 26px;
+  max-height: calc(100dvh - (2 * var(--space-5)));
+  overflow-y: auto;
+  padding: var(--space-6);
   background: linear-gradient(180deg, rgba(14, 22, 34, 0.96), rgba(7, 12, 18, 0.98));
   border: 1px solid var(--border-subtle);
   border-radius: 20px;
   box-shadow: var(--shadow-panel);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-3);
 }
 
 .modal-dialog-danger {
@@ -8637,7 +8661,7 @@ button.nav-project-spend:hover {
 /* Workspace */
 .project-workspace-shell {
   position: relative;
-  padding: 0 20px 20px;
+  padding: 0 var(--shell-gutter) var(--shell-gutter);
 }
 
 .project-workspace,
@@ -8697,11 +8721,19 @@ button.nav-project-spend:hover {
 
 .detail-tabs {
   display: flex;
-  gap: 8px;
-  padding: 14px;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--border-subtle);
   overflow-x: auto;
+  /* The strip scrolls sideways, so its tabs must keep their own width
+     rather than being squeezed to fit — squeezing is what turned the
+     labels into unreadable slivers on a narrow panel. */
+  flex-wrap: nowrap;
   scrollbar-width: none;
+}
+
+.detail-tabs > * {
+  flex: 0 0 auto;
 }
 
 .detail-tabs::-webkit-scrollbar {
@@ -8710,16 +8742,18 @@ button.nav-project-spend:hover {
 
 .tab {
   min-height: 38px;
-  padding: 0 14px;
+  padding: 0 var(--space-4);
   border-radius: 999px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px;
+  /* Uppercase mono at 10px with wide tracking was the hardest text in the
+     studio to read. One step up, one step tighter, same footprint. */
+  font-size: var(--text-micro);
   font-weight: 500;
   text-transform: uppercase;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.09em;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -14685,21 +14719,27 @@ button.outline-section-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 14px;
-  padding: 0 16px;
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-2) var(--space-4);
   border-bottom: 1px solid var(--border-subtle);
 }
 
 .timeline-bar-side {
   display: flex;
   align-items: center;
-  gap: 12px;
+  /* Wrap rather than overflow: on a narrow panel these controls used to
+     push each other off the edge of the header instead of taking a
+     second row. min-height above lets the header grow to suit. */
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
   min-width: 0;
 }
 
 .timeline-bar-side-right {
   justify-content: flex-end;
-  min-width: 260px;
+  /* Was a hard 260px floor inside a minmax(0, 1fr) column, so the header
+     could not shrink past it and the middle column got crushed first. */
+  min-width: 0;
 }
 
 .timeline-header-btn {
@@ -18148,19 +18188,21 @@ button.outline-section-item {
   }
 
   .detail-tabs {
-    padding: 11px 12px;
+    padding: var(--space-3);
     gap: 6px;
   }
 
   .tab {
-    min-height: 32px;
-    padding: 0 11px;
-    font-size: 9px;
-    letter-spacing: 0.1em;
+    min-height: 34px;
+    padding: 0 var(--space-3);
+    /* Do not drop below the type floor to buy back a few pixels — the
+       strip already scrolls horizontally, so it does not need to. */
+    font-size: var(--text-micro);
+    letter-spacing: 0.07em;
   }
 
   .detail-content {
-    padding: 14px;
+    padding: var(--space-4);
   }
 }
 
@@ -18201,12 +18243,10 @@ button.outline-section-item {
   }
 
   .navigation {
-    top: 12px;
-    left: 12px;
-    right: 12px;
+    top: var(--space-3);
     height: 60px;
     min-height: 60px;
-    padding: 0 12px;
+    padding: 0 var(--space-3);
   }
 
   .nav-brand-mark,
