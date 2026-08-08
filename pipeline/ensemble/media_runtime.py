@@ -147,6 +147,23 @@ class MediaRenderReport:
         }
 
 
+@dataclass
+class _PageRenderOutcome:
+    """One comic page's result, held until the fan-out is joined.
+
+    The page renders run concurrently and therefore finish out of order, but
+    the report is read as the issue's running order — `rendered` is what the
+    export index and the page strip enumerate. Each page reports into its own
+    record and the caller folds them back in page order, so concurrency does
+    not reshuffle the issue.
+    """
+
+    rendered: str = ""
+    skipped: str = ""
+    completed: bool = False
+    failure: tuple[str, str] | None = None
+
+
 def _fields_line(values: dict[str, str]) -> str:
     return ", ".join(f"{key} {value}" for key, value in values.items() if value)
 
@@ -229,6 +246,8 @@ class EnsembleMediaRuntime:
         self._reference_generate_semaphore: asyncio.Semaphore | None = None
         self._reference_generate_limit = 6
         self._reference_lane_semaphores: dict[str, asyncio.Semaphore] = {}
+        self._page_generate_semaphore: asyncio.Semaphore | None = None
+        self._page_publish_lock: asyncio.Lock | None = None
 
     # ── shared helpers ──────────────────────────────────────────────────
 
@@ -271,6 +290,46 @@ class EnsembleMediaRuntime:
                 self._reference_generate_limit
             )
         return self._reference_generate_semaphore
+
+    # A comic page is drawn in one provider call from its own panel prose,
+    # its own dialogue and its own reference plates — nothing on a page reads
+    # another page's render, so the issue is a flat fan-out with no edges.
+    # This lane was serial only because it was written as a `for` loop.
+    _PAGE_GENERATE_LIMIT = 10
+
+    def _page_semaphore(self) -> asyncio.Semaphore:
+        """Bound concurrent page provider calls.
+
+        Unbounded would mean a 30-page issue opening 30 simultaneous
+        `gpt-image-2` calls, which is a rate-limit refusal rather than a fast
+        render. Capped at 16 for the same reason the reference lane is.
+        """
+        if self._page_generate_semaphore is None:
+            try:
+                configured = int(
+                    os.getenv(
+                        "MORPHEUSWIRE_PAGE_CONCURRENCY", str(self._PAGE_GENERATE_LIMIT)
+                    )
+                )
+            except ValueError:
+                configured = self._PAGE_GENERATE_LIMIT
+            self._page_generate_semaphore = asyncio.Semaphore(
+                max(1, min(configured, 16))
+            )
+        return self._page_generate_semaphore
+
+    def _page_publish_gate(self) -> asyncio.Lock:
+        """Serialize the per-page graph publish.
+
+        Each publish saves and uploads the WHOLE graph, so two of them in
+        flight together is a last-writer-wins race over one object — the same
+        shape that froze `narrative_graph.v5.json` at a pre-stage-4 revision
+        and wedged the comic ladder. Pages draw concurrently; they hand their
+        stamps to Storage one at a time, in the order they finished.
+        """
+        if self._page_publish_lock is None:
+            self._page_publish_lock = asyncio.Lock()
+        return self._page_publish_lock
 
     def _reference_lane_semaphore(
         self, lane: str
@@ -4424,11 +4483,70 @@ class EnsembleMediaRuntime:
         frames = {frame.frame_id: frame for frame in graph.frames}
         graph_pages = {page.page_id: page for page in graph.pages}
         progress = _RenderProgress(6, "pages", "Rendering comic pages", len(pages))
+        # The issue is drawn as a fan-out. Every input a page needs — its
+        # panel prose, its dialogue, its cast and setting plates — is settled
+        # before this lane starts, so the pages have no edges between them and
+        # nothing is gained by making page 12 wait for page 11.
+        outcomes = await asyncio.gather(
+            *(
+                self._render_one_page(
+                    graph,
+                    graph_pages,
+                    frames,
+                    page,
+                    progress,
+                    scoped=scoped,
+                    degrade=degrade,
+                )
+                for page in pages
+            )
+        )
         resolved: list[tuple[str, str]] = []
-        for page in pages:
+        for page, outcome in zip(pages, outcomes, strict=True):
+            if outcome.failure is not None:
+                report.fail(*outcome.failure)
+                continue
+            if outcome.rendered:
+                report.rendered.append(outcome.rendered)
+            if outcome.skipped:
+                report.skipped.append(outcome.skipped)
+            if outcome.completed:
+                report.completed.append(f"page:{page.page_id}")
+                if scoped and page.page_id in dirty_pages:
+                    resolved.append(("page", page.page_id))
+        self._finalize_dirty_ledger(report, graph, resolved)
+        self.pipeline._save_graph()
+        if degrade and report.complete:
+            clear_legacy_rows(self.project_dir, "pages")
+        return report
+
+    async def _render_one_page(
+        self,
+        graph: NarrativeGraphV5,
+        graph_pages: dict[str, Any],
+        frames: dict[str, Any],
+        page: Any,
+        progress: _RenderProgress,
+        *,
+        scoped: bool,
+        degrade: bool,
+    ) -> _PageRenderOutcome:
+        """Draw one comic page, alongside its siblings.
+
+        Everything before the publish touches only this page: its own target
+        file, its own graph node, its own references. The two shared objects
+        are `graph.pages` (appended to, once, for a page with no node yet) and
+        the graph object in Storage, and only the second of those can race —
+        which is what :meth:`_page_publish_gate` is for.
+        """
+        outcome = _PageRenderOutcome()
+        target_rel = f"comic/pages/{page.page_id}.png"
+        target = self.project_dir / target_rel
+        # Held across the draw so a queued page does not announce itself as
+        # in flight, and released before the publish so a page waiting its
+        # turn at the graph does not hold a drawing slot shut.
+        async with self._page_semaphore():
             progress.start(kind="page", item_id=page.page_id, action="generate")
-            target_rel = f"comic/pages/{page.page_id}.png"
-            target = self.project_dir / target_rel
             node = graph_pages.get(page.page_id)
             if scoped or degrade:
                 # Dirty page (or a degrade run consuming a legacy row that
@@ -4444,18 +4562,21 @@ class EnsembleMediaRuntime:
                 and node.render_status == "complete"
             )
             if target.exists() or already_recorded:
-                report.skipped.append(target_rel)
+                outcome.skipped = target_rel
             else:
                 panel_frame_ids = page_panel_frame_ids(graph, page)
                 if not panel_frame_ids:
-                    report.fail(f"page:{page.page_id}", "page declares no panels")
+                    outcome.failure = (
+                        f"page:{page.page_id}",
+                        "page declares no panels",
+                    )
                     progress.finish(
                         kind="page",
                         item_id=page.page_id,
                         status="failed",
                         error_type="missing_panels",
                     )
-                    continue
+                    return outcome
                 # A page is drawn in one call from its own panel prose plus the
                 # entity references, so panels are no longer rendered first. A
                 # project carrying frame renders from an earlier run still
@@ -4472,6 +4593,8 @@ class EnsembleMediaRuntime:
                     *self._page_cast_references(graph, panel_frame_ids),
                     *self._page_setting_references(graph, panel_frame_ids),
                 ]
+                # One handler per call, not one shared across the fan-out —
+                # the reference lane concurrency is built the same way.
                 handler = self._handler("frame")
                 try:
                     async with handler:
@@ -4490,54 +4613,57 @@ class EnsembleMediaRuntime:
                             )
                         )
                 except Exception as exc:  # noqa: BLE001 - isolate one page's failure from the batch
-                    report.fail(f"page:{page.page_id}", str(exc))
+                    outcome.failure = (f"page:{page.page_id}", str(exc))
                     progress.finish(
                         kind="page",
                         item_id=page.page_id,
                         status="failed",
                         error_type="handler_error",
                     )
-                    continue
+                    return outcome
                 if not output.image_path:
-                    report.fail(f"page:{page.page_id}", "provider returned no page image")
+                    outcome.failure = (
+                        f"page:{page.page_id}",
+                        "provider returned no page image",
+                    )
                     progress.finish(
                         kind="page",
                         item_id=page.page_id,
                         status="failed",
                         error_type="empty_output",
                     )
-                    continue
+                    return outcome
                 self._relocate(Path(output.image_path), target)
-                report.rendered.append(target_rel)
+                outcome.rendered = target_rel
             if node is None:
                 node = page.model_copy(deep=True)
                 graph.pages.append(node)
                 graph_pages[page.page_id] = node
             node.media_artifact_id = target_rel
             node.render_status = "complete"
-            report.completed.append(f"page:{page.page_id}")
-            if scoped and page.page_id in dirty_pages:
-                resolved.append(("page", page.page_id))
-            # Live Studio: each page appears in the strip as it is drawn, the
-            # same cadence render_frames uses per still.
-            #
-            # Without this the whole issue stayed local until the closing
-            # _save_graph, so a 30-page render showed "0 of 30 pages drawn" for
-            # its entire run and then filled in at once -- with the provider
-            # visibly returning images the whole time. ComicPageStrip already
-            # paints per page off `media_artifact_id`; nothing was reaching it.
-            self._publish_live_media(target_rel)
-            progress.finish(
-                kind="page",
-                item_id=page.page_id,
-                status="succeeded",
-                path=target_rel,
-            )
-        self._finalize_dirty_ledger(report, graph, resolved)
-        self.pipeline._save_graph()
-        if degrade and report.complete:
-            clear_legacy_rows(self.project_dir, "pages")
-        return report
+            outcome.completed = True
+        # Live Studio: each page appears in the strip as it is drawn, the
+        # same cadence render_frames uses per still.
+        #
+        # Without this the whole issue stayed local until the closing
+        # _save_graph, so a 30-page render showed "0 of 30 pages drawn" for
+        # its entire run and then filled in at once -- with the provider
+        # visibly returning images the whole time. ComicPageStrip already
+        # paints per page off `media_artifact_id`; nothing was reaching it.
+        #
+        # Awaited under the publish gate rather than fired and forgotten:
+        # concurrent pages would otherwise have several whole-graph uploads
+        # in the air at once, and the loser of that race publishes a graph
+        # missing the stamps the winner had already written.
+        async with self._page_publish_gate():
+            await self._flush_live_media(target_rel)
+        progress.finish(
+            kind="page",
+            item_id=page.page_id,
+            status="succeeded",
+            path=target_rel,
+        )
+        return outcome
 
     # ── clips (Phase 5 plan execution) ──────────────────────────────────
 
