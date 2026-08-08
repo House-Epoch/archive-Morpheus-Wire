@@ -783,14 +783,43 @@ def _pdf_page_image(image: Any, draw_w_mm: float, draw_h_mm: float) -> Any:
     return buffer
 
 
+# The largest sheet a page is cut down from, in mm — US Letter's outer
+# dimensions, so an issue still prints on ordinary paper.
+_LETTER_W_MM = 215.9
+_LETTER_H_MM = 279.4
+
+
+def comic_sheet_size_mm(width: int, height: int) -> tuple[float, float]:
+    """The sheet one page is printed on: the page's own proportions.
+
+    Scaled to the largest size that still fits US Letter, so a portrait comic
+    page comes out a touch narrower than Letter rather than on it.
+    """
+    if width <= 0 or height <= 0:
+        raise ExportArchiveError(f"comic page has no dimensions: {width}x{height}")
+    scale = min(_LETTER_W_MM / width, _LETTER_H_MM / height)
+    return width * scale, height * scale
+
+
 def write_comic_pdf(
     project_dir: Path,
     pages: Sequence[PageNode],
     pdf_path: Path,
 ) -> Path:
-    """Full-bleed-within-margins comic PDF: one US-Letter sheet per rendered page."""
-    from io import BytesIO
+    """Full-bleed comic PDF: one sheet per page, cut to that page's proportions.
 
+    The sheet used to be US Letter carrying the report's 16mm margins, with the
+    art scaled into the printable area and centred there. That put white on all
+    four sides — and because the sheet's proportions were the paper's rather
+    than the page's, whichever axis ran out first also letterboxed the art, so
+    a portrait page picked up wide white bands left and right on top of the
+    margins.
+
+    A comic is a bound object: the trim IS the edge of the artwork, and a
+    reader scrolling an issue sees the border as a defect rather than as
+    stationery. Each sheet is now the page — its aspect, no margins, drawn
+    corner to corner.
+    """
     from PIL import Image
 
     from core.pdf_report import StandardReportPDF
@@ -807,25 +836,25 @@ def write_comic_pdf(
     if missing:
         raise ExportArchiveError("comic PDF is missing rendered pages: " + ", ".join(missing))
     pdf = StandardReportPDF()  # no title -> no running header over the art
+    # Nothing is laid out on these sheets except the page, and a margin here is
+    # the white border itself. Auto page break off for the same reason: the art
+    # reaches the bottom edge by design, which is exactly what would otherwise
+    # trip a break and emit a blank sheet between every page.
+    pdf.set_margins(0.0, 0.0, 0.0)
+    pdf.set_auto_page_break(False, margin=0.0)
     for page in pages:
         image_path = project_dir / page.media_artifact_id
         try:
             with Image.open(image_path) as image:
-                width, height = image.size
-                scale = min(pdf.epw / width, pdf.eph / height)
-                draw_w = width * scale
-                draw_h = height * scale
-                sheet = _pdf_page_image(image, draw_w, draw_h)
+                sheet_w, sheet_h = comic_sheet_size_mm(*image.size)
+                sheet = _pdf_page_image(image, sheet_w, sheet_h)
         except OSError as exc:
             raise ExportArchiveError(f"page {page.page_id} image is unreadable: {exc}") from exc
-        pdf.add_page()
-        pdf.image(
-            sheet,
-            x=pdf.l_margin + (pdf.epw - draw_w) / 2,
-            y=pdf.t_margin + (pdf.eph - draw_h) / 2,
-            w=draw_w,
-            h=draw_h,
-        )
+        # Per-page format: an issue whose pages disagree on shape still gets
+        # every one of them full-bleed, rather than one shape fitted and the
+        # rest bordered.
+        pdf.add_page(format=(sheet_w, sheet_h))
+        pdf.image(sheet, x=0, y=0, w=sheet_w, h=sheet_h)
     pdf_path = Path(pdf_path)
     pdf_path.parent.mkdir(parents=True, exist_ok=True)
     pdf.output(str(pdf_path))
@@ -848,6 +877,7 @@ __all__ = [
     "build_video_clips_zip",
     "entity_reference_entries",
     "comic_page_entries",
+    "comic_sheet_size_mm",
     "frame_image_entries",
     "frame_prompt_entry_name",
     "frame_prompt_sidecar_text",
