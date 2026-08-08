@@ -195,14 +195,39 @@ function webSocketBaseForProject(projectId: string): string {
   return wsBaseUrl;
 }
 
-function shouldAttachAccessToken(parsed: URL): boolean {
+// Every deliverable the studio assembles and streams per request, rather than
+// serving from a file under /file/. The Output tab downloads these with a bare
+// `fetch` — it needs the blob to give the download a filename — so no
+// Authorization header is attached and the token has to ride on the URL.
+//
+// This list is the whole reason a download works or 401s, and it had only ever
+// grown to the two storyboard routes while `web/routes/frame_review.py` added
+// three more. Live 2026-08-08 the Output tab showed a red `HTTP 401` on the
+// comic pages ZIP of a finished 23-page issue; `video/clips.zip` and
+// `bible/entities.zip` were broken the same way and had never been reported.
+// `archiveEndpointsCoverRoutes` in the sibling test reads the route file and
+// fails when a new archive route lands without an entry here.
+export const PROJECT_ARCHIVE_ENDPOINTS = [
+  'storyboard/images.zip',
+  'storyboard/storyboard.pdf',
+  'comic/pages.zip',
+  'video/clips.zip',
+  'bible/entities.zip',
+] as const;
+
+const PROJECT_ARCHIVE_PATH = new RegExp(
+  `^(?:/runtime/[^/]+)?/api/projects/[^/]+/(?:${PROJECT_ARCHIVE_ENDPOINTS.map(
+    (endpoint) => endpoint.replace(/\./g, '\\.'),
+  ).join('|')})$`,
+);
+
+export function shouldAttachAccessToken(parsed: URL): boolean {
   const path = parsed.pathname;
   return (
     path.startsWith('/bridge/projects/') ||
     /^\/runtime\/[^/]+\/api\/projects\/[^/]+\/(?:file|thumbnail)\//.test(path) ||
     /^\/api\/projects\/[^/]+\/(?:file|thumbnail)\//.test(path) ||
-    /^\/runtime\/[^/]+\/api\/projects\/[^/]+\/storyboard\/(?:images\.zip|storyboard\.pdf)$/.test(path) ||
-    /^\/api\/projects\/[^/]+\/storyboard\/(?:images\.zip|storyboard\.pdf)$/.test(path)
+    PROJECT_ARCHIVE_PATH.test(path)
   );
 }
 
