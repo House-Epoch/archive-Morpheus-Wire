@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, BookOpen, Download, Film, X } from 'lucide-react';
 import API, { backendConfig } from '../services/api';
 import { useMorpheusStore } from '../store';
+import { useOverlayLock } from '../hooks/useOverlayLock';
 
 type ExportSourceOption = {
   id: string;
@@ -53,6 +54,7 @@ export function VideoExportWizard() {
     isExportWizardOpen,
     setIsExportWizardOpen,
   } = useMorpheusStore();
+  useOverlayLock('video-export', isExportWizardOpen);
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
   const [filename, setFilename] = useState('');
   const [isDownloading, setIsDownloading] = useState(false);

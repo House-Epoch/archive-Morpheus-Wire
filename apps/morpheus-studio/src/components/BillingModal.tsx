@@ -44,6 +44,7 @@ import {
 } from '../lib/economyApi';
 import type { BillingTab } from '../store';
 import './BillingModal.css';
+import { useOverlayLock } from '../hooks/useOverlayLock';
 
 type Tab = BillingTab;
 type Phase = 'browse' | 'pay' | 'done';
@@ -380,6 +381,8 @@ export default function BillingModal() {
     () => tiers.find((t) => t.id === (subscription?.tier_id || balance?.tier_id)),
     [tiers, subscription, balance],
   );
+
+  useOverlayLock('billing', open);
 
   if (!open) return null;
 

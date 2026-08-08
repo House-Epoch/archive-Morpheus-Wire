@@ -4,6 +4,7 @@ import { CheckCircle, Copy, Eye, Link2, Loader2, Plus, Trash2, X } from 'lucide-
 import { bridgeService, type ProjectShareLink, type ProjectShareLinkCreated } from '../services/bridge';
 import { projectDisplayName } from '../lib/projectDisplay';
 import type { Project } from '../types';
+import { useOverlayLock } from '../hooks/useOverlayLock';
 
 interface ProjectShareModalProps {
   project: Project;
@@ -47,6 +48,8 @@ function formatLinkDate(value: string | null): string {
  * account needed.
  */
 export function ProjectShareModal({ project, onClose }: ProjectShareModalProps) {
+  useOverlayLock('project-share', true);
+
   const [links, setLinks] = useState<ProjectShareLink[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isCreating, setIsCreating] = useState(false);

@@ -6,7 +6,6 @@ import { AgentChat } from './AgentChat';
 import { PageLoader } from './PageLoader';
 import { TimelineBar } from './TimelineBar';
 import { ComicPageStrip } from './ComicPageStrip';
-import { WorkerOverlay } from './WorkerOverlay';
 import { MobileAgentChat } from './MobileAgentChat';
 import { MobileTimelineTray } from './MobileTimelineTray';
 import { MobileDetailView } from './MobileDetailView';
@@ -119,13 +118,6 @@ export function ProjectWorkspace() {
     (worker) => worker.status === 'queued' || worker.status === 'running' || worker.status === 'idle',
   );
   const hasErrorWorker = workers.some((worker) => worker.status === 'error');
-  const hasVisibleWorker = workers.some(
-    (worker) =>
-      worker.status === 'queued' ||
-      worker.status === 'running' ||
-      worker.status === 'idle' ||
-      worker.status === 'error',
-  );
   const isGeneratingStatus = ['generating_assets', 'generating_references', 'generating_script', 'generating_frames', 'generating_video', 'generating_export'].includes(
     projectStatus ?? '',
   );
@@ -743,10 +735,14 @@ export function ProjectWorkspace() {
     );
   }
 
-  const showWorkers =
-    hasVisibleWorker || isGeneratingStatus;
-
-  // Mobile Layout
+  // Mobile Layout.
+  //
+  // WorkerOverlay used to float here whenever anything was running. It is an
+  // engineering panel — worker counts, artifact tallies, correlation ids,
+  // trace ids, a JSON event log with Grafana deep links — and on a phone it
+  // covered the work while repeating what the nav's progress button already
+  // says. Progress lives in one place now; the overlay stays a desktop
+  // diagnostic.
   if (isMobile) {
     return (
       <div className="project-workspace-mobile" data-testid="project-workspace-mobile">
@@ -756,7 +752,6 @@ export function ProjectWorkspace() {
             ? <ComicPageStrip />
             : <MobileTimelineTray />
         )}
-        {showWorkers && <WorkerOverlay />}
       </div>
     );
   }

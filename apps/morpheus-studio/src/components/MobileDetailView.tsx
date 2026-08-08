@@ -13,6 +13,7 @@ import {
   projectTabsForScopes,
   REFERENCE_UPLOAD_TAB_IDS,
 } from '../lib/projectTabs';
+import { projectDisplayName } from '../lib/projectDisplay';
 
 type TabPopCtx = {
   skeletonPlan: {
@@ -519,56 +520,27 @@ export function MobileDetailView() {
   };
 
   return (
-    <div
-      data-testid="mobile-detail-view"
-      style={{
-      display: 'flex',
-      flexDirection: 'column',
-      height: '100%',
-      background: 'var(--bg-primary)',
-    }}
-    >
-      {/* Header */}
-      <div style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        padding: '12px 16px',
-        borderBottom: '1px solid var(--border-subtle)',
-        background: 'var(--bg-secondary)',
-      }}>
-        <button 
+    <div className="mobile-view" data-testid="mobile-detail-view">
+      {/* Header. The title was a hard-coded "Production", which named
+          nothing; the project's own name is what tells you where you are.
+          The 60px spacer that used to fake-centre it is gone with it. */}
+      <header className="mobile-view-header">
+        <h2 className="mobile-view-title">
+          {currentProject ? projectDisplayName(currentProject) : 'Your project'}
+        </h2>
+        <button
+          type="button"
+          className="mobile-view-switch"
           data-testid="mobile-detail-open-chat"
           onClick={() => setMobileView('chat')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            background: 'none',
-            border: 'none',
-            color: 'var(--text-primary)',
-            fontSize: '14px',
-            padding: '8px',
-          }}
         >
-          <MessageSquare size={20} />
+          <MessageSquare size={16} />
           <span>Chat</span>
         </button>
-        
-        <span style={{ fontSize: '16px', fontWeight: 600 }}>Production</span>
-        
-        <div style={{ width: '60px' }} />
-      </div>
+      </header>
 
       {/* Tabs */}
-      <div style={{
-        display: 'flex',
-        gap: '4px',
-        padding: '12px 16px',
-        borderBottom: '1px solid var(--border-subtle)',
-        overflowX: 'auto',
-        scrollbarWidth: 'none',
-      }}>
+      <div className="mobile-tab-strip">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = visibleActiveTab === tab.id;
@@ -597,42 +569,20 @@ export function MobileDetailView() {
               }}
               disabled={!unlocked}
               aria-disabled={!unlocked}
+              aria-current={isActive ? 'page' : undefined}
               data-populated={populated ? 'true' : 'false'}
+              className={[
+                'mobile-tab',
+                isActive ? 'is-active' : '',
+                isReferenceUploadTarget ? 'is-upload-target' : '',
+              ].filter(Boolean).join(' ')}
               title={
                 isReferenceUploadTarget
-                  ? `${tab.label} — upload your own references now (optional)`
+                  ? `${tab.label} — add your own images here`
                   : unlocked
                     ? tab.label
-                    : `${tab.label} — not populated yet`
+                    : `${tab.label} — nothing here yet`
               }
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                padding: '8px 12px',
-                background: isActive
-                  ? 'var(--accent)'
-                  : isReferenceUploadTarget
-                    ? 'rgba(59, 212, 160, 0.14)'
-                    : 'var(--bg-secondary)',
-                border: 'none',
-                borderRadius: '8px',
-                // Inset ring (not a real border) so the green highlight
-                // doesn't shift the tab strip's layout by a pixel.
-                boxShadow:
-                  isReferenceUploadTarget && !isActive
-                    ? 'inset 0 0 0 1px rgba(59, 212, 160, 0.6)'
-                    : undefined,
-                color: isActive
-                  ? 'var(--bg-primary)'
-                  : isReferenceUploadTarget
-                    ? 'var(--success)'
-                    : 'var(--text-secondary)',
-                fontSize: '12px',
-                fontWeight: isActive ? 500 : 400,
-                whiteSpace: 'nowrap',
-                opacity: isReferenceUploadTarget ? 1 : !unlocked ? 0.42 : 1,
-              }}
             >
               <Icon size={14} />
               {tab.label}
@@ -642,52 +592,20 @@ export function MobileDetailView() {
       </div>
 
       {referenceUploadWindow && someReferenceUploadTargetPopulated ? (
-        <div
-          data-testid="reference-upload-nudge-mobile"
-          role="status"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            margin: '10px 16px 0',
-            padding: '10px 12px',
-            border: '1px solid rgba(59, 212, 160, 0.45)',
-            borderRadius: '10px',
-            background: 'rgba(59, 212, 160, 0.1)',
-          }}
-        >
-          <Upload size={14} style={{ color: 'var(--success)', flex: '0 0 auto' }} />
-          <div style={{ minWidth: 0 }}>
-            <span style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)' }}>
-              Upload references (optional)
-            </span>
-            <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
-              Tap the green Cast, Locations, or Props tabs to add your own images.
-            </span>
-          </div>
+        <div className="mobile-upload-note" data-testid="reference-upload-nudge-mobile" role="status">
+          <Upload size={14} aria-hidden="true" />
+          {/* Was "Tap the green Cast, Locations, or Props tabs" — colour was
+              the only cue, which is no cue at all for a good number of
+              people. The tabs are named instead. */}
+          <p>
+            <strong>Got your own images?</strong> Add them under Cast, Locations or Props.
+            Anything you skip, we make for you.
+          </p>
         </div>
       ) : null}
 
       {/* Content */}
-      <div style={{
-        flex: 1,
-        overflowY: 'auto',
-        padding: '16px',
-      }}>
-        {renderContent()}
-      </div>
-
-      {/* Hint */}
-      <div style={{
-        padding: '10px 16px',
-        borderTop: '1px solid var(--border-subtle)',
-        background: 'var(--bg-secondary)',
-        textAlign: 'center',
-      }}>
-        <p style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-          Long press any item to focus the agent
-        </p>
-      </div>
+      <div className="mobile-view-body">{renderContent()}</div>
     </div>
   );
 }

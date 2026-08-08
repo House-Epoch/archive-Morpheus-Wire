@@ -18,6 +18,7 @@ import {
   REFERENCE_LIBRARY_CATEGORIES,
   type ReferenceLibraryCategory,
 } from './referenceAssetFilters';
+import { useOverlayLock } from '../hooks/useOverlayLock';
 
 
 interface Props {
@@ -48,6 +49,7 @@ function mergeReferenceAssets(items: FrameReferenceAsset[]): FrameReferenceAsset
 
 
 export function AddFrameModal({ projectId, afterFrameId, beforeFrameId, onSuccess, onClose }: Props) {
+  useOverlayLock('add-frame', true);
   const [prompt, setPrompt] = useState('');
   const [assets, setAssets] = useState<FrameReferenceAsset[]>([]);
   const [activeIds, setActiveIds] = useState<string[]>([]);

@@ -128,7 +128,14 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     entities,
     skeletonPlan,
     referenceUploads,
+    openOverlays,
   } = useMorpheusStore();
+  // Back does not step back one level — it closes the project and returns to
+  // the directory. With a dialog or a full-screen viewer up, it is also the
+  // nearest thing to a "close" button on screen, so reaching for it threw
+  // people out of the project they were working in. It stands down until
+  // whatever is on top has been dismissed.
+  const overlayOpen = openOverlays.length > 0;
   // Reference drops no longer hold the operator in the detail panel, so the
   // gate is the last thing standing between an in-flight photograph and a
   // phase that would generate a stand-in for it. Approve stays shut until the
@@ -269,6 +276,11 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   }, [profileOpen]);
 
   const handleBackToProjects = () => {
+    // Belt and braces with the `disabled` attribute: a keyboard activation
+    // landing in the same tick a dialog opens must not leave the project.
+    if (overlayOpen) {
+      return;
+    }
     setContinueError(null);
     // Navigate back to the directory IMMEDIATELY. Previously we
     // awaited bridgeService.returnToProjects() before setting
@@ -287,6 +299,10 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   };
 
   const handleOpenLandingPage = () => {
+    // Same reasoning as Back: the wordmark leaves the studio too.
+    if (overlayOpen) {
+      return;
+    }
     setContinueError(null);
     const shouldNotifyBackend = Boolean(currentProject) || currentView !== 'home';
     if (currentProject) {
@@ -459,11 +475,13 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     <nav className="navigation">
       <div className="nav-side nav-side-left">
         <button
-          className="nav-brand"
+          className={`nav-brand ${overlayOpen ? 'nav-exit-muted' : ''}`.trim()}
           type="button"
           data-testid="nav-brand-home"
           aria-label="Open Morpheus Wire landing page"
           onClick={handleOpenLandingPage}
+          disabled={overlayOpen}
+          aria-disabled={overlayOpen}
         >
           {showProjectChrome ? (
             <img className="nav-brand-icon-only" src="/morpheus-icon-canonical.svg" alt="" aria-hidden="true" />
@@ -474,9 +492,12 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
         {showProjectChrome && currentProject ? (
           <div className="nav-project-controls">
             <button
-              className="nav-back-btn"
+              className={`nav-back-btn ${overlayOpen ? 'nav-exit-muted' : ''}`.trim()}
               data-testid="nav-back-to-projects"
               onClick={handleBackToProjects}
+              disabled={overlayOpen}
+              aria-disabled={overlayOpen}
+              title={overlayOpen ? 'Close what is open first' : 'Back to your projects'}
             >
               <ChevronLeft size={18} />
               <span className="nav-back-text">Back</span>

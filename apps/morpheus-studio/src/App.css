@@ -5557,9 +5557,24 @@
   cursor: pointer;
 }
 
-.nav-back-btn:hover {
+.nav-back-btn:hover:not(:disabled) {
   border-color: var(--border-hover);
   background: rgba(255, 255, 255, 0.08);
+}
+
+/* Stood down while a dialog or full-screen viewer is up — it leaves the
+   project, and it is the button nearest the hand of someone trying to
+   dismiss the thing on top. Visibly quiet rather than gone, so the chrome
+   does not jump when the overlay closes.
+
+   Scoped through .navigation on purpose: index.css has a global
+   `button:disabled { opacity: .6 }` at the same specificity as a bare
+   class + pseudo-class, and it loads after this file, so anything less
+   specific silently lost to it. */
+.navigation button.nav-exit-muted {
+  opacity: 0.35;
+  cursor: default;
+  pointer-events: none;
 }
 
 .nav-back-text {
@@ -16723,7 +16738,10 @@ button.outline-section-item {
 .media-style-modal-overlay {
   position: fixed;
   inset: 0;
-  z-index: 90;
+  /* Was 90, which is under .navigation's 120 — the top bar sat on top of
+     this dialog and stayed clickable through it. Every other overlay in the
+     app is above the nav; this one was the exception. */
+  z-index: 240;
   display: grid;
   place-items: center;
   padding: 24px;
@@ -22347,4 +22365,178 @@ button.outline-section-item {
 .apply-reference-bulk-button:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+/* ==========================================================================
+   Mobile studio chrome
+   --------------------------------------------------------------------------
+   The phone layout was built entirely from inline styles: hard-coded pixels,
+   its own square 8px tab chips, its own header treatment, none of the tokens
+   or the glass surfaces the desktop uses. That is what made it read as a
+   different, older product. The chrome lives here now, on the same scale as
+   everything else, so it can be tuned in one place.
+   ========================================================================== */
+
+.mobile-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg-primary);
+}
+
+.mobile-view-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-secondary);
+}
+
+.mobile-view-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Centre the chat pane's title between its two buttons; the detail pane has
+   one button, so its title leads. */
+.mobile-agent-chat-title-centered .mobile-view-title,
+.mobile-view-header > .mobile-view-switch + .mobile-view-title {
+  text-align: center;
+}
+
+/* Switching panes is the most-used control on the phone, so it looks like a
+   control: a real pill at a real tap size, not naked text. */
+.mobile-view-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mobile-view-switch:active {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.mobile-tab-strip {
+  display: flex;
+  gap: 6px;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mobile-tab-strip::-webkit-scrollbar {
+  display: none;
+}
+
+/* Pills, matching the desktop tab strip rather than the old square chips. */
+.mobile-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mobile-tab.is-active {
+  background: rgba(101, 211, 255, 0.12);
+  border-color: var(--accent-border);
+  color: var(--accent-strong);
+}
+
+.mobile-tab.is-upload-target:not(.is-active) {
+  background: rgba(59, 212, 160, 0.12);
+  border-color: rgba(59, 212, 160, 0.55);
+  color: var(--success);
+}
+
+.mobile-tab:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.mobile-view-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-4);
+}
+
+.mobile-upload-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: var(--space-3) var(--space-4) 0;
+  padding: var(--space-3);
+  border: 1px solid rgba(59, 212, 160, 0.4);
+  border-radius: var(--radius-md);
+  background: rgba(59, 212, 160, 0.09);
+  color: var(--success);
+}
+
+.mobile-upload-note p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.mobile-upload-note strong {
+  color: var(--text-primary);
+}
+
+.mobile-focus-note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid rgba(59, 212, 160, 0.35);
+  background: rgba(59, 212, 160, 0.1);
+  color: var(--success);
+  font-size: 13px;
+}
+
+.mobile-focus-note strong {
+  color: var(--text-primary);
+}
+
+.mobile-focus-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--success);
+  animation: pulse 1.6s infinite;
 }

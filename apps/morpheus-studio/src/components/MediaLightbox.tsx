@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { useOverlayLock } from '../hooks/useOverlayLock';
 
 /**
  * Full-screen media viewer modal — used by Frames, Cast, Location,
@@ -31,6 +32,8 @@ interface MediaLightboxProps {
 const SWIPE_THRESHOLD_PX = 50;
 
 export function MediaLightbox({ items, startIndex, isOpen, onClose }: MediaLightboxProps) {
+  useOverlayLock('media-lightbox', isOpen && items.length > 0);
+
   if (!isOpen || items.length === 0) return null;
   return (
     <MediaLightboxContent

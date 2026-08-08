@@ -2748,12 +2748,12 @@ export function DetailPanel() {
             <Upload size={16} />
           </div>
           <div className="reference-upload-nudge-copy">
-            <span className="reference-upload-nudge-title">Upload references (optional)</span>
+            {/* Was five lines explaining base portraits, state thumbnails
+                and multi-drop. A banner gets one idea; the cards themselves
+                show where a drop lands. */}
+            <span className="reference-upload-nudge-title">Got your own images?</span>
             <p>
-              Drag and drop your own images onto cast, location, and prop cards — drop onto the
-              base portrait or onto any state thumbnail to assign the image to that state. You can
-              drop multiple images for different states; anything you skip is auto-generated when
-              you continue.
+              Drop them onto any cast, location or prop card. Anything you skip, we make for you.
             </p>
             <div className="reference-upload-nudge-actions">
               {populatedReferenceUploadTargets.map(({ tab, label, count, Icon }) => (
