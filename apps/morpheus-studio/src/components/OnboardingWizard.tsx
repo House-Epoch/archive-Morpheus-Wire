@@ -22,61 +22,32 @@ import { PIPELINE_WORKER_NAMES } from '../lib/pipelineDisplay';
 import { PROJECT_SCOPE_OPTIONS, defaultMediaStyleForScope } from '../lib/projectScopes';
 import { getPaymentConfigQuiet } from '../lib/economyApi';
 
-const creativityLevels: { 
-  level: CreativityLevel; 
-  name: string; 
+// Name and one line each. The three-bullet lists these cards used to carry
+// were the same idea said twice: nobody reads nine bullets to pick between
+// three options, and the line under the name already answers the question.
+const creativityLevels: {
+  level: CreativityLevel;
+  name: string;
   description: string;
   icon: React.ElementType;
-  freedoms: string[];
-  constraints: string[];
 }[] = [
   {
     level: 'strict',
     name: 'Stick to it',
     description: 'Match what you wrote, shot for shot.',
     icon: Lock,
-    freedoms: [
-      'Shots framed the way you described them',
-      'Colour kept consistent scene to scene',
-      'Faces stay the same throughout',
-    ],
-    constraints: [
-      'No changes to your plan',
-      'Little room to improvise',
-      'Follows the script closely',
-    ],
   },
   {
     level: 'balanced',
     name: 'Balanced',
     description: 'Follow your story, with room to breathe.',
     icon: Scale,
-    freedoms: [
-      'Small framing changes allowed',
-      'Natural variation in the light',
-      'Some freedom in performances',
-    ],
-    constraints: [
-      'Your main story beats are kept',
-      'Locations stay recognisable',
-      'Dialogue timing is respected',
-    ],
   },
   {
     level: 'creative',
     name: 'Surprise me',
-    description: 'Keep the story, but take the visuals further.',
+    description: 'Keep the story, take the visuals further.',
     icon: Zap,
-    freedoms: [
-      'New camera angles explored',
-      'Bolder use of colour',
-      'Mood favoured over exactness',
-    ],
-    constraints: [
-      'The arc of your story is kept',
-      'Characters keep their motivations',
-      'Scenes still connect the same way',
-    ],
   },
 ];
 
@@ -137,7 +108,7 @@ const MEDIA_STYLE_PREVIEWS: Record<MediaStyle, { gradient: string }> = {
 };
 
 export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: string }) {
-  const { width, isMobile } = useWindowSize();
+  const { isMobile } = useWindowSize();
   const { 
     currentProject, 
     setCurrentView, 
@@ -511,9 +482,6 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
     .map((file, index) => ({ file, index }))
     .filter(({ file }) => !isImageLike(file.type, file.name));
 
-  // Responsive grid for creativity cards
-  const creativityGridCols = isMobile ? 1 : width < 900 ? 2 : 2;
-
   return (
     <div
       className="onboarding-wizard"
@@ -524,10 +492,10 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
         <h1 className="wizard-title">
           {currentProject?.name || 'Untitled project'}
         </h1>
-        <p className="wizard-subtitle">
-          Tell us what you want to make. An idea, a script, or a few images is enough.
-        </p>
-        <div className="wizard-progress">
+        {/* The numbered dots are the only progress indicator now. The
+            "Step 1 of 2" line under each heading said the same thing a
+            second time, so it carries the label for screen readers. */}
+        <div className="wizard-progress" role="group" aria-label={`Step ${step} of 2`}>
           {[1, 2].map((stepNumber) => (
             <div
               key={stepNumber}
@@ -544,11 +512,10 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
         <div className="wizard-surface glass-panel">
         {step === 1 && (
           <div className="wizard-step">
-            <div className="step-label">Step 1 of 2</div>
             <h2 className="step-title">
               What are you making?
             </h2>
-            
+
             <div className="wizard-stack">
               <div
                 className={`story-intake ${isDragging ? 'is-dragging' : ''}`}
@@ -586,7 +553,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
                     onChange={handleFileInput}
                   />
                   <span className="story-upload-caption">
-                    PDF, DOCX, MD, TXT, PNG, JPG, WEBP
+                    PDF, DOCX, TXT, MD or images
                   </span>
                 </div>
               </div>
@@ -682,7 +649,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
               >
                 <div className="wizard-field media-style-field">
                   <label className="wizard-field-label">
-                    Visual language
+                    Look and feel
                   </label>
                   <button
                     type="button"
@@ -708,8 +675,9 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
                         />
                       ) : null}
                     </span>
+                    {/* No kicker here — the field label directly above
+                        already says "Look and feel". */}
                     <span className="media-style-trigger-copy">
-                      <span className="media-style-trigger-kicker">Look and feel</span>
                       <span className="media-style-trigger-name">{selectedStyle.name}</span>
                       <span className="media-style-trigger-description">{selectedStyle.description}</span>
                     </span>
@@ -811,16 +779,11 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
 
          {step === 2 && (
           <div className="wizard-step">
-            <div className="step-label">Step 2 of 2</div>
-            <h2 className="step-title">
-              How closely should we stick to it?
+            <h2 className="step-title" id="onboarding-scope-label">
+              What are you making?
             </h2>
-             <p className="wizard-step-copy">
-              Pick what you are making, then how much room Morpheus has to interpret it.
-             </p>
 
             <div className="scope-section" data-testid="onboarding-scope-selector">
-              <span className="wizard-field-label" id="onboarding-scope-label">What are you making?</span>
               <div className="scope-grid" role="radiogroup" aria-labelledby="onboarding-scope-label">
                 {PROJECT_SCOPE_OPTIONS.map((scope) => {
                   const Icon = scope.icon;
@@ -854,45 +817,45 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
                   );
                 })}
               </div>
-              <p className="wizard-note">
-                One per project — each is built a different way.
-              </p>
             </div>
-            
-            <div
-              className="creativity-grid"
-               style={{ gridTemplateColumns: creativityGridCols === 1 ? '1fr' : 'repeat(3, minmax(0, 1fr))' }}
-            >
-              {creativityLevels.map((level) => {
-                const Icon = level.icon;
-                const isSelected = creativityLevel === level.level;
-                
-                return (
-                  <div
-                    key={level.level}
-                    className={`creativity-card ${isSelected ? 'selected' : ''}`}
-                    onClick={() => setCreativityLevel(level.level)}
-                  >
-                    <div className="creativity-card-header">
-                      <div className="creativity-card-icon">
-                        <Icon size={16} />
-                      </div>
-                      <span className="creativity-card-title">{level.name}</span>
-                    </div>
-                    <p className="creativity-card-description">
-                      {level.description}
-                    </p>
-                    <div className="creativity-card-list">
-                      {level.freedoms.slice(0, isMobile ? 2 : 3).map((freedom, idx) => (
-                        <div key={idx} className="creativity-card-item">
-                          <Check size={12} style={{ color: 'var(--success)', flexShrink: 0 }} />
-                          <span>{freedom}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
+
+            <div className="creativity-section">
+              <span className="wizard-field-label" id="onboarding-creativity-label">
+                How closely should we follow it?
+              </span>
+              {/* Same shape as the scope cards above: a real button, an
+                  icon, a name and one line. They sit on the same screen,
+                  so they should read as the same kind of choice. */}
+              <div
+                className="creativity-grid"
+                role="radiogroup"
+                aria-labelledby="onboarding-creativity-label"
+              >
+                {creativityLevels.map((level) => {
+                  const Icon = level.icon;
+                  const isSelected = creativityLevel === level.level;
+
+                  return (
+                    <button
+                      key={level.level}
+                      type="button"
+                      className={`creativity-card ${isSelected ? 'selected' : ''}`.trim()}
+                      role="radio"
+                      aria-checked={isSelected}
+                      data-testid={`onboarding-creativity-${level.level}`}
+                      onClick={() => setCreativityLevel(level.level)}
+                    >
+                      <span className="creativity-card-icon">
+                        <Icon size={17} />
+                      </span>
+                      <span className="creativity-card-copy">
+                        <strong className="creativity-card-title">{level.name}</strong>
+                        <span className="creativity-card-description">{level.description}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}
