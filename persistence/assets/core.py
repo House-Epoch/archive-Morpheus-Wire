@@ -1842,7 +1842,37 @@ class Assets(Economy):
                 # the asset row has no timestamp.
                 updated_at_raw = str(asset.get("updated_at") or "").strip()
                 if _path_exists(target) and _path_is_file(target):
-                    if updated_at_raw:
+                    # `force_refresh` did not reach the timestamp branch, so it
+                    # only ever overrode the no-timestamp case -- for every
+                    # asset row that carries `updated_at` (which is all of
+                    # them) it was inert, and the caller's documented promise
+                    # above ("re-downloads scaffold files even when they
+                    # already exist") was not kept.
+                    #
+                    # The comparison it fell through to is sound for hydration
+                    # alone -- the fetch below stamps the local mtime to the
+                    # row's `updated_at`, so a newer remote row still wins. It
+                    # is not sound once anything LOCAL writes the file. The
+                    # asset-index overlay rewrites the graph in place on every
+                    # scaffold refresh, which bumps mtime to wall-clock now;
+                    # from that moment `local_mtime >= remote_ts` is
+                    # permanently true and the pod is pinned to its own copy,
+                    # no matter what the worker uploads afterwards. It then
+                    # pushes that pinned copy back with `ensure_asset_synced`.
+                    # `force_refresh` is exactly the caller saying "do not
+                    # infer freshness, go and look".
+                    #
+                    # Live on `Interknotted Issue 1` 2026-08-07: the worker
+                    # authored 88 panels across 30 pages and its
+                    # `narrative_graph.json` mirror in Storage carries them,
+                    # while the canonical `narrative_graph.v5.json` object sat
+                    # frozen at the pre-stage-4 revision -- 0 frames, 0
+                    # panelled pages. Every reader gates on the canonical file,
+                    # so the comic could never advance past `generating_frames`
+                    # no matter how often phase 5 re-ran.
+                    if force_refresh:
+                        pass  # the caller wants the producer's copy; take it
+                    elif updated_at_raw:
                         local_mtime = _path_stat_mtime(target)
                         remote_ts = _parse_iso_timestamp_seconds(updated_at_raw)
                         if (
@@ -1851,7 +1881,7 @@ class Assets(Economy):
                             and local_mtime >= remote_ts
                         ):
                             continue
-                    elif not force_refresh:
+                    else:
                         continue
                 # Windows MAX_PATH (~260) breaks deep story_atom/* trees under
                 # owner-scoped project ids. Skip mkdir failures per-asset so one
