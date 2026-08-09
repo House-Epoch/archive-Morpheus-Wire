@@ -1,50 +1,56 @@
-"""The wiki model — the store, arranged for a page. Deterministic, no LLM.
+"""The wiki model — one medium's piece, arranged for a page. No LLM, no clock.
 
-v1 built this from a coalesced graph dict, which meant the wiki knew the name of
-every field in the pipeline and broke whenever one moved. v1.5 reads the store,
-and the store holds whatever the agent wrote: so this arranges nodes by the one
-structure that is guaranteed — **the namespace** — and renders each node's own
-fields in the order it wrote them.
+**This is a projection of `storyatom.graph`, not a second set of store queries.**
+`spine` says what the piece is and in what order, `report.review` says what is
+wrong with it, `navigate.grouped` says what a name touches, `derive.declared_edges`
+says which pointers land and which do not, and `resolve.NodeIndex` is the one
+scope-aware read underneath all four. Nothing here re-derives any of that from
+`store.nodes(prefix=...)`, because the whole point of the remake is that one
+module knows how the piece is shaped and everything else asks it.
 
-That is a smaller view than v1's hand-authored dossier, and it is the honest one.
-A per-namespace renderer that knew `location_agent` emits `wrap` would silently
-drop the day that agent emits `wrap_slices` instead; this one prints the field
-under whatever name it arrived with. The PDF is no longer the deliverable — it is
-one rendering of a document map that was already legible — so the view that
-cannot lie is worth more than the view that reads best.
+THE ORGANISING PRINCIPLE IS THE PIECE. Part Two is the spine walked in delivery
+order and it is the bulk of the document. Part One is the verdict in front of it;
+Parts Three to Six are reference behind it. A registry is no longer a
+destination — it is what you reach when a name in a scene needs explaining.
 
-Nine parts, in the order a reader needs them: the ground, the people, the world,
-the story, the lines, the cut, and then the three that make the document
-trustworthy rather than merely pretty — what the source did not supply, what is
-missing, and what the run cost. **The renderer may arrange and it may rehydrate;
-it may not judge.** Nothing here scores a node, ranks a scene, hides a field it
-finds uninteresting or corrects an id on the way to the page. Where the store
-holds a malformed id, the page shows it as written.
+Six things this document does that the one before it could not.
 
-Four things get special handling, and all four come from the contract rather than
-from taste.
+**It says whether the run worked, on one page, before anything else.** The
+findings `report.review()` returns are counted at the front and printed *again*
+inside the card of the container each one names. Two placements, two questions:
+*how bad is it* is answered by a tally and cannot be answered by reading three
+hundred pages, and *what do I do about it* is answered by the sentence sitting
+beside the scene. `Card.flags` is a field of the record, so a renderer would have
+to actively drop a field to omit it rather than merely forget to add one.
 
-**Dialogue is delivered, not referenced**: a `dlg_` node renders as the line the
-source carries, blocked by speaker, because that is what a `dlg_` id means when it
-is placed rather than mentioned. And **every id in every body is rehydrated**, so
-a frame that says `cast_ren prop_ledger dlg_0042` reads as ordinary English on the
-page while staying pointers in the store.
+**It knows one project holds up to four cuts.** The cover names the medium and
+the other cuts beside it; every shared entity carries a band saying how many of
+each medium's containers it appears in; and the pointers that land on nodes only
+another medium declares are counted and named rather than quietly resolved.
 
-**An authored line is legible as authored.** `dlgx_` is a separate namespace for
-exactly one reason, and a page that prints it as plain dialogue throws away the
-only thing that namespace buys. It is marked, and where it rewords a `dlg_` the
-original is set beside it so the two can be read against each other.
+**It never flattens a structure the renderer would have to parse back.** The old
+split joined fields with `" | "` and re-split them behind four regexes and a
+prefix sniff. Here the model emits typed blocks — `fields`, `prose`, `runs`,
+`table`, `lines`, `band`, `note` — and the renderer dispatches on the type. A
+value containing a pipe or a middle dot can no longer break a page.
 
-**Arranging is not hiding.** Where a section re-renders a field as something
-richer than one flat line — a location's six wrap slices, a frame's view, the
-lines a frame delivers — that field is rendered *there instead of* in the flat
-run, never in neither place. Every key a node carries reaches the page exactly
-once.
+**It chooses what a frame entry contains, by a rule about fields.** Every frame
+is a row in its event's table; a frame is expanded into a card when it delivers a
+line, opens its unit, or carries a finding. The rule is printed in the part's
+lead. Light, sound and weather print the keys *this* frame authored and the word
+`inherited` for the rest, because an inherited value is by definition printed on
+the unit above.
 
-**The fallback is load-bearing.** A namespace this outline does not name still
-gets a heading of its own with its fields in the order the agent wrote them, and
-a node whose prefix canon §6 does not own is printed under `Elsewhere`. A node
-type added tomorrow must not silently vanish from the page.
+**It accounts for the fields it does not print.** `_Ledger` records every
+top-level field name in the store as printed, folded into a richer block, or
+held; Part Six prints the ledger. The old promise was "every key reaches the page
+exactly once"; this one is "every key is accounted for", which is the honest form
+of the same commitment once one namespace carries 1.1 million characters.
+
+**It renders a partial run.** A store with scenes and no frames, a wave that
+never ran, an empty store, a store with one node, a pointer at nothing: each
+prints what is there and says plainly what is not. A person runs this
+mid-pipeline and that is the common case.
 """
 
 from __future__ import annotations
@@ -54,33 +60,51 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from storyatom import canon
+from storyatom.graph import (
+    CONTAINER_PREFIXES,
+    BY_ID,
+    Finding,
+    Link,
+    NodeIndex,
+    Spine,
+    Unit,
+    declared_edges,
+    grouped,
+    review,
+    scopes_with_containers,
+    spine,
+)
+# `graph=` is a public keyword on `around`/`grouped`/`walk` and the only thing it
+# accepts is this class. A document that asks fifty entities what they touch,
+# three times each, has to build the union once — rebuilding it per call turns
+# every band cell into a full scan of the edges table.
+from storyatom.graph.navigate import _Graph as LinkGraph
 from storyatom.intake.span import find_spans, format_row
 from storyatom.package.rehydrate import (
     AUTHORED_MARK,
     AUTHORED_PREFIXES,
     DELIVERED_PREFIXES,
     DELIVERY,
-    DISPLAY_FIELDS,
     build_resolver,
     display_text,
 )
+from storyatom.package.scoped import scoped
 from storyatom.store.db import Node, Store, iter_strings
-from storyatom.store.query import dangling, registry, unclaimed_rows
+from storyatom.store.query import unclaimed_rows
 
 __all__ = [
     "MODEL_FORMAT",
     "PARTS",
-    "Entry",
+    "Block",
+    "Item",
     "Section",
     "WikiDocument",
     "build_wiki_document",
     "build_wiki_model",
 ]
 
-MODEL_FORMAT = "storyatom.wiki_model/v1.5"
+MODEL_FORMAT = "storyatom.wiki_model/v2"
 
-# What `package.rehydrate.build_resolver` hands back: a cid, and the text it
-# displays as, or None where this layer has none to write.
 Resolver = Callable[[str], str | None]
 
 
@@ -88,52 +112,123 @@ Resolver = Callable[[str], str | None]
 # The shape the renderer consumes
 # --------------------------------------------------------------------------- #
 #
-# Typed on the way out so the renderer never reaches into the store: it is handed
-# sections, each with a title, an optional lead and a list of entries, and there
-# is nothing else for it to ask. The serialised key names are `heading`, `body`
-# and `items` because that is the contract the PDF renderer and the project page
-# already read, and renaming a key to match a field name would be this module
-# breaking two consumers to please itself.
+# Typed on the way out. The renderer dispatches on `Block.type` and never parses
+# a string it was handed — that is the whole boundary, and it is why a value
+# holding a `|` or a `·` cannot break a page any more.
+
+#: A labelled run of key/value rows. `rows` is `[{"label","value","cid","audit"}]`.
+FIELDS = "fields"
+#: One unabridged paragraph under a label. Composition, a summary, a sentence.
+PROSE = "prose"
+#: A labelled list of short strings — blocking runs, a wrap's six slices.
+RUNS = "runs"
+#: Columns and rows, already split. Nothing here is re-parsed into columns.
+TABLE = "table"
+#: Dialogue set as a script. `rows` is the row shape the authored treatment reads.
+LINES = "lines"
+#: A strip of small labelled cells — the cut band.
+BAND = "band"
+#: One sentence set quiet: a section that is empty on purpose and says why.
+NOTE = "note"
+
+BLOCK_TYPES: tuple[str, ...] = (FIELDS, PROSE, RUNS, TABLE, LINES, BAND, NOTE)
+
+#: A column alignment code, beside `l` and `r`: the cell holds a cid and the
+#: renderer prints the page that cid was laid out on. Declared here rather than
+#: in the renderer because it is part of the protocol between the two, and two
+#: copies of a protocol constant is how they end up disagreeing.
+PAGE_REF = "p"
 
 
 @dataclass(frozen=True)
-class Entry:
-    """One thing on the page — usually one node, sometimes an arranged row.
+class Block:
+    """One typed part of an item. Only the keys a type uses are serialised."""
 
-    `kind` tells the renderer what it is looking at and nothing more. It is a
-    presentation hint, never a rank: `node`, `group` (a heading inside a
-    section), `dialogue` (carries `rows`), `row` (an arranged line), `empty` (a
-    section that is deliberately empty and says so).
+    type: str
+    label: str = ""
+    text: str = ""
+    rows: tuple[Any, ...] = ()
+    columns: tuple[str, ...] = ()
+    align: tuple[str, ...] = ()
+    widths: tuple[float, ...] = ()
+    items: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"type": self.type}
+        if self.label:
+            out["label"] = self.label
+        if self.text:
+            out["text"] = self.text
+        if self.columns:
+            out["columns"] = list(self.columns)
+        if self.align:
+            out["align"] = list(self.align)
+        if self.widths:
+            out["widths"] = list(self.widths)
+        if self.items:
+            out["items"] = list(self.items)
+        if self.rows:
+            out["rows"] = [_plain(row) for row in self.rows]
+        return out
+
+
+def _plain(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {str(k): _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    return value
+
+
+@dataclass(frozen=True)
+class Item:
+    """One thing on the page: a card, a row, a heading, a deliberate emptiness.
+
+    `kind` is a presentation hint and never a rank. `text` is a one-line summary
+    kept for the project page, which reads `items[].text`; the PDF reads `blocks`
+    and ignores it. `flags` are `report.review()` findings that name this cid, and
+    they are a field of the record rather than something a renderer adds.
     """
 
     title: str
     text: str = ""
-    kind: str = "node"
+    kind: str = "card"
     cid: str = ""
+    number: str = ""
+    margin: tuple[str, ...] = ()
+    blocks: tuple[Block, ...] = ()
+    flags: tuple[dict[str, Any], ...] = ()
     rows: tuple[dict[str, Any], ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"title": self.title, "text": self.text, "kind": self.kind}
         if self.cid:
             out["cid"] = self.cid
+        if self.number:
+            out["number"] = self.number
+        if self.margin:
+            out["margin"] = list(self.margin)
+        if self.blocks:
+            out["blocks"] = [block.to_dict() for block in self.blocks]
+        if self.flags:
+            out["flags"] = [dict(flag) for flag in self.flags]
         if self.rows:
-            # `dialogue_block` is the name the renderer and the project page have
-            # always read speaker-blocked rows under.
+            # `dialogue_block` is the key the PDF renderer and the project page
+            # have always read speaker-blocked rows under.
             out["dialogue_block"] = [dict(row) for row in self.rows]
         return out
 
 
 @dataclass(frozen=True)
 class Section:
-    """A titled run of entries, with an optional lead paragraph above them."""
+    """A titled run of items, with an optional lead above them."""
 
     id: str
     title: str
     part: str = ""
     lead: tuple[str, ...] = ()
-    entries: tuple[Entry, ...] = ()
     kind: str = "list"
-    stats: tuple[dict[str, Any], ...] = ()
+    entries: tuple[Item, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"id": self.id, "heading": self.title, "kind": self.kind}
@@ -141,8 +236,6 @@ class Section:
             out["part"] = self.part
         if self.lead:
             out["body"] = list(self.lead)
-        if self.stats:
-            out["stats"] = [dict(stat) for stat in self.stats]
         if self.entries:
             out["items"] = [entry.to_dict() for entry in self.entries]
         return out
@@ -150,10 +243,12 @@ class Section:
 
 @dataclass(frozen=True)
 class WikiDocument:
-    """One page-shaped view of one store."""
+    """One medium's piece, page-shaped."""
 
     title: str
     project_id: str
+    scope: str | None
+    cover: dict[str, Any]
     parts: tuple[str, ...]
     sections: tuple[Section, ...]
     format: str = MODEL_FORMAT
@@ -163,6 +258,8 @@ class WikiDocument:
             "format": self.format,
             "title": self.title,
             "project_id": self.project_id,
+            "scope": self.scope,
+            "cover": _plain(self.cover),
             "parts": list(self.parts),
             "sections": [section.to_dict() for section in self.sections],
         }
@@ -173,262 +270,318 @@ class WikiDocument:
 # --------------------------------------------------------------------------- #
 
 PARTS: tuple[tuple[str, str], ...] = (
-    ("piece", "1 · The Piece"),
-    ("cast", "2 · The Cast"),
-    ("world", "3 · The World"),
-    ("story", "4 · The Story"),
-    ("dialogue", "5 · The Dialogue"),
-    ("cut", "6 · The Cut"),
-    ("provenance", "7 · Provenance"),
-    ("absent", "8 · What Is Not There"),
-    ("run", "9 · The Run"),
-    ("elsewhere", "Elsewhere"),
+    ("stand", "One · Where this run stands"),
+    ("piece", "Two · The piece"),
+    ("company", "Three · The company and the world"),
+    ("dialogue", "Four · The dialogue"),
+    ("index", "Five · The index behind it"),
+    ("record", "Six · The record"),
 )
 
-# Where a namespace sits when the outline names it. A prefix missing here falls
-# to `PART_BY_WAVE`, and a prefix canon §6 does not own falls to `elsewhere` —
-# neither is dropped.
-PART_BY_PREFIX: dict[str, str] = {
-    "aes_": "piece", "vis_": "piece", "cul_": "piece", "spc_": "piece",
-    "cast_": "cast", "age_": "cast", "xtr_": "cast", "crd_": "cast", "state_": "cast",
-    "loc_": "world", "subloc_": "world", "prop_": "world", "mode_": "world",
-    "fac_": "world", "lore_": "world",
-    "nar_": "story", "ke_": "story", "cfl_": "story", "thm_": "story",
-    "chr_": "story", "lane_": "story", "rel_": "story", "arc_": "story",
-    "vw_": "story", "mov_": "story",
-    "dlg_": "dialogue", "dlgx_": "dialogue",
-    "scene_": "cut", "page_": "cut", "cut_": "cut", "beat_": "cut",
-    "evt_": "cut", "panel_": "cut", "frame_": "cut",
+#: The words a reader knows a namespace by. A prefix with no entry falls back to
+#: its own spelling rather than to a guess.
+TITLES: dict[str, str] = {
+    "aes_": "Aesthetic", "vis_": "Visuals", "cul_": "Cultures", "spc_": "Species",
+    "cast_": "Cast", "age_": "Ages", "xtr_": "Extras", "crd_": "Crowds",
+    "state_": "States", "loc_": "Locations", "subloc_": "Sub-locations",
+    "prop_": "Props", "mode_": "Prop modes", "dlg_": "Dialogue",
+    "dlgx_": "Authored dialogue", "chr_": "Story index", "lane_": "Lanes",
+    "rel_": "Relations", "fac_": "Factions", "nar_": "Narratives",
+    "ke_": "Key events", "cfl_": "Conflicts", "thm_": "Themes", "lore_": "Lore",
+    "arc_": "Arcs", "vw_": "Viewer disclosure", "mov_": "Movement",
+    "scene_": "Scenes", "cut_": "Cuts", "page_": "Pages", "beat_": "Beats",
+    "evt_": "Events", "panel_": "Panels", "frame_": "Frames",
 }
 
-# The fallback, for a namespace §6 gains that this outline has not been taught.
-# The wave a namespace is minted at is the best available guess at where it
-# belongs, because the waves are already ordered by how much the rest of the
-# piece rests on them.
-PART_BY_WAVE: dict[str, str] = {
-    "1": "piece",
-    "2": "world",
-    "2.5": "dialogue",
-    "3": "story",
-    "3.2": "dialogue",
-    "3.5": "story",
-    "4": "cut",
-    "5": "cut",
-    "6": "cut",
-    "7": "cut",
-    "8": "cut",
-}
-
-# A heading per namespace. Canon §6 gives the prefixes; these are the words a
-# reader knows them by, and a prefix with no entry here falls back to its own
-# spelling rather than to a guess.
-SECTION_TITLES: dict[str, str] = {
-    "aes_": "Aesthetic",
-    "vis_": "Visuals",
-    "cul_": "Cultures",
-    "spc_": "Species",
-    "cast_": "Cast",
-    "age_": "Ages",
-    "xtr_": "Extras",
-    "crd_": "Crowds",
-    "loc_": "Locations",
-    "subloc_": "Sub-locations",
-    "prop_": "Props",
-    "mode_": "Prop modes",
-    "dlg_": "Dialogue",
-    "dlgx_": "Authored dialogue",
-    "chr_": "Chronology",
-    "lane_": "Lanes",
-    "rel_": "Relations",
-    "fac_": "Factions",
-    "nar_": "Narratives",
-    "ke_": "Key events",
-    "cfl_": "Conflicts",
-    "thm_": "Themes",
-    "lore_": "Lore",
-    "arc_": "Arcs",
-    "vw_": "Viewer disclosure",
-    "mov_": "Movement",
-    "state_": "States",
-    "scene_": "Scenes",
-    "cut_": "Cuts",
-    "page_": "Pages",
-    "beat_": "Beats",
-    "evt_": "Events",
-    "panel_": "Panels",
-    "frame_": "Frames",
-}
-
-# The containers wave 4 mints, in the order a reader meets them, and the levels
-# hung underneath one. Read as an outline rather than as a schema: a level with
-# no nodes in this store is simply absent from the page.
-CONTAINER_PREFIXES: tuple[str, ...] = ("scene_", "page_", "cut_")
-UNIT_PREFIXES: tuple[str, ...] = ("beat_", "evt_", "panel_", "frame_")
+#: The medium a container namespace belongs to, in words, for the cover line.
+MEDIUM_NOUN: dict[str, str] = {"scene_": "scene", "page_": "page", "cut_": "cut"}
 
 # A frame carries exactly one `view`: one of six 60-degree slices, read either
-# orbital (from outside, walking around the place) or radial (from inside,
-# turning on the spot). The head of the token says which wrap it is measured
-# against, and the wrap is the field of that name on the location.
+# orbital (from outside, walking around) or radial (from inside, turning on the
+# spot). The head of the token says which wrap it is measured against.
 WRAP_SENSE: dict[str, str] = {"orbital": "from outside", "radial": "from inside"}
 VIEW_WRAP: dict[str, str] = {"orb": "orbital", "rad": "radial"}
 SLICES: tuple[str, ...] = ("000", "060", "120", "180", "240", "300")
 
-# The tag namespace that records an addition the source did not supply, and the
-# tier that permitted it. Written either as `freedom` -> `balanced` or flattened
-# to `freedom/balanced` -> `true`; both spellings appear in stores in the wild
-# and both are read, because a provenance section that missed one spelling would
-# report an empty page as proof of a STRICT run.
+#: `quoted` is what `spoken` was called before the enum said what it tests for.
+#: Both are read, and neither is worth a column of its own on every line.
+PLAIN_MODES = frozenset({"quoted", "spoken"})
+#: Modes whose `line` is the narrator's sentence about a saying rather than the
+#: saying. Never set as speech, and the mode is named beside every one of them.
+REPORTED_MODES = frozenset({"indirect", "implied", "narration"})
+#: How the speaker was reached. `tagged` is the source naming them; the last two
+#: are the agent's own reading and are marked as such rather than flattened.
+PLAIN_ATTRIBUTION = frozenset({"tagged", ""})
+UNCERTAIN_ATTRIBUTION = frozenset({"inferred", "unnamed"})
+
+#: The tag namespace recording an addition the source did not supply. Written
+#: either as `freedom` -> `balanced` or flattened to `freedom/balanced` -> true;
+#: both spellings are in stores in the wild and a reader that saw only one would
+#: report an empty page as proof of a STRICT run.
 FREEDOM_TAG = "freedom"
 
+#: Fields a card renders through a richer block, so the flat run does not repeat
+#: them. Recorded in the ledger as folded, never as absent.
+CONTAINER_FIELDS: tuple[str, ...] = (
+    "summary", "location", "cast_present", "props_present", "act_position",
+    "atmosphere_intent", "disclosure", "turn_hook", "turn_payoff", "recto_verso",
+    "spread", "panel_budget", "balloon_budget",
+)
+UNIT_FIELDS: tuple[str, ...] = (
+    "intent", "size", "shape", "gutter_jump", "cast_present", "movements",
+    "turn", "description", "location", "sfx_lettering", "motion_phase",
+)
+EVENT_FIELDS: tuple[str, ...] = (
+    "description", "cast_age_state", "prop_state", "location", "motion_phase",
+    "disclosure",
+)
+#: The frame keys the card holds back, and the one nested key inside `sound`.
+#: `weather` on a live frame is one sentence saying the weather is not visible,
+#: plus the chunk's own restatement of the same thing, on every frame in the
+#: piece; `sound.effects` is a paragraph per sound naming a movement the unit
+#: above already names. Both are in the store and in `graph/project_graph.json`,
+#: and Part Six names them.
+FRAME_HELD: tuple[str, ...] = ("weather",)
+SOUND_HELD: tuple[str, ...] = ("effects",)
+
+#: The store's own provenance, identical on every node of a namespace: which
+#: wave wrote it, which agent, under what scope and tier. Held on every card and
+#: reported once, properly, in Part Six — the census counts it by namespace and
+#: scope, and Provenance groups every freedom-tagged node by the tier that let it
+#: in. Printing it a second time on 1,100 cards is a column of noise.
+TAGS_FIELD = "tags"
+
+
+# --------------------------------------------------------------------------- #
+# The entry points
+# --------------------------------------------------------------------------- #
 
 def build_wiki_model(
     store: Store,
     *,
+    scope: str | None = None,
     usage: dict[str, Any] | None = None,
     total_rows: int | None = None,
+    policy: Any = None,
+    meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """One page-shaped view of the store. Same store, same bytes, every time.
+    """One medium's page-shaped view of the store. Same store, same bytes.
 
-    `usage` is the report `usage.calculator.build_usage_report` writes, and
-    `total_rows` the normalized source's row count. Both are optional and both
-    are *said out loud* when they are missing rather than rendered as zero: a
-    coverage check that silently measured nothing reads exactly like complete
-    coverage, and an invoice that silently priced nothing reads exactly like a
-    free run.
+    `scope` names the medium. Left unset it is read off a `ScopedStore` if one
+    was handed in, and otherwise the document is the whole project with every
+    cut interleaved — right for a single-medium run and said out loud on the
+    cover for a project that holds four.
+
+    `usage`, `total_rows`, `policy` and `meta` are the four facts that are not in
+    the store: what the run was billed, how long the source is, what budget was
+    submitted, and what tier and run id it was made under. Every one of them is
+    optional and every one of them is *said out loud* when it is missing rather
+    than rendered as a zero — a coverage check that silently measured nothing
+    reads exactly like complete coverage.
     """
-    return build_wiki_document(store, usage=usage, total_rows=total_rows).to_dict()
+    return build_wiki_document(
+        store, scope=scope, usage=usage, total_rows=total_rows, policy=policy, meta=meta
+    ).to_dict()
 
 
 def build_wiki_document(
     store: Store,
     *,
+    scope: str | None = None,
     usage: dict[str, Any] | None = None,
     total_rows: int | None = None,
+    policy: Any = None,
+    meta: dict[str, Any] | None = None,
 ) -> WikiDocument:
     """The same view, typed. This is the shape the renderer is written against."""
-    src = _Sources(store)
-    by_part: dict[str, list[Section]] = {}
+    doc = _Doc(store, scope=scope, policy=policy, total_rows=total_rows)
+    sections: list[Section] = []
 
-    def add(part: str, section: Section | None) -> None:
+    def add(section: Section | None) -> None:
         if section is not None:
-            by_part.setdefault(part, []).append(section)
+            sections.append(section)
 
-    _piece(src, add)
-    _cast(src, add)
-    _world(src, add)
-    _story(src, add)
-    _dialogue(src, add)
-    _cut(src, add)
-    _provenance(src, add)
-    _absent(src, add, total_rows)
-    _run(add, usage)
-    _leftovers(src, add)
+    add(_where_this_run_stands(doc))
+    add(_shape_of_the_cut(doc))
+    add(_the_cut(doc))
+    add(_not_in_this_cut(doc))
+    for section in _the_company(doc):
+        add(section)
+    for section in _the_dialogue(doc):
+        add(section)
+    add(_the_index(doc))
+    for section in _the_record(doc, usage, total_rows):
+        add(section)
 
-    counts = {part: sum(len(s.entries) for s in sections) for part, sections in by_part.items()}
-    sections: list[Section] = [
-        Section(
-            id="title",
-            title=f"Story Atom — {store.project}",
-            lead=(
-                f"Project: {store.project}",
-                f"Nodes: {len(store.nodes())} · edges: {len(store.edges())}",
-                "Every id below was rehydrated to the text the store holds. An id that "
-                "resolved to nothing is printed as written.",
-            ),
-        ),
-        Section(
-            id="dashboard",
-            title="Dashboard",
-            kind="stats_grid",
-            stats=tuple(
-                {"label": title, "value": counts[part]}
-                for part, title in PARTS
-                if counts.get(part)
-            ),
-        ),
-    ]
-
-    parts_present: list[str] = []
+    present = [part for part, _ in PARTS if any(s.part == part for s in sections)]
+    laid: list[Section] = []
     for part, title in PARTS:
-        if part not in by_part:
+        if part not in present:
             continue
-        parts_present.append(part)
-        sections.append(Section(id=f"part_{part}", title=title, part=part, kind="part"))
-        sections.extend(by_part[part])
+        laid.append(Section(id=f"part_{part}", title=title, part=part, kind="part"))
+        laid.extend(s for s in sections if s.part == part)
 
     return WikiDocument(
-        title=f"Story Atom — {store.project}",
-        project_id=store.project,
-        parts=tuple(parts_present),
-        sections=tuple(sections),
+        title=_document_title(doc, meta),
+        project_id=doc.project,
+        scope=doc.scope,
+        cover=_cover(doc, meta),
+        parts=tuple(present),
+        sections=tuple(laid),
     )
 
 
+def _document_title(doc: "_Doc", meta: dict[str, Any] | None) -> str:
+    piece = str((meta or {}).get("piece") or doc.project)
+    return f"Story Atom — {piece}"
+
+
 # --------------------------------------------------------------------------- #
-# What each part can ask the store
+# The one read everything else projects from
 # --------------------------------------------------------------------------- #
 
 @dataclass
-class _Sources:
-    """The store, its two resolvers, and a note of what has reached the page.
+class _Ledger:
+    """Which top-level field names reached the page, and how.
 
-    Both resolvers are built **once**. A pass that re-queried would resolve the
-    top of the document against one state of the store and the bottom against
-    another, and produce a page that never existed.
+    Three dispositions and no fourth. `printed` is a field a reader can read on
+    the page under its own name. `folded` is one rendered through a richer block —
+    a location's wrap, a frame's view, a container's summary — and it reached the
+    page *there instead of* in the flat run, never in neither place. `held` is a
+    field this document does not print, and Part Six names every one of them.
 
-    `claimed` is how the namespace fallback knows what it still owes: a builder
-    claims every node it renders, and anything left over at the end gets a
-    heading of its own. It is bookkeeping about the page, never about the node.
+    The point is that the third column exists. A document that stopped printing
+    everything without saying which everything is a document making a claim.
     """
 
-    store: Store
-    claimed: set[str] = field(default_factory=set)
-    reference: Resolver = field(init=False)
-    deliver: Resolver = field(init=False)
-    _registries: dict[str, list[Node]] = field(default_factory=dict, init=False)
-    _edges_from: dict[str, list[Any]] = field(default_factory=dict, init=False)
-    _tiers: dict[str, list[str]] = field(default_factory=dict, init=False)
+    printed: dict[str, set[str]] = field(default_factory=dict)
+    folded: dict[str, set[str]] = field(default_factory=dict)
+    held: dict[str, set[str]] = field(default_factory=dict)
+    seen: dict[str, set[str]] = field(default_factory=dict)
 
-    def __post_init__(self) -> None:
-        self.reference = build_resolver(self.store)
-        self.deliver = build_resolver(self.store, mode=DELIVERY)
+    def note(self, prefix: str, keys: Iterable[str], where: dict[str, set[str]]) -> None:
+        for key in keys:
+            if isinstance(key, str) and key:
+                where.setdefault(prefix, set()).add(key)
 
-    def registry(self, prefix: str) -> list[Node]:
-        if prefix not in self._registries:
-            self._registries[prefix] = registry(self.store, prefix)
-        return self._registries[prefix]
+    def show(self, prefix: str, keys: Iterable[str]) -> None:
+        self.note(prefix, keys, self.printed)
 
-    def edges_from(self, cid: str) -> list[Any]:
-        if cid not in self._edges_from:
-            self._edges_from[cid] = self.store.edges_from(cid)
-        return self._edges_from[cid]
+    def fold(self, prefix: str, keys: Iterable[str]) -> None:
+        self.note(prefix, keys, self.folded)
+
+    def hold(self, prefix: str, keys: Iterable[str]) -> None:
+        self.note(prefix, keys, self.held)
+
+    def observe(self, node: Node) -> None:
+        namespace = canon.namespace_for(node.cid)
+        prefix = namespace.prefix if namespace is not None else _bare_prefix(node.cid)
+        self.note(prefix, (node.fields or {}).keys(), self.seen)
+
+    def rows(self) -> list[dict[str, Any]]:
+        """One row per namespace, in canon §6 order, with the strays after it."""
+        order = [p for p in canon.NAMESPACES if p in self.seen]
+        order.extend(sorted(p for p in self.seen if p not in canon.NAMESPACES))
+        out: list[dict[str, Any]] = []
+        for prefix in order:
+            seen = self.seen.get(prefix, set())
+            # A key declared held wins over a builder that also printed it
+            # somewhere: the honest column is the one that says less.
+            declared = seen & self.held.get(prefix, set())
+            printed = sorted((seen & self.printed.get(prefix, set())) - declared)
+            folded = sorted((seen & self.folded.get(prefix, set())) - declared - set(printed))
+            held = sorted(seen - set(printed) - set(folded))
+            out.append(
+                {
+                    "prefix": prefix,
+                    "printed": printed,
+                    "folded": folded,
+                    "held": held,
+                }
+            )
+        return out
+
+
+#: `medium` left unset means *this document's own medium*, which is a different
+#: statement from `medium=None`, and `None` is a real scope: the shared spine.
+_THIS_MEDIUM = object()
+
+
+class _Doc:
+    """The graph, read once, and everything the parts ask of it.
+
+    Every expensive read happens here and exactly here: one `NodeIndex`, one
+    `spine`, one `review`, one `declared_edges`, one link graph per medium in the
+    project, and the two resolvers. A part that re-queried would resolve the top
+    of the document against one state of the store and the bottom against
+    another, and produce a page that never existed.
+    """
+
+    def __init__(
+        self,
+        store: Store,
+        *,
+        scope: str | None = None,
+        policy: Any = None,
+        total_rows: int | None = None,
+    ) -> None:
+        # The unscoped store, always. `spine` and `report` do their own scoping
+        # through `NodeIndex`, and they need to see the *other* media to be able
+        # to say "which this medium does not declare and short-film does" — the
+        # sentence that names the real cause of six units falling out of the cut.
+        self.store = getattr(store, "base", store)
+        self.scope = scope if scope is not None else getattr(store, "scope", None)
+        self.policy = policy
+        self.total_rows = total_rows
+        self.project = getattr(self.store, "project", "")
+
+        self.view = scoped(self.store, self.scope)
+        self.index = NodeIndex(self.store, scope=self.scope)
+        self.spine: Spine = spine(self.store, scope=self.scope, index=self.index)
+        self.findings: list[Finding] = review(
+            self.store, scope=self.scope, built=self.spine, index=self.index
+        )
+        self.flags_by_cid: dict[str, list[Finding]] = {}
+        for finding in self.findings:
+            self.flags_by_cid.setdefault(finding.cid, []).append(finding)
+
+        self.declared = declared_edges(self.store, scope=self.scope, index=self.index)
+        self.graph = LinkGraph(
+            self.store, scope=self.scope, index=self.index, declared=self.declared
+        )
+        self.media: list[str | None] = scopes_with_containers(self.store)
+        self._graphs: dict[str | None, LinkGraph] = {self.scope: self.graph}
+        self._indexes: dict[str | None, NodeIndex] = {self.scope: self.index}
+
+        self.reference: Resolver = build_resolver(self.view)
+        self.deliver: Resolver = build_resolver(self.view, mode=DELIVERY)
+        self.ledger = _Ledger()
+        for node in self.view.nodes():
+            self.ledger.observe(node)
+
+        self.placed: dict[str, list[Unit]] = {}
+        for unit in self.spine.walk():
+            self.placed.setdefault(unit.prefix, []).append(unit)
+
+        #: Every node some part of the document has rendered. The fallback in
+        #: Part Six is what is left over, and it is load-bearing: a namespace
+        #: canon §6 gains tomorrow, and a node whose prefix §6 does not own at
+        #: all, must not silently vanish from the page.
+        self.claimed: set[str] = set()
+
+    # ---- reads ----------------------------------------------------------
+
+    def nodes(self, prefix: str) -> list[Node]:
+        """One namespace as this medium sees it, in registry order.
+
+        Straight off `NodeIndex`, which is the scope-aware read every other
+        module in the graph package shares. Cid order for a zero-padded ordinal
+        and for an owned sequence *is* delivery order.
+        """
+        return self.index.by_prefix(prefix)
 
     def node(self, cid: str) -> Node | None:
-        """One node at that handle, and never a refusal in the middle of a render.
-
-        Identity is (project, cid, scope), so a bare `Store.node` raises where two
-        media hold a handle. A **scoped** package cannot reach that: the store
-        here is a `ScopedStore` and this sees one medium plus the shared spine, at
-        most one of which declares any handle. An **unscoped** package can, and
-        it takes the first reading rather than stopping — an unscoped wiki is
-        already documented as every branch interleaved and not a deliverable for
-        any of them, so refusing to draw it would withhold the one thing it is
-        for. `nodes_at` orders shared-first, so which one it takes is at least the
-        same on every run.
-        """
-        found = self.store.nodes_at(cid)
-        return found[0] if found else None
-
-    def claim(self, nodes: Iterable[Node]) -> list[Node]:
-        found = list(nodes)
-        self.claimed.update(node.cid for node in found)
-        return found
-
-    def unclaimed(self, prefix: str) -> list[Node]:
-        return [node for node in self.registry(prefix) if node.cid not in self.claimed]
-
-    def cids(self, *prefixes: str) -> set[str]:
-        return {node.cid for prefix in prefixes for node in self.registry(prefix)}
+        return self.index.node(cid)
 
     def text(self, cid: str) -> str:
         """A cid as the words a reader knows it by, or the cid itself.
@@ -438,250 +591,1993 @@ class _Sources:
         """
         return self.reference(cid) or cid
 
-    def freedom_tiers(self, node: Node) -> list[str]:
-        """Every freedom tier this node's tags name, in the order written.
+    def flags(self, cid: str) -> tuple[dict[str, Any], ...]:
+        return tuple(f.as_dict() for f in self.flags_by_cid.get(cid, ()))
 
-        Both spellings are read — `freedom` -> `balanced`, and the flattened
-        `freedom/balanced` -> `true` — because both are written in the wild, and
-        a provenance section that saw only one would report an empty page as
-        proof of a STRICT run.
+    def claim(self, *cids: str) -> None:
+        """Note that some part of the document has rendered these nodes."""
+        self.claimed.update(cid for cid in cids if cid)
+
+    def unclaimed(self) -> list[Node]:
+        """Every node in this medium no part of the document rendered.
+
+        Bookkeeping about the page, never about the node. Two kinds land here: a
+        canon namespace this outline has not been taught, and a node whose prefix
+        §6 does not own at all — which belongs to no registry, so a document
+        assembled out of registries would leave it off the page entirely.
         """
-        if node.cid in self._tiers:
-            return self._tiers[node.cid]
-        found: list[str] = []
-        for namespace, value in self.store.tags_for(node.cid):
-            tier = ""
-            if namespace == FREEDOM_TAG and isinstance(value, str) and value.strip():
-                tier = value
-            elif namespace.startswith(FREEDOM_TAG + "/"):
-                tier = namespace[len(FREEDOM_TAG) + 1:]
-            if tier and tier not in found:
-                found.append(tier)
-        self._tiers[node.cid] = found
-        return found
+        return [node for node in self.view.nodes() if node.cid not in self.claimed]
+
+    def touches(self, cid: str, *, medium: Any = _THIS_MEDIUM) -> dict[str, tuple[str, ...]]:
+        """What this node touches in one medium, one entry per namespace.
+
+        One `navigate.grouped` call and no search: asked of a cast member it
+        comes back holding her states, her lines, the frames she appears in and
+        the containers those sit in, because every one of those is a pointer
+        somebody declared and ownership is resolved structurally off the ids.
+        """
+        wanted = self.scope if medium is _THIS_MEDIUM else medium
+        return grouped(self.store, cid, scope=wanted, graph=self._graph_for(wanted))
+
+    def _graph_for(self, medium: str | None) -> LinkGraph:
+        if medium not in self._graphs:
+            index = NodeIndex(self.store, scope=medium)
+            self._indexes[medium] = index
+            self._graphs[medium] = LinkGraph(self.store, scope=medium, index=index)
+        return self._graphs[medium]
+
+    def containers_of(self, medium: str | None) -> tuple[str, ...]:
+        """Every container cid one medium declares — the band's denominator."""
+        if medium == self.scope:
+            return tuple(unit.cid for unit in self.spine.containers)
+        index = self._indexes.get(medium)
+        if index is None:
+            self._graph_for(medium)
+            index = self._indexes[medium]
+        return tuple(
+            node.cid
+            for prefix in CONTAINER_PREFIXES
+            for node in index.by_prefix(prefix)
+            if node.scope == medium
+        )
+
+    def unresolved_on(self, cid: str) -> tuple[str, ...]:
+        """Every id this node names in a declared pointer that nothing declares."""
+        return tuple(
+            sorted({d.to_cid for d in self.declared if d.source_cid == cid and not d.resolves})
+        )
+
+    def cross_scope(self) -> list[Link]:
+        """Links **from a node this medium declares** landing outside it.
+
+        Read off this medium's own nodes rather than off the whole link table.
+        The edges table carries no scope column and `_Graph` indexes every row in
+        it, so walking the table would count another cut's pointers as this one's
+        — and a comic that reads nothing across a boundary would report five
+        hundred crossings it never made.
+        """
+        out: list[Link] = []
+        for node in self.index:
+            out.extend(
+                link
+                for link in self.graph.out.get(node.cid, ())
+                if link.resolves and not link.in_scope
+            )
+        return out
 
 
-Add = Callable[[str, "Section | None"], None]
+def _bare_prefix(cid: str) -> str:
+    head, sep, _ = str(cid).partition("_")
+    return f"{head}_" if sep else str(cid)
 
 
 # --------------------------------------------------------------------------- #
-# 1 · The Piece
+# Blocks
 # --------------------------------------------------------------------------- #
 
-def _piece(src: _Sources, add: Add) -> None:
-    """The register, the visual spec, the cultures, the species.
+def _fields_block(
+    node: Node,
+    doc: _Doc,
+    *,
+    label: str = "",
+    skip: Iterable[str] = (),
+) -> Block | None:
+    """Every field the card did not render richer, in the order the agent wrote it.
 
-    The ground everything else was described inside, and therefore first: a
-    reader who meets a culture id in a state's wardrobe three pages later has
-    already read what it means.
+    The fallback is load-bearing. A field this module has never been taught still
+    reaches the page under the name it arrived with, which is what stops a
+    namespace gaining a key tomorrow from silently vanishing.
     """
-    lead = {
-        "aes_": (
-            "The register the piece is drawn in. Every later description was "
-            "written inside it.",
-        ),
-        "vis_": ("The visual spec — palette, light, texture, the signature image.",),
-    }
-    for prefix in ("aes_", "vis_", "cul_", "spc_"):
-        add("piece", _section_for(src, prefix, "piece", lead=lead.get(prefix, ())))
-
-
-# --------------------------------------------------------------------------- #
-# 2 · The Cast
-# --------------------------------------------------------------------------- #
-
-def _cast(src: _Sources, add: Add) -> None:
-    add(
-        "cast",
-        _section_for(
-            src,
-            "cast_",
-            "cast",
-            lead=(
-                "Named people, in the order they were declared. Voice and ages "
-                "travel with the person, because a line reads differently in a "
-                "mouth you have already heard.",
-            ),
-        ),
-    )
-    for prefix in ("age_", "xtr_", "crd_"):
-        add("cast", _section_for(src, prefix, "cast"))
-    add(
-        "cast",
-        _section_for(
-            src,
-            "state_",
-            "cast",
-            lead=(
-                "A state is owned by one person and named for the moment that "
-                "caused it, so the cause is printed beside the name rather than "
-                "left at the bottom of the wardrobe.",
-            ),
-            headline="cause",
-        ),
-    )
-
-
-# --------------------------------------------------------------------------- #
-# 3 · The World
-# --------------------------------------------------------------------------- #
-
-def _world(src: _Sources, add: Add) -> None:
-    add("world", _locations_section(src))
-    add("world", _section_for(src, "subloc_", "world"))
-    add("world", _section_for(src, "prop_", "world"))
-    add("world", _section_for(src, "mode_", "world", headline="cause"))
-    for prefix in ("fac_", "lore_"):
-        add("world", _section_for(src, prefix, "world"))
-
-
-def _locations_section(src: _Sources) -> Section | None:
-    """Locations, each with the wrap a frame is drawn against.
-
-    The wrap is the reason a location is more than a paragraph: six 60-degree
-    slices, orbital from outside or radial from inside, measured from a declared
-    anchor. It is expanded here rather than flattened onto one line — and it is
-    expanded *instead of* the flat line, never as well as, so every key the node
-    carries reaches the page exactly once.
-    """
-    nodes = src.unclaimed("loc_")
-    if not nodes:
+    omit = set(skip)
+    prefix = _prefix_of(node)
+    rows: list[dict[str, Any]] = []
+    for key, value in (node.fields or {}).items():
+        if key in omit or key == "cid" or key == TAGS_FIELD:
+            continue
+        rows.append(
+            {
+                "label": key,
+                "value": _flatten(value, doc.deliver),
+                "audit": canon.is_audit_field(key),
+            }
+        )
+    doc.ledger.show(prefix, (row["label"] for row in rows))
+    doc.ledger.fold(prefix, ["cid"])
+    doc.ledger.hold(prefix, [TAGS_FIELD])
+    doc.ledger.fold(prefix, (key for key in omit if key in (node.fields or {})))
+    if not rows:
         return None
-    src.claim(nodes)
-    entries: list[Entry] = []
-    for node in nodes:
-        block, handled = _wrap_block(node, src)
-        entries.append(_entry(node, src, extra=block, skip=handled))
+    return Block(FIELDS, label=label, rows=tuple(rows))
+
+
+def _prose(label: str, text: str) -> Block | None:
+    body = str(text or "").strip()
+    return Block(PROSE, label=label, text=body) if body else None
+
+
+def _runs(label: str, items: Sequence[str]) -> Block | None:
+    kept = [str(item) for item in items if str(item).strip()]
+    return Block(RUNS, label=label, items=tuple(kept)) if kept else None
+
+
+def _table(
+    columns: Sequence[str],
+    rows: Sequence[Sequence[Any]],
+    *,
+    label: str = "",
+    align: Sequence[str] = (),
+    widths: Sequence[float] = (),
+) -> Block:
+    return Block(
+        TABLE,
+        label=label,
+        columns=tuple(str(c) for c in columns),
+        align=tuple(align) or tuple("l" for _ in columns),
+        widths=tuple(float(w) for w in widths),
+        rows=tuple(tuple(_cell(c) for c in row) for row in rows),
+    )
+
+
+def _cell(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    return str(value)
+
+
+def _note(text: str) -> Block:
+    return Block(NOTE, text=str(text))
+
+
+def _band(cells: Sequence[dict[str, Any]]) -> Block | None:
+    return Block(BAND, rows=tuple(cells)) if cells else None
+
+
+# --------------------------------------------------------------------------- #
+# PART ONE · Where this run stands
+# --------------------------------------------------------------------------- #
+
+def _where_this_run_stands(doc: _Doc) -> Section:
+    """The verdict page. Everything on it is arithmetic and nothing is scored.
+
+    It is the page that answers *did it work*, and a reader who does not get that
+    answer in the first ninety seconds does not read the rest.
+    """
+    entries: list[Item] = [
+        _cut_in_numbers(doc),
+        _landing_item(doc),
+        _findings_item(doc),
+        _coverage_item(doc),
+    ]
     return Section(
-        id="loc",
-        title=f"{SECTION_TITLES['loc_']} ({len(nodes)})",
-        part="world",
+        id="stand",
+        title="Where this run stands",
+        part="stand",
         lead=(
-            "Each location carries a wrap: six 60-degree slices measured from the "
-            "anchor named beside them. Orbital reads from outside the place, "
-            "radial from inside it. A frame's view names one of these slices, and "
-            "that is what makes the frame drawable.",
+            "Counts, the budget's landing, every finding by kind, and four coverage "
+            "reads. Nothing here is scored, ranked by severity or called an error — "
+            "the tally is sorted by count, which is arithmetic. Each finding is "
+            "printed again in Part Two beside the container it names.",
+        ),
+        entries=tuple(e for e in entries if e is not None),
+    )
+
+
+def _cut_in_numbers(doc: _Doc) -> Item:
+    """Placed against in-store, per level. The gap is the story of the page."""
+    rows: list[list[Any]] = []
+    for prefix in doc.spine.levels:
+        placed = len(doc.placed.get(prefix, ()))
+        held = len(doc.nodes(prefix))
+        rows.append(
+            [
+                _label_for(prefix),
+                placed,
+                held,
+                "" if placed == held else f"{held - placed} not in the tree",
+            ]
+        )
+    if not rows:
+        return Item(
+            title="The cut, in numbers",
+            kind="empty",
+            text="No container in this medium, so there is no tree to count.",
+            blocks=(
+                _note(
+                    "This medium declares no wave-4 container. Either wave 4 has not "
+                    "run, or it ran under another scope. Nothing was placed and "
+                    "nothing was dropped: there is no piece here yet."
+                ),
+            ),
+        )
+    return Item(
+        title="The cut, in numbers",
+        kind="table",
+        text=" · ".join(f"{r[1]} of {r[2]} {r[0].lower()}" for r in rows),
+        blocks=(
+            _table(
+                ("level", "placed", "in store", ""),
+                rows,
+                align=("l", "r", "r", "l"),
+                widths=(150, 60, 60, 200),
+            ),
+        ),
+    )
+
+
+def _landing_item(doc: _Doc) -> Item:
+    """Where the run came down against the budget it was submitted with.
+
+    Printed budget or no budget, for the same reason the gated-namespace count
+    is: a section that only appears when there is something to say is a section a
+    reader cannot tell apart from a check that never ran. With no budget it
+    prints the counts and the two realised rates and says plainly that nothing
+    was asked — and a page that printed a zero here would read as a run that came
+    in at nothing.
+    """
+    landing = _read_landing(doc)
+    if landing is None:
+        return Item(
+            title="The frame budget",
+            kind="empty",
+            text="not measured",
+            blocks=(
+                _note(
+                    "The landing report could not be read for this render, so nothing "
+                    "is said about the budget. That is a gap in this document, not a "
+                    "run that came in at nothing."
+                ),
+            ),
+        )
+    unit = landing.unit_prefix.rstrip("_")
+    blocks: list[Block] = []
+    if not landing.budgeted:
+        blocks.append(
+            _note(
+                "No frame budget was submitted with this run; the index was uncapped. "
+                "Nothing was asked, so nothing below is measured against a band — the "
+                "counts and the two realised rates are still what this run produced."
+            )
+        )
+    else:
+        blocks.append(
+            _note(
+                f"Budget: {landing.frame_budget} frames, which derived a band of "
+                f"{landing.chr_floor}–{landing.chr_ceiling} chr_ and about "
+                f"{landing.evt_floor}–{landing.evt_ceiling} {unit}_."
+            )
+        )
+    blocks.append(
+        _table(
+            ("", "asked", "made", "where it fell"),
+            [
+                ["chr_", _asked(landing.chr_floor, landing.chr_ceiling),
+                 landing.chr_actual, landing.chr_placement],
+                [f"{unit}_", _asked(landing.evt_floor, landing.evt_ceiling),
+                 landing.unit_actual, landing.unit_placement],
+                ["frame_", landing.frame_budget or "—", landing.frame_actual,
+                 landing.frame_placement
+                 + (f" by {abs(landing.frame_delta)}" if landing.frame_delta else "")],
+            ],
+            align=("l", "r", "r", "l"),
+            widths=(90, 90, 70, 220),
+        )
+    )
+    blocks.append(
+        _table(
+            ("what the run actually did", "figure", ""),
+            [
+                ["units per story event", _figure(landing.units_per_story_event),
+                 f"one chr_ became this many {unit}_"],
+                ["emphasis rate", _figure(landing.emphasis_rate),
+                 f"frames per {unit}_ beyond the first; zero is a finding, not a blank"],
+                ["grain", _figure(landing.rows_per_story_event),
+                 f"source rows per chr_, over {landing.source_rows:,} rows"],
+            ],
+            align=("l", "r", "l"),
+            widths=(150, 60, 260),
+        )
+    )
+    return Item(
+        title="The frame budget — what was asked, and what was made",
+        kind="table",
+        text=(
+            "no frame budget was submitted with this run; the index was uncapped"
+            if not landing.budgeted
+            else f"{landing.frame_actual} frames against a budget of {landing.frame_budget}"
+        ),
+        blocks=tuple(blocks),
+    )
+
+
+def _read_landing(doc: _Doc) -> Any:
+    """`diagnose.landing.read`, with the medium's own unit prefix.
+
+    `landing` reads `policy.scope.frame_unit` to know whether a unit is an `evt_`
+    or a `panel_`. A render with no policy in hand would otherwise report a comic
+    as having zero events, so the scope's own row in `policy.SCOPES` stands in —
+    the unit is a property of the medium, not of the run's configuration.
+    """
+    try:
+        from storyatom.diagnose import landing as landing_module
+    except Exception:  # noqa: BLE001 - the document renders without the diagnostic
+        return None
+    policy = doc.policy if doc.policy is not None else _scope_shim(doc.scope)
+    try:
+        return landing_module.read(
+            doc.view, policy=policy, source_rows=doc.total_rows or 0, scope=doc.scope
+        )
+    except Exception:  # noqa: BLE001 - a report that can itself fail is the defect
+        return None
+
+
+def _scope_shim(scope: str | None) -> Any:
+    """A policy-shaped object carrying this medium's frame unit and no budget."""
+
+    class _Scope:
+        name = scope or ""
+        frame_unit = "evt"
+
+    class _Policy:
+        budget = None
+
+    try:
+        from storyatom.policy import SCOPES
+
+        found = SCOPES.get(scope or "")
+        if found is not None:
+            _Scope.frame_unit = getattr(found, "frame_unit", "evt") or "evt"
+    except Exception:  # noqa: BLE001 - the default is the film unit
+        pass
+    _Policy.scope = _Scope()  # type: ignore[attr-defined]
+    return _Policy()
+
+
+def _findings_item(doc: _Doc) -> Item:
+    """Every finding by kind, with a count, one example and the container's page.
+
+    Sorted by count, which is arithmetic. Nothing is scored, nothing is ranked by
+    severity, and no finding is called an error anywhere in this document.
+    """
+    by_kind: dict[str, list[Finding]] = {}
+    for finding in doc.findings:
+        by_kind.setdefault(finding.kind, []).append(finding)
+    if not by_kind:
+        return Item(
+            title="Findings",
+            kind="empty",
+            text="nothing to report",
+            blocks=(
+                _note(
+                    "graph.report found no unnamed container, no title lifted from a "
+                    "line, no repeated title, no gap or duplicate in the sequence and "
+                    "no unit under nothing. The check ran and had nothing to hold."
+                ),
+            ),
+        )
+    rows = []
+    for kind, found in sorted(by_kind.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+        first = found[0]
+        rows.append([kind, len(found), first.cid, _one_line(first.detail), first.cid])
+    return Item(
+        title=f"Findings ({len(doc.findings)})",
+        kind="findings",
+        text=" · ".join(f"{row[0]} {row[1]}" for row in rows),
+        blocks=(
+            _table(
+                ("kind", "count", "for example", "", "page"),
+                rows,
+                # The last column holds a cid and the renderer prints the page
+                # that cid was laid out on, so the tally is a table of contents
+                # for what is wrong.
+                align=("l", "r", "l", "l", PAGE_REF),
+                widths=(96, 40, 120, 220, 34),
+            ),
+        ),
+    )
+
+
+def _coverage_item(doc: _Doc) -> Item:
+    """Four reads that exist nowhere in the document this replaces."""
+    rows: list[list[Any]] = []
+
+    placed, total = _dialogue_placed(doc)
+    rows.append(
+        [
+            "Dialogue placed",
+            f"{placed} of {total}",
+            f"{total - placed} of the project's source lines never reach a frame in this cut"
+            if total
+            else "no source dialogue in this project",
+        ]
+    )
+
+    frames = doc.nodes("frame_")
+    blank = [n for n in frames if not _has_blocking(n)]
+    rows.append(
+        [
+            "Blocking",
+            f"{len(frames) - len(blank)} of {len(frames)}",
+            "frames carrying a position — where every body and prop stands"
+            if frames
+            else "no frame in this cut, so nothing could carry blocking",
+        ]
+    )
+
+    crossed = doc.cross_scope()
+    by_field: dict[tuple[str, str], int] = {}
+    for link in crossed:
+        by_field[(link.field or link.type, link.prefix)] = (
+            by_field.get((link.field or link.type, link.prefix), 0) + 1
+        )
+    rows.append(
+        [
+            "Reads into another cut",
+            f"{len(crossed)}",
+            "pointers landing on nodes only another medium declares — named in Part Three"
+            if crossed
+            else "every pointer in this cut lands inside it",
+        ]
+    )
+
+    audit = _audit_fields(doc)
+    rows.append(
+        [
+            "Grain audit",
+            f"{sum(len(v) for v in audit.values())}",
+            "audit fields (grain_check, sweep_close) carried by nodes in this medium; "
+            "the wiki is the one surface allowed to see them"
+            if audit
+            else "not one node in this store carries an audit field. An audit the "
+                 "index never wrote is a fact about the run; silence here would read "
+                 "as a clean audit",
+        ]
+    )
+
+    return Item(
+        title="Coverage",
+        kind="table",
+        text=" · ".join(f"{r[0]}: {r[1]}" for r in rows),
+        blocks=(
+            _table(
+                ("", "", ""),
+                rows,
+                align=("l", "r", "l"),
+                widths=(120, 70, 280),
+            ),
+        ),
+    )
+
+
+def _dialogue_placed(doc: _Doc) -> tuple[int, int]:
+    """Source lines this cut draws in a frame, against the project's whole extract."""
+    source = {node.cid for node in doc.nodes("dlg_")}
+    if not source:
+        return (0, 0)
+    drawn: set[str] = set()
+    for node in doc.nodes("frame_"):
+        for cid in _ids_in(node.fields.get("dialogue")):
+            if cid in source:
+                drawn.add(cid)
+    return (len(drawn), len(source))
+
+
+def _has_blocking(node: Node) -> bool:
+    value = (node.fields or {}).get("position")
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, dict):
+        return any(bool(item) for item in value.values())
+    return bool(value)
+
+
+def _audit_fields(doc: _Doc) -> dict[str, list[str]]:
+    """`cid -> [field]` for every audit field this medium's nodes carry."""
+    found: dict[str, list[str]] = {}
+    for node in doc.view.nodes():
+        names = [key for key in (node.fields or {}) if canon.is_audit_field(key)]
+        if names:
+            found[node.cid] = names
+    return found
+
+
+# --------------------------------------------------------------------------- #
+# PART TWO · The piece
+# --------------------------------------------------------------------------- #
+
+def _shape_of_the_cut(doc: _Doc) -> Section | None:
+    """The whole piece on one spread. Nothing like it existed before.
+
+    It puts two containers sharing a title in one eyeline, shows a sixty-frame
+    scene against an eight-frame one, and shows a sequence that opens at five.
+    """
+    containers = doc.spine.containers
+    if not containers:
+        return None
+    rows: list[list[Any]] = []
+    for unit in containers:
+        counts = _level_counts(unit)
+        title, _ = _title_of(unit)
+        rows.append(
+            [
+                unit.position if unit.position is not None else "—",
+                unit.cid,
+                title or "no title",
+                doc.text(_first_id(unit.node, ("loc_", "subloc_"))) if _first_id(unit.node, ("loc_", "subloc_")) else "",
+                len(_ids_in(unit.node.fields.get("cast_present"))),
+                counts.get("unit", 0),
+                counts.get("evt_", 0),
+                counts.get("frame_", 0),
+                len(doc.flags_by_cid.get(unit.cid, ())),
+                unit.cid,
+            ]
+        )
+    return Section(
+        id="shape",
+        title=f"The shape of the cut ({len(containers)})",
+        part="piece",
+        lead=(
+            "Every container in delivery order, with what hangs off it. The number "
+            "is read off the id; a container with no title says so in the empty "
+            "style rather than being given one here.",
+        ),
+        entries=(
+            Item(
+                title="Containers in delivery order",
+                kind="table",
+                text=f"{len(containers)} containers",
+                blocks=(
+                    _table(
+                        ("#", "cid", "title", "place", "cast", "units", "events",
+                         "frames", "findings", "page"),
+                        rows,
+                        align=("r", "l", "l", "l", "r", "r", "r", "r", "r", PAGE_REF),
+                        widths=(22, 92, 130, 90, 30, 34, 40, 38, 44, 28),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
+def _level_counts(unit: Unit) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for child in unit.walk():
+        if child is unit:
+            continue
+        key = child.prefix if child.prefix in ("evt_", "frame_") else "unit"
+        counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def _the_cut(doc: _Doc) -> Section | None:
+    """The piece. `spine()` walked, container by container, each opening a page.
+
+    This is what somebody ran the job to get. Every container carries its own
+    findings inside its card — `Item.flags` is a field of the record, so a
+    renderer that omitted them would have to drop a field it was handed.
+    """
+    containers = doc.spine.containers
+    if not containers:
+        return None
+    entries: list[Item] = []
+    for unit in containers:
+        entries.append(_container_card(unit, doc))
+        shots = _shot_list(unit, doc)
+        if shots is not None:
+            entries.append(shots)
+        entries.extend(_children(unit, doc, opener=_first_frame(unit)))
+    return Section(
+        id="cut",
+        title="The cut",
+        part="piece",
+        lead=(
+            "Containers in delivery order, their units and events beneath them. Every "
+            "frame in a container is a row of the shot list at the head of it — "
+            "position, unit, shot, angle, view, place, subjects, lines — so the whole "
+            "of one scene is scannable in one eyeline before a word of it is read. "
+            "Below that, a frame is expanded into a card when it earns one by a rule "
+            "about fields and never about quality: it delivers a line, or it is the "
+            "first frame of its unit, or it carries a finding — no blocking, a view "
+            "this layer cannot read, or a pointer at nothing. Every other frame is "
+            "the row and only the row.",
         ),
         entries=tuple(entries),
     )
 
 
-def _wrap_block(node: Node, src: _Sources) -> tuple[str, set[str]]:
-    """The six slices, spelled out. Returns the block and the keys it consumed.
+def _shot_list(container: Unit, doc: _Doc) -> Item | None:
+    """Every frame in one container, as one table. The scene's shot list.
 
-    A slice the location never declared is reported as undeclared rather than
-    omitted: the six are the shape of the wrap, and a gap in it is a fact about
-    the location, not an untidiness to smooth over.
+    One table per container rather than one per event. With an emphasis rate of
+    zero every event holds exactly one frame, and a one-row table under each of
+    three hundred and seventy-five events is three hundred and seventy-five
+    tables saying nothing a card does not already say. The row still exists for
+    every frame — this is where the scan lives.
     """
-    fields = node.fields if isinstance(node.fields, dict) else {}
-    anchor = fields.get("facing")
-    lines: list[str] = []
-    handled: set[str] = set()
+    frames = [child for child in container.walk() if child.prefix == "frame_"]
+    if not frames:
+        return None
+    doc.claim(*(unit.cid for unit in frames))
+    rows: list[list[Any]] = []
+    for unit in frames:
+        node = unit.node
+        view, _ = _view_line(node, doc)
+        place = _first_id(node, ("loc_", "subloc_"))
+        rows.append(
+            [
+                unit.position if unit.position is not None else "—",
+                _owner_label(unit),
+                _one_line(_flatten((node.fields or {}).get("shot"), doc.deliver)),
+                _one_line(_flatten((node.fields or {}).get("angle"), doc.deliver)),
+                view,
+                doc.text(place) if place else "",
+                _one_line(_flatten((node.fields or {}).get("subjects"), doc.deliver)),
+                len(_ids_in((node.fields or {}).get("dialogue"))),
+            ]
+        )
+    return Item(
+        title=f"Shot list ({len(frames)} frames)",
+        kind="table",
+        text=f"{len(frames)} frames in this container",
+        blocks=(
+            _table(
+                ("#", "unit", "shot", "angle", "view", "place", "subjects", "lines"),
+                rows,
+                align=("r", "l", "l", "l", "l", "l", "l", "r"),
+                widths=(20, 84, 44, 44, 92, 66, 116, 24),
+            ),
+        ),
+    )
+
+
+def _owner_label(unit: Unit) -> str:
+    """The unit a frame was minted inside, read off its own id."""
+    parsed = canon.parse(unit.cid)
+    return "" if parsed is None or parsed.owner_cid is None else parsed.owner_cid
+
+
+def _container_card(unit: Unit, doc: _Doc) -> Item:
+    doc.claim(unit.cid)
+    node = unit.node
+    prefix = unit.prefix
+    title, source_field = _title_of(unit)
+    blocks: list[Block] = []
+    folded: set[str] = set()
+
+    place = _first_id(node, ("loc_", "subloc_"))
+    ordered = "" if unit.ordered_by == BY_ID else f" (ordered by {unit.ordered_by})"
+    head: list[dict[str, Any]] = [
+        {"label": "position", "value": f"{unit.position if unit.position is not None else 'not numbered'}{ordered}"},
+    ]
+    if title:
+        head.append({"label": f"title (from `{source_field}`)", "value": title})
+    else:
+        head.append({"label": "title", "value": "no title is written on this container"})
+    if source_field == "turn_hook":
+        head.append(
+            {
+                "label": "note",
+                "value": (
+                    "this namespace carries no title field, so the hook stands in — "
+                    "it is a hook and not a title, and report.naming says so"
+                ),
+            }
+        )
+    for key in CONTAINER_FIELDS:
+        value = (node.fields or {}).get(key)
+        if value is None or (isinstance(value, (str, list, dict)) and not value):
+            continue
+        folded.add(key)
+        head.append({"label": key, "value": _flatten(value, doc.deliver)})
+    if place:
+        folded.add("location")
+    blocks.append(Block(FIELDS, rows=tuple(head)))
+    doc.ledger.fold(prefix, folded)
+
+    reach = _reach_rows(unit.cid, doc)
+    if reach:
+        blocks.append(_table(("touches", "count", "ids"), reach,
+                             align=("l", "r", "l"), widths=(80, 34, 336)))
+
+    rest = _fields_block(node, doc, label="everything else this container carries",
+                         skip=folded | {"title", "name"})
+    if rest is not None:
+        blocks.append(rest)
+    body = _prose("body", canon.rehydrate(node.body, doc.deliver))
+    if body is not None:
+        blocks.append(body)
+
+    return Item(
+        title=_container_heading(unit, title),
+        text=str((node.fields or {}).get("summary") or title or ""),
+        kind="container",
+        cid=unit.cid,
+        number=str(unit.position) if unit.position is not None else "",
+        blocks=tuple(blocks),
+        flags=doc.flags(unit.cid),
+    )
+
+
+def _container_heading(unit: Unit, title: str) -> str:
+    noun = MEDIUM_NOUN.get(unit.prefix, unit.prefix.rstrip("_"))
+    number = unit.position if unit.position is not None else "—"
+    return f"{noun.title()} {number} · {title}" if title else f"{noun.title()} {number}"
+
+
+def _children(unit: Unit, doc: _Doc, *, opener: str) -> list[Item]:
+    """Everything under one unit, at whatever levels this medium actually has.
+
+    No tier is assumed. A trailer's `cut_` holds frames directly and the walk
+    simply has one fewer level; a comic goes page -> panel -> frame with no `evt_`
+    in between, and neither shape is written down here.
+    """
+    out: list[Item] = []
+    frames = [child for child in unit.children if child.prefix == "frame_"]
+    others = [child for child in unit.children if child.prefix != "frame_"]
+    for child in others:
+        if child.prefix == "evt_":
+            out.append(_event_item(child, doc))
+            # An event's frames belong to the beat above it, so the opener does
+            # not move: *the first frame of its beat* is one card per beat and
+            # not one per event.
+            out.extend(_children(child, doc, opener=opener))
+            continue
+        out.append(_unit_item(child, doc))
+        out.extend(_children(child, doc, opener=_first_frame(child)))
+    if frames:
+        out.extend(_frames(frames, doc, opener=opener))
+    return out
+
+
+def _unit_item(unit: Unit, doc: _Doc) -> Item:
+    """A beat or a panel: a short block that never splits from its first event."""
+    doc.claim(unit.cid)
+    node = unit.node
+    prefix = unit.prefix
+    rows: list[dict[str, Any]] = []
+    folded: set[str] = set()
+    for key in UNIT_FIELDS:
+        value = (node.fields or {}).get(key)
+        if value is None or (isinstance(value, (str, list, dict)) and not value):
+            continue
+        folded.add(key)
+        rows.append({"label": key, "value": _flatten(value, doc.deliver)})
+    doc.ledger.fold(prefix, folded)
+
+    blocks: list[Block] = []
+    movements = _movement_rows(node, doc)
+    if movements:
+        blocks.append(_runs("movements", movements))
+        folded.add("movements")
+        doc.ledger.fold(prefix, ["movements"])
+    if rows:
+        blocks.insert(0, Block(FIELDS, rows=tuple(rows)))
+    rest = _fields_block(node, doc, label="", skip=folded)
+    if rest is not None:
+        blocks.append(rest)
+
+    label = "Beat" if prefix == "beat_" else prefix.rstrip("_").title()
+    number = unit.position if unit.position is not None else "—"
+    return Item(
+        title=f"{label} {number}",
+        text=str((node.fields or {}).get("intent") or (node.fields or {}).get("description") or ""),
+        kind="unit",
+        cid=unit.cid,
+        number=str(number),
+        blocks=tuple(b for b in blocks if b is not None),
+        flags=doc.flags(unit.cid),
+    )
+
+
+def _event_item(unit: Unit, doc: _Doc) -> Item:
+    doc.claim(unit.cid)
+    node = unit.node
+    rows: list[dict[str, Any]] = []
+    folded: set[str] = set()
+    for key in EVENT_FIELDS:
+        value = (node.fields or {}).get(key)
+        if value is None or (isinstance(value, (str, list, dict)) and not value):
+            continue
+        folded.add(key)
+        rows.append({"label": key, "value": _flatten(value, doc.deliver)})
+    doc.ledger.fold("evt_", folded)
+    blocks: list[Block] = []
+    if rows:
+        blocks.append(Block(FIELDS, rows=tuple(rows)))
+    rest = _fields_block(node, doc, skip=folded)
+    if rest is not None:
+        blocks.append(rest)
+    number = unit.position if unit.position is not None else "—"
+    return Item(
+        title=f"Event {number}",
+        text=str((node.fields or {}).get("description") or ""),
+        kind="event",
+        cid=unit.cid,
+        number=str(number),
+        blocks=tuple(blocks),
+        flags=doc.flags(unit.cid),
+    )
+
+
+def _frames(frames: Sequence[Unit], doc: _Doc, *, opener: str) -> list[Item]:
+    """A card for each frame that earns one. The rows are in the shot list above."""
+    return [
+        _frame_card(unit, doc)
+        for unit in frames
+        if _earns_a_card(unit, doc, opener=opener)
+    ]
+
+
+def _first_frame(unit: Unit) -> str:
+    for child in unit.walk():
+        if child.prefix == "frame_":
+            return child.cid
+    return ""
+
+
+def _earns_a_card(unit: Unit, doc: _Doc, *, opener: str) -> bool:
+    """The rule, and it is about fields rather than about quality.
+
+    Printed in the part's lead so a reader knows which frames they are not seeing
+    expanded, and mechanical so that no frame is expanded because somebody found
+    it interesting.
+    """
+    node = unit.node
+    if _ids_in((node.fields or {}).get("dialogue")):
+        return True
+    if unit.cid == opener:
+        return True
+    if doc.flags_by_cid.get(unit.cid):
+        return True
+    if not _has_blocking(node):
+        return True
+    if doc.unresolved_on(unit.cid):
+        return True
+    _, readable = _view_line(node, doc)
+    return not readable
+
+
+def _frame_card(unit: Unit, doc: _Doc) -> Item:
+    """One frame, in the order a person draws it.
+
+    Composition first because that is what gets drawn. Then the lines, then the
+    blocking unpacked into its five labelled runs rather than printed as one
+    nine-hundred-character semicolon run, then the state, then light, sound and
+    weather — **only the keys this frame authored**, with the word `inherited`
+    standing for the rest. An inherited value is by definition printed on the
+    unit above, and this is the largest saving in the document.
+    """
+    node = unit.node
+    fields = node.fields or {}
+    blocks: list[Block] = []
+    folded: set[str] = set()
+
+    view, readable = _view_line(node, doc)
+    place = _first_id(node, ("loc_", "subloc_"))
+    head = [
+        {"label": "view", "value": view or "not declared"},
+        {"label": "place", "value": doc.text(place) if place else "no place named"},
+    ]
+    slice_text = _wrap_slice(place, fields.get("view"), doc)
+    if slice_text:
+        head.append({"label": "wrap slice", "value": slice_text})
+    # `shot` and `angle` are columns of the table this card hangs under, so they
+    # are folded rather than repeated a line lower.
+    doc.ledger.fold("frame_", ("shot", "angle"))
+    folded.update({"shot", "angle"})
+    for key in ("focus", "motion_phase", "props", "palette_roles"):
+        value = fields.get(key)
+        if value is None or (isinstance(value, (str, list, dict)) and not value):
+            continue
+        folded.add(key)
+        head.append({"label": key, "value": _flatten(value, doc.deliver)})
+    folded.update({"view", "location"})
+    blocks.append(Block(FIELDS, rows=tuple(head)))
+
+    composition = _prose("composition", canon.rehydrate(str(fields.get("composition") or ""), doc.deliver))
+    if composition is not None:
+        blocks.append(composition)
+        folded.add("composition")
+
+    rows = _line_rows(_ids_in(fields.get("dialogue")), doc)
+    if rows:
+        blocks.append(Block(LINES, label="delivers", rows=tuple(rows)))
+        folded.add("dialogue")
+
+    blocking = _blocking_blocks(fields.get("position"), doc)
+    if blocking:
+        blocks.extend(blocking)
+        folded.add("position")
+    elif "position" in fields:
+        blocks.append(_note("this frame carries no blocking: nothing says where a body stands"))
+        folded.add("position")
+
+    states = _state_rows(fields.get("state"), doc)
+    if states:
+        blocks.append(_runs("state", states))
+        folded.add("state")
+    elif "state" in fields:
+        folded.add("state")
+
+    for key in ("light", "sound"):
+        if key in FRAME_HELD:
+            continue
+        authored = _authored_only(fields.get(key), held=SOUND_HELD if key == "sound" else ())
+        if authored is None:
+            continue
+        folded.add(key)
+        if authored:
+            blocks.append(Block(FIELDS, label=key, rows=tuple(authored)))
+        else:
+            blocks.append(_note(f"{key} · inherited whole from the unit above"))
+
+    doc.ledger.fold("frame_", folded)
+    doc.ledger.hold("frame_", FRAME_HELD)
+    doc.ledger.hold("frame_", _held_inside(fields))
+
+    unresolved = doc.unresolved_on(unit.cid)
+    if unresolved:
+        blocks.append(
+            _note(
+                "names " + ", ".join(unresolved)
+                + " — no node in this project declares "
+                + ("them" if len(unresolved) > 1 else "it")
+                + ". The pointer stands exactly as written."
+            )
+        )
+    if not readable and fields.get("view"):
+        blocks.append(
+            _note(
+                f"view {fields.get('view')!r} is not one of the six slices this layer "
+                f"reads; it is printed as written rather than guessed at"
+            )
+        )
+
+    rest = _fields_block(node, doc, label="", skip=folded | set(FRAME_HELD) | _held_inside(fields))
+    if rest is not None:
+        blocks.append(rest)
+
+    number = unit.position if unit.position is not None else "—"
+    return Item(
+        title=f"Frame {number}",
+        text=str(fields.get("composition") or ""),
+        kind="frame",
+        cid=unit.cid,
+        number=str(number),
+        blocks=tuple(b for b in blocks if b is not None),
+        flags=doc.flags(unit.cid),
+    )
+
+
+def _held_inside(fields: dict[str, Any]) -> set[str]:
+    """Top-level frame keys whose whole content is a restatement of the unit above."""
+    held: set[str] = set()
+    for key in ("light", "sound", "weather"):
+        value = fields.get(key)
+        if isinstance(value, dict) and not _authored_keys(value):
+            held.add(key)
+    return held
+
+
+def _authored_keys(value: dict[str, Any]) -> list[str]:
+    """The keys this frame set itself, read off its own `inherited_from` map."""
+    inherited = value.get("inherited_from")
+    inherited = inherited if isinstance(inherited, dict) else {}
+    out: list[str] = []
+    for key, item in value.items():
+        if key in ("inherited_from", "chunk"):
+            continue
+        if item is None or (isinstance(item, (str, list, dict)) and not item):
+            continue
+        source = inherited.get(key)
+        if isinstance(source, str) and source.strip() and source.strip() != "the frame":
+            continue
+        out.append(key)
+    return out
+
+
+def _authored_only(value: Any, *, held: Sequence[str] = ()) -> list[dict[str, Any]] | None:
+    """The rows for the keys this frame authored, or `[]` where it authored none.
+
+    `None` means the field is not on the node at all, which is a different fact
+    from a field the frame inherited whole and must not print the same.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        return [{"label": "", "value": str(value)}]
+    keys = [key for key in _authored_keys(value) if key not in set(held)]
+    return [{"label": key, "value": _short(value.get(key))} for key in keys]
+
+
+def _blocking_blocks(value: Any, doc: _Doc) -> list[Block]:
+    """`position` unpacked into its labelled runs, never printed as a raw dict.
+
+    One block with a run per key, rather than a block per key: the whole of
+    blocking is one statement about where the bodies are, and five headings over
+    five one-line answers is five headings. An empty run is dropped and a
+    `continuity_notes` that says nothing is not printed — but nothing is
+    summarised, reordered or cut short.
+    """
+    if isinstance(value, str) and value.strip():
+        block = _prose("blocking", canon.rehydrate(value, doc.deliver))
+        return [block] if block is not None else []
+    if not isinstance(value, dict):
+        return []
+    items: list[str] = []
+    for key, item in value.items():
+        if item is None or (isinstance(item, (str, list, dict)) and not item):
+            continue
+        if isinstance(item, (list, tuple)):
+            for entry in item:
+                items.append(f"{key} — {canon.rehydrate(_short(entry), doc.deliver)}")
+        else:
+            items.append(f"{key} — {canon.rehydrate(_short(item), doc.deliver)}")
+    block = _runs("blocking", items)
+    return [block] if block is not None else []
+
+
+def _state_rows(value: Any, doc: _Doc) -> list[str]:
+    """`Lyra @ age_lyra_adult -> state_lyra_party_dance`, one line per subject.
+
+    ASCII arrows on purpose. The PDF is set in the base-14 Helvetica, whose
+    WinAnsi encoding has no U+2192 — a real arrow renders as a registered-trade
+    mark on the page, which reads as a defect in the document rather than as the
+    relation it describes.
+    """
+    if not isinstance(value, dict):
+        return []
+    out: list[str] = []
+    for item in value.get("subject_states") or ():
+        if not isinstance(item, dict):
+            out.append(canon.rehydrate(str(item), doc.deliver))
+            continue
+        who = str(item.get("cast_id") or "")
+        age = str(item.get("age_id") or "")
+        state = str(item.get("state_id") or "")
+        line = doc.text(who) if who else "somebody unnamed"
+        if age:
+            line += f" @ {age}"
+        if state:
+            line += f" -> {state}"
+        out.append(line)
+    for key in ("prop_states", "carried"):
+        for item in value.get(key) or ():
+            out.append(f"{key} · {canon.rehydrate(_flatten(item, doc.deliver), doc.deliver)}")
+    return out
+
+
+def _view_line(node: Node, doc: _Doc) -> tuple[str, bool]:
+    """`radial 120° (from inside)`, and whether this layer could read the token."""
+    view = (node.fields or {}).get("view")
+    if not isinstance(view, str) or not view.strip():
+        return ("", True)
+    head, _, degrees = view.partition("_")
+    wrap = VIEW_WRAP.get(head.lower())
+    if wrap is None:
+        return (view, False)
+    return (f"{wrap} {degrees}° ({WRAP_SENSE.get(wrap, '')})", True)
+
+
+def _wrap_slice(place: str, view: Any, doc: _Doc) -> str:
+    """The slice this view resolved against, or the honest failure.
+
+    *subloc_dance_terrace declares no radial wrap* is a real line from a live run
+    and it stays: a view that resolved against nothing is a frame that cannot be
+    drawn, and smoothing it over would delete the evidence.
+    """
+    if not isinstance(view, str) or not view.strip():
+        return ""
+    head, _, degrees = view.partition("_")
+    wrap_key = VIEW_WRAP.get(head.lower())
+    if wrap_key is None:
+        return ""
+    if not place:
+        return "no place named, so no slice was resolved"
+    node = doc.node(place)
+    if node is None:
+        return f"{place} is not a node this medium declares"
+    wrap = (node.fields or {}).get(wrap_key)
+    if not isinstance(wrap, dict):
+        return f"{place} declares no {wrap_key} wrap"
+    if degrees not in wrap:
+        return f"{place} {wrap_key} has no {degrees} slice"
+    return _short(wrap[degrees])
+
+
+def _movement_rows(node: Node, doc: _Doc) -> list[str]:
+    """`kind · from -> to` for every movement this unit cites."""
+    out: list[str] = []
+    for cid in _ids_in((node.fields or {}).get("movements")):
+        found = doc.node(cid)
+        if found is None:
+            out.append(f"{cid} — no node in this medium declares this movement")
+            continue
+        fields = found.fields or {}
+        kind = str(fields.get("kind") or "movement")
+        line = f"{kind} · {_short(fields.get('from'))} -> {_short(fields.get('to'))}"
+        out.append(f"{line}  [{cid}]")
+    return out
+
+
+def _reach_rows(cid: str, doc: _Doc) -> list[list[Any]]:
+    """What one container touches, one row per namespace, from `navigate.grouped`."""
+    rows: list[list[Any]] = []
+    for prefix, cids in doc.touches(cid).items():
+        if prefix in ("beat_", "evt_", "panel_", "frame_") or not cids:
+            continue
+        rows.append([_label_for(prefix), len(cids), ", ".join(cids[:12]) + (" …" if len(cids) > 12 else "")])
+    return rows
+
+
+def _not_in_this_cut(doc: _Doc) -> Section | None:
+    """Everything `spine()` could not place, with its sentence printed whole.
+
+    Inside Part Two, immediately after the piece, rather than in an appendix: the
+    reader who has just read nineteen scenes is the reader who needs to be told
+    the cut is not all of what wave 5 wrote.
+    """
+    loose = doc.spine.unattached
+    if not loose:
+        if not doc.spine.containers:
+            return None
+        return Section(
+            id="unattached",
+            title="Not in this cut (0)",
+            part="piece",
+            lead=(
+                "Every unit this medium declares hangs off a container it names. "
+                "Printed at zero, because a section that only appeared when it had "
+                "rows would read exactly like a check that never ran.",
+            ),
+            entries=(
+                Item(
+                    title="nothing fell out of the cut",
+                    kind="empty",
+                    text="every beat, event and frame is placed",
+                    blocks=(_note("spine() placed every unit it read."),),
+                ),
+            ),
+        )
+    entries: list[Item] = []
+    for item in loose:
+        doc.claim(item.cid)
+        node = doc.node(item.cid)
+        blocks: list[Block] = [_note(item.why)]
+        if node is not None:
+            block = _fields_block(node, doc, label="what it holds")
+            if block is not None:
+                blocks.append(block)
+        entries.append(
+            Item(
+                title=item.cid,
+                text=item.why,
+                kind="orphan",
+                cid=item.cid,
+                blocks=tuple(blocks),
+                flags=doc.flags(item.cid),
+            )
+        )
+    return Section(
+        id="unattached",
+        title=f"Not in this cut ({len(loose)})",
+        part="piece",
+        lead=(
+            "Units this medium declares that hang off nothing in it. Each sentence "
+            "below says what the unit named and what answered — nothing was "
+            "re-pointed and no field was rewritten. A document that omitted them "
+            "would make the cut look complete.",
+        ),
+        entries=tuple(entries),
+    )
+
+
+# --------------------------------------------------------------------------- #
+# PART THREE · The company and the world
+# --------------------------------------------------------------------------- #
+
+#: The shared registries, in the order a reader meets them, with the namespaces
+#: whose nodes fold into their owner rather than standing alone.
+_CAST_PREFIXES = ("cast_", "xtr_", "crd_")
+# `mov_` and `vw_` are here rather than as destinations of their own. A beat
+# prints its movements as `kind · from -> to` and a container prints the
+# disclosure it cites, so what a reader reaches these for is the detail behind a
+# name they have already met — which is what the rest of this part is. They are
+# also the two registries that used to open the document: 120 movements and 80
+# disclosures, fifty-one pages and sixteen, before a word of the piece.
+_WORLD_PREFIXES = ("cul_", "spc_", "fac_", "lore_", "thm_", "cfl_", "ke_", "nar_",
+                   "rel_", "arc_", "vw_", "mov_", "aes_", "vis_")
+
+
+def _the_company(doc: _Doc) -> list[Section]:
+    sections: list[Section] = []
+    lead = _shared_sentence(doc)
+
+    cast = [node for prefix in _CAST_PREFIXES for node in doc.nodes(prefix)]
+    if cast:
+        sections.append(
+            Section(
+                id="cast",
+                title=f"Cast ({len(cast)})",
+                part="company",
+                lead=(
+                    lead,
+                    "Ages and states fold into the person rather than standing as "
+                    "their own registry: a state is owned by somebody and named for "
+                    "the moment that caused it, and a separate heading would print "
+                    "the owner's name twice.",
+                ),
+                entries=tuple(_cast_dossier(node, doc) for node in cast),
+            )
+        )
+
+    places = doc.nodes("loc_")
+    if places:
+        sections.append(
+            Section(
+                id="loc",
+                title=f"Places ({len(places)})",
+                part="company",
+                lead=(
+                    "Each location carries a wrap: six 60-degree slices measured from "
+                    "the anchor named beside them. Orbital reads from outside the "
+                    "place, radial from inside it. A frame's view names one of these "
+                    "slices, and that is what makes the frame drawable — a slice the "
+                    "location never declared is reported as undeclared rather than "
+                    "omitted.",
+                ),
+                entries=tuple(_place_dossier(node, doc) for node in places),
+            )
+        )
+
+    props = doc.nodes("prop_")
+    if props:
+        sections.append(
+            Section(
+                id="prop",
+                title=f"Props ({len(props)})",
+                part="company",
+                lead=("Modes fold into the prop, on the same argument states do.",),
+                entries=tuple(_prop_dossier(node, doc) for node in props),
+            )
+        )
+
+    world: list[Item] = []
+    for prefix in _WORLD_PREFIXES:
+        nodes = doc.nodes(prefix)
+        if not nodes:
+            continue
+        world.append(Item(title=f"{_label_for(prefix)} ({len(nodes)})", kind="group"))
+        world.extend(_plain_entry(node, doc) for node in nodes)
+    if world:
+        sections.append(
+            Section(
+                id="world",
+                title="The world behind them",
+                part="company",
+                lead=(
+                    "Short registries, and they stay registries: this is reference "
+                    "and it reads as reference.",
+                ),
+                entries=tuple(world),
+            )
+        )
+
+    sections.append(_cross_scope_section(doc))
+    return sections
+
+
+def _shared_sentence(doc: _Doc) -> str:
+    counts = {
+        prefix: len(doc.nodes(prefix))
+        for prefix in ("cast_", "age_", "loc_", "subloc_", "prop_", "dlg_")
+    }
+    parts = [
+        f"{counts['cast_']} cast", f"{counts['age_']} ages", f"{counts['loc_']} locations",
+        f"{counts['subloc_']} sub-locations", f"{counts['prop_']} props",
+        f"{counts['dlg_']} source lines",
+    ]
+    others = [m for m in doc.media if m != doc.scope]
+    tail = (
+        f" They were written once and serve every cut in this project — this one and "
+        f"{', '.join(str(m) for m in others)}."
+        if others
+        else " They were written once and serve every cut in this project."
+    )
+    return "Waves 1 to 2.5 are shared: " + ", ".join(parts) + "." + tail
+
+
+def _band_cells(cid: str, doc: _Doc) -> list[dict[str, Any]]:
+    """One cell per medium: how many of that medium's containers hold this entity.
+
+    This is what makes *the comic's cast is not a comic cast* true on the page
+    rather than asserted in a lead paragraph, and it costs one call per entity
+    per medium against a link graph built once.
+    """
+    cells: list[dict[str, Any]] = []
+    for medium in doc.media:
+        containers = set(doc.containers_of(medium))
+        if not containers:
+            continue
+        touched = doc.touches(cid, medium=medium)
+        count = sum(
+            1
+            for prefix in CONTAINER_PREFIXES
+            for found in touched.get(prefix, ())
+            if found in containers
+        )
+        cells.append({"label": str(medium or "no medium"), "value": count})
+    return cells
+
+
+def _cast_dossier(node: Node, doc: _Doc) -> Item:
+    doc.claim(node.cid)
+    blocks: list[Block] = []
+    folded: set[str] = set()
+    prefix = _prefix_of(node)
+
+    voice = [
+        f"{key}: {_short((node.fields or {}).get(key))}"
+        for key in ("pitch", "timbre", "tone", "delivery")
+        if (node.fields or {}).get(key)
+    ]
+    if voice:
+        blocks.append(Block(RUNS, label="voice", items=tuple(voice)))
+        folded.update({"pitch", "timbre", "tone", "delivery"})
+
+    band = _band(_band_cells(node.cid, doc))
+    if band is not None:
+        blocks.append(band)
+
+    ages = _owned_rows(node.cid, "age_", doc)
+    if ages:
+        blocks.append(_table(("age", "what it says"), ages, align=("l", "l"), widths=(120, 330)))
+    states = _owned_rows(node.cid, "state_", doc)
+    if states:
+        blocks.append(_table(("state", "what caused it"), states, align=("l", "l"), widths=(140, 310)))
+
+    reach = _reach_rows_entity(node.cid, doc, skip=("age_", "state_"))
+    if reach:
+        blocks.append(_table(("reaches", "count", "ids"), reach, align=("l", "r", "l"),
+                             widths=(80, 34, 336)))
+
+    rest = _fields_block(node, doc, skip=folded | {"name", "label"})
+    if rest is not None:
+        blocks.append(rest)
+    body = _prose("body", canon.rehydrate(node.body, doc.deliver))
+    if body is not None:
+        blocks.append(body)
+    doc.ledger.fold(prefix, folded)
+    return Item(
+        title=_display(node),
+        text=str((node.fields or {}).get("station") or (node.fields or {}).get("role") or ""),
+        kind="dossier",
+        cid=node.cid,
+        blocks=tuple(blocks),
+        flags=doc.flags(node.cid),
+    )
+
+
+def _place_dossier(node: Node, doc: _Doc) -> Item:
+    doc.claim(node.cid)
+    blocks: list[Block] = []
+    folded: set[str] = set()
+    anchor = (node.fields or {}).get("facing")
     for key, sense in WRAP_SENSE.items():
-        wrap = fields.get(key)
+        wrap = (node.fields or {}).get(key)
         if not isinstance(wrap, dict):
             continue
-        handled.add(key)
-        head = f"wrap · {key} ({sense})"
+        folded.add(key)
+        label = f"wrap · {key} ({sense})"
         if isinstance(anchor, str) and anchor.strip():
-            head += f", measured from {canon.rehydrate(anchor, src.deliver)}"
-            handled.add("facing")
-        lines.append(head)
-        for slice_key in SLICES:
-            value = wrap.get(slice_key)
-            rendered = (
-                _flatten(value, src.deliver)
-                if slice_key in wrap
-                else "(no slice declared)"
-            )
-            lines.append(f"  {slice_key}° — {rendered}")
-        for extra_key, value in wrap.items():
-            if extra_key in SLICES:
-                continue
-            # Not one of the six. Printed under the name it arrived with, because
-            # a slice this layer does not recognise is still a slice somebody wrote.
-            lines.append(f"  {extra_key} — {_flatten(value, src.deliver)}")
-    return ("\n".join(lines), handled)
+            label += f", measured from {canon.rehydrate(anchor, doc.deliver)}"
+            folded.add("facing")
+        items = [
+            f"{slice_key}° — "
+            + (_short(wrap[slice_key]) if slice_key in wrap else "(no slice declared)")
+            for slice_key in SLICES
+        ]
+        items.extend(
+            f"{extra}° — {_short(value)}"
+            for extra, value in wrap.items()
+            if extra not in SLICES
+        )
+        blocks.append(Block(RUNS, label=label, items=tuple(items)))
+
+    band = _band(_band_cells(node.cid, doc))
+    if band is not None:
+        blocks.append(band)
+    subs = _owned_rows(node.cid, "subloc_", doc)
+    if subs:
+        blocks.append(_table(("sub-location", "what it is"), subs, align=("l", "l"),
+                             widths=(140, 310)))
+    reach = _reach_rows_entity(node.cid, doc, skip=("subloc_",))
+    if reach:
+        blocks.append(_table(("reaches", "count", "ids"), reach, align=("l", "r", "l"),
+                             widths=(80, 34, 336)))
+    rest = _fields_block(node, doc, skip=folded | {"name"})
+    if rest is not None:
+        blocks.append(rest)
+    doc.ledger.fold("loc_", folded)
+    return Item(
+        title=_display(node),
+        text=str((node.fields or {}).get("description") or ""),
+        kind="dossier",
+        cid=node.cid,
+        blocks=tuple(blocks),
+        flags=doc.flags(node.cid),
+    )
+
+
+def _prop_dossier(node: Node, doc: _Doc) -> Item:
+    doc.claim(node.cid)
+    blocks: list[Block] = []
+    band = _band(_band_cells(node.cid, doc))
+    if band is not None:
+        blocks.append(band)
+    modes = _owned_rows(node.cid, "mode_", doc)
+    if modes:
+        blocks.append(_table(("mode", "what caused it"), modes, align=("l", "l"),
+                             widths=(140, 310)))
+    reach = _reach_rows_entity(node.cid, doc, skip=("mode_",))
+    if reach:
+        blocks.append(_table(("reaches", "count", "ids"), reach, align=("l", "r", "l"),
+                             widths=(80, 34, 336)))
+    rest = _fields_block(node, doc, skip={"name"})
+    if rest is not None:
+        blocks.append(rest)
+    return Item(
+        title=_display(node),
+        text=str((node.fields or {}).get("description") or ""),
+        kind="dossier",
+        cid=node.cid,
+        blocks=tuple(blocks),
+        flags=doc.flags(node.cid),
+    )
+
+
+def _plain_entry(node: Node, doc: _Doc) -> Item:
+    doc.claim(node.cid)
+    blocks: list[Block] = []
+    block = _fields_block(node, doc, skip={"name", "label", "title"})
+    if block is not None:
+        blocks.append(block)
+    body = _prose("body", canon.rehydrate(node.body, doc.deliver))
+    if body is not None:
+        blocks.append(body)
+    return Item(
+        title=_display(node),
+        text=_one_line(str((node.fields or {}).get("statement") or (node.fields or {}).get("account") or "")),
+        kind="card",
+        cid=node.cid,
+        blocks=tuple(blocks),
+        flags=doc.flags(node.cid),
+    )
+
+
+def _owned_rows(owner: str, prefix: str, doc: _Doc) -> list[list[Any]]:
+    """The nodes one entity owns, read structurally off the ids by `navigate`."""
+    rows: list[list[Any]] = []
+    for cid in doc.touches(owner).get(prefix, ()):
+        doc.claim(cid)
+        node = doc.node(cid)
+        if node is None:
+            rows.append([cid, "no node in this medium declares it"])
+            continue
+        fields = node.fields or {}
+        summary = (
+            fields.get("cause")
+            or fields.get("description")
+            or fields.get("stage")
+            or fields.get("condition")
+            or fields.get("name")
+            or ""
+        )
+        rows.append([cid, _one_line(canon.rehydrate(_flatten(summary, doc.deliver), doc.deliver))])
+    return rows
+
+
+def _reach_rows_entity(cid: str, doc: _Doc, *, skip: Sequence[str] = ()) -> list[list[Any]]:
+    rows: list[list[Any]] = []
+    for prefix, cids in doc.touches(cid).items():
+        if prefix in skip or not cids:
+            continue
+        rows.append([_label_for(prefix), len(cids),
+                     ", ".join(cids[:10]) + (" …" if len(cids) > 10 else "")])
+    return rows
+
+
+def _cross_scope_section(doc: _Doc) -> Section:
+    """What this cut reads and does not hold. Printed at zero, deliberately."""
+    crossed = doc.cross_scope()
+    counted: dict[tuple[str, str], int] = {}
+    for link in crossed:
+        counted[(link.field or f"edge:{link.type}", link.prefix)] = (
+            counted.get((link.field or f"edge:{link.type}", link.prefix), 0) + 1
+        )
+    rows = [
+        [field_name, target, count]
+        for (field_name, target), count in sorted(counted.items(), key=lambda kv: (-kv[1], kv[0]))
+    ]
+    if not rows:
+        return Section(
+            id="cross",
+            title="What this cut reads and does not hold (0)",
+            part="company",
+            lead=(
+                "Every declared pointer in this cut lands on a node this medium "
+                "declares. Printed at zero rather than omitted.",
+            ),
+            entries=(
+                Item(
+                    title="nothing is read across a scope boundary",
+                    kind="empty",
+                    text="0 pointers",
+                    blocks=(_note("No pointer in this cut resolves into another medium's branch."),),
+                ),
+            ),
+        )
+    return Section(
+        id="cross",
+        title=f"What this cut reads and does not hold ({len(crossed)})",
+        part="company",
+        lead=(
+            "One project holds every medium, and a container id is only unambiguous "
+            "beside its scope. Every row below is a pointer this cut declared that "
+            "lands on a node only another medium declares. It resolves; it is a real "
+            "pointer; and this document does not contain what is at the other end.",
+        ),
+        entries=(
+            Item(
+                title="Pointers landing in another medium's branch",
+                kind="table",
+                text=f"{len(crossed)} pointers",
+                blocks=(
+                    _table(
+                        ("field", "lands in", "count"),
+                        rows,
+                        align=("l", "l", "r"),
+                        widths=(180, 180, 90),
+                    ),
+                    _note(
+                        "The cause is one ordinal counter shared across the cuts in a "
+                        "project. Nothing was re-pointed and no field was rewritten."
+                    ),
+                ),
+            ),
+        ),
+    )
 
 
 # --------------------------------------------------------------------------- #
-# 4 · The Story
+# PART FOUR · The dialogue
 # --------------------------------------------------------------------------- #
 
-def _story(src: _Sources, add: Add) -> None:
-    for prefix in ("nar_", "ke_", "cfl_", "thm_"):
-        add("story", _section_for(src, prefix, "story"))
-    add("story", _chronology_section(src))
-    for prefix in ("rel_", "arc_", "vw_", "mov_"):
-        add("story", _section_for(src, prefix, "story"))
+def _the_dialogue(doc: _Doc) -> list[Section]:
+    source = doc.nodes("dlg_")
+    authored = doc.nodes("dlgx_")
+    if not source and not authored:
+        return []
+    doc.claim(*(node.cid for node in source), *(node.cid for node in authored))
+    sections: list[Section] = [_distribution(doc, source, authored)]
+    speakers = _speaker_sheets(doc, source, authored)
+    if speakers is not None:
+        sections.append(speakers)
+    invented = _authored_section(doc, authored)
+    if invented is not None:
+        sections.append(invented)
+    unused = _unused_lines(doc, source)
+    if unused is not None:
+        sections.append(unused)
+    return sections
 
 
-def _chronology_section(src: _Sources) -> Section | None:
-    """The index, with both of its orders.
+def _distribution(doc: _Doc, source: list[Node], authored: list[Node]) -> Section:
+    """Mode and attribution counted across the cut.
 
-    `chr_` is numbered in source order and `lane_` plus lane position carries
-    story order, and keeping both is the whole point of the index. So the events
-    run down the page in source order with their lane tag visible, each lane is
-    declared as a thread with its own events listed in its own order, and where
-    the two orders disagree — a flashback — it is named rather than left for the
-    reader to reconstruct.
-
-    The stretches between events are printed too. They are read out of the
-    extents the agent wrote, not counted: a gap is simply the rows between one
-    event's last row and the next event's first.
+    Printing perfect uniformity across four hundred lines is the point: that is a
+    fact about the extractor rather than about the source, and no reader will
+    notice it in a list.
     """
-    events = src.unclaimed("chr_")
-    lanes = src.unclaimed("lane_")
-    if not events and not lanes:
+    modes: dict[str, int] = {}
+    attribution: dict[str, int] = {}
+    for node in source:
+        modes[_mode_of(node) or "not recorded"] = modes.get(_mode_of(node) or "not recorded", 0) + 1
+        value = str((node.fields or {}).get("attribution") or "not recorded")
+        attribution[value] = attribution.get(value, 0) + 1
+    rows = [["mode", key, count] for key, count in sorted(modes.items(), key=lambda kv: (-kv[1], kv[0]))]
+    rows.extend(
+        ["attribution", key, count]
+        for key, count in sorted(attribution.items(), key=lambda kv: (-kv[1], kv[0]))
+    )
+    blocks: list[Block] = [
+        _table(("", "value", "lines"), rows, align=("l", "l", "r"), widths=(90, 250, 60))
+    ]
+    if len(modes) == 1 and len(attribution) == 1 and len(source) > 20:
+        blocks.append(
+            _note(
+                f"Every one of {len(source)} source lines carries the same mode and the "
+                f"same attribution. A source that narrates speech at all produces "
+                f"indirect and implied entries; uniformity this complete is a fact "
+                f"about the extractor, and it is stated here rather than left to be "
+                f"noticed in a list."
+            )
+        )
+    return Section(
+        id="dlg",
+        title="The dialogue",
+        part="dialogue",
+        lead=(
+            f"{len(source)} source lines and {len(authored)} authored lines reach this "
+            f"cut. A quoted line prints plain; an indirect, implied or narration line "
+            f"prints with its mode named, because its words are the narrator's "
+            f"sentence about a saying and not the saying. An uncertain attribution "
+            f"prints the speaker with a raised question mark and the value beside it. "
+            f"Nothing is flattened.",
+        ),
+        entries=(
+            Item(
+                title="Distribution",
+                kind="table",
+                text=f"{len(source)} source lines, {len(authored)} authored",
+                blocks=tuple(blocks),
+            ),
+        ),
+    )
+
+
+def _speaker_sheets(doc: _Doc, source: list[Node], authored: list[Node]) -> Section | None:
+    """One block per speaking entity, every line they speak in this cut, in order.
+
+    `cast_`, `xtr_` and `crd_` alike, because an extra who speaks is a person and
+    not furniture.
+    """
+    by_speaker: dict[str, list[Node]] = {}
+    for node in [*source, *authored]:
+        speaker = str((node.fields or {}).get("speaker") or "")
+        by_speaker.setdefault(speaker, []).append(node)
+    if not by_speaker:
         return None
-    src.claim(events)
-    src.claim(lanes)
+    where = _container_of_line(doc)
+    entries: list[Item] = []
+    for speaker in sorted(by_speaker, key=lambda s: (s == "", s)):
+        lines = sorted(by_speaker[speaker], key=lambda n: n.cid)
+        name = doc.text(speaker) if speaker else "no speaker recorded"
+        rows = [_line_row(node, doc, container=where.get(node.cid, "")) for node in lines]
+        entries.append(
+            Item(
+                title=f"{name} ({len(lines)})",
+                text=f"{len(lines)} lines",
+                kind="dialogue",
+                cid=speaker,
+                rows=tuple(rows),
+                blocks=(
+                    _table(
+                        ("cid", "mode", "attribution", "lands in"),
+                        [
+                            [row["cid"], row["mode"] or "quoted",
+                             row["attribution"] or "—", row["container"] or "not drawn"]
+                            for row in rows
+                        ],
+                        align=("l", "l", "l", "l"),
+                        widths=(140, 80, 90, 140),
+                    ),
+                ),
+            )
+        )
+    return Section(
+        id="speakers",
+        title=f"Per speaker ({len(by_speaker)})",
+        part="dialogue",
+        kind="dialogue",
+        lead=(
+            "Every line each speaking entity carries in this cut, in delivery order, "
+            "with the container it lands in beside it.",
+        ),
+        entries=tuple(entries),
+    )
 
-    entries: list[Entry] = []
-    reach = {node.cid: _reach(node) for node in events}
-    lane_of = {node.cid: _lane_of(node, src) for node in events}
 
+def _container_of_line(doc: _Doc) -> dict[str, str]:
+    """`line cid -> container cid` for every line placed anywhere in this cut."""
+    where: dict[str, str] = {}
+    for container in doc.spine.containers:
+        for unit in container.walk():
+            for cid in _ids_in((unit.node.fields or {}).get("dialogue")):
+                where.setdefault(cid, container.cid)
+    return where
+
+
+def _authored_section(doc: _Doc, authored: list[Node]) -> Section | None:
+    """Authored dialogue, marked, beside the line it rewords and its warrant.
+
+    `dlgx_` is a separate namespace for exactly one reason: so an invented line
+    can be told from a real one. A document that printed both as plain dialogue
+    would throw that away.
+    """
+    if not authored:
+        return None
+    project_wide = len(
+        [n for n in doc.store.nodes(prefix="dlgx_")]
+    )
+    source_total = len(doc.nodes("dlg_"))
+    entries: list[Item] = []
+    for node in authored:
+        original = str((node.fields or {}).get("rewords") or "")
+        rows: list[dict[str, Any]] = []
+        if original:
+            found = doc.node(original)
+            if found is not None:
+                rows.append(_line_row(found, doc))
+            else:
+                rows.append(
+                    {
+                        "speaker_id": "", "speaker_name": "", "direction": "reworded",
+                        "mode": "", "attribution": "", "uncertain": False,
+                        "line": original, "cid": original, "authored": False,
+                        "container": "",
+                    }
+                )
+        rows.append(_line_row(node, doc, rewords=original))
+        blocks: list[Block] = []
+        for key in ("warrant", "evidence"):
+            value = (node.fields or {}).get(key)
+            if value:
+                block = _prose(key, _flatten(value, doc.deliver))
+                if block is not None:
+                    blocks.append(block)
+        entries.append(
+            Item(
+                title=f"{AUTHORED_MARK} {node.cid}"
+                + (f" · rewords {original}" if original else ""),
+                text=str((node.fields or {}).get("text") or ""),
+                kind="dialogue",
+                cid=node.cid,
+                rows=tuple(rows),
+                blocks=tuple(blocks),
+            )
+        )
+    tiers = sorted({t for node in authored for t in _freedom_tiers(node, doc)})
+    return Section(
+        id="dlgx",
+        title=f"Authored dialogue ({len(authored)})",
+        part="dialogue",
+        kind="dialogue",
+        lead=(
+            f"Not in the source. {project_wide} authored lines project-wide against "
+            f"{source_total} source lines, {len(authored)} of them in this cut"
+            + (f", under {', '.join(tiers)}." if tiers else ".")
+            + " Every line below was written by the pipeline under a freedom tier and "
+            f"is marked {AUTHORED_MARK}. Where one rewords a source line, the source "
+            "line is printed above it and both are verbatim. The warrant is the "
+            "agent's own reason for the line existing.",
+        ),
+        entries=tuple(entries),
+    )
+
+
+def _unused_lines(doc: _Doc, source: list[Node]) -> Section | None:
+    """The source lines this cut never draws. New, and a writer will read it."""
+    if not source:
+        return None
+    drawn: set[str] = set()
+    for node in doc.nodes("frame_"):
+        drawn.update(_ids_in((node.fields or {}).get("dialogue")))
+    where = _container_of_line(doc)
+    missing = [node for node in source if node.cid not in drawn]
+    if not missing:
+        return Section(
+            id="dlg_unused",
+            title="The lines this cut does not use (0)",
+            part="dialogue",
+            lead=("Every source line the project holds reaches a frame in this cut.",),
+            entries=(
+                Item(
+                    title="every line is drawn",
+                    kind="empty",
+                    text="0 lines undrawn",
+                    blocks=(_note("No source line is assigned and left undrawn."),),
+                ),
+            ),
+        )
+    rows = [
+        [
+            node.cid,
+            doc.text(str((node.fields or {}).get("speaker") or "")) or "—",
+            _one_line(str((node.fields or {}).get("line") or "")),
+            where.get(node.cid, "assigned to nothing"),
+        ]
+        for node in missing
+    ]
+    return Section(
+        id="dlg_unused",
+        title=f"The lines this cut does not use ({len(missing)})",
+        part="dialogue",
+        lead=(
+            "Source lines that reach no frame in this cut. Some were assigned to a "
+            "container and never drawn; some were never assigned at all. Neither is "
+            "corrected here.",
+        ),
+        entries=(
+            Item(
+                title="Undrawn source lines",
+                kind="table",
+                text=f"{len(missing)} of {len(source)} lines never reach a frame",
+                blocks=(
+                    _table(
+                        ("cid", "speaker", "line", "assigned to"),
+                        rows,
+                        align=("l", "l", "l", "l"),
+                        widths=(70, 76, 250, 90),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
+def _line_row(node: Node, doc: _Doc, *, rewords: str = "", container: str = "") -> dict[str, Any]:
+    fields = node.fields or {}
+    speaker = str(fields.get("speaker") or "")
+    mode = _mode_of(node)
+    attribution = str(fields.get("attribution") or "")
+    row: dict[str, Any] = {
+        "speaker_id": speaker,
+        "speaker_name": (doc.reference(speaker) or speaker) if speaker else "",
+        # `direction` is the key the project page and the renderer have always
+        # read a non-default mode under. It is the same fact as `mode`, kept
+        # under both names so neither consumer has to change.
+        "direction": "" if mode in PLAIN_MODES or not mode else mode,
+        "mode": mode,
+        "reported": mode in REPORTED_MODES,
+        "attribution": "" if attribution in PLAIN_ATTRIBUTION else attribution,
+        "uncertain": attribution in UNCERTAIN_ATTRIBUTION,
+        "line": display_text(node, mode=DELIVERY) or "",
+        "cid": node.cid,
+        "authored": node.cid.startswith(AUTHORED_PREFIXES),
+        "container": container,
+    }
+    gap = fields.get("speaker_gap")
+    if gap:
+        row["speaker_gap"] = _short(gap)
+    if rewords:
+        row["rewords"] = rewords
+    return row
+
+
+def _line_rows(cids: Sequence[str], doc: _Doc) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for cid in cids:
+        node = doc.node(cid)
+        if node is None:
+            out.append(
+                {
+                    "speaker_id": "", "speaker_name": "", "direction": "",
+                    "mode": "", "reported": False, "attribution": "",
+                    "uncertain": False, "line": "", "cid": cid, "authored": False,
+                    "container": "", "missing": True,
+                }
+            )
+            continue
+        out.append(_line_row(node, doc))
+    return out
+
+
+def _mode_of(node: Node) -> str:
+    value = (node.fields or {}).get("mode")
+    return value.strip() if isinstance(value, str) else ""
+
+
+# --------------------------------------------------------------------------- #
+# PART FIVE · The index behind it
+# --------------------------------------------------------------------------- #
+
+def _the_index(doc: _Doc) -> Section:
+    """`chr_` in both of its orders — and the page that says when it is elsewhere.
+
+    Where this medium declares no index the part is one sentence naming which
+    medium does and how many pointers from this cut land in it. That page is not
+    filler: it is the identity fault, stated where a reader looking for the index
+    will look for it.
+    """
+    events = doc.nodes("chr_")
+    lanes = doc.nodes("lane_")
+    if not events:
+        elsewhere = _index_elsewhere(doc)
+        return Section(
+            id="chr",
+            title="The index behind it",
+            part="index",
+            lead=("The story index this cut's containers cite.",),
+            entries=(
+                Item(
+                    title="This cut declares no story index",
+                    kind="empty",
+                    text=elsewhere,
+                    blocks=(_note(elsewhere),),
+                ),
+            ),
+        )
+
+    doc.claim(*(node.cid for node in events), *(node.cid for node in lanes))
+    entries: list[Item] = []
+    lane_of = {node.cid: _lane_of(node, doc) for node in events}
     if lanes:
-        entries.append(Entry(title=f"Lanes declared ({len(lanes)})", kind="group"))
+        entries.append(Item(title=f"Lanes declared ({len(lanes)})", kind="group"))
         for lane in lanes:
             members = [node for node in events if lane_of[node.cid] == lane.cid]
-            entries.append(
-                _entry(
-                    lane,
-                    src,
-                    extra=_lane_block(lane, members, src),
-                    title_suffix=_plural(len(members), "event"),
-                )
-            )
+            entries.append(_lane_item(lane, members, doc))
         loose = [node for node in events if lane_of[node.cid] is None]
         if loose:
             entries.append(
-                Entry(
+                Item(
                     title=f"On no declared lane ({len(loose)})",
                     kind="group",
                     text=", ".join(node.cid for node in loose),
+                    blocks=(_runs("events", [node.cid for node in loose]),),
                 )
             )
+        entries.append(Item(title=f"Source order ({len(events)})", kind="group"))
 
-    if events and lanes:
-        # Only worth a heading where there is a lane block above it to be told
-        # apart from. With no lanes declared there is one order on the page, and
-        # labelling it would imply a second one somewhere.
-        entries.append(Entry(title=f"Source order ({len(events)})", kind="group"))
+    reach = {node.cid: _reach(node) for node in events}
     previous: Node | None = None
+    number = 0
     for node in events:
         gap = _gap_between(reach.get(previous.cid) if previous else None, reach.get(node.cid))
         if gap:
-            entries.append(Entry(title=gap, kind="row"))
-        lane_cid = lane_of[node.cid]
-        suffix = f"on {src.text(lane_cid)}" if lane_cid else ""
-        entries.append(_entry(node, src, title_suffix=suffix))
+            entries.append(Item(title=gap, kind="gap", text=gap))
+        number += 1
+        lane = lane_of[node.cid]
+        blocks: list[Block] = []
+        block = _fields_block(node, doc, skip={"line"})
+        line = _prose("", canon.rehydrate(str((node.fields or {}).get("line") or ""), doc.deliver))
+        if line is not None:
+            blocks.append(line)
+        if block is not None:
+            blocks.append(block)
+        body = _prose("body", canon.rehydrate(node.body, doc.deliver))
+        if body is not None:
+            blocks.append(body)
+        entries.append(
+            Item(
+                title=node.cid,
+                text=_one_line(str((node.fields or {}).get("line") or "")),
+                kind="indexed",
+                cid=node.cid,
+                number=str(number),
+                margin=((doc.text(lane),) if lane else ()),
+                blocks=tuple(blocks),
+                flags=doc.flags(node.cid),
+            )
+        )
         previous = node
 
     return Section(
         id="chr",
-        title=f"{SECTION_TITLES['chr_']} ({len(events)})",
-        part="story",
+        title=f"The index behind it ({len(events)})",
+        part="index",
         lead=(
             "Two orders, kept apart on purpose. The events run down this page in "
             "source order — the order the source tells them in — while each lane "
@@ -692,66 +2588,86 @@ def _chronology_section(src: _Sources) -> Section | None:
     )
 
 
-def _lane_of(node: Node, src: _Sources) -> str | None:
-    """Which lane this event was declared on, by field or by tag. None if neither.
+def _index_elsewhere(doc: _Doc) -> str:
+    holders: dict[str | None, int] = {}
+    for node in doc.store.nodes(prefix="chr_"):
+        holders[node.scope] = holders.get(node.scope, 0) + 1
+    if not holders:
+        return (
+            "No node in this project declares a story index. Wave 3 either did not "
+            "run or wrote nothing, and the containers in this cut cite nothing that "
+            "exists. Nothing was substituted for it."
+        )
+    landing = sum(1 for link in doc.cross_scope() if link.prefix == "chr_")
+    where = ", ".join(f"{count} under {scope or 'no medium'}" for scope, count in sorted(
+        holders.items(), key=lambda kv: (kv[0] is not None, kv[0] or "")
+    ))
+    return (
+        f"This cut declares no story index. The {sum(holders.values())} chr_ events "
+        f"its containers cite are declared elsewhere in this project — {where}. "
+        f"{landing} pointers from this cut land in them. They resolve, they are real "
+        f"pointers, and this document does not contain what is at the other end."
+    )
 
-    Two spellings are read because two exist: `lane: lane_1` in the fields, and a
-    `lane/lane_1` tag on the node. Neither is corrected into the other.
-    """
-    fields = node.fields if isinstance(node.fields, dict) else {}
-    value = fields.get("lane")
+
+def _lane_item(lane: Node, members: Sequence[Node], doc: _Doc) -> Item:
+    """One lane's events in lane order, and where that disagrees with the page."""
+    if not members:
+        return Item(
+            title=_display(lane),
+            text="no events declared on this lane",
+            kind="card",
+            cid=lane.cid,
+            blocks=(_note("No event names this lane."),),
+        )
+    ordered = sorted(members, key=lambda n: (_lane_seq(n) is None, _lane_seq(n) or 0, n.cid))
+    rank = {node.cid: index for index, node in enumerate(members)}
+    disagree = [
+        f"{node.cid} — story {index + 1}, page {rank[node.cid] + 1}"
+        for index, node in enumerate(ordered)
+        if rank[node.cid] != index
+    ]
+    blocks: list[Block] = [
+        Block(RUNS, label="story order", items=tuple(node.cid for node in ordered)),
+    ]
+    if disagree:
+        blocks.append(Block(RUNS, label="story order and page order disagree at", items=tuple(disagree)))
+    else:
+        blocks.append(_note("story order and page order agree along this lane"))
+    block = _fields_block(lane, doc, skip={"name"})
+    if block is not None:
+        blocks.append(block)
+    return Item(
+        title=f"{_display(lane)} ({len(members)})",
+        text=str((lane.fields or {}).get("relation") or ""),
+        kind="card",
+        cid=lane.cid,
+        blocks=tuple(blocks),
+    )
+
+
+def _lane_of(node: Node, doc: _Doc) -> str | None:
+    value = (node.fields or {}).get("lane")
     if isinstance(value, str) and value.strip():
         return value
-    for namespace, tag_value in src.store.tags_for(node.cid):
-        if namespace == "lane" and isinstance(tag_value, str) and tag_value.strip():
-            return tag_value
+    for namespace, tag in doc.store.tags_for(node.cid):
+        if namespace == "lane" and isinstance(tag, str) and tag.strip():
+            return tag
         if namespace.startswith("lane/"):
             return namespace[len("lane/"):]
     return None
 
 
-def _lane_block(lane: Node, members: Sequence[Node], src: _Sources) -> str:
-    """One lane's events in lane order, and where that disagrees with the page.
-
-    The comparison is the whole reason both orders are stored. An event whose
-    place in its lane differs from its place on the page is reported with both
-    numbers beside it; nothing is reordered and nothing is flagged as wrong.
-    """
-    if not members:
-        return "no events declared on this lane"
-    ordered = sorted(members, key=lambda n: (_lane_seq(n) is None, _lane_seq(n), n.cid))
-    source_rank = {node.cid: index for index, node in enumerate(members)}
-    lines = ["story order · " + " → ".join(node.cid for node in ordered)]
-    disagree = [
-        f"{node.cid} (story {index + 1}, page {source_rank[node.cid] + 1})"
-        for index, node in enumerate(ordered)
-        if source_rank[node.cid] != index
-    ]
-    if disagree:
-        lines.append("story order and page order disagree at: " + ", ".join(disagree))
-    else:
-        lines.append("story order and page order agree along this lane")
-    return "\n".join(lines)
-
-
-def _lane_seq(node: Node) -> Any:
-    fields = node.fields if isinstance(node.fields, dict) else {}
-    value = fields.get("lane_seq")
+def _lane_seq(node: Node) -> int | None:
+    value = (node.fields or {}).get("lane_seq")
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return value
+    return int(value)
 
 
 def _reach(node: Node) -> tuple[int, int] | None:
-    """The first and last source row this event's coordinates touch, or None.
-
-    Read with the same span grammar the coverage query uses, over every string
-    the node carries. A node that wrote no coordinate has no reach, and that is
-    reported by there being no gap either side of it rather than by a zero.
-    """
     spans = []
-    fields = node.fields if isinstance(node.fields, dict) else {}
-    for _, text in iter_strings(fields):
+    for _, text in iter_strings(node.fields or {}):
         spans.extend(find_spans(text))
     spans.extend(find_spans(node.body))
     if not spans:
@@ -760,493 +2676,43 @@ def _reach(node: Node) -> tuple[int, int] | None:
     return (min(rows), max(rows))
 
 
-def _gap_between(
-    before: tuple[int, int] | None, after: tuple[int, int] | None
-) -> str:
+def _gap_between(before: tuple[int, int] | None, after: tuple[int, int] | None) -> str:
     if before is None or after is None:
         return ""
     if after[0] <= before[1] + 1:
         return ""
     lo, hi = before[1] + 1, after[0] - 1
-    return (
-        f"gap · {format_row(lo)}–{format_row(hi)} "
-        f"({_plural(hi - lo + 1, 'row')} between events)"
-    )
+    return f"gap · {format_row(lo)}–{format_row(hi)} ({_plural(hi - lo + 1, 'row')} between events)"
 
 
 # --------------------------------------------------------------------------- #
-# 5 · The Dialogue
+# PART SIX · The record
 # --------------------------------------------------------------------------- #
 
-def _dialogue(src: _Sources, add: Add) -> None:
-    add("dialogue", _delivered_section(src, "dlg_"))
-    add("dialogue", _authored_section(src))
-    for prefix in DELIVERED_PREFIXES:
-        # Any delivered namespace this outline has not been taught still lands
-        # beside the two it has.
-        if prefix not in ("dlg_", "dlgx_"):
-            add("dialogue", _delivered_section(src, prefix))
-
-
-#: The modes whose lines are simply somebody's words, which is the ordinary case
-#: and needs no column saying so. `spoken` is the name `quoted` carried before
-#: the enum was renamed to say what it tests for; both are read.
-_PLAIN_MODES = frozenset({"quoted", "spoken"})
-
-
-def _delivered_section(src: _Sources, prefix: str) -> Section | None:
-    """Dialogue delivered — speaker, direction, and the line as the source has it.
-
-    The speaker id resolves to a name and the line is reproduced verbatim. This
-    is the one place in the system where reproducing a line is correct: every
-    agent was told to cite `dlg_` ids precisely so that the words would be
-    substituted back exactly once, here.
-    """
-    nodes = src.unclaimed(prefix)
-    if not nodes:
-        return None
-    src.claim(nodes)
-    heading = SECTION_TITLES.get(prefix, prefix.rstrip("_"))
-    rows = tuple(_dialogue_row(node, src) for node in nodes)
-    return Section(
-        id=prefix.rstrip("_"),
-        title=f"{heading} ({len(nodes)})",
-        part="dialogue",
-        kind="dialogue",
-        lead=("Every line the source carries, in source order, blocked by speaker.",),
-        entries=(Entry(title=heading, kind="dialogue", rows=rows),),
-    )
-
-
-def _dialogue_row(node: Node, src: _Sources, *, rewords: str = "") -> dict[str, Any]:
-    fields = node.fields if isinstance(node.fields, dict) else {}
-    speaker = fields.get("speaker")
-    speaker_id = speaker if isinstance(speaker, str) else ""
-    mode = fields.get("mode")
-    row: dict[str, Any] = {
-        "speaker_id": speaker_id,
-        "speaker_name": (src.reference(speaker_id) or speaker_id) if speaker_id else "",
-        # `mode` is only worth printing where it is not the default one: every
-        # line being marked "quoted" is a column of noise. `spoken` is the name
-        # that mode carried before the enum said what it tests for, and runs
-        # written under it are still read here.
-        "direction": mode if isinstance(mode, str) and mode not in _PLAIN_MODES else "",
-        "line": display_text(node, mode=DELIVERY) or "",
-        "cid": node.cid,
-        # Carried on every row rather than only on the authored ones, so a
-        # renderer never has to read the absence of a key as "from the source".
-        "authored": node.cid.startswith(AUTHORED_PREFIXES),
-    }
-    if rewords:
-        row["rewords"] = rewords
-    return row
-
-
-def _authored_section(src: _Sources) -> Section | None:
-    """Authored dialogue, marked as authored, beside the line it rewords.
-
-    `dlgx_` is a separate namespace for exactly one reason: so an invented line
-    can be told from a real one. A wiki that prints both as plain dialogue throws
-    that away — so every row here is marked, the words themselves carry the
-    dagger `display_text` puts on them, and where a line rewords a `dlg_` the
-    original is set immediately above it. Two lines, both verbatim, and the
-    reader decides.
-
-    The section is emitted only when the namespace has rows in it. Its emptiness
-    is reported in Provenance, where a STRICT run is checked.
-    """
-    nodes = src.unclaimed("dlgx_")
-    if not nodes:
-        return None
-    src.claim(nodes)
-    source_lines = src.cids("dlg_")
-    entries: list[Entry] = []
-    for node in nodes:
-        original = _reworded(node, source_lines)
-        rows: list[dict[str, Any]] = []
-        title = f"{AUTHORED_MARK} {node.cid} · authored"
-        if original is not None:
-            source_node = src.node(original)
-            if source_node is not None:
-                rows.append(_dialogue_row(source_node, src))
-            else:
-                # The pointer is kept visible rather than dropped: an id that
-                # resolves to nothing is the only report a reader ever gets.
-                rows.append(
-                    {
-                        "speaker_id": "",
-                        "speaker_name": "",
-                        "direction": "reworded",
-                        "line": original,
-                        "cid": original,
-                        "authored": False,
-                    }
-                )
-            title += f", rewords {original}"
-        rows.append(_dialogue_row(node, src, rewords=original or ""))
-        entries.append(Entry(title=title, kind="dialogue", cid=node.cid, rows=tuple(rows)))
-    return Section(
-        id="dlgx",
-        title=f"{SECTION_TITLES['dlgx_']} ({len(nodes)})",
-        part="dialogue",
-        kind="dialogue",
-        lead=(
-            f"Not in the source. Every line below was written by the pipeline "
-            f"under a freedom tier and is marked {AUTHORED_MARK}. Where one "
-            f"rewords a source line, the source line is printed above it.",
-        ),
-        entries=tuple(entries),
-    )
-
-
-def _reworded(node: Node, source_lines: set[str]) -> str | None:
-    """The `dlg_` this authored line was written against, or None.
-
-    `rewords` is read first because that is the field the contract names, and
-    then any other field carrying a `dlg_` id, because a field name is the thing
-    most likely to move and an authored line pointing at its original is worth
-    more than a tidy lookup. Whatever is found is printed as written, resolved
-    or not.
-    """
-    fields = node.fields if isinstance(node.fields, dict) else {}
-    named = fields.get("rewords")
-    if isinstance(named, str) and named.strip():
-        return named
-    for path, text in iter_strings(fields):
-        if path == "speaker":
-            continue
-        for _, _, cid in canon.find_cids(text):
-            if cid in source_lines:
-                return cid
-    return None
-
-
-# --------------------------------------------------------------------------- #
-# 6 · The Cut
-# --------------------------------------------------------------------------- #
-
-def _cut(src: _Sources, add: Add) -> None:
-    """The containers, their beats and events, and the frames under each.
-
-    Attachment is read from whatever pointer the child actually wrote — a field
-    naming the parent, or an edge at it — rather than from a field name this
-    module has memorised. `beat_agent` writing `scene_id` today and `container`
-    tomorrow changes nothing here, which is the same argument that made the
-    namespace the organising structure in the first place.
-
-    A unit that points at nothing still reaches the page, under a heading that
-    says so. That is the only honest place for it: dropping it would make the
-    cut look complete.
-    """
-    containers = [node for prefix in CONTAINER_PREFIXES for node in src.unclaimed(prefix)]
-    units = {prefix: src.unclaimed(prefix) for prefix in UNIT_PREFIXES}
-    if not containers and not any(units.values()):
-        return
-
-    src.claim(containers)
-    for nodes in units.values():
-        src.claim(nodes)
-
-    container_cids = {node.cid for node in containers}
-    beats = units["beat_"]
-    beat_cids = {node.cid for node in beats}
-    events = units["evt_"]
-    event_cids = {node.cid for node in events}
-
-    # The other direction of the same join. A beat that lists an `evt_` id has
-    # claimed it whether or not anybody ever declared a node at that id, and a
-    # frame that says `evt_id:` that id is under that beat — through a token
-    # that resolves to nothing. Read from the parent as well as from the child
-    # because the pipeline writes both ways round, and only the cut's own
-    # prefixes are read here: a beat naming `loc_lyra_home` has named a place,
-    # not adopted one.
-    claimed_by: dict[str, str] = {}
-    for container in containers:
-        for token in _claims(container, src, ("beat_", "evt_", "panel_", "frame_")):
-            claimed_by.setdefault(token, container.cid)
-    for beat in beats:
-        for token in _claims(beat, src, ("evt_", "panel_", "frame_")):
-            claimed_by[token] = beat.cid   # the more specific parent wins
-
-    # An owned sequence names its parent inside its own id —
-    # `frame_scene_0002_0001` — so the id is asked first and everything below is
-    # what answers for a store written before the grammar said so.
-    beat_parent = {
-        node.cid: _owned_by(node, container_cids)
-        or _attach(node, src, container_cids)
-        or claimed_by.get(node.cid)
-        for node in beats
-    }
-    event_parent = {
-        node.cid: _owned_by(node, beat_cids)
-        or _attach(node, src, beat_cids)
-        or claimed_by.get(node.cid)
-        or _attach(node, src, container_cids)
-        for node in events
-    }
-
-    # A frame hangs off the most specific thing it names — the event it depicts,
-    # then the beat, then the container. Most specific first, because a frame
-    # that names both wants to sit under the event.
-    leaves = [*units["panel_"], *units["frame_"]]
-    leaf_parent: dict[str, str | None] = {}
-    for node in leaves:
-        under = _owned_by(node, event_cids) or _attach(node, src, event_cids)
-        if under is not None:
-            leaf_parent[node.cid] = event_parent.get(under) or under
-            continue
-        through = next(
-            (claimed_by[token] for token in _claims(node, src, ("evt_",)) if token in claimed_by),
-            None,
-        )
-        leaf_parent[node.cid] = (
-            _owned_by(node, beat_cids)
-            or _attach(node, src, beat_cids)
-            or claimed_by.get(node.cid)
-            or through
-            or _owned_by(node, container_cids)
-            or _attach(node, src, container_cids)
-        )
-
-    entries: list[Entry] = []
-    placed: set[str] = set()
-
-    def render_leaves(parent_cid: str) -> None:
-        for node in leaves:
-            if leaf_parent.get(node.cid) != parent_cid:
-                continue
-            placed.add(node.cid)
-            entries.append(_frame_entry(node, src))
-
-    for container in containers:
-        entries.append(
-            Entry(
-                title=_title(container, suffix=container.cid),
-                kind="group",
-                cid=container.cid,
-                text=_node_text(container, src),
-            )
-        )
-        placed.add(container.cid)
-        for beat in beats:
-            if beat_parent.get(beat.cid) != container.cid:
-                continue
-            placed.add(beat.cid)
-            entries.append(_entry(beat, src))
-            for event in events:
-                if event_parent.get(event.cid) != beat.cid:
-                    continue
-                placed.add(event.cid)
-                entries.append(_entry(event, src))
-                render_leaves(event.cid)
-            render_leaves(beat.cid)
-        render_leaves(container.cid)
-
-    orphans = [
-        node
-        for node in (*beats, *events, *leaves)
-        if node.cid not in placed
+def _the_record(doc: _Doc, usage: dict[str, Any] | None, total_rows: int | None) -> list[Section]:
+    return [
+        _provenance(doc),
+        _unresolved(doc),
+        _flags_section(doc),
+        _coverage_section(doc, total_rows),
+        _census(doc),
+        _invoice(usage),
+        _elsewhere(doc),
+        _accounting(doc),
     ]
-    if orphans:
-        entries.append(
-            Entry(
-                title=f"Not placed under a container ({len(orphans)})",
-                kind="group",
-                text=(
-                    "Each of these names no container the store declares, or names "
-                    "one it does not hold. Printed as written."
-                ),
-            )
-        )
-        for node in orphans:
-            entries.append(
-                _frame_entry(node, src)
-                if node.cid.startswith(("frame_", "panel_"))
-                else _entry(node, src)
-            )
-
-    add(
-        "cut",
-        Section(
-            id="cut",
-            title=f"The cut ({len(containers)} containers · {len(leaves)} frames)",
-            part="cut",
-            lead=(
-                "Containers in delivery order, their beats and events beneath them, "
-                "and the frames under each. A frame carries exactly one view — one "
-                "of six 60-degree slices — and the wrap slice it resolved against is "
-                "printed beside it, because that is what makes a frame drawable.",
-            ),
-            entries=tuple(entries),
-        ),
-    )
 
 
-def _attach(node: Node, src: _Sources, candidates: set[str]) -> str | None:
-    """The first id this node writes that names one of `candidates`, or None.
+def _provenance(doc: _Doc) -> Section:
+    """Every node existing because a freedom tier permitted it, by tier.
 
-    Fields in the order the agent wrote them, then edges in the order they were
-    written. No field name is assumed and nothing is inferred from position: a
-    child says what it belongs to by naming it, and this reads the naming.
-    """
-    if not candidates:
-        return None
-    fields = node.fields if isinstance(node.fields, dict) else {}
-    for _, text in iter_strings(fields):
-        if text in candidates:
-            return text
-        for _, _, cid in canon.find_cids(text):
-            if cid in candidates:
-                return cid
-    for edge in src.edges_from(node.cid):
-        if edge.to_cid in candidates:
-            return edge.to_cid
-    return None
-
-
-def _owned_by(node: Node, candidates: set[str]) -> str | None:
-    """The parent this node's own id names, where that parent is one of these."""
-    owner = _declared_owner(node)
-    return owner if owner is not None and owner in candidates else None
-
-
-def _claims(node: Node, src: _Sources, prefixes: tuple[str, ...]) -> list[str]:
-    """Every id in one of these namespaces that this node writes, in order.
-
-    Fields first, then edges. A token nobody declared is returned exactly as
-    written — that is the point: the beat that lists an `evt_` id and the frame
-    that says `evt_id:` that same id are joined through an id no node holds, and
-    dropping it would leave the frame unplaced for a reason that is not true.
-    """
-    found: list[str] = []
-    fields = node.fields if isinstance(node.fields, dict) else {}
-    for _, text in iter_strings(fields):
-        for _, _, cid in canon.find_cids(text):
-            if cid.startswith(prefixes) and cid not in found:
-                found.append(cid)
-    for edge in src.edges_from(node.cid):
-        if edge.to_cid.startswith(prefixes) and edge.to_cid not in found:
-            found.append(edge.to_cid)
-    return found
-
-
-def _frame_entry(node: Node, src: _Sources) -> Entry:
-    """One frame: its single view, the place it faces, and the lines it delivers.
-
-    `view` and the dialogue list are rendered by the geometry block instead of
-    in the flat run of fields — expanded, not hidden. Every other key the frame
-    carries prints exactly where the agent wrote it.
-    """
-    block, handled = _geometry_block(node, src)
-    return _entry(node, src, extra=block, skip=handled)
-
-
-def _geometry_block(node: Node, src: _Sources) -> tuple[str, set[str]]:
-    fields = node.fields if isinstance(node.fields, dict) else {}
-    handled: set[str] = set()
-    lines: list[str] = []
-
-    places = src.cids("loc_", "subloc_")
-    faced = _attach(node, src, places)
-    for key, value in fields.items():
-        if isinstance(value, str) and value == faced:
-            handled.add(key)
-
-    facing = f" · facing {src.text(faced)}" if faced else ""
-    view = fields.get("view")
-    if isinstance(view, str) and view.strip():
-        handled.add("view")
-        head, _, degrees = view.partition("_")
-        wrap_key = VIEW_WRAP.get(head.lower())
-        if wrap_key is None:
-            # Printed as written. A view this layer cannot read is a view
-            # somebody wrote, and guessing at it would delete the evidence.
-            lines.append(
-                f"view · {view} — not one of the six slices this layer reads{facing}"
-            )
-        else:
-            sense = WRAP_SENSE.get(wrap_key, "")
-            lines.append(f"view · {wrap_key} {degrees}° ({sense}){facing}")
-            lines.append(_wrap_slice(faced, wrap_key, degrees, src))
-    elif faced:
-        lines.append(f"view · not declared{facing}")
-
-    spoken = _delivered_here(node, src)
-    if spoken:
-        handled.add("dialogue")
-        lines.append(f"delivers · {_plural(len(spoken), 'line')}")
-        lines.extend(f"  {row}" for row in spoken)
-    return ("\n".join(lines), handled)
-
-
-def _wrap_slice(place: str | None, wrap_key: str, degrees: str, src: _Sources) -> str:
-    """The slice text this view resolved against, or what could not be found."""
-    if not place:
-        return "  wrap · no place named, so no slice was resolved"
-    node = src.node(place)
-    if node is None:
-        return f"  wrap · {place} is not a node the store declares"
-    fields = node.fields if isinstance(node.fields, dict) else {}
-    wrap = fields.get(wrap_key)
-    if not isinstance(wrap, dict):
-        return f"  wrap · {place} declares no {wrap_key} wrap"
-    if degrees not in wrap:
-        return f"  wrap · {place} {wrap_key} has no {degrees} slice"
-    return f"  wrap · {place} {wrap_key} {degrees}° — {_flatten(wrap[degrees], src.deliver)}"
-
-
-def _delivered_here(node: Node, src: _Sources) -> list[str]:
-    """The dialogue this frame places, as speaker and line.
-
-    Read from the node's own `dialogue` field and from its `delivers` edges,
-    both, because a frame may write either and the page owes the reader the
-    words rather than the pointer.
-    """
-    fields = node.fields if isinstance(node.fields, dict) else {}
-    found: list[str] = []
-    seen: set[str] = set()
-
-    def take(cid: str) -> None:
-        if cid in seen or not cid.startswith(DELIVERED_PREFIXES):
-            return
-        seen.add(cid)
-        line = src.node(cid)
-        if line is None:
-            found.append(f"{cid} — no node declares this line")
-            return
-        row = _dialogue_row(line, src)
-        name = (row["speaker_name"] or row["speaker_id"] or "UNKNOWN").upper()
-        direction = f" ({row['direction']})" if row["direction"] else ""
-        found.append(f"{name}{direction}: {row['line']}")
-
-    for _, text in iter_strings(fields.get("dialogue")):
-        for _, _, cid in canon.find_cids(text):
-            take(cid)
-        if isinstance(text, str) and text.startswith(DELIVERED_PREFIXES):
-            take(text)
-    for edge in src.edges_from(node.cid):
-        if edge.type == "delivers":
-            take(edge.to_cid)
-    return found
-
-
-# --------------------------------------------------------------------------- #
-# 7 · Provenance
-# --------------------------------------------------------------------------- #
-
-def _provenance(src: _Sources, add: Add) -> None:
-    """What the source did not supply, and which tier let it in.
-
-    The section is written **every run, empty or not**. Under STRICT it is empty,
-    and that emptiness is the check: a section that only appeared when it had
-    rows would be indistinguishable from a check that never ran. It is a
-    cross-reference — each node is printed in full in its own part — so the rows
-    here are one line apiece, saying what a thing is and who authorised it.
+    Written every run, empty or not. Under STRICT it is empty and that emptiness
+    is the check: a section that only appeared when it had rows would be
+    indistinguishable from a check that never ran.
     """
     by_tier: dict[str, list[Node]] = {}
     untagged: list[Node] = []
-    for node in src.store.nodes():
-        tiers = src.freedom_tiers(node)
+    for node in doc.view.nodes():
+        tiers = _freedom_tiers(node, doc)
         for tier in tiers:
             by_tier.setdefault(tier, []).append(node)
         if not tiers and node.cid.startswith(AUTHORED_PREFIXES):
@@ -1256,188 +2722,307 @@ def _provenance(src: _Sources, add: Add) -> None:
     tiers = [tier for tier in order if tier in by_tier]
     tiers.extend(sorted(tier for tier in by_tier if tier not in order))
 
-    entries: list[Entry] = []
+    entries: list[Item] = []
     for tier in tiers:
         nodes = sorted(by_tier[tier], key=lambda n: n.cid)
-        entries.append(Entry(title=f"{tier} ({len(nodes)})", kind="group"))
-        entries.extend(_provenance_entry(node) for node in nodes)
+        entries.append(
+            Item(
+                title=f"{tier} ({len(nodes)})",
+                kind="table",
+                text=f"{len(nodes)} nodes",
+                blocks=(
+                    _table(
+                        ("cid", "type", "written by", "wave", "what it says"),
+                        [
+                            [
+                                node.cid, node.type, node.authored_by, node.wave,
+                                _one_line(display_text(node, mode=DELIVERY) or display_text(node) or ""),
+                            ]
+                            for node in nodes
+                        ],
+                        align=("l", "l", "l", "r", "l"),
+                        widths=(130, 46, 84, 28, 172),
+                    ),
+                ),
+            )
+        )
     if untagged:
         entries.append(
-            Entry(
+            Item(
                 title=f"tier not recorded ({len(untagged)})",
-                kind="group",
-                text=(
-                    "Minted in a namespace only a freedom tier opens, carrying no "
-                    "freedom tag to say which one. Reported, not repaired."
+                kind="table",
+                text="minted in a gated namespace, carrying no freedom tag",
+                blocks=(
+                    _note(
+                        "Minted in a namespace only a freedom tier opens, carrying no "
+                        "freedom tag to say which one. Reported, not repaired."
+                    ),
+                    _table(
+                        ("cid", "type", "written by", "wave"),
+                        [[n.cid, n.type, n.authored_by, n.wave] for n in sorted(untagged, key=lambda n: n.cid)],
+                        align=("l", "l", "l", "r"),
+                        widths=(180, 60, 140, 60),
+                    ),
                 ),
             )
         )
-        entries.extend(_provenance_entry(node) for node in sorted(untagged, key=lambda n: n.cid))
     if not entries:
         entries.append(
-            Entry(
+            Item(
                 title="Nothing here came from anywhere but the source",
                 kind="empty",
-                text=(
-                    "No node carries a freedom tag and no node was minted in a "
-                    "namespace a freedom tier opens. Under STRICT that is what this "
-                    "section is supposed to say — the emptiness is the proof, which "
-                    "is why the section is printed rather than omitted."
+                text="no node carries a freedom tag",
+                blocks=(
+                    _note(
+                        "No node carries a freedom tag and no node was minted in a "
+                        "namespace a freedom tier opens. Under STRICT that is what this "
+                        "section is supposed to say — the emptiness is the proof, which "
+                        "is why the section is printed rather than omitted."
+                    ),
                 ),
             )
         )
+    total = sum(len(nodes) for nodes in by_tier.values()) + len(untagged)
+    return Section(
+        id="provenance",
+        title=f"What the source did not supply ({total})",
+        part="record",
+        lead=(
+            "Every node that exists because a freedom tier permitted an addition the "
+            "source did not carry, grouped by the tier that permitted it.",
+        ),
+        entries=tuple(entries),
+    )
 
-    add(
-        "provenance",
-        Section(
-            id="provenance",
-            title=f"What the source did not supply ({sum(1 for e in entries if e.kind == 'node')})",
-            part="provenance",
-            lead=(
-                "Every node that exists because a freedom tier permitted an addition "
-                "the source did not carry, grouped by the tier that permitted it. "
-                "Each is printed in full in its own part; these are the handles.",
+
+def _unresolved(doc: _Doc) -> Section:
+    """Pointers at nothing, measured values-only through `declared_edges`.
+
+    Not `query.dangling`, which walks dict *keys* — and canon §3 has agents
+    writing bare ids inside running text, so every field name opening with a
+    namespace prefix and every agent name reads as a pointer to it. That measure
+    returns thousands of rows and every one of them is a field name. This is the
+    same question asked of values, and it returns single figures.
+    """
+    rows = [
+        [item.source_cid, item.field, item.to_cid if item.from_cid == item.source_cid else item.from_cid]
+        for item in doc.declared
+        if not item.resolves
+    ]
+    if not rows:
+        return Section(
+            id="unresolved",
+            title="Pointers at nothing (0)",
+            part="record",
+            lead=("Every declared pointer in this cut has a node at the other end.",),
+            entries=(
+                Item(
+                    title="every pointer lands",
+                    kind="empty",
+                    text="0 unresolved",
+                    blocks=(_note("graph.declared_edges found no pointer at an id nobody declares."),),
+                ),
             ),
-            entries=tuple(entries),
+        )
+    return Section(
+        id="unresolved",
+        title=f"Pointers at nothing ({len(rows)})",
+        part="record",
+        lead=(
+            "Every declared pointer whose other end no node in this project holds, "
+            "read out of field values rather than field names. Reported, never "
+            "closed: reaching for the nearest plausible node is the id "
+            "normalisation v1.5 deleted.",
+        ),
+        entries=(
+            Item(
+                title="Unresolved pointers",
+                kind="table",
+                text=f"{len(rows)} pointers",
+                blocks=(
+                    _table(
+                        ("written on", "in field", "names"),
+                        rows,
+                        align=("l", "l", "l"),
+                        widths=(190, 100, 160),
+                    ),
+                ),
+            ),
         ),
     )
 
 
-def _provenance_entry(node: Node) -> Entry:
-    """One handle, one line. The node itself is printed in full in its own part.
-
-    `DELIVERY` first so an authored line arrives carrying its dagger: the row
-    that says a line was invented should show the words it invented, marked.
-    """
-    shown = display_text(node, mode=DELIVERY) or display_text(node) or node.cid
-    return Entry(
-        title=shown,
-        kind="node",
-        cid=node.cid,
-        text=f"{node.cid} · {node.type} · written by {node.authored_by} at wave {node.wave}",
+def _flags_section(doc: _Doc) -> Section:
+    """The store's own flags: marked stale, and human-locked fields. Zero included."""
+    stale = [node for node in doc.view.nodes() if node.stale]
+    locked = [(node.cid, name) for node in doc.view.nodes() for name in node.locked]
+    entries: list[Item] = [
+        Item(
+            title=f"Marked stale ({len(stale)})",
+            kind="table" if stale else "empty",
+            text=f"{len(stale)} nodes",
+            blocks=(
+                _table(
+                    ("cid", "why"),
+                    [[node.cid, node.stale_reason or "no reason recorded"] for node in stale],
+                    align=("l", "l"),
+                    widths=(170, 280),
+                ),
+            )
+            if stale
+            else (_note("Nothing in this medium is marked stale."),),
+        ),
+        Item(
+            title=f"Human-locked fields ({len(locked)})",
+            kind="table" if locked else "empty",
+            text=f"{len(locked)} fields",
+            blocks=(
+                _table(
+                    ("cid", "field"),
+                    [[cid, name] for cid, name in locked],
+                    align=("l", "l"),
+                    widths=(250, 200),
+                ),
+            )
+            if locked
+            else (_note("No field in this medium is locked against an agent."),),
+        ),
+    ]
+    return Section(
+        id="flags",
+        title="Marked stale, and locked",
+        part="record",
+        lead=(
+            "The two flags the mechanical layer sets and a person sets. Printed at "
+            "zero, because a flag nobody sees is a flag nobody acts on.",
+        ),
+        entries=tuple(entries),
     )
 
 
-# --------------------------------------------------------------------------- #
-# 8 · What is not there
-# --------------------------------------------------------------------------- #
-
-def _absent(src: _Sources, add: Add, total_rows: int | None) -> None:
-    """The honest half of the document, and it belongs in the document.
-
-    Three readings, none of them a score: the stretches of source no extent
-    claimed, the pointers with nothing at the other end, and the nodes the store
-    itself marked stale. All three exist in REPORT.md; a reader who opens the
-    wiki and not the report is exactly the reader who needs them.
-    """
-    entries: list[Entry] = []
-
-    entries.append(Entry(title="Unclaimed source", kind="group"))
+def _coverage_section(doc: _Doc, total_rows: int | None) -> Section:
+    """The stretches of source no extent-emitting node claimed."""
     if total_rows is None:
-        # Said out loud rather than reported as zero gaps. A coverage check that
-        # silently measures nothing reads exactly like complete coverage.
-        entries.append(
-            Entry(
-                title="not measured",
-                kind="empty",
-                text="The normalized source's row count was not supplied to this render.",
+        return Section(
+            id="unclaimed",
+            title="Unclaimed source",
+            part="record",
+            lead=("Coverage is the complement of what the extent-emitting nodes claimed.",),
+            entries=(
+                Item(
+                    title="not measured",
+                    kind="empty",
+                    text="the normalized source's row count was not supplied",
+                    blocks=(
+                        _note(
+                            "The normalized source's row count was not supplied to this "
+                            "render, so coverage is not measured. Said out loud rather "
+                            "than reported as zero gaps: a coverage check that silently "
+                            "measures nothing reads exactly like complete coverage."
+                        ),
+                    ),
+                ),
+            ),
+        )
+    gaps = unclaimed_rows(doc.view, total_rows)
+    claimed = total_rows - sum(hi - lo + 1 for lo, hi in gaps)
+    blocks: list[Block] = [
+        _note(f"{claimed} of {total_rows} rows are claimed by an extent-emitting node.")
+    ]
+    if gaps:
+        blocks.append(
+            _table(
+                ("from", "to", "rows"),
+                [[format_row(lo), format_row(hi), hi - lo + 1] for lo, hi in gaps],
+                align=("l", "l", "r"),
+                widths=(120, 120, 80),
             )
         )
     else:
-        gaps = unclaimed_rows(src.store, total_rows)
-        claimed = total_rows - sum(hi - lo + 1 for lo, hi in gaps)
-        entries.append(
-            Entry(
+        blocks.append(_note("No unclaimed stretch: every row is inside some node's extent."))
+    return Section(
+        id="unclaimed",
+        title=f"Unclaimed source ({len(gaps)} stretches)",
+        part="record",
+        lead=("Rows of the source no lens claimed. Reported, never repaired.",),
+        entries=(
+            Item(
                 title=f"{claimed} of {total_rows} rows claimed",
-                kind="row",
-                text="Coverage is the complement of what the extent-emitting nodes claimed.",
-            )
-        )
-        if not gaps:
-            entries.append(Entry(title="no unclaimed stretches", kind="empty"))
-        entries.extend(
-            Entry(
-                title=f"{format_row(lo)}–{format_row(hi)}",
-                kind="row",
-                text=f"{_plural(hi - lo + 1, 'row')} no lens claimed",
-            )
-            for lo, hi in gaps
-        )
-
-    found = dangling(src.store)
-    entries.append(Entry(title=f"Dangling ids ({len(found)})", kind="group"))
-    if not found:
-        entries.append(Entry(title="every pointer has a node at the other end", kind="empty"))
-    entries.extend(
-        Entry(
-            title=item.cid,
-            kind="row",
-            cid=item.cid,
-            text=(
-                f"written on {item.source_cid} in {item.where}"
-                + (f" {item.detail}" if item.detail else "")
+                kind="table",
+                text=f"{claimed} of {total_rows} rows claimed",
+                blocks=tuple(blocks),
             ),
-        )
-        for item in found
-    )
-
-    stale = [node for node in src.store.nodes() if node.stale]
-    entries.append(Entry(title=f"Marked stale ({len(stale)})", kind="group"))
-    if not stale:
-        entries.append(Entry(title="nothing marked", kind="empty"))
-    entries.extend(
-        Entry(
-            title=node.cid,
-            kind="row",
-            cid=node.cid,
-            text=node.stale_reason or "no reason recorded",
-        )
-        for node in stale
-    )
-
-    add(
-        "absent",
-        Section(
-            id="absent",
-            title="What is not there",
-            part="absent",
-            lead=(
-                "Rows of the source no lens claimed, ids pointing at nodes nobody "
-                "declared, and nodes written before something upstream of them "
-                "moved. Reported, never repaired.",
-            ),
-            entries=tuple(entries),
         ),
     )
 
 
-# --------------------------------------------------------------------------- #
-# 9 · The Run
-# --------------------------------------------------------------------------- #
+def _census(doc: _Doc) -> Section:
+    """Nodes by namespace **and by scope**, in canon §6 order.
 
-def _run(add: Add, usage: dict[str, Any] | None) -> None:
-    """The invoice, per wave and per agent, with the cached share.
+    The scope column is what shows at a glance that one namespace is entirely one
+    medium's, which is the fault the cross-scope table counts from the other end.
+    """
+    counts: dict[str, dict[str | None, int]] = {}
+    for node in doc.store.nodes():
+        prefix = f"{node.type}_"
+        counts.setdefault(prefix, {})
+        counts[prefix][node.scope] = counts[prefix].get(node.scope, 0) + 1
+    order = [p for p in canon.NAMESPACES if p in counts]
+    order.extend(sorted(p for p in counts if p not in canon.NAMESPACES))
+    media = sorted({s for by_scope in counts.values() for s in by_scope},
+                   key=lambda s: (s is not None, s or ""))
+    columns = ["namespace", "total", *[str(m or "shared") for m in media]]
+    rows = [
+        [
+            prefix,
+            sum(counts[prefix].values()),
+            *[counts[prefix].get(m, 0) or "" for m in media],
+        ]
+        for prefix in order
+    ]
+    widths = [90.0, 46.0] + [max(48.0, 316.0 / max(1, len(media))) for _ in media]
+    return Section(
+        id="census",
+        title=f"The census ({sum(sum(v.values()) for v in counts.values())} nodes)",
+        part="record",
+        lead=(
+            "Every node in the project by namespace and by the medium that declares "
+            "it, in canon §6's own order rather than by size — ordering a census by "
+            "its own numbers is the document ranking namespaces.",
+        ),
+        entries=(
+            Item(
+                title="Nodes by namespace and scope",
+                kind="table",
+                text=f"{len(order)} namespaces",
+                blocks=(_table(columns, rows, align=("l", "r", *["r"] * len(media)), widths=widths),),
+            ),
+        ),
+    )
 
-    `usage.calculator.by_wave_agent` already computes it and this prints it: a
-    run costs what its waves cost, a wave costs what its agents cost, and the
-    person reading the wiki is the person who paid for it. The cached share is
-    beside the tokens because the whole wave/prefix design is a bet on it — an
-    agent low on it has a broken prefix, and a number you have to derive from two
-    other columns is a number nobody reads.
+
+def _invoice(usage: dict[str, Any] | None) -> Section:
+    """Per wave and per agent, as columns the model already split.
+
+    `usage.calculator` renders a cost as one English sentence, and the renderer
+    used to read that sentence back apart behind a regex with a documented
+    fallback for the sentence that would not match. The split happens here now,
+    once, and a bucket that carries no numbers prints its own words instead of
+    being lost to a tidy table.
     """
     if not isinstance(usage, dict):
-        add(
-            "run",
-            Section(
-                id="run",
-                title="The run",
-                part="run",
-                lead=("No usage report was supplied to this render.",),
-                entries=(
-                    Entry(
-                        title="not priced",
-                        kind="empty",
-                        text=(
+        return Section(
+            id="run",
+            title="The run",
+            part="record",
+            lead=("No usage report was supplied to this render.",),
+            entries=(
+                Item(
+                    title="not priced",
+                    kind="empty",
+                    text="rendered without usage.json",
+                    blocks=(
+                        _note(
                             "Rendered without usage.json. Silence here is not a free "
                             "run; it is an unpriced one."
                         ),
@@ -1445,71 +3030,84 @@ def _run(add: Add, usage: dict[str, Any] | None) -> None:
                 ),
             ),
         )
-        return
 
     nested = usage.get("by_wave_agent") or {}
     totals = usage.get("totals") or {}
     models = _models_used(usage)
-    entries: list[Entry] = []
-    for wave, section in nested.items():
+    rows: list[list[Any]] = []
+    for wave, bucket in nested.items():
         tiers = models.get(("wave", str(wave)), ())
-        entries.append(
-            Entry(
-                title=f"wave {wave}" + (f" · {', '.join(tiers)}" if tiers else ""),
-                kind="group",
-                text=_cost_line(section.get("subtotal") or {}),
-            )
+        rows.append(
+            ["wave " + str(wave) + (f" · {', '.join(tiers)}" if tiers else ""),
+             *_cost_cells(bucket.get("subtotal") or {}), "group"]
         )
-        agents = section.get("agents") or {}
-        if not agents:
-            entries.append(Entry(title="no agents recorded", kind="empty"))
-        for name, bucket in agents.items():
+        agents = bucket.get("agents") or {}
+        for name, agent in agents.items():
             ran_on = models.get(("agent", f"{wave}/{name}"), ())
-            entries.append(
-                Entry(
-                    title=name + (f" · {', '.join(ran_on)}" if ran_on else ""),
-                    kind="row",
-                    text=_cost_line(bucket),
-                )
+            rows.append(
+                [f"    {name}" + (f" · {', '.join(ran_on)}" if ran_on else ""),
+                 *_cost_cells(agent), ""]
             )
-    if not nested:
-        entries.append(Entry(title="no wave usage recorded", kind="empty"))
-    entries.append(Entry(title="Grand total", kind="group", text=_cost_line(totals)))
+        if not agents:
+            rows.append(["    no agents recorded", "", "", "", "", "", ""])
+    rows.append(["Grand total", *_cost_cells(totals), "group"])
+
+    blocks: list[Block] = [
+        _table(
+            ("wave / agent", "calls", "input tok", "cached", "output tok", "cost", ""),
+            rows,
+            align=("l", "r", "r", "r", "r", "r", "l"),
+            widths=(174, 48, 76, 56, 76, 74, 0),
+        )
+    ]
     invoice = usage.get("invoice") or {}
     if invoice:
-        entries.append(
-            Entry(
-                title="Invoice",
-                kind="row",
-                text=(
-                    f"{invoice.get('line_count', 0)} lines · "
-                    f"{_money(invoice.get('grand_total_usd'))} "
-                    f"{invoice.get('currency') or totals.get('currency') or 'USD'}"
-                ),
+        blocks.append(
+            _note(
+                f"{invoice.get('line_count', 0)} invoice lines · "
+                f"{_money(invoice.get('grand_total_usd'))} "
+                f"{invoice.get('currency') or totals.get('currency') or 'USD'}"
             )
         )
-    add(
-        "run",
-        Section(
-            id="run",
-            title="The run",
-            part="run",
-            lead=(
-                "Per wave, then per agent: calls, input tokens, the share of them the "
-                "provider already held, output tokens, and cost.",
-            ),
-            entries=tuple(entries),
+    return Section(
+        id="run",
+        title="The run",
+        part="record",
+        lead=(
+            "Per wave, then per agent: calls, input tokens, the share of them the "
+            "provider already held, output tokens, and cost. The cached share is "
+            "beside the tokens because the whole wave/prefix design is a bet on it.",
+        ),
+        entries=(
+            Item(title="The invoice", kind="table", text=_cost_summary(totals), blocks=tuple(blocks)),
         ),
     )
 
 
-def _models_used(usage: dict[str, Any]) -> dict[tuple[str, str], tuple[str, ...]]:
-    """Which model tier each wave and each agent actually ran on.
+def _cost_cells(bucket: dict[str, Any]) -> list[str]:
+    share = float(bucket.get("cached_input_share") or 0.0) * 100.0
+    return [
+        _count(bucket.get("calls")),
+        _count(bucket.get("input_tokens")),
+        f"{share:.1f}%",
+        _count(bucket.get("output_tokens")),
+        _money(bucket.get("total_cost_usd")),
+    ]
 
-    Read off the recorded calls in the order they were recorded, not asserted
-    from the roster: the roster says which model a wave is *configured* for, and
-    the calls say which one it was billed at. Where those differ, the bill is the
-    fact.
+
+def _cost_summary(totals: dict[str, Any]) -> str:
+    return (
+        f"{_count(totals.get('calls'))} calls · "
+        f"{_money(totals.get('total_cost_usd'))}"
+    )
+
+
+def _models_used(usage: dict[str, Any]) -> dict[tuple[str, str], tuple[str, ...]]:
+    """Which model tier each wave and each agent was billed at, off the calls.
+
+    Read off the recorded calls rather than asserted from the roster: the roster
+    says which model a wave is configured for and the calls say which one it was
+    billed at. Where those differ, the bill is the fact.
     """
     found: dict[tuple[str, str], list[str]] = {}
     for call in usage.get("calls") or []:
@@ -1537,19 +3135,293 @@ def _models_used(usage: dict[str, Any]) -> dict[tuple[str, str], tuple[str, ...]
     return {key: tuple(value) for key, value in found.items()}
 
 
-def _cost_line(bucket: dict[str, Any]) -> str:
-    share = float(bucket.get("cached_input_share") or 0.0) * 100.0
-    return (
-        f"{_plural(bucket.get('calls'), 'call')} · "
-        f"in {_count(bucket.get('input_tokens'))} tok "
-        f"({share:.1f}% cached) · "
-        f"out {_count(bucket.get('output_tokens'))} tok · "
-        f"{_money(bucket.get('total_cost_usd'))}"
+def _elsewhere(doc: _Doc) -> Section | None:
+    """Every node the outline did not place, under a heading of its own.
+
+    The fallback, and it is load-bearing. Two kinds arrive here. A canon
+    namespace this outline has not been taught — added to §6 after this file was
+    written — and a node whose prefix §6 does not own at all, which belongs to no
+    registry, so a document assembled out of registries would leave it off the
+    page entirely.
+
+    It is emitted only when something lands in it, and the heading is the report:
+    a node under *Elsewhere* is a node the document does not know where to put,
+    and saying so is more use than a silent omission or an invented home.
+    """
+    left = doc.unclaimed()
+    if not left:
+        return None
+    by_prefix: dict[str, list[Node]] = {}
+    for node in left:
+        by_prefix.setdefault(_prefix_of(node), []).append(node)
+    order = [p for p in canon.NAMESPACES if p in by_prefix]
+    order.extend(sorted(p for p in by_prefix if p not in canon.NAMESPACES))
+
+    entries: list[Item] = []
+    for prefix in order:
+        nodes = sorted(by_prefix[prefix], key=lambda n: n.cid)
+        known = prefix in canon.NAMESPACES
+        entries.append(
+            Item(
+                title=f"{_label_for(prefix)} ({len(nodes)})",
+                kind="group",
+                text=(
+                    "a namespace canon §6 owns that no part of this document places"
+                    if known
+                    else "a prefix canon §6 does not own, so it belongs to no registry"
+                ),
+            )
+        )
+        entries.extend(_plain_entry(node, doc) for node in nodes)
+    return Section(
+        id="unnamespaced",
+        title=f"Elsewhere ({len(left)})",
+        part="record",
+        lead=(
+            "Nodes this medium declares that no part of the document above placed. "
+            "Printed under the name they arrived with, because a node type added "
+            "tomorrow must not silently vanish from the page.",
+        ),
+        entries=tuple(entries),
     )
 
 
+def _accounting(doc: _Doc) -> Section:
+    """What this document shows and does not show, per namespace.
+
+    The page that lets the frame card stop printing everything without lying
+    about it. The old promise was *every key reaches the page exactly once*; this
+    one is *every key is accounted for on this page*, which is the honest form of
+    the same commitment once one namespace carries a million characters.
+    """
+    rows = doc.ledger.rows()
+    table = [
+        [
+            row["prefix"],
+            len(row["printed"]),
+            len(row["folded"]),
+            len(row["held"]),
+            ", ".join(row["held"]) or "—",
+        ]
+        for row in rows
+    ]
+    held_total = sum(len(row["held"]) for row in rows)
+    return Section(
+        id="accounting",
+        title="What this document shows, and what it does not",
+        part="record",
+        lead=(
+            "Every top-level field name in the store, per namespace, in one of three "
+            "columns. **Printed** is a field you can read on the page under its own "
+            "name. **Folded** is one rendered through a richer block — a wrap, a "
+            "view, a container's summary — and it reached the page there instead of "
+            "in the flat run, never in neither place. **Held** is a field this "
+            "document does not print; the store holds it and `graph/project_graph.json` "
+            "carries it in full.",
+        ),
+        entries=(
+            Item(
+                title=f"Field accounting ({held_total} held)",
+                kind="table",
+                text=f"{held_total} field names are held back across {len(rows)} namespaces",
+                blocks=(
+                    _table(
+                        ("namespace", "printed", "folded", "held", "which are held"),
+                        table,
+                        align=("l", "r", "r", "r", "l"),
+                        widths=(76, 50, 48, 40, 236),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
+# --------------------------------------------------------------------------- #
+# The cover
+# --------------------------------------------------------------------------- #
+
+def _cover(doc: _Doc, meta: dict[str, Any] | None) -> dict[str, Any]:
+    """Page one, and it has one job: two runs and two media must be tellable apart.
+
+    The medium is set large because one project now produces up to four of these
+    files with near-identical front matter. The sibling sentence is read off the
+    store rather than written, and it is the first move of the shared-spine
+    argument.
+    """
+    facts = dict(meta or {})
+    return {
+        "piece": str(facts.get("piece") or doc.project or ""),
+        "medium": (doc.scope or "").upper() or "EVERY CUT",
+        "medium_note": (
+            ""
+            if doc.scope
+            else "No medium was named for this render, so every cut in the project is "
+                 "interleaved below. It is a reading of the whole graph and it is not "
+                 "a deliverable for any one medium."
+        ),
+        "rows": [
+            {"label": "Project", "value": facts.get("project_id") or doc.project},
+            {"label": "Medium", "value": doc.scope},
+            {"label": "Freedom tier", "value": facts.get("freedom")},
+            {"label": "Run", "value": facts.get("run")},
+            {"label": "Started", "value": facts.get("date")},
+            {"label": "Source rows", "value": doc.total_rows},
+        ],
+        "siblings": _sibling_sentence(doc),
+    }
+
+
+def _sibling_sentence(doc: _Doc) -> str:
+    parts: list[str] = []
+    for medium in doc.media:
+        containers = doc.containers_of(medium)
+        if not containers:
+            continue
+        noun = MEDIUM_NOUN.get(_bare_prefix(containers[0]), "container")
+        parts.append(f"{medium or 'no medium'} ({_plural(len(containers), noun)})")
+    if not parts:
+        return "This project holds no cut yet: no wave-4 container is in the store."
+    if len(parts) == 1:
+        return f"One cut in this project: {parts[0]}."
+    return f"One of {len(parts)} cuts this project holds: {', '.join(parts)}."
+
+
+# --------------------------------------------------------------------------- #
+# Values
+# --------------------------------------------------------------------------- #
+
+def _title_of(unit: Unit) -> tuple[str, str]:
+    """The container's title exactly as written, and the field it came from.
+
+    A comic `page_` carries no title field at all, so the turn hook stands in and
+    is labelled as a hook. Inventing a title here would hide the prompt fault
+    `report.naming` exists to expose.
+    """
+    fields = unit.node.fields or {}
+    for key in ("title", "name"):
+        value = fields.get(key)
+        if isinstance(value, str) and value.strip():
+            return (value, key)
+    value = fields.get("turn_hook")
+    if isinstance(value, str) and value.strip():
+        return (value, "turn_hook")
+    return ("", "")
+
+
+def _display(node: Node) -> str:
+    shown = display_text(node)
+    title = shown if shown else node.cid
+    if node.stale:
+        title = f"{title} · stale"
+    return title
+
+
+def _prefix_of(node: Node) -> str:
+    namespace = canon.namespace_for(node.cid)
+    return namespace.prefix if namespace is not None else _bare_prefix(node.cid)
+
+
+def _label_for(prefix: str) -> str:
+    return TITLES.get(prefix, prefix.rstrip("_"))
+
+
+def _ids_in(value: Any) -> list[str]:
+    """Every cid written inside one field's value, in order, without duplicates.
+
+    Values only. A field NAME is the trap — `evt_id`, `scene_id`, `chr_events`
+    all read as ids — and reading keys would attach half the piece to a key.
+    """
+    found: list[str] = []
+    for _, text in iter_strings(value):
+        for _, _, cid in canon.find_cids(text):
+            if cid not in found:
+                found.append(cid)
+    if isinstance(value, str):
+        for _, _, cid in canon.find_cids(value):
+            if cid not in found:
+                found.append(cid)
+    return found
+
+
+def _first_id(node: Node, prefixes: Sequence[str]) -> str:
+    for cid in _ids_in(node.fields or {}):
+        if cid.startswith(tuple(prefixes)):
+            return cid
+    return ""
+
+
+def _freedom_tiers(node: Node, doc: _Doc) -> list[str]:
+    found: list[str] = []
+    for namespace, value in doc.store.tags_for(node.cid):
+        tier = ""
+        if namespace == FREEDOM_TAG and isinstance(value, str) and value.strip():
+            tier = value
+        elif namespace.startswith(FREEDOM_TAG + "/"):
+            tier = namespace[len(FREEDOM_TAG) + 1:]
+        if tier and tier not in found:
+            found.append(tier)
+    fields = node.fields or {}
+    declared = fields.get(FREEDOM_TAG)
+    if isinstance(declared, str) and declared.strip() and declared not in found:
+        found.append(declared)
+    return found
+
+
+def _flatten(value: Any, deliver: Resolver) -> str:
+    """A stored value as one line of display text, ids rehydrated.
+
+    Nothing is truncated: a long field renders long, and a field that renders
+    badly is a field to look at, not a field to cut.
+    """
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str):
+        return canon.rehydrate(value, deliver)
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, (list, tuple)):
+        # An empty list is a fact the agent wrote — `props_present: []` says
+        # nothing is in this scene — and rendering it as a blank makes the page
+        # look like it failed to print a value rather than like it printed one.
+        return ", ".join(_flatten(item, deliver) for item in value) if value else "(none)"
+    if isinstance(value, dict):
+        return (
+            "; ".join(f"{key}={_flatten(item, deliver)}" for key, item in value.items())
+            if value
+            else "(none)"
+        )
+    return str(value)
+
+
+def _short(value: Any) -> str:
+    if isinstance(value, (list, tuple)):
+        return "; ".join(_short(item) for item in value)
+    if isinstance(value, dict):
+        return "; ".join(f"{k}={_short(v)}" for k, v in value.items())
+    if value is None:
+        return ""
+    return str(value)
+
+
+def _one_line(text: str) -> str:
+    return " ".join(str(text).split())
+
+
+def _asked(floor: int, ceiling: int) -> str:
+    return f"{floor}–{ceiling}" if (floor or ceiling) else "—"
+
+
+def _figure(value: float | None) -> str:
+    if value is None:
+        return "not computable"
+    shown = 0.0 if round(value, 2) == 0 else value
+    return f"{shown:.2f}"
+
+
 def _plural(value: Any, noun: str) -> str:
-    """`1 row`, `4 rows`. A count is read, so it is written as English."""
     try:
         count = int(value or 0)
     except (TypeError, ValueError):
@@ -1569,324 +3441,3 @@ def _money(value: Any) -> str:
         return f"${float(value or 0):.6f}"
     except (TypeError, ValueError):
         return str(value)
-
-
-# --------------------------------------------------------------------------- #
-# The fallback — what the outline has not been taught
-# --------------------------------------------------------------------------- #
-
-def _leftovers(src: _Sources, add: Add) -> None:
-    """Every node the outline did not place, under a heading of its own.
-
-    Two kinds arrive here. A canon namespace this outline has not been taught —
-    added to §6 after this file was written — gets its own section, filed by the
-    wave it is minted at. And a node whose prefix §6 does not own belongs to no
-    registry at all, so walking the namespaces would leave it off the page
-    entirely; it is printed under `Elsewhere`, and the heading is the report.
-    """
-    for prefix in canon.NAMESPACES:
-        if not src.unclaimed(prefix):
-            continue
-        add(_part_for(prefix), _section_for(src, prefix, _part_for(prefix)))
-
-    stray = [node for node in src.store.nodes() if node.cid not in src.claimed]
-    if not stray:
-        return
-    src.claim(stray)
-    add(
-        "elsewhere",
-        Section(
-            id="unnamespaced",
-            title=f"Ids in no namespace ({len(stray)})",
-            part="elsewhere",
-            entries=tuple(_entry(node, src) for node in stray),
-        ),
-    )
-
-
-def _part_for(prefix: str) -> str:
-    if prefix in PART_BY_PREFIX:
-        return PART_BY_PREFIX[prefix]
-    namespace = canon.NAMESPACES.get(prefix)
-    return PART_BY_WAVE.get(namespace.wave, "elsewhere") if namespace else "elsewhere"
-
-
-# --------------------------------------------------------------------------- #
-# Sections and entries
-# --------------------------------------------------------------------------- #
-
-def _section_for(
-    src: _Sources,
-    prefix: str,
-    part: str,
-    *,
-    lead: tuple[str, ...] = (),
-    headline: str = "",
-) -> Section | None:
-    """One namespace, grouped under its owner where canon says it has one.
-
-    Dispatched on the **form in the table**, never on a list of prefixes spelled
-    here: canon §6 is the file that grows, and a namespace that becomes owned
-    tomorrow should start reading as owned tomorrow rather than the day somebody
-    remembers to update this module.
-    """
-    namespace = canon.NAMESPACES.get(prefix)
-    owner = getattr(namespace, "owner_prefix", None) if namespace is not None else None
-    if (
-        namespace is not None
-        and namespace.form == canon.OWNED
-        and isinstance(owner, str)
-        and owner in canon.NAMESPACES
-    ):
-        return _owned_section(src, prefix, owner, part, lead=lead, headline=headline)
-    return _namespace_section(src, prefix, part, lead=lead)
-
-
-def _namespace_section(
-    src: _Sources,
-    prefix: str,
-    part: str,
-    *,
-    lead: tuple[str, ...] = (),
-) -> Section | None:
-    nodes = src.unclaimed(prefix)
-    if not nodes:
-        # Nothing to render, so nothing is rendered. An empty section teaches a
-        # reader to skip sections — the two that are printed empty on purpose,
-        # Provenance and What is not there, are printed by their own builders and
-        # say why they are empty.
-        return None
-    src.claim(nodes)
-    heading = SECTION_TITLES.get(prefix, prefix.rstrip("_"))
-    return Section(
-        id=prefix.rstrip("_"),
-        title=f"{heading} ({len(nodes)})",
-        part=part,
-        lead=lead,
-        entries=tuple(_entry(node, src) for node in nodes),
-    )
-
-
-def _owned_section(
-    src: _Sources,
-    prefix: str,
-    owner_prefix: str,
-    part: str,
-    *,
-    lead: tuple[str, ...] = (),
-    headline: str = "",
-) -> Section | None:
-    """An owned namespace, grouped under the node that owns it.
-
-    The owner is read from a field naming it where there is one, and otherwise
-    from the id itself — `state_ren_oilskin` belongs to `cast_ren` by
-    construction, which is the naming rule that makes a mis-assigned state
-    wrong on sight. Owners come in registry order, then any owner the registry
-    does not hold, then the nodes whose owner cannot be read at all. None of the
-    three is dropped.
-    """
-    nodes = src.unclaimed(prefix)
-    if not nodes:
-        return None
-    src.claim(nodes)
-    owners = src.registry(owner_prefix)
-    owner_cids = {node.cid for node in owners}
-    owner_slugs = [cid[len(owner_prefix):] for cid in owner_cids]
-    grouped: dict[str, list[Node]] = {}
-    for node in nodes:
-        owner = _owner_of(node, owner_prefix, owner_cids, owner_slugs) or ""
-        grouped.setdefault(owner, []).append(node)
-
-    entries: list[Entry] = []
-    order = [node.cid for node in owners if node.cid in grouped]
-    order.extend(sorted(cid for cid in grouped if cid and cid not in order))
-    for owner_cid in order:
-        members = grouped[owner_cid]
-        entries.append(
-            Entry(
-                title=f"{src.text(owner_cid)} ({len(members)})",
-                kind="group",
-                cid=owner_cid,
-            )
-        )
-        entries.extend(_entry(node, src, title_suffix=_headline(node, headline, src)) for node in members)
-    loose = grouped.get("", [])
-    if loose:
-        entries.append(
-            Entry(
-                title=f"No owner this layer could read ({len(loose)})",
-                kind="group",
-                text="The id names no owner the store declares. Printed as written.",
-            )
-        )
-        entries.extend(_entry(node, src, title_suffix=_headline(node, headline, src)) for node in loose)
-
-    heading = SECTION_TITLES.get(prefix, prefix.rstrip("_"))
-    return Section(
-        id=prefix.rstrip("_"),
-        title=f"{heading} ({len(nodes)})",
-        part=part,
-        lead=lead,
-        entries=tuple(entries),
-    )
-
-
-def _owner_of(
-    node: Node,
-    owner_prefix: str,
-    owner_cids: set[str],
-    owner_slugs: Sequence[str],
-) -> str | None:
-    """Which node owns this one — read from the id first, then from a field.
-
-    The id first because that is the guarantee: `state_ren_oilskin` belongs to
-    `cast_ren` by construction, which is the naming rule that makes a
-    mis-assigned state wrong on sight. A field is consulted only when the id
-    cannot be read, and then only where it names an owner the store actually
-    declares — a bare prefix match would read the *key* `cast_id` as an owner
-    called `id`.
-    """
-    named = _declared_owner(node, owner_slugs)
-    if named is not None:
-        return named
-    parsed = canon.parse(node.cid, owner_slugs=owner_slugs)
-    if parsed is not None and parsed.owner_slug:
-        return owner_prefix + parsed.owner_slug
-    fields = node.fields if isinstance(node.fields, dict) else {}
-    for _, text in iter_strings(fields):
-        if text in owner_cids:
-            return text
-    return None
-
-
-def _declared_owner(node: Node, owner_slugs: Sequence[str] = ()) -> str | None:
-    """The whole owner id the cid carries, where the grammar spells one out.
-
-    An owned *sequence* carries its parent entire — `frame_scene_0002_0001` —
-    so the parent can be named without knowing which of the owned forms this is.
-    Read through `canon.parse` rather than by splitting the string here, and read
-    defensively: canon §6 is the one file in the system that grows, and a wiki
-    that crashed on a namespace form it had not met would take the whole render
-    down over a heading.
-    """
-    parsed = canon.parse(node.cid, owner_slugs=owner_slugs)
-    named = getattr(parsed, "owner_cid", None) if parsed is not None else None
-    return named if isinstance(named, str) and named else None
-
-
-def _headline(node: Node, key: str, src: _Sources) -> str:
-    """The one field worth repeating in the title, where the section names one.
-
-    A state is named for the moment that caused it, so the cause belongs beside
-    the name rather than at the bottom of a wardrobe. The field is still printed
-    in full below, in the place the agent wrote it: this repeats, it does not
-    move.
-    """
-    if not key:
-        return ""
-    fields = node.fields if isinstance(node.fields, dict) else {}
-    value = fields.get(key)
-    if not isinstance(value, str) or not value.strip():
-        return ""
-    return canon.rehydrate(value, src.deliver)
-
-
-def _entry(
-    node: Node,
-    src: _Sources,
-    *,
-    extra: str = "",
-    skip: Iterable[str] = (),
-    title_suffix: str = "",
-) -> Entry:
-    """One node as one entry: its display handle, then everything it holds.
-
-    A node with no display field keeps its `cid` as the title. The slug was cut
-    from the name at declaration, so it reads as one — and inventing a prettier
-    title from it would be this layer authoring the entity's name.
-    """
-    return Entry(
-        title=_title(node, suffix=title_suffix),
-        text=_node_text(node, src, extra=extra, skip=skip),
-        kind="node",
-        cid=node.cid,
-    )
-
-
-def _title(node: Node, *, suffix: str = "") -> str:
-    shown = display_text(node)
-    title = shown if shown else node.cid
-    if suffix:
-        # A middle dot rather than a dash: a display name is quite likely to
-        # contain a dash of its own, and two dashes in one heading read as one
-        # name rather than as a name and a note about it.
-        title = f"{title} · {suffix}"
-    if node.stale:
-        # Reported on the page for the same reason it is reported at a gate: a
-        # flag nobody sees is a flag nobody acts on.
-        title = f"{title} · stale"
-    return title
-
-
-def _title_field(node: Node) -> str | None:
-    """Which field supplied the title, so the body does not repeat it.
-
-    Walks the same tuple `display_text` reads, so the two can never disagree
-    about which field became the heading.
-    """
-    fields = node.fields if isinstance(node.fields, dict) else {}
-    for key in DISPLAY_FIELDS:
-        value = fields.get(key)
-        if isinstance(value, str) and value.strip():
-            return key
-    return None
-
-
-def _node_text(
-    node: Node,
-    src: _Sources,
-    *,
-    extra: str = "",
-    skip: Iterable[str] = (),
-) -> str:
-    fields = node.fields if isinstance(node.fields, dict) else {}
-    omit = set(skip)
-    title_field = _title_field(node)
-    if title_field is not None:
-        omit.add(title_field)
-    rendered = " | ".join(
-        f"{key}: {_flatten(value, src.deliver)}"
-        for key, value in fields.items()
-        if key not in omit
-    )
-    body = canon.rehydrate(node.body, src.deliver)
-    # `cid` last: a reader who needs the handle wants it to hand, and a reader
-    # who does not wants it out of the way.
-    tail = f"[{node.cid}]"
-    return "\n".join(part for part in (rendered, extra, body, tail) if part)
-
-
-# --------------------------------------------------------------------------- #
-# Values
-# --------------------------------------------------------------------------- #
-
-def _flatten(value: Any, deliver: Resolver) -> str:
-    """A stored value as one line of display text, ids rehydrated.
-
-    Flat rather than structured because the PDF has no structure to put it in.
-    Nothing is truncated: a long field renders long, and a field that renders
-    badly is a field to look at, not a field to cut.
-    """
-    if value is None:
-        return "null"
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, str):
-        return canon.rehydrate(value, deliver)
-    if isinstance(value, (int, float)):
-        return str(value)
-    if isinstance(value, (list, tuple)):
-        return ", ".join(_flatten(item, deliver) for item in value)
-    if isinstance(value, dict):
-        return "; ".join(f"{key}={_flatten(item, deliver)}" for key, item in value.items())
-    return str(value)
