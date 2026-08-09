@@ -114,6 +114,15 @@ def ids_in(
     have landed, and one chunk's working set would depend on which other chunk
     answered first.
 
+    An **audit field is not read**, on the same rule and for the same reason
+    `withhold` exists: the join must see exactly what the agent sees. A
+    `grain_check` is arithmetic about a sweep and never reaches a payload, so an
+    id inside one is an id the agent composing here cannot see — following it
+    would pull a node into the working set for a reason nothing in the prompt
+    explains, and reporting it as named-and-not-declared would hand this call a
+    diagnostic about a field it was never shown. `query.dangling` reads them,
+    because a gate reads everything.
+
     `keys=False` reads values only. `iter_strings` walks dict keys deliberately
     — an agent that writes `states: {state_ren_dry: …}` has written a pointer —
     but a **field name** that opens with a namespace prefix is read by the same
@@ -125,7 +134,11 @@ def ids_in(
     which is the one place this is turned off.
     """
     held = set(withhold)
-    fields = {key: value for key, value in node.fields.items() if str(key) not in held}
+    fields = {
+        key: value
+        for key, value in node.fields.items()
+        if str(key) not in held and not canon.is_audit_field(str(key))
+    }
     texts = (
         (text for _, text in iter_strings(fields)) if keys else _values(fields)
     )

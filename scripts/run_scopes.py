@@ -14,7 +14,12 @@ cuts across.
 
 Artifacts go wherever `--sandbox-root` points, via `STORYATOM_SANDBOX_ROOT`, which
 moves the entire sandbox — the store, every call's prompt and response, the graph,
-the document map, the wiki PDF and the report.
+the document map, the wiki PDF and the report. Each medium's call artifacts land
+under `agents/wave_<w>/<agent>/<scope>/`, and this script **checks** that they
+did: it takes a census of `agents/` between scope tails and ends the run by saying
+whether any path was written by two media. That check is the point of the whole
+arrangement — four media once shared one set of files and nothing said so, and a
+silent overwrite is only ever found by looking for it.
 
     python scripts/run_scopes.py --source "path/to/episode.docx" \
         --sandbox-root "C:/Users/me/Downloads/story-atom-runs" --name ep1
@@ -25,7 +30,6 @@ Add --dry-run to see the plan and the cost of nothing.
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import subprocess
 import sys
@@ -52,6 +56,110 @@ def run(args: list[str], env: dict[str, str], *, echo: bool = True) -> int:
     return proc.returncode
 
 
+# --------------------------------------------------------------------------- #
+# The overwrite check
+# --------------------------------------------------------------------------- #
+#
+# The fault this harness now checks for was silent for a whole live run: four
+# media wrote one set of call artifacts and only the fourth survived, and nothing
+# anywhere said a file had been replaced. A layout fix is worth nothing if the
+# next overwrite is equally quiet, so the harness watches rather than trusts.
+#
+# It watches by fingerprint and not by reading the layout back, on purpose. A
+# check that asserted "wave 3 has a comic/ subdirectory" would only ever confirm
+# the rule it was written beside; this one takes a census of `agents/` between
+# scope tails and reports any path two media both wrote, whatever the layout says
+# should have happened. If a wave is added to SCOPED_WAVES and forgotten in
+# SCOPE_BRANCHING_WAVES, this is what notices.
+
+
+def census(agents_root: Path) -> dict[str, tuple[int, int]]:
+    """Every file under `agents/`, as path -> (size, mtime_ns).
+
+    Size and mtime rather than a digest: the prefix files carry the whole
+    manuscript and there are hundreds of them per scope, and the question here is
+    "was this path written again", which a changed mtime answers. Two writes of
+    identical bytes still move the mtime, and that is the case that matters most
+    — five of wave 3's six lenses send four media the same payload, and four
+    identical answers are still three answers nobody can read.
+
+    It watches every file rather than the prefix alone, and it has to. The runner
+    writes `prefix.md` only where one is absent, so under the old layout the
+    FIRST medium's prefix stayed put and every later one silently skipped it —
+    which is precisely why the live run's wave-3 prompt read feature-length while
+    its nodes read comic, and why nothing looked out of place. What each medium
+    does rewrite unconditionally is its prompt, output, usage and problems files,
+    and those are the four this notices.
+    """
+    if not agents_root.is_dir():
+        return {}
+    found: dict[str, tuple[int, int]] = {}
+    for path in agents_root.rglob("*"):
+        if not path.is_file():
+            continue
+        stat = path.stat()
+        found[path.relative_to(agents_root).as_posix()] = (stat.st_size, stat.st_mtime_ns)
+    return found
+
+
+def written_since(
+    before: dict[str, tuple[int, int]], after: dict[str, tuple[int, int]]
+) -> set[str]:
+    """Paths that are new, or whose size or mtime moved."""
+    return {rel for rel, stamp in after.items() if before.get(rel) != stamp}
+
+
+def collisions(by_scope: dict[str, set[str]]) -> dict[str, list[str]]:
+    """Paths more than one scope wrote, as path -> the scopes that wrote it."""
+    writers: dict[str, list[str]] = {}
+    for scope, paths in by_scope.items():
+        for rel in paths:
+            writers.setdefault(rel, []).append(scope)
+    return {rel: scopes for rel, scopes in writers.items() if len(scopes) > 1}
+
+
+def report_collisions(by_scope: dict[str, set[str]], agents_root: Path) -> bool:
+    """Print the verdict. True when every scope's artifacts are its own."""
+    clashing = collisions(by_scope)
+    total = sum(len(paths) for paths in by_scope.values())
+
+    print(f"\n{'=' * 62}\nARTIFACTS — did each medium keep its own?\n{'=' * 62}")
+    print(f"  under {agents_root}")
+    for scope, paths in by_scope.items():
+        mark = "-- " if not paths else "ok "
+        print(f"  {mark}{scope:<18}{len(paths):>6} files written")
+
+    if not by_scope:
+        print("\n  no scope ran, so nothing was checked.")
+        return True
+    empty = [scope for scope, paths in by_scope.items() if not paths]
+    if empty:
+        # A silent pass because nothing was written is the same failure wearing a
+        # tick, so it is called out rather than counted as clean.
+        print(
+            f"\n  {', '.join(empty)} wrote no call artifacts at all. That is not a "
+            f"clean result — a collision check over an empty set always passes."
+        )
+    if not clashing:
+        print(
+            f"\n  no scoped artifact path was written twice: {total} files, "
+            f"{len(by_scope)} media, no path shared by two of them."
+        )
+        return not empty
+
+    print(f"\n  {len(clashing)} path(s) written by more than one medium:\n")
+    for rel in sorted(clashing)[:20]:
+        print(f"    {rel}\n      written by {', '.join(sorted(clashing[rel]))}")
+    if len(clashing) > 20:
+        print(f"    ... and {len(clashing) - 20} more")
+    print(
+        "\n  Each of those holds one medium's bytes and was paid for by several. "
+        "\n  The prompt on disk no longer describes the call that produced the "
+        "\n  nodes in the store, and nothing downstream can tell."
+    )
+    return False
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--source", required=True, type=Path)
@@ -65,6 +173,25 @@ def main() -> int:
 
     if not a.source.exists():
         print(f"no such source: {a.source}", file=sys.stderr)
+        return 1
+
+    # The two lists above are a dispatch plan; the roster is the authority on
+    # which waves actually branch by medium, and it is what decides where the
+    # artifacts land. A wave the roster branches at but this script runs in the
+    # shared pass would be run once for four media; a wave it branches at that
+    # this script never runs per scope would never be built for three of them.
+    # Both are quiet failures, so they are checked before anything is paid for.
+    from storyatom.waves.spec import SCOPE_BRANCHING_WAVES
+
+    misplaced = sorted(set(SHARED_WAVES) & set(SCOPE_BRANCHING_WAVES))
+    unrun = sorted(set(SCOPE_BRANCHING_WAVES) - set(SCOPED_WAVES))
+    if misplaced or unrun:
+        if misplaced:
+            print(f"waves {', '.join(misplaced)} branch by medium and this script "
+                  f"runs them in the shared pass.", file=sys.stderr)
+        if unrun:
+            print(f"waves {', '.join(unrun)} branch by medium and this script "
+                  f"never runs them per scope.", file=sys.stderr)
         return 1
 
     a.sandbox_root.mkdir(parents=True, exist_ok=True)
@@ -107,11 +234,21 @@ def main() -> int:
         return rc
 
     # ---- one tail per scope --------------------------------------------
+    # The census is taken with the shared spine already on disk, so waves 1, 2
+    # and 2.5 are in `before` from the start and are never attributed to a scope.
+    # They are also never rewritten here, because no scope tail runs them.
+    agents_root = a.sandbox_root / project / "agents"
+    before = census(agents_root)
+
     failed: list[str] = []
+    wrote: dict[str, set[str]] = {}
     for scope in a.scopes:
         print(f"\n{'=' * 62}\nSCOPE — {scope}\n{'=' * 62}")
         rc = run(py + ["run", "--project", project, "--waves", *SCOPED_WAVES,
                        "--freedom", a.freedom, "--scope", scope, "--gate", "none"], env)
+        after = census(agents_root)
+        wrote[scope] = written_since(before, after)
+        before = after
         if rc != 0:
             failed.append(scope)
             print(f"  {scope} did not finish; continuing with the rest.")
@@ -121,6 +258,14 @@ def main() -> int:
         # one document — right for reading the whole graph, wrong as a
         # deliverable for any single medium.
         run(py + ["package", "--project", project, "--scope", scope], env)
+        # Re-baselined after packaging too: `package` writes under `map/`,
+        # `graph/` and `wiki/` and not under `agents/`, and if that ever stops
+        # being true its writes belong to the scope that caused them rather than
+        # to the next one.
+        before = census(agents_root)
+
+    # ---- did each medium keep its own artifacts? ------------------------
+    kept = report_collisions(wrote, agents_root)
 
     # ---- what it cost ---------------------------------------------------
     print(f"\n{'=' * 62}\nINVOICE\n{'=' * 62}")
@@ -136,7 +281,9 @@ def main() -> int:
 
     if failed:
         print(f"\nscopes that did not finish: {', '.join(failed)}")
-    return 1 if failed else 0
+    if not kept:
+        print("\nartifacts collided: see the section above.")
+    return 1 if (failed or not kept) else 0
 
 
 if __name__ == "__main__":

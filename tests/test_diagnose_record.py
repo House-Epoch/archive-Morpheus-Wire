@@ -55,9 +55,19 @@ def sandbox(root: Path, *, run: str = "run-1") -> Path:
     return root
 
 
-def call(root: Path, wave: str, agent: str, target: str, document: dict) -> None:
-    """One call's artifacts, in the shape `waves.runner` leaves behind."""
+def call(
+    root: Path, wave: str, agent: str, target: str, document: dict,
+    *, scope: str | None = None,
+) -> None:
+    """One call's artifacts, in the shape `waves.runner` leaves behind.
+
+    `scope` writes the per-medium layout a scoped run uses at a branching wave;
+    without it, the unscoped layout every run wrote before scopes reached the
+    path and still writes when no medium was declared.
+    """
     directory = root / "agents" / f"wave_{wave}" / agent
+    if scope:
+        directory = directory / scope
     write(directory / f"{target}.output.json", document)
     write(
         directory / f"{target}.usage.json",
@@ -235,6 +245,74 @@ class Quiet(Fixture):
         record = R.observe(planted(self.tmp / "nostore"))
         self.assertTrue(record.observed.store_note)
         self.assertIn(record.observed.store_note, record.notes)
+
+
+# --------------------------------------------------------------------------- #
+# Four media in one sandbox
+# --------------------------------------------------------------------------- #
+
+class BothLayouts(Fixture):
+    """The reader has to find artifacts under the old shape and the new one.
+
+    One project holds every cut, so at a wave the medium branches at the same
+    agent has one directory per scope. Before that layout existed all four wrote
+    one set of files and only the last survived — the record then described one
+    medium and was read as though it described the run.
+    """
+
+    def beat(self, cid: str) -> dict:
+        return {
+            "nodes": [{
+                "cid": cid,
+                "summary": "Lyra walks home along the shelf.",
+                "extent": "r0019-r0031",
+            }],
+            "has_more": False,
+        }
+
+    def test_each_medium_is_its_own_run_and_none_of_them_is_lost(self):
+        root = sandbox(self.tmp / "four")
+        for scope in ("comic", "feature-length", "trailer"):
+            call(root, "5", "beat_agent", "scene_0001",
+                 self.beat(f"beat_{scope[:4]}_0001"), scope=scope)
+
+        record = R.observe(root)
+
+        rows = [row for row in record.seen if row.agent == "beat_agent"]
+        self.assertEqual(sorted(row.scope for row in rows),
+                         ["comic", "feature-length", "trailer"])
+        # Three calls in three places, not one row counting three.
+        self.assertEqual([row.calls for row in rows], [1, 1, 1])
+
+    def test_an_unscoped_run_beside_a_scoped_one_is_two_runs(self):
+        root = sandbox(self.tmp / "mixed")
+        call(root, "5", "beat_agent", "scene_0001", self.beat("beat_plain_0001"))
+        call(root, "5", "beat_agent", "scene_0001", self.beat("beat_comic_0001"),
+             scope="comic")
+
+        record = R.observe(root)
+
+        rows = [row for row in record.seen if row.agent == "beat_agent"]
+        self.assertEqual(sorted(row.scope for row in rows), ["", "comic"])
+
+    def test_a_finding_from_a_scoped_run_cites_the_scoped_path(self):
+        """A citation that opens another medium's file is worse than none."""
+        root = sandbox(self.tmp / "cited")
+        call(root, "2", "cast_agent", "main", {
+            "nodes": [{"cid": BAD_CAST, "name": "Lyra", "first_seen": "r0019"}],
+            "has_more": False,
+        }, scope="comic")
+
+        record = R.observe(root)
+
+        cited = [
+            row.finding.where for row in record.findings
+            if row.finding.agent == "cast_agent"
+        ]
+        self.assertTrue(cited)
+        for where in cited:
+            self.assertTrue(where.startswith("agents/wave_2/cast_agent/comic/"))
+            self.assertTrue((root / where.split(" ")[0]).is_file())
 
 
 # --------------------------------------------------------------------------- #

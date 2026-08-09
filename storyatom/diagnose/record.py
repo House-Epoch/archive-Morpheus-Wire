@@ -69,6 +69,7 @@ from storyatom.diagnose.checks import (
     run_checks,
 )
 from storyatom.sandbox import paths as P
+from storyatom.sandbox.artifacts import walk_agent_dirs
 from storyatom.waves.spec import AGENTS, WAVE_ORDER
 
 __all__ = [
@@ -204,6 +205,10 @@ class Seen:
 
     agent: str
     wave: str = ""
+    #: The medium these artifacts were made for, "" where the run declared none.
+    #: One agent appears once per scope it ran under, because that is how many
+    #: sets of artifacts it left.
+    scope: str = ""
     calls: int = 0
     parsed: int = 0
     unparsed: int = 0
@@ -469,35 +474,30 @@ def _agent_runs(sandbox: Path) -> tuple[tuple[AgentRun, ...], tuple[Seen, ...]]:
     fault at wave 6 and the reader wants them in that sequence before anything
     has even been attributed. A wave directory the roster does not know is read
     last rather than skipped: an artifact nobody can place is still an artifact.
+
+    `walk_agent_dirs` owns the two layouts — the unscoped directory every run
+    wrote before scopes reached the path and still writes when no medium was
+    declared, and the per-scope directory a per-medium run writes at a wave the
+    medium branches at. One agent that ran under four scopes is **four**
+    `AgentRun`s here and not one merged one: the whole reason those directories
+    exist is that the four are different work, and a record that concatenated
+    their calls would report a comic's coverage over a feature's index.
     """
-    root = sandbox / P.AGENTS_DIR
-    if not root.is_dir():
-        return (), ()
-
-    waves: list[tuple[float, str, Path]] = []
-    for directory in root.iterdir():
-        if not directory.is_dir() or not directory.name.startswith("wave_"):
-            continue
-        wave = directory.name[len("wave_"):]
-        order = WAVE_ORDER.index(wave) if wave in WAVE_ORDER else len(WAVE_ORDER)
-        waves.append((order, wave, directory))
-
     runs: list[AgentRun] = []
     seen: list[Seen] = []
-    for _, wave, directory in sorted(waves, key=lambda row: (row[0], row[1])):
-        for agent_dir in sorted(directory.iterdir(), key=lambda p: p.name):
-            if not agent_dir.is_dir():
-                continue
-            outputs = sorted(agent_dir.glob("*" + _OUTPUT_SUFFIX), key=_sort_key)
-            if not outputs:
-                continue
-            calls = tuple(_call_of(path, sandbox) for path in outputs)
-            runs.append(AgentRun(agent=agent_dir.name, calls=calls))
-            seen.append(_seen_of(agent_dir.name, wave, agent_dir, calls))
+    for found in walk_agent_dirs(sandbox):
+        outputs = sorted(found.outputs(), key=_sort_key)
+        if not outputs:
+            continue
+        calls = tuple(_call_of(path, sandbox) for path in outputs)
+        runs.append(AgentRun(agent=found.agent, scope=found.scope, calls=calls))
+        seen.append(_seen_of(found.agent, found.wave, found.scope, found.path, calls))
     return tuple(runs), tuple(seen)
 
 
-def _seen_of(agent: str, wave: str, directory: Path, calls: tuple[Call, ...]) -> Seen:
+def _seen_of(
+    agent: str, wave: str, scope: str, directory: Path, calls: tuple[Call, ...]
+) -> Seen:
     emitted = 0
     for call in calls:
         if not call.parsed:
@@ -524,6 +524,7 @@ def _seen_of(agent: str, wave: str, directory: Path, calls: tuple[Call, ...]) ->
     return Seen(
         agent=agent,
         wave=spec.wave if spec is not None else wave,
+        scope=scope,
         calls=len(calls),
         parsed=sum(1 for c in calls if c.parsed),
         unparsed=sum(1 for c in calls if not c.parsed),

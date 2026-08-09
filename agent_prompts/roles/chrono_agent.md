@@ -397,7 +397,11 @@ INDEX
 
 `grain_check` and `sweep_close` are arithmetic about the sweep, not content about the
 story. Nothing downstream selects on them and nothing computes them for you; they are
-there so the grain of this index is readable off the index itself.
+there so the grain of this index is readable off the index itself. They are **audit
+fields**: stored exactly as you write them, projected to the document map, printed in
+the wiki and read by `diagnose` — and held out of every other agent's payload, so a
+figure you state costs the run nothing and hides nothing. Write them plainly; there is
+no reader downstream to write them for.
 
 ### The lanes
 

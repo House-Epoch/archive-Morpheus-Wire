@@ -79,7 +79,16 @@ start the next wave.
 
 Everything else here is bookkeeping in service of those: bounded concurrency, a
 prompt bundle and an output and a usage record per call under
-`sandboxes/<project>/agents/wave_<w>/<agent>/`, and progress events.
+`sandboxes/<project>/agents/wave_<w>/<agent>[/<scope>]/`, and progress events.
+
+**The scope directory is there only when the run declared one and the wave is one
+the medium branches at.** One project holds four cuts, waves 3..8 run once per
+medium into it, and without that level all four write one `prefix.md` and only
+the last survives — so the prompt on disk describes a medium other than the one
+whose nodes are in the store, and nothing says so. `declared_scope` is the scope
+the *invocation* named, not `policy.scope`: a policy always resolves to some
+medium, including a default nobody asked for, and a directory named after a
+default is a level that says nothing.
 
 **6 · Diagnostics outlive the process that produced them.** Every problem this
 loop or the call under it records is written to disk twice: beside the output it
@@ -125,6 +134,7 @@ from storyatom.waves.spec import (
     PATCH_TARGETS,
     PATCH_WAVE,
     ROSTER_PLAN,
+    SCOPE_BRANCHING_WAVES,
     WAVE_ORDER,
     AgentSpec,
     agents_for,
@@ -210,6 +220,11 @@ class CallRecord:
 class AgentReport:
     agent: str
     wave: str
+    #: The medium this agent's artifacts were filed under, "" where none was
+    #: declared. Carried so `run_report.json` can point at the directory that was
+    #: actually written rather than at the one the old layout would have used —
+    #: a citation that opens the wrong medium's prompt is worse than none.
+    scope: str = ""
     calls: list[CallRecord] = field(default_factory=list)
     # The hash the priming call reported, which every later call is held to.
     prefix_hash: str = ""
@@ -320,6 +335,7 @@ class WaveRunner:
         sandbox: Path | None = None,
         gate_waves: Sequence[str] | None = None,
         max_concurrency: int | None = None,
+        declared_scope: str | None = None,
     ) -> None:
         self.store = store
         self.grid = grid
@@ -340,6 +356,13 @@ class WaveRunner:
             else getattr(config, "gate_waves", DEFAULT_GATE_WAVES)
         )
         self.sandbox = Path(sandbox) if sandbox is not None else _sandbox(store)
+        # The medium the *invocation* asked for, and the only thing that puts a
+        # scope in an artifact path. Deliberately not `policy.scope.name`: that
+        # is always some medium — a project default, or the config's — and a run
+        # nobody told which cut to make would otherwise grow a directory named
+        # after an answer nobody gave. None means the artifacts stay exactly
+        # where they have always been.
+        self.declared_scope = (declared_scope or "").strip() or None
         self.run_id = getattr(policy, "run", "") or ""
         self._retry = getattr(client_pool, "retry", DEFAULT_RETRY)
 
@@ -461,7 +484,9 @@ class WaveRunner:
         """
         spec = self._resolved(spec)
         primer = primer if primer is not None else _Primer()
-        report = AgentReport(agent=spec.name, wave=spec.wave)
+        report = AgentReport(
+            agent=spec.name, wave=spec.wave, scope=self.artifact_scope(spec.wave) or ""
+        )
         self._open_agent(report)
         try:
             return await self._run_agent(spec, report, primer)
@@ -507,7 +532,7 @@ class WaveRunner:
             report.problems.append(problem)
         self._emit(
             "agent.start", wave=spec.wave, agent=spec.name, targets=len(targets),
-            fanout=spec.fanout, model=spec.model,
+            fanout=spec.fanout, model=spec.model, scope=report.scope,
         )
         if not targets:
             self._emit("agent.done", wave=spec.wave, agent=spec.name, calls=0, writes=0)
@@ -1029,13 +1054,26 @@ class WaveRunner:
 
         Nothing is deleted and nothing is judged. The store holds every one of
         those fields; this call is not shown them.
+
+        **An audit field is withheld on every call, without being named.**
+        `canon.is_audit_field` is the declaration and `context/registries.py`
+        applies the same rule to segments 3..6, so a `chr_` node reads the same
+        way wherever a payload renders it — the alternative is one surface
+        forwarding `grain_check` and the other not, which is a difference nobody
+        would find until a lens started composing against a number about a sweep.
+        It is not passed through `withhold` because `withhold` is a caller's
+        per-call decision about a specific scheduling hazard, and this is a
+        protocol fact about what the field *is*. The names are printed once per
+        namespace in segment 5, which every wave that renders a working set also
+        carries, so nothing here is silent that the payload does not already say.
         """
-        lines = [node.cid]
+        lines: list[str] = [node.cid]
         held = set(withhold)
         for key, value in node.fields.items():
-            if str(key) in held:
+            name = str(key)
+            if name in held or canon.is_audit_field(name):
                 continue
-            lines.extend(_field_lines(str(key), value))
+            lines.extend(_field_lines(name, value))
         if node.body:
             lines.extend(_field_lines("body", node.body))
         for edge in self.store.edges_from(node.cid):
@@ -1419,10 +1457,26 @@ class WaveRunner:
     # Artifacts
     # ------------------------------------------------------------------ #
 
+    def artifact_scope(self, wave: str) -> str | None:
+        """The scope this wave's artifacts are filed under, or None.
+
+        Two conditions, both necessary. The invocation has to have named a
+        medium — a defaulted scope is not an answer and must not become a
+        directory. And the wave has to be one the medium branches at: waves 1, 2
+        and 2.5 make **one** call whatever cut is being built, and a scope
+        directory over them would claim four calls happened where one did and
+        would split the shared spine four ways in the reading.
+        """
+        if self.declared_scope is None or wave not in SCOPE_BRANCHING_WAVES:
+            return None
+        return self.declared_scope
+
     def _agent_dir(self, spec: AgentSpec) -> Path | None:
         if self.sandbox is None:
             return None
-        return self.sandbox / "agents" / f"wave_{spec.wave}" / spec.name
+        return self.sandbox / P.agent_dir(
+            spec.wave, spec.name, self.artifact_scope(spec.wave)
+        )
 
     def _write_artifacts(
         self, ctx: _Context, payload: Payload, result: AgentResult, record: CallRecord
@@ -1565,7 +1619,14 @@ def run_report_document(
                 {
                     "agent": agent.agent,
                     "wave": agent.wave,
-                    "dir": f"{P.AGENTS_DIR}/wave_{agent.wave}/{agent.agent}",
+                    # Where this agent's calls actually landed, scope included.
+                    # `dir` is a citation a reader follows, so it has to name the
+                    # medium's own directory: under a per-scope run four agents
+                    # by this name wrote four directories, and a path that
+                    # resolved to whichever ran last would send every reader to
+                    # the same wrong one.
+                    "scope": agent.scope,
+                    "dir": P.agent_dir(agent.wave, agent.agent, agent.scope or None),
                     "calls": len(agent.calls),
                     "prefix_hash": agent.prefix_hash,
                     # The agent's whole list, which is a superset of its calls':

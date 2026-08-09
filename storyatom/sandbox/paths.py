@@ -78,9 +78,9 @@ REPORT = "REPORT.md"
 RUN_REPORT = "run_report.json"
 
 #: The per-call twin of the above, beside the output it came from:
-#: `agents/wave_<w>/<agent>/<target>.p<n>.problems.json`. Written for every call,
-#: including a clean one, because a missing file otherwise reads the same as a
-#: call whose problems were never recorded.
+#: `<agent dir>/<target>.p<n>.problems.json`. Written for every call, including a
+#: clean one, because a missing file otherwise reads the same as a call whose
+#: problems were never recorded.
 CALL_PROBLEMS_SUFFIX = ".problems.json"
 
 # Additive to §11. `ask` proposes a patch set and applies nothing, so the
@@ -110,12 +110,45 @@ def map_page(type: str, cid: str) -> str:  # noqa: A002 - `type` is the node's w
     return f"{MAP_DIR}/{type}/{cid}.md"
 
 
-def agent_dir(wave: str, agent: str) -> str:
-    """`agents/wave_<w>/<agent>/` — everything one agent left behind at one wave."""
-    return f"{AGENTS_DIR}/wave_{wave}/{agent}"
+def agent_dir(wave: str, agent: str, scope: str | None = None) -> str:
+    """`agents/wave_<w>/<agent>[/<scope>]/` — one agent's calls at one wave.
+
+    The scope goes at the **bottom**, under the agent, and it is present only
+    where the run declared one and the wave is one the medium branches at
+    (`waves.spec.SCOPE_BRANCHING_WAVES`). Four things decided that.
+
+    *One project is four cuts.* `run_scopes.py` runs waves 3..8 once per medium
+    into a single sandbox, so without a scope in the path all four write
+    `prefix.md`, `main.prompt.md`, `main.output.json` and `main.usage.json` to
+    one place and only the last survives. A live run proved it: wave 3's
+    `prefix.md` carried the feature-length grain directive while every `chr_`
+    node in the store was comic. The prompt on disk and the output in the store
+    described different media, and nothing said so.
+
+    *Under the agent rather than over the wave.* `agents/<scope>/wave_<w>/...`
+    would put scope directories and wave directories side by side as children of
+    `agents/`, so a reader listing it sees `wave_1, wave_2, comic, trailer` and
+    the wave axis — the one thing that is always there — is broken in half.
+    Keeping the wave spine whole also means every existing reader's
+    `agents/wave_*` walk still lands in the right place. And the question this
+    layout exists to answer is *what was this agent sent for each medium*, which
+    is a diff between two siblings in one directory here and a diff across four
+    trees the other way round.
+
+    *A directory, not a suffix.* `wiki/project_wiki.comic.pdf` puts the scope in
+    the filename because a wiki is one file. An agent leaves four files per call
+    and a fan-out leaves four hundred, so the scope belongs to the container.
+
+    *Absent when it would say nothing.* A run that declared no scope keeps
+    exactly the paths it has always written, and waves 1, 2 and 2.5 stay
+    unscoped even under `--scope`: one call happened there, and a scope
+    directory would claim four.
+    """
+    base = f"{AGENTS_DIR}/wave_{wave}/{agent}"
+    return f"{base}/{scope}" if scope else base
 
 
-def agent_prompt_bundle(wave: str, agent: str) -> str:
+def agent_prompt_bundle(wave: str, agent: str, scope: str | None = None) -> str:
     """The payload as it went on the wire.
 
     §11 names one file per agent. The runner writes `prefix.md` for segments
@@ -125,16 +158,16 @@ def agent_prompt_bundle(wave: str, agent: str) -> str:
     prefix assertion already proved. This constant names the whole-bundle form;
     `agent_dir` is what a reader wants for a fan-out.
     """
-    return f"{agent_dir(wave, agent)}/prompt_bundle.md"
+    return f"{agent_dir(wave, agent, scope)}/prompt_bundle.md"
 
 
-def agent_output(wave: str, agent: str) -> str:
+def agent_output(wave: str, agent: str, scope: str | None = None) -> str:
     """The agent's own bytes, verbatim — including a response that did not parse."""
-    return f"{agent_dir(wave, agent)}/output.json"
+    return f"{agent_dir(wave, agent, scope)}/output.json"
 
 
-def agent_usage(wave: str, agent: str) -> str:
-    return f"{agent_dir(wave, agent)}/usage.json"
+def agent_usage(wave: str, agent: str, scope: str | None = None) -> str:
+    return f"{agent_dir(wave, agent, scope)}/usage.json"
 
 
 def gate(wave: str) -> str:

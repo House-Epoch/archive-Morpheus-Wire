@@ -199,7 +199,41 @@ class PathsTest(unittest.TestCase):
         self.assertEqual(P.PROJECT_WIKI_PDF, "wiki/project_wiki.pdf")
         self.assertEqual(P.map_page("cast", "cast_ren"), "map/cast/cast_ren.md")
         self.assertEqual(P.agent_dir("3.5", "arc_agent"), "agents/wave_3.5/arc_agent")
+        self.assertEqual(
+            P.agent_dir("3.5", "arc_agent", "comic"),
+            "agents/wave_3.5/arc_agent/comic",
+        )
         self.assertEqual(P.gate("3.5"), "gates/3.5.json")
+
+    def test_a_scope_is_a_level_below_the_agent_and_only_when_there_is_one(self) -> None:
+        """One project holds four cuts, so a call's medium is part of its address.
+
+        Below the agent rather than above the wave: `agents/<scope>/wave_<w>/`
+        would put scope directories and wave directories side by side as children
+        of `agents/`, breaking the one axis that is always present, and it would
+        make "what did this agent get for each medium" a diff across four trees
+        instead of between two siblings.
+
+        And absent where nothing declared one, in every falsy form — a run with no
+        scope keeps the paths it has always written, byte for byte.
+        """
+        for empty in (None, ""):
+            self.assertEqual(
+                P.agent_dir("3.5", "arc_agent", empty), "agents/wave_3.5/arc_agent"
+            )
+        self.assertEqual(
+            P.agent_output("3", "chrono_agent", "trailer"),
+            "agents/wave_3/chrono_agent/trailer/output.json",
+        )
+        self.assertEqual(
+            P.agent_usage("3", "chrono_agent", "trailer"),
+            "agents/wave_3/chrono_agent/trailer/usage.json",
+        )
+        self.assertEqual(
+            P.agent_prompt_bundle("3", "chrono_agent", "trailer"),
+            "agents/wave_3/chrono_agent/trailer/prompt_bundle.md",
+        )
+        self.assertTrue(P.is_under_sandbox(P.agent_dir("3", "chrono_agent", "comic")))
 
     def test_the_phase_map_is_gone(self) -> None:
         """v1 addressed artifacts by cascade position. There is no cascade."""
@@ -249,7 +283,9 @@ class RunTest(_SandboxCase):
         super().setUp()
         self.pool: _FakePool | None = None
 
-    def _run(self, waves: list[str], gates: tuple[str, ...] = ()) -> Any:
+    def _run(
+        self, waves: list[str], gates: tuple[str, ...] = (), scope: str | None = None
+    ) -> Any:
         """`cli.run_waves` with the provider replaced and nothing else."""
         import asyncio
 
@@ -271,6 +307,7 @@ class RunTest(_SandboxCase):
                     self.project,
                     waves=waves,
                     gate_waves=gates,
+                    scope=scope,
                 )
             )
         finally:
@@ -364,6 +401,28 @@ class RunTest(_SandboxCase):
         directory = self.project.resolve(P.agent_dir("1", "aesthetic_agent"))
         self.assertTrue((directory / "prefix.md").is_file())
         self.assertTrue(list(directory.glob("*.output.json")))
+
+    def test_a_declared_scope_reaches_the_artifacts_from_the_command_line(self) -> None:
+        """`--scope` all the way down to where the files land.
+
+        Wave 1 is shared and stays where it is; wave 3 branches by medium and
+        gets a directory of its own. Both halves matter — the scoped half is what
+        stopped four media sharing one `prefix.md`, and the shared half is what
+        keeps a single pass over the spine from looking like four.
+        """
+        self.project = self.intake()
+        self._run(["1", "3"], scope="comic")
+
+        shared = self.project.resolve(P.agent_dir("1", "aesthetic_agent"))
+        self.assertTrue((shared / "prefix.md").is_file())
+        self.assertEqual([p for p in shared.iterdir() if p.is_dir()], [])
+
+        branched = self.project.resolve(P.agent_dir("3", "chrono_agent", "comic"))
+        self.assertTrue((branched / "prefix.md").is_file())
+        self.assertTrue(list(branched.glob("*.output.json")))
+        self.assertFalse(
+            (self.project.resolve(P.agent_dir("3", "chrono_agent")) / "prefix.md").exists()
+        )
 
     def test_an_unknown_wave_is_reported_not_guessed(self) -> None:
         self.project = self.intake()

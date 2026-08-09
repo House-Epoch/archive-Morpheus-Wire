@@ -587,6 +587,7 @@ sandboxes/<project>/
   source/assets/
   map/<type>/<cid>.md          the document-map projection (read-only)
   agents/wave_<w>/<agent>/     prefix.md, one prompt + output + usage per call
+  agents/wave_<w>/<agent>/<scope>/   the same, per medium, at a wave the medium branches at
   asks/<id>.json               a proposed patch set, awaiting a person
   gates/<wave>.json            what somebody was shown, and whether they released it
   graph/project_graph.json
@@ -598,6 +599,12 @@ Every call's prompt and its verbatim response are on disk. Segments 1–8 are wr
 per agent** to `prefix.md`, because the prefix assertion has already proved they are
 byte-identical across the fan-out and four hundred copies of the manuscript would be storage
 spent restating it.
+
+One project holds every medium, so at a wave the medium branches at — waves 3 through 7 —
+each cut's calls land under a scope directory of their own. Waves 1, 2 and 2.5 stay
+unscoped: one call happened there, and a scope directory would claim four. A run that
+declared no `--scope` writes exactly the paths it always wrote. `scripts/run_scopes.py`
+ends a run by checking that no path was written by two media and saying so.
 
 ## Tests
 

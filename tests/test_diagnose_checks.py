@@ -1045,5 +1045,75 @@ class TheRecordItself(unittest.TestCase):
         )
 
 
+# --------------------------------------------------------------------------- #
+# Audit fields reach the record
+# --------------------------------------------------------------------------- #
+
+class TestAuditFieldsAreReadable(unittest.TestCase):
+    """`grain_check` and `sweep_close` exist so a grain profile is computable.
+
+    They are held out of every downstream agent's payload — see
+    `canon.is_audit_field` and `tests/test_wave_runner.TestAuditFields` — and the
+    whole point of that arrangement is that the withholding happens at the
+    RENDERER and nowhere earlier. If the filter ever moved up into the write
+    path or the artifact reader, the fields would stop reaching the record and
+    the grain profile would go with them, quietly, with every payload test still
+    green. So it is asserted from the other side here.
+    """
+
+    def test_diagnose_reads_the_figures_off_the_artifact(self):
+        document = {
+            "nodes": [{
+                "cid": "chr_0032",
+                "lane": "lane_1",
+                "grain_check": "at r0437 · 14.1 rows/event since r0001, 13.6 over r0389-r0437",
+                "sweep_close": "last row examined r1219 · 87 events · 14.1 against 15.2 · 0 unclaimed",
+            }],
+            "edges": [],
+            "has_more": False,
+        }
+        node = call(document).raw["nodes"][0]
+        self.assertIn("14.1 rows/event", node["grain_check"])
+        self.assertIn("0 unclaimed", node["sweep_close"])
+
+    def test_the_shape_checks_do_not_object_to_them(self):
+        """An audit field is a field. Nothing here treats it as a defect."""
+        document = {
+            "nodes": [{
+                "cid": "chr_0032",
+                "extent": [429, 437],
+                "grain_check": "at r0437 · 14.1 rows/event since r0001",
+                "audit_rows": "1503 examined, 0 skipped",
+            }],
+            "edges": [],
+            "has_more": False,
+        }
+        run = run_of(
+            ("chrono_agent", [call(document)]), known={"chr_0032"}, rows=1503,
+        )
+        findings = C.run_checks(
+            run,
+            only=(C.check_envelope, C.check_identity, C.check_coordinates),
+        )
+        self.assertEqual([f"{f.check}: {f.offending}" for f in findings], [])
+
+    def test_the_repo_example_still_carries_both(self):
+        """The prompt and its worked example are one artifact.
+
+        `AUDIT_FIELDS` registers these two names because this file spells them,
+        so a rename here without a rename there would silently stop the
+        withholding — and a `grain_check` back in four hundred payloads is
+        exactly the thing nobody would notice.
+        """
+        from storyatom import canon
+
+        document = REPO_PROMPTS.example("chrono_agent")
+        written = {key for node in document["nodes"] for key in node}
+        self.assertIn("grain_check", written)
+        self.assertIn("sweep_close", written)
+        for name in canon.AUDIT_FIELDS:
+            self.assertIn(name, written)
+
+
 if __name__ == "__main__":
     unittest.main()

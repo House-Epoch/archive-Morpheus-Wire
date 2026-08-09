@@ -66,6 +66,9 @@ __all__ = [
     "NAMESPACES",
     "ParsedCid",
     "TAG_VOCABULARY",
+    "AUDIT_FIELDS",
+    "AUDIT_MARKER",
+    "is_audit_field",
     "namespace_for",
     "is_owned_by",
     "owner_of",
@@ -283,6 +286,83 @@ TAG_VOCABULARY: dict[str, tuple[str, ...]] = {
 # gated namespace, which `store.query.gated_namespace_rows` reads on every run.
 # A tag records how a claim was reached. Nothing in this codebase may score,
 # rank, threshold or drop on one.
+
+
+# --------------------------------------------------------------------------- #
+# Audit fields — what an agent computed about its own work
+# --------------------------------------------------------------------------- #
+#
+# Two kinds of field arrive on a node and only one of them is about the story.
+# A **content** field is something the agent found in the source: `line`,
+# `extent`, `participants`, `dialogue`. An **audit** field is arithmetic the
+# agent did about its own sweep — `chrono_agent`'s `grain_check` states rows per
+# event so far against rows per event since the last check, and `sweep_close`
+# states the last row examined, the events indexed, the opening figure against
+# the closing one, and the rows left unclaimed.
+#
+# Making the agent STATE the number is the mechanism, not a nicety: a live run
+# drifted from 9.4 to 36.9 rows per event under a prompt that already warned
+# against drifting, because nothing forced it to compute. So the fields are
+# emitted, stored verbatim, projected to the document map and read by
+# `diagnose`. What they must not do is ride into another agent's payload.
+# `chr_` nodes render field by field into every downstream prefix, so a dozen
+# `grain_check` strings would be paid for on every call in the system, read by
+# nobody, diluting the index the payload exists to carry.
+#
+# The rule is here rather than in a filter beside the renderer for the same
+# reason `TAG_VOCABULARY` is here: this module is the protocol every other one
+# speaks, and audit-versus-content is a fact about a field NAME, which is what
+# this module is made of — pure functions over strings, no store, no I/O. Every
+# renderer in the system already imports canon, so asking it costs nothing and
+# there is exactly one answer. A filter living in `context/registries.py` would
+# have to be found and edited a second time by whoever wrote `waves/runner.py`,
+# and a third time by the next surface, which is how one of them ends up
+# disagreeing with the others in silence.
+#
+# **Declared, never inferred.** A field nobody declared as audit renders, always.
+# The predicate is a whitelist of withholding rather than a pattern over names,
+# because the failure it must not have is swallowing content: a suffix rule on
+# `_check` or `_close` would quietly eat a `continuity_check` an agent wrote
+# about the story, and the loss would look exactly like an agent that never
+# emitted the field.
+#
+# There are two ways to be declared, and the second one is the one that scales.
+
+#: A field name that opens with this marker declares itself. A new agent adding
+#: a self-check — `blocking_agent` naming which frame edge each subject sits on
+#: before it closes a patch, say — writes `audit_edges` and is withheld from
+#: every payload without editing this file or any other. That is the whole point
+#: of the marker: the alternative is a register somebody has to remember, and a
+#: self-check nobody remembered to register is a self-check that costs every
+#: downstream call in the system and buys nothing.
+AUDIT_MARKER = "audit_"
+
+#: The named audit fields that predate the marker. Both are `chrono_agent`'s and
+#: both are spelled this way in `agent_prompts/roles/chrono_agent.md` and in its
+#: worked example, so they are registered rather than renamed — a prompt and its
+#: example are one artifact, and renaming a field to satisfy a code convention
+#: would edit the contract to fit the mechanism. The set is closed and small on
+#: purpose; anything new should carry the marker instead.
+AUDIT_FIELDS: frozenset[str] = frozenset({"grain_check", "sweep_close"})
+
+
+def is_audit_field(name: object) -> bool:
+    """Is this field name declared as an agent's arithmetic about its own work?
+
+    True for a name in :data:`AUDIT_FIELDS` and for any name opening with
+    :data:`AUDIT_MARKER`. False for everything else, including anything that is
+    not a string — an undeclared field renders, and a predicate that guessed
+    would be code deciding an agent's field is uninteresting, which is exactly
+    what constraint 1 forbids.
+
+    Answers about a **top-level field name** and nothing else. A key nested
+    inside a field's value is part of a structure the agent authored, and
+    reaching into it would be this rule editing content rather than declining to
+    forward an audit line.
+    """
+    if not isinstance(name, str) or not name:
+        return False
+    return name in AUDIT_FIELDS or name.startswith(AUDIT_MARKER)
 
 
 # --------------------------------------------------------------------------- #

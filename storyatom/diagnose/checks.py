@@ -1,7 +1,8 @@
 """What each agent actually wrote, and how it deviated from its own contract.
 
-A run's artifacts are on disk under `sandboxes/<project>/agents/wave_<w>/<agent>/`
-and nobody was reading them. This module reads them and turns each deviation into
+A run's artifacts are on disk under
+`sandboxes/<project>/agents/wave_<w>/<agent>[/<scope>]/` and nobody was reading
+them. This module reads them and turns each deviation into
 a **tuning instruction**: not "invalid cid", which sends somebody hunting, but
 "`roles/viewer_agent.md`, `## What you emit` names the id field `vw_id` where the
 envelope needs `cid` — fix_class: prompt_wording", which is a work item.
@@ -240,10 +241,20 @@ class Call:
 
 @dataclass(frozen=True)
 class AgentRun:
-    """Every call one agent made in this run, in the order the fan-out made them."""
+    """Every call one agent made in this run, in the order the fan-out made them.
+
+    One agent that ran under four media is four of these, one per scope, because
+    they are four sets of calls over four different indexes. `agent` is the
+    roster name in every one of them, so `spec` still resolves; `scope` is how a
+    reader tells which cut's artifacts a finding came out of, and it is "" for a
+    run that declared no medium.
+    """
 
     agent: str
+    # After `calls` rather than beside `agent`, so that the two-positional form
+    # callers already use keeps meaning what it always meant.
     calls: tuple[Call, ...] = ()
+    scope: str = ""
 
     @property
     def spec(self) -> AgentSpec | None:

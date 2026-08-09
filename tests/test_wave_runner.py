@@ -38,7 +38,7 @@ from storyatom.policy import FREEDOMS, SCOPES, Band, RunPolicy, resolve_policy
 from storyatom.store.db import AmbiguousScopeError, Store
 from storyatom.waves import gates
 from storyatom.waves.runner import PrefixMismatch, WaveRunner
-from storyatom.waves.spec import AGENTS
+from storyatom.waves.spec import AGENTS, SCOPE_BRANCHING_WAVES, SCOPE_SHARED_WAVES
 
 SOURCE = (
     "Ren stood on the dock and watched the lantern gutter out.\n"
@@ -1129,6 +1129,167 @@ class TestWorkingSet(RunnerTestCase):
 
 
 # --------------------------------------------------------------------------- #
+# 4b · Audit versus content
+# --------------------------------------------------------------------------- #
+
+class TestAuditFields(RunnerTestCase):
+    """An agent's arithmetic about its own sweep never reaches another agent.
+
+    `chrono_agent` states `grain_check` and `sweep_close` so its own grain drift
+    is computable at the moment it happens — the run that forced the field went
+    from 9.4 to 36.9 rows per event under a prompt that already forbade drifting,
+    because nothing made it divide. The figures have to be stated. They also have
+    to stop there: `chr_` nodes render field by field into segment 5 of every
+    call from wave 3.2 on and into segment 9 of every working set, so a dozen
+    audit strings would be a dozen inert strings in four hundred and seventy-five
+    payloads.
+
+    The property that fails silently is the second half of the rule. Withholding
+    too much looks exactly like an agent that never wrote the field, so the last
+    two tests are the ones worth having: an undeclared field renders, and the
+    values are in the store byte for byte.
+    """
+
+    #: Written the way `agent_prompts/examples/chrono_agent.json` writes them.
+    GRAIN_CHECK = "at r0002 · 14.1 rows/event since r0001, 13.6 over r0001-r0002; grain held"
+    SWEEP_CLOSE = "last row examined r0004 · 2 events · 14.1 against 15.2 · 0 rows unclaimed"
+
+    @property
+    def FIELDS(self) -> dict:
+        """The `chr_` node's fields exactly as the agent wrote them.
+
+        Held as one object so that the read-back below can compare the whole of
+        it, in order, rather than three values a rule could have reordered or
+        re-encoded on the way past.
+        """
+        return {
+            "lane": "lane_1",
+            "grain_check": self.GRAIN_CHECK,
+            "sweep_close": self.SWEEP_CLOSE,
+            # Nobody declared this one. It is shaped like a self-check and
+            # named like a finding about the story, and it must render.
+            "continuity_check": "the lantern is already out here",
+            # Declared by its own name, with nothing edited anywhere.
+            "audit_rows": "1503 rows examined, 0 skipped",
+        }
+
+    def seed(self) -> None:
+        """One indexed event, carrying every kind of field the rule sorts.
+
+        `beat_agent` is the reader under test because it meets the node twice:
+        `chr_` rides in the wave-3 registries at segment 5 of its prefix, and it
+        is on the agent's own load-bearing list, so it is joined into the working
+        set at segment 9 as well. A rule applied at one of those and not the
+        other is the failure this class exists to catch.
+        """
+        write = self.store.write_node
+        write(cid="scene_0001", type="scene", wave="4", authored_by="scene_agent",
+              run="run1", scope=self.policy.scope.name,
+              fields={"number": 1, "events": ["chr_0001"]})
+        write(
+            cid="chr_0001", type="chr", wave="3", authored_by="chrono_agent",
+            run="run1", fields=self.FIELDS,
+            body="cast_ren watches the lantern gutter out",
+        )
+
+    def payloads(self) -> list[str]:
+        self.seed()
+        runner = self.runner(
+            lambda n, user: answer([{"cid": "beat_scene_0001_0001"}])
+        )
+        self.run_async(runner.run_agent(AGENTS["beat_agent"]))
+        return [user for _, user in self.client.prompts]
+
+    @staticmethod
+    def rendered(user: str) -> str:
+        """The payload with the withheld-names note taken out.
+
+        The note names the fields it withheld, on purpose — that is what makes
+        the omission legible rather than silent — so a test for *the field never
+        appearing* has to read the payload without it. Its own contents are
+        asserted separately below.
+        """
+        return "\n".join(
+            line for line in user.split("\n")
+            if "withheld from this payload" not in line
+        )
+
+    def test_no_audit_field_reaches_a_downstream_payload(self) -> None:
+        """Not the registries at segment 5, not the working set at segment 9."""
+        for user in self.payloads():
+            body = self.rendered(user)
+            self.assertNotIn(self.GRAIN_CHECK, body)
+            self.assertNotIn(self.SWEEP_CLOSE, body)
+            self.assertNotIn("grain_check", body)
+            self.assertNotIn("sweep_close", body)
+            self.assertNotIn("1503 rows examined", body)
+
+    def test_the_marker_needs_no_filter_edited_anywhere(self) -> None:
+        """`audit_rows` was never registered. It is withheld on its name alone."""
+        self.assertTrue(canon.is_audit_field("audit_rows"))
+        self.assertNotIn("audit_rows", canon.AUDIT_FIELDS)
+        for user in self.payloads():
+            self.assertNotIn("audit_rows", self.rendered(user))
+
+    def test_the_node_and_its_content_fields_are_untouched(self) -> None:
+        """Withholding a field is not dropping a node or shortening a registry."""
+        first = self.payloads()[0]
+        self.assertIn("chr_0001", first)
+        self.assertIn("lane_1", first)
+        self.assertIn("cast_ren watches the lantern gutter out", first)
+
+    def test_a_field_nobody_declared_still_renders(self) -> None:
+        """The failure this rule must not have, asserted directly.
+
+        `continuity_check` ends in `_check` and reads like a self-audit. It was
+        never declared as one, so it is content, and content renders. A pattern
+        over field names would have eaten it and the loss would have looked
+        exactly like an agent that never emitted it.
+        """
+        self.assertFalse(canon.is_audit_field("continuity_check"))
+        first = self.payloads()[0]
+        self.assertIn("the lantern is already out here", first)
+
+    def test_the_payload_says_what_it_withheld_and_names_it(self) -> None:
+        """Legible in the artifact, not a silent omission a reader has to infer."""
+        first = self.payloads()[0]
+        note = [line for line in first.split("\n") if "withheld from this payload" in line]
+        self.assertEqual(len(note), 1)
+        self.assertIn("grain_check", note[0])
+        self.assertIn("sweep_close", note[0])
+        self.assertIn("audit_rows", note[0])
+        self.assertNotIn("continuity_check", note[0])
+
+    def test_the_store_holds_them_verbatim(self) -> None:
+        """Withheld from a payload is not withheld from the graph.
+
+        Compared as the whole object and in the agent's own key order, and read
+        back **after** the downstream payloads have been rendered: the rule lives
+        in the renderers, so a filter that ever migrated into the write path
+        would delete the grain profile with every payload test still green.
+        """
+        self.payloads()
+        node = self.store.node("chr_0001")
+        self.assertEqual(node.fields, self.FIELDS)
+        self.assertEqual(list(node.fields), list(self.FIELDS))
+        self.assertEqual(node.body, "cast_ren watches the lantern gutter out")
+
+    def test_the_document_map_renders_them(self) -> None:
+        """The map is the store rendered for a person, and a person is the reader.
+
+        `store/projection.py` states that it never chooses; the grain profile is
+        the whole reason these figures exist, and the map is where somebody sees
+        it without opening the database.
+        """
+        from storyatom.store.projection import project_node
+
+        self.seed()
+        page = project_node(self.store.node("chr_0001"), self.store)
+        self.assertIn(self.GRAIN_CHECK, page)
+        self.assertIn(self.SWEEP_CLOSE, page)
+
+
+# --------------------------------------------------------------------------- #
 # 5 · Gates
 # --------------------------------------------------------------------------- #
 
@@ -1537,6 +1698,357 @@ class TestDiagnosticsSurvive(RunnerTestCase):
 
         self.assertEqual(len(runner.report.all_problems), 4)
         self.assertEqual([wave.wave for wave in runner.report.waves], ["1", "2"])
+
+
+# --------------------------------------------------------------------------- #
+# One project, four media — §11's scope directory
+# --------------------------------------------------------------------------- #
+
+class TestScopedArtifacts(RunnerTestCase):
+    """Where a per-medium run leaves its call artifacts.
+
+    One project holds four cuts. Waves 3..8 run once per medium into it, so at
+    those waves an agent is called four times — and until this layout existed all
+    four wrote one `prefix.md`, one `main.output.json` and one `main.usage.json`,
+    and only the last survived. A live run left wave 3's prompt carrying the
+    feature-length grain directive while every `chr_` node in the store was
+    comic. Nothing anywhere reported a file being replaced, which is why these
+    tests are about paths and not about content.
+    """
+
+    def arc_dir(self, scope: str = "") -> Path:
+        base = self.tmp / "agents" / "wave_3.5" / "arc_agent"
+        return base / scope if scope else base
+
+    def arc_run(self, scope: str | None) -> None:
+        """One `arc_agent` fan-out over two `cast_` nodes, under this medium."""
+        policy = resolve_policy(
+            "balanced", scope or "full-feature", project="harbour", run="run1"
+        )
+        runner = self.runner(
+            lambda n, user: answer([{"cid": f"arc_{n}"}]),
+            policy=policy,
+            declared_scope=scope,
+        )
+        self.run_async(runner.run_agent(AGENTS["arc_agent"]))
+
+    def test_a_wave_the_medium_branches_at_writes_under_its_own_scope(self) -> None:
+        self.seed_cast("ren", "sett")
+        self.arc_run("comic")
+
+        scoped = self.arc_dir("comic")
+        self.assertTrue((scoped / "prefix.md").is_file())
+        self.assertTrue((scoped / "cast_ren.output.json").is_file())
+        # And nothing loose in the agent directory above it: a file there would
+        # be a file the next medium overwrites.
+        self.assertEqual(
+            sorted(p.name for p in self.arc_dir().iterdir()), ["comic"]
+        )
+
+    def test_two_media_at_one_wave_do_not_land_on_one_path(self) -> None:
+        """The whole fault, reproduced and then not reproduced.
+
+        Two media, one project, one wave, one agent. Both fan-outs run to
+        completion and afterwards both sets of artifacts are still readable —
+        including the two prefixes, which differ because the resolved policy at
+        segment 2.5 names the medium. That difference is exactly what was being
+        destroyed: the prompt on disk described a cut other than the one whose
+        nodes were in the store.
+        """
+        self.seed_cast("ren", "sett")
+        self.arc_run("comic")
+        self.arc_run("feature-length")
+
+        comic = self.arc_dir("comic")
+        feature = self.arc_dir("feature-length")
+        for directory in (comic, feature):
+            self.assertTrue((directory / "prefix.md").is_file())
+            self.assertTrue((directory / "cast_ren.output.json").is_file())
+
+        self.assertNotEqual(
+            (comic / "prefix.md").read_text(encoding="utf-8"),
+            (feature / "prefix.md").read_text(encoding="utf-8"),
+        )
+        written = {
+            directory: {p.name for p in directory.iterdir()}
+            for directory in (comic, feature)
+        }
+        self.assertEqual(written[comic], written[feature])   # same files
+        self.assertNotEqual(comic, feature)                  # different places
+
+    #: Every file one call leaves behind, which is what a medium loses when two
+    #: media share a directory. `main` because `chrono_agent` has no fan-out: one
+    #: call over the whole source, which is exactly the call the live run lost.
+    CALL_FILES = (
+        "prefix.md",
+        "main.prompt.md",
+        "main.output.json",
+        "main.usage.json",
+        "main.problems.json",
+    )
+
+    def chrono_dir(self, scope: str = "") -> Path:
+        base = self.tmp / "agents" / "wave_3" / "chrono_agent"
+        return base / scope if scope else base
+
+    def chrono_run(self, scope: str, responder) -> None:
+        """The wave-3 index, for one medium, with the call stubbed."""
+        policy = resolve_policy("balanced", scope, project="harbour", run="run1")
+        runner = self.runner(responder, policy=policy, declared_scope=scope)
+        self.run_async(runner.run_agent(AGENTS["chrono_agent"]))
+
+    def test_two_media_leave_five_whole_artifact_sets_at_the_faulting_wave(self) -> None:
+        """The live fault, driven end to end and then absent — for no tokens.
+
+        `agents/wave_3/chrono_agent/` is the directory the run actually lost.
+        Four media wrote `prefix.md`, `main.prompt.md`, `main.output.json`,
+        `main.usage.json` and `main.problems.json` there and one set survived —
+        and because `_write_artifacts` writes `prefix.md` only when none exists,
+        the surviving prompt was the *first* medium's while the surviving nodes
+        were the *last* medium's. Nothing reported either.
+
+        So: two media, one project, one wave, and afterwards **all ten files**
+        are readable and every pair differs. The differences are the ones a
+        person tuning a per-scope prompt needs — the grain directive at segment
+        2.5, the prefix hash the call asserted, what the agent answered, what the
+        call cost, and what the runner said back about it. The comic call is
+        clean and the feature-length one names a malformed id, so even the
+        diagnostics of one medium cannot be read as the other's.
+        """
+        self.chrono_run(
+            "comic",
+            lambda n, user: answer(
+                [{"cid": "chr_0001", "grain": "one legible panel moment"}]
+            ),
+        )
+        self.chrono_run(
+            "feature-length",
+            lambda n, user: answer([
+                {"cid": "chr_0001", "grain": "one event that advances a thread"},
+                {"cid": "chr_0002 loose", "grain": "one event that discloses"},
+            ]),
+        )
+
+        comic = self.chrono_dir("comic")
+        feature = self.chrono_dir("feature-length")
+
+        # Both complete, both at once.
+        for directory in (comic, feature):
+            self.assertEqual(
+                sorted(path.name for path in directory.iterdir()),
+                sorted(self.CALL_FILES),
+                f"{directory.name} is missing one of the five files a call leaves",
+            )
+        # And every one of the five is this medium's own.
+        for name in self.CALL_FILES:
+            self.assertNotEqual(
+                (comic / name).read_text(encoding="utf-8"),
+                (feature / name).read_text(encoding="utf-8"),
+                f"{name} is identical across two media — one has overwritten the other",
+            )
+
+        # The prompt on disk describes the medium whose nodes are in the store,
+        # which is the sentence the live run could not say.
+        self.assertIn("comic", (comic / "prefix.md").read_text(encoding="utf-8"))
+        self.assertIn(
+            "feature-length", (feature / "prefix.md").read_text(encoding="utf-8")
+        )
+        # One medium's problem is not filed against the other's call.
+        def problems(directory: Path) -> list[str]:
+            document = json.loads(
+                (directory / "main.problems.json").read_text(encoding="utf-8")
+            )
+            return document["problems"]
+
+        self.assertEqual(problems(comic), [])
+        self.assertTrue(
+            any("chr_0002 loose" in problem for problem in problems(feature))
+        )
+        # Nothing loose above them: a file there is a file the next medium takes.
+        self.assertEqual(
+            sorted(path.name for path in self.chrono_dir().iterdir()),
+            ["comic", "feature-length"],
+        )
+
+    def test_a_shared_wave_stays_unscoped_even_under_a_declared_scope(self) -> None:
+        """Waves 1, 2 and 2.5 make one call for every medium, and say so.
+
+        A scope directory here would claim four calls happened where one did,
+        and would split the shared spine four ways in the reading — which is the
+        thing that makes running the spine once worth doing.
+        """
+        runner = self.runner(
+            lambda n, user: answer([{"cid": f"aes_{n}"}]), declared_scope="comic"
+        )
+        self.run_async(runner.run_agent(AGENTS["aesthetic_agent"]))
+
+        directory = self.tmp / "agents" / "wave_1" / "aesthetic_agent"
+        self.assertTrue((directory / "prefix.md").is_file())
+        self.assertEqual([p for p in directory.iterdir() if p.is_dir()], [])
+
+    def shared_tree(self, declared_scope: str | None) -> dict[str, bytes]:
+        """Every shared-wave agent, run into a sandbox of its own, as bytes on disk.
+
+        One policy for both runs — `comic` either way — so the only thing that
+        differs between the two trees is whether the invocation *declared* the
+        medium. Anything that then differs is the path change perturbing a
+        payload, which is the thing that must not have happened.
+
+        The responder is keyed on the agent's own mint namespace and on the call
+        ordinal rather than on anything the loop schedules, so two runs of the
+        same roster produce the same store and therefore the same payloads.
+        """
+        tmp = Path(tempfile.mkdtemp(prefix="storyatom-shared-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        store = Store(tmp / "store.db", "harbour")
+        self.addCleanup(store.close)
+        policy = resolve_policy("balanced", "comic", project="harbour", run="run1")
+
+        specs = [
+            spec
+            for wave in SCOPE_SHARED_WAVES
+            for spec in AGENTS.values()
+            if spec.wave == wave
+        ]
+        self.assertTrue(specs)
+        for spec in specs:
+            def responder(n, user, prefix=spec.namespaces[0]):
+                # Call 1 is the roster where there is one, and the only call
+                # where there is not. Everything after it declares nothing, so
+                # the fan-out is real and the store stays deterministic.
+                if n == 1:
+                    return answer(
+                        [{"cid": f"{prefix}0001"}, {"cid": f"{prefix}0002"}]
+                    )
+                return answer([])
+
+            runner = WaveRunner(
+                store=store,
+                grid=self.grid,
+                policy=policy,
+                client_pool=FakePool(FakeClient(responder)),
+                prompts=self.prompts,
+                declared_scope=declared_scope,
+            )
+            self.run_async(runner.run_agent(spec))
+
+        return {
+            str(path.relative_to(tmp)).replace("\\", "/"): path.read_bytes()
+            for path in sorted((tmp / "agents").rglob("*"))
+            if path.is_file()
+        }
+
+    def test_the_shared_half_writes_the_same_bytes_to_the_same_paths(self) -> None:
+        """Waves 1, 2 and 2.5 did not move, and nothing they send changed.
+
+        The shared spine is run once and every medium is built on it, so the
+        payloads at these waves are also what the prompt cache is warmed with.
+        A path change that perturbed a single byte here would cost the cache and
+        would mean the shared half had quietly become per-medium after all. So
+        the whole tree is compared: the same relative paths, and the same bytes
+        at each of them, with a scope declared and without one.
+        """
+        unscoped = self.shared_tree(None)
+        scoped = self.shared_tree("comic")
+
+        self.assertTrue(unscoped)
+        self.assertEqual(sorted(unscoped), sorted(scoped))
+        differing = sorted(
+            name for name in unscoped if unscoped[name] != scoped[name]
+        )
+        self.assertEqual(differing, [], f"the path change moved payload bytes: {differing}")
+        # Every path is `agents/wave_<w>/<agent>/<file>` and nothing deeper: a
+        # directory level here would claim four calls happened where one did.
+        self.assertEqual({name.count("/") for name in scoped}, {3})
+
+    def test_the_shared_prefix_is_one_string_across_the_shared_half(self) -> None:
+        """The cache story, read off the artifacts the run leaves.
+
+        Segments 1..6 are the same bytes for every agent **of one wave**, and a
+        fan-out's segments 1..8 are the same bytes for every call of that agent
+        — the first is what lets four lenses of a wave share one cached prefix,
+        the second is what makes the second call of a fan-out a cache read. Both
+        are asserted from disk rather than from the payload objects, because disk
+        is where a person checks it after a run they are being billed for. (The
+        hash moves *between* waves, and must: segment 5 carries the registries,
+        and wave 2 reads what wave 1 declared.)
+        """
+        tree = self.shared_tree("comic")
+
+        by_wave: dict[str, list[str]] = {}
+        for name, body in tree.items():
+            if not name.endswith("prefix.md"):
+                continue
+            wave = name.split("/")[1]
+            for line in body.decode("utf-8").splitlines():
+                if line.startswith("- shared_prefix_hash"):
+                    by_wave.setdefault(wave, []).append(line)
+        # Wave 1 runs four lenses, so this is a claim about four prefixes and
+        # not a set of one that is trivially of size one.
+        self.assertGreater(len(by_wave["wave_1"]), 1)
+        for wave, lines in by_wave.items():
+            self.assertEqual(
+                len(set(lines)), 1, f"segments 1..6 differ within {wave}: {set(lines)}"
+            )
+
+        fanout = [
+            body.decode("utf-8")
+            for name, body in tree.items()
+            if "location_agent" in name and name.endswith(".prompt.md")
+        ]
+        self.assertGreater(len(fanout), 1)   # there really is a fan-out here
+        asserted = {
+            line
+            for body in fanout
+            for line in body.splitlines()
+            if line.startswith("- prefix_hash")
+        }
+        self.assertEqual(len(asserted), 1, f"the fan-out's prefix moved: {asserted}")
+
+    def test_a_run_that_declared_no_scope_writes_exactly_where_it_always_did(self) -> None:
+        """No medium named, no directory level naming one.
+
+        `policy.scope` always resolves to something — the project's, or the
+        config's default — so filing by it would give a run nobody scoped a
+        directory named after an answer nobody gave.
+        """
+        self.seed_cast("ren", "sett")
+        self.arc_run(None)
+
+        directory = self.arc_dir()
+        self.assertTrue((directory / "prefix.md").is_file())
+        self.assertTrue((directory / "cast_ren.output.json").is_file())
+        self.assertEqual([p for p in directory.iterdir() if p.is_dir()], [])
+
+    def test_the_run_report_cites_the_directory_that_was_written(self) -> None:
+        """A citation that opens the wrong medium's prompt is worse than none."""
+        self.seed_cast("ren")
+        self.arc_run("comic")
+
+        document = json.loads(
+            (self.tmp / "run_report.json").read_text(encoding="utf-8")
+        )
+        arc = next(
+            agent
+            for wave in document["waves"]
+            for agent in wave["agents"]
+            if agent["agent"] == "arc_agent"
+        )
+        self.assertEqual(arc["scope"], "comic")
+        self.assertEqual(arc["dir"], "agents/wave_3.5/arc_agent/comic")
+        self.assertTrue((self.tmp / arc["dir"]).is_dir())
+
+    def test_the_roster_decides_which_waves_carry_a_scope_directory(self) -> None:
+        """Not a list kept beside the layout — a question asked of the table."""
+        runner = self.runner(lambda n, user: answer([]), declared_scope="comic")
+        for wave in SCOPE_SHARED_WAVES:
+            self.assertIsNone(runner.artifact_scope(wave))
+        for wave in SCOPE_BRANCHING_WAVES:
+            self.assertEqual(runner.artifact_scope(wave), "comic")
+
+        unscoped = self.runner(lambda n, user: answer([]))
+        for wave in SCOPE_BRANCHING_WAVES:
+            self.assertIsNone(unscoped.artifact_scope(wave))
 
 
 # --------------------------------------------------------------------------- #

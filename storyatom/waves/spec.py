@@ -154,6 +154,8 @@ __all__ = [
     "AgentSpec",
     "AGENTS",
     "WAVE_ORDER",
+    "SCOPE_BRANCHING_WAVES",
+    "SCOPE_SHARED_WAVES",
     "DEEPSEEK_WAVES",
     "IMAGE_WAVES",
     "FRAME_WAVE",
@@ -677,8 +679,18 @@ _TABLE: tuple[AgentSpec, ...] = (
     # wave 7 opened, so handing over the previous chunk's last frame costs no
     # ordering whatsoever — this lens checks the cut *into* its chunk and its
     # interior work stays as parallel as it ever was.
+    #
+    # `subloc_` is load-bearing and its absence was a silent contract failure.
+    # A frame's `location` is usually a sub-location — the counting house floor,
+    # the food terrace — and `working_set.prefixes_for` filters strictly to the
+    # declared list, so a `subloc_` id resolved to nothing and was dropped with no
+    # report. The role prompt promised the `loc_` *and* `subloc_` wraps "arrive
+    # resolved"; across the live run, 0 of 33 blocking prompts carried one, while
+    # 262 frames sit in a sub-location. This lens is the one asked where a body
+    # stands relative to what a room contains, and the sub-location is what says
+    # a room contains anything.
     _spec("blocking_agent", "7", "render", (),
-          ("frame_", "mov_", "loc_", SOURCE),
+          ("frame_", "mov_", "loc_", "subloc_", SOURCE),
           fanout=FANOUT_PER_CHUNK, scope_sensitive=True, patches_field="position",
           chunk_handoff=HANDOFF_BOUNDARY_FRAME),
     # Nothing. The light is free to change between chunks and its own prompt says
@@ -754,6 +766,38 @@ PATCH_FIELDS: tuple[str, ...] = tuple(
 # are in the order because the runner walks it, and a wave with nothing to
 # dispatch is not the same thing as a wave that does not exist.
 WAVE_ORDER: tuple[str, ...] = ("1", "2", "2.5", "3", "3.2", "3.5", "4", "5", "6", "7", "8")
+
+# The waves where the medium branches — the waves a per-scope run has to file its
+# artifacts under, because it makes a *different* call there for every scope.
+#
+# Derived from the table rather than listed beside it, so that making an agent
+# scope-sensitive files its wave's artifacts per medium without a second edit
+# somewhere else agreeing to it. Today: 3 (chrono), 3.2, 3.5, 4, 5, 6, 7.
+#
+# It is a property of the WAVE and not of the agent, and that is the whole of the
+# rule. Five of wave 3's six lenses are scope-blind and their payloads are
+# byte-identical across four media — and they are still four separate calls,
+# billed four times, answered four times by a model that is not deterministic.
+# Filing them under one path would leave three of the four answers unreadable,
+# which is the fault this exists to stop, just with a smaller blast radius. A
+# scope directory here says *this call was made during the comic run*; it does
+# not claim the payload differed.
+SCOPE_BRANCHING_WAVES: tuple[str, ...] = tuple(
+    wave
+    for wave in WAVE_ORDER
+    if any(spec.scope_sensitive for spec in _TABLE if spec.wave == wave)
+)
+
+#: Its complement over the waves that dispatch anything: one call, one artifact,
+#: one medium-independent answer every cut is built on. Scoping these would claim
+#: four calls happened where one did, and would break the cache story that makes
+#: a shared spine worth having.
+SCOPE_SHARED_WAVES: tuple[str, ...] = tuple(
+    wave
+    for wave in WAVE_ORDER
+    if wave not in SCOPE_BRANCHING_WAVES
+    and any(spec.wave == wave for spec in _TABLE)
+)
 
 
 # --------------------------------------------------------------------------- #

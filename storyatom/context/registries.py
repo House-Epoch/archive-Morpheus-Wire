@@ -9,6 +9,18 @@ that sentence a lie, and the agent would correctly conclude that a person it
 cannot see is a person who is not in the story. Slicing may not rank. Focus comes
 from the ask at segment 10, not from omission here.
 
+There is exactly one omission, it is at the field layer rather than the node
+layer, and it is declared rather than judged. A field `canon.is_audit_field`
+recognises is an agent's arithmetic about its own work — `chrono_agent`'s
+`grain_check` and `sweep_close`, anything a later agent names `audit_…` — and it
+is not forwarded to another agent. Every node still appears, every content field
+still appears, the values are held verbatim in the store and rendered to the
+document map and the wiki, and `_block` prints the withheld names beside the
+namespace they came from so the omission is visible in the payload itself.
+Withholding an audit line is not ranking: nothing downstream can select on it,
+and the completeness sentence — if an entity is not here, no agent declared it —
+is untouched by it.
+
 **Deterministic.** The wave payload is hashed and the runner asserts that every
 call in a fan-out reports the same `prefix_hash`. A set iterated in whatever order
 it happened to hash in is a payload that differs between two calls a millisecond
@@ -209,9 +221,32 @@ def _block(store: Store, prefix: str, *, scope: str | None) -> str:
         # nobody declared one, as against nobody having been asked yet.
         lines.append("  (nothing declared in this namespace)")
         return "\n".join(lines)
+    withheld = _withheld(nodes)
+    if withheld:
+        # Named where it is true and nowhere else. The completeness note above
+        # promises nothing was left out, and one class of field now is, so the
+        # omission is stated beside the namespace it happened in rather than
+        # added to a sentence every payload carries whether or not it applies.
+        # It names the fields, so this line cannot drift from what was withheld.
+        lines.append(
+            f"  (withheld from this payload: {', '.join(withheld)} — audit "
+            f"fields, the agent's arithmetic about its own sweep rather than "
+            f"anything it read in the source. They are in the store, in the "
+            f"document map and in the wiki. Nothing downstream selects on them.)"
+        )
     for node in nodes:
         lines.extend(_node_lines(node))
     return "\n".join(lines)
+
+
+def _withheld(nodes: Sequence[Node]) -> tuple[str, ...]:
+    """The audit field names these nodes carry, sorted, deduplicated."""
+    return tuple(sorted({
+        str(key)
+        for node in nodes
+        for key in node.fields
+        if canon.is_audit_field(str(key))
+    }))
 
 
 def _heading(prefix: str, count: int) -> str:
@@ -234,8 +269,22 @@ def _node_lines(node: Node) -> list[str]:
     differ for no reason a reader could see, and the order an agent chose is
     itself a reading of the source. The guid never appears — canon §1 is explicit
     that it belongs to the store and never to a prompt.
+
+    **An audit field is not forwarded.** `canon.is_audit_field` draws the one
+    line this renderer is allowed to draw: a content field is something the agent
+    discovered about the story and a downstream lens needs it; an audit field is
+    arithmetic the agent did about its own sweep, and a downstream lens can do
+    nothing with it but pay for it. `chr_` is the case that forced the rule —
+    eighty nodes rendered field by field into segment 5 of every call from wave
+    3.2 on, so a dozen `grain_check` strings become a dozen strings in four
+    hundred and seventy-five payloads, inert in every one.
+
+    This is not a summary, a ranking or a truncation. The withheld names are
+    printed once per namespace by `_block`, the values are in the store verbatim,
+    and the rule is declared in canon rather than spelled here, so a new agent's
+    self-check is covered by naming it `audit_…` and this function never changes.
     """
-    lines = [node.cid]
+    lines: list[str] = [node.cid]
     if node.cid_history:
         # A handle a rename retired still resolves, and prose written against it
         # is still in the graph. An agent that meets the old id in a body needs to
@@ -247,7 +296,10 @@ def _node_lines(node: Node) -> list[str]:
         # wrong.
         lines.append(f"  stale: {node.stale_reason or 'an upstream node changed'}")
     for key, value in node.fields.items():
-        lines.extend(_field_lines(str(key), value))
+        name = str(key)
+        if canon.is_audit_field(name):
+            continue
+        lines.extend(_field_lines(name, value))
     if node.body:
         lines.extend(_field_lines("body", node.body))
     return lines

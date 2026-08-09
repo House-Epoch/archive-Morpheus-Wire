@@ -342,6 +342,13 @@ async def run_waves(
             sandbox=project.root,
             gate_waves=gate_waves,
             max_concurrency=cfg.max_concurrency,
+            # `scope` and not `policy.scope.name`: this is the medium this
+            # INVOCATION asked for, and it is what decides whether the call
+            # artifacts get a scope directory of their own. `_resolve_policy`
+            # falls back to the project's status and then to the config default,
+            # so `policy.scope` is always some medium — passing that would give a
+            # run nobody scoped a directory named after an answer nobody gave.
+            declared_scope=scope,
         )
         project.update_status(status="running", run=run_id, waves=list(waves))
         try:

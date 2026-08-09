@@ -58,6 +58,7 @@ from storyatom.context.assembly import (  # noqa: E402
 from storyatom.context.assembly import _hash as hash_segments  # noqa: E402
 from storyatom.context.standing import GENERIC_SYSTEM  # noqa: E402
 from storyatom.policy import resolve_policy  # noqa: E402
+from storyatom.sandbox.artifacts import walk_agent_dirs  # noqa: E402
 from storyatom.usage.pricing import PricingTable  # noqa: E402
 from storyatom.waves.spec import WAVE_ORDER, agents_for  # noqa: E402
 
@@ -193,6 +194,16 @@ class Bundle:
     exact: bool              # the parse of prefix.md round-tripped byte for byte
     prefix_chars: int
     calls: list[Call] = field(default_factory=list)
+    #: The medium this bundle was assembled for, "" where the run declared none.
+    #: A per-scope run makes one bundle per medium at the branching waves, and
+    #: they are separate bundles here on purpose: their prefixes differ by design
+    #: — that is what the scope directive is — so pooling them would report a
+    #: designed difference as a cache break.
+    scope: str = ""
+
+    @property
+    def label(self) -> str:
+        return f"{self.agent} ({self.scope})" if self.scope else self.agent
 
     @property
     def strays(self) -> list[Call]:
@@ -242,7 +253,7 @@ def parse_prefix(text: str) -> tuple[list[Segment], bool]:
     return (segments, "\n".join(rendered) == text[marks[0].start():])
 
 
-def load_bundle(directory: Path, wave: str, agent: str) -> Bundle | None:
+def load_bundle(directory: Path, wave: str, agent: str, scope: str = "") -> Bundle | None:
     prefix_file = directory / "prefix.md"
     if not prefix_file.is_file():
         return None
@@ -259,6 +270,7 @@ def load_bundle(directory: Path, wave: str, agent: str) -> Bundle | None:
         segments=segments,
         exact=exact,
         prefix_chars=sum(len(s.text) for s in segments),
+        scope=scope,
     )
 
     for usage_file in sorted(directory.glob("*.usage.json")):
@@ -286,21 +298,20 @@ def load_bundle(directory: Path, wave: str, agent: str) -> Bundle | None:
 
 
 def load_bundles(root: Path) -> list[Bundle]:
-    """Every `agents/wave_<w>/<agent>/` under a sandbox, in wave order."""
+    """Every agent directory under a sandbox's `agents/`, in wave order.
+
+    `walk_agent_dirs` is what knows there are two layouts — the unscoped
+    directory, and the per-medium one a scoped run writes at a branching wave.
+    One agent under four scopes is four bundles, which is the point: their
+    prefixes are meant to differ.
+    """
     out: list[Bundle] = []
-    agents_root = root / "agents"
-    if not agents_root.is_dir():
-        return out
-    for wave_dir in sorted(agents_root.glob("wave_*")):
-        if not wave_dir.is_dir():
-            continue
-        wave = wave_dir.name[len("wave_"):]
-        for agent_dir in sorted(p for p in wave_dir.iterdir() if p.is_dir()):
-            bundle = load_bundle(agent_dir, wave, agent_dir.name)
-            if bundle is not None:
-                out.append(bundle)
+    for found in walk_agent_dirs(root):
+        bundle = load_bundle(found.path, found.wave, found.agent, found.scope)
+        if bundle is not None:
+            out.append(bundle)
     order = {w: n for n, w in enumerate(WAVE_ORDER)}
-    out.sort(key=lambda b: (order.get(b.wave, len(order)), b.agent))
+    out.sort(key=lambda b: (order.get(b.wave, len(order)), b.agent, b.scope))
     return out
 
 
@@ -384,11 +395,11 @@ def first_divergence(bundles: list[Bundle]) -> str:
         for other in usable[1:]:
             mate = next((s for s in other.segments if s.index == seg.index), None)
             if mate is None:
-                return f"segment {seg.index:g} ({seg.name}) is absent from {other.agent}"
+                return f"segment {seg.index:g} ({seg.name}) is absent from {other.label}"
             if mate.text != seg.text:
                 return (
-                    f"segment {seg.index:g} ({seg.name}) — {reference.agent} and "
-                    f"{other.agent} sent different text"
+                    f"segment {seg.index:g} ({seg.name}) — {reference.label} and "
+                    f"{other.label} sent different text"
                 )
     return "(segments 1..6 agree; the recorded hashes disagree anyway)"
 
@@ -396,7 +407,7 @@ def first_divergence(bundles: list[Bundle]) -> str:
 def report_sandbox(root: Path) -> int:
     bundles = load_bundles(root)
     if not bundles:
-        print(f"No agent bundles under {root}/agents/wave_*/ — run a project first.")
+        print(f"No agent bundles under {root}/agents/ — run a project first.")
         return 1
 
     ratio, how = calibrate(bundles)
@@ -410,8 +421,8 @@ def report_sandbox(root: Path) -> int:
     fanout_recoverable = 0
 
     print("-- 1 · the fan-out: every call of an agent citing one prefix " + "-" * 12)
-    print(f"\n   {'wave':<6}{'agent':<24}{'calls':>7}{'prefix chars':>14}{'held':>8}")
-    print(f"   {'-' * 59}")
+    print(f"\n   {'wave':<6}{'agent':<32}{'calls':>7}{'prefix chars':>14}{'held':>8}")
+    print(f"   {'-' * 67}")
     for bundle in bundles:
         strays = bundle.strays
         verdict = "yes" if not strays else f"NO ({len(strays)})"
@@ -422,13 +433,13 @@ def report_sandbox(root: Path) -> int:
         # Counting the warming call among them overstates every byte below.
         fanout_recoverable += bundle.prefix_chars * max(0, len(bundle.calls) - 1)
         print(
-            f"   {bundle.wave:<6}{bundle.agent:<24}{len(bundle.calls):>7}"
+            f"   {bundle.wave:<6}{bundle.label:<32}{len(bundle.calls):>7}"
             f"{bundle.prefix_chars:>14,}{verdict:>8}"
         )
     for bundle in bundles:
         for call in bundle.strays:
             print(
-                f"\n   {bundle.agent}: the call for {call.target or 'the whole source'} "
+                f"\n   {bundle.label}: the call for {call.target or 'the whole source'} "
                 f"(pass {call.pass_no}) cites {call.prefix_hash[:12] or '(none)'}, and the "
                 f"agent declares {bundle.declared_prefix_hash[:12]}. Segments 1..8 must be "
                 f"byte-identical across a fan-out; only 9 and 10 may vary."
@@ -440,21 +451,28 @@ def report_sandbox(root: Path) -> int:
         for problem in check_hashes(bundle):
             clean = False
             faults += 1
-            print(f"\n   {bundle.agent}: {problem}")
+            print(f"\n   {bundle.label}: {problem}")
     if clean:
         print("\n   every prefix.md re-hashes to the value it declares.")
 
     print("\n-- 3 · the wave: agents sharing segments 1..6 " + "-" * 27)
-    by_wave: dict[str, list[Bundle]] = defaultdict(list)
+    # Keyed by wave AND scope. Segment 2.5 is the resolved run policy and it
+    # states the medium, so segments 1..6 differ between two scopes by design —
+    # pooling four media into one wave group would report that design as a cache
+    # break and hide a real one behind it. One medium's pass over a wave is the
+    # unit the provider's cache is actually asked to hold.
+    by_wave: dict[tuple[str, str], list[Bundle]] = defaultdict(list)
     for bundle in bundles:
-        by_wave[bundle.wave].append(bundle)
+        by_wave[(bundle.wave, bundle.scope)].append(bundle)
 
     shared_recoverable = 0
     order = {w: n for n, w in enumerate(WAVE_ORDER)}
-    print(f"\n   {'wave':<6}{'agents':>8}{'shared 1..6':>14}{'one cache unit':>17}")
-    print(f"   {'-' * 45}")
-    for wave in sorted(by_wave, key=lambda w: order.get(w, len(order))):
-        group = by_wave[wave]
+    print(f"\n   {'wave':<6}{'scope':<16}{'agents':>8}{'shared 1..6':>14}{'one cache unit':>17}")
+    print(f"   {'-' * 61}")
+    for wave, scope in sorted(
+        by_wave, key=lambda key: (order.get(key[0], len(order)), key[1])
+    ):
+        group = by_wave[(wave, scope)]
         hashes = {b.declared_shared_hash for b in group if b.declared_shared_hash}
         shared_chars = min(
             (sum(len(s.text) for s in b.segments if s.index <= SHARED_THROUGH) for b in group),
@@ -469,7 +487,10 @@ def report_sandbox(root: Path) -> int:
         else:
             verdict = f"NO ({len(hashes)})"
             faults += 1
-        print(f"   {wave:<6}{len(group):>8}{shared_chars:>14,}{verdict:>17}")
+        print(
+            f"   {wave:<6}{scope or '(unscoped)':<16}{len(group):>8}"
+            f"{shared_chars:>14,}{verdict:>17}"
+        )
         if len(hashes) > 1:
             print(f"          first divergence: {first_divergence(group)}")
 

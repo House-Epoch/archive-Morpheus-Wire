@@ -29,6 +29,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from storyatom.canon import (  # noqa: E402
+    AUDIT_FIELDS,
+    AUDIT_MARKER,
     DELIVERY,
     DELIVERY_ORDER_FIELD,
     EVENT,
@@ -40,6 +42,7 @@ from storyatom.canon import (  # noqa: E402
     SOURCE,
     TAG_VOCABULARY,
     find_cids,
+    is_audit_field,
     is_owned_by,
     mint_named,
     mint_ordinal,
@@ -920,3 +923,53 @@ class OwnedSequenceValidationTests(unittest.TestCase):
         self.assertEqual(DELIVERY_ORDER_FIELD, "delivery_order")
         self.assertIsNone(NAMESPACES["mov_"].order_field)
         self.assertIsNone(NAMESPACES["dlgx_"].order_field)
+
+
+class TestAuditFields(unittest.TestCase):
+    """Audit versus content, as a rule a caller can check rather than a list.
+
+    An audit field is arithmetic an agent did about its own work; a content
+    field is something it found in the source. Renderers ask this predicate
+    before forwarding a field into another agent's payload, so the interesting
+    property is not what it catches — it is what it refuses to catch.
+    """
+
+    def test_the_two_registered_names(self) -> None:
+        self.assertTrue(is_audit_field("grain_check"))
+        self.assertTrue(is_audit_field("sweep_close"))
+        self.assertEqual(AUDIT_FIELDS, frozenset({"grain_check", "sweep_close"}))
+
+    def test_the_marker_declares_a_field_without_registering_it(self) -> None:
+        """A new agent's self-check is covered by naming it, not by editing here."""
+        self.assertEqual(AUDIT_MARKER, "audit_")
+        for name in ("audit_edges", "audit_rows_examined", "audit_"):
+            with self.subTest(name=name):
+                self.assertTrue(is_audit_field(name))
+                self.assertNotIn(name, AUDIT_FIELDS)
+
+    def test_an_undeclared_field_is_content(self) -> None:
+        """The failure that must not exist: quietly swallowing what an agent found.
+
+        `continuity_check` and `sweep` read like self-audits and are not declared
+        as any, so they render. A suffix or substring rule would have eaten both,
+        and the loss would look exactly like an agent that never wrote them.
+        """
+        for name in (
+            "line", "extent", "participants", "grain", "delivery_order",
+            "continuity_check", "sweep", "check", "close", "audit",
+            "grain_checked", "my_grain_check", "preaudit_rows",
+        ):
+            with self.subTest(name=name):
+                self.assertFalse(is_audit_field(name))
+
+    def test_it_answers_about_a_name_and_never_raises(self) -> None:
+        """Handed anything at all, because field keys are whatever was written."""
+        for value in (None, "", 0, 3.5, [], {}, b"grain_check", True):
+            with self.subTest(value=value):
+                self.assertFalse(is_audit_field(value))
+
+    def test_no_namespace_prefix_collides_with_the_marker(self) -> None:
+        """`audit_rows` must never be readable as an id in some namespace."""
+        for prefix in NAMESPACES:
+            self.assertFalse(prefix.startswith(AUDIT_MARKER))
+            self.assertFalse(AUDIT_MARKER.startswith(prefix))

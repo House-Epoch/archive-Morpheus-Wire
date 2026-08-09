@@ -370,6 +370,15 @@ class AgentRow:
     calls: int | None = None
     emitted: int | None = None
     landed: int | None = None
+    #: The medium these calls were made for, "" where none was declared. One
+    #: project holds four cuts, so at a branching wave one agent has four rows;
+    #: without this they read as one agent listed four times for no reason.
+    scope: str = ""
+
+    @property
+    def label(self) -> str:
+        """The name for the table. `agent` stays bare — findings key on it."""
+        return f"{self.agent} · {self.scope}" if self.scope else self.agent
 
     @property
     def gap(self) -> int | None:
@@ -540,6 +549,7 @@ def _agent_rows(record: Any) -> tuple[AgentRow, ...]:
                 calls=_int(_get(value, "calls", "call_count")),
                 emitted=_int(_get(value, "emitted", "nodes_emitted")),
                 landed=_int(_get(value, "accepted", "landed", "written", "writes")),
+                scope=str(_get(value, "scope", default="") or ""),
             )
         )
     return tuple(rows)
@@ -793,7 +803,7 @@ def agent_table(reading: Reading) -> list[str]:
                 totals[name] += value
                 seen[name] = True
         out.append(
-            f"  {row.wave or '?':<5} {row.agent[:24]:<24} "
+            f"  {row.wave or '?':<5} {row.label[:24]:<24} "
             f"{_num(row.calls):>5} {_num(row.emitted):>8} {_num(row.landed):>9} "
             f"{_gap(gap):>7}  "
             f"{_tick(counts[SEVERITY_LOST]):>5} "
@@ -1036,7 +1046,7 @@ def clean_section(reading: Reading) -> list[str]:
         out.append(f"  {_count(len(clean), 'agent')} with no finding:")
         for row in clean:
             out.append(
-                f"    wave {row.wave or '?':<5} {row.agent[:24]:<24} "
+                f"    wave {row.wave or '?':<5} {row.label[:24]:<24} "
                 f"{_count(row.calls, 'call') if row.calls is not None else '? calls'}"
                 f" · {_count(row.landed, 'id') if row.landed is not None else '?'}"
                 f" accepted"
@@ -1373,7 +1383,8 @@ def to_json(record: Any, *, agent: str | None = None, wave: str | None = None) -
         ],
         "agents": [
             {
-                "agent": row.agent, "wave": row.wave, "calls": row.calls,
+                "agent": row.agent, "wave": row.wave, "scope": row.scope,
+                "calls": row.calls,
                 "emitted": row.emitted, "landed": row.landed, "gap": row.gap,
                 "findings": _severity_counts(by_agent.get(row.agent, [])),
             }
