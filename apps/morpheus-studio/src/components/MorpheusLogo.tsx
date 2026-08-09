@@ -1,5 +1,5 @@
 import { memo, useEffect, useId, useMemo, useRef } from 'react';
-import { prefersReducedMotion } from '../lib/reducedMotion';
+import { useReducedMotion } from '../lib/reducedMotion';
 
 export const MW_COLORS = {
   primary: '#7B5CFF',
@@ -105,12 +105,13 @@ export const AnimatedLogo = memo(function AnimatedLogo({
 }: AnimatedLogoProps) {
   const pathRef = useRef<SVGPathElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const reducedMotion = useReducedMotion();
 
   const strokeWidth = (density === 'high' ? 0.5 : 0.4) * strokeMul;
   const opacity = density === 'high' ? 0.55 : 0.85;
 
   useEffect(() => {
-    if (!animate || prefersReducedMotion()) return;
+    if (!animate || reducedMotion) return;
     const path = pathRef.current;
     const svg = svgRef.current;
     if (!path || !svg) return;
@@ -154,7 +155,7 @@ export const AnimatedLogo = memo(function AnimatedLogo({
       cancelAnimationFrame(raf);
       observer?.disconnect();
     };
-  }, [animate, density, perspective, time]);
+  }, [animate, density, perspective, reducedMotion, time]);
 
   const viewBoxWidth = includeText ? 380 : 100;
   const widthStyle =

@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, type CSSProperties } from 'react';
-import { prefersReducedMotion } from '../lib/reducedMotion';
+import { useReducedMotion } from '../lib/reducedMotion';
 
 const DEFAULT_ECHO_COUNT = 7;
 const DEFAULT_WRAP_COUNT = 24;
@@ -131,6 +131,16 @@ export function MorpheusRibbonAnimation({
   const ribbonTraceGradRef = useRef<SVGLinearGradientElement | null>(null);
   const echoRefs = useRef<(SVGPathElement | null)[]>([]);
   const echoConfig = useMemo(() => buildEchoConfig(Math.max(0, echoCount)), [echoCount]);
+  const reducedMotion = useReducedMotion();
+  // Rendered as every path's `d` so the ribbon is drawn by the first paint.
+  // Geometry used to arrive only from the rAF loop, which meant any moment the
+  // loop was not running — first paint, a tab that mounted in the background,
+  // the visibility gate below, reduced motion — rendered *nothing*. A blank
+  // frame reads as a broken ribbon; a still one reads as a still one.
+  const openingPose = useMemo(
+    () => generateMorpheusRibbonPath(0, { perspective, wrapCount, stepsPerWrap }),
+    [perspective, wrapCount, stepsPerWrap],
+  );
   const instanceId = useId().replace(/:/g, '');
   const baseGradientId = `mwRibbonBase-${instanceId}`;
   const traceGradientId = `mwRibbonTrace-${instanceId}`;
@@ -147,21 +157,11 @@ export function MorpheusRibbonAnimation({
     let delay = 0;
     let traceOpacity = 0;
 
+    // Reduced motion: the paths already render `openingPose` from JSX, so
+    // there is nothing to draw and nothing to animate.
+    if (reducedMotion) return;
+
     const pathOptions = { perspective, wrapCount, stepsPerWrap };
-
-    // The paths carry no `d` from JSX — every frame of geometry comes from the
-    // loop below. Any moment the loop is not running (rAF throttled because
-    // the tab mounted in the background, the visibility gate below, reduced
-    // motion) therefore used to render *nothing*, which reads as a broken
-    // ribbon rather than a still one. Paint the opening pose up front so the
-    // worst case is a stationary ribbon.
-    const openingPose = generateMorpheusRibbonPath(0, pathOptions);
-    ribbonBaseRef.current?.setAttribute('d', openingPose);
-    ribbonTraceRef.current?.setAttribute('d', openingPose);
-    ribbonTrace2Ref.current?.setAttribute('d', openingPose);
-    echoRefs.current.forEach((echoPath) => echoPath?.setAttribute('d', openingPose));
-
-    if (prefersReducedMotion()) return;
 
     // Ten path rebuilds plus two Gaussian-blur filter passes is far too much
     // to run every vsync; 30fps is indistinguishable here and halves the bill.
@@ -272,6 +272,7 @@ export function MorpheusRibbonAnimation({
     echoPhaseStep,
     perspective,
     poseDelaySeconds,
+    reducedMotion,
     stepsPerWrap,
     sweepDurationSeconds,
     wrapCount,
@@ -319,6 +320,7 @@ export function MorpheusRibbonAnimation({
                   ref={(el) => {
                     echoRefs.current[i] = el;
                   }}
+                  d={openingPose}
                   fill="none"
                   stroke={`url(#${baseGradientId})`}
                   strokeWidth={sw.toFixed(2)}
@@ -333,6 +335,7 @@ export function MorpheusRibbonAnimation({
           </g>
           <path
             ref={ribbonBaseRef}
+            d={openingPose}
             fill="none"
             stroke={`url(#${baseGradientId})`}
             strokeWidth={0.55}
@@ -344,6 +347,7 @@ export function MorpheusRibbonAnimation({
           />
           <path
             ref={ribbonTraceRef}
+            d={openingPose}
             fill="none"
             stroke={`url(#${traceGradientId})`}
             strokeWidth={1.2}
@@ -355,6 +359,7 @@ export function MorpheusRibbonAnimation({
           />
           <path
             ref={ribbonTrace2Ref}
+            d={openingPose}
             fill="none"
             stroke={`url(#${traceGradientId})`}
             strokeWidth={0.8}
