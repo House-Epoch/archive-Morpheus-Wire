@@ -1,0 +1,73 @@
+{
+  "nodes": [
+    {
+      "cid": "cut_0002",
+      "tags": {
+        "wave": "4",
+        "kind": "compose",
+        "scope": "trailer",
+        "authored_by": "cuts_agent"
+      },
+      "movement": "promise",
+      "order": 2,
+      "shot": [
+        {
+          "chr_id": "chr_0031",
+          "mov_id": "mov_chr_0031_0001",
+          "phase": "execution",
+          "cast_present": [
+            "cast_ren"
+          ],
+          "withholds": "the man on the other side of the counter — the frame ends at the counter's edge and nobody is standing there yet",
+          "misleads": "that the book is being handed over, because the hand is still moving when the shot ends",
+          "duration_feel": "a flash, cut on the sound of the clasp"
+        },
+        {
+          "chr_id": "chr_0034",
+          "mov_id": "mov_chr_0034_0001",
+          "phase": "aftermath",
+          "cast_present": [],
+          "dlg_id": "dlgx_chr_0034_0001",
+          "withholds": "when this is; nothing in the frame dates it to twenty years back",
+          "misleads": "that the wall came down tonight, in the weather the previous shot established",
+          "duration_feel": "a hold — long enough that the audience starts looking for a person in it"
+        },
+        {
+          "chr_id": "chr_0032",
+          "mov_id": "mov_chr_0031_0001",
+          "phase": "aftermath",
+          "cast_present": [
+            "cast_ren",
+            "cast_sett"
+          ],
+          "dlg_id": "dlg_0042",
+          "withholds": "what is in the book, which the trailer never shows and never will",
+          "misleads": "nothing — this is the shot that pays for the two before it",
+          "duration_feel": "a breath, and then out on the line"
+        }
+      ],
+      "edges": [
+        {
+          "to": "chr_0031",
+          "type": "cites",
+          "evidence": "the ledger set down",
+          "span": [
+            412,
+            428
+          ]
+        },
+        {
+          "to": "chr_0032",
+          "type": "cites",
+          "evidence": "the refusal",
+          "span": [
+            429,
+            437
+          ]
+        }
+      ]
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}

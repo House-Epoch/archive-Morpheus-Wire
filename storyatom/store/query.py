@@ -1,0 +1,430 @@
+"""The questions worth asking the store, and none of them scores anything.
+
+`registry` is the payload query: one namespace, complete, in an order that does
+not move between two calls in the same wave. The wave's prefix is hashed, so an
+unstable sort here is a cache miss on every call in a fan-out.
+
+`dangling` is the highest-value query in the file. It finds every pointer with no
+declared target — and most of them are not edges. Agents write ids **bare in
+running text**, per canon §3, which is where a `cast_` that nobody declared
+actually shows up: inside a chrono bullet, inside a frame's description. So the
+scan reads node bodies and every string in their fields with `canon.find_cids`,
+and the wave-1/wave-2 omissions that used to be permanent and invisible surface
+as rows in a gate.
+
+`orphan_parents` is the one pointer `dangling` cannot see, and it sits here for
+that reason. An owned id names its parent **inside itself** — `subloc_harbour_office`
+says `loc_harbour` — so a sub-location minted with its owner segment missing,
+`subloc_sunroot_shelf`, points at a `loc_sunroot` that appears in no edge, no
+field and no body. There is nothing for `dangling` to scan and nothing for
+`canon.validate` to object to: the string is well-formed, and no string can know
+that "sunroot" is not a place. Only the graph knows, which is why the question is
+put to the store rather than to the harness — the harness reads artifacts and is
+not a gate, and a claimed parent that is absent is a protocol fact the gate
+should carry beside the dangling pointers it already carries. It reports and
+renames nothing.
+
+`unclaimed_rows` is the coverage check, arrived at by reading extents rather than
+counting them. Nobody asserts that chrono emitted enough events; the source rows
+that no extent-emitting node claims are simply listed.
+
+`blast_radius` is the only classifier here, and it classifies a *report*, never
+content. Its worked example is the design's own: make Ren late thirties, and her
+states are possibly wrong, the frames citing those states are stale, her arc is
+possibly wrong, and two relations are unaffected.
+
+Edge direction. Every agent writes its edges from the node it is minting to the
+node it read — `frame_scene_0012_0003 cites state_ren_oilskin`, `state_ren_oilskin
+belongs_to cast_ren`. So the dependents of a node are the edges pointing **at**
+it, and that is the direction both `blast_radius` and `mark_stale` walk.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from storyatom import canon
+from storyatom.intake.span import Span, find_spans
+from storyatom.store.db import ANY_SCOPE, Node, Scope, Store, iter_strings
+
+if TYPE_CHECKING:  # the run's configuration, never a dependency of a query
+    from storyatom.policy import RunPolicy
+
+__all__ = [
+    "EXTENT_PREFIXES",
+    "POSSIBLY_WRONG",
+    "STALE",
+    "UNAFFECTED",
+    "VERDICT_BY_EDGE",
+    "Dangling",
+    "Impact",
+    "OrphanParent",
+    "blast_radius",
+    "dangling",
+    "gated_namespace_rows",
+    "gated_namespaces",
+    "orphan_parents",
+    "owner_slugs",
+    "registry",
+    "unclaimed_rows",
+]
+
+STALE = "stale"
+POSSIBLY_WRONG = "possibly_wrong"
+UNAFFECTED = "unaffected"
+
+# Context Assembly §7 splits every coordinate into two kinds. An **extent** says
+# the thing is here — dialogue, chrono, staging — and the range *is* the item.
+# **Evidence** says I read this from here — cultures, lore, themes, relations —
+# and the range is what a claim rests on. Only extents can claim source, so only
+# these namespaces are read for coverage. A theme resting on r0412 does not make
+# r0412 covered.
+EXTENT_PREFIXES: tuple[str, ...] = ("dlg_", "chr_", "mov_")
+
+# What a change to a node does to the things pointing at it. The keys are the
+# edge vocabulary the contract names; anything outside it lands on the default,
+# which is `possibly_wrong` because "we do not know" reads as "look at this",
+# never as "fine".
+VERDICT_BY_EDGE: dict[str, str] = {
+    # The dependent reproduced something from the node. Whatever it copied is now
+    # a copy of an older version, which is what stale means.
+    "cites": STALE,
+    "depicts": STALE,
+    "delivers": STALE,
+    # Authored *for* the node as it was. Still true, possibly no longer right.
+    "belongs_to": POSSIBLY_WRONG,
+    "owns": POSSIBLY_WRONG,
+    # Presence does not depend on the node's fields. Ren is in the scene whatever
+    # her age, and a relation between two people survives one of them ageing.
+    "participates_in": UNAFFECTED,
+    "appears_in": UNAFFECTED,
+}
+DEFAULT_VERDICT = POSSIBLY_WRONG
+
+_RANK = {UNAFFECTED: 0, POSSIBLY_WRONG: 1, STALE: 2}
+
+
+@dataclass(frozen=True)
+class Dangling:
+    """A pointer with nothing at the other end."""
+
+    cid: str          # the id no node declares
+    source_cid: str   # the node the pointer was written on
+    where: str        # "edge_to" | "edge_from" | "field" | "body"
+    detail: str       # the edge type, or the dotted path to the field
+
+
+@dataclass(frozen=True)
+class OrphanParent:
+    """An owned id whose parent, spelled inside the id, no node declares."""
+
+    cid: str          # the owned id, exactly as the agent wrote it
+    owner_cid: str    # the parent it claims, read back out of the id
+    authored_by: str  # who minted it, so the report has somebody to name
+
+
+@dataclass(frozen=True)
+class Impact:
+    cid: str
+    hops: int
+    edge_type: str
+    verdict: str      # "stale" | "possibly_wrong" | "unaffected"
+
+
+def registry(store: Store, prefix: str, *, scope: str | None = None) -> list[Node]:
+    """Every current node in one namespace, in a deterministic order.
+
+    Ordinal namespaces sort by their ordinal, named and owned ones by cid. An id
+    an agent wrote malformed still appears — it sorts after the well-formed ones
+    by its raw cid rather than being dropped for being unreadable, because a
+    dropped registry entry is an entity that silently stops existing.
+
+    **An owned sequence sorts by cid and that is still delivery order.**
+    `frame_scene_0002_0001` is a scene id followed by a zero-padded position
+    inside it, and the scene id is itself a zero-padded ordinal in delivery
+    order, so sorting the text sorts by scene and then by position — which is
+    the walk wave 7's four lenses read continuity along. The node's own
+    `delivery_order` field is the agent's statement of the same thing and is not
+    consulted here: a sort that depended on a field would silently reorder the
+    piece around a value one agent wrote oddly, and the id is always present.
+
+    `scope` includes the scope-independent nodes. Waves 0–3.5 write `scope=None`
+    and a comic run reads all of them; a filter on equality alone would hand
+    `page_agent` an empty cast.
+    """
+    nodes = store.nodes(prefix=prefix)
+    if scope is not None:
+        nodes = [n for n in nodes if n.scope is None or n.scope == scope]
+    namespace = canon.namespace_for(prefix)
+    if namespace is not None and namespace.form == canon.ORDINAL:
+        return sorted(nodes, key=_ordinal_key)
+    return sorted(nodes, key=lambda n: n.cid)
+
+
+def _ordinal_key(node: Node) -> tuple[int, int, str]:
+    parsed = canon.parse(node.cid)
+    if parsed is None or parsed.ordinal is None:
+        return (1, 0, node.cid)
+    return (0, parsed.ordinal, node.cid)
+
+
+def dangling(store: Store) -> list[Dangling]:
+    """Every edge and every inline id pointing at a cid no node declares.
+
+    Reports; never repairs. The permanent wave-1/wave-2 omissions live here — a
+    `cast_` in a chrono bullet that `cast_agent` never declared is a person who
+    will otherwise be missing from the finished piece with nothing to say so.
+
+    Measured against `known_handles`, so a pointer at an id a rename retired is
+    not reported: it resolves, which is the whole point of `cid_history`.
+    """
+    known = store.known_handles()
+    found: list[Dangling] = []
+
+    for edge in store.edges():
+        if edge.to_cid not in known:
+            found.append(Dangling(edge.to_cid, edge.from_cid, "edge_to", edge.type))
+        if edge.from_cid not in known:
+            found.append(Dangling(edge.from_cid, edge.to_cid, "edge_from", edge.type))
+
+    for node in store.nodes():
+        seen: set[tuple[str, str, str]] = set()
+        for path, text in iter_strings(node.fields):
+            for _, _, cid in canon.find_cids(text):
+                if cid in known:
+                    continue
+                key = ("field", path, cid)
+                if key in seen:
+                    continue
+                seen.add(key)
+                found.append(Dangling(cid, node.cid, "field", path))
+        for _, _, cid in canon.find_cids(node.body):
+            if cid in known:
+                continue
+            key = ("body", "", cid)
+            if key in seen:
+                continue
+            seen.add(key)
+            found.append(Dangling(cid, node.cid, "body", ""))
+    return found
+
+
+def owner_slugs(store: Store) -> dict[str, frozenset[str]]:
+    """`{owner prefix: the slugs declared under it}` — where an owned id splits.
+
+    The registry that turns a guess into a reading. Without it `canon.parse`
+    splits an owned name at its first underscore, so `state_ren_smith_oilskin`
+    is owner `ren` and `subloc_high_forest_sunroot_shelf` is owner `high` — and
+    a caller checking those against the graph reports two thirds of a healthy
+    run as broken. The store holds every parent that was actually declared, so
+    the split is read off the graph rather than assumed from punctuation.
+
+    Every handle, not every current cid: a parent that has been renamed still
+    answers to what it was called, and a child minted before the rename is not
+    an orphan.
+    """
+    found: dict[str, set[str]] = {}
+    for node in store.nodes():
+        for handle in node.handles:
+            namespace = canon.namespace_for(handle)
+            if namespace is None:
+                continue
+            slug = handle[len(namespace.prefix):]
+            if slug:
+                found.setdefault(namespace.prefix, set()).add(slug)
+    return {prefix: frozenset(slugs) for prefix, slugs in found.items()}
+
+
+def orphan_parents(store: Store) -> list[OrphanParent]:
+    """Every owned id that names a parent no node declares.
+
+    **The pointer `dangling` cannot see.** An owned id carries its parent in its
+    own string, so an id minted without its owner segment points at something
+    that appears nowhere else — `subloc_sunroot_shelf` claims a `loc_sunroot`
+    that is in no edge, no field and no body, and the live run that produced
+    this query minted ten sub-locations that way. `canon.validate` passes every
+    one of them, and it is right to: the string is well-formed and no string can
+    know that "sunroot" is not a place. Only the graph knows.
+
+    **A protocol fact, not a judgment.** The id claims a parent; the parent is
+    absent. Nothing here renames the child, invents the parent, re-points an
+    edge or drops a row. It is the same kind of statement `dangling` makes,
+    about the one pointer that is written inside an identity rather than beside
+    it.
+
+    Measured against `known_handles`, so a child pointing at the name a parent
+    used to have resolves, exactly as a dangling check does.
+
+    Silent about two things on purpose. An id `canon.parse` cannot read is
+    malformed, and `validate` already says so — claiming a parent for it here
+    would be a second, worse opinion about a broken string. And an owned
+    namespace whose parent's namespace is a property of the run rather than of
+    the table still reports, because an owned sequence spells its parent whole:
+    `frame_scene_0002_0001` names `scene_0002` and either that scene is in the
+    graph or it is not.
+    """
+    known = store.known_handles()
+    slugs = owner_slugs(store)
+    found: list[OrphanParent] = []
+    for node in store.nodes():
+        namespace = canon.namespace_for(node.cid)
+        if namespace is None or namespace.form != canon.OWNED:
+            continue
+        parsed = canon.parse(
+            node.cid, owner_slugs=slugs.get(namespace.owner_prefix or "", ())
+        )
+        if parsed is None or not parsed.owner_cid:
+            continue
+        if parsed.owner_cid in known:
+            continue
+        found.append(
+            OrphanParent(
+                cid=node.cid,
+                owner_cid=parsed.owner_cid,
+                authored_by=node.authored_by,
+            )
+        )
+    return sorted(found, key=lambda row: (row.owner_cid, row.cid))
+
+
+def unclaimed_rows(
+    store: Store,
+    total_rows: int,
+    *,
+    extent_prefixes: Sequence[str] = EXTENT_PREFIXES,
+) -> list[tuple[int, int]]:
+    """The stretches of source no extent-emitting node claims.
+
+    Every coordinate an extent-emitting node writes is read as a claim on those
+    rows — in its fields, in its body, and on its outgoing edges. There is no
+    special field name to get right and nothing counts anything: coverage is the
+    complement of what was claimed.
+
+    Ranges come back inclusive and in row order. A range written backwards still
+    claims the rows between its endpoints; reading it that way is not the same as
+    rewriting the span, which stays exactly as the agent wrote it.
+    """
+    if total_rows <= 0:
+        return []
+    claimed = bytearray(total_rows + 1)
+
+    for prefix in extent_prefixes:
+        for node in store.nodes(prefix=prefix):
+            for _, text in iter_strings(node.fields):
+                _claim(claimed, find_spans(text), total_rows)
+            _claim(claimed, find_spans(node.body), total_rows)
+            for edge in store.edges_from(node.cid):
+                if edge.span_from is not None and edge.span_to is not None:
+                    _claim(claimed, [Span(edge.span_from, None, edge.span_to, None)], total_rows)
+
+    gaps: list[tuple[int, int]] = []
+    start: int | None = None
+    for row in range(1, total_rows + 1):
+        if claimed[row]:
+            if start is not None:
+                gaps.append((start, row - 1))
+                start = None
+        elif start is None:
+            start = row
+    if start is not None:
+        gaps.append((start, total_rows))
+    return gaps
+
+
+def _claim(claimed: bytearray, spans: Iterable[Span], total_rows: int) -> None:
+    for span in spans:
+        lo, hi = sorted((span.r_from, span.r_to))
+        for row in range(max(1, lo), min(total_rows, hi) + 1):
+            claimed[row] = 1
+
+
+def gated_namespaces(policy: "RunPolicy") -> tuple[str, ...]:
+    """The prefixes this run's freedom tier forbade a call in. Empty above STRICT.
+
+    Derived from `AgentSpec.freedom_gated` rather than spelled `dlgx_` here, so a
+    second gated wave is covered the day somebody adds one. Imported inside the
+    function because `waves/` imports this module: the roster is dispatch
+    information and the store does not depend on it at import time.
+    """
+    if policy.runs_freedom_gated():
+        return ()
+    from storyatom.waves.spec import AGENTS
+
+    return tuple(
+        prefix
+        for spec in AGENTS.values()
+        if spec.freedom_gated
+        for prefix in spec.namespaces
+    )
+
+
+def gated_namespace_rows(store: Store, policy: "RunPolicy") -> list[Node]:
+    """Every current node minted in a namespace this run's freedom tier gated shut.
+
+    A ROW COUNT THAT REPORTS. It never deletes a node, never marks one stale and
+    never reads a line — which is what keeps it inside constraint 1 even though at
+    first glance it looks like code judging output. Under STRICT the gated wave is
+    not called at all: `agents_for("3.2", policy)` returns an empty list, no
+    payload is built and no model is asked. So a row in `dlgx_` under STRICT is
+    not a line the code disliked; it is proof that a wave which should never have
+    run, ran. That is a fact about the machinery, exactly like a `prefix_hash`
+    mismatch, and reporting it requires no opinion about the words.
+
+    Above STRICT the list is empty because nothing is gated — not because
+    everything passed.
+
+    What to do about a row here is a human's call at the gate. Nothing in the
+    mechanical layer touches them.
+    """
+    found: list[Node] = []
+    for prefix in gated_namespaces(policy):
+        found.extend(store.nodes(prefix=prefix))
+    return sorted(found, key=lambda node: node.cid)
+
+
+def blast_radius(
+    store: Store, cid: str, *, max_hops: int = 4, scope: Scope = ANY_SCOPE
+) -> list[Impact]:
+    """What a change to this node reaches, classified per hop.
+
+    Breadth-first over the edges pointing at the node, so the nearest reading of
+    a dependent is the one reported. Traversal stops at an `unaffected` node:
+    nothing behind something a change does not reach is reached through it.
+
+    The node itself is not an impact. It is the thing that changed.
+
+    `scope` says which medium's node changed, and it is only read to resolve the
+    origin handle. The walk itself cannot be scoped: `edges` is keyed on cid with
+    no scope column, so where two media hold one handle the dependents of both
+    come back together. That is the graph as it is stored, reported rather than
+    narrowed to whichever half looked likelier.
+    """
+    origin_node = store.node(cid, scope=scope)
+    origin = cid if origin_node is None else origin_node.cid
+    impacts: dict[str, Impact] = {}
+    frontier: list[str] = [origin]
+
+    for hop in range(1, max(0, max_hops) + 1):
+        arrivals: dict[str, Impact] = {}
+        for target in frontier:
+            for edge in store.edges_to(target):
+                dependent = edge.from_cid
+                if dependent == origin or dependent == target or dependent in impacts:
+                    continue
+                verdict = VERDICT_BY_EDGE.get(edge.type, DEFAULT_VERDICT)
+                standing = arrivals.get(dependent)
+                # Two edges can reach one node on the same hop. The stronger
+                # reading wins, so a node that is both cited and merely present
+                # is reported as cited.
+                if standing is None or _RANK[verdict] > _RANK[standing.verdict]:
+                    arrivals[dependent] = Impact(dependent, hop, edge.type, verdict)
+        if not arrivals:
+            break
+        impacts.update(arrivals)
+        frontier = [c for c, impact in arrivals.items() if impact.verdict != UNAFFECTED]
+        if not frontier:
+            break
+
+    return sorted(impacts.values(), key=lambda i: (i.hops, i.cid))

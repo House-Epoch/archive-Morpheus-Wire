@@ -1,0 +1,37 @@
+{
+  "nodes": [
+    {
+      "cid": "aes_main",
+      "tags": {
+        "wave": "1",
+        "kind": "interpret",
+        "scope": "full-feature",
+        "authored_by": "aesthetic_agent"
+      },
+      "register": "A working harbour in late autumn, shot the way a ledger is kept — flat, legible, unglamorous, and every surface showing the weather it has stood in.",
+      "references": [
+        {
+          "name": "Dutch genre painting",
+          "borrows": "a single window as the only light source, and the willingness to leave two thirds of the room dark"
+        },
+        {
+          "name": "British dock photography of the 1890s",
+          "borrows": "people photographed at their work rather than arranged for the plate; the camera at chest height and never moving"
+        }
+      ],
+      "period_characteristics": "Everything is made and shows it. Wrought iron with hammer marks still in it, glass with a green cast and a wave through it, printed forms set in metal type and inked unevenly, rope laid by hand. Paint is applied thickly and chips to bare wood rather than to primer.",
+      "advancements": "Sail and oar; horse and handcart on land. Oil and tallow for light, coal for heat. Letterpress for anything official, ink and pen for everything else. Iron fastenings, tarred canvas, no wire, no engine anywhere in the piece.",
+      "principles": [
+        "salt gets into everything and nothing here is more than a season from ruin, so every object is either recently tarred or visibly going",
+        "a message travels no faster than a person, so a room where a decision is made is the only room where it can be argued with",
+        "light is bought by the hour and nobody wastes it — work stops when it goes"
+      ],
+      "medium_affordances": "The register survives a moving camera badly and a static one well. Hold shots; let people leave frame rather than following them.",
+      "restraint": "This look refuses shallow focus — the background is always legible. It refuses saturated skies; the sky is a value, not a colour. It refuses rim light on anybody, ever, including the two night interiors where it would be easiest.",
+      "evidence": ["r0006-r0031", "r0412-r0428", "r1204-r1219"],
+      "kind": "implied"
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}

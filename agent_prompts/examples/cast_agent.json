@@ -1,0 +1,101 @@
+{
+  "nodes": [
+    {
+      "cid": "cast_ren",
+      "tags": {
+        "wave": "2",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "cast_agent"
+      },
+      "name": "Ren",
+      "aliases": [
+        {"expression": "Ren", "first_seen": "r0009"},
+        {"expression": "the harbourmaster", "first_seen": "r0014"},
+        {"expression": "the man from the office", "first_seen": "r0421"},
+        {"expression": "you", "first_seen": "r0460"}
+      ],
+      "first_seen": "r0009",
+      "genotype": "spc_human",
+      "station": "harbourmaster; keeps the quay accounts and the tide book",
+      "role": "protagonist",
+      "ages": ["age_ren_grown"],
+      "states": [
+        {
+          "name": "in the rain after the squall",
+          "age": "age_ren_grown",
+          "cause": "walked the length of the sea wall in weather to reach the counting house"
+        },
+        {
+          "name": "at the desk before dawn",
+          "age": "age_ren_grown",
+          "cause": "has not been to bed; the tide book is open and the lamp is nearly out"
+        }
+      ],
+      "pitch": "low, and it does not move much",
+      "timbre": "gravelled, with breath audible under it",
+      "tone": "flat when nothing is pressing on it — not cold, just level",
+      "delivery": "finishes every sentence, however long it takes, and does not raise his voice to be finished",
+      "disposition": "walks into a room and puts something down before he speaks",
+      "under_pressure": "gets slower and more precise; the flatness becomes deliberate",
+      "wants": "the accounts to come out, and to be the one who closed them",
+      "avoids": "being thanked; changes the subject to the weather or the tide",
+      "moral_line": "will not call a debt in front of a man's family, whatever it costs him to wait",
+      "humour": "dry, rare, and always at his own expense",
+      "tells": "sets both hands flat on a surface before he says the thing he came to say",
+      "contradiction": "keeps the most exact accounts on the quay and has never once collected on his own",
+      "edges": [
+        {"to": "spc_human", "type": "belongs_to"},
+        {"to": "cul_harbour_idiom", "type": "belongs_to", "evidence": "offers the left hand at r0417"}
+      ]
+    },
+    {
+      "cid": "age_ren_grown",
+      "tags": {
+        "wave": "2",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "cast_agent"
+      },
+      "stage": "adult",
+      "build": "Heavy through the shoulders and forearms from thirty years of warps and winch handles, gone a little thick at the waist. Stands square and does not shift his weight.",
+      "height": "A hand taller than most men on the quay, which he stoops slightly to undo.",
+      "face": "Long, weathered to a permanent brick colour above the collar line and white below it. Deep-set eyes, a nose broken once and set badly, a jaw that reads set even at rest.",
+      "hair": "Iron grey, cut short by someone who was not a barber, receding at the temples.",
+      "marks": "A white rope scar across the back of the right hand, from the base of the little finger to the wrist. Two fingers of that hand do not straighten.",
+      "edges": [
+        {"to": "cast_ren", "type": "belongs_to"},
+        {"to": "spc_human", "type": "cites", "evidence": "the adult stage as species_agent declared it"}
+      ]
+    },
+    {
+      "cid": "xtr_clerk_2",
+      "tags": {
+        "wave": "2",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "cast_agent"
+      },
+      "label": "the second clerk",
+      "appearance": "Young, thin through the shoulders, ink to the second knuckle on both hands. Wears the good coat of the formal register badly, as though it were handed to him that morning.",
+      "place": {"expression": "the counting house", "first_seen": "r0413"},
+      "from_crowd": "crd_quay_morning"
+    },
+    {
+      "cid": "crd_quay_morning",
+      "tags": {
+        "wave": "2",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "cast_agent"
+      },
+      "label": "the quay at the morning tide",
+      "appearance": "Working register throughout — tarred oilskins, sea boots turned down, caps pulled low. Overwhelmingly men between twenty and fifty with a scatter of children carrying. Everyone is moving toward the water and nobody is standing still.",
+      "place": {"expression": "the quay", "first_seen": "r0011"},
+      "occasion": "the morning tide, six days in seven",
+      "scale": "a street"
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}

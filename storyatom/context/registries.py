@@ -1,0 +1,269 @@
+"""Registries as an agent reads them: complete, in an order that does not move.
+
+Two properties, and both of them are load-bearing.
+
+**Complete.** A registry is never summarised, never truncated, never "the top N",
+never relevance-ranked. Standing rule 2 tells an agent that if an entity is not in
+the registry it does not exist — so a registry this module shortened would make
+that sentence a lie, and the agent would correctly conclude that a person it
+cannot see is a person who is not in the story. Slicing may not rank. Focus comes
+from the ask at segment 10, not from omission here.
+
+**Deterministic.** The wave payload is hashed and the runner asserts that every
+call in a fan-out reports the same `prefix_hash`. A set iterated in whatever order
+it happened to hash in is a payload that differs between two calls a millisecond
+apart, and the symptom is not a wrong answer — it is a run that costs ten times
+what it should, forever, with nothing to report. `store.query.registry` supplies
+the order: ordinal namespaces by ordinal, named and owned ones by cid.
+
+Which segments a wave gets follows one rule, and the whole of Context Assembly §1
+falls out of it: **a registry carries only namespaces minted by waves strictly
+earlier than this one.** That gives §1's gates exactly — the dialogue extract from
+wave 3, the wave-3 registries from wave 3.5, the cut so far from wave 5 — and it
+is also what keeps a fan-out's prefix stable, because an agent never reads a
+namespace it is in the middle of writing. `arc_agent` fanning out per character
+would otherwise see the arcs its own earlier calls had just written, and every
+call after the first would miss the cache.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from storyatom import canon
+from storyatom.context.assembly import (
+    SEG_CUT,
+    SEG_DIALOGUE,
+    SEG_LENSES,
+    SEG_WAVE1,
+    SEG_WAVE2,
+    Segment,
+    wave_number,
+)
+from storyatom.store.db import Node, Store
+from storyatom.store.query import registry
+
+__all__ = [
+    "CUT_PREFIXES",
+    "DIALOGUE_PREFIXES",
+    "WAVE_1_PREFIXES",
+    "WAVE_2_PREFIXES",
+    "WAVE_3_5_PREFIXES",
+    "WAVE_3_PREFIXES",
+    "serialize",
+    "wave_registries",
+]
+
+
+def _minted_at(wave: str) -> tuple[str, ...]:
+    """Every namespace Canon §6 gives this wave, in the canon's own order.
+
+    Derived rather than transcribed, so a prefix added to `canon.NAMESPACES`
+    reaches the payload without anyone remembering to add it here twice.
+    """
+    return tuple(p for p, ns in canon.NAMESPACES.items() if ns.wave == wave)
+
+
+WAVE_1_PREFIXES: tuple[str, ...] = _minted_at("1")        # aes_ vis_ cul_ spc_
+WAVE_2_PREFIXES: tuple[str, ...] = _minted_at("2")        # cast_ age_ xtr_ crd_ loc_ …
+
+# Segment 4b carries TWO registries and never merges them. `dlg_` is what the
+# source said; `dlgx_` is what dlgx_agent authored at wave 3.2 where the source
+# only narrated. They are serialized as separate blocks, in that order, because
+# collapsing them is the one thing that would make the second namespace
+# pointless: a coverage read over a merged list counts invented lines as source
+# coverage, and a STRICT run can no longer be checked by reading whether a
+# namespace that should be empty is empty.
+#
+# `dlgx_` carries wave "3.2", so `_available` admits it from wave 3.5 on and no
+# earlier — dlgx_agent does not read its own registry, and every agent from 3.5
+# reads dialogue as evidence. Under STRICT the wave is not called, the namespace
+# is empty, and 4b is exactly what it was before.
+DIALOGUE_PREFIXES: tuple[str, ...] = _minted_at("2.5") + ("dlgx_",)
+
+WAVE_3_PREFIXES: tuple[str, ...] = _minted_at("3")        # chr_ lane_ rel_ fac_ nar_ …
+WAVE_3_5_PREFIXES: tuple[str, ...] = _minted_at("3.5")    # arc_ vw_ mov_ state_
+
+# The cut so far: the containers waves 4 and 5 author. `frame_` is deliberately
+# not here. A frame is the per-chunk subject of waves 6 and 7 and arrives in the
+# slice at segment 9; a full frame registry in the shared prefix would be the
+# largest object in the system repeated on every call, and Context Assembly §2
+# asks wave 7 for *the chunk's* frames, not for all of them.
+CUT_PREFIXES: tuple[str, ...] = _minted_at("4") + _minted_at("5")
+
+
+@dataclass(frozen=True)
+class _RegistrySegment:
+    index: float
+    name: str
+    title: str
+    after: str                 # the wave this segment first appears past
+    prefixes: tuple[str, ...]
+
+
+# Context Assembly §1, rows 3 through 6.
+_SEGMENTS: tuple[_RegistrySegment, ...] = (
+    _RegistrySegment(
+        SEG_WAVE1, "wave-1 registries", "WAVE-1 REGISTRIES — the ground",
+        "1", WAVE_1_PREFIXES,
+    ),
+    _RegistrySegment(
+        SEG_WAVE2, "wave-2 registries", "WAVE-2 REGISTRIES — the entities",
+        "2", WAVE_2_PREFIXES,
+    ),
+    _RegistrySegment(
+        SEG_DIALOGUE, "dialogue_extract",
+        "DIALOGUE — `dlg_` is what the source said · `dlgx_` is what was "
+        "authored at wave 3.2. Two registries, never one list",
+        "2.5", DIALOGUE_PREFIXES,
+    ),
+    # §1 calls this "wave-3 registries". It also carries wave 3.5's four
+    # namespaces from wave 4 on, because §1 gives them no segment of their own and
+    # `mov_`, `vw_` and `state_` are load-bearing for waves 4, 6 and 7 in §2. The
+    # index is unchanged, so nothing that reads a segment by number is affected.
+    _RegistrySegment(
+        SEG_LENSES, "wave-3 registries", "LENS REGISTRIES — the blind readings",
+        "3", WAVE_3_PREFIXES + WAVE_3_5_PREFIXES,
+    ),
+    _RegistrySegment(
+        SEG_CUT, "the cut so far", "THE CUT SO FAR", "4", CUT_PREFIXES,
+    ),
+)
+
+_COMPLETE_NOTE = (
+    "These registries are complete. Nothing has been summarised, ranked, "
+    "shortened or left out — if an entity is not here, no agent declared it."
+)
+
+
+def wave_registries(store: Store, wave: str, *, scope: str | None) -> list[Segment]:
+    """Segments 3, 4, 4b, 5 and 6 for one wave, per Context Assembly §1.
+
+    A segment whose wave has not been reached is absent rather than empty. At wave
+    1 nothing has been declared yet, and printing "cast_: nothing declared" to an
+    agent that runs before `cast_agent` exists would be telling it the cast is
+    empty rather than that it has not been read.
+    """
+    now = wave_number(wave)
+    segments: list[Segment] = []
+    for spec in _SEGMENTS:
+        if now <= wave_number(spec.after):
+            continue
+        prefixes = _available(spec.prefixes, now)
+        if not prefixes:
+            continue
+        body = serialize(store, prefixes, scope=scope)
+        segments.append(
+            Segment(
+                index=spec.index,
+                name=spec.name,
+                text=f"# {spec.title}\n{_COMPLETE_NOTE}\n\n{body}",
+                varies_by="wave",
+            )
+        )
+    return segments
+
+
+def _available(prefixes: Sequence[str], now: float) -> tuple[str, ...]:
+    """The prefixes minted strictly before this wave, in the order given.
+
+    A namespace canon leaves waveless cannot be placed by this rule and rides
+    with the segment that declares it. Nothing is waveless today — `dlgx_` was
+    the last one and it now carries 3.2 — but the branch stays, because a prefix
+    added without a wave should reach a payload rather than silently vanish from
+    every one.
+    """
+    kept: list[str] = []
+    for prefix in prefixes:
+        namespace = canon.NAMESPACES.get(prefix)
+        if namespace is None or not namespace.wave:
+            kept.append(prefix)
+            continue
+        if wave_number(namespace.wave) < now:
+            kept.append(prefix)
+    return tuple(kept)
+
+
+def serialize(store: Store, prefixes: Sequence[str], *, scope: str | None) -> str:
+    """Every current node in these namespaces, in the payload form.
+
+    One block per namespace, in the order the prefixes were given, nodes in the
+    order `store.query.registry` puts them. Two calls with the same store produce
+    the same bytes.
+    """
+    return "\n\n".join(_block(store, prefix, scope=scope) for prefix in prefixes)
+
+
+# --------------------------------------------------------------------------- #
+# Rendering one namespace
+# --------------------------------------------------------------------------- #
+
+def _block(store: Store, prefix: str, *, scope: str | None) -> str:
+    nodes = registry(store, prefix, scope=scope)
+    lines = [_heading(prefix, len(nodes))]
+    if not nodes:
+        # Said out loud, because standing rule 2 makes an empty registry a claim:
+        # nobody declared one, as against nobody having been asked yet.
+        lines.append("  (nothing declared in this namespace)")
+        return "\n".join(lines)
+    for node in nodes:
+        lines.extend(_node_lines(node))
+    return "\n".join(lines)
+
+
+def _heading(prefix: str, count: int) -> str:
+    namespace = canon.NAMESPACES.get(prefix)
+    if namespace is None:
+        # Reported, not repaired. A prefix outside §6 still gets its block so the
+        # nodes under it stay visible.
+        return (
+            f"## {prefix} — {count} declared — "
+            f"no namespace in Canon and Naming v1.5 §6 owns this prefix"
+        )
+    wave = namespace.wave or "unassigned"
+    return f"## {prefix} — {namespace.agent}, wave {wave} — {count} declared"
+
+
+def _node_lines(node: Node) -> list[str]:
+    """One node: its id, then the fields exactly as the agent wrote them.
+
+    Field order is the agent's own. Sorting would make two renderings of one node
+    differ for no reason a reader could see, and the order an agent chose is
+    itself a reading of the source. The guid never appears — canon §1 is explicit
+    that it belongs to the store and never to a prompt.
+    """
+    lines = [node.cid]
+    if node.cid_history:
+        # A handle a rename retired still resolves, and prose written against it
+        # is still in the graph. An agent that meets the old id in a body needs to
+        # know what it now points at.
+        lines.append(f"  cid_history: {_json(node.cid_history)}")
+    if node.stale:
+        # The one mechanical flag in the system, and it moves rather than judges:
+        # it says an upstream node changed under this one, not that this one is
+        # wrong.
+        lines.append(f"  stale: {node.stale_reason or 'an upstream node changed'}")
+    for key, value in node.fields.items():
+        lines.extend(_field_lines(str(key), value))
+    if node.body:
+        lines.extend(_field_lines("body", node.body))
+    return lines
+
+
+def _field_lines(key: str, value: Any) -> list[str]:
+    """One field. Strings bare, everything else JSON, prose as a block."""
+    if isinstance(value, str):
+        if "\n" in value:
+            block = [f"  {key}: |-"]
+            block.extend("    " + line for line in value.split("\n"))
+            return block
+        return [f"  {key}: {value}"]
+    return [f"  {key}: {_json(value)}"]
+
+
+def _json(value: Any) -> str:
+    """Compact JSON with the key order left exactly as the agent wrote it."""
+    return json.dumps(value, ensure_ascii=False, sort_keys=False, default=str)

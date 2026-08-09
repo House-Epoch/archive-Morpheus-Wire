@@ -1,0 +1,46 @@
+{
+  "nodes": [
+    {
+      "cid": "spc_human",
+      "tags": {
+        "wave": "1",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "species_agent"
+      },
+      "name": "human",
+      "aliases": [
+        {"expression": "the harbour folk", "first_seen": "r0009"},
+        {"expression": "men of the quay", "first_seen": "r0041"}
+      ],
+      "baseline_form": "Adults stand between five and a half and six feet. Heavy through the shoulder and forearm and light through the leg — this is a population that pulls rather than walks. Skin weathered dark on the hands, face and neck and pale everywhere else, with the line at the collar and the wrist plainly visible. Hair worn short or bound; beards common on the men over forty and rare under. Hands are the distinguishing feature: broad, thickened at the palm, and marked with old rope burn.",
+      "variation": "Wide in height and colouring, narrow in build — a soft-bodied adult is rare enough to be remarked on and is drawn as an outsider.",
+      "lifespan": "Sixty is old here. The source names two men past it and treats both as remarkable.",
+      "life_stages": [
+        {
+          "stage": "child",
+          "marks": "unweathered throughout, hands unmarked, hair loose",
+          "boundary": "the first season worked on the water, at eleven or twelve"
+        },
+        {
+          "stage": "grown",
+          "marks": "the collar line and the wrist line established, hands thickened, bearing set forward from the hips",
+          "boundary": "no stated end; it runs until the body stops working"
+        },
+        {
+          "stage": "elder",
+          "marks": "the weathering evens out as the work stops, the shoulders drop, the hands stay",
+          "boundary": "stated as the year a man last goes out, not as an age"
+        }
+      ],
+      "capabilities": "Nothing beyond an ordinary human body.",
+      "limits": "Nothing beyond an ordinary human body — which in this world means a message travels at walking pace, a night crossing is a real risk, and cold water is fatal in under an hour. The source treats all three as facts everyone knows.",
+      "sensory": "Ordinary. The source repeatedly has people hear weather before they see it, which is habit rather than acuity.",
+      "reproduction_and_kinship": "Not established by the source beyond ordinary kinship, and so not stated here.",
+      "evidence": ["r0006-r0031", "r0104-r0118"],
+      "kind": "implied"
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}

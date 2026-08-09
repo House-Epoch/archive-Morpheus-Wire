@@ -1,0 +1,70 @@
+{
+  "nodes": [
+    {
+      "cid": "dlgx_chr_0031_0001",
+      "tags": {
+        "wave": "3.2",
+        "kind": "compose",
+        "scope": "full-feature",
+        "authored_by": "dlgx_agent",
+        "freedom": "balanced"
+      },
+      "speaker": "cast_ren",
+      "addressee": ["cast_sett"],
+      "text": "Eleven years.",
+      "chr_id": "chr_0031",
+      "exchange": 7,
+      "seq": 2,
+      "mode": "spoken",
+      "delivery": "quieter than his baseline and slower, laid down between the two quoted lines rather than over either of them",
+      "freedom": "balanced",
+      "evidence": ["r0425-r0428"],
+      "warrant": "The prose says he set the book down and named the number of years before Sett answered. It gives the number and does not give the line."
+    },
+    {
+      "cid": "dlgx_chr_0032_0001",
+      "tags": {
+        "wave": "3.2",
+        "kind": "compose",
+        "scope": "full-feature",
+        "authored_by": "dlgx_agent",
+        "freedom": "balanced"
+      },
+      "speaker": "cast_sett",
+      "addressee": ["cast_ren"],
+      "text": "I know what it is.",
+      "chr_id": "chr_0032",
+      "exchange": 7,
+      "seq": 3,
+      "mode": "spoken",
+      "delivery": "flat and fast, cutting in before the number has finished landing — a departure from his baseline, which trails",
+      "rewords": null,
+      "freedom": "balanced",
+      "evidence": ["r0429"],
+      "warrant": "The prose says he did not need to be told, immediately before the line it does quote."
+    },
+    {
+      "cid": "dlgx_chr_0032_0002",
+      "tags": {
+        "wave": "3.2",
+        "kind": "compose",
+        "scope": "full-feature",
+        "authored_by": "dlgx_agent",
+        "freedom": "balanced"
+      },
+      "speaker": "cast_ren",
+      "addressee": [],
+      "text": "He had not meant to say the number out loud.",
+      "chr_id": "chr_0032",
+      "exchange": 7,
+      "seq": 4,
+      "mode": "interior",
+      "delivery": "unspoken, level, the same flatness turned inward",
+      "freedom": "balanced",
+      "evidence": ["r0430"],
+      "warrant": "The prose reports that he regretted it as soon as it was out, in narration the extract already carries as dlg_0043's position but does not quote as a thought."
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}

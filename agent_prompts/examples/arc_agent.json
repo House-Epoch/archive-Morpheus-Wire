@@ -1,0 +1,47 @@
+{
+  "nodes": [
+    {
+      "cid": "arc_ren",
+      "tags": {
+        "wave": "3.5",
+        "kind": "interpret",
+        "scope": "full-feature",
+        "authored_by": "arc_agent"
+      },
+      "cast_id": "cast_ren",
+      "from": "Holds that keeping an exact account is the same thing as being owed, and that the two settle together. Believes his own record is the one reliable object on the quay.",
+      "to": "Holds that the record was for him rather than against Sett, and that it stopped being exact years before he noticed. Ends able to leave it shut, which he could not have done at the start.",
+      "turns": [
+        {
+          "chr_id": "chr_0032",
+          "what": "The offer is refused without being read, and he lets it be refused.",
+          "why": "It is the first time the record does not work, and he finds he is relieved rather than thwarted — which is information about himself he did not have."
+        },
+        {
+          "chr_id": "chr_0067",
+          "what": "He opens the book and finds his own hand has gone wrong in the eighth year.",
+          "why": "The exactness was the whole warrant for the eleven years. Without it he has been keeping an object, not a count, and every reason he gave himself collapses at once."
+        },
+        {
+          "chr_id": "chr_0089",
+          "what": "He lifts his hand off the ledger and leaves it on the counter.",
+          "why": "The change lands as an action rather than as a decision — he does the thing he could not have done in chr_0031, and the piece does not have him explain it."
+        }
+      ],
+      "relations_moved": ["rel_0114", "rel_0115"],
+      "standing_moved": [
+        {"rel_id": "rel_0121", "fac_id": "fac_pilots_company", "what": "Sett's seat stops being a thing Ren could take, because Ren stops being willing to take it."}
+      ],
+      "states_crossed": ["state_ren_walked_the_sea_wall", "state_ren_at_the_desk_before_dawn"],
+      "cost": "The eleven years, read back as time spent rather than time invested — and the version of himself who was the reliable one.",
+      "shape": "fall",
+      "visible": "Shown. state_ren_at_the_desk_before_dawn is the change on his body — he is in the same room as chr_0031 in the same coat, and the difference is entirely in what his hands do with the book.",
+      "edges": [
+        {"to": "cast_ren", "type": "belongs_to"},
+        {"to": "chr_0067", "type": "cites", "evidence": "the eighth-year entries in a hand that is not quite his", "span": [1655, 1671]}
+      ]
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}

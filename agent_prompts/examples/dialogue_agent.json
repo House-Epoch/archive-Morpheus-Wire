@@ -1,0 +1,63 @@
+{
+  "nodes": [
+    {
+      "cid": "dlg_0041",
+      "tags": {
+        "wave": "2.5",
+        "kind": "extract",
+        "scope": "full-feature",
+        "authored_by": "dialogue_agent"
+      },
+      "speaker": "cast_ren",
+      "addressee": ["cast_sett"],
+      "line": "It has been on the counter since the tide turned. Nobody is asking you to read it.",
+      "extent": [421, 424],
+      "mode": "spoken",
+      "attribution": "tagged",
+      "tone": "level, and deliberately so",
+      "delivery": "slow, finished, pitched under the noise from the quay rather than over it",
+      "overlaps": []
+    },
+    {
+      "cid": "dlg_0042",
+      "tags": {
+        "wave": "2.5",
+        "kind": "extract",
+        "scope": "full-feature",
+        "authored_by": "dialogue_agent"
+      },
+      "speaker": "cast_sett",
+      "addressee": ["cast_ren"],
+      "line": "Then leave it there.",
+      "extent": [429, 429],
+      "mode": "spoken",
+      "attribution": "alternation",
+      "tone": "clipped, and the first time in the scene he is short",
+      "delivery": "quiet, cut off at the end, said while already turning for the door",
+      "overlaps": []
+    },
+    {
+      "cid": "dlg_0043",
+      "tags": {
+        "wave": "2.5",
+        "kind": "extract",
+        "scope": "full-feature",
+        "authored_by": "dialogue_agent"
+      },
+      "speaker": "cast_ren",
+      "addressee": [],
+      "line": "He had kept the book for eleven years and had never once opened it in front of the man it was about.",
+      "extent": [431, 433],
+      "mode": "narration",
+      "voice_source": "selected",
+      "distance": "close",
+      "tense": "past, and it holds throughout",
+      "access": "Enters cast_ren freely — thought, memory, the reasons behind a silence. Never enters cast_sett, including the two scenes at r0891-r0940 and r1204-r1219 where Sett is the only person present and the prose stays outside his head.",
+      "attribution": "context",
+      "tone": "the same flatness he speaks with, turned inward",
+      "delivery": "unhurried, one clause laid after another"
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}

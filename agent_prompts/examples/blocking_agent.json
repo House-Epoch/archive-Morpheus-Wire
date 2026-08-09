@@ -1,0 +1,69 @@
+{
+  "patches": [
+    {
+      "cid": "frame_scene_0012_0001",
+      "field": "position",
+      "value": {
+        "positions": [
+          "cast_ren's right hand and forearm fill the lower half of frame, flat on the ledger's cover; the man himself is out of frame above",
+          "the counter runs off the left edge at the same height as the hand"
+        ],
+        "facing": "the hand is knuckles-to-camera, fingers pointing frame-right, which is the direction Ren is standing in",
+        "eyelines": [],
+        "screen_direction": "frame-right is toward Sett and toward the door for the whole of this chunk; nothing crosses",
+        "entrances_exits": [],
+        "proximity": ["the hand is close enough to camera that the ledger reads as arm's length from the viewer, not from Ren"],
+        "continuity_notes": "Opens the chunk. Nothing inherited."
+      }
+    },
+    {
+      "cid": "frame_scene_0012_0002",
+      "field": "position",
+      "value": {
+        "positions": [
+          "cast_sett alone behind the counter, centre frame, the counter's near edge dark across the bottom third",
+          "the shut door squared up behind his right shoulder"
+        ],
+        "facing": "turned three-quarters to camera-left, which is back toward Ren",
+        "eyelines": ["cast_sett looks camera-left and down, at the hand rather than at the ledger"],
+        "screen_direction": "held — Sett looks frame-left, Ren stands frame-right of him, and the two frames cut together",
+        "entrances_exits": [],
+        "proximity": ["the counter's width between them, which is the same distance the whole scene is played at"],
+        "continuity_notes": "The reverse of frame_scene_0012_0001. Ren's hand was frame-lower-left there and Sett looks frame-left here, so the eyelines match; the two must not be flipped in the cut."
+      }
+    },
+    {
+      "cid": "frame_scene_0012_0003",
+      "field": "position",
+      "value": {
+        "positions": [
+          "cast_sett across the counter, both hands flat on it, level with the lens",
+          "xtr_clerk_2 behind him and frame-right, half out of frame at the shoulder"
+        ],
+        "facing": "Sett square to camera; the clerk turned away, three-quarters from behind",
+        "eyelines": ["cast_sett looks down at his own hands and not up once"],
+        "screen_direction": "still frame-right toward the door; the low angle does not reverse it",
+        "entrances_exits": [],
+        "proximity": ["the clerk is two paces behind Sett and has been for the whole scene — close enough to hear, far enough not to be part of it"],
+        "continuity_notes": "The ledger left frame between 0914 and 0915 and is out of shot on the near side. It has not moved; the camera has."
+      }
+    },
+    {
+      "cid": "frame_scene_0012_0004",
+      "field": "position",
+      "value": {
+        "positions": [
+          "cast_ren small and frame-left against the run of the sea wall, walking frame-right",
+          "the counting house shuttered at the far right of frame, which is where he came from"
+        ],
+        "facing": "away from camera, three-quarters, the near arm clamped on the ledger",
+        "eyelines": ["none; he does not look at the water and does not look back"],
+        "screen_direction": "he travels frame-left to frame-right, which is the direction the door was in for the whole interior — he is still walking away from Sett",
+        "entrances_exits": ["cast_ren exits the counting house between 0915 and this frame; the exit is not shown"],
+        "proximity": ["the distance still to walk is the subject; nobody else is in frame"],
+        "continuity_notes": "Carries the chunk's screen direction out of the interior. Reverse it here and the walk reads as a return."
+      }
+    }
+  ],
+  "has_more": false
+}

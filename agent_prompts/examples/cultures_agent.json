@@ -1,0 +1,51 @@
+{
+  "nodes": [
+    {
+      "cid": "cul_harbour_idiom",
+      "tags": {
+        "wave": "1",
+        "kind": "interpret",
+        "scope": "full-feature",
+        "authored_by": "cultures_agent"
+      },
+      "name": "the harbour idiom",
+      "definition": "The way of living of people whose work is tidal. Time is kept by water rather than by clock, and a person who is late is not rude but unlucky. Debt is spoken of openly and settled privately; asking a man what he owes is ordinary, and saying aloud that he cannot pay it is the gravest thing you can do to him. Hands are read before faces — a soft hand is not trusted with a rope or with an account. The dead go out on the tide and are not spoken of again by name for a year. A stranger is owed a meal and one night, and nothing after that unless they work.",
+      "registers": {
+        "everyday": {
+          "headware": "a knitted cap pushed back off the forehead; bare-headed indoors, always",
+          "top": "a heavy jersey over a collarless shirt, sleeves pushed to the elbow whatever the weather",
+          "bottoms": "canvas trousers, wide at the ankle so they can be rolled",
+          "footware": "low boots, unpolished, salt-bloomed white at the seams"
+        },
+        "working": {
+          "headware": "the same cap, pulled down; an oilskin hood over it in weather",
+          "top": "a tarred oilskin over everything, stiff enough to stand on its own",
+          "bottoms": "the same canvas, tarred to the knee",
+          "footware": "sea boots to the thigh, turned down when ashore"
+        },
+        "formal": {
+          "headware": "a hard hat, carried rather than worn, and never indoors",
+          "top": "a good dark coat kept for the purpose and visibly older than the man in it",
+          "bottoms": "dark trousers pressed once and not since",
+          "footware": "the everyday boots, blacked over the salt"
+        },
+        "mourning": {
+          "headware": "bare, in any weather, for the length of the tide",
+          "top": "the good coat worn inside out, so the lining shows",
+          "bottoms": "unchanged from the everyday",
+          "footware": "unchanged from the everyday"
+        }
+      },
+      "markers": [
+        "the left hand offered to shake, because the right is assumed to be working",
+        "a debt named aloud at the start of a conversation rather than at the end of it",
+        "nobody sits with their back to the water",
+        "a cup set down upside-down means the drinker is not coming back"
+      ],
+      "evidence": ["r0031-r0044", "r0456-r0470", "r0891-r0902"],
+      "kind": "implied"
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}

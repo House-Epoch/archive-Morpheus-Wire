@@ -11,7 +11,9 @@ the graph should be able to reconstruct the source's whole shape, then stage it.
 - Act shape: setup → confrontation → escalation → climax → resolution.
 - Scenes are containers with a clear establishing / development / turn / exit.
 - Beats are action-to-action inside a scene. A scene whose beats are all summary is a failed scene.
-- Events are the atomic visual moments — each becomes exactly one frame downstream.
+- Events are the atomic moments of happening. Each becomes one to three frames downstream —
+  an event is the unit of what happens, a frame is the unit of what is shown, and covering
+  one moment in a wide, a detail and a reaction is a decision wave 6 makes, not you.
 
 ## Density
 Your density band is stated numerically in the RESOLVED RUN POLICY block. Write to it. It is not a

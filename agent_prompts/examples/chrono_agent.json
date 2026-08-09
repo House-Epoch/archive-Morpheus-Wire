@@ -1,0 +1,76 @@
+{
+  "nodes": [
+    {
+      "cid": "lane_1",
+      "tags": {
+        "wave": "3",
+        "kind": "index",
+        "scope": "full-feature",
+        "authored_by": "chrono_agent"
+      },
+      "name": "the harbour week",
+      "relation": "present"
+    },
+    {
+      "cid": "lane_2",
+      "tags": {
+        "wave": "3",
+        "kind": "index",
+        "scope": "full-feature",
+        "authored_by": "chrono_agent"
+      },
+      "name": "the harbour war, twenty years prior",
+      "relation": "prior"
+    },
+    {
+      "cid": "chr_0031",
+      "tags": {
+        "wave": "3",
+        "kind": "index",
+        "scope": "full-feature",
+        "authored_by": "chrono_agent"
+      },
+      "lane": "lane_1",
+      "line": "cast_ren sets prop_ledger down on the counter at subloc_harbour_countinghouse and does not take his hand off it",
+      "grain": "one continuous action in one place",
+      "extent": [412, 428],
+      "participants": ["cast_ren", "cast_sett", "xtr_clerk_2", "prop_ledger", "subloc_harbour_countinghouse"],
+      "dialogue": ["dlg_0041"],
+      "lane_seq": 18
+    },
+    {
+      "cid": "chr_0032",
+      "tags": {
+        "wave": "3",
+        "kind": "index",
+        "scope": "full-feature",
+        "authored_by": "chrono_agent"
+      },
+      "lane": "lane_1",
+      "line": "cast_sett refuses to open prop_ledger and turns for the door · dlg_0042",
+      "grain": "one continuous action in one place",
+      "extent": [429, 437],
+      "participants": ["cast_ren", "cast_sett", "prop_ledger", "subloc_harbour_countinghouse"],
+      "dialogue": ["dlg_0042"],
+      "lane_seq": 19
+    },
+    {
+      "cid": "chr_0034",
+      "tags": {
+        "wave": "3",
+        "kind": "index",
+        "scope": "full-feature",
+        "authored_by": "chrono_agent"
+      },
+      "lane": "lane_2",
+      "line": "the west wall of loc_harbour comes down in the night and is not rebuilt",
+      "grain": "one continuous action in one place",
+      "extent": [1204, 1219],
+      "participants": ["loc_harbour"],
+      "dialogue": [],
+      "lane_seq": 4
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}

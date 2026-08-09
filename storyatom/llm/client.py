@@ -1,0 +1,415 @@
+"""OpenAI-compatible chat client, the model-tier pool, and transport-only retry.
+
+Moved here from `xai_client.py`, which had outgrown its name — the class serves
+both providers and always did. `storyatom/llm/xai_client.py` survives as a shim
+so the v1 pipeline keeps importing while v1.5 is built beside it.
+
+Everything in this module is mechanical: it routes, calls, waits and reports. It
+does not read a response. Deciding whether an answer is any good belongs to
+`assistant_agent`'s gate report, not to a transport layer.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import re
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from storyatom.config import MODEL_TIERS, Config
+
+# DeepSeek answers a message part it does not recognise with HTTP 400
+# "unknown variant `image_url`" — it does not ignore the part, it fails the call.
+# That is consistent with the design rule rather than in tension with it: images
+# are read natively at waves 1 and 2, and waves 5 and 6 — the DeepSeek waves —
+# are downstream of the point where an image has become nodes. So an image
+# arriving here is a routing bug in the wave spec, and the honest response is to
+# say so before the request leaves the machine.
+PROVIDERS_REJECTING_IMAGES: frozenset[str] = frozenset({"deepseek"})
+
+
+@dataclass
+class LlmResult:
+    content: str
+    model: str
+    finish_reason: str | None
+    input_tokens: int | None
+    output_tokens: int | None
+    provider: str
+    # Full provider usage block (prompt_tokens, completion_tokens, cache fields, …)
+    usage_raw: dict | None = None
+
+
+class LlmError(RuntimeError):
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        provider: str | None = None,
+        body: str | None = None,
+    ):
+        super().__init__(message)
+        self.status_code = status_code
+        self.provider = provider
+        self.body = body or ""
+
+    @property
+    def is_insufficient_balance(self) -> bool:
+        code = self.status_code or 0
+        blob = f"{self} {self.body}".lower()
+        return code in (402, 403) and (
+            "insufficient" in blob
+            or "balance" in blob
+            or "payment required" in blob
+            or "quota" in blob
+            or "billing" in blob
+        )
+
+    @property
+    def is_retryable_transport(self) -> bool:
+        code = self.status_code or 0
+        return code in (408, 429) or code >= 500
+
+
+class OpenAICompatClient:
+    """Minimal chat/completions client (JSON mode)."""
+
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        base_url: str,
+        model: str,
+        provider: str,
+        timeout: float = 600.0,
+        # xAI: stable conversation id improves prompt-cache hit rate (x-grok-conv-id)
+        conv_id: str | None = None,
+        # xAI service tier request hint: standard | priority (batch is async API)
+        service_tier: str | None = None,
+        # None means "ask the provider table". Passed explicitly only where a
+        # caller knows better than the table — a new endpoint under an old
+        # provider name, say.
+        accepts_images: bool | None = None,
+        # This tier's output ceiling. It travels on the client because it is a
+        # property of the provider, not of the call: every agent on this tier
+        # gets the same room, and a caller that needs less says so per call.
+        max_output_tokens: int = 32_768,
+    ):
+        if not api_key:
+            raise LlmError(f"{provider} API key is not set")
+        self.max_output_tokens = max_output_tokens
+        self.api_key = api_key
+        self.base_url = base_url.rstrip("/")
+        self.model = model
+        self.provider = provider
+        self.timeout = timeout
+        self.conv_id = conv_id
+        self.service_tier = (service_tier or "").strip().lower() or None
+        self.accepts_images = (
+            provider not in PROVIDERS_REJECTING_IMAGES
+            if accepts_images is None
+            else accepts_images
+        )
+
+    async def chat_json(
+        self,
+        system: str,
+        user: str,
+        *,
+        temperature: float = 0.65,
+        # None means "this tier's ceiling". A caller that hardcodes a number is
+        # holding every provider to the smallest one, which is what produced a
+        # 32,768-token wall on a provider that does not have one there.
+        max_tokens: int | None = None,
+        images: list[tuple[Path, str]] | None = None,
+    ) -> LlmResult:
+        """images: list of (path, mime)."""
+        if max_tokens is None:
+            max_tokens = self.max_output_tokens
+        if images and not self.accepts_images:
+            # Raised rather than sent-and-let-it-400, and emphatically rather
+            # than quietly dropping the images: a call that silently loses its
+            # pictures returns a plausible answer written from the prose alone,
+            # which is exactly v1's qipao failure with no error to find it by.
+            raise LlmError(
+                f"{self.provider} rejects image parts (HTTP 400, unknown variant "
+                f"`image_url`) and this call carries {len(images)} image(s). Images "
+                f"ride at waves 1 and 2 only, so a {self.provider} call holding one "
+                f"is a routing error in the wave spec — not a payload to strip.",
+                provider=self.provider,
+            )
+
+        user_content: Any
+        if images:
+            parts: list[dict[str, Any]] = [{"type": "text", "text": user}]
+            for path, mime in images:
+                data = path.read_bytes()
+                b64 = base64.standard_b64encode(data).decode("ascii")
+                parts.append(
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": f"data:{mime};base64,{b64}"},
+                    }
+                )
+            user_content = parts
+        else:
+            user_content = user
+
+        body: dict[str, Any] = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user_content},
+            ],
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "response_format": {"type": "json_object"},
+        }
+        # DeepSeek: prefer non-thinking for structured JSON agents unless overridden
+        if self.provider == "deepseek":
+            body["thinking"] = {"type": "disabled"}
+
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+        # Maximize xAI prompt-cache hits across multi-phase pipeline calls
+        if self.provider == "xai" and self.conv_id:
+            headers["x-grok-conv-id"] = self.conv_id
+
+        url = f"{self.base_url}/chat/completions"
+        async with httpx.AsyncClient(timeout=self.timeout) as client:
+            resp = await client.post(url, headers=headers, json=body)
+            if resp.status_code >= 400:
+                detail = (resp.text or "")[:800]
+                raise LlmError(
+                    f"{self.provider} HTTP {resp.status_code}: {detail}",
+                    status_code=resp.status_code,
+                    provider=self.provider,
+                    body=detail,
+                )
+            data = resp.json()
+
+        choice = (data.get("choices") or [{}])[0]
+        message = choice.get("message") or {}
+        content = message.get("content") or ""
+        if isinstance(content, list):
+            # some multimodal responses
+            content = "".join(
+                part.get("text", "") for part in content if isinstance(part, dict)
+            )
+        cleaned = extract_json_object(str(content))
+        usage = data.get("usage") or {}
+        # Prefer OpenAI-style fields; keep entire block for cost calculator
+        usage_raw = dict(usage) if isinstance(usage, dict) else {}
+        # Attach response-level service_tier when present (priority confirmation)
+        if data.get("service_tier"):
+            usage_raw["service_tier"] = data.get("service_tier")
+        elif self.service_tier:
+            usage_raw.setdefault("requested_service_tier", self.service_tier)
+        return LlmResult(
+            content=cleaned,
+            model=data.get("model") or self.model,
+            finish_reason=choice.get("finish_reason"),
+            input_tokens=usage_raw.get("prompt_tokens") or usage_raw.get("input_tokens"),
+            output_tokens=usage_raw.get("completion_tokens") or usage_raw.get("output_tokens"),
+            provider=self.provider,
+            usage_raw=usage_raw,
+        )
+
+
+@dataclass(frozen=True)
+class RetryPolicy:
+    """Exponential backoff with a cap. Transport faults only — see `_is_retryable`."""
+
+    attempts: int = 4
+    base_delay: float = 1.0
+    max_delay: float = 30.0
+
+    def delay_for(self, attempt: int) -> float:
+        """Seconds to wait after `attempt` (1-based) failed."""
+        return min(self.max_delay, self.base_delay * (2 ** max(0, attempt - 1)))
+
+
+DEFAULT_RETRY = RetryPolicy()
+
+
+def _is_retryable(err: BaseException) -> bool:
+    """Whether a failure is a transport fault rather than an answer.
+
+    The distinction is the whole point of this module. 408, 429, 5xx and a
+    connection that never completed are all statements about the pipe: nothing
+    was decided, so asking again is asking the same question. A 400, a 401, a
+    402 or a parse failure are statements about the exchange — and re-asking
+    because a response *looked wrong* is a judgment about content, which code
+    does not get to make. When an answer is bad, it is stored verbatim and an
+    agent says so; it is never quietly replaced by the next roll of the dice.
+    """
+    if isinstance(err, LlmError):
+        return err.is_retryable_transport
+    # httpx.TransportError covers timeouts, connection errors, protocol errors
+    # and proxy errors — every failure where no HTTP response came back at all.
+    return isinstance(err, httpx.TransportError)
+
+
+async def chat_json_with_retry(
+    client: OpenAICompatClient,
+    system: str,
+    user: str,
+    *,
+    temperature: float = 0.65,
+    max_tokens: int | None = None,
+    images: list[tuple[Path, str]] | None = None,
+    retry: RetryPolicy = DEFAULT_RETRY,
+    # Injected so a test can prove the backoff without living through it.
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> LlmResult:
+    """`client.chat_json`, retried on transport failure and nothing else."""
+    attempts = max(1, retry.attempts)
+    for attempt in range(1, attempts + 1):
+        try:
+            return await client.chat_json(
+                system,
+                user,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                images=images,
+            )
+        except Exception as err:
+            if attempt == attempts or not _is_retryable(err):
+                raise
+            delay = retry.delay_for(attempt)
+        await sleep(delay)
+    # Unreachable: the final attempt either returns or re-raises above.
+    raise LlmError("chat_json_with_retry exhausted its attempts without a result")
+
+
+class ClientPool:
+    """One client per model tier, built once and reused for the whole run.
+
+    Reused rather than rebuilt per call because the xAI conversation id is part
+    of what keeps a wave's shared prefix landing on the same cache, and a client
+    per call would hand out a fresh id — the wave is the cache unit, so a fan-out
+    of forty frames paying forty cache writes is the failure this prevents.
+
+    `for_model` takes a **tier** name from the wave spec ("grok-4.3",
+    "deepseek-v4"), not a provider's concrete model id. Config owns that
+    resolution; the spec says how much decision authority a call needs.
+    """
+
+    def __init__(
+        self,
+        config: Config,
+        *,
+        conv_id: str,
+        retry: RetryPolicy = DEFAULT_RETRY,
+    ) -> None:
+        # `conv_id` is REQUIRED, and it is required because it was once optional.
+        # Omitted, xAI cached the system message and nothing else: measured on
+        # wave 1 of a 27k-token source, every non-priming call reported 192
+        # cached tokens out of 27,000 — 0.7%. With a stable id the same calls
+        # report 61-81% and cost two thirds less. Nothing in the output differs,
+        # so no test and no eyeball catches it; the only symptom is the invoice,
+        # on every fan-out, forever. A default of None made the most expensive
+        # mistake in the system the easiest one to make, so there is no default.
+        if not conv_id or not conv_id.strip():
+            raise LlmError(
+                "ClientPool needs a conv_id — a stable per-project conversation "
+                "id. Without it the shared prefix a wave is built around is not "
+                "cached, and every call in every fan-out pays full price for the "
+                "source. Pass the project id."
+            )
+        self.config = config
+        self.conv_id = conv_id
+        self.retry = retry
+        self._clients: dict[str, OpenAICompatClient] = {}
+
+    def for_model(self, model: str) -> OpenAICompatClient:
+        cached = self._clients.get(model)
+        if cached is not None:
+            return cached
+
+        try:
+            settings = self.config.provider_settings(model)
+        except ValueError as exc:
+            raise LlmError(str(exc)) from exc
+
+        if not settings.api_key:
+            # A missing provider key stops the run. v1 fell back to the other
+            # provider here, which turned an unset env var into a run that
+            # finished, reported success, and had answered every DeepSeek wave
+            # on grok — a difference no artifact records. Loud and early beats
+            # cheap and invisible.
+            raise LlmError(
+                f"{settings.api_key_env} is not set, and model tier "
+                f"{model!r} routes to {settings.provider}. Set "
+                f"{settings.api_key_env} (in .env or the environment) — this run "
+                f"cannot take a {model} call without it.",
+                provider=settings.provider,
+            )
+
+        client = OpenAICompatClient(
+            api_key=settings.api_key,
+            base_url=settings.base_url,
+            model=settings.model,
+            provider=settings.provider,
+            conv_id=self.conv_id,
+            service_tier=settings.service_tier,
+            max_output_tokens=settings.max_output_tokens,
+        )
+        self._clients[model] = client
+        return client
+
+    async def chat_json(
+        self,
+        model: str,
+        system: str,
+        user: str,
+        *,
+        temperature: float = 0.65,
+        max_tokens: int | None = None,
+        images: list[tuple[Path, str]] | None = None,
+    ) -> LlmResult:
+        """Resolve the tier and call it with the pool's retry policy applied.
+
+        The one-call entry point exists so retry is the default path rather than
+        something a caller has to remember to wrap `for_model` in.
+        """
+        return await chat_json_with_retry(
+            self.for_model(model),
+            system,
+            user,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            images=images,
+            retry=self.retry,
+        )
+
+    def known_tiers(self) -> tuple[str, ...]:
+        return MODEL_TIERS
+
+
+def extract_json_object(raw: str) -> str:
+    trimmed = raw.strip()
+    if trimmed.startswith("{"):
+        return trimmed
+    fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", trimmed, re.I)
+    if fence:
+        return fence.group(1).strip()
+    start = trimmed.find("{")
+    end = trimmed.rfind("}")
+    if start >= 0 and end > start:
+        return trimmed[start : end + 1]
+    return trimmed
+
+
+def parse_json_loose(raw: str) -> dict[str, Any]:
+    cleaned = extract_json_object(raw)
+    return json.loads(cleaned)

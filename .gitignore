@@ -13,3 +13,4 @@ sandboxes/
 Thumbs.db
 dist/
 build/
+.claude/
