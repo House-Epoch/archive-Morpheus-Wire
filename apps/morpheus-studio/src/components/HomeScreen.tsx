@@ -29,6 +29,7 @@ import {
   subscribeProjectDeletes,
   type ProjectDeleteOutcome,
 } from '../lib/projectDeleteQueue';
+import { useOverlayLock } from '../hooks/useOverlayLock';
 
 const HOME_SPLASH_MIN_DURATION_MS = 3500;
 const HOME_SPLASH_SESSION_KEY = 'morpheus-home-splash-seen';
@@ -196,6 +197,13 @@ export function HomeScreen() {
   // before one bulk delete.
   const [selectedProjectIds, setSelectedProjectIds] = useState<Set<string>>(new Set());
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
+  // These three render straight into the page rather than through a shared
+  // dialog component, so nothing was registering them and the nav's exit
+  // controls stayed live behind them — the very thing the guard exists to
+  // stop. Flagged by review after the first ten modals were wired up.
+  useOverlayLock('new-project', showNewProjectModal);
+  useOverlayLock('delete-project', Boolean(deleteTarget));
+  useOverlayLock('bulk-delete-projects', showBulkDeleteConfirm);
   const [renamingProjectId, setRenamingProjectId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [uploadingCoverId, setUploadingCoverId] = useState<string | null>(null);
@@ -1239,7 +1247,7 @@ export function HomeScreen() {
                   setIsManageMode((v) => !v);
                 }}
                 data-testid="home-manage-projects-toggle"
-                title={isManageMode ? 'Finish managing' : 'Rename, share or delete projects'}
+                title={isManageMode ? 'Finish managing' : 'Manage your projects'}
               >
                 {isManageMode ? 'Done' : 'Manage projects'}
               </button>

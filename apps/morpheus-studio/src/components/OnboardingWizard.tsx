@@ -588,7 +588,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
                           onChange={(event) => updateVisualReference(index, { referenceLabel: event.target.value })}
                           placeholder="Name this"
                           className="visual-reference-namebox"
-                          aria-label={`Namebox for ${file.name}`}
+                          aria-label={`Name for ${file.name}`}
                         />
                         <div className="visual-reference-types" aria-label={`Type for ${file.name}`}>
                           {VISUAL_REFERENCE_TYPES.map((typeOption) => {
