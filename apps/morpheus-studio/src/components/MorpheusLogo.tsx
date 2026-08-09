@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef } from 'react';
+import { memo, useEffect, useId, useMemo, useRef } from 'react';
+import { useReducedMotion } from '../lib/reducedMotion';
 
 export const MW_COLORS = {
   primary: '#7B5CFF',
@@ -92,7 +93,7 @@ function ribbonPath(geometry: RibbonGeometry, time: number, perspective: boolean
 // previous implementation ticked a 60fps setState through React, which
 // re-rendered the whole subtree every frame — on busy pages (admin console,
 // recharts dashboards) the render queue saturated and the ribbon froze.
-export function AnimatedLogo({
+export const AnimatedLogo = memo(function AnimatedLogo({
   time = 0,
   density = 'high',
   glow = true,
@@ -104,12 +105,13 @@ export function AnimatedLogo({
 }: AnimatedLogoProps) {
   const pathRef = useRef<SVGPathElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const reducedMotion = useReducedMotion();
 
   const strokeWidth = (density === 'high' ? 0.5 : 0.4) * strokeMul;
   const opacity = density === 'high' ? 0.55 : 0.85;
 
   useEffect(() => {
-    if (!animate) return;
+    if (!animate || reducedMotion) return;
     const path = pathRef.current;
     const svg = svgRef.current;
     if (!path || !svg) return;
@@ -122,10 +124,16 @@ export function AnimatedLogo({
     let clock = time;
     let lastDraw = 0;
     const FRAME_MS = 1000 / 30;
+    // The browser stops firing rAF entirely while the tab is backgrounded or
+    // the window is occluded, so the first frame after the user comes back
+    // carries the whole gap as its delta. Advancing `clock` by that raw value
+    // teleported the ribbon to an unrelated rotation — the "it broke" jump.
+    // Cap the step so a resume looks like a resume.
+    const MAX_STEP_S = 0.05;
 
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
-      const dt = (now - last) / 1000;
+      const dt = Math.min(MAX_STEP_S, (now - last) / 1000);
       last = now;
       if (!running || !visible || document.hidden) return;
       clock += dt;
@@ -147,7 +155,7 @@ export function AnimatedLogo({
       cancelAnimationFrame(raf);
       observer?.disconnect();
     };
-  }, [animate, density, perspective, time]);
+  }, [animate, density, perspective, reducedMotion, time]);
 
   const viewBoxWidth = includeText ? 380 : 100;
   const widthStyle =
@@ -160,6 +168,14 @@ export function AnimatedLogo({
   const instanceId = useId().replace(/:/g, '');
   const gradientId = `mwGrad-${instanceId}`;
   const glowId = `mwGlow-${instanceId}`;
+  // Navigation subscribes to the whole store, so it re-renders on every
+  // worker poll. Without this memo each of those renders rebuilt the opening
+  // pose — 1441 points into a ~20KB string — only for React to discard it,
+  // since the rAF loop owns `d` from mount onwards.
+  const initialPath = useMemo(
+    () => ribbonPath(ribbonGeometry(density), time, perspective),
+    [density, time, perspective],
+  );
 
   return (
     <svg
@@ -190,7 +206,7 @@ export function AnimatedLogo({
       >
         <path
           ref={pathRef}
-          d={ribbonPath(ribbonGeometry(density), time, perspective)}
+          d={initialPath}
           fill="none"
           stroke={`url(#${gradientId})`}
           strokeWidth={strokeWidth}
@@ -212,7 +228,7 @@ export function AnimatedLogo({
       )}
     </svg>
   );
-}
+});
 
 interface WordmarkProps {
   size?: number;
@@ -225,7 +241,7 @@ interface WordmarkProps {
 // CSS-styled via .wordmark so the component stays layout-agnostic; tagline
 // is optional and only renders when non-empty. The icon self-animates (see
 // AnimatedLogo) so this component never re-renders for motion.
-export function Wordmark({ size = 34, density = 'high', glow = true, tagline }: WordmarkProps) {
+export const Wordmark = memo(function Wordmark({ size = 34, density = 'high', glow = true, tagline }: WordmarkProps) {
   return (
     <div className="mw-wordmark">
       <div className="mw-wordmark-mark" style={{ width: size, height: size }}>
@@ -240,4 +256,4 @@ export function Wordmark({ size = 34, density = 'high', glow = true, tagline }: 
       </div>
     </div>
   );
-}
+})

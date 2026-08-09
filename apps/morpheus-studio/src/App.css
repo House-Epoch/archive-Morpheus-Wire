@@ -5358,6 +5358,14 @@
 
 /* Navigation */
 .navigation {
+  /* One height for every pill-shaped control in the bar. Six different
+     heights (44/40/38/34/34/28) used to sit on the same baseline, which is
+     what made the bar read as unaligned even where the centring was right.
+     Adjust here, not on the individual controls. */
+  --nav-control-h: 38px;
+  /* Width reserved opposite the help button so the centre pill lands on the
+     bar's true centre — see .nav-center::before. Mirrors .help-menu-trigger. */
+  --nav-help-slot: 28px;
   position: fixed;
   top: 18px;
   left: var(--shell-gutter);
@@ -5393,8 +5401,27 @@
 
 .nav-center {
   display: flex;
+  align-items: center;
   justify-content: center;
+  gap: 10px;
   min-width: 0;
+}
+
+/* The help button used to sit inside the centred group, so `justify-content:
+   center` centred (pill + gap + button) as a unit and left the pill itself
+   19px left of the bar's centre. This phantom mirrors the button's footprint
+   on the opposite side, so the pill lands dead centre while the button keeps
+   riding beside it. */
+.nav-center::before {
+  content: '';
+  flex: 0 0 var(--nav-help-slot);
+  height: 1px;
+}
+
+/* The 10px separation is the .nav-center gap now; keeping the margin too
+   would double it and re-break the symmetry above. */
+.nav-center .help-menu-anchor {
+  margin-left: 0;
 }
 
 .nav-actions {
@@ -5544,7 +5571,7 @@
 }
 
 .nav-back-btn {
-  min-height: 40px;
+  min-height: var(--nav-control-h);
   padding: 0 14px;
   display: inline-flex;
   align-items: center;
@@ -5585,7 +5612,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 34px;
+  min-height: var(--nav-control-h);
   max-width: min(420px, 46vw);
   padding: 0 14px;
   border-radius: 999px;
@@ -5643,9 +5670,13 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 50px;
-  min-width: 50px;
-  height: 56px;
+  /* Was 50x56 around a 44px trigger, which padded the button asymmetrically
+     against the 8px .nav-actions-row gap and stretched the whole actions row
+     to 56px. Hugging the trigger lets the row gap do the spacing, and makes
+     .nav-profile-dropdown's `top: calc(100% + 8px)` measure from the button
+     instead of from empty box. */
+  width: var(--nav-control-h);
+  min-width: var(--nav-control-h);
 }
 
 /* Top-bar wallet — credits in wallet only (project selection + studio) */
@@ -5654,7 +5685,7 @@
   align-items: center;
   gap: 6px;
   flex: 0 0 auto;
-  min-height: 34px;
+  min-height: var(--nav-control-h);
   padding: 0 12px;
   border-radius: 999px;
   border: 1px solid rgba(52, 211, 153, 0.32);
@@ -5717,8 +5748,9 @@ button.nav-credits-wallet:hover {
   align-items: center;
   gap: 8px;
   flex: 0 0 auto;
-  min-height: 34px;
-  margin-top: 4px;
+  min-height: var(--nav-control-h);
+  /* `margin-top: 4px` here pushed the tracker 2px below the Back button it
+     shares a centred flex row with. */
   padding: 4px 10px 4px 5px;
   border-radius: 12px;
   border: 1px solid rgba(123, 92, 255, 0.34);
@@ -5801,8 +5833,8 @@ button.nav-project-spend:hover {
 }
 
 .nav-profile-trigger {
-  width: 44px;
-  height: 44px;
+  width: var(--nav-control-h);
+  height: var(--nav-control-h);
   display: grid;
   place-items: center;
   flex: 0 0 auto;
@@ -5813,7 +5845,9 @@ button.nav-project-spend:hover {
   cursor: pointer;
   position: relative;
   z-index: 3;
-  transform: translateY(-5px);
+  /* A resting `translateY(-5px)` floated the avatar 5px above the credits
+     badge sitting right next to it — the most visible misalignment in the
+     bar. The lift now only happens on hover, matching .nav-project-spend. */
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.24);
   transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
 }
@@ -5822,7 +5856,7 @@ button.nav-project-spend:hover {
 .nav-profile-trigger[aria-expanded='true'] {
   background: rgba(101, 211, 255, 0.12);
   border-color: var(--accent-border);
-  transform: translateY(-6px);
+  transform: translateY(-1px);
 }
 
 .nav-profile-trigger.has-avatar {
@@ -6232,6 +6266,10 @@ button.nav-project-spend:hover {
 
 .nav-create-btn {
   min-width: 148px;
+  /* .btn-accent is 44px tall elsewhere; in the bar it has to sit on the
+     same baseline as the credits badge and profile button. */
+  min-height: var(--nav-control-h);
+  height: var(--nav-control-h);
 }
 
 .nav-continue-btn {
@@ -18274,6 +18312,7 @@ button.outline-section-item {
   }
 
   .navigation {
+    --nav-control-h: 32px;
     top: var(--space-3);
     height: 60px;
     min-height: 60px;
@@ -18302,7 +18341,7 @@ button.outline-section-item {
   }
 
   .nav-back-btn {
-    width: 40px;
+    width: var(--nav-control-h);
     padding: 0;
     justify-content: center;
   }
@@ -18317,13 +18356,11 @@ button.outline-section-item {
   }
 
   .nav-credits-wallet {
-    min-height: 30px;
     padding: 0 10px;
     font-size: 11.5px;
   }
 
   .nav-project-spend {
-    min-height: 30px;
     max-width: min(160px, 42vw);
   }
 
