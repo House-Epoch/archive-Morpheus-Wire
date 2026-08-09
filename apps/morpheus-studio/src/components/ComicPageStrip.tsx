@@ -24,6 +24,7 @@ import {
   orderComicPages,
   pageWidthForHeight,
 } from '../lib/comicPageStrip';
+import { useWindowSize } from '../hooks/useWindowSize';
 
 export function ComicPageStrip() {
   const {
@@ -38,7 +39,12 @@ export function ComicPageStrip() {
   } = useMorpheusStore();
 
   const pages = useMemo(() => orderComicPages(comicPages), [comicPages]);
-  const pageHeight = isTimelineExpanded ? EXPANDED_PAGE_HEIGHT : COMPACT_PAGE_HEIGHT;
+  // Set inline, so App.css cannot reach it — the short-viewport block that
+  // trims this strip on a laptop had no effect on the page thumbnails. Same
+  // 820px threshold as that media query.
+  const { height: windowHeight } = useWindowSize();
+  const compactPageHeight = windowHeight <= 820 ? 74 : COMPACT_PAGE_HEIGHT;
+  const pageHeight = isTimelineExpanded ? EXPANDED_PAGE_HEIGHT : compactPageHeight;
   const pageWidth = pageWidthForHeight(pageHeight);
 
   const railRef = useRef<HTMLDivElement | null>(null);

@@ -445,13 +445,26 @@ export function TimelineBar() {
   // script, and agent panes can grow. The chevron button is the single toggle
   // (collapsed ↔ not-collapsed); expanded is a separate state applied only when
   // the user is not collapsed.
+  // The compact bar is applied inline, which beats every stylesheet — so the
+  // `@media (max-height: 820px)` block in App.css that trims this strip on a
+  // laptop was doing nothing here at all, and the panel above kept showing a
+  // fraction of its content. The threshold matches that media query; the
+  // thumbnails shrink to 74px there, so 172 clears header + padding + label
+  // without clipping anything.
+  const compactTimelineHeight = windowHeight <= 820 ? 172 : 210;
   const timelineHeight = isTimelineCollapsed
     ? 'auto'
     : isTimelineExpanded
     ? 'min(50vh, 520px)'
-    : '210px';
-  const timelineMinHeight = isTimelineCollapsed ? 'auto' : isTimelineExpanded ? '300px' : '210px';
-  const timelineViewportHeight = isTimelineExpanded ? Math.max(300, Math.min(windowHeight * 0.5, 520)) : 210;
+    : `${compactTimelineHeight}px`;
+  const timelineMinHeight = isTimelineCollapsed
+    ? 'auto'
+    : isTimelineExpanded
+      ? '300px'
+      : `${compactTimelineHeight}px`;
+  const timelineViewportHeight = isTimelineExpanded
+    ? Math.max(300, Math.min(windowHeight * 0.5, 520))
+    : compactTimelineHeight;
   const selectedTimelineIndex = selectedFrameId
     ? timelineFrames.findIndex((frame) => frame.id === selectedFrameId)
     : -1;
@@ -1508,7 +1521,10 @@ export function TimelineBar() {
           <div
             style={{
               padding: isLarge ? '8px 12px' : '4px 6px',
-              fontSize: isLarge ? '10px' : '8px',
+              // 8px was below the 11px customer-facing floor and, being
+              // inline, unreachable from any stylesheet. PROMPT view is text
+              // and nothing else — it has to be readable to be worth showing.
+              fontSize: isLarge ? '12px' : '11px',
               color: 'var(--text-secondary)',
               overflow: 'hidden',
               lineHeight: 1.3,
