@@ -400,7 +400,8 @@ export function MobileAgentChat() {
             color: 'var(--text-muted)',
           }}>
             <p style={{ fontSize: '14px', textAlign: 'center' }}>
-              Dream in plain language. Ask for a frame, scene, or reference change.
+              Tell Morpheus what to change. Pick a frame, scene or reference first and the
+              change stays inside it.
             </p>
           </div>
         )}
@@ -539,7 +540,7 @@ export function MobileAgentChat() {
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDownCapture={handleComposerKeyDown}
-            placeholder={activeCheckpoint ? 'Write a review change request...' : 'Prompt the film...'}
+            placeholder={activeCheckpoint ? 'Ask for a change before you approve…' : 'Ask for a change…'}
             rows={1}
             disabled={isTyping || Boolean(checkpointAction)}
             style={{
@@ -582,7 +583,7 @@ export function MobileAgentChat() {
         }}>
           {activeCheckpoint
             ? 'Review gate active.'
-            : 'Long press a visual target, then prompt Morpheus to suggest, apply, or regenerate.'}
+            : 'Tip: long-press anything on the Project tab, then say what you want done with it.'}
         </p>
       </div>
       )}

@@ -22596,3 +22596,37 @@ button.outline-section-item {
     height: 74px;
   }
 }
+
+/* --------------------------------------------------------------------------
+   Narrow top bar
+   --------------------------------------------------------------------------
+   Below ~700px the nav is `1fr auto`, and `auto` is the actions column: the
+   progress button, the wallet and the avatar together demand ~300px. The 1fr
+   left column then collapses to whatever is left — measured at 23px on a
+   390px phone — but its children (brand, Back, the project spend pill) are
+   all flex-shrink:0, so they spilled straight out of their own column and the
+   progress button rendered on top of them.
+
+   Give the left column its intrinsic width and let the actions column be the
+   one that yields, then drop the piece that is genuinely redundant: the spend
+   pill repeats what the wallet badge beside it already says.
+   -------------------------------------------------------------------------- */
+@media (max-width: 700px) {
+  .navigation {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--space-2);
+  }
+
+  .nav-project-spend {
+    display: none;
+  }
+
+  /* .progress-button carries `min-width: 158px` (wide enough for the
+     "~30min wait" label). min-width beats max-width, so capping the width
+     alone did nothing and the button kept spilling out of its column and
+     over the Back button. Release the floor before capping the ceiling. */
+  .nav-progress-button {
+    min-width: 0;
+    max-width: min(150px, 34vw);
+  }
+}
