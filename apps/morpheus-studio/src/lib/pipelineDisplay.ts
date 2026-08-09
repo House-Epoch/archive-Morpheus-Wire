@@ -330,9 +330,22 @@ export function humanizeWorkerFailure(message?: string | null): string {
   if (/timed out|timeout/i.test(raw)) return 'This took too long and stopped. Try again.';
   if (/quota|rate limit|429/i.test(raw)) return 'Things are busy right now. Try again in a minute.';
   if (/insufficient credit|balance/i.test(raw)) return 'You ran out of credits. Add more to keep going.';
+  if (/EntityTooLarge|Payload too large|\b413\b/i.test(raw)) {
+    return 'This project is too big to package in one file. Download it in parts from the Output tab.';
+  }
   // Unknown failure: keep it short and non-technical rather than leaking a
   // traceback line. `exit 1` style text tells a customer nothing actionable.
   if (/Traceback|Error:|exit \d+/i.test(raw)) return 'Something went wrong. Try again.';
+  // Anything still carrying machine debris — a JSON body, an HTTP verb and
+  // status, a storage path, a URL — is not a sentence anyone can act on.
+  // Seen live in the top bar: `Worker error: Supabase request failed: PUT
+  // /storage/v1/object/project-assets/…zip -> 400 {"statusCode":"413",…}`.
+  // The known shapes above get real answers; this is the backstop for the
+  // rest, and it fails closed rather than pasting the wire format onto the
+  // page.
+  if (/\{"|https?:\/\/|\s->\s|\/storage\/v1\/|\/rest\/v1\/|\b[A-Z]{3,6}\s+\//.test(raw)) {
+    return 'Something went wrong. Try again.';
+  }
   return raw;
 }
 

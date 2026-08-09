@@ -1,6 +1,6 @@
 import path from "path"
 import react from "@vitejs/plugin-react"
-import { defineConfig } from "vite"
+import { defineConfig, loadEnv } from "vite"
 
 // CONCURRENCY_ROADMAP E3 — stamp the build commit into the bundle so
 // the frontend footer can read it. Falls back to "dev" for local
@@ -12,18 +12,6 @@ const APP_COMMIT = (
   || "dev"
 ).slice(0, 12);
 
-// Backend gateway used by the Vite dev server proxy. In production the
-// gateway serves both the bundled HTML and the API under one origin, so
-// relative `fetch('/auth/config')` calls "just work". Locally the Vite
-// dev server is on :5173 while the gateway is on :3000 (per .env.local
-// PORT=3000, which web_gateway.py reads via os.getenv("PORT", "8000")),
-// so any relative API path needs to be proxied through — otherwise the
-// frontend gets the index.html for its API calls. Override the target by
-// exporting VITE_API_URL before launching `npm run dev:web`.
-// IPv4 literal so the Node proxy doesn't follow Windows' IPv6 (::1)
-// resolution while the FastAPI gateway only binds 0.0.0.0.
-const GATEWAY_URL = process.env.VITE_API_URL || 'http://127.0.0.1:3000';
-const GATEWAY_WS_URL = GATEWAY_URL.replace(/^http/i, 'ws');
 const PROXY_PATHS = [
   '/auth',
   '/bridge',
@@ -36,7 +24,35 @@ const PROXY_PATHS = [
 ];
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ mode }) => {
+  // Read .env / .env.local as well as the real environment. The gateway
+  // target used to come from `process.env` alone, which a .env file does not
+  // populate inside a Vite config — so the only way to retarget the proxy was
+  // to export a variable in the shell before `npm run dev:web`, which rules
+  // out every launcher that starts the dev server for you. An empty prefix
+  // loads unprefixed names too, which is what VITE_API_URL is used as here
+  // (proxy config, not client code).
+  const env = loadEnv(mode, __dirname, '');
+
+  // Backend gateway used by the Vite dev server proxy. In production the
+  // gateway serves both the bundled HTML and the API under one origin, so
+  // relative `fetch('/auth/config')` calls "just work". Locally the Vite dev
+  // server is on :5173 while the gateway is on :3000 (per .env.local
+  // PORT=3000, which web_gateway.py reads via os.getenv("PORT", "8000")), so
+  // any relative API path needs proxying — otherwise the frontend gets
+  // index.html back for its API calls.
+  //
+  // Set VITE_API_URL in apps/morpheus-studio/.env.local to point the proxy at
+  // a deployed gateway instead, which lets you run local frontend code
+  // against real data without standing up a backend. That is a live backend:
+  // anything you click that renders, spends.
+  //
+  // IPv4 literal so the Node proxy doesn't follow Windows' IPv6 (::1)
+  // resolution while the FastAPI gateway only binds 0.0.0.0.
+  const GATEWAY_URL = env.VITE_API_URL || 'http://127.0.0.1:3000';
+  const GATEWAY_WS_URL = GATEWAY_URL.replace(/^http/i, 'ws');
+
+  return {
   base: process.env.MORPHEUS_VITE_BASE ?? '/',
   plugins: [react()],
   define: {
@@ -113,4 +129,5 @@ export default defineConfig({
       },
     },
   },
+  };
 });

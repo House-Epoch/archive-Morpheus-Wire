@@ -28,6 +28,7 @@ import type { AuthViewerState, UserProfile } from '../types/auth';
 import {
   gateLabelForScopes,
   continueTitleForGate,
+  humanizeWorkerFailure,
   type WorkflowGate,
 } from '../lib/pipelineDisplay';
 import { pendingUploadsForProject, referenceUploadLockTitle } from '../lib/referenceUploads';
@@ -169,9 +170,16 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const hasFailed =
     !hasInflightWorker &&
     (Boolean(failedWorker) || Boolean(pipelineBlocked));
+  // The queue stores the worker's raw failure text, and this went straight
+  // into the retry button's tooltip and its screen-reader label. Seen live on
+  // a finished comic: `Worker error: Supabase request failed: PUT
+  // /storage/v1/object/project-assets/…/comic_pages.zip -> 400
+  // {"statusCode":"413","error":"Payload too large",…}`. humanizeWorkerFailure
+  // already existed for exactly this and every other panel used it — the top
+  // bar was the one place that didn't.
+  const rawFailure = failedWorker?.message || failedWorker?.subProgress?.lastFailureMessage || null;
   const failureMessage =
-    failedWorker?.message ||
-    failedWorker?.subProgress?.lastFailureMessage ||
+    (rawFailure ? humanizeWorkerFailure(rawFailure) : null) ||
     (pipelineBlocked
       ? `${pipelineBlocked.phaseLabel}: ${formatBlockedReason(pipelineBlocked.reason)}`
       : null);

@@ -35,6 +35,35 @@ describe('humanizeWorkerFailure', () => {
     expect(copy).toBe('Something went wrong. Try again.');
   });
 
+  it('never pastes a raw Supabase failure onto the page', () => {
+    // Seen live in the top bar on a finished comic — the retry button's
+    // tooltip and its screen-reader label were the whole wire response.
+    const raw =
+      'Worker error: Supabase request failed: PUT /storage/v1/object/project-assets/'
+      + 'interknotted_issue_1/comic/export/pages.zip -> 400 {"statusCode":"413",'
+      + '"error":"Payload too large","message":"The object exceeded the maximum allowed size",'
+      + '"code":"EntityTooLarge"}';
+    const copy = humanizeWorkerFailure(raw);
+
+    expect(copy).not.toMatch(/storage\/v1|statusCode|EntityTooLarge|\{"/);
+    expect(copy).toMatch(/too big to package/i);
+  });
+
+  it('collapses any other message still carrying wire debris', () => {
+    expect(humanizeWorkerFailure('GET /rest/v1/foo -> 500 {"hint":null}')).toBe(
+      'Something went wrong. Try again.',
+    );
+    expect(humanizeWorkerFailure('failed: https://example.supabase.co/x')).toBe(
+      'Something went wrong. Try again.',
+    );
+  });
+
+  it('still lets a plain human sentence through untouched', () => {
+    expect(humanizeWorkerFailure('The scene had no dialogue to render.')).toBe(
+      'The scene had no dialogue to render.',
+    );
+  });
+
   it('falls back to a plain sentence when there is no message', () => {
     expect(humanizeWorkerFailure(null)).toBe('This stopped before it finished.');
   });
