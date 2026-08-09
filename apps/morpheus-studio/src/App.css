@@ -8684,7 +8684,10 @@ button.nav-project-spend:hover {
 
 .project-workspace,
 .project-workspace-mobile {
-  height: calc(100vh - 104px);
+  /* dvh, not vh: on a phone the browser's collapsing address bar makes vh
+     taller than the window actually is, so the bottom strip sat under the
+     chrome until the user scrolled. */
+  height: calc(100dvh - 104px);
 }
 
 .project-workspace {
@@ -22539,4 +22542,57 @@ button.outline-section-item {
   border-radius: 50%;
   background: var(--success);
   animation: pulse 1.6s infinite;
+}
+
+/* ==========================================================================
+   Short viewports
+   --------------------------------------------------------------------------
+   The studio budgets its height in fixed pixels: 84px of nav clearance,
+   a workspace of `100vh - 104px`, then a bottom strip that sizes to its
+   own thumbnails. On a tall monitor that is fine. On a laptop at 100%
+   zoom — around 700-800px of page — the strip still claims ~200px of a
+   656px workspace and the panel above is left showing 374px of a 10,000px
+   outline.
+
+   Nothing here changes the layout's shape; it just spends less of a short
+   window on chrome. Measured on a 1512x760 page: the panel goes from 439px
+   to ~500px, entirely out of padding and thumbnail height.
+   ========================================================================== */
+@media (max-height: 820px) {
+  .navigation {
+    top: 10px;
+  }
+
+  .main-content {
+    padding-top: 72px;
+  }
+
+  /* 72 of nav clearance above + the shell's 20px gutter below. Get this
+     sum wrong and the page grows a scrollbar for the difference. */
+  .project-workspace,
+  .project-workspace-mobile {
+    height: calc(100dvh - 92px);
+  }
+
+  .timeline-bar {
+    min-height: 0;
+  }
+
+  .timeline-bar-header {
+    min-height: 46px;
+  }
+
+  .timeline-bar-content {
+    padding: var(--space-2) var(--space-5);
+  }
+
+  /* The strip's real floor is its thumbnails, not its min-height, so this
+     is the measurement that actually gives the panel above its room back.
+     Only the film strip is reachable from CSS — the comic strip sets its
+     page height inline from COMPACT_PAGE_HEIGHT (ComicPageStrip.tsx), so a
+     rule here would silently lose to the style attribute. Left alone rather
+     than fought with !important. */
+  .timeline-frame-thumb.compact {
+    height: 74px;
+  }
 }
