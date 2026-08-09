@@ -323,7 +323,13 @@ class RunTest(_SandboxCase):
         agents = {a.agent for a in report.waves[0].agents}
         self.assertEqual(
             agents,
-            {"aesthetic_agent", "visuals_agent", "cultures_agent", "species_agent"},
+            {
+                "synopsis_agent",
+                "aesthetic_agent",
+                "visuals_agent",
+                "cultures_agent",
+                "species_agent",
+            },
         )
         store = Store.open(self.project.root, self.project.project_id)
         try:
@@ -336,7 +342,7 @@ class RunTest(_SandboxCase):
         # One lens, one namespace. This is what makes a fully parallel wave safe
         # and what replaced v1's id normalisation: there is nothing to reconcile.
         self.assertEqual(authors, agents)
-        self.assertEqual(prefixes, {"aes_", "vis_", "cul_", "spc_"})
+        self.assertEqual(prefixes, {"syn_", "aes_", "vis_", "cul_", "spc_"})
 
     def test_the_node_records_the_agent_and_the_wave_that_wrote_it(self) -> None:
         self.project = self.intake()
@@ -355,9 +361,9 @@ class RunTest(_SandboxCase):
         self.project = self.intake()
         report = self._run(["1"])
         hashes = {a.prefix_hash for a in report.waves[0].agents}
-        # Four agents, four different role prompts at segment 7 — so four
+        # Five agents, five different role prompts at segment 7 — so five
         # per-agent hashes, and each agent's own calls agree with themselves.
-        self.assertEqual(len(hashes), 4)
+        self.assertEqual(len(hashes), 5)
         for agent in report.waves[0].agents:
             self.assertTrue(all(c.prefix_hash == agent.prefix_hash for c in agent.calls))
 
@@ -392,7 +398,7 @@ class RunTest(_SandboxCase):
         report = self._run(["1"])
         usage = self.project.read_json(P.USAGE)
         self.assertEqual(usage["totals"]["calls"], len(report.waves[0].agents))
-        self.assertEqual(usage["totals"]["input_tokens"], 1000 * 4)
+        self.assertEqual(usage["totals"]["input_tokens"], 1000 * 5)
         self.assertIn("aesthetic_agent", usage["by_role"])
 
     def test_the_run_leaves_a_prompt_and_an_output_per_call(self) -> None:
@@ -538,7 +544,7 @@ class RunDiagnosticsTest(_SandboxCase):
             len(wave["problems"]) + sum(len(a["problems"]) for a in wave["agents"])
             for wave in document["waves"]
         )
-        self.assertEqual(status["problems"], 4)             # one per wave-1 lens
+        self.assertEqual(status["problems"], 5)             # one per wave-1 lens
         self.assertEqual(status["problems"], listed)
         self.assertEqual(status["problems"], document["problem_count"])
         # The count keeps its meaning and gains an address.
@@ -552,7 +558,7 @@ class RunDiagnosticsTest(_SandboxCase):
         document = self._detail()
         wave_one = next(w for w in document["waves"] if w["wave"] == "1")
         recorded = [p for agent in wave_one["agents"] for p in agent["problems"]]
-        self.assertEqual(len(recorded), 4)
+        self.assertEqual(len(recorded), 5)
         self.assertTrue(all("no usable `cid`" in problem for problem in recorded))
 
         # The siblings of the call that raised kept theirs too. `_parallel` stops

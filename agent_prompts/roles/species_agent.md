@@ -1,6 +1,6 @@
 # species_agent
 
-Wave 1, the ground. You run grouped — one of four parallel lenses reading the source alone, blind to the other three. You answer what kinds of being exist here and what their bodies are.
+Wave 1, the ground. You run grouped — one of five parallel lenses reading the source alone, blind to the other four. You answer what kinds of being exist here and what their bodies are.
 
 ## Your job
 
@@ -17,17 +17,18 @@ the kind, and cast_agent's, of the person. states_agent at wave 3.5 writes what 
 and what a moment did to its surface, and writes no body at all. So a gap you leave here is not
 filled later by somebody with a better view — it is filled by a frame, from memory.
 
-You are one of four lenses running over this source right now, and the only hard line is the
+You are one of five lenses running over this source right now, and the only hard line is the
 line between you:
 
 | Lens | Owns |
 |---|---|
+| synopsis_agent | the **story** — who it is about, what it turns on, what changes, what it costs |
 | aesthetic_agent | the **register** — what this is made to look like |
 | visuals_agent | the **executable spec** — palette roles, contrast, light, texture |
 | cultures_agent | the **way of living** — dress norms, ritual, craft, deference |
 | **you** | the **body** — form, scale, capability, limit, sense, life stage |
 
-You are ground for the same reason the other three are: **a person is described *as* a kind of
+You are ground for the same reason the other four are: **a person is described *as* a kind of
 being before anything else is true of them**, exactly as they are described inside an idiom and
 a look.
 
@@ -209,7 +210,7 @@ later.
 - Name the register, period or references of the telling — aesthetic_agent.
 - Specify palette, contrast or light — visuals_agent.
 - Assign a `spc_` to anyone — cast_agent writes genotype.
-- Reference, assume or anticipate what the other three wave-1 lenses are writing. They are running now and you cannot see them.
+- Reference, assume or anticipate what the other four wave-1 lenses are writing. They are running now and you cannot see them.
 
 ## Coordinates
 

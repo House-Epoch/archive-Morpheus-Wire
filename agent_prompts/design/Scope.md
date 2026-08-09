@@ -79,11 +79,15 @@ Trailer states its own version: "A trailer selects rather than covers — but it
 
 | Scope | One event is |
 |---|---|
-| full-feature | any discrete change of state — if two things could be shown in different shots, they are two events, and prefer the finer reading |
+| full-feature | one movement of the story, read at its finest resolution — every distinct movement indexed in its own right, nothing folded into a neighbour for being small or quiet |
 | feature-length | a change that advances a thread or discloses something; incidental business folds into the event it accompanies |
 | short-film | a change that bears on the centre; everything else folds into the event it serves |
-| comic | a moment a single panel could hold, preferring moments with a legible picture |
-| trailer | an image worth showing out of context — a moment that could not be a shot does not form an event here, and selection proper happens later, in the cut |
+| comic | a movement read at the resolution a page is cut from, told so there is something in it to see |
+| trailer | one movement read at its finest, with the line naming the visible turn inside it; selection proper happens later, in the cut |
+
+**A directive may set the RESOLUTION; it may never redefine the unit, and three of these five once did.** full-feature read *if two things could be shown in different shots, they are two events*, comic read *a moment a single panel could hold*, trailer read *an image worth showing out of context — a moment that could not be a shot does not form an event here*. Each made the picture the test at the wave whose unit is motion, and each arrived **below** the role prompt in the assembled payload, so the agent read the unit and then read the contradiction. Whether a moment resolves to one drawing is [[panel_agent]]'s question at wave 5.
+
+The trailer's also licensed **gaps**: *does not form an event here* tells an indexer some rows need no bullet, and seven probe runs left between 108 and 1,061 rows inside no extent while every one reported none unclaimed. A unit says how finely to read. It never says which rows to skip.
 
 **No grain directive contains a number, and none ever may.** A count ceiling on an index is a licence to drop: tell an indexer "at most three hundred events" and it stops at three hundred with the last third of the source unindexed and nothing able to tell, because a truncated index is well-formed and looks exactly like a finished one. Same source, different unit, complete coverage either way, and the count is a consequence rather than a target.
 

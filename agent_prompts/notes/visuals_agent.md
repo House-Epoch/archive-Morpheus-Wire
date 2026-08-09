@@ -2,7 +2,7 @@
 aliases: [visuals agent, visuals_agent, palette, visual spec, look spec]
 tags: [type/agent, project/story-atom, plan/v1.5, wave/1]
 created: 2026-08-08
-updated: 2026-08-08
+updated: 2026-08-09
 wave: 1
 kind: interpret
 namespace: vis_
@@ -13,11 +13,18 @@ model: grok-4.3
 Wave 1. Grouped — parallel with [[aesthetic_agent]]. Writes the executable half of the look. 🎨
 
 > [!abstract] Aesthetic names, visuals specifies
-> *"Coastal noir on expired stock"* is a register. It is not something a frame agent can act on. This agent turns the same reading of the same source into a spec: named colour roles, contrast behaviour, how light arrives, what surfaces do, what the piece keeps returning to. Everything downstream that draws anything reads this file.
+> *"A working coast in fog and salt, and nothing in use younger than the people using it"* is a register. It is not something a frame agent can act on. This agent turns the same reading of the same source into a spec: named colour roles, contrast behaviour, how light arrives, what surfaces do, what the piece keeps returning to. Everything downstream that draws anything reads this file.
+
+> [!danger] The spec never says how the picture is made
+> Waves 1–2.5 are the shared spine — one `vis_` serves the comic, the feature and the trailer, and nothing downstream re-reads the source to correct it. A spec that has decided how the image is *manufactured* is therefore wrong for every cut but one, permanently. This lens is the likeliest offender in the whole system, because a spec is supposed to be concrete and the most concrete words available are manufacture words: grain, stock, linework, flats, focal length, rim light, brushwork, held cel, the grade. They are concrete about the wrong object. The test is *could this sentence be true of the same world both drawn and photographed*. See [[aesthetic_agent]], which carries the same prohibition and the same table.
+>
+> **The failure that shipped.** Live output, run `interknotted-ep1`: `vis_main` put *"visible film grain on every surface"* in `texture`, beside an `aes_main` that opened *"a painterly animated world … rendered with hand-crafted warmth"* and a `restraint` refusing *"shallow focus"*. Three manufactures asserted in one wave, all inherited by the comic cut of the same source. The `texture` field's own description invited it — it used to read *"grain, surface, edge quality"* — and so did the worked example, which taught *"Grain is visible and constant."* Both are rewritten.
 
 ## Role
 
-Answers **what does this piece look like, stated concretely enough to render**. Palette schema, contrast behaviour, texture, light behaviour, depth, and the one image the piece keeps making. Not the reference points — those are [[aesthetic_agent]]'s.
+Answers **what does this piece look like, stated concretely enough to render**. Palette schema, contrast behaviour, texture, light behaviour, depth, and the one image the piece keeps making. Not the register itself, the era, or the qualities that name the kind of telling — those are [[aesthetic_agent]]'s.
+
+**Nobody names another person's work.** The old prompt said the reference points were [[aesthetic_agent]]'s, which was true when that lens had a `references[]` field. It does not: the field is now `qualities[]`, and a named film, studio, director, illustrator, painter, photographer, game or book is a sentence this system does not contain at all. Leaving one out is not a boundary this lens is respecting on another's behalf.
 
 ## Reads
 
@@ -31,7 +38,9 @@ Answers **what does this piece look like, stated concretely enough to render**. 
 
 **What it actually needs** is the source's own imagery — not its plot. The colours the source actually names, the light it actually describes, what it says about surfaces. If the harbour is described three times and green water appears in all three, that is a palette role with evidence. If green never appears and the piece is a maritime thriller, a green palette is genre memory, not a reading.
 
-**Images are source material.** Any image supplied with the project is part of the payload at waves 1 and 2, and this agent reads it **natively** rather than through a paraphrase. It is the strongest evidence a palette role will ever get — the colour is *there*, in a way three adjectives about harbour water are not — and grain, contrast behaviour and edge quality are legible off a picture and almost never stated in prose. Read it for the **grade**, which this lens shares with [[aesthetic_agent]], and not for its contents: the person is [[cast_agent]]'s, the street [[location_agent]]'s, the garment [[cultures_agent]]'s, the object [[prop_agent]]'s. Nothing downstream of wave 2 sees pixels — from wave 2.5 on, an image has become nodes.
+**Images are source material.** Any image supplied with the project is part of the payload at waves 1 and 2, and this agent reads it **natively** rather than through a paraphrase. It is the strongest evidence a palette role will ever get — the colour is *there*, in a way three adjectives about harbour water are not — and contrast behaviour, edge quality and how far the layers sit apart are legible off a picture and almost never stated in prose. Read it for its **colour and its light**, which this lens shares with [[aesthetic_agent]], and not for its contents: the person is [[cast_agent]]'s, the street [[location_agent]]'s, the garment [[cultures_agent]]'s, the object [[prop_agent]]'s. Nothing downstream of wave 2 sees pixels — from wave 2.5 on, an image has become nodes.
+
+Read a picture for the world it shows, never for how the picture was made. A supplied image was drawn, painted, photographed or generated, and that is a fact about the image rather than about this piece; reading its manufacture back out as the spec is how a medium gets asserted at wave 1 by a lens nobody asked the question.
 
 > [!warning] It cannot read `aes_`
 > Wave 1 is grouped and fully parallel, so this agent runs blind to [[aesthetic_agent]]'s output. It derives its own spec from the same source. That is a real tension and it is discussed below.
@@ -47,11 +56,13 @@ One `visual` file. One per piece.
 | `palette_logic` | why this scheme, what it means, and **when it breaks** |
 | `contrast` | how far the piece pushes light to dark, and where in the piece it pushes hardest |
 | `light_behaviour` | sources, quality, direction tendencies, what shadows do |
-| `texture` | grain, surface, edge quality — how clean the image is allowed to be |
-| `depth` | how focus and layering work; what sits in front of what |
+| `texture` | what surfaces are made of, what condition they are in, and how the edge between two of them behaves — never how the image itself was manufactured |
+| `depth` | how the layers separate and what sits in front of what; what stays readable behind a person |
 | `signature_image` | the one composition the piece keeps returning to |
 | `evidence[]` | coordinate ranges the reading rests on |
 | `kind` | `stated` · `implied` |
+
+`texture` and `depth` are the two rows that changed, and they changed because their old wording was the proximate cause of the shipped failure. *"Grain, surface, edge quality"* names one photographic artefact first and two neutral qualities after it; *"how focus and layering work"* cannot be answered without a lens. There is no field for how the spec survives one medium and none is to be added — the same decision [[aesthetic_agent]] made about `medium_affordances`, for the same reason.
 
 ### palette
 
@@ -110,6 +121,12 @@ So: short declarative sentences, one instruction each, physical nouns, no metaph
 
 Directive: *leave nothing for the reader to resolve. A cheap model does not ask which reading you meant; it picks one, and it picks the same one four hundred times.*
 
+### The failure that shipped: specifying how it is made
+
+It arrives dressed as rigour. Asked for something concrete in `texture` and `depth`, the model reaches for the most concrete vocabulary it has, which is the vocabulary of manufacture — and writes *"grain is visible and constant"* and *"focus holds all three layers"*, declaring a camera and a lens for a piece that may be drawn. Neither sentence is imprecise; both are precise about the wrong object. This lens specifies **the world in the picture**, never the picture.
+
+Directive: *read `texture`, `depth` and `light_behaviour` back and strike every word that would be false if this were drawn, and every word that would be false if this were photographed. What is left is the spec.* And the corollary for `restraint`-shaped prose anywhere in the file: *state a refusal as a quality the look will not have, never a technique it will not use — refuses shallow focus has decided there is a lens; refuses to lose the background forbids the same thing and survives being drawn.*
+
 ### The failure: the beautiful unusable spec
 
 Given a literary source, this agent writes literary output — *"melancholy blues, the colour of forgetting"*, *"a light that withholds"*. It reads well, it flatters the source, and no frame agent can act on a single word of it. The output looks like the best file in wave 1 and is the least useful.
@@ -142,7 +159,10 @@ The counter-argument is real and this is **open**: unlike wave 3's lenses, these
 
 ## Must not
 
-- ❌ name genre, era, references or period — [[aesthetic_agent]]
+- ❌ name or imply a medium, in any field — the spec says what the world in the picture is like, never how the picture is manufactured
+- ❌ add a field for how the spec survives one medium — it is written once and serves every cut
+- ❌ name or gesture at another person's work — no film, series, studio, director, illustrator, painter, photographer, game, franchise, book or named movement standing in for a description. Not [[aesthetic_agent]]'s either; nobody in this system writes one
+- ❌ name genre, era or period — [[aesthetic_agent]]
 - ❌ vary anything per scene — [[atmosphere_agent]] overlays weather, time and light per scene
 - ❌ describe a specific place's colours — [[location_agent]], which reads this file to do it
 - ❌ describe an outfit's colours — [[cast_agent]] and its `state_` entries

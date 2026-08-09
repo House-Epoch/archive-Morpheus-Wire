@@ -91,6 +91,26 @@ class ScopedStore:
             if n.scope is None or n.scope == self.scope
         ]
 
+    # ---- the whole project, for the readers that need to see past one medium --
+
+    @property
+    def base(self) -> Store:
+        """The unfiltered store this is a view of.
+
+        Public because two readers legitimately need the project and not the
+        medium, and reaching for `_store` from outside would put that need
+        behind a private name. `graph.spine` does its own scoping through
+        `NodeIndex` and needs to see the *other* media to be able to say "which
+        this medium does not declare and short-film does" — the sentence that
+        names the real cause of a unit falling out of a cut. A census is the
+        same: it is a fact about the project, and one counted through a scoped
+        view would report every other medium's namespaces as empty.
+
+        A caller that wants one medium keeps asking this object. Nothing is
+        unwrapped implicitly.
+        """
+        return self._store
+
     # ---- everything else is the store -----------------------------------
 
     def __getattr__(self, name: str) -> Any:

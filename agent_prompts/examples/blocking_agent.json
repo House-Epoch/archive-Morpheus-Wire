@@ -2,66 +2,136 @@
   "patches": [
     {
       "cid": "frame_scene_0012_0001",
+      "field": "bearing",
+      "value": {
+        "bearings": [
+          {
+            "place": "subloc_counting_house_floor",
+            "wrap": "radial",
+            "degrees": "180",
+            "why": "The room is a room, so its wrap is radial and its zero is the street door. `180` is the counter and the shut inner door behind it — what you face on walking in, and the only fixed thing in this chunk that never moves. Three of the four frames are played across that counter and the fourth leaves through the door behind the camera, so the counter is what the whole run is measured from."
+          },
+          {
+            "place": "loc_sea_wall",
+            "wrap": "orbital",
+            "degrees": "000",
+            "why": "Reported rather than chosen cleanly: the frame here faces `rad_240`, and `loc_sea_wall` declares no radial wrap at all — only an orbital one, whose `000` is the counting house end. So the staging is measured from the counting house end, which is what the last frame walks away from and what the remaining length of wall is counted off. The frame's view is on an axis this place wrote nothing for; location_agent owns that and I have not spelled a token to cover it."
+          }
+        ]
+      }
+    },
+    {
+      "cid": "frame_scene_0012_0001",
       "field": "position",
       "value": {
-        "positions": [
-          "cast_ren's right hand and forearm fill the lower half of frame, flat on the ledger's cover; the man himself is out of frame above",
-          "the counter runs off the left edge at the same height as the hand"
-        ],
-        "facing": "the hand is knuckles-to-camera, fingers pointing frame-right, which is the direction Ren is standing in",
-        "eyelines": [],
-        "screen_direction": "frame-right is toward Sett and toward the door for the whole of this chunk; nothing crosses",
-        "entrances_exits": [],
-        "proximity": ["the hand is close enough to camera that the ledger reads as arm's length from the viewer, not from Ren"],
-        "continuity_notes": "Opens the chunk. Nothing inherited."
+        "staging": "Opens the chunk. The boundary frame left cast_ren outside the street door with the ledger under his coat, so he arrives on the near side of the counter and never gets past it; that is the arrangement the whole chunk holds. He is standing square to the counter with his weight forward on the one hand — the forearm is locked rather than resting, elbow straight, shoulder dropped into it, which is what makes the ledger read as pinned rather than laid down. prop_ledger is shut under his palm, squared to the counter's near edge, its clasp turned away from him toward the counter's far side. The rest of cast_ren is above the frame line and close to the lens: shoulders over the hand, head down at the book, the coat still on. cast_sett is out of shot on the counter's far side, directly across the ledger from that hand and no further, which is the distance the rest of the chunk is played at.",
+        "mark": [
+          {
+            "subject": "cast_ren",
+            "placement": "near side of the counter, hand flat on the ledger, weight forward",
+            "mark": "attested",
+            "from": "mov_chr_0031_0004 — he sets the ledger down and keeps his hand on it"
+          },
+          {
+            "subject": "prop_ledger",
+            "placement": "shut on the counter under his palm, clasp toward the far side",
+            "mark": "placed",
+            "from": "the clasp's direction is supplied; the source states only that the book is shut"
+          },
+          {
+            "subject": "cast_sett",
+            "placement": "out of shot, counter's far side, across the ledger",
+            "mark": "placed",
+            "from": "he speaks in this frame, so he is within a counter's width; nothing states where"
+          }
+        ]
       }
     },
     {
       "cid": "frame_scene_0012_0002",
       "field": "position",
       "value": {
-        "positions": [
-          "cast_sett alone behind the counter, centre frame, the counter's near edge dark across the bottom third",
-          "the shut door squared up behind his right shoulder"
-        ],
-        "facing": "turned three-quarters to camera-left, which is back toward Ren",
-        "eyelines": ["cast_sett looks camera-left and down, at the hand rather than at the ledger"],
-        "screen_direction": "held — Sett looks frame-left, Ren stands frame-right of him, and the two frames cut together",
-        "entrances_exits": [],
-        "proximity": ["the counter's width between them, which is the same distance the whole scene is played at"],
-        "continuity_notes": "The reverse of frame_scene_0012_0001. Ren's hand was frame-lower-left there and Sett looks frame-left here, so the eyelines match; the two must not be flipped in the cut."
+        "staging": "cast_sett alone in shot, standing behind the counter on its far side with the shut inner door a stride behind his near shoulder — he has not moved from where the frame before put him. He is turned three-quarters toward the near side of the counter rather than square to it, one hip against the counter's far edge, both hands still down out of shot, which keeps the ledger unclaimed. His head is dropped so he is looking at the hand on the book rather than at the man above it. cast_ren holds his place across the counter, out of shot behind the lens, close enough that the counter's width is the only distance in the room. prop_ledger is where he left it, shut on the near side, and nobody's hands have reached it.",
+        "mark": [
+          {
+            "subject": "cast_sett",
+            "placement": "behind the counter, inner door a stride behind him, turned three-quarters toward the near side",
+            "mark": "placed",
+            "from": "the wrap puts the counter and the inner door at `rad_180`; the turn is supplied"
+          },
+          {
+            "subject": "cast_ren",
+            "placement": "unchanged, out of shot on the near side",
+            "mark": "attested",
+            "from": "mov_chr_0031_0004 — the hand does not leave the book in this beat"
+          },
+          {
+            "subject": "prop_ledger",
+            "placement": "unchanged, shut on the counter's near side",
+            "mark": "attested",
+            "from": "mov_chr_0031_0004"
+          }
+        ]
       }
     },
     {
       "cid": "frame_scene_0012_0003",
       "field": "position",
       "value": {
-        "positions": [
-          "cast_sett across the counter, both hands flat on it, level with the lens",
-          "xtr_clerk_2 behind him and frame-right, half out of frame at the shoulder"
-        ],
-        "facing": "Sett square to camera; the clerk turned away, three-quarters from behind",
-        "eyelines": ["cast_sett looks down at his own hands and not up once"],
-        "screen_direction": "still frame-right toward the door; the low angle does not reverse it",
-        "entrances_exits": [],
-        "proximity": ["the clerk is two paces behind Sett and has been for the whole scene — close enough to hear, far enough not to be part of it"],
-        "continuity_notes": "The ledger left frame between 0914 and 0915 and is out of shot on the near side. It has not moved; the camera has."
+        "staging": "The same arrangement, wider. cast_sett is square to the counter now with both hands flat on its far side, arms straight and shoulders locked, mirroring the hand across from him — the counter has two pairs of hands on it and neither is moving. xtr_clerk_2 stands two paces behind cast_sett toward the inner door, turned away toward it and half out of shot at the shoulder, close enough to hear and too far back to be part of it; he has been at that distance since the chunk opened. cast_ren is still on the near side out of shot, and prop_ledger is out of shot with him, under his hand on the near edge — it has not moved and the camera has.",
+        "mark": [
+          {
+            "subject": "cast_sett",
+            "placement": "square to the counter, both hands flat on the far side",
+            "mark": "attested",
+            "from": "the source: \"he put both hands on the counter and left them there\""
+          },
+          {
+            "subject": "xtr_clerk_2",
+            "placement": "two paces behind Sett toward the inner door, turned away",
+            "mark": "placed",
+            "from": "the frame names him and nothing places him; the wrap gives the inner door to stand toward"
+          },
+          {
+            "subject": "cast_ren",
+            "placement": "unchanged, out of shot on the near side",
+            "mark": "placed",
+            "from": "held from the frame before; nothing states a move"
+          },
+          {
+            "subject": "prop_ledger",
+            "placement": "unchanged, out of shot under his hand",
+            "mark": "placed",
+            "from": "held from the frame before"
+          }
+        ]
       }
     },
     {
       "cid": "frame_scene_0012_0004",
       "field": "position",
       "value": {
-        "positions": [
-          "cast_ren small and frame-left against the run of the sea wall, walking frame-right",
-          "the counting house shuttered at the far right of frame, which is where he came from"
-        ],
-        "facing": "away from camera, three-quarters, the near arm clamped on the ledger",
-        "eyelines": ["none; he does not look at the water and does not look back"],
-        "screen_direction": "he travels frame-left to frame-right, which is the direction the door was in for the whole interior — he is still walking away from Sett",
-        "entrances_exits": ["cast_ren exits the counting house between 0915 and this frame; the exit is not shown"],
-        "proximity": ["the distance still to walk is the subject; nobody else is in frame"],
-        "continuity_notes": "Carries the chunk's screen direction out of the interior. Reverse it here and the walk reads as a return."
+        "staging": "Outside, on loc_sea_wall, and the arrangement resets — cast_ren is the only body in it that has a position. He is small against the run of the wall, walking, mid-stride and already well along it, with the counting house end behind him and the whole remaining length of wall ahead. He is three-quarters away from camera, head down into the walk, the near arm clamped across his chest on prop_ledger under the coat and the far arm swinging free. The ledger is carried rather than held out: it is inside the coat and reads only as the shape the arm is holding. crd_dock_hands is the far end of the wall — a working mass at the seaward end he is walking toward, thick enough to read as one edge and no individual within it placed, its near edge still a long way off and not yet parting for him. The wall runs at his shoulder on the seaward side and there is nothing on the landward one; how much wall is left between him and that edge is the only relation in the frame.",
+        "mark": [
+          {
+            "subject": "cast_ren",
+            "placement": "on the sea wall, mid-stride away from the counting house end, ledger clamped under the coat",
+            "mark": "attested",
+            "from": "mov_chr_0031_0006 — he leaves the counting house and walks the wall"
+          },
+          {
+            "subject": "prop_ledger",
+            "placement": "under the coat, clamped by the near arm",
+            "mark": "placed",
+            "from": "the source states he takes it with him; where he carries it is supplied"
+          },
+          {
+            "subject": "crd_dock_hands",
+            "placement": "the far end of the wall, one edge, not yet parting",
+            "mark": "attested",
+            "from": "the source: \"the far end of the wall was still working\""
+          }
+        ]
       }
     }
   ],

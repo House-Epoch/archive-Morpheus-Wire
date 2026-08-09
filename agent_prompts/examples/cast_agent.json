@@ -17,19 +17,25 @@
       ],
       "first_seen": "r0009",
       "genotype": "spc_human",
+      "gender": "male",
+      "color": {
+        "eyes": "pale grey, and the rims red more often than not",
+        "hair": "iron grey, gone white at the temples, and black when he was young by every account in the source",
+        "skin": "brick-weathered above the collar line and white below it, which is the only tan he has"
+      },
       "station": "harbourmaster; keeps the quay accounts and the tide book",
       "role": "protagonist",
-      "ages": ["age_ren_grown"],
+      "ages": ["age_ren_adult"],
       "states": [
         {
           "name": "in the rain after the squall",
-          "age": "age_ren_grown",
+          "age": "age_ren_adult",
           "cause": "walked the length of the sea wall in weather to reach the counting house"
         },
         {
-          "name": "at the desk before dawn",
-          "age": "age_ren_grown",
-          "cause": "has not been to bed; the tide book is open and the lamp is nearly out"
+          "name": "after the all-night count",
+          "age": "age_ren_adult",
+          "cause": "has not been to bed; the oilskin is over the stool and the boots are off"
         }
       ],
       "pitch": "low, and it does not move much",
@@ -50,23 +56,117 @@
       ]
     },
     {
-      "cid": "age_ren_grown",
+      "cid": "age_ren_adult",
       "tags": {
         "wave": "2",
         "kind": "declare",
         "scope": "full-feature",
         "authored_by": "cast_agent"
       },
-      "stage": "adult",
+      "band": "adult",
       "build": "Heavy through the shoulders and forearms from thirty years of warps and winch handles, gone a little thick at the waist. Stands square and does not shift his weight.",
       "height": "A hand taller than most men on the quay, which he stoops slightly to undo.",
-      "face": "Long, weathered to a permanent brick colour above the collar line and white below it. Deep-set eyes, a nose broken once and set badly, a jaw that reads set even at rest.",
-      "hair": "Iron grey, cut short by someone who was not a barber, receding at the temples.",
+      "face": "Long and deep-lined, with the weathering stopping dead at the collar line. Deep-set eyes under a heavy brow, a nose broken once and set badly, a jaw that reads set even at rest.",
+      "hair": "Cut short by somebody who was not a barber, receding at the temples, and it has been that length for as long as the source shows him.",
       "marks": "A white rope scar across the back of the right hand, from the base of the little finger to the wrist. Two fingers of that hand do not straighten.",
       "edges": [
         {"to": "cast_ren", "type": "belongs_to"},
         {"to": "spc_human", "type": "cites", "evidence": "the adult stage as species_agent declared it"}
       ]
+    },
+    {
+      "cid": "cast_bett",
+      "tags": {
+        "wave": "2",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "cast_agent"
+      },
+      "name": "Bett",
+      "aliases": [
+        {"expression": "Bett", "first_seen": "r0121"},
+        {"expression": "the girl on the wall head", "first_seen": "r0121"},
+        {"expression": "Ren's daughter", "first_seen": "r0304"}
+      ],
+      "first_seen": "r0121",
+      "genotype": "spc_human",
+      "gender": "female",
+      "color": {
+        "eyes": "the same pale grey as her father's, which is how the quay knows whose she is",
+        "hair": "black, and nothing in the source suggests it has ever been anything else",
+        "skin": "fair and burns rather than tans, red across the nose by the second week of any summer"
+      },
+      "station": "keeps the tide book's fair copy; too young to be paid for it",
+      "role": "witness",
+      "ages": ["age_bett_child", "age_bett_adult"],
+      "states": [
+        {
+          "name": "in the rain after the squall",
+          "age": "age_bett_child",
+          "cause": "came down the wall head behind her father and got the same weather"
+        },
+        {
+          "name": "dressed to petition",
+          "age": "age_bett_adult",
+          "cause": "stands for the seat at the guild eleven years later, in the formal register"
+        }
+      ],
+      "pitch": "high and it moves a great deal",
+      "timbre": "clear, with no rasp in it at any age",
+      "tone": "quick and faintly amused, which does not leave her even at the guild",
+      "delivery": "starts sentences before she has finished the last one, and does not go back",
+      "disposition": "arrives already talking",
+      "under_pressure": "talks faster and says more than she meant to",
+      "wants": "to be trusted with the book before she is old enough to be given it",
+      "avoids": "being told to wait; changes the subject to the work",
+      "moral_line": "will not copy a figure she has not checked, even to be finished",
+      "humour": "constant, quick, and at everyone including herself",
+      "tells": "reads a line back aloud when she does not believe it",
+      "contradiction": "the fastest talker on the quay keeps the most patient hand in the book",
+      "edges": [
+        {"to": "spc_human", "type": "belongs_to"},
+        {"to": "cast_ren", "type": "belongs_to", "evidence": "named as his daughter at r0304"}
+      ]
+    },
+    {
+      "cid": "age_bett_child",
+      "tags": {
+        "wave": "2",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "cast_agent"
+      },
+      "band": "child",
+      "build": "Thin and long in the arm, all elbow, and she has not grown into the reach yet — she knocks things off the counter turning round.",
+      "height": "Comes to the top of the counting-house counter, which is a shade under her father's hip.",
+      "face": "Round still, with the deep-set eyes she got from him sitting oddly in it. Nothing weathered on her anywhere.",
+      "hair": "Long, and kept back off the work in whatever is to hand.",
+      "marks": "None. The source shows her unmarked and there is nothing at eleven years' remove to say otherwise.",
+      "pitch": "high, and it breaks upward when she is excited",
+      "timbre": "clear and thin",
+      "tone": "delighted by almost everything",
+      "delivery": "runs sentences together with no pause between them at all",
+      "edges": [{"to": "cast_bett", "type": "belongs_to"}]
+    },
+    {
+      "cid": "age_bett_adult",
+      "tags": {
+        "wave": "2",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "cast_agent"
+      },
+      "band": "adult",
+      "build": "Grown into the reach and still thin with it. Holds herself square at a counter in a way that is unmistakably learned from Ren.",
+      "height": "Tall for a woman on the quay, a little short of her father.",
+      "face": "The roundness gone, leaving the deep-set eyes and the long jaw she was always going to have. Weathered across the nose and nowhere else, because eleven years of it were spent indoors over a book.",
+      "hair": "Long still, and pinned rather than tied now.",
+      "marks": "Ink worked permanently into the outside edge of the right hand, which does not come off and is not going to.",
+      "pitch": "high, and it has stopped breaking",
+      "timbre": "clear, with the thinness gone out of it",
+      "tone": "quick and amused, the same colour it always was",
+      "delivery": "still starts the next sentence early, but finishes the one before it now",
+      "edges": [{"to": "cast_bett", "type": "belongs_to"}]
     },
     {
       "cid": "xtr_clerk_2",

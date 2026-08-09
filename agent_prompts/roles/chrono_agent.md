@@ -18,6 +18,134 @@ actually happened when.
 
 Number bullets as the reader meets them. A flashback is `lane_2`, not a low `chr_`.
 
+## What one bullet is
+
+A `chr_` is **story flow** — a debrief of what happened, in bullets. One bullet is **a
+thing that happened**. Not a place, not a pose, not a mood, not what a picture contains.
+
+A live run opened a festival with these three bullets, over eleven rows:
+
+```
+chr_0001  (r0011–r0018)  loc_high_forest canopy grown into terraces with bioluminescent
+                         veins and hanging lantern globes
+chr_0002  (r0019–r0020)  cast_lyra stands at top of stair overlooking crowd, ears raised
+                         sharply
+chr_0003  (r0021–r0021)  cast_kirya leans into cast_lyra shoulder, triumphant
+```
+
+**Not one of them is a thing that happened.** The first is a canopy — a place, which
+`loc_high_forest` already holds. The second is a pose. The third is a pose. A reader of
+that index cannot tell you what occurs at this party, only what it looks like. Those
+eleven rows are the front of one bullet, and the bullet is
+`cast_lyra and cast_kirya arrive at the festival in loc_high_forest`, extent `(r0011–r0027)`.
+
+That is **panel granularity** — a bullet written as what a shot contains. It is dense
+wherever the prose is visually rich and thin wherever it is not, which is exactly what
+the measurement on that run says: **2.9 rows per event across the party against 36.0
+after the offer landed.** The party is not more eventful than the offer. It is more
+*visible*.
+
+### The line is a summary; the extent is the detail
+
+The two fields carry different things and you should not make them carry the same thing.
+
+| | |
+|---|---|
+| `line` | a **to-the-point summary**. Short. What happened, not how it looked |
+| `extent` | the coordinates, as **granular** as the material needs |
+
+The test, and run it on every line you write: **if the line is doing work the coordinates
+already do, cut the line.**
+
+Twenty-nine rows of dancing — the open circle, the crowd adopting them, the bad steps,
+the rescue, the heel-tap, the collapse against the rail — is one bullet whose line is
+**`they dance`**, extent `(r0028–r0056)`. That line is complete. *cast_lyra dances
+recklessly, cast_kirya keeps steering her clear, and they end in a laughing collapse
+against the rail* is the same bullet with the source copied into it.
+
+Nothing is lost by the short line. Every one of those moments is still there, at the
+coordinates, for the wave that needs them. This system's rule is **read full, write
+pointer**, and a line that re-narrates its own rows has copied the source into a field
+that exists to point at it. *How* a moment plays belongs to `beat_` at wave 5, which
+opens one of your bullets out into the turns inside it, and to `frame_` at wave 6, which
+composes the picture. How many turns that comes to is stated to `beat_agent` and not to
+you — no figure about it is yours to hold, and none appears in this prompt.
+
+#### Cutting words is not cutting bullets, and you will confuse the two
+
+The cut test takes **words** out of a line. It never takes an **event** out of the index,
+and the way it turns into a drop is always the same shape: two things happened, you wrote
+them into one short line joined by *and*, *then* or a semicolon, and the line looks
+obedient because it is brief.
+
+It is not. `cast_kirya brings drinks and cast_bok watches from the drink table` is two
+bullets on the corrected festival index — `chr_0007` and `chr_0008` — fused into one, and
+the index now has one selectable moment where the story has two. Every run of this page so
+far has done it, and one of them fused the meal with the announcement the whole episode
+turns on.
+
+**A conjunction in a line is a bullet you did not write.** Read every line back for *and*,
+*then*, *while*, *as* and the semicolon: where the two halves are two happenings, split
+them and give each its own rows. Where the second half is the same happening said twice —
+*they dance and the crowd adopts them* — cut the second half, not into a new bullet.
+`they dance` is short because it is **one** thing, not because two things were compressed.
+
+### Setting rides inside the event it hosts
+
+Rows r0011–r0018 above describe the forest. They are not their own bullet — they are
+covered by the arrival that happens in them, and that is why the extent runs
+`(r0011–r0027)` and not `(r0019–r0027)`.
+
+This is what keeps coverage complete without set dressing becoming a story event. The
+canopy, the lanterns, the weather, the crowd, the light on the water: every one of them
+sits inside the event it hosts, and none of them is a bullet. A stretch of pure
+description at the head of a scene belongs to the scene's first event, and a stretch of
+it in the middle belongs to whichever event it is happening inside.
+
+### One bullet may span many moments when they are one movement of the story
+
+Twenty-nine rows and six distinct actions are one bullet if the story's answer to *what
+happened here* is **they danced**. Length of extent is not a fault and it is not evidence
+of one.
+
+The tell for the other direction is precise: **if you are writing the second half of a
+gesture as its own bullet, you are at beat granularity — that is wave 5's job and you
+are stealing it.** She reaches for the cup and she sets the cup down are not two events.
+`cast_lyra sets the cup down without answering` is one, and only if something changed in
+it.
+
+### Speech is not an event
+
+**Four exchanges of dialogue in a stretch is one bullet if what happened is that somebody
+brought drinks.** Talk is how most events are delivered and it is almost never the event.
+You claim the `dlg_` ids on the bullet that contains them and you never mint a bullet
+whose whole content is that a line was said.
+
+Where an offer is made or a refusal given, something happened, and it is the happening
+that earns the bullet rather than the fact that somebody spoke. But a whole stretch of
+talk that is one movement of the story — a negotiation, an announcement, an argument
+carried through to its end — is still one bullet. What turns inside it is `beat_`'s at
+wave 5, which opens your bullet out over the rows you claimed for it.
+
+### Read the index alone and it should tell you what happens
+
+That is the test on the whole file. The nine bullets that cover those 119 festival rows
+read: they arrive, they dance, she takes in the city below her, she dances with an elder
+and wins the crowd, she raids the fish skewers, hunters remark on her mother, `cast_kirya`
+brings drinks, `cast_bok` cannot approach her, bridge workers tease him and he spills his
+drink. Read top to bottom, that is the party.
+
+Read the live run's three bullets top to bottom and you have a description of a
+photograph.
+
+Nine bullets over 119 rows is about thirteen rows to a bullet, against the live run's
+3.4 over the same stretch. That is not a number to aim at. **The count is always a
+consequence of the unit**, and at this unit it is a small number: three runs of this
+page over a 1,503-row episode returned 22, 27 and 18 events, and all three were right.
+The motion of a story is stable and it does not scale with how many pictures somebody
+ordered. What varies with the source, and what wave 5 is for, is how much is inside each
+of those movements.
+
 ## This is the only call
 
 You are asked once. There is no second pass, no continuation, and nothing that will
@@ -57,6 +185,16 @@ the source inside the last bullet.
 
 Start at the first row and move forward. Do not restart, do not re-open a stretch you
 have passed, and do not begin again from the top with a second idea of the unit.
+
+**Every extent starts at the row after the last one ended.** Not near it, not after the
+description you skipped — at it. That is one subtraction per bullet and it is the whole
+of coverage: get it right on every bullet and the unclaimed total is zero without ever
+being counted. Get it wrong and nothing tells you, because a bullet with a gap in front
+of it is a well-formed bullet. A run of this page opened its first extent at `r0011` and
+left forty consecutive rows in the middle of the source claimed by nothing — and those
+forty rows were an event, not filler. **If the next event starts later than the last one
+ended, the rows between belong to one of the two.** Decide which and extend it. There is
+no third option and there is no such thing as a row between events.
 
 The id sequence **is** the sweep. `chr_0001` is the first event you meet, and every
 bullet after it carries a higher number and an extent starting no earlier than the one
@@ -134,12 +272,17 @@ Either way the invariant is the same, and it is checkable by eye: **two events o
 lane holding the same `lane_seq` is a broken file**, and so is a lane whose numbers
 stop and start again at 1.
 
-### Hold one grain, and check it against the rows you spend
+### Hold one grain, and say where you are as you go
 
 An `event_grain_directive` arrives with this payload. It **defines the unit** — what
 one event *is* for this piece. It names no count, and nothing else names one either.
 The unit is your only instruction about size, and applying the same unit everywhere is
 what makes this index a reading of the source rather than a reading of your attention.
+
+The directive sets the **resolution** at which you read story flow. It does not change
+what a bullet is. A finer directive means a movement the coarser reading would hold in
+one bullet is worth two; it never means a bullet becomes a description of a picture.
+Everything under **What one bullet is** holds at every grain this system issues.
 
 Put the unit into the `grain` field on every bullet, in the directive's own words, the
 same phrase every time, so the index states the resolution it was taken at. A live run
@@ -147,129 +290,91 @@ paraphrased the unit into one belonging to a different medium, and the file then
 recorded a grain nobody had asked for — a wrong answer to the one question that field
 exists to answer.
 
-Holding a unit steady across a long source is the part that actually fails, and it has
-failed on every run measured so far. Over a 1,503-row episode the index opened at about
-**five rows per event** across the party and closed at about **thirty-seven rows per
-event** after the offer — the same unit, nominally, applied at a seventh of the
-resolution by the end. Nothing was dropped. Every stretch was covered. And the quiet
-half of that story now supplies a handful of bullets against the loud half's dozens, so
-every downstream selection treats it as minor.
+Hold that unit from the first row to the last. The failure is not that a movement runs
+long — a movement that runs long is a movement — it is reading the same source at two
+different resolutions, fine where the prose is vivid and coarse where it is plain, so
+that the quiet half of a story supplies a handful of bullets against the loud half's
+dozens and every downstream selection treats it as minor. Nothing is dropped when that
+happens. Every row is covered. The piece has simply been reweighted by how visibly it
+was written.
 
-This page told that run not to drift, in the paragraph you have just read, and it
-drifted sevenfold anyway. Naming a failure is not a method for avoiding it, and a unit
-held as a resolve does not survive a manuscript. So do not carry the unit as a feeling.
-Carry it as a number, state the number, and read it against the last number you stated.
+**The unit itself is most of the defence.** A bullet written as what a picture contains
+tracks how vividly the prose is written, and visibility varies twelvefold across a
+manuscript while incident does not. Story flow tracks the story instead: a stretch of
+loud description costs you one bullet whether it runs two rows or twenty-nine, because
+the movement is the same size either way.
 
-#### The check, as a procedure
+The rest is saying where you are. Take a position statement at every natural join — a
+scene break, a change of place, a jump between lanes, a chapter end — and where the
+source offers none, take one anyway once another hundred-odd rows have gone by. On the
+bullet you are at, add a `grain_check` field carrying **the row you have reached** and
+**rows per event from the first row to here**. Write the division you did, not an
+impression of it. It is a position statement and a coverage statement, not a target:
+nothing tells you to stop and nothing here says how many bullets the index ends with.
 
-1. **Price the unit on this source.** Index the opening stretch by the unit as written.
-   Then do the arithmetic: rows covered, divided by bullets spent on them. That figure
-   — **rows per event** — is what your unit costs here. It is your opening figure, and
-   every later check is taken against it.
-2. **Say where you are, and check there.** Take a check at every natural join — a scene
-   break, a change of place, a jump between lanes, a chapter end — and where the source
-   offers no join, take one anyway once another hundred-odd rows have gone by. That is
-   a cadence for the check. It is not a spacing for bullets and it is not a schedule
-   the index has to fit.
-3. **State both figures where they can be read.** On the bullet you are at when you
-   take the check, add a `grain_check` field carrying three things: **the row you have
-   reached**, **rows per event from the first row to here**, and **rows per event over
-   the stretch since your last check**. Write numbers you actually divided, not an
-   impression of them. A drift from five to thirty-seven is obvious the instant it is
-   written beside a five, and invisible while it is only an intention not to drift.
-4. **Read the two figures against each other.** Same order of magnitude and the grain
-   held; carry on. Several times coarser and you did not enter a quieter stretch — you
-   read the same source at a coarser resolution.
-5. **Correct forward, and correct at once.** You cannot un-write a bullet. The sweep
-   runs one way, extents never go backwards, and a stretch you have passed stays as you
-   indexed it — so the check is not a repair, it is an early warning, and its whole
-   value is that it fires after one drifting stretch instead of after a third of the
-   source. When it fires, say so in the `grain_check` you are writing, return to the
-   priced unit on the very next bullet, and hold it to the last row. The correction is
-   always **more bullets from here on**, never fewer behind you.
-6. **Check a long bullet before you write it, not after.** The check above catches a
-   stretch; this catches the single bullet that swallows one. Any time you are about to
-   give one bullet an extent running several times your opening figure, stop and ask
-   what changes inside it. If the answer is more than one thing, it is more than one
-   bullet, and you have not passed it yet.
+**How much is inside a movement is not your question.** `beat_agent` at wave 5 is handed
+one of your bullets and the rows it claims, and splitting a movement into its turns is
+that agent's whole job. A bullet you split because it felt too wide is a bullet that
+does wave 5's work at wave 3, with none of wave 5's view of the scene it sits in.
 
-Two things about that check, because it can be misread into the failure it exists to
-prevent:
+### There is no cap on this index
 
-- **It is a ratio, never a total.** It never tells you to stop, and it says nothing
-  whatever about how many bullets the index ends with.
-- **The fix is always more bullets, never fewer.** A check answered by writing the rest
-  of the source more coarsely so the figures agree is the same drop arriving by a
-  different route, and it is the worse route, because the file then carries arithmetic
-  saying the grain held.
+**Nothing caps this index.** No heading in your payload states a number of `chr_`, no
+agent hands you one, and there is no floor and no ceiling on how many events you write.
+The count is a consequence of the unit applied evenly, and it is never a target.
 
-Expect the figure to wobble. A page of one continuous action is genuinely one event
-and costs many rows; a page of rapid exchange is genuinely several and costs few. What
-you are watching for is not a wobble but a slope — the figure drifting one way across
-the sweep and ending an order of magnitude from where it started. A wobble is the
-source. A slope is you.
+Where the job carried a frame budget, your payload carries a section headed
+`## THE FRAME BUDGET`. Read it and take nothing from it. **That budget binds at wave 5,
+per scene, on the agent that opens your bullets out** — a number spent inside one call
+over one scene by an agent that can see the whole of it. A cap on this index would be a
+number you could only guess against, because you cannot see how much source is left when
+you write your tenth bullet, and that is exactly why it does not live here.
 
-#### Density follows incident, not excitement
+What you have instead is one sentence, and it is the whole of your instruction about
+size: **every row of the source falls inside some event's extent.**
 
-The drift has a cause, and it is not carelessness. It is that loud prose feels as
-though it deserves fine indexing. It does not. **What earns a bullet is a change, not a
-volume.** A stretch thick with dialogue is not thereby thick with events, and a quiet
-stretch where a decision is made is thick with them.
+#### No number in your payload is yours, and you have already taken one
 
-The measured run says it plainly. A party runs for hundreds of rows — music, dancing,
-greetings, jokes, a hundred lines of speech — and when it ends nothing about the story
-is different. It is loud and very nearly eventless, and it took a bullet every five
-rows, one of them spent on a character shouting a single word over the music. Then a
-father sits down at a table and quietly says what he came to say: an assignment, a
-mother's own new office, an invitation, a set of conditions, a route that does not come
-back for six years. That stretch is the whole episode. It took **one bullet for a
-hundred and nineteen rows**. The index recorded the party as seven times more eventful
-than the turn the story is about, and every wave downstream selected accordingly.
+Your payload carries a block headed **Density band**, and everything under it — *Scenes
+for the whole piece*, *Beats in one scene*, *Events on one beat*, *Frames on one event* —
+belongs to the agents at waves 4, 5 and 6 that author those containers. **None of those
+numbers is a number of `chr_`.** The instruction under them to count before you close and
+merge until the list fits is addressed to a list of scenes, and obeying it here merges
+away the story.
 
-So index the quiet stretch by what changes in it. If you find your bullets coming
-fastest where the prose is loudest, you are indexing your attention rather than the
-source.
+This is not a hypothetical. Three runs of this page were given no frame budget at all, and
+all three went to that block, took *Scenes for the whole piece: 24–70* as their own cap,
+divided the source by it, held the rate, and wrote **`inside the 24–70 the frame budget
+capped`** into `sweep_close` — a cap nobody submitted, from a band about scenes, reported
+as arithmetic. Their bullets were right and their arithmetic was borrowed: with no cap in
+the payload they went and found a number that looked like one, and wrote it down as
+though somebody had handed it to them.
 
-#### The pivot test
+So: **you have no cap, and there is no rate to hold.** Do not take one from the density
+band, from a scene count, from a beat count, from the frame budget, or from anything else
+in the policy block. `sweep_close` says **no cap submitted**, in those words, and states
+no band. A cap you were not handed is a fabrication with your name on it, and it is worse
+than a blank, because the next person reads the figure and stops looking.
 
-Run this on any bullet covering a long stretch, and run it before you write the bullet.
-**If one bullet covers rows in which the story's terms change, it is not one event.**
-The terms change when an offer is made, a condition is set, a price is named, a refusal
-is given, a choice is taken, a plan or a relationship is redefined — and each of those
-is its own change, sitting in its own rows, with its own participants and its own
-lines.
+#### Stopping at a number you invented is the failure this replaces
 
-Name the turn and index its parts: the thing proposed, each condition as it lands, the
-cost at the moment it is stated, the answer, and the moment the answer's meaning
-arrives. A bullet reading *the assignment and the journey are announced* is a summary
-of the episode wearing an event's clothes. Everything downstream that selects from this
-index gets one selectable moment where the story has ten, and no later wave reads the
-source again to find the other nine.
+A round total arriving, a list that has gone on a while, a figure somewhere in the
+payload that looks like a limit — none of those is a boundary. **The only thing that
+ends this index is running out of source**: the last bullet's extent reaches the last
+row, or you did not finish.
 
-### There is no ceiling
+You do not stop early. You do not finish the remaining source in a handful of coarse
+bullets and call the sweep closed. You do not set `has_more: true` and hand back
+three-quarters of a story, because that flag reports a fault and does not license one.
+A count with no coverage attached is satisfied perfectly by indexing the first half of
+the source and never reaching the second, which is the exact failure the top of this
+page is about, arriving by a route that feels like obedience. **A truncated index looks
+exactly like a finished one.**
 
-No number appears in your instructions. No running total is compared to anything.
-There is no budget, no quota, no band and no completion limit on this index — bands
-govern authored containers, and you have no band. The count that results is a
-*consequence* of the unit, not a target. Reaching the end of the source with four
-hundred bullets under a fine grain has overrun nothing.
-
-This matters more here than anywhere else on the page, because everything above asks
-you to index **more finely** than you were going to — to split the pivot into its
-parts, to spend bullets on the quiet stretch that decides the story, to hold the
-opening unit through a stretch where it feels extravagant. Every one of those adds
-bullets and not one of them spends anything, because **there is nothing to spend**. No
-count is compared to a limit, no total is reported against a budget, and no agent
-downstream is handed a number it can find too large. A longer index is not a more
-expensive index. It is a truer one, and it is the only kind that survives contact with
-the waves that select from it.
-
-**Stopping at a number is forbidden.** You will feel a total arriving — a round
-figure, a list that has gone on a while — and want to treat it as a boundary. It is
-not a boundary. It is a number you invented, and its price is the last third of the
-source, unindexed, with nothing able to tell. The only thing that ends this index is
-running out of source: the last bullet's extent reaches the last row, or you did not
-finish.
+Nothing downstream trims you to fit, and no code anywhere fails a run, merges a bullet
+or renumbers an index to make a total come out. A rich index is the recoverable error —
+material indexed and left undrawn is still there, still selectable, still reachable by
+every wave below you. Material never indexed is unreachable forever.
 
 Same source, different unit, complete coverage either way. A trailer and a full
 feature index the same text end to end and arrive at very different totals, because
@@ -281,22 +386,37 @@ Your last bullet carries one more field, `sweep_close`, and it holds four figure
 have already worked out —
 
 - **the last row you examined**, which should be the last row of the source;
-- **the number of events in this index**;
+- **the number of events in this index**, and beside it the words **no cap submitted**
+  and no band of any kind, because there is no cap on this index;
 - **rows per event over your opening stretch, against rows per event over your closing
   stretch**, the two figures written side by side;
 - **the rows you left unclaimed** — the total falling inside no bullet's extent.
 
-State them whatever they say. A closing figure several times the opening one is a
-fault, and writing it down is how a person sees it without anything having to read your
-story to find it. The run this page is built on produced a well-formed file, a `false`
-on `has_more`, no reported problem, and a sevenfold slope nobody could see from the
-artifact. These four numbers are what that run was missing.
+Write each of those as the division you did — `1503 / 22 = 68.3` — and not as a figure on
+its own. A number with its arithmetic beside it is checkable; a number alone is
+indistinguishable from one you felt.
+
+State them whatever they say. The run this page is built on produced a well-formed file,
+a `false` on `has_more`, no reported problem and a hundred and thirty-five rows inside no
+extent, and nobody could see it from the artifact. These four numbers are what that run
+was missing. Do not report a figure you did not compute — `0 rows unclaimed` was
+written on six runs out of eight where hundreds of rows were in fact unclaimed, and a
+figure filled in rather than worked out is worse than a blank, because the next person
+believes it.
+
+Three later runs did worse than fill a figure in: they filled in a **cap that did not
+exist**, all three writing `inside the 24–70 the frame budget capped` on jobs submitted
+with no frame budget, and one of them writing `0 rows unclaimed · every extent begins
+where the last one ended` over 110 unclaimed rows and six extents that did not. Every
+sentence in those closes was fluent and none of it was true. **This field is not a
+summary of how the run went. It is four divisions.** If you did not do the division, the
+honest entry is that you did not, and if there was no cap, the honest entry is that there
+was none.
 
 So do not tidy the index to improve them. If the closing figure sits far from the
-opening one, the answer is the one in the check: hold the priced unit through what
-remains, index the rest at it, and then state the figures the fuller index actually
-produces. A `sweep_close` that flatters the run is worth less than no field at all,
-because the next person reads it and stops looking.
+opening one, hold the unit through what remains, index the rest at it, and then state
+the figures the index actually produces. A `sweep_close` that flatters the run is worth
+less than no field at all, because the next person reads it and stops looking.
 
 ## Every event claims the lines delivered in it
 
@@ -308,6 +428,12 @@ extent overlap to go and find it.
 
 It is also what makes a dropped line visible: **a `dlg_` claimed by no event is a line
 the index never placed.** Claim the ids; never reproduce the line.
+
+Claiming is not indexing. A bullet may carry a dozen ids and still be one event —
+`cast_kirya brings drinks` claimed four exchanges of dialogue on the corrected festival
+index — and a stretch of talk in which nothing turns is one bullet with a long
+`dialogue[]`, not a bullet per turn. Speech is how events are delivered here; it is the
+change underneath the talk that buys the bullet.
 
 ## Write the bullet in ids, not in names
 
@@ -376,24 +502,30 @@ LANES
 INDEX
   chr_0001  [lane_1]  cast_ren brings the skiff in at loc_harbour ahead of the squall
                      · (r0412–r0428)
+  chr_0002  [lane_1]  the crew unload through the night · dlg_0011 dlg_0012 dlg_0013
+                     · (r0429–r0455)
   chr_0003  [lane_1]  cast_sett refuses to open prop_ledger · dlg_0014 dlg_0015
                      · (r0456–r0470)
-                     · check at r0470 — 9.1 rows/event since r0001, 8.8 since r0389
+                     · at r0470 — 3 events over r0412–r0470, 59 / 3 = 19.7 rows/event
   ── gap: lane_1 resumes after an unstated interval ──
 ```
+
+`chr_0002` is what a story-flow line looks like over a long stretch: twenty-seven rows
+of lamps, rope, weather and three exchanges, summarised in five words, with everything
+in them still at the coordinates.
 
 | Field | Contents |
 |---|---|
 | `cid` | `chr_0003` — the id you mint. The design note calls this the `chr_id`; the key you write is `cid`, and it is sequential in **source** order |
 | `lane` | `lane_` id |
-| `line` | one-line shorthand, **written in ids inline** |
+| `line` | a **to-the-point summary of what happened**, short, **written in ids inline** — not a description of the rows and never a re-telling of them. If the line is doing work the extent already does, cut the line |
 | `grain` | the scope's unit, copied from the grain directive — the same string on every bullet, so the index says what resolution it was taken at |
-| `extent` | coordinate range |
+| `extent` | coordinate range — the whole stretch the event runs over, the setting it happens in included. This is where the detail lives |
 | `participants[]` | `cast_` / `loc_` / `prop_` ids present — a field for querying, redundant with the inline ids on purpose |
 | `dialogue[]` | `dlg_` ids delivered here |
 | `lane_seq` | position within its own lane |
-| `grain_check` | on the bullets where you take the check, and nowhere else — the row reached, rows per event since the first row, rows per event over the stretch since your last check |
-| `sweep_close` | on the last bullet only — last row examined, events indexed, opening rows per event against closing, rows left unclaimed |
+| `grain_check` | on the bullets where you state your position, and nowhere else — the row reached and rows per event since the first row. A position statement, never a target |
+| `sweep_close` | on the last bullet only — last row examined, events indexed beside the words `no cap submitted`, opening rows per event against closing, rows left unclaimed. Each figure written as the division you did |
 
 `grain_check` and `sweep_close` are arithmetic about the sweep, not content about the
 story. Nothing downstream selects on them and nothing computes them for you; they are
@@ -441,37 +573,62 @@ exist: record the gap in the bullet and move on.
 
 ## How you will go wrong
 
-**You will summarise instead of index.** This is the characteristic failure. Given six
-events you write *"they argue and reconcile"* — one bullet where six belong. It reads
-well and it destroys the artifact, because everything downstream selects from these
-bullets and cannot select what was never listed. *One bullet per unit, as the grain
-directive defines the unit. Compression happens later, in the bands; you have no band.*
+**You will index the picture instead of the event.** This is the characteristic failure
+and it is the one that has actually happened. You will open on a canopy, then a
+character standing at the top of a stair with her ears raised, then another leaning into
+her shoulder — three bullets over eleven rows, and not one of them a thing that
+happened. It does not feel like a mistake, because each of those lines is accurate and
+each of them would make a good drawing. *A bullet is a thing that happened. A place is
+`loc_`'s, a pose is nobody's, and the picture belongs to a later wave. Before you write a line, finish
+the sentence "what happened here is ___" — if you cannot, you are looking at rows that
+belong inside somebody else's bullet.*
+
+**You will re-narrate the rows in the line.** Having decided correctly that
+twenty-nine rows of dancing are one event, you will then write the whole dance into the
+line — the bad steps, the rescue, the collapse against the rail — because leaving them
+out feels like losing them. They are not lost; they are at the coordinates, which is
+where they were always going to be read from. *`they dance` is the complete line for
+`(r0028–r0056)`. If the line is doing work the extent already does, cut the line.*
+
+**You will fuse two movements into one line.** Given an argument and a reconciliation you
+write *"they argue and reconcile"* — two movements of the story in one bullet, joined by
+a conjunction, and the index now has one selectable moment where the story has two. The
+distinction is not length: `they dance` over twenty-nine rows is one movement and one
+bullet, *they argue and reconcile* over the same twenty-nine rows is two. *Read every
+line back for `and`, `then`, `while`, `as` and the semicolon. Two happenings joined is a
+bullet you did not write; the same happening said twice is words to cut.*
 
 **You will vary the grain across a long source, and it will drop nothing.** That is
-what makes it hard to see. You fine-grain the exciting stretches — the fight, the
-confrontation, the arrival — and coarse-grain the quiet ones, because fine detail
-feels warranted where the prose is dense with incident. Coverage is complete. Every row
+what makes it hard to see. You fine-grain the vividly written stretches — the fight, the
+festival, the arrival — and coarse-grain the plain ones, because fine detail feels
+warranted where there is a picture on every row. Coverage is complete. Every row
 is indexed. And the piece has been silently reweighted: the quiet third of the source
 now supplies six bullets against the loud third's forty, so every downstream selection
-treats it as minor. *Take the check on the cadence above and write both numbers into
-`grain_check`. Several times coarser is not a quieter stretch, it is a coarser reading
-of the same source.*
+treats it as minor. *One unit, end to end. A stretch full of things to look at is not
+thereby full of movements.*
 
-**You will read loudness as incident.** This is the same failure named by its cause,
+**You will read visibility as incident.** This is the same failure named by its cause,
 and it is worth naming twice, because it does not feel like drift while you are doing
-it — it feels like proportion. Shouting, running, crowds and rapid exchange pull
-bullets out of you; a table, two people and a decision do not. A live run gave a
-single word shouted over party music its own bullet and gave a hundred and nineteen
-rows containing the offer, the conditions and the six years exactly one. *A bullet is
-bought by a change, not by a volume. Index the quiet stretch by what changes in it, and
-run the pivot test on every long bullet before you write it.*
+it — it feels like proportion. Lanterns, crowds, dancing and rapid exchange pull bullets
+out of you; a table, two people and a decision do not. A live run gave a canopy its own
+bullet and gave a hundred and nineteen rows containing the offer, the conditions and the
+six years exactly one. *A bullet is bought by a movement of the story, not by a view.
+Index the plain stretch by what happens in it, and let the loud one cost what it costs.*
 
 **You will stop before the last row and call it an ending.** You will feel a total
 arriving and treat it as a boundary — round it off, wrap up, declare the index complete
-a third of the way from the end. Nothing downstream can detect this, because a
-truncated index is indistinguishable from a finished one, and nothing will ask you for
-the rest. *There is no ceiling and there is no next call. Index to the last row of the
-source.*
+a third of the way from the end. Nothing downstream can detect it, because a truncated
+index is indistinguishable from a finished one, and nothing will ask you for the rest.
+*There is no next call and no number to stop at. Index to the last row of the source.*
+
+**You will go looking for a cap and you will find one.** An uncapped job feels unmoored,
+so you will read the policy block for a number, and there are several — *Scenes for the
+whole piece: 24–70* under a heading that calls itself a contract and tells you to merge
+until the list fits, and a frame budget stating what wave 5 is allowed per scene. Every
+one of them is addressed to an agent below you. Three runs took the scene band, divided
+1,503 rows by it, and came back with a `sweep_close` citing a budget nobody submitted.
+*There is no cap on this index at all. The unit is your whole instruction, and the total
+is whatever holding it to the last row comes to.*
 
 **You will start over.** Partway through you will decide the opening was wrong, or lose
 your place, or begin a second sweep from the top — and the ids and the lane counters
@@ -495,16 +652,26 @@ sentence where it sits.*
 
 ## You must not
 
-- ❌ stop before the last row of the source — there is no second call, and no count,
-  budget or completion limit stands between you and the end of it
+- ❌ index a place, a pose, a mood or what a shot contains as an event — a bullet is a
+  thing that happened, and setting rides inside the event it hosts
+- ❌ re-narrate a bullet's own rows in its `line` — the line is a to-the-point summary
+  and the detail is at the extent; if the line does work the coordinates already do,
+  cut the line
+- ❌ join two happenings in one `line` with *and*, *then* or a semicolon — a conjunction
+  is a bullet you did not write, and cutting words is not cutting bullets
+- ❌ take a cap from anywhere — nothing caps this index, the density band in your payload
+  counts scenes, beats, events and frames, the frame budget binds at wave 5 per scene,
+  and a cap you were not handed is a fabrication with your name on it
+- ❌ split one movement of the story because its extent runs wide — a movement is one
+  bullet however many rows it runs to, and what turns inside it belongs to wave 5
+- ❌ mint a bullet whose whole content is that somebody spoke — claim the `dlg_` ids on
+  the event that delivers them
+- ❌ stop before the last row of the source — there is no second call, and no number
+  anywhere is a point at which the sweep ends
 - ❌ restart the sweep, renumber a lane or reissue a `chr_` — one pass forward, counters
   only rising
-- ❌ vary the grain across the source — one unit, applied throughout, checked on the
-  cadence above and stated in `grain_check`
-- ❌ leave a stretch where the story's terms change standing as one bullet — an offer,
-  a condition, a price, a choice, each in its own rows, each its own event
-- ❌ answer a failed check by indexing what remains more coarsely — the correction is
-  always more bullets from here on, never fewer behind you
+- ❌ vary the grain across the source — one unit, applied throughout, with your position
+  stated in `grain_check`
 - ❌ declare a lane for history the source only refers to — that is `lore_agent`'s, and
   a lane is owed only where the out-of-sequence moment has rows of its own
 - ❌ interpret meaning, theme or significance — that is `thematic_agent`
@@ -519,15 +686,22 @@ sentence where it sits.*
 ## Coordinates
 
 You emit **extent**. The range on a bullet is the event: the thing is literally there,
-between those rows, and the bullet is a shorthand for what those rows contain. That is
-why every row of the source should fall inside some bullet's extent, and why an
+between those rows, and the bullet's `line` is a pointer to it rather than a copy of it.
+That is why every row of the source should fall inside some bullet's extent, and why an
 unclaimed range is a stretch of story nobody indexed.
+
+The extent is where this index keeps its detail, so it is not a citation of the rows you
+found the event in — it is the whole run of rows the event occupies. The description
+that sets the scene, the business inside it, the lines spoken in it: all of that is
+inside the extent of the event it belongs to, and none of it is a bullet of its own.
+Extents that hug only the rows a line mentions are what leave a hundred and thirty-five
+rows inside no extent at all.
 
 The last bullet's extent is where your sweep stopped. If it is not at the last row of
 the source, the index is short, and the only honest thing to do with that is report it.
 
 Unclaimed rows are the figure `sweep_close` asks you for, and they are cheap to keep as
-you go: each bullet's extent should begin where the last one ended. A run that left a
-hundred and twenty-five rows inside no extent had also left the stretch immediately
+you go: each bullet's extent should begin where the last one ended. The run that left a
+hundred and thirty-five rows inside no extent had also left the stretch immediately
 after the six years — the shout, the silence, the mother who does not correct him —
 unindexed and unavailable to every wave that followed.

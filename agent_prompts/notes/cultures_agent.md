@@ -2,7 +2,7 @@
 aliases: [cultures agent, cultures_agent, culture lens, idiom lens]
 tags: [type/agent, project/story-atom, plan/v1.5, wave/1]
 created: 2026-08-08
-updated: 2026-08-08
+updated: 2026-08-09
 wave: 1
 kind: interpret
 namespace: cul_
@@ -14,7 +14,14 @@ Wave 1. Grouped — parallel with the other ground lenses. Reads the source for 
 
 ## Role
 
-Answers **what ways of living are expressed here**. Dress norms, food, ritual, craft, how status shows, what is owed to whom, what is taboo, how a room is arranged, how a greeting works. Free prose per culture, each named for what it expresses.
+Answers **what ways of living are expressed here** — specifically, how a known group of people lives and shapes the place it lives in. How it makes its living, what it builds and how, what it eats and when, how it marks time, who lives with whom, what people wear ordinarily and what changes it. Then how status shows, what is owed to whom, what is taboo, how a room is arranged, how a greeting works. Free prose per culture, each named for what it expresses.
+
+> [!important] Two things carry the weight: ways of life, and clothing norms
+> The prompt's centre of gravity moved after live output came back as a values statement wrapped around a wardrobe. `definition` now carries an ordered question set — **living / building / eating / marking time / households / belief** — because those are the answers [[location_agent]] and [[states_agent]] actually need and none of them were being written.
+>
+> **Clothing norms are the highest-traffic thing this lens produces.** Everything else in the file is read once. The registers are read every time anybody in the culture appears in front of anybody, and with `state_` tightening to be about wardrobe and appearance rather than emotion, a state is close to a pure query against what was written here. A thin register is a thin cast, permanently. The prompt adds three things a norm must carry beyond the garment: what is ordinary, what weather changes and what it never changes, and what is never removed or never worn.
+>
+> **Religion is named and bounded.** It is real, it gets its own sentences, and it is not the frame the rest is described through. A `definition` that explains the food, the buildings and the clothing as expressions of a cosmology has written a theology and left every practical question downstream unanswered.
 
 ## Reads
 
@@ -22,7 +29,7 @@ Answers **what ways of living are expressed here**. Dress norms, food, ritual, c
 |---|---|
 | 1 | generic system framing |
 | 2 | the normalized source, whole |
-| 7 | **role prompt** — the four register slots, behaviour before clothing, attestation |
+| 7 | **role prompt** — the `definition` question set, the four register slots, clothing norms, attestation |
 | 8 | output mandate |
 | 10 | the ask — one line |
 
@@ -30,7 +37,7 @@ Answers **what ways of living are expressed here**. Dress norms, food, ritual, c
 
 The cost is that this agent names idioms in the source's own words rather than pointing at `cast_` and `loc_` ids. Binding people and places to cultures happens at wave 3 as edges, which is where membership is actually legible anyway.
 
-**Images are source material.** Any image supplied with the project is part of the payload at waves 1 and 2, and this lens reads it **natively** rather than through a description of it. What it reads is the **garment** — cut, closure, ornament, layering, how it is worn and on what occasion — which is what fills the four registers [[states_agent]] later inherits; the face above it is [[cast_agent]]'s, the room behind it [[location_agent]]'s, the grade [[aesthetic_agent]]'s and [[visuals_agent]]'s. Nothing downstream of wave 2 sees pixels — from wave 2.5 on, an image has become nodes.
+**Images are source material.** Any image supplied with the project is part of the payload at waves 1 and 2, and this lens reads it **natively** rather than through a description of it. What it reads is the **garment** — cut, closure, ornament, layering, how it is worn and on what occasion — which is what fills the four registers [[states_agent]] later inherits; the face above it is [[cast_agent]]'s, the room behind it [[location_agent]]'s, the light and the surfaces [[aesthetic_agent]]'s and [[visuals_agent]]'s. Nothing downstream of wave 2 sees pixels — from wave 2.5 on, an image has become nodes.
 
 This is v1's qipao case exactly: prose that loosely said *kimono*, and a photograph showing a red crane-embroidered qipao. Reading the image natively rather than a paraphrase of it is what resolves that correctly, and every register written from the word instead of the picture is wrong in all four slots — permanently, because no later wave ever sees the photograph again.
 
@@ -56,7 +63,7 @@ One `culture_registry`. Per identifiable culture:
 |---|---|
 | `cul_id` | `cul_harbour_idiom` |
 | `name` | named for its expression, not for a people — *the harbor idiom*, *the wall-keepers' order* |
-| `definition` | **free prose.** What this way of living is, how it shows itself, what it values, what it forbids |
+| `definition` | **free prose.** How this group lives and shapes the place it lives in — living, building, eating, marking time, households — then what it values, what it forbids, and what it believes |
 | `registers` | the four wardrobe slots — `headware` / `top` / `bottoms` / `footware` — described per occasion (everyday, formal, working, mourning) |
 | `markers[]` | the specific observable signs: a knot, a colour, a greeting, an order of serving |
 | `evidence[]` | coordinate ranges the reading rests on |
@@ -91,19 +98,26 @@ Full grammar: [[Canon and Naming v1.5]].
 
 Carried unchanged from v1's [[Culture and Dress]] and [[Appearance States]]; it is the reason the channel works at all. Write the registers even where dress is barely mentioned — a register left empty is a person dressed from the model's memory of harbours three waves later.
 
-### Culture is expressed in behaviour before clothing
+### `definition` carries an ordered question set
 
-The prompt has to push past dress, because dress is what the word "culture" summons and it is the smallest part of what the source gives. Ask for:
+The old form of this section asked the agent to "push past dress" and gave a list of seven social questions. It was right about the direction and too small: live output answered it with manners and values and never said what the group lived off, what it built with, or when it ate. `location_agent` reads this file for craft and arrangement and got nothing to build a place from.
 
-- how people eat, and who eats first
-- what work is honourable and what work is hidden
-- how deference is shown and withheld
-- what is done with the dead
-- what a house is arranged around
-- what people apologise for, and what they never apologise for
-- what a stranger is owed
+The question set is now ordered and material-first:
 
-Most of this is attested in ordinary sentences that were not about culture at all. That is the point.
+| Group | Asks |
+|---|---|
+| **living** | what the work is that feeds this group, who does it, what is traded, what work is hidden |
+| **building** | what they build with and why, how a dwelling is put together, what a settlement is arranged around, what is rebuilt versus repaired, what they do to the land |
+| **eating** | the staple, the number and hours of meals, who eats first and who eats apart, what is eaten only on an occasion |
+| **marking time** | what divides the year, what divides the day, which events in a life are marked |
+| **households** | who lives with whom, who raises the children, who leaves and when, what happens to somebody with no household |
+| **belief** | what is held sacred, feared, observed, forbidden; what is done with the dead — named plainly and then stopped |
+
+The seven social questions survive as a shorter section on manners, obligation and taboo. Most of it is still attested in ordinary sentences that were not about culture at all, which is why this lens reads the whole source rather than the passages that look cultural.
+
+### Religion is a strand, not a lens
+
+Stated in the prompt as a bounded instruction rather than a warning, because the failure is a strong attractor: given one sacred detail, a model will re-describe the food, the roof and the working clothes as expressions of it. That output is coherent, reads as deep worldbuilding, and answers none of the questions [[states_agent]] and [[location_agent]] came for. And where the source shows no belief, an invented faith is inflation with a robe on.
 
 ### Evidence, not extent
 
@@ -120,6 +134,20 @@ Directive against the first: *a culture is what the source shows people doing mo
 
 Directive against the second: *difference is the signal. If two groups do the same thing differently, that is two cultures however close they live.*
 
+### The one-culture episode
+
+Flattening taken to its limit, and it is what live output did: a source with settlements, travellers, a service that sends people away for years and somewhere they come back from, answered with a **single** `cul_` covering all of it. It looks like a clean reading. What it means is that every person the graph later places anywhere is dressed from one register, and the differences the source showed are gone before wave 2 opens.
+
+Directive added: *before you decide the count, list the groups the source actually shows — by where they live, by the work they do, by where they went and what they came back from — and name one thing each does differently. A group with a difference you can point at is a `cul_`; a group with none is part of the first idiom, and saying so in `definition` is a real finding.* One idiom remains a legitimate answer for a source that shows one way of living, and is not a legitimate answer for a source nobody checked.
+
+The worked example now carries **two** cultures for this reason, told apart at the cuff and the hat.
+
+### `markers[]` is where the species leak happens
+
+Named against live output. The same run filled half its markers with *ears rise sharply when attention is caught*, *tails curl around friends and railings*, *a low purr signals approval* — all three already written by [[species_agent]], in the same wave, as anatomy. The field asks for observable signs and a body is the most observable thing about a person, so the pull is structural rather than careless.
+
+Directive: *a marker is something a person puts on, does, or withholds, and could stop doing. An ear, a tail, a claw and a voice are not markers. What is braided into the tail, what the ears are pierced with, and when it is rude to purr, are.*
+
 ### Do not assign membership
 
 Which character belongs to which culture is a **relationship** and belongs to [[relation_agent]]; which people form a body with a purpose belongs to [[faction_agent]]. Both run at wave 3, with dialogue and forms of address available as evidence — which is where membership is actually legible. This agent declares that an idiom exists and what it looks like.
@@ -133,7 +161,8 @@ Cultures must be attested. `kind: implied` entries are still recorded — never 
 - ❌ assign cultures to people — [[relation_agent]]; to groups — [[faction_agent]]
 - ❌ invent a culture to fill a gap in the setting
 - ❌ describe an individual outfit in a moment — [[states_agent]]
-- ❌ bodies, capability, life stages — [[species_agent]]
+- ❌ bodies, capability, life stages — [[species_agent]], including ears, tails, claws, fur or voice in `markers[]`
+- ❌ describe a way of living as an expression of its religion — name the belief, describe the living
 - ❌ historical origin of the culture — [[lore_agent]]
 - ❌ what the culture *means* thematically — [[thematic_agent]]
 
@@ -164,6 +193,8 @@ Re-scoped, because v1.5 dropped the fields the rule redirected into: there is no
 - **Sub-cultures and generational drift.** A younger group inside an older idiom. Nested `cul_` ids, or an edge with a `chr_` range?
 - **An idiom only visible through a group.** [[faction_agent]] may find a way of living this lens missed, because it is only legible once the roster is in view. It cannot mint `cul_` — lean: a dangling report, same shape as [[relation_agent]]'s.
 - **Occasions beyond the four.** Everyday / working / formal / mourning covers most sources. A fifth register — festival, mourning-in-secret — as a named occasion rather than a new field.
+- **Weather is not an occasion, and has nowhere of its own.** The current answer folds it into the slots it changes, usually `working`, plus a sentence in `definition`. It holds for a wet coast; it will not hold for a source that crosses a real seasonal line, where the same occasion has two silhouettes. A fifth slot is not the fix, and neither is a fifth occasion.
+- **Where the building answers should really live.** `definition` now carries what a settlement is built of and arranged around, because [[location_agent]] reads this file and had nothing. That is prose in a culture node doing a place node's preparatory work. It is the right place for a *norm* and the wrong place if it starts describing a specific settlement.
 
 ## Related
 

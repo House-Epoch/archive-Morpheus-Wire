@@ -32,10 +32,10 @@
       "standing_moved": [
         {"rel_id": "rel_0121", "fac_id": "fac_pilots_company", "what": "Sett's seat stops being a thing Ren could take, because Ren stops being willing to take it."}
       ],
-      "states_crossed": ["state_ren_walked_the_sea_wall", "state_ren_at_the_desk_before_dawn"],
+      "states_crossed": ["state_ren_walked_the_sea_wall", "state_ren_after_the_all_night_count"],
       "cost": "The eleven years, read back as time spent rather than time invested — and the version of himself who was the reliable one.",
       "shape": "fall",
-      "visible": "Shown. state_ren_at_the_desk_before_dawn is the change on his body — he is in the same room as chr_0031 in the same coat, and the difference is entirely in what his hands do with the book.",
+      "visible": "Shown. state_ren_after_the_all_night_count is the change on his body — the oilskin is off him and over the stool, the boots are by the door and he has not slept, in the same room he stood squared up in at chr_0031. The picture is different, which is why the state is one.",
       "edges": [
         {"to": "cast_ren", "type": "belongs_to"},
         {"to": "chr_0067", "type": "cites", "evidence": "the eighth-year entries in a hand that is not quite his", "span": [1655, 1671]}

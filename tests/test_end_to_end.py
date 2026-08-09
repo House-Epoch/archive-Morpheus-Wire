@@ -189,6 +189,23 @@ class Script:
 
     # ---- wave 1 ---------------------------------------------------------
 
+    def synopsis_agent(self, target):
+        # One node, no coordinate and no id in any field. Both absences are the
+        # contract rather than a shortcut in the fixture: a synopsis that could be
+        # resolved onto chrono's index would be a second account of one story.
+        return envelope([{
+            "cid": "syn_main",
+            "premise": "A woman who maps a harbour is asked to hand over the one "
+                       "page of it she has never shown anyone.",
+            "follows": "Lila, who draws the bay, and Marco, who polices it.",
+            "turns_on": "What is owed to a place by the person who knows it best.",
+            "changes": "She stops being the only one who knows.",
+            "costs": "The privacy that was the whole of her authority.",
+            "ends_on": "The door is open and nobody has walked through it.",
+            "not_this": "Not a theft, and not a mystery about the door — "
+                        "everyone knows what is behind it.",
+        }])
+
     def aesthetic_agent(self, target):
         return envelope([{
             "cid": "aes_rain_slick",
@@ -650,7 +667,7 @@ class TestWaves(EndToEndCase):
         self.run_all()
 
         expected = {
-            "aes_": "1", "vis_": "1", "cul_": "1", "spc_": "1",
+            "syn_": "1", "aes_": "1", "vis_": "1", "cul_": "1", "spc_": "1",
             "cast_": "2", "xtr_": "2", "loc_": "2", "prop_": "2",
             "dlg_": "2.5",
             "chr_": "3", "lane_": "3", "rel_": "3", "fac_": "3",

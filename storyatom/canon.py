@@ -182,6 +182,32 @@ class Namespace:
 # the whole piece: `dlg_`, `chr_`, `lane_`, `rel_`, `vw_`, and the wave-4
 # containers, every one of which is written by an agent whose fan-out is `none`.
 _TABLE: tuple[Namespace, ...] = (
+    # The one node in the graph with nowhere to point, and that is what it is
+    # for. Every other namespace here holds claims about what the story
+    # CONTAINS, and every one of those claims sits at a location — an extent, a
+    # piece of evidence, or an id that carries one. `syn_` holds one claim about
+    # what the story IS, and it carries no coordinate and no id at all.
+    #
+    # That absence is the safety mechanism rather than an omission. Coordinates
+    # are the universal join key in this system, so a node with none cannot be
+    # resolved against, cannot be joined to and cannot be cited — which is what
+    # stops a whole-piece reading becoming a second `chr_` index that every agent
+    # downstream would then hold beside the real one, with nothing to say which
+    # to believe. Wave 1 is what makes that structural rather than a request: at
+    # wave 1 no registry exists, so there is no `cast_`, no `loc_`, no `chr_` and
+    # no `dlg_` for it to name even if it tried.
+    #
+    # First in the wave-1 group because it is read for orientation before the
+    # four world-register lenses below it are read for their content.
+    #
+    # Exactly one node, `syn_main`, and the table has no way to say so — NAMED
+    # can express "not a sequence" and cannot express "exactly one". `vis_` has
+    # the same gap today ("one visual file, one per piece") and it has not bitten,
+    # because the prompt says one and the ask says one. A count belongs in
+    # `diagnose` reading the namespace's rows, not in a form here: `aes_`
+    # deliberately PERMITS a second register, so a SINGLETON form would need a
+    # per-namespace flag that exactly one row would ever set.
+    Namespace("syn_", NAMED, None, "synopsis_agent", "1", None),
     Namespace("aes_", NAMED, None, "aesthetic_agent", "1", None),
     Namespace("vis_", NAMED, None, "visuals_agent", "1", None),
     Namespace("cul_", NAMED, None, "cultures_agent", "1", None),

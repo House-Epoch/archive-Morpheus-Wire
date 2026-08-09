@@ -29,6 +29,7 @@ from storyatom.waves.spec import (
     ROSTER_PLAN,
     ROSTER_SHAPES,
     SCOPE,
+    SCOPE_SHARED_WAVES,
     SOURCE,
     WAVE_ORDER,
     agents_at,
@@ -84,8 +85,8 @@ def _declared_namespaces(raw: str) -> tuple[str, ...]:
 
 
 class TableShapeTests(unittest.TestCase):
-    def test_the_roster_is_twenty_nine_pipeline_agents(self) -> None:
-        self.assertEqual(len(AGENTS), 29)
+    def test_the_roster_is_thirty_pipeline_agents(self) -> None:
+        self.assertEqual(len(AGENTS), 30)
         self.assertEqual(len(AGENTS), len({spec.name for spec in AGENTS.values()}))
 
     def test_assistant_agent_is_not_in_the_table(self) -> None:
@@ -261,6 +262,83 @@ class ScopeSensitivityTests(unittest.TestCase):
                     self.assertTrue(spec.scope_sensitive)
 
 
+class SynopsisTests(unittest.TestCase):
+    """The fifth wave-1 lens: one reading of the story, one time, for every cut.
+
+    Its whole reason for existing is that nothing upstream of wave 3 had any
+    account of what the story was — `chrono_agent` indexes the source into events
+    having never been told what the piece is about, and `scene_agent` groups those
+    events without knowing the shape it is grouping toward. What makes it safe to
+    put a story reading that far up is that at wave 1 there is no registry for it
+    to name, so it cannot become a second index competing with `chr_`.
+    """
+
+    def test_wave_one_is_five_lenses_and_the_synopsis_leads(self) -> None:
+        self.assertEqual(
+            [spec.name for spec in agents_at("1")],
+            [
+                "synopsis_agent",
+                "aesthetic_agent",
+                "visuals_agent",
+                "cultures_agent",
+                "species_agent",
+            ],
+        )
+
+    def test_it_mints_one_namespace_and_reads_only_the_source(self) -> None:
+        spec = AGENTS["synopsis_agent"]
+        self.assertEqual(spec.wave, "1")
+        self.assertEqual(spec.kind, "interpret")
+        self.assertEqual(spec.namespaces, ("syn_",))
+        self.assertEqual(spec.load_bearing, (SOURCE,))
+        self.assertEqual(spec.emits, NODES)
+        self.assertIsNone(spec.patches_field)
+        self.assertEqual(NAMESPACES["syn_"].agent, "synopsis_agent")
+        self.assertEqual(owner_of_namespace("syn_"), "synopsis_agent")
+
+    def test_it_is_one_call_over_the_whole_piece(self) -> None:
+        # One synopsis, so there is nothing to divide the work across and nothing
+        # to be handed by a predecessor. A fan-out here would be several readings
+        # of one story, written blind to each other.
+        spec = AGENTS["synopsis_agent"]
+        self.assertEqual(spec.fanout, FANOUT_NONE)
+        self.assertIsNone(spec.fanout_over)
+        self.assertIsNone(spec.roster_emits)
+        self.assertEqual(spec.chunk_handoff, HANDOFF_NONE)
+        self.assertFalse(spec.runs_chained)
+
+    def test_it_is_scope_independent_and_runs_once_for_every_medium(self) -> None:
+        # The whole point of writing it here. Wave 1 is scope-shared, so the
+        # four-medium harness calls it once and every scoped tail reads the same
+        # node. A scope-sensitive synopsis would be four readings of one story.
+        self.assertFalse(AGENTS["synopsis_agent"].scope_sensitive)
+        self.assertIn("1", SCOPE_SHARED_WAVES)
+        dispatched = {
+            scope: tuple(
+                s.name for s in agents_for("1", resolve_policy(None, scope))
+            )
+            for scope in SCOPE_KEYS
+        }
+        self.assertEqual(len(set(dispatched.values())), 1, dispatched)
+        for scope in SCOPE_KEYS:
+            with self.subTest(scope=scope):
+                policy = resolve_policy(None, scope)
+                (spec,) = [
+                    s for s in agents_for("1", policy) if s.name == "synopsis_agent"
+                ]
+                # Identity: nothing about the medium resolves anything on this row.
+                self.assertIs(spec, AGENTS["synopsis_agent"])
+                self.assertIsNone(fanout_over_for(spec, policy))
+
+    def test_it_reads_no_registry_including_the_four_beside_it(self) -> None:
+        # Wave 1 is grouped and blind. Naming `aes_`, `vis_`, `cul_` or `spc_`
+        # here would be a lens promised material that is being written right now
+        # in a call it cannot see.
+        spec = AGENTS["synopsis_agent"]
+        for prefix in ("aes_", "vis_", "cul_", "spc_"):
+            self.assertNotIn(prefix, spec.load_bearing)
+
+
 class WaveSevenTests(unittest.TestCase):
     """One lens owns one field, and that is why four can patch in parallel."""
 
@@ -282,7 +360,12 @@ class WaveSevenTests(unittest.TestCase):
         self.assertEqual(
             seen,
             {
+                # blocking owns two: `position` is the per-frame staging, and
+                # `bearing` is one patch for the whole chunk saying which block of
+                # each place's declared wrap that staging is measured from. They
+                # are one lens's answer to one question and they land together.
                 "position": "blocking_agent",
+                "bearing": "blocking_agent",
                 "light": "atmosphere_agent",
                 "weather": "atmosphere_agent",
                 "sound": "sfx_agent",

@@ -2,7 +2,7 @@
 aliases: [cast agent, cast_agent, cast lens, extras, crowds]
 tags: [type/agent, project/story-atom, plan/v1.5, wave/2]
 created: 2026-08-08
-updated: 2026-08-08
+updated: 2026-08-09
 wave: 2
 kind: declare
 namespace: cast_, age_, xtr_, crd_
@@ -30,9 +30,9 @@ Answers **who is in this, and what they are like**. Existence, identity, permane
 | 8 | output mandate |
 | 9–10 | the slice and the ask |
 
-**What it actually needs** is the source, `cul_`, `aes_` and `spc_`. People are described *inside* an idiom and *inside* a look — bearing legible in the harbour idiom is not bearing in the wall-keepers' order, and a face written for a woodcut is not the face written for soft realism. Species is load-bearing structurally, twice over: `genotype` points at a `spc_` id, so the kind must be minted first; and an `age_` is a life stage **of a species**, so the stages a body passes through decide which ages this lens may declare at all. See [[species_agent]].
+**What it actually needs** is the source, `cul_`, `aes_` and `spc_`. People are described *inside* an idiom and *inside* a look — bearing legible in the harbour idiom is not bearing in the wall-keepers' order, and a face written inside a look where two thirds of every room stays dark is not the face written inside one that shows everything. The register names qualities and never a way of making pictures — see [[aesthetic_agent]] — so this lens neither reads a medium out of `aes_` nor supplies one it did not state. Species is load-bearing structurally, twice over: `genotype` points at a `spc_` id, so the kind must be minted first; and an `age_` is a life stage **of a species**, so the stages a body passes through decide which ages this lens may declare at all. See [[species_agent]].
 
-**Images are source material.** Any image supplied with the project is part of the payload at waves 1 and 2, and this agent reads it **natively** rather than through a description of it. A photograph **of a person** is this lens's — face, build, bearing, the permanent marks an `age_` carries — while the street behind them is [[location_agent]]'s, the garment is [[cultures_agent]]'s and [[states_agent]]'s to inherit, the object in their hand is [[prop_agent]]'s, and the grade and grain are [[aesthetic_agent]]'s and [[visuals_agent]]'s. Nothing downstream of wave 2 sees pixels — from wave 2.5 on, an image has become nodes.
+**Images are source material.** Any image supplied with the project is part of the payload at waves 1 and 2, and this agent reads it **natively** rather than through a description of it. A photograph **of a person** is this lens's — face, build, bearing, the permanent marks an `age_` carries — while the street behind them is [[location_agent]]'s, the garment is [[cultures_agent]]'s and [[states_agent]]'s to inherit, the object in their hand is [[prop_agent]]'s, and the light and the surfaces are [[aesthetic_agent]]'s and [[visuals_agent]]'s. Nothing downstream of wave 2 sees pixels — from wave 2.5 on, an image has become nodes.
 
 v1's qipao case is the warning: prose that loosely said *kimono*, against a photograph showing a red crane-embroidered qipao. Reading the picture natively rather than a paraphrase of it is what resolves that correctly, and a person got wrong at wave 2 is wrong for the whole run.
 
@@ -40,19 +40,21 @@ v1's qipao case is the warning: prose that loosely said *kimono*, against a phot
 
 The tier is **not** a judgement of importance. It is a declaration of **how much pipeline a person is going to consume**.
 
-| Tier | Prefix | Ages | Appearances | Can speak |
-|---|---|---|---|---|
-| **cast** | `cast_` `age_` | as many as the source shows | many — named here, written by [[states_agent]] | yes, and the story turns on it |
-| **extra** | `xtr_` | none | **exactly one**, one paragraph, written here | yes, in passing |
-| **crowd** | `crd_` | none | **exactly one**, collective, written here | as a mass answering, with no words of its own |
+| Tier | Prefix | Ages | Appearances | Can speak | Gets an arc |
+|---|---|---|---|---|---|
+| **featured cast** | `cast_` `age_` | as many as the source shows | many — named here, written by [[states_agent]] | yes, and the story turns on it | yes — [[arc_agent]], one call each |
+| **extra** | `xtr_` | none | **exactly one**, one paragraph, written here | yes, in passing | no |
+| **crowd** | `crd_` | none | **exactly one**, collective, written here | as a mass answering, with no words of its own | no |
 
 The appearances column is the whole point. An extra never changes appearance, so no `state_` is ever minted for one, and declaring the tier early is what keeps a street scene from costing forty appearance calls. The test is **does any moment in this story require *this specific person*?**
 
-- A line that only works because *she* said it, or someone the story does something to → **cast**
+- A line that only works because *she* said it, or someone the story does something to → **featured cast**
 - A body that has to be visible and identifiable, but is interchangeable → **extra**
 - A mass that reads as one visual object → **crowd**
 
-A person the source never names can absolutely be **cast** — the ferryman with three lines is cast, with a descriptive handle for a name. Namelessness is not what makes an extra; *interchangeability* is.
+A person the source never names can absolutely be **featured cast** — the ferryman with three lines is cast, with a descriptive handle for a name. Namelessness is not what makes an extra; *interchangeability* is.
+
+The arc column is the second thing the tier buys, and **featured cast** is the phrase both prompts now use for `cast_`. An arc is a change measured across the whole piece; an extra is present for one scene, so there is no interval to measure over and an arc for one is a claim the story never makes. Mis-tier somebody up and [[arc_agent]] is handed a call it has nothing to answer with — which is exactly what the live run did eleven times. See [[arc_agent#An arc is for featured cast, and for nobody else]].
 
 > [!warning] Speaking does not make someone cast, and it never makes them nothing
 > The tier is about how much pipeline a person consumes, not about whether they have a mouth. A singer who calls for partners to change, a shopkeeper who shouts down the lane, a baker who promises to keep somebody busy — each says something, none is a person the story requires by name, and every one is an `xtr_`. **`xtr_` is the expected home for a body that acts or speaks without being a principal**, and [[dialogue_agent]] attributes to one exactly as it does to a `cast_`. Move up a tier only where the piece needs *this* person to have said *that*. A `crd_` answering as one mass has no words of its own.
@@ -67,7 +69,9 @@ A person the source never names can absolutely be **cast** — the ferryman with
 |---|---|
 | `cast_id` | `cast_ren` |
 | `name` / `aliases[]` | canonical form or a descriptive handle; then **every referring expression**, each with the coordinate of its first use, plus `first_seen` |
-| `genotype` | a `spc_` id. Every entry carries one, `spc_human` included |
+| `genotype` | a `spc_` id **plus whatever qualifies it** — a declared `variation`, or both ids of a crossing. Every entry carries one, `spc_human` included |
+| `gender` | `male` · `female` · `non binary`. A closed set of three, written as one of those words and nothing else |
+| `color` | `eyes` · `hair` · `skin` — the person's colouring, which is the person's and not the stage's |
 | `station` | occupation or social position — harbormaster, physician, third daughter |
 | `role` | narrative function — protagonist · antagonist · foil · mentor · catalyst · obstacle · witness · chorus |
 | `ages[]` | `age_` **ids**, one per life stage the source shows — each one a peer node, described below |
@@ -80,24 +84,31 @@ An age is a **peer node**, not a field on the person: it goes in `nodes[]` besid
 
 | Field | Contents |
 |---|---|
-| `age_id` | `age_ren_grown` |
-| `stage` | which of the `spc_` life stages this is — the stage name [[species_agent]] declared, not one coined here |
+| `age_id` | `age_ren_adult` — the slug is the **band** |
+| `band` | `infant` · `child` · `adolescent` · `adult` · `elder`. Closed, and the same word as the slug |
+| `stage` | the species' own word for this stage, as [[species_agent]] declared it — present only where that word differs from the band |
 | `build` / `height` | the frame and the scale at this stage |
-| `face` / `hair` | as **physical fact** — never dress, condition or mood, which are appearances |
+| `face` / `hair` | as **physical fact** — never dress, condition or mood, which are appearances. `hair` is cut, length, texture and hairline; the colour is `color.hair` on the person |
 | `marks` | permanent marks: scars, tattoos, what does not heal inside the stage |
 | `voice` | the four qualities **at this stage** — present only where this person carries more than one `age_` |
 
 Everything on an `age_` is what does **not** change within the stage. The moment a field would have to be rewritten because someone got wet, got hit or got changed, it belongs on a state and [[states_agent]] owns it.
 
-### `states[]` — names and causes, not wardrobe
+> [!important] Every row is filled at every age, and inferred where the source is silent
+> `build`, `height`, `face`, `hair` and `marks` together **are** the description of how this person looks at that stage, which is the whole reason an age is a node rather than a label. Everywhere else on this prompt a field with no evidence is left empty; here an empty field is the failure, because nothing downstream fills it in — [[states_agent]] is forbidden the body and [[frame_agent]] composes from what is written, so a blank `build` reaches the picture as a body invented at render time by something with no source in front of it. The inference is bounded by three things in order: the `spc_` `baseline_form` `genotype` points at, how the people this person lives among actually live (which weathers a face or keeps a hairline — the **body** those norms produce, never the garment), and the person's own other `age_` entries, which are one body twice.
+
+### `states[]` — a difference in physical appearance, and nothing else
 
 These are **embedded values**, and they are the one collection here that is not a node. This lens does not mint `state_` — [[states_agent]] does, at wave 3.5, from these names. So a `states[]` entry is three fields sitting inside the cast entry, with no id of its own and no peer node, and it is the only place in this answer where that is right.
 
-This lens declares *that* there are three appearances, what each is called, which `age_` each hangs under, and in a phrase what put the person into it — *off duty*, *in the rain after the squall*, *after the fire*. [[states_agent]] at wave 3.5 mints the `state_` ids and writes each out: the four wardrobe slots, the condition the garments and the person's surface are in, the props carried, the cause as the appearance it produced. It writes **no body** — build, height, face, hair as a physical fact and permanent marks stay here, on the `age_`, over the `baseline_form` [[species_agent]] wrote at wave 1. The list is fixed here and honoured there.
+> [!important] A `state_` records a difference in how a person physically looks
+> A wig on, a jacket off, a swimsuit, dressed for work, soaked through, in armour, hair cut. It is what a renderer needs in order to draw the same person differently, and that is the entire job of the namespace. It is **not** an emotional state, **not** an activity and **not** a position in a room — [[blocking_agent]] owns where somebody stands, [[movement_action_agent]] owns what they are doing, [[arc_agent]] and the dialogue own what they feel, and none of the three changes the drawing. The test is asked of the picture: **if the person's appearance would be identical, it is not a state.** Two entries differing only in mood or only in location are one state.
+
+This lens declares *that* there are three appearances, what each is called, which `age_` each hangs under, and in a phrase what put the person into it — *high forest party*, *in the rain after the squall*, *after the fire*. [[states_agent]] at wave 3.5 mints the `state_` ids and writes each out: the four wardrobe slots, the condition the garments and the person's surface are in, the props carried, the cause as the appearance it produced. It writes **no body** — build, height, face, hair as a physical fact and permanent marks stay here, on the `age_`, over the `baseline_form` [[species_agent]] wrote at wave 1. The list is fixed here and honoured there.
 
 A state belongs to **one person**, and a good state name is attractive and travels badly — *in the rain after the squall* on the wrong character is invalid however well the moment fits. Names are minted under the person here so ownership is never in question by the time [[states_agent]] authors them.
 
-And each name is a **moment**, never a garment. *The oilskin* names a costume; [[states_agent]] turns the name into the id, so a costume name minted here lands as `state_ren_oilskin` there, and two different moments in the same coat become two ids nothing can tell apart. Naming the moment is what makes a duplicate appearance visible on sight — see [[states_agent#A state is named for the moment, not for the coat]].
+And each name is the **occasion or event that changed the appearance** — never a garment and never a spot. *The oilskin* names a costume; [[states_agent]] turns the name into the id, so a costume name minted here lands as `state_ren_oilskin` there, and two different moments in the same coat become two ids nothing can tell apart. *At the rail above the party* names a place [[location_agent]] already owns, and lands as `state_bok_at_the_rail_above_the_party`, which is the id the live run actually minted. Naming the occasion is what makes a duplicate appearance visible on sight — see [[states_agent#Naming a state for its costume, or for where the person is standing]].
 
 ### `xtr_` and `crd_` — one appearance, never expanded
 
@@ -183,6 +194,24 @@ Giving it `roster_then_each` was the other honest option and it was rejected on 
 
 Named characters get declared. Omission happens with the unnamed and the barely-present — the ferryman, a child at the rail, the voice from the next room. **Every one of them gets a node**, and the tiering decides *which kind*, not *whether*. Directive: *a person the source shows is a person, whether or not the source names them. Sort them into cast, extra or crowd — never into nothing.*
 
+### The states the live run declared were beats, not appearances
+
+The single largest fault the author found. Over eleven characters the run declared appearances like these:
+
+| Declared | What it actually names |
+|---|---|
+| `name: at the rail above the party` · `cause: watching Lyra while rehearsing what to say` | a position and a feeling |
+| `name: at the Twin Moon Falls overlook` · `cause: finally speaking after years of silence` | a position and a feeling |
+| `name: near the drink table` · `name: beside the older hunter` · `name: watching the embrace` | positions |
+
+The author's correction is one row: `name: high forest party` · `age: adult` · `cause: attending a dance party`. The `age` value is written as the band in the correction and as the `age_` id in the emit — `age_bok_adult` — and the role prompt shows both so the shorthand is not learned as the schema.
+
+Bok looks **identical** in the two wrong rows — same clothes, same hair, same everything a picture could show — so they are one appearance written twice, and the party clothes he is actually in were never declared at all. Every one of those names went on to become a `state_` id at 3.5: `state_bok_at_the_rail_above_the_party` is in the graph, and it names a place [[location_agent]] owns.
+
+The prompt already said *name it for the moment, never for the garment*, and the run obeyed it — the names are moments. That rule was necessary and not sufficient, because it constrained the **name** and never stated the **existence test**. Both prompts now open on what a state is for (a difference in physical appearance, the thing that lets a renderer draw the same person twice) and both carry the one-question test: **if the person's appearance would be identical, it is not a state.** The naming rule is retuned from *moment* to *occasion or event that changed how they look*, which excludes a map reference without weakening the anti-costume half.
+
+Reading a source for appearances feels exactly like reading it for scenes, because both come back as a list of moments. Naming that resemblance is the point of the failure entry in the role prompt: *ask the drawing, not the story.*
+
 ### The two-way identity failure
 
 | Failure | Looks like | Defence |
@@ -200,11 +229,29 @@ The narrative-function field is the most dangerous one here. Given a captain and
 
 An `age_` is a life stage the source actually shows, and it is a stage **of that person's species** — a character at eight and at forty is one `cast_` with two `age_` ids. On an age: height, build, permanent marks, what does not change within the stage. **Not** on an age: wardrobe, condition, mood, injury. Those are appearances, named here and authored by [[states_agent]]. Mixing them produces a character whose scar is as negotiable as their coat. Extras and crowds have no ages at all — one appearance, permanent by definition.
 
+### The band enum, and why it does not replace `stage`
+
+The author's note was *let's just give an Enum to pick from in guidance to ages*, and the live run is the argument for it: eleven `age_` nodes, ten of them slugged `adult` and one `elder`, with `stage` copying the slug on every one. Nothing was choosing from anything — the id was being re-derived from the species word, and a species that named its stages *pup* and *second growth* would have produced ids nothing downstream could compare.
+
+Five bands: `infant · child · adolescent · adult · elder`, chosen by **what the body can do and how it reads**, never by years. That constraint is what keeps the set universal — a kind grown in a season and a kind grown in fifty both fit, where *young adult* or *middle-aged* are human calendar words. A character who does not fit takes the nearest band by capacity, and the mismatch is recorded in `stage`; a species whose own stage spans two bands takes the band the source actually shows. There is no sixth band and none is coined.
+
+`stage` survives because it is a different fact: the world's own word, which [[species_agent]] declared and which the register must not flatten. Making it **present only where it differs from the band** is what stops the pair being one fact written twice, which is what the run produced. The enum lives in the role prompt as a `·` list beside `role`, `shape` and `register` — content-field enums are declared in guidance in this system, and `canon.TAG_VOCABULARY` is for tag namespaces, which is a record of *how a claim was reached* and not a place for a fact about a body.
+
+### `gender` and `color` were missing outright
+
+Neither existed. The registry could say which `spc_` somebody was and what their face looked like, and could not say whether they were a man, or what colour their eyes were — which every renderer needs and no other lens supplies. `gender` is closed at `male · female · non binary` for the same reason `band` is closed: a free-text field returns a phrase, and a phrase is not something a downstream lens can branch on. Silence in the source is not a fourth value — read the pronouns, then infer from treatment, then write one of the three.
+
+`color` sits on the `cast_` and not the `age_` because colouring is the person's, and it is the field the v1 white-hair case was always about: on two live runs the third reference image showed white hair and both runs wrote *earth brown* off the prose. It splits against the `age_`'s `hair` row on a line that has to be stated or it will be crossed — **colour on the person, cut and length and hairline on the stage** — with the age carrying a colour change only where a stage actually causes one.
+
 ## Must not
 
 - ❌ write a wardrobe, the condition a moment leaves someone in, or a `state_` id — [[states_agent]], which writes what is **on** a person and never the body under it; describe a species or its capabilities — [[species_agent]], since `genotype` points only
 - ❌ relationships and hierarchy — [[relation_agent]]; membership, rank, insignia — [[faction_agent]]; arcs and change — [[arc_agent]]; per-line tone or delivery — [[dialogue_agent]]
 - ❌ ages or multiple appearances on `xtr_` or `crd_`, and any state with no cause — the tier exists to forbid exactly that
+- ❌ a state named for a feeling, an activity or a place — where the drawing would be identical there is one state
+- ❌ a coined age band, a missing `band`, or a `stage` that just repeats the band
+- ❌ anything but `male`, `female` or `non binary` in `gender`
+- ❌ an empty row on an `age_` because the source was silent — infer it
 - ❌ track where a character appears — [[chrono_agent]]'s `participants[]` already does, and an earlier `presence` field was deleted rather than keep one fact in two places that can disagree
 
 ## Recovered from v1

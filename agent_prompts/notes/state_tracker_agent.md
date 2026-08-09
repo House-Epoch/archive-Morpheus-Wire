@@ -2,7 +2,7 @@
 aliases: [state tracker agent, state_tracker_agent, continuity lens, wardrobe continuity, state assignment]
 tags: [type/agent, project/story-atom, plan/v1.5, wave/7]
 created: 2026-08-08
-updated: 2026-08-08
+updated: 2026-08-09
 wave: 7
 kind: render
 namespace: none — patches `state` fields on `frame_`
@@ -33,6 +33,9 @@ The chunk has to be the largest unit over which this lens's continuity claim is 
 Answers **which state is every person in, and which mode is every prop in, across this chunk's frames — and does that stay coherent**. It patches existing `frame_` nodes and authors no frames of its own. Every field it writes is an assignment: a `state_` pinned to a subject, a `mode_` pinned to a prop, a change pinned to the frame where it happens.
 
 It mints nothing. [[states_agent]] at 3.5 authored the appearances and [[prop_agent]] at wave 2 authored the modes. This lens decides **which one is true where**.
+
+> [!important] A `state_` is a difference in physical appearance
+> A coat on or off, soaked or dry, in armour, hair cut. So a state never changes because the mood turned, because somebody started doing something, or because they walked across the room — those are [[arc_agent]]'s, [[movement_action_agent]]'s and [[blocking_agent]]'s, and none of them is a reason to pin a different state. Stated here, in [[cast_agent]] where the names are declared and in [[states_agent]] where they are written out; three waves touch this namespace and it has to mean the same thing at each.
 
 ## Reads
 
@@ -126,6 +129,8 @@ Full grammar: [[Canon and Naming v1.5]].
 The characteristic failure is finding one because the field exists. Two people talk across a table for nine frames; nobody gets wet, nobody bleeds, nobody takes a coat off. `entry_states` carried unchanged through every frame is the correct answer and the common one, and `changes[]` empty is a filled-in field rather than a missing one.
 
 Directive: *carry the entry state forward unless something in this chunk visibly changed it. A change with no cause is a continuity break you authored.*
+
+*Visibly* is the load-bearing word and the prompt now says so: the bar is that the **drawing** differs, so a picture of the person at the end of the chunk being identical to one at the start means the state did not change, however much happened to them in between. That is the same test [[cast_agent]] and [[states_agent]] apply at declaration, applied here to assignment.
 
 ### Every change needs a cause that already exists
 

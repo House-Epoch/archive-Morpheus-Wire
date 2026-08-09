@@ -927,6 +927,12 @@ class WaveRunner:
         `_working_set_lines`. Everything that adds here is per-call, so the
         property the paragraph above states is unchanged: nothing this method
         returns reaches segments 1..8.
+
+        The wave-5 fan-out also carries **its own beat allowance** here, ahead of
+        the working set — see `_beat_allowance_lines`. It is the one cap a frame
+        budget sets and it is per-scene data, so this is where it belongs: its
+        divisor is the scene count wave 4 actually made, which nothing knows while
+        the shared prefix is being composed.
         """
         if not target:
             return ""
@@ -961,6 +967,10 @@ class WaveRunner:
             # to the chunk before this one, and resolving its ids would pull a
             # neighbouring chunk's working set in behind it.
             roots.extend(frames)
+        allowance = self._beat_allowance_lines(spec)
+        if allowance:
+            lines.append("")
+            lines.extend(allowance)
         lines.extend(self._working_set_lines(spec, roots))
         if handoff:
             # Last inside segment 9, which is where the role prompts say it is:
@@ -968,6 +978,44 @@ class WaveRunner:
             lines.append("")
             lines.extend(handoff)
         return "\n".join(lines)
+
+    def _beat_allowance_lines(self, spec: AgentSpec) -> list[str]:
+        """The wave-5 call's own cap — segment 9, and only segment 9.
+
+        Empty unless three things are all true: this is the scope's wave-5 agent,
+        the job carried a frame budget, and wave 4 actually cut some scenes.
+        `RunPolicy.beat_allowance_block` decides the last two and returns an empty
+        string for either, so nothing is rendered where nothing was budgeted — an
+        allowance of zero printed as a figure reads as a cap of nothing rather
+        than as no cap at all, which is the opposite of what it means.
+
+        **The divisor is counted, never predicted.** It is the number of wave-4
+        containers standing in the store at the moment this call is assembled, and
+        wave 4 has closed by then. The scene band in the policy block is a
+        different number about the same objects — what a piece of this size ought
+        to divide into — and dividing by that instead would hand every scene an
+        allowance that no scene in this piece is a share of.
+
+        It renders here rather than in the resolved run policy because the run
+        policy is segment 2.5, inside the prefix every call of a fan-out must hash
+        identically, and this figure does not exist until wave 4 is done. It is
+        also why only one agent in the system ever sees it: the ask can say *this
+        is yours* only to the call that spends it.
+        """
+        scope = self.policy.scope
+        if not spec.name or spec.name != getattr(scope, "wave5_agent", None):
+            return []
+        block = self.policy.beat_allowance_block(self._wave4_container_count())
+        return block.splitlines() if block else []
+
+    def _wave4_container_count(self) -> int:
+        """How many containers wave 4 actually made, read back out of the store."""
+        container = getattr(self.policy.scope, "wave4_container", "")
+        if not container:
+            return 0
+        return len(
+            registry(self.store, f"{container}_", scope=self.policy.scope.name)
+        )
 
     def _working_set_lines(self, spec: AgentSpec, roots: list[Any]) -> list[str]:
         """The ids the slice names, resolved — segment 9, and only segment 9.
@@ -1144,8 +1192,8 @@ class WaveRunner:
         lines = [
             f"## THIS CHUNK'S FRAMES — {len(frames)}, in delivery order",
             "These are what you patch, and the only nodes you may patch.",
-            f"  (Each one as frame_agent composed it. The four wave-7 fields — "
-            f"{', '.join(PATCH_FIELDS)} — are withheld: three sibling lenses are "
+            f"  (Each one as frame_agent composed it. Every field the wave-7 lenses write — "
+            f"{', '.join(PATCH_FIELDS)} — is withheld: three sibling lenses are "
             f"writing them right now, so which of them had landed when this call "
             f"was assembled would be an accident of scheduling rather than a fact "
             f"about the piece. You are blind to your siblings here as everywhere.)",
@@ -1359,15 +1407,25 @@ class WaveRunner:
         count taken from the format was found to pad a short story and truncate a
         long one.
 
-        Note what this number is *not*. Wave 6 is where coverage is chosen — under
-        a film scope an `evt_` may take one, two or three frames, because `evt_`
-        is the unit of happening and `frame_` is the unit of rendering. That
-        ceiling is per event and it is held by the prompt, which is where every
+        Note what this number is *not*. Wave 6 is where coverage is chosen — an
+        `evt_` is the unit of happening and a `frame_` is the unit of rendering,
+        so one of them buys more than one picture where a moment earns it. How
+        many is not restated here, and deliberately: on a budgeted run the frame
+        band is superseded and the payload's budget section is the only statement
+        of it, on an unbudgeted run the scope's own frame band is. Whichever it
+        is, it is per event and it is held by the prompt, which is where every
         ceiling in this system is held now that nothing here declines to ask
         again.
         """
         container = self._container(spec)
         if container is None:
+            return None
+        # A band a frame budget superseded is not a contract this agent was
+        # given, so an answer cannot have gone past it. Noting it anyway would
+        # print a number the payload deliberately deleted, which is the two
+        # answers to one quantity that supersession exists to prevent — and the
+        # budget's own miss is reported by `diagnose.landing` instead.
+        if container in set(getattr(self.policy, "superseded_bands", tuple)()):
             return None
         try:
             return self.policy.band(container, source_rows=len(self.grid.rows)).ceiling

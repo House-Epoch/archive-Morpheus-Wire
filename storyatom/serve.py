@@ -35,6 +35,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from storyatom.cli import run_waves
 from storyatom.config import Config, load_config
 from storyatom.intake.multi import intake_files
+from storyatom.policy import resolve_frame_budget
 from storyatom.sandbox import paths as P
 from storyatom.sandbox.project import SandboxError, SandboxProject
 
@@ -217,13 +218,23 @@ def create_app(config: Config | None = None) -> FastAPI:
     # ---- starting a run -------------------------------------------------
 
     async def _run_job(
-        project_id: str, waves: list[str], gate_waves: tuple[str, ...]
+        project_id: str,
+        waves: list[str],
+        gate_waves: tuple[str, ...],
+        frame_budget: int | None = None,
     ) -> None:
         running.add(project_id)
         try:
             project = SandboxProject.open(cfg.sandbox_root, project_id)
             await run_waves(
                 cfg, project, waves=waves, gate_waves=gate_waves,
+                # Passed rather than left to be read back off the project,
+                # because this is the budget the SUBMISSION named and the job is
+                # the run. They are the same value today — the submission wrote
+                # it to status.json a moment ago — and they stop being the same
+                # value the first time somebody re-queues a project at a
+                # different size, which is the case this argument exists for.
+                frame_budget=frame_budget,
                 on_event=lambda event: log.info("%s %s", project_id, event),
             )
         except Exception as e:  # noqa: BLE001 - a queued job has nowhere else to report
@@ -243,6 +254,12 @@ def create_app(config: Config | None = None) -> FastAPI:
         name: str = Form(...),
         creative_freedom: str = Form("balanced"),
         scope: str = Form("full-feature"),
+        # Blank is how a submission says it has no budget, which is what every
+        # submission said before this field existed. A value that is not a whole
+        # number is a 400 rather than a silent zero: a job submitted at 400
+        # frames that quietly ran uncapped is a job nobody can account for
+        # afterwards, and it looks exactly like one nobody budgeted.
+        frame_budget: str = Form(""),
         waves: str = Form("all"),
         gate: str = Form(""),
         files: list[UploadFile] = File(...),
@@ -253,6 +270,10 @@ def create_app(config: Config | None = None) -> FastAPI:
             raise HTTPException(400, "Invalid creative_freedom")
         if scope not in ("full-feature", "feature-length", "short-film", "comic", "trailer"):
             raise HTTPException(400, "Invalid scope")
+        try:
+            budget = resolve_frame_budget(frame_budget)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
         wave_plan = waves_for(waves)
         gate_plan = gates_for(gate, cfg)
 
@@ -261,6 +282,7 @@ def create_app(config: Config | None = None) -> FastAPI:
             name,
             creative_freedom=creative_freedom,
             scope=scope,
+            frame_budget=budget,
             waves=wave_plan,
         )
         try:
@@ -283,13 +305,14 @@ def create_app(config: Config | None = None) -> FastAPI:
             project.update_status(status="failed", error=str(e)[:1000])
             raise HTTPException(400, str(e)) from e
 
-        background.add_task(_run_job, project.project_id, wave_plan, gate_plan)
+        background.add_task(_run_job, project.project_id, wave_plan, gate_plan, budget)
         return JSONResponse(
             {
                 "project_id": project.project_id,
                 "status": "queued",
                 "waves": wave_plan,
                 "gates": list(gate_plan),
+                "frame_budget": budget,
                 "status_url": f"/v1/projects/{project.project_id}",
                 "ui_url": f"/projects/{project.project_id}",
             },
@@ -302,12 +325,13 @@ def create_app(config: Config | None = None) -> FastAPI:
         name: str = Form(...),
         creative_freedom: str = Form("balanced"),
         scope: str = Form("full-feature"),
+        frame_budget: str = Form(""),
         waves: str = Form("all"),
         gate: str = Form(""),
         files: list[UploadFile] = File(...),
     ) -> HTMLResponse:
         resp = await create_project(
-            background, name, creative_freedom, scope, waves, gate, files
+            background, name, creative_freedom, scope, frame_budget, waves, gate, files
         )
         pid = json.loads(resp.body)["project_id"]
         return HTMLResponse(

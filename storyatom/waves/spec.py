@@ -3,7 +3,7 @@
 `agent_prompts/design/Agent_Roster_v1.5.md` says in prose who runs when and what
 they own; `agent_prompts/roles/<agent>.md` says, at length, what each one is for
 and how it goes wrong while looking reasonable. This module says the same things
-in a shape a runner can dispatch on: twenty-nine rows, one per pipeline agent,
+in a shape a runner can dispatch on: thirty rows, one per pipeline agent,
 carrying wave, kind, namespaces, model tier, fan-out shape and load-bearing
 input. The two halves are meant to be read together — a change to the roster
 that is not made here is a change nothing executes, and a change here that is
@@ -369,8 +369,8 @@ def _spec(
 
     Model tier, image access and `emits` are not free choices per agent — they
     are consequences of where the agent sits. Deriving them means the table
-    cannot say something the design does not, and a reviewer reads twenty-eight
-    rows of the things that genuinely vary.
+    cannot say something the design does not, and a reviewer reads thirty rows
+    of the things that genuinely vary.
 
     `roster_emits` is the one column that must be written out rather than
     derived, and it raises here when it disagrees with the fan-out shape. There
@@ -425,11 +425,37 @@ def _spec(
 
 
 _TABLE: tuple[AgentSpec, ...] = (
-    # ---- Wave 1 · the ground · source only, four in parallel ---------------
+    # ---- Wave 1 · the ground · source only, five in parallel ---------------
     # Written first because everything downstream is described *inside* a
     # declared look, an idiom and a body. Reading images here rather than a
     # paraphrase of them is what resolves the qipao case correctly, and getting
     # it wrong at wave 1 is permanent.
+    #
+    # `synopsis_agent` is the fifth lens and the only one of the five that is not
+    # a world-register lens. The other four answer a question about the WORLD —
+    # the register, the spec, the way of living, the body — and three of the four
+    # explicitly forbid themselves a reading of the story. Nothing in this system
+    # knew what the story was: `chrono_agent` indexed 1,503 rows of a live source
+    # into events having never been told what the piece was about, `scene_agent`
+    # groups those events into scenes without knowing the shape it is grouping
+    # toward, and the three lenses that do produce a reading all run at wave 3 or
+    # later.
+    #
+    # It is here rather than beside them for a reason the other four do not need:
+    # at wave 1 no registry exists, so there is no `cast_`, no `loc_`, no `chr_`
+    # and no `dlg_` for a whole-piece reading to name. The one wave where such a
+    # reading can be written is the one wave where it cannot become a second
+    # index competing with `chr_`. See the `syn_` row in `canon._TABLE`.
+    #
+    # `scope_sensitive=False`, and that is the point rather than a default. Wave
+    # 1 is in `SCOPE_SHARED_WAVES`, so this lens is called ONCE for a four-medium
+    # project and its node is stored scope-independent — one synopsis reaching
+    # the feature tail, the short tail, the comic tail and the trailer tail. A
+    # scope-sensitive synopsis would be four readings of one story, which is the
+    # failure this lens exists to prevent, arrived at from the other side.
+    #
+    # `fanout=none`: one call, one node, the whole piece.
+    _spec("synopsis_agent", "1", "interpret", ("syn_",), (SOURCE,)),
     _spec("aesthetic_agent", "1", "interpret", ("aes_",), (SOURCE,)),
     _spec("visuals_agent", "1", "interpret", ("vis_",), (SOURCE,)),
     _spec("cultures_agent", "1", "interpret", ("cul_",), (SOURCE,)),
@@ -689,9 +715,24 @@ _TABLE: tuple[AgentSpec, ...] = (
     # 262 frames sit in a sub-location. This lens is the one asked where a body
     # stands relative to what a room contains, and the sub-location is what says
     # a room contains anything.
+    #
+    # Two fields, and it is the only lens here with two. `position` is the
+    # staging — where every body and prop stands, how posed, relative to each
+    # other and to the room. `bearing` is where the camera stands for the run,
+    # chunk-scoped and qualified by the place, because camera stability is a
+    # property of a run of shots and not of one picture.
+    #
+    # `view` is NOT here and that is the whole ownership decision. frame_agent
+    # keeps it: `view` says what is in front of the camera and is one of the four
+    # terms of a composition, it is written as an edge as well as a field, and
+    # atmosphere_agent structurally needs to read it at the instant blocking
+    # would be writing it — `PATCH_FIELDS` is withheld from every wave-7 slice,
+    # so making `view` blocking's field would hand atmosphere a superseded value
+    # with no way to know it was superseded.
     _spec("blocking_agent", "7", "render", (),
           ("frame_", "mov_", "loc_", "subloc_", SOURCE),
-          fanout=FANOUT_PER_CHUNK, scope_sensitive=True, patches_field="position",
+          fanout=FANOUT_PER_CHUNK, scope_sensitive=True,
+          patches_field="position,bearing",
           chunk_handoff=HANDOFF_BOUNDARY_FRAME),
     # Nothing. The light is free to change between chunks and its own prompt says
     # so, so there was never a dependency here worth serialising a fan-out for —

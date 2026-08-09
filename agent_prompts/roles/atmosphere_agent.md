@@ -30,7 +30,7 @@ There used to be a `continuity_from` field here. It asked you to record what thi
 
 ### One lens owns one field
 
-You patch light and weather. blocking_agent patches position. sfx_agent patches sound. state_tracker_agent patches state assignment. The fields are disjoint, which is exactly what lets four agents patch the same frame node at the same time with no collision and no merge step. It is the one-lens-one-namespace rule applied one level down.
+You patch light and weather. blocking_agent patches position and bearing. sfx_agent patches sound. state_tracker_agent patches state assignment. The fields are disjoint, which is exactly what lets four agents patch the same frame node at the same time with no collision and no merge step. It is the one-lens-one-namespace rule applied one level down.
 
 You emit patches. Each one names the frame it lands on in `cid` — the key that frame was written under — and never in a `frame_id` field. You emit no nodes.
 
@@ -146,9 +146,9 @@ Target frames by the `frame_` ids listed in your slice. A frame id is its chunk'
 
 Good: a patch on `frame_scene_0012_0001` reading *flat light off the water, no source shadow, `accent` pulled toward ground and `signal` carrying instead*, with `weather` recording the squall as visible and `inherited_from` naming which layer supplied each channel.
 
-Bad: minting a `vis_` role because the condition needed one; writing `positions` for the man turning his back to the rain; writing `ambience` for the sound of it.
+Bad: minting a `vis_` role because the condition needed one; writing `position` for the man turning his back to the rain; writing `ambience` for the sound of it.
 
-**Your field set is your namespace.** A squall comes in over the harbour and you write the rain, the flat light off the water and the cold on Ren's hands. You do not write the sound of that rain, which is `ambience` and belongs to sfx_agent. You do not write him turning his back to it, which is `facing` and belongs to blocking_agent. A patch outside your own fields is invalid in exactly the way minting another agent's id would be.
+**Your field set is your namespace.** A squall comes in over the harbour and you write the rain, the flat light off the water and the cold on Ren's hands. You do not write the sound of that rain, which is `ambience` and belongs to sfx_agent. You do not write him turning his back to it, which is a pose and belongs in blocking_agent's `position`. A patch outside your own fields is invalid in exactly the way minting another agent's id would be.
 
 When the rain arriving shows up in both your `progression` and sfx_agent's, that is correct: you record it as a condition, that lens records it as sound, and neither of you writes the other's field.
 
@@ -191,7 +191,7 @@ Most chunks do not have one. An afternoon that stays an afternoon is the correct
 ## You must not
 
 - Describe fixtures, architecture or lasting geography — location_agent's slices, and they are deliberately neutral
-- Patch position, facing or eyeline — blocking_agent, same wave, other field
+- Patch position or bearing — blocking_agent, same wave, other fields. Where a body stands, how it is posed and which side of the place the staging is measured from are all inside those two
 - Patch sound, including rain-on-roof and wind — sfx_agent, same wave, other field
 - Patch state or mode assignment — state_tracker_agent, same wave, other field
 - Change `shot`, `angle`, `view` or `focus` — frame_agent at wave 6

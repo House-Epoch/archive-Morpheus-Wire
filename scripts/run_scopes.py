@@ -25,6 +25,14 @@ silent overwrite is only ever found by looking for it.
         --sandbox-root "C:/Users/me/Downloads/story-atom-runs" --name ep1
 
 Add --dry-run to see the plan and the cost of nothing.
+
+**This script is the argument for the frame budget belonging to the RUN.** One
+intake, one shared spine, four scoped tails — and a feature and a trailer of the
+same story do not want the same number of pictures. So `--frame-budget` here
+takes either one number for every medium or `scope=N` pairs, and each scoped tail
+is invoked with its own: `--frame-budget feature-length=800 comic=150 trailer=40`.
+A budget that belonged to the project could only ever be one of those four, and
+the other three would be cut at a size nobody chose.
 """
 
 from __future__ import annotations
@@ -44,6 +52,54 @@ if str(ROOT) not in sys.path:
 SHARED_WAVES = ("1", "2", "2.5")
 SCOPED_WAVES = ("3", "3.2", "3.5", "4", "5", "6", "7", "8")
 DEFAULT_SCOPES = ("feature-length", "short-film", "comic", "trailer")
+
+
+def frame_budgets(values: list[str] | None, scopes: list[str]) -> dict[str, int]:
+    """`--frame-budget` as `{scope: budget}`. Empty where none was given.
+
+    Two forms, because two things get asked for. A bare number is one budget for
+    every medium — the right answer when the question is "what does this story
+    cost at 400 frames in four forms". `scope=N` is a budget per medium, which is
+    the answer once somebody has looked at the four and decided a trailer is
+    forty shots and a feature is eight hundred frames. Both may appear together
+    and the bare number is then the default for the media nobody named.
+
+    A pair naming a scope this run is not cutting raises, and a value that is not
+    a whole number raises. Neither is repaired: a budget silently dropped is a
+    tail cut at a size nobody chose, and it is indistinguishable afterwards from
+    one nobody budgeted.
+    """
+    if not values:
+        return {}
+    default: int | None = None
+    named: dict[str, int] = {}
+    for raw in values:
+        text = str(raw).strip()
+        if "=" in text:
+            scope, _, number = text.partition("=")
+            scope = scope.strip()
+            if scope not in scopes:
+                raise ValueError(
+                    f"--frame-budget names {scope!r} and this run cuts "
+                    f"{', '.join(scopes)}. Nothing here guesses which you meant."
+                )
+            named[scope] = _whole(number, text)
+            continue
+        default = _whole(text, text)
+    return {scope: named.get(scope, default) for scope in scopes if
+            named.get(scope, default) is not None}
+
+
+def _whole(text: str, shown: str) -> int:
+    try:
+        value = int(text.strip())
+    except ValueError as exc:
+        raise ValueError(
+            f"--frame-budget {shown!r} is not a whole number of frames"
+        ) from exc
+    if value < 0:
+        raise ValueError(f"--frame-budget {shown!r} is negative; use 0 for no budget")
+    return value
 
 
 def run(args: list[str], env: dict[str, str], *, echo: bool = True) -> int:
@@ -168,11 +224,25 @@ def main() -> int:
     p.add_argument("--freedom", default="balanced",
                    choices=("strict", "balanced", "creative"))
     p.add_argument("--scopes", nargs="+", default=list(DEFAULT_SCOPES))
+    p.add_argument(
+        "--frame-budget",
+        nargs="+",
+        default=None,
+        metavar="N|SCOPE=N",
+        help="Frames per cut. One number for every medium, or scope=N pairs, or "
+             "both. Omit for no budget, which is how every run behaved before",
+    )
     p.add_argument("--dry-run", action="store_true")
     a = p.parse_args()
 
     if not a.source.exists():
         print(f"no such source: {a.source}", file=sys.stderr)
+        return 1
+
+    try:
+        budgets = frame_budgets(a.frame_budget, list(a.scopes))
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
         return 1
 
     # The two lists above are a dispatch plan; the roster is the authority on
@@ -203,6 +273,13 @@ def main() -> int:
     print(f"artifacts{'':1} {a.sandbox_root}")
     print(f"freedom  {a.freedom}")
     print(f"scopes   {', '.join(a.scopes)}")
+    print(
+        "budgets  "
+        + (
+            ", ".join(f"{scope} {budgets[scope]}" for scope in a.scopes if scope in budgets)
+            or "none — chrono uncapped, the scopes' own bands govern"
+        )
+    )
     print(f"plan     waves {' '.join(SHARED_WAVES)} once, then "
           f"{' '.join(SCOPED_WAVES)} per scope")
     if a.dry_run:
@@ -243,9 +320,18 @@ def main() -> int:
     failed: list[str] = []
     wrote: dict[str, set[str]] = {}
     for scope in a.scopes:
-        print(f"\n{'=' * 62}\nSCOPE — {scope}\n{'=' * 62}")
+        budget = budgets.get(scope)
+        print(f"\n{'=' * 62}\nSCOPE — {scope}"
+              + (f" at {budget} frames" if budget is not None else "")
+              + f"\n{'=' * 62}")
+        # The budget goes on the SCOPED invocation and never on the intake above,
+        # which is the whole point of resolving it per run: waves 1-2.5 are one
+        # pass for every medium and carry no budget at all, and each tail is then
+        # cut at its own size against those same shared nodes.
+        scoped_flags = [] if budget is None else ["--frame-budget", str(budget)]
         rc = run(py + ["run", "--project", project, "--waves", *SCOPED_WAVES,
-                       "--freedom", a.freedom, "--scope", scope, "--gate", "none"], env)
+                       "--freedom", a.freedom, "--scope", scope, *scoped_flags,
+                       "--gate", "none"], env)
         after = census(agents_root)
         wrote[scope] = written_since(before, after)
         before = after
@@ -257,7 +343,10 @@ def main() -> int:
         # same shared nodes, so an unscoped package would render four cuts into
         # one document — right for reading the whole graph, wrong as a
         # deliverable for any single medium.
-        run(py + ["package", "--project", project, "--scope", scope], env)
+        # The budget travels to `package` too, so REPORT.md's landing section says
+        # what this medium was asked for. Without it the package would read the
+        # project's default and print a comic's counts against a feature's budget.
+        run(py + ["package", "--project", project, "--scope", scope, *scoped_flags], env)
         # Re-baselined after packaging too: `package` writes under `map/`,
         # `graph/` and `wiki/` and not under `agents/`, and if that ever stops
         # being true its writes belong to the scope that caused them rather than

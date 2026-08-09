@@ -2,7 +2,7 @@
 aliases: [frame agent, frame_agent, frames, panels, shot composition]
 tags: [type/agent, project/story-atom, plan/v1.5, wave/6]
 created: 2026-08-08
-updated: 2026-08-08
+updated: 2026-08-09
 wave: 6
 kind: render
 namespace: frame_
@@ -10,25 +10,40 @@ model: deepseek-v4
 ---
 # frame_agent
 
-Wave 6. Fan-out — one call per chunk, in parallel. Composes every picture a scene, a page or a cut takes: one per event, or the two or three a moment earns. 🎞️
+Wave 6. Fan-out — one call per chunk, in parallel. Composes every picture a scene, a page or a cut takes: one per event, and a second where the moment earns it. 🎞️
 
 > [!abstract] A moment in time, made visible
-> `evt_` is the unit of **happening**. `frame_` is the unit of **rendering**. They used to be the same thing and they are not any more, and separating them is the whole point: *how much happens* and *how many pictures it takes* are two different questions, and for as long as one atom answered both, only one of them was ever actually asked. Under a film scope an event takes **1 to 3 frames** — one by default, more only where a single picture cannot hold what the event does. Everything a frame needs has still been decided by someone upstream; what is decided here is the composition, and now the coverage too. It composes; it does not choose what happens.
+> `evt_` is the unit of **happening**. `frame_` is the unit of **rendering**. They used to be the same thing and they are not any more, and separating them is the whole point: *how much happens* and *how many pictures it takes* are two different questions, and for as long as one atom answered both, only one of them was ever actually asked. Under a film scope an event takes **one frame, plus a second only where one of three named conditions is met**. Everything a frame needs has still been decided by someone upstream; what is decided here is the composition, and now the emphasis too. It composes; it does not choose what happens.
 
 ## Role
 
-Answers **what the viewer sees at each instant, and what they are denied**. It takes a chunk's events in order, the `mov_` each one samples with its phases, the places they happen in with their slices, and the whole `state_` registry, and states the pictures: scale, angle, who is where, what the eye lands on — and where one picture will not hold a moment, states the second.
+Answers **what the viewer sees at each instant, and what they are denied**. It takes a chunk's events in order, the `mov_` each one samples with its phases, the places they happen in with their slices, and the whole `state_` registry, and states the pictures: scale, angle, who is where, what the eye lands on — and where a moment earns emphasis, states the second.
 
-## One event, one to three pictures
+## One event, one picture — and a second that is earned
 
-The band is an argument in two halves, and it only works if both are stated.
+This used to be a band of one to three and it is not a band any more. **One is the answer**, for most events in most scenes, and it is a complete answer rather than the floor of a range. A second picture is not an allowance hanging off every event; it is emphasis, and emphasis is a difference, so a difference applied everywhere is not one.
 
-**A single event may genuinely need more than one picture.** The wide that establishes it, the detail that carries it, the reaction that lands it — those are three views of *one moment*, not three moments, and choosing among them is exactly the *planning the shot* work wave 6 exists to do. Under the old identity that work had nowhere to go. The agent could see that the moment wanted a reverse and could not author one, so it wrote a note into its output and nothing downstream read the note. A count that lives one wave up cannot be informed by what only this wave can see.
+**Three conditions earn the second frame and nothing else does**, and the role prompt writes them as tests with discernible answers rather than as a list of shapes:
 
-**The ceiling of 3 is what stops that becoming storyboarding.** Past three pictures of one moment the agent has stopped choosing and started sampling: it is no longer deciding what the viewer sees and what they are denied, it is covering the moment from every angle and leaving the decision to whoever cuts it. That is [[#Failure: the illustrated sentence]] wearing a different coat — the prose restated, now three times over instead of once. So the band and the characteristic failure say the same thing from two directions, and the ceiling is not a budget: **three is the ceiling because past three there is no composition happening.**
+1. **An action that has to be emphasised** — something the story turns on picked up, put down or handed over. *If this object changed hands off-screen, would anything later in the piece be different?*
+2. **A reaction that earns a single portrait** — one subject alone in frame at the instant something lands on them. *Is somebody's answer to this the point of the moment, rather than the thing they are answering?*
+3. **An emotional showcase, held close** — the moment stops being about what is done and becomes about what it costs. *Is the visible change here in a face rather than in the room?*
 
-> [!warning] The band belongs to `evt_` and to nothing else
-> 1–3 applies where an `evt_` exists, which is the film scopes — `full-feature`, `feature-length`, `short-film` — because [[beat_agent]] is what mints `evt_` and an event is a unit of *happening* rather than a unit of image. Under **comic** the wave-5 atom is a `panel_`, and a panel **is** a single drawn image: one panel, one frame, and there is no band to spend because the atom already *is* the picture. Under **trailer** there is no wave 5 at all — [[cuts_agent]] names shots, and a shot is one picture, so one shot is one frame. `ScopePolicy.frame_unit` reads `evt` · `evt` · `evt` · `panel` · `cut`, and only the first three carry a band.
+The work the old band existed to license survives untouched: the agent that can *see* the room is still the agent that authors the reverse, where the identity between `evt_` and `frame_` left it writing *this wants a reverse* into an output field nothing downstream read. What is gone is the range. A ceiling of three invited the agent to sit at three, and the run below shows what actually happened instead — it sat at one, forever, and never made the choice at all.
+
+### The second frame is a second instant — and this was a live contradiction
+
+> [!danger] Two pages said two different things about what a second frame is
+> The role prompt has always opened *a frame is an instant sampled from a motion*, which licenses a different instant per frame. [[state_tracker_agent]] says the opposite about the same nodes: several frames on one event are *one instant seen three ways, not three instants*, and warns against treating a second frame on one event as a later time. Under a band of *the wide, the detail and the reaction* both readings were arguable, so nothing forced the question.
+>
+> The three conditions force it. Every one of them names a **later** moment than the frame it accompanies — the hand closing on the object, the face after the line has landed — so the emphasis frame is a **second instant**, and that is now written once, in the role prompt, plainly.
+
+The pair is still one event and one happening: nothing occurs between them that [[chrono_agent]] did not index, no elapsed time is claimed that a `chr_` would have to license, and the two frames are consecutive in `delivery_order` carrying the same `evt_id`. Two instants inside one moment, in the order the viewer meets them — so the two frames name different phases of the motion, the second the later one, and two frames sharing a `motion_phase`, a subject and a scale is the tell that one picture was written twice.
+
+[[state_tracker_agent]] and [[blocking_agent]] both need a line to match this and neither has one yet. State tracking still reads delivery order and still must not re-sort by `evt_`; what changes is that a change across an emphasis pair is *licensed by the phase change* rather than being the rare claim it is currently told to be suspicious of.
+
+> [!warning] The count belongs to `evt_` and to nothing else
+> One-plus-earned applies where an `evt_` exists, which is the film scopes — `full-feature`, `feature-length`, `short-film` — because [[beat_agent]] is what mints `evt_` and an event is a unit of *happening* rather than a unit of image. Under **comic** the wave-5 atom is a `panel_`, and a panel **is** a single drawn image: one panel, one frame, and nothing here to earn, because a moment worth a second picture got a second `panel_` upstream and it is counted there. Under **trailer** there is no wave 5 at all — [[cuts_agent]] names shots, and a shot is one picture, so one shot is one frame. `ScopePolicy.frame_unit` reads `evt` · `evt` · `evt` · `panel` · `cut`, and only the first three have a second frame to earn.
 
 ## Reads
 
@@ -62,10 +77,10 @@ Three registries answer three different questions about a person and it is worth
 
 One call per **chunk** — one `scene_` under film, one `page_` under comic, one `cut_` under trailer. That is the same container [[beat_agent]] and [[panel_agent]] fanned out over at wave 5 and the same one wave 7's four lenses pass over, and the sharing is the point of the row rather than a coincidence between three waves.
 
-This used to be one call per `evt_`, and it was the largest fan-out in the system. Two things were wrong with it and only one of them is about the band. A frame authored alone is composed **blind to the frames either side of it**, so a scene came back as a run of individually defensible pictures that did not cut together: what is in the previous frame is what decides whether this one repeats it, reverses on it or cuts away, and no per-event call can see it. And once an event may take more than one picture, the coverage decision is a decision about a *pair* — a wide and then the detail that follows it — which a call holding one moment has no second half to weigh. Separating `evt_` from `frame_` gave this wave a choice to make, and the chunk is what gives it the material to make it on.
+This used to be one call per `evt_`, and it was the largest fan-out in the system. Two things were wrong with it and only one of them is about the count. A frame authored alone is composed **blind to the frames either side of it**, so a scene came back as a run of individually defensible pictures that did not cut together: what is in the previous frame is what decides whether this one repeats it, reverses on it or cuts away, and no per-event call can see it. And once an event may take a second picture, the emphasis decision is a decision about a *pair* — an instant and the later instant that lands it — which a call holding one moment has no second half to weigh. It is also a decision about the chunk as a whole, since emphasis is a difference between moments and a call holding one moment has nothing to differ from.
 
 > [!note] The two numbers are independent and both moved
-> `frame_unit` still says what one frame is a picture **of**. It says neither how many calls carry the frames nor how many frames there are. The band answers the second; the chunk answers the first; and reading either off the other is how a scene ends up half-drawn.
+> `frame_unit` still says what one frame is a picture **of**. It says neither how many calls carry the frames nor how many frames there are. The earned second answers the second; the chunk answers the first; and reading either off the other is how a scene ends up half-drawn.
 
 Segments 1–8 are byte-identical across the whole fan-out; only the chunk slice and the ask vary. Forty scenes is one cache write and thirty-nine reads, and the frame count no longer has anything to do with the call count. Prime with one call before opening the parallelism. See [[Context Assembly v1.5]].
 
@@ -115,12 +130,12 @@ The sharpest consequence of separating `evt_` from `frame_`, so it is worth walk
 
 Under the identity this was a dead end dressed as a rule. Two people on opposite sides of a room want two pictures; two pictures are two frames; the frame count was settled by whoever minted the event. So the one agent in the system that could *see* the room was the one agent that could not act on what it saw. It nominated a slice, called the other half out of shot, wrote *this wants a reverse* into its output, and emitted one frame — and nothing downstream read that sentence, because nothing downstream was watching for it. The geometry knew the answer and there was no field to put it in.
 
-Now the agent authors both. Two people on opposite sides of a room are in two radial slices; one frame carries one view; so the honest answer is **two frames, one per slice** — each with its own single `view`, each emitting its own `views` edge, both naming the same `evt_id` — and this agent may write exactly that, inside the band.
+Now the agent authors both. Where a moment has earned its second picture and that picture faces the other way, the honest answer is **two frames, one per slice** — each with its own single `view`, each emitting its own `views` edge, both naming the same `evt_id` — and this agent may write exactly that.
 
-> [!important] The view constraint stopped being an obstacle and became an instrument
-> This resolves cleanly against [[#One frame, one view]] rather than straining it, and the direction of the resolution is the interesting part. Under the identity, one-view-per-frame was a rule to be worked *around*: the picture wanted two slices, the frame could hold one, and the shortfall was absorbed by nominating a side and declaring the rest out of shot. Under the band it is a rule that **tells the agent something** — a picture that will not fit inside one slice is the geometry reporting that this moment takes two frames. The constraint and the count answer each other now instead of arguing, and the answer is arithmetic rather than taste: count the slices the moment genuinely needs, and that is the frame count, up to three.
+> [!important] The geometry says how, the conditions say whether
+> The earlier draft of this note had the slice count *deciding* the frame count — *count the slices the moment genuinely needs, and that is the frame count* — and under the three conditions that is one answer too many. Wanting to see both sides of a room is not one of the tests, and the ordinary answer to it is the ordinary answer: nominate the slice, name the other side as out of shot. What the one-view rule still does is tell the agent that an **already earned** second picture cannot ride inside the first — a reaction that earns a portrait, belonging to somebody standing in the opposite slice, is a second frame earned by the reaction and separate because of the slice.
 
-What has not changed is the discipline underneath. *Out of shot* is still a decision rather than a loss, and it is still the right answer most of the time — a reverse is a second picture and a second picture has to earn itself exactly like any other. **Two slices needed is a reason. Two slices available is not.** See [[#Failure: spending the band]].
+**Two slices needed is how a second picture is composed. It is not what buys one.** Two slices available is nothing at all. *Out of shot* is still a decision rather than a loss and still the right answer most of the time. See [[#Two failures in opposite directions, and only one of them has ever happened]].
 
 ### Detail shots carry a view too
 
@@ -185,7 +200,7 @@ The rule that used to bite here was that the sequence was not this agent's to in
 
 That last clause is the check that replaces the identity, and it is a set difference readable with no code behind it: take the events in the cut, take the `evt_id`s the frames cite, subtract. **An `evt_` no frame names is an event nothing draws** — a moment the story spends time on and the piece never shows — and that is a dropped moment, not compression. It fails silently under the old reading too, but under the old reading nobody had to look, because the counts matching *was* the check. Now the counts do not match by construction, so the containment is what has to be read instead.
 
-The other direction needs no check. Two frames on one event is a decision the agent is entitled to make, and the ceiling is what bounds it.
+The other direction needs no check. Two frames on one event is a decision the agent is entitled to make, and the three conditions are what bound it.
 
 Under **comic** the atom above is a `panel_` and a panel *is* one drawn image, so there `frame_` does still track the atom one to one, in reading order. Under **trailer** there are no beats and no events at all: [[cuts_agent]] names shots, a shot is one picture, and `frame_` tracks the shot sequence in the cut's order.
 
@@ -193,17 +208,20 @@ Full grammar: [[Canon and Naming v1.5]].
 
 ## Prompt engineering
 
-### Failure: spending the band
+### Two failures in opposite directions, and only one of them has ever happened
 
-The failure the band brings with it, and the one that will actually happen. Given a ceiling of three the agent reaches for three — a wide, a detail and a reaction on every event, because coverage feels like thoroughness and three is what it was offered. The result is a piece with **no emphasis**. Everything is covered the same way, so nothing is singled out, and the moment that genuinely needed the reverse ends up looking exactly like the moment that did not. Uniform coverage is uniform pacing one level down: the piece can sit perfectly inside the band and still read as a flat line.
+**Every event claiming emphasis** is the failure a stated allowance produces. A second picture is visibly available, so it gets taken — a detail here, a reaction there — because coverage feels like thoroughness. The result is a piece with **no emphasis**: everything covered the same way, nothing singled out, and the moment that genuinely needed the portrait looking exactly like the moment that did not. Uniform coverage is uniform pacing one level down, and it can sit perfectly inside any band while reading as a flat line.
 
-It is the same flatness [[Comic Page Layout]]'s `panel_framing_flat` catches one medium over, arriving through a different door. There it is four consecutive panels holding the same people and the camera visibly stuck; here it is every event getting the same three-picture treatment and the camera visibly *unstuck*, which looks like the opposite and reads the same.
+It is the same flatness [[Comic Page Layout]]'s `panel_framing_flat` catches one medium over, arriving through a different door. There it is four consecutive panels holding the same people and the camera visibly stuck; here it is every event getting the same treatment and the camera visibly *unstuck*, which looks like the opposite and reads the same.
 
-**One frame is the default and the right answer for most events.** Two is a choice. Three is for a moment that earns it — and if a whole scene comes back at three, none of them earned it.
+> [!danger] The other direction is not hypothetical — it is what the only run did
+> The live feature composed **377 frames over 378 events**: a flat one to one, under a band that permitted three. Not one moment in an entire piece was judged worth a second look. Not one action emphasised, not one portrait taken, not one close held on a face. **The mechanism has never been switched on**, which is why the correction is a set of tests rather than a wider band — a range the agent will not use is not an instruction.
 
-Directive: *take a second frame only when the first cannot hold what the event does, and say in the frame what the extra picture is for.* A reverse because the reaction lives on the other side of the room is a reason. A detail because the object matters more than the hand holding it is a reason. A second frame with no stated job is the band being **spent** rather than used.
+Both failures are the same failure with the default flipped. One answers *two* without deciding and the other answers *one* without deciding, and neither is a judgment. This is the only call in the system that can make it: it holds the whole chunk, in order, with the motions phased and the lines placed, and nothing above it can decide this while nothing below it will revisit it.
 
-It compounds with the failure immediately below, which is why that one matters more now and not less. The illustrated sentence restates the prose once; handed three frames, the same instinct restates it three times and calls the result coverage.
+Directive: *run the three tests on each event, let most events fail them, and say in the frame which test the second picture passed.* Write it into `composition` or `focus`, in the frame itself. A second frame with no stated job is emphasis **spent** rather than earned.
+
+It compounds with the failure immediately below, which is why that one matters more now and not less. The illustrated sentence restates the prose once; handed a second frame, the same instinct restates it twice and calls the result coverage.
 
 ### Failure: the illustrated sentence
 
@@ -225,7 +243,7 @@ Directive: *the wrap is the answer, not a prompt. A frame that needs something t
 
 ### Comic scope: panel = frame
 
-One panel is one frame, in reading order within its beat, and the 1–3 band does not reach here — there is nothing to spend, because a panel already *is* a single drawn image and the coverage decision was made when [[panel_agent]] decided how many panels the page holds. `shot` and `composition` are what the panel contains; how panels sit on a page is [[Comic Page Layout]], which reads this output rather than producing it.
+One panel is one frame, in reading order within its beat, and the earned second frame does not reach here — there is nothing to earn, because a panel already *is* a single drawn image and the emphasis decision was made when [[panel_agent]] decided how many panels the page holds. `shot` and `composition` are what the panel contains; how panels sit on a page is [[Comic Page Layout]], which reads this output rather than producing it.
 
 ### Reference versus delivery
 
@@ -245,16 +263,20 @@ Naming a prop in `composition` is referring, and prose is right. Putting a line 
 - ❌ read a body out of a `state_`, or expect one to be there — build, height, face and hair as a physical fact come from `cast_` at the named `age_`, over the `baseline_form` in `spc_`
 - ❌ pin which `state_` a subject is in, or which `mode_` a prop is in — [[state_tracker_agent]] assigns both at wave 7, across the whole chunk in delivery order; name the `cast_` and the `age_`, name the `prop_`, and stop there
 - ❌ leave an `evt_` undrawn — every event is carried by at least one frame, and an event no frame names is a moment nothing shows
-- ❌ author a fourth picture of one event — three is the ceiling, and past it the agent is sampling rather than choosing
-- ❌ author a second frame for a `panel_` or a shot — a panel and a shot are already single images; the band belongs to `evt_` alone
-- ❌ take a second or third frame without saying what it is for — an extra picture with no stated job is the band spent rather than used
+- ❌ take a second picture of an event meeting none of the three conditions — the default is one, and the second is earned rather than allowed
+- ❌ author a third picture of one event — two is where the choosing ends, and past it the agent is sampling
+- ❌ author a second frame for a `panel_` or a shot — a panel and a shot are already single images; the second picture on those mediums is a second atom, authored upstream
+- ❌ take a second frame without saying what it is for — name the condition it met, or it is emphasis spent rather than earned
+- ❌ write the second frame as the same instant as the first — two frames of one event are two instants of one motion, naming different phases, in delivery order
 
 ## Open
 
 - **Does the frame choose its own `view`?** Or does a bearing arrive from movement or blocking? Leaning: **the frame chooses**, and [[blocking_agent]] checks continuity across the scene afterwards. A per-frame agent has the composition in view; a scene-chunk agent has the continuity in view. Let each decide what it can see.
 - **Repeat views.** Ten frames facing `rad_180` in one scene should not each re-describe the same wall. Possibly the base is referenced once and only the difference is composed. The `views` edge makes the ten findable, which is the half of this that is now solved.
+- **Two pages downstream still carry the old reading of the pair.** [[state_tracker_agent]] says several frames on one event are *one instant seen three ways, not three instants* and treats a change across them as a rare claim to be suspicious of; under the three conditions the emphasis pair **is** two instants, and a change across it is licensed by the phase change like any other. [[blocking_agent]] describes bodies inside frames that may now be a before and an after of one action rather than two angles on one instant. Neither page has been edited to match — both are separate work, and until they are, the emphasis pair is described one way at wave 6 and another way at wave 7.
+- **Does anything read the realised emphasis rate back?** The landing report computes frames per unit minus one, so a run that never earns a second picture is now visible as `0.00` rather than invisible. Whether a rate of zero across a whole feature should be a finding at the wave-7 gate, or stay a figure on a page somebody reads, is undecided — and it is exactly the shape of the question `grain_check` answered one wave up.
 
-Two questions that stood here are closed above. **Multi-subject framing when the slice does not contain everyone** is answered by [[#A frame cannot span two slices]] — and answered twice over, because the answer changed. The camera still nominates one slice and the rest is still out of shot; but where the moment genuinely needs the other side, two pictures are two frames and this agent now authors both, inside the band. **Detail shots with no location** is answered by [[#Detail shots carry a view too]]: they carry one, because wave 7 needs somewhere to put the light.
+Two questions that stood here are closed above. **Multi-subject framing when the slice does not contain everyone** is answered by [[#A frame cannot span two slices]] — and answered twice over, because the answer changed. The camera still nominates one slice and the rest is still out of shot; but where the moment has *earned* a second picture and that picture faces the other way, this agent authors both. **Detail shots with no location** is answered by [[#Detail shots carry a view too]]: they carry one, because wave 7 needs somewhere to put the light.
 
 ## Related
 

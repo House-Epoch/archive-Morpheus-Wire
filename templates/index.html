@@ -92,6 +92,16 @@
           </select>
         </label>
         <label>
+          Frame budget
+          <input type="number" name="frame_budget" min="0" step="1"
+                 placeholder="leave blank for no budget" />
+          <small>How many rendered frames this cut is made at. It caps beats at
+          wave 5 and nothing else: 400 buys 300 beats, divided by the scenes wave 4
+          actually cuts and spent one scene at a time. The index at wave 3 has no
+          ceiling. A target, never a gate — nothing is trimmed or failed to make
+          the total come out.</small>
+        </label>
+        <label>
           Waves
           <select name="waves">
             <option value="all" selected>All: 1 through 8</option>

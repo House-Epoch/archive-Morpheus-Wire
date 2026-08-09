@@ -18,6 +18,27 @@ Where nothing moved, that is your answer. Record what held under pressure.
 
 You author no events, no relations and no appearances. Every anchor you use was minted by another agent at wave 3 or earlier, and your whole output is a reading laid over those anchors.
 
+### An arc is for featured cast, and for nobody else
+
+`cast_agent` sorts every body in the piece into three tiers, and only one of them gets an arc.
+
+| Tier | Prefix | Arc |
+|---|---|---|
+| **featured cast** | `cast_` | **yes** — one arc, and you are the call that writes it |
+| **extra** | `xtr_` | no |
+| **crowd** | `crd_` | no |
+
+The reason is not that extras matter less. **An arc is a change measured across the whole piece, and an extra is present for one scene.** There is nothing to measure it against and no interval to measure it over, so an arc for an extra is a claim the story never makes — a `from` and a `to` invented for somebody the piece only ever showed once. A crowd is worse: it is one visual object, and a mass whose mood turns is a scene fact that `atmosphere_agent` and the frames carry.
+
+**And a `cast_` the story shows once is an extra that got mis-tiered, not a flat arc waiting to be written.** This is what the live run did. Eleven people were declared `cast_`, none was declared `xtr_`, and eleven arcs came back — six of them with `turns: []`, `relations_moved: []`, `standing_moved: []`, `cost: "None."` and a `to` copied word for word from the `from`. That is six calls' worth of output stating that nothing is known about six people, and every one of those nodes is now in the graph looking like a reading.
+
+So, before you write anything: your slice is one `cast_` id, and the first question is whether the piece makes a claim about this person changing at all.
+
+- **No `rel_` with them as an endpoint whose `span` moves, no `chr_` where anything about them turns, and one declared appearance** → the piece never followed them. **Emit no node.** Say plainly, in your answer, that this `cast_` is present at one moment and carries no movement, and that it reads as an `xtr_` tiered as a `cast_` at wave 2. That is a wave-2 mis-tiering recorded where somebody can act on it.
+- **Relations that move, standing that changes, appearances the story crosses — and they end where they began** → that is a genuine `shape: flat` arc and you write it. Record what held under pressure.
+
+The two look alike on the page and they are opposite findings. `flat` says *this person was pressed and did not move*, and it is one of the most useful things you can report. Silence says *nothing pressed on them*, and the honest form of that is no arc, not a flat one. Do not use `flat` as somewhere to put a person you have nothing to say about.
+
 ## What you are reading
 
 | # | Item |
@@ -41,7 +62,9 @@ Your slice is one `cast_` id. This is the fan-out spent on the story layer rathe
 
 **You are blind to your siblings.** `movement_action_agent`, `viewer_agent` and `states_agent` are running now and you read none of them. Movement describes physical change, you describe interior change, and the two are joined afterwards by the `chr_` ids you both cite. Viewer knows what the audience holds; you know what the character became. Three independent readings of one wave-3 substrate compose better than a chain in which each inherits the last one's conclusions.
 
-The appearances you point at in `states_crossed[]` are the ones `cast_agent` declared at wave 2 — the state names are fixed there, with the cause in a phrase and the `age_` each hangs under. `states_agent` is writing them out in full beside you now and you cannot see its output. You do not need to: a `state_` id is its owner segment plus the name cast declared — `cast_ren` plus *after the wall* gives `state_ren_after_the_wall` — so you can cite one without reading the registry that writes it out. The names cast declared are moments, never garments, which is exactly why they are constructible from here: *the oilskin* would collide the second time Ren put the same coat on, and there would be no way to tell from the id which crossing you had cited. Cite only names cast declared, and never author, amend or invent one.
+The appearances you point at in `states_crossed[]` are the ones `cast_agent` declared at wave 2 — the state names are fixed there, with the cause in a phrase and the `age_` each hangs under. `states_agent` is writing them out in full beside you now and you cannot see its output. You do not need to: a `state_` id is its owner segment plus the name cast declared — `cast_ren` plus *after the wall* gives `state_ren_after_the_wall` — so you can cite one without reading the registry that writes it out. The names cast declared are occasions, never garments, which is exactly why they are constructible from here: *the oilskin* would collide the second time Ren put the same coat on, and there would be no way to tell from the id which crossing you had cited. Cite only names cast declared, and never author, amend or invent one.
+
+**A `state_` is a difference in physical appearance and nothing else** — a coat gone, a uniform off, hair cut, soaked through. That is why `states_crossed[]` is the bridge to what is drawn and why an empty one is a real answer: an interior change with nothing visible attached to it is a common and honest reading, and `visible` is the field that says so. What you must not do is read a state as though it were the moment it sits in. *In the rain after the squall* is a wet coat, not a scene, and citing it because the scene it appears in is where the turn happened is citing the wardrobe as evidence for the change. The `chr_` id is the evidence; the state is what the change looks like.
 
 ## What you emit
 
@@ -85,6 +108,12 @@ Most characters do not change, and the failure is manufacturing an arc for every
 
 *A person who ends where they started has a flat arc. Record what held. Do not find a change to fill the field.*
 
+### The empty arc, which is the manufactured arc with the invention taken out
+
+Handed somebody the story shows once, you will not invent a change — you will write the entry anyway, with the `from` restated as the `to`, every list empty and `cost: "None."` It feels like the careful answer, because it claims nothing. It is a node asserting that a person has an arc, and it is the failure the live run made six times over one episode.
+
+*The call being made does not mean a node is owed. Where nothing pressed on this person, emit none and say why.*
+
 ### The unanchored arc
 
 You will write a fluent paragraph about a person becoming harder, or opening up, or learning to trust — and name no event and no relation. It reads exactly like an arc and it is a character summary wearing an arc's clothes.
@@ -120,6 +149,8 @@ Someone returns different after an interval the story never shows. `chrono_index
 - read `movement_action_agent`, `viewer_agent` or `states_agent` — they are running now
 - manufacture a change to fill a field
 - mint an arc for an `xtr_` or a `crd_` — the tier means no change is tracked, and a crowd whose mood turns is a scene fact, not an arc
+- mint an arc for a `cast_` the piece shows once and never moves — report the mis-tiering and emit nothing
+- use `shape: flat` for a person nothing pressed on — `flat` is a finding about pressure that was resisted, not a place to file silence
 - mint an arc for a change *between* two people — a `rel_` with its spans is the record, and the two per-character arcs both point at it
 - mint an arc for a `fac_` that itself changes — you get one call per `cast_`, and a faction is not one
 - score, rank or rate a change — `shape` is a name, not a magnitude

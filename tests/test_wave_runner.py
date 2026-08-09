@@ -229,15 +229,15 @@ class TestPriming(RunnerTestCase):
     def test_the_first_call_of_a_wave_runs_alone_across_its_agents(self) -> None:
         """Segments 1..6 are shared by every agent in a wave, so one call writes them.
 
-        Wave 1 is four lenses over the same source. Launch them together and all
-        four pay for the manuscript.
+        Wave 1 is five lenses over the same source. Launch them together and all
+        five pay for the manuscript.
         """
         runner = self.runner(lambda n, user: answer([{"cid": f"aes_{n}"}]))
 
         report = self.run_async(runner.run_wave("1"))
 
-        self.assertEqual(len(report.agents), 4)
-        self.assertEqual(self.client.attempts, 4)
+        self.assertEqual(len(report.agents), 5)
+        self.assertEqual(self.client.attempts, 5)
         self.assertEqual(self.client.entry_in_flight[0], 1)
         self.assertEqual(self.client.peak_while_priming, 1)
         self.assertGreater(self.client.peak, 1)
@@ -1314,7 +1314,7 @@ class TestGates(RunnerTestCase):
         stored = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(stored["wave"], "1")
         self.assertFalse(stored["resumed"])
-        self.assertEqual(len(stored["new_nodes"]), 4)
+        self.assertEqual(len(stored["new_nodes"]), 5)
         self.assertIn("declared", stored["new_nodes"][0])
         # With `assistant.gate_report` not yet importable the gate still opens,
         # and says in one sentence what it could not show.
@@ -1546,12 +1546,13 @@ class TestDiagnosticsSurvive(RunnerTestCase):
         recorded = [
             problem for agent in wave_one["agents"] for problem in agent["problems"]
         ]
-        # Four lenses at wave 1, each told the same thing about the same fault.
-        self.assertEqual(len(recorded), 4)
+        # Five lenses at wave 1, each told the same thing about the same fault.
+        self.assertEqual(len(recorded), 5)
         self.assertTrue(all("no usable `cid`" in problem for problem in recorded))
         self.assertEqual(
             sorted(agent["agent"] for agent in wave_one["agents"]),
-            ["aesthetic_agent", "cultures_agent", "species_agent", "visuals_agent"],
+            ["aesthetic_agent", "cultures_agent", "species_agent",
+             "synopsis_agent", "visuals_agent"],
         )
         # And the wave it died in is in the file too, named, rather than the run
         # ending at the last wave that happened to finish.
@@ -1696,7 +1697,7 @@ class TestDiagnosticsSurvive(RunnerTestCase):
         with self.assertRaises(LlmError):
             self.run_async(runner.run(["1", "2"]))
 
-        self.assertEqual(len(runner.report.all_problems), 4)
+        self.assertEqual(len(runner.report.all_problems), 5)
         self.assertEqual([wave.wave for wave in runner.report.waves], ["1", "2"])
 
 
@@ -1983,7 +1984,7 @@ class TestScopedArtifacts(RunnerTestCase):
             for line in body.decode("utf-8").splitlines():
                 if line.startswith("- shared_prefix_hash"):
                     by_wave.setdefault(wave, []).append(line)
-        # Wave 1 runs four lenses, so this is a claim about four prefixes and
+        # Wave 1 runs five lenses, so this is a claim about five prefixes and
         # not a set of one that is trivially of size one.
         self.assertGreater(len(by_wave["wave_1"]), 1)
         for wave, lines in by_wave.items():

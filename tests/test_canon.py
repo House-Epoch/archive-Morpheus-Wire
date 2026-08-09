@@ -61,6 +61,9 @@ from storyatom.canon import (  # noqa: E402
 # Canon and Naming v1.5 §6, read back off the document rather than off the code:
 # prefix -> (form, minting agent, wave).
 SIX = {
+    # The one namespace with no coordinate and no id in it: one claim about what
+    # the story IS, upstream of every namespace that says what it contains.
+    "syn_": (NAMED, "synopsis_agent", "1"),
     "aes_": (NAMED, "aesthetic_agent", "1"),
     "vis_": (NAMED, "visuals_agent", "1"),
     "cul_": (NAMED, "cultures_agent", "1"),

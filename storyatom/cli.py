@@ -52,6 +52,18 @@ from storyatom.sandbox.project import SandboxError, SandboxProject
 FREEDOM_CHOICES = ("strict", "balanced", "creative")
 SCOPE_CHOICES = ("full-feature", "feature-length", "short-film", "comic", "trailer")
 
+#: What `--frame-budget` says on every command that takes it. One string, because
+#: the flag means one thing and four different helps for one flag is four chances
+#: to describe it differently.
+FRAME_BUDGET_HELP = (
+    "How many rendered frames this cut is being made at. It caps beats at wave 5 "
+    "and nothing else: a budget of 400 buys 300 beats for the whole piece, wave 4 "
+    "divides them by the scenes it actually cut, and each beat call is handed its "
+    "own share. The wave-3 index has no ceiling and frame gets no number at all. "
+    "A target, never a gate — nothing fails, trims or renumbers to make the total "
+    "come out. Omit for no budget"
+)
+
 
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(
@@ -97,6 +109,13 @@ def _parser() -> argparse.ArgumentParser:
     p_intake.add_argument("--name", required=True, help="Project display name")
     p_intake.add_argument("--freedom", default=None, choices=list(FREEDOM_CHOICES))
     p_intake.add_argument("--scope", default=None, choices=list(SCOPE_CHOICES))
+    # Recorded at intake as this project's DEFAULT, exactly like --scope: the
+    # project keeps it in status.json and every later `run` uses it unless that
+    # invocation names its own. The run's flag is the answer, because one project
+    # is cut at four sizes over one shared spine.
+    p_intake.add_argument(
+        "--frame-budget", type=int, default=None, metavar="N", help=FRAME_BUDGET_HELP
+    )
     p_intake.add_argument("--project-id", default=None, help="Reuse a stable id (re-intake)")
 
     p_run = sub.add_parser("run", help="Run waves against an intaken project")
@@ -110,6 +129,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     p_run.add_argument("--freedom", default=None, choices=list(FREEDOM_CHOICES))
     p_run.add_argument("--scope", default=None, choices=list(SCOPE_CHOICES))
+    p_run.add_argument(
+        "--frame-budget", type=int, default=None, metavar="N", help=FRAME_BUDGET_HELP
+    )
     p_run.add_argument(
         "--gate",
         nargs="+",
@@ -196,6 +218,12 @@ def _parser() -> argparse.ArgumentParser:
         help="Package one medium. One project holds every branch over the same "
              "shared nodes, so without this every medium renders into one document",
     )
+    # `package` takes it so REPORT.md can say what the run was asked for. It
+    # spends nothing and calls nothing; without it a package of a budgeted run
+    # would print a landing section with no budget in it.
+    p_pkg.add_argument(
+        "--frame-budget", type=int, default=None, metavar="N", help=FRAME_BUDGET_HELP
+    )
 
     p_status = sub.add_parser("status", help="Print project status, store counts and open gates")
     _project_arg(p_status)
@@ -235,9 +263,16 @@ def _project_arg(parser: argparse.ArgumentParser) -> None:
 def cmd_intake(cfg: Config, args: Any) -> int:
     """Copy the sources in, reflow them to fixed width, write the grid."""
     from storyatom.intake.multi import intake_files
+    from storyatom.policy import resolve_frame_budget
 
     freedom = args.freedom or cfg.creative_freedom
     scope = args.scope or cfg.scope
+    # This project's default budget, for every later invocation that names none.
+    # `is not None` so `--frame-budget 0` records "no budget" rather than falling
+    # through to the environment's.
+    budget = resolve_frame_budget(
+        args.frame_budget if args.frame_budget is not None else cfg.frame_budget
+    )
 
     # A re-queue passes a stable --project-id and `create` hard-fails on an
     # existing sandbox, so a worker restart would die rather than re-intake.
@@ -252,8 +287,14 @@ def cmd_intake(cfg: Config, args: Any) -> int:
             args.name,
             creative_freedom=freedom,
             scope=scope,
+            frame_budget=budget,
             project_id=args.project_id,
         )
+    elif args.frame_budget is not None:
+        # A re-intake that names a budget updates the project's default. One that
+        # does not leaves whatever was there: a re-queue after a worker restart
+        # must not quietly drop the number the first intake was given.
+        project.update_status(frame_budget=budget)
 
     result = intake_files(project, list(args.files), max_bytes=cfg.max_upload_bytes)
     manifest = result["manifest"]
@@ -263,9 +304,35 @@ def cmd_intake(cfg: Config, args: Any) -> int:
     print(f"Rows:     {manifest['row_count']:,} at {_row_width()} characters")
     print(f"Grid:     {project.resolve(P.SOURCE_GRID_TXT)}")
     print(f"Freedom:  {freedom}    Scope: {scope}")
+    print(f"Budget:   {_budget_summary(budget, manifest.get('row_count') or 0)}")
     print()
     print(f"Next:     python -m storyatom run --project {project.project_id}")
     return 0
+
+
+def _budget_summary(frame_budget: int, rows: int) -> str:
+    """One line: the budget, the tiers it derives, and the grain over this source.
+
+    Printed at intake because this is the first moment both halves are known —
+    the number was just submitted and the source has just been measured.
+
+    The per-scene allowance is deliberately absent. Its divisor is the scene count
+    wave 4 makes, which does not exist yet at intake, and a figure derived from a
+    predicted scene count would be an allowance no scene in the piece is a share
+    of.
+    """
+    from storyatom.budget import derive
+
+    if frame_budget <= 0:
+        return "none — nothing is capped and the scope's bands govern, as before"
+    band = derive(frame_budget)
+    line = (
+        f"{frame_budget} frames -> {band.beats_total} beats "
+        f"(about {band.story_events} chr_, ~{band.frames_expected} frames)"
+    )
+    if rows > 0:
+        line += f", one beat every {band.rows_per_beat(rows):.1f} rows of {rows:,}"
+    return line
 
 
 def _row_width() -> int:
@@ -286,6 +353,7 @@ async def run_waves(
     gate_waves: tuple[str, ...],
     freedom: str | None = None,
     scope: str | None = None,
+    frame_budget: int | None = None,
     on_event: Any = None,
 ) -> Any:
     """Run these waves against this project and return the `RunReport`.
@@ -314,7 +382,9 @@ async def run_waves(
             f"not waves: {', '.join(unknown)}. The order is {' '.join(WAVE_ORDER)}."
         )
 
-    policy, run_id = _resolve_policy(cfg, project, freedom=freedom, scope=scope)
+    policy, run_id = _resolve_policy(
+        cfg, project, freedom=freedom, scope=scope, frame_budget=frame_budget
+    )
     grid = _grid(project)
 
     # Every model tier the selected waves dispatch, checked before the first
@@ -366,6 +436,11 @@ async def run_waves(
         _update_status(project, report, waves=waves, run_id=run_id)
         if not report.stopped_at and "8" in waves:
             _package(project, store, policy, grid)
+        if not report.stopped_at:
+            # Not on a gated stop. A run that halted at wave 3.5 has written no
+            # frames at all, and a landing report against a budget it has not
+            # begun to spend would read as a piece that came in at nothing.
+            _print_landing(store, policy, grid, scope=scope)
         return report
     finally:
         store.close()
@@ -390,6 +465,7 @@ def cmd_run(cfg: Config, args: Any) -> int:
                 gate_waves=gate_waves,
                 freedom=args.freedom,
                 scope=args.scope,
+                frame_budget=args.frame_budget,
                 on_event=_event_printer(verbose=args.verbose),
             )
         )
@@ -508,6 +584,33 @@ def _print_run_report(report: Any) -> None:
         # Named even on a run that finished, because the terminal scrolls and the
         # file does not.
         print(f"  detail  {P.RUN_REPORT}")
+
+
+def _print_landing(store: Any, policy: Any, grid: Any, *, scope: str | None) -> None:
+    """What was asked against what was made, printed where the run ends.
+
+    Only where a budget was submitted. With none there is nothing that was asked,
+    and a section saying so on every ungated run would be noise on the surface a
+    person watches — the wave-8 REPORT prints it unconditionally instead, where a
+    reader is looking for it and where "nothing was asked" is worth recording.
+
+    Wrapped, and never allowed to raise. This runs after the last wave of a paid
+    run: a report about a finished run that could end that run by failing to
+    render is the defect it was written to find.
+    """
+    if getattr(policy, "budget", None) is None:
+        return
+    try:
+        from storyatom.diagnose import landing as landing_module
+
+        rows = len(grid.rows) if grid is not None else 0
+        report = landing_module.read(
+            store, policy=policy, source_rows=rows, scope=scope
+        )
+        print()
+        print("\n".join(report.lines()))
+    except Exception as exc:  # noqa: BLE001 - a report never ends a run
+        print(f"the budget landing could not be rendered: {exc}", file=sys.stderr)
 
 
 def _print_persisted_report(project: SandboxProject) -> None:
@@ -1284,12 +1387,25 @@ def _resolve_policy(
     *,
     freedom: str | None = None,
     scope: str | None = None,
+    frame_budget: int | None = None,
 ) -> tuple[Any, str]:
-    """The run's resolved freedom x scope, and the id this invocation writes under.
+    """The run's resolved freedom x scope x budget, and the id it writes under.
 
     Freedom and scope are read off the project's own status first, because they
     were chosen at intake and a run that silently took the config default would
     author a comic as a feature. A flag overrides; config is the last resort.
+
+    **The frame budget walks the same ladder, and it belongs to the RUN.** That
+    is the whole reason it is resolved here rather than being read once at
+    intake: waves 1–2.5 are scope-independent and a project holds every medium
+    over one shared spine, so `scripts/run_scopes.py` cuts one story four ways
+    from one intake. A budget declared once for the project would hand the
+    trailer the feature's number, and a comic and a feature of the same story
+    plainly do not want the same count of pictures. So `--frame-budget` on the
+    invocation is the answer; the value recorded at intake is this project's
+    default for the invocations that name none; config is the last resort. A run
+    that names none of the three has no budget and behaves exactly as it did
+    before the knob existed.
 
     The run id is minted per invocation rather than stored, so two runs over one
     project are two runs in `patches` and in every node's `run` column. Reusing
@@ -1301,10 +1417,23 @@ def _resolve_policy(
     status = project.read_json(P.STATUS) if project.exists(P.STATUS) else {}
     resolved_freedom = freedom or status.get("creative_freedom") or cfg.creative_freedom
     resolved_scope = scope or status.get("scope") or cfg.scope
+    # `is not None` and not truthiness: `--frame-budget 0` is a person saying
+    # "run this cut with no budget", and it has to beat the project's default
+    # rather than fall through to it.
+    if frame_budget is not None:
+        resolved_budget: Any = frame_budget
+    elif status.get("frame_budget") is not None:
+        resolved_budget = status.get("frame_budget")
+    else:
+        resolved_budget = cfg.frame_budget
     run_id = canon.new_guid()
     return (
         resolve_policy(
-            resolved_freedom, resolved_scope, project=project.project_id, run=run_id
+            resolved_freedom,
+            resolved_scope,
+            project=project.project_id,
+            run=run_id,
+            frame_budget=resolved_budget,
         ),
         run_id,
     )
@@ -1317,6 +1446,7 @@ def _policy(cfg: Config, project: SandboxProject, args: Any) -> tuple[Any, str]:
         project,
         freedom=getattr(args, "freedom", None),
         scope=getattr(args, "scope", None),
+        frame_budget=getattr(args, "frame_budget", None),
     )
 
 

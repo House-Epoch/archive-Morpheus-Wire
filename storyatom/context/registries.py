@@ -79,7 +79,12 @@ def _minted_at(wave: str) -> tuple[str, ...]:
     return tuple(p for p, ns in canon.NAMESPACES.items() if ns.wave == wave)
 
 
-WAVE_1_PREFIXES: tuple[str, ...] = _minted_at("1")        # aes_ vis_ cul_ spc_
+# syn_ aes_ vis_ cul_ spc_ — in canon's own order, which puts the synopsis
+# first. It is the one wave-1 node with no coordinate and no id in it, so it is
+# read for orientation before the four world-register lenses are read for their
+# content. Nothing here is transcribed; adding the `syn_` row to `canon._TABLE`
+# is the whole of the wiring, which is why this line did not have to change.
+WAVE_1_PREFIXES: tuple[str, ...] = _minted_at("1")
 WAVE_2_PREFIXES: tuple[str, ...] = _minted_at("2")        # cast_ age_ xtr_ crd_ loc_ …
 
 # Segment 4b carries TWO registries and never merges them. `dlg_` is what the

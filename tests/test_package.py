@@ -302,21 +302,27 @@ class PackageCase(unittest.TestCase):
         model = build_wiki_model(self.store)
         headings = [s.get("heading") for s in model["sections"]]
         self.assertIn("Cast (2)", headings)
-        self.assertIn("Dialogue (1)", headings)
 
         cast = next(s for s in model["sections"] if s.get("id") == "cast")
         self.assertEqual([i["title"] for i in cast["items"]], ["Ren", "Ren Smith"])
-        self.assertIn("harbourmaster's daughter", cast["items"][0]["text"])
+        self.assertIn("harbourmaster's daughter", json.dumps(cast["items"][0]))
 
-        # Dialogue is delivered — the line, blocked by a speaker resolved to a name.
-        dialogue = next(s for s in model["sections"] if s.get("id") == "dlg")
-        [row] = dialogue["items"][0]["dialogue_block"]
+        # Dialogue is delivered — the line, blocked by a speaker resolved to a
+        # name — on the speaker's own sheet rather than in a flat list of every
+        # line in the project.
+        speakers = next(s for s in model["sections"] if s.get("id") == "speakers")
+        rows = [
+            row
+            for item in speakers["items"]
+            for row in item.get("dialogue_block") or []
+        ]
+        [row] = [r for r in rows if r["cid"] == "dlg_0042"]
         self.assertEqual(row["speaker_name"], "Ren")
         self.assertEqual(row["line"], "I never said that.")
 
         # And a body written in ids reads as English.
         chrono = next(s for s in model["sections"] if s.get("id") == "chr")
-        self.assertIn("Ren refuses cast_nobody", chrono["items"][0]["text"])
+        self.assertIn("Ren refuses cast_nobody", json.dumps(chrono["items"]))
 
     def test_wiki_prints_a_node_no_namespace_owns(self) -> None:
         """Walking the registries alone would leave it off the page entirely."""
@@ -326,7 +332,9 @@ class PackageCase(unittest.TestCase):
         )
         model = build_wiki_model(self.store)
         stray = next(s for s in model["sections"] if s.get("id") == "unnamespaced")
-        self.assertEqual([i["title"] for i in stray["items"]], ["the thing nobody minted"])
+        self.assertIn(
+            "the thing nobody minted", [i["title"] for i in stray["items"]]
+        )
 
     @unittest.skipUnless(HAS_REPORTLAB, "reportlab is not installed")
     def test_write_wiki_renders_a_pdf(self) -> None:

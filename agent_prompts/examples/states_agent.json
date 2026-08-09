@@ -10,7 +10,7 @@
         "dress_source": "cultural"
       },
       "cast_id": "cast_ren",
-      "age_id": "age_ren_grown",
+      "age_id": "age_ren_adult",
       "name": "in the rain after the squall",
       "wardrobe": {
         "headware": "the knitted cap, pulled down, with the oilskin hood shrugged back off it",
@@ -31,7 +31,7 @@
       ]
     },
     {
-      "cid": "state_ren_at_the_desk_before_dawn",
+      "cid": "state_ren_after_the_all_night_count",
       "tags": {
         "wave": "3.5",
         "kind": "compose",
@@ -40,8 +40,8 @@
         "dress_source": "stated"
       },
       "cast_id": "cast_ren",
-      "age_id": "age_ren_grown",
-      "name": "at the desk before dawn",
+      "age_id": "age_ren_adult",
+      "name": "after the all-night count",
       "wardrobe": {
         "headware": "bare, indoors",
         "top": "the heavy jersey alone, sleeves down for once, the oilskin over the back of the stool",

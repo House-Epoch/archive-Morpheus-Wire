@@ -2,7 +2,7 @@
 aliases: [beat agent, beat_agent, beats, events, the renderable atoms]
 tags: [type/agent, project/story-atom, plan/v1.5, wave/5]
 created: 2026-08-08
-updated: 2026-08-08
+updated: 2026-08-09
 wave: 5
 kind: compose
 namespace: beat_, evt_
@@ -13,7 +13,7 @@ model: deepseek-v4
 Wave 5. Fan-out — one call per scene, in parallel. **Film scopes only.** Opens a scene's grouped events out into what actually happens, in order. 🥁
 
 > [!abstract] An event is the unit of happening, not the unit of rendering
-> v1 carried these as one object and v1.5 pulls them apart. An `evt_` is what **happens**; a `frame_` is a **picture of it**, and [[frame_agent]] gives one event between one and three of them at wave 6. Separating them is the point: how much *happens* and how many *pictures it takes* are two different questions, and while a single atom answered both, only one of them was ever actually being asked. What survives the correction is that `evt_` is still where cost is decided — every event you author buys at least one frame, and events remain the lever every density argument downstream is really about. What is gone is the arithmetic: **the event count is the floor on the frame count, three times it is the ceiling, and it is no longer the frame count itself.**
+> v1 carried these as one object and v1.5 pulls them apart. An `evt_` is what **happens**; a `frame_` is a **picture of it**, and [[frame_agent]] decides at wave 6 how many pictures each one takes — one, and a second only where that moment earns it. Separating them is the point: how much *happens* and how many *pictures it takes* are two different questions, and while a single atom answered both, only one of them was ever actually being asked. What survives the correction is that `evt_` is still where cost is decided — every event authored buys at least one frame, and events remain the lever every density argument downstream is really about. What is gone is the arithmetic: **the event count is the floor on the frame count, and it is no longer the frame count itself.**
 
 ## Role
 
@@ -21,7 +21,7 @@ Answers **what actually happens inside this scene, in order, at the resolution t
 
 What it does is **expand**. The `chr_` ids its scene wraps are what the story *tells* — the events as the source recounts them, at whatever grain the prose reached for. An `evt_` is what actually *happens*, at the grain a picture can hold. One indexed event opening into three instants is the ordinary case rather than an overreach: *she refuses him and walks out* is one thing the story tells and three things that happen. Going the other way — one `evt_` per `chr_`, straight down the supplied list — is not fidelity. It is the expansion skipped, and it leaves wave 6 composing a picture of a summary.
 
-This note used to under-describe that job, and the reason is worth naming: while an event and a frame were the same object it was possible to argue about density for pages without ever stating what the grain of an event was, because *an event is a frame* stood in for it. They are two objects now, so the grain has to be said out loud. **The grain is what one picture can hold.** How many pictures that moment then gets is [[frame_agent]]'s decision, inside a band of one to three.
+This note used to under-describe that job, and the reason is worth naming: while an event and a frame were the same object it was possible to argue about density for pages without ever stating what the grain of an event was, because *an event is a frame* stood in for it. They are two objects now, so the grain has to be said out loud. **The grain is what one picture can hold.** How many pictures that moment then gets is [[frame_agent]]'s decision — one, and a second only where the moment earns it.
 
 ## Which branch this is
 
@@ -45,9 +45,9 @@ The comic identity — beat = page, event = panel — is no longer handled here.
 | 4 | wave-2 registries — `cast_` with `age_` and `state_`, `loc_` with its wrap, `prop_` with modes |
 | 5 | wave-3 registries — `chrono_index`, `dialogue_extract` **with the `dlgx_` lines authored at 3.2**, `narrative_registry` |
 | 6 | the cut so far — the full scene set from wave 4, plus the `mov_` registry from 3.5 |
-| 7 | **role prompt** — beat authoring, the band, the failure modes |
+| 7 | **role prompt** — beat authoring, the band, the per-scene allowance and what it is not, the pivot test and the grain check across the scene's own span, the failure modes |
 | 8 | output mandate |
-| 9 | **the scene slice** — this scene and its band, then **the working set** |
+| 9 | **the scene slice** — this scene and its band, **the beat allowance where a budget was submitted**, then **the working set** |
 | 10 | the ask — one line |
 
 **What it actually needs.** Its scene · `chr_` · `dlg_` · `nar_` · `mov_`. The scene supplies the boundary and the disclosure summary, the `chr_` ids supply the material, the dialogue extract supplies the lines it places, the threads say what each moment is serving, and the movement registry supplies the motion the events are instants of.
@@ -137,15 +137,46 @@ Directive: *emit all three parts, always. A `state_id` belongs to one character 
 
 ### Failure: inflation to fill the band
 
-The characteristic failure and it always looks diligent. Given a floor of five beats per scene the agent produces five where three happened, padding with reaction shots, establishing moments and someone crossing a room for no reason. Every added beat costs events, and every event costs **at least one** frame and may cost three. The frame is still the most expensive unit in the system, and a padded beat is now the cheapest way to buy several of them at once.
+The characteristic failure and it always looks diligent. Given a floor of five beats per scene the agent produces five where three happened, padding with reaction shots, establishing moments and someone crossing a room for no reason. Every added beat costs events, and every event costs **at least one** frame. The frame is still the most expensive unit in the system, and a padded beat is now the cheapest way to buy several of them at once.
 
 Directive: *the band is a ceiling and a floor on what the scene supports, not a quota to reach. A scene with three beats in it has three beats.* Overage **and** underage are both recorded as scope drift and surface visibly — nothing is silently corrected in either direction, and an under-band scene is a signal about the segmentation above it that padding destroys.
 
-### The frames band is in front of it and is not its to spend
+### The frames figure is in front of it and is not its to spend
 
-The resolved run policy now carries a **frames band** alongside the event band — one to three, unscaled by freedom, on every film scope. It belongs to [[frame_agent]]; this agent never emits a frame count and never nominates one. It is in the payload because it is what makes the event count a floor rather than a total: a scene padded by two events has not bought two pictures, it has bought somewhere between two and six. Read the two bands together before deciding a thin scene needs filling out.
+The resolved run policy carries a frames figure alongside the event band — a band of one to three where no budget was submitted, and a pointer at `## THE FRAME BUDGET` where one was, because a budget supersedes any band counting rendered pictures. Either way it belongs to [[frame_agent]]; this agent never emits a frame count and never nominates one. It is in the payload because it is what makes the event count a floor rather than a total: a scene padded by two events has not bought two pictures, it has bought two and possibly more.
 
 The inverse consolation is the one worth stating, because it is what the correction actually buys here: a moment that wants both the wide and the reaction **is not a reason to author a second event**. It is one thing happening, and wave 6 can give it two pictures. See [[Density Band]].
+
+### It holds the only cap in the system, and it is per scene
+
+> [!info] The cap moved here from wave 3, and the move is the design
+> A global cap on an index is a number its agent can only guess against: sweeping a manuscript, [[chrono_agent]] cannot see how much source is left when it spends its tenth bullet, so it holds a rate it invented and reports having held the one it was given. **A per-scene beat allowance is spent inside one call, over one scene, by an agent that can see the whole of it.** That is the first cap in this system an agent can actually hold itself to, and it is why wave 3 is now uncapped and coarse while the budget lands here.
+
+`storyatom/budget.py` does the arithmetic and nothing here judges it: `beats_total = frame_budget × 0.75`, and `beats_per_scene = beats_total / <the scenes wave 4 actually made>`. **The divisor is read back out of the graph at wave 5, never predicted** — how a story divides is [[scene_agent]]'s judgment, and a divisor taken from the scene band would produce an allowance no scene in the piece is a share of.
+
+It reaches the call at **segment 9**, in the scene slice, under `## YOUR BEAT ALLOWANCE FOR THIS SCENE`, with the division printed beside it. It is not in the resolved run policy and cannot be: segment 2.5 is inside the prefix every call of a fan-out has to hash identically, and this figure does not exist until wave 4 closes. One consequence worth having: **only the agent that spends it ever sees it.** `RunPolicy.beat_allowance_block` renders the empty string where no budget was submitted, so nothing is printed rather than a zero — a rendered zero reads as a cap of nothing rather than as no cap at all.
+
+The `beat` band goes with it. *Beats in one scene: 5–14* is exactly the quantity the allowance states, so a budgeted run supersedes that band by name in the density block and the allowance is the only statement of it left. Two answers to the one question an agent is capped on is the defect this whole arrangement exists to avoid.
+
+The role prompt states three things about the number and needs all three. It is an **allowance and an average, never a quota** — the arithmetic divided evenly because it knows how many scenes there are and nothing whatever about what happens inside them, so a scene the story turns on earns more than its share and an incidental one earns less. The average is **over a piece no single call can see**, so it cannot be taken from here and is not asked to be. And an allowance missed honestly beats one hit by inflation, which is the failure directly below.
+
+### The grain apparatus arrived here from wave 3, and this is the wave it was always for
+
+The pivot test, the drift procedure and its rows-per-event checks, *a stretch where the story's terms change is not one beat*, density-follows-incident, and the failure modes about summarising where the story turns and reading visibility as incident all lived on [[chrono_agent]] and were moved here whole.
+
+They were never wrong; they were one wave too high. Every one of them argues for splitting a movement into its turns, and at wave 3 that sat directly beside *`they dance` over twenty-nine rows is one bullet*. Here it is simply the job: a `chr_` arrives with the rows it claims, a beat **is** the finer event, and those twenty-nine rows are the open circle, the crowd adopting them, the bad steps and the collapse.
+
+Two things were rewritten in the move rather than copied. The pivot test asks what turns inside **this scene** rather than across a source. And the drift check runs across the **scene's own span**, with the correction being *move a beat off the stretch that only looked eventful*, not *add one* — because wave 3 has no ceiling and answers a failed check with more bullets, and this agent has an allowance and cannot.
+
+### Failure: spending beats evenly across events of very different weight
+
+The failure that hides inside every figure this agent is given, and the reason those figures are averages rather than quotas.
+
+The `chr_` ids arrive as a list, a list looks uniform, and uniform treatment follows: three events for this one, three for the next. Nothing catches it. Every scene sits inside its band, every beat is individually defensible, every call reports clean — and the piece reads as a flat line, because the moment the story turns on got exactly as much room as the man crossing the yard, and *the same amount of room* is what *not important* looks like once the pictures are drawn.
+
+No band can see this: a band counts containers and this is a distribution inside them, coming out perfectly inside every band it was handed. Nothing downstream sees it either — [[frame_agent]] holds one chunk, and by wave 7 the flatness is in the material rather than in a number anybody can read. It is the same shape as [[chrono_agent]]'s grain drift one wave down, and it drops nothing, which is what makes both of them hard to see.
+
+Directive: *read what each supplied `chr_` is doing to the story before deciding how far to open it.* The `narrative_registry` threads say what each moment serves and the scene's disclosure summary says what it gives the audience; those are what tell one `chr_` from another when the ids look alike.
 
 ### Failure: authoring dialogue
 
@@ -167,8 +198,12 @@ Writing *"she refuses him"* in a beat `intent` is **referring**, and prose is co
 - ❌ compose the picture, or decide how many pictures a moment gets — [[frame_agent]] at wave 6 owns both
 - ❌ set light, weather or sound — [[atmosphere_agent]] and [[sfx_agent]] at wave 7
 - ❌ drop a supplied `chr_` id — every one arrives in some beat's `source_events[]`
+- ❌ read the beat allowance as a quota, or answer it by covering less of its scene — it bounds how finely the scene is opened, never whether the end of it is reached
+- ❌ take a cap from anywhere but the allowance in its own slice — the density band counts containers, the frames figure is [[frame_agent]]'s, and a number addressed to somebody else is not a limit to adopt
 
 ## Open
+
+- **The wave-5 siblings are not covered by any of this.** [[panel_agent]] under comic and [[cuts_agent]] under trailer author the images this budget counts, and neither of their role prompts has been given the expectation this one now carries. Under comic a `panel_` **is** the frame, so the budget is the issue's whole panel count and `panel_agent` is the agent standing where the number lands; under trailer there is no wave 5 at all and `cuts_agent` authors shots off the index at wave 4, which is where the budget's arithmetic stops closing. Both are separate pieces of work.
 
 - **How much of the viewer trace does it see?** The full [[viewer_agent]] trace, or only the scene's `disclosure` summary? Leaning the summary — it keeps the payload uniform across the fan-out, and per-event disclosure is a judgment the trace can make better afterwards than this agent can make in advance.
 - **Two beats sharing one `mov_`.** A long traversal spans several beats. One `mov_` referenced from each with different phases, or a phase-slice per beat? Leaning the former, since the registry is the single authored motion.

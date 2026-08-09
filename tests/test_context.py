@@ -17,6 +17,8 @@ in explicitly here, which also keeps the tests off the prompt files on disk.
 from __future__ import annotations
 
 import dataclasses
+import json
+import re
 import unittest
 from dataclasses import dataclass
 from pathlib import Path
@@ -80,6 +82,16 @@ class ContextTestCase(unittest.TestCase):
 
     def _seed(self) -> None:
         write = self.store.write_node
+        # Scope-independent, like everything at wave 1: written with no scope, so
+        # `registry` returns it for a comic read and a feature read alike. One
+        # synopsis serves every cut, which is the reason it is written this far up.
+        write(cid="syn_main", type="syn", wave="1",
+              authored_by="synopsis_agent", run="run1",
+              fields={"premise": "A harbourmaster's daughter is asked for the "
+                                 "one book she keeps, by the one person who "
+                                 "already knows she keeps it.",
+                      "not_this": "Not a theft, and not a mystery about the "
+                                  "ledger — everyone knows what is in it."})
         write(cid="aes_saltbleached", type="aes", wave="1",
               authored_by="aesthetic_agent", run="run1", fields={"register": "procedural"})
         write(cid="cast_ren", type="cast", wave="2", authored_by="cast_agent",
@@ -615,6 +627,120 @@ class TestWaveRegistries(ContextTestCase):
         self.assertLess(
             at_three_five.index("## dlg_"), at_three_five.index("## dlgx_")
         )
+
+
+class TestSynopsis(ContextTestCase):
+    """One reading of what the story is, carried once, reaching everybody.
+
+    The four properties worth asserting are the four the design rests on: it is
+    in the wave-1 block, it is invisible to the wave that writes it, it reaches
+    the far end of the pipeline as well as the near end, and a run that has no
+    synopsis renders without one rather than raising.
+    """
+
+    def segments_at(self, wave: str, *, scope: str | None = None) -> dict[float, str]:
+        return {
+            seg.index: seg.text
+            for seg in wave_registries(self.store, wave, scope=scope)
+        }
+
+    def test_it_is_declared_at_wave_one_and_lands_in_the_wave_one_segment(self) -> None:
+        self.assertEqual(canon.NAMESPACES["syn_"].wave, "1")
+        self.assertIn("syn_", registries.WAVE_1_PREFIXES)
+        # Derived from canon's own order rather than transcribed here, and first
+        # in it: the synopsis is read for orientation before the four
+        # world-register lenses are read for their content.
+        self.assertEqual(registries.WAVE_1_PREFIXES[0], "syn_")
+        self.assertEqual(
+            registries.WAVE_1_PREFIXES, ("syn_", "aes_", "vis_", "cul_", "spc_")
+        )
+        block = self.segments_at("2")[SEG_WAVE1]
+        self.assertIn("## syn_ — synopsis_agent, wave 1 — 1 declared", block)
+        self.assertIn("syn_main", block)
+
+    def test_the_wave_that_writes_it_cannot_read_it(self) -> None:
+        # Wave 1 has no segment 3 at all, so all five lenses run blind to each
+        # other exactly as their prompts promise.
+        self.assertEqual(self.segments_at("1"), {})
+        payload = self.payload(Spec("synopsis_agent", "1"))
+        self.assertIsNone(payload.segment(SEG_WAVE1))
+
+    def test_it_renders_once_and_reaches_wave_three_and_wave_seven_alike(self) -> None:
+        for wave in ("3", "7"):
+            with self.subTest(wave=wave):
+                payload = self.payload(Spec("chrono_agent", wave))
+                block = payload.segment(SEG_WAVE1)
+                self.assertIsNotNone(block)
+                self.assertIn("syn_main", block.text)
+                # Once. A second copy would be a second account of one story in
+                # one payload, which is the failure this lens is shaped around.
+                self.assertEqual(payload.user.count("syn_main"), 1)
+                self.assertEqual(payload.user.count("## syn_"), 1)
+
+    def test_every_agent_from_wave_two_on_carries_it(self) -> None:
+        for wave in ("2", "2.5", "3", "3.2", "3.5", "4", "5", "6", "7"):
+            with self.subTest(wave=wave):
+                self.assertIn("syn_main", self.segments_at(wave)[SEG_WAVE1])
+
+    def test_it_is_scope_independent_and_reaches_every_cut(self) -> None:
+        # Written with no scope, so `registry` returns it for every medium. One
+        # synopsis serves the comic, the feature, the short and the trailer.
+        for scope in ("full-feature", "short-film", "comic", "trailer"):
+            with self.subTest(scope=scope):
+                self.assertIn(
+                    "syn_main", self.segments_at("4", scope=scope)[SEG_WAVE1]
+                )
+
+    def test_a_run_with_no_synopsis_renders_without_one(self) -> None:
+        # Absent, not empty and not a raise. An older project, or a run whose
+        # wave-1 call returned nothing usable, still assembles every payload
+        # behind it — `_block` says the namespace is undeclared and the rest of
+        # the ground is unaffected.
+        empty = Store(Path(":memory:"), "no-synopsis")
+        self.addCleanup(empty.close)
+        empty.write_node(cid="aes_saltbleached", type="aes", wave="1",
+                         authored_by="aesthetic_agent", run="run1",
+                         fields={"register": "procedural"})
+        payload = build(
+            store=empty, grid=self.grid, agent=Spec("chrono_agent", "3"),
+            policy=self.policy,
+            role_prompt="# chrono_agent\nYou index things.",
+            output_mandate="# OUTPUT\nReturn JSON.",
+        )
+        block = payload.segment(SEG_WAVE1)
+        self.assertIsNotNone(block)
+        self.assertIn("## syn_", block.text)
+        self.assertIn("(nothing declared in this namespace)", block.text)
+        self.assertNotIn("syn_main", block.text)
+        self.assertIn("aes_saltbleached", block.text)
+
+    def test_it_carries_no_coordinate_and_no_id(self) -> None:
+        """The boundary, made structural rather than requested.
+
+        A node with no coordinate cannot be resolved onto chrono's index, so it
+        cannot be joined to, cited or argued with — which is the whole reason a
+        whole-piece reading is safe to write upstream of the four lenses whose
+        territory it brushes. The worked example is the artifact that has to hold
+        the line, because it is the shape every call of this lens is taught.
+        """
+        example = json.loads(
+            (
+                Path(__file__).resolve().parents[1]
+                / "agent_prompts" / "examples" / "synopsis_agent.json"
+            ).read_text(encoding="utf-8")
+        )
+        (node,) = example["nodes"]
+        self.assertEqual(node["cid"], "syn_main")
+        self.assertEqual(example["edges"], [])
+        for banned in ("evidence", "extent", "span", "kind", "edges"):
+            self.assertNotIn(banned, node)
+        # Its own id aside, no field names an id in any namespace — at wave 1
+        # none of them exist yet — and no field carries a row coordinate.
+        prose = json.dumps(
+            {k: v for k, v in node.items() if k not in ("cid", "tags")}
+        )
+        self.assertEqual(canon.find_cids(prose), [])
+        self.assertIsNone(re.search(r"\br\d{4}\b", prose))
 
 
 # --------------------------------------------------------------------------- #

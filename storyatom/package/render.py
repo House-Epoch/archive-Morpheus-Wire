@@ -28,7 +28,6 @@ from dataclasses import is_dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from storyatom import canon
 from storyatom.package.rehydrate import rehydrate_graph
 from storyatom.store.db import Store
 from storyatom.store.projection import project_all
@@ -106,7 +105,9 @@ def write_map(store: Store, out: Path, *, scope: str | None = None) -> int:
     return project_all(store, Path(out) / scoped_path(MAP_DIR, scope))
 
 
-def write_wiki(store: Store, out: Path, *, scope: str | None = None) -> Path:
+def write_wiki(
+    store: Store, out: Path, *, scope: str | None = None, policy: "RunPolicy | None" = None
+) -> Path:
     """`wiki/project_wiki.pdf` — one view of the map. Returns its path.
 
     The invoice, the coverage read and the run's own record of itself are handed
@@ -122,6 +123,17 @@ def write_wiki(store: Store, out: Path, *, scope: str | None = None) -> Path:
     the whole reason `wiki/wiki_model.json` is written beside the PDF: a page
     that reads wrong is a diff against that file, not an argument about what the
     database held at the time.
+
+    **`scope` reaches the model as well as the filename.** It did not before, and
+    the consequence was four files holding one document: the store was scoped and
+    the model was not told, so a per-medium package wrote the whole project under
+    a per-medium name. The document now walks one medium's spine and says on its
+    cover which one, so the four files differ from page one.
+
+    `policy` is optional and only the budget's landing reads it. Without one the
+    landing prints the counts and the two realised rates and says plainly that no
+    budget was submitted — which is the same sentence it prints for a run that
+    genuinely had none, and it is the truthful one either way.
     """
     # Imported here, not at module scope: `wiki.model` reads its resolver out of
     # this package, and a module-level import would close the cycle.
@@ -130,22 +142,39 @@ def write_wiki(store: Store, out: Path, *, scope: str | None = None) -> Path:
 
     stored = _read_json(_resolve(out, USAGE_JSON, make_parent=False))
     usage = stored if isinstance(stored, dict) else None
-    model = build_wiki_model(store, usage=usage, total_rows=_grid_rows(out))
+    meta = _wiki_meta(store, out, scope)
+    model = build_wiki_model(
+        store,
+        scope=scope,
+        usage=usage,
+        total_rows=_grid_rows(out),
+        policy=policy,
+        meta=meta,
+    )
     _resolve(out, scoped_path(WIKI_MODEL_JSON, scope)).write_text(
         json.dumps(model, ensure_ascii=False, indent=2, sort_keys=False) + "\n",
         encoding="utf-8",
     )
-    return render_wiki_pdf(
-        model, _resolve(out, scoped_path(WIKI_PDF, scope)), meta=_wiki_meta(store, out)
-    )
+    return render_wiki_pdf(model, _resolve(out, scoped_path(WIKI_PDF, scope)), meta=meta)
 
 
-def _wiki_meta(store: Store, out: Path) -> dict[str, Any]:
-    """The cover's fact sheet: what this run was, and what it left in the store.
+def _wiki_meta(store: Store, out: Path, scope: str | None) -> dict[str, Any]:
+    """The cover's fact sheet: what this run was, and under what permissions.
 
-    Every value is either read off the run's own record or counted off the store,
-    and a key whose fact this sandbox does not hold is simply absent — the cover
-    prints "not recorded" for it, which is a different statement from a blank.
+    Every value is read off the run's own record, and a key whose fact this
+    sandbox does not hold is simply absent — the cover prints "not recorded" for
+    it, which is a different statement from a blank.
+
+    The node census used to be assembled here and it is not any more: the wiki
+    counts it itself, by namespace **and by scope**, off the whole project. A
+    census computed here could only ever be one number per namespace, and one
+    number cannot say that a namespace is entirely one medium's — which is the
+    fault the document exists to make visible.
+
+    `scope` is the medium this package is for, and it wins over `status.json`'s
+    own `scope`. The status file records what the *run* was configured for —
+    `full-feature` on a run that produced three cuts — and the cover has to name
+    the cut in front of the reader.
 
     The only date on the page is the one the run recorded when it started.
     `status.json` also carries `updated_at`, and reading that would put the clock
@@ -157,36 +186,22 @@ def _wiki_meta(store: Store, out: Path) -> dict[str, Any]:
     meta: dict[str, Any] = {
         "piece": status.get("name") or store.project,
         "project_id": store.project,
-        "namespaces": _namespace_counts(store),
+        "configured_scope": status.get("scope"),
     }
+    if scope:
+        meta["scope"] = scope
     for key, source_key in (
         ("scope", "scope"),
         ("freedom", "creative_freedom"),
         ("run", "run"),
         ("date", "created_at"),
     ):
+        if key in meta:
+            continue
         value = status.get(source_key)
         if isinstance(value, (str, int, float)) and str(value).strip():
             meta[key] = str(value)
     return meta
-
-
-def _namespace_counts(store: Store) -> list[dict[str, Any]]:
-    """How many nodes the store holds in each namespace, in canon §6's own order.
-
-    Counted rather than derived from the section model, because a section counts
-    what reached one part of the page and this counts what is in the store. In
-    §6's order rather than by size: ordering a census by its own numbers is the
-    document ranking namespaces, and canon already has an order that means
-    something.
-    """
-    counts: dict[str, int] = {}
-    for node in store.nodes():
-        prefix = f"{node.type}_"
-        counts[prefix] = counts.get(prefix, 0) + 1
-    declared = [prefix for prefix in canon.NAMESPACES if prefix in counts]
-    declared.extend(sorted(prefix for prefix in counts if prefix not in canon.NAMESPACES))
-    return [{"prefix": prefix, "count": counts[prefix]} for prefix in declared]
 
 
 def write_report(
@@ -229,6 +244,8 @@ def write_report(
         f"- Usage: `{USAGE_JSON}`",
         "",
         *_graph_lines(store),
+        "",
+        *_landing_lines(store, policy, out, scope),
         "",
         *_gated_lines(store, policy),
         "",
@@ -276,6 +293,31 @@ def _graph_lines(store: Store) -> list[str]:
     for cid, name in locked:
         lines.append(f"- `{cid}`.{name}")
     return lines
+
+
+def _landing_lines(
+    store: Store, policy: "RunPolicy", out: Path, scope: str | None
+) -> list[str]:
+    """Where the run came down against the budget it was submitted with.
+
+    Printed on every package, budget or no budget, for the same reason the gated
+    namespace count is: a section that appears only when there is something to
+    say is a section a reader cannot tell apart from a check that never ran. With
+    no budget it prints the counts and the two realised rates and says plainly
+    that nothing was asked.
+
+    `scope` is passed straight through. A per-medium package counts that
+    medium's nodes; an unscoped one counts every branch, which is the same
+    caveat the rest of an unscoped package already carries.
+
+    It reports and it corrects nothing — see `diagnose.landing`.
+    """
+    from storyatom.diagnose import landing as landing_module
+
+    rows = _grid_rows(out)
+    return landing_module.read(
+        store, policy=policy, source_rows=rows or 0, scope=scope
+    ).lines()
 
 
 def _gated_lines(store: Store, policy: "RunPolicy") -> list[str]:

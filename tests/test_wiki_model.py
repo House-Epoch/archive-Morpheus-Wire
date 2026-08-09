@@ -1,19 +1,33 @@
-"""Wave 8 — what the page must show, and what it must never do to show it.
+"""Wave 8 — what the remade document must show, and what it must never do to show it.
 
-The wiki is the artifact a person opens to read what the pipeline produced, and
-every test here is about a fact the graph already knows that a reader could
-otherwise not see: which line was invented and which was extracted, which tier
-authorised an addition, which of the two orders a chrono event sits in, which
-slice of a location's wrap a frame was drawn against, what nobody claimed, and
-what the run cost.
+The wiki is the artifact a person opens to read what a run produced, and every
+test here is about a fact the graph already knows that a reader could otherwise
+not see: whether the run worked, what the piece is and in what order, what fell
+out of the cut, which line was invented and which extracted, which mode a saying
+reached the page in, which medium declares a node the scenes cite, and what the
+document is not printing.
 
-Three of them are refusals rather than features. **Provenance is printed empty.**
-A section that only appeared when it had rows would be indistinguishable from a
-check that never ran, and the emptiness of that section is the only way a STRICT
-run is verifiable at all. **A namespace this outline has never heard of still
-reaches the page**, because a node type added tomorrow must not silently vanish.
-And **nothing is corrected on the way**: a malformed id, a pointer at nothing and
-a view this layer cannot parse all arrive on the page exactly as written.
+Four of them are refusals rather than features.
+
+**A finding is in two places and neither substitutes for the other.** The tally
+at the front answers *how bad is it*; the sentence inside the container's card
+answers *what do I do about it*. `Item.flags` is a field of the record, so the
+second cannot be lost by a renderer forgetting to add it.
+
+**Nothing is flattened into prose the renderer has to parse back.** A field value
+holding a pipe or a middle dot reaches the page whole, because the model emits
+typed blocks and the renderer dispatches on the type.
+
+**A partial run renders.** A store where wave 6 never happened, one with a single
+node, one with none: each produces a document that says what is missing rather
+than implying it is empty. A person runs this mid-pipeline and that is the common
+case.
+
+**Every field is accounted for.** The old promise was that every key reaches the
+page exactly once. A frame namespace carrying a million characters makes that
+promise a lie or an unreadable document, so the new one is that every key is
+printed, folded into a richer block, or named as held — and the ledger is on the
+page.
 """
 
 from __future__ import annotations
@@ -32,17 +46,22 @@ if str(ROOT) not in sys.path:
 
 from storyatom import canon  # noqa: E402
 from storyatom.package.rehydrate import AUTHORED_MARK  # noqa: E402
+from storyatom.package.scoped import scoped  # noqa: E402
 from storyatom.store import Store  # noqa: E402
 from storyatom.wiki.model import (  # noqa: E402
     MODEL_FORMAT,
+    PAGE_REF,
     PARTS,
     build_wiki_document,
     build_wiki_model,
 )
 
 RUN = "r_0007"
-HUMAN = "human:nik"
 
+
+# --------------------------------------------------------------------------- #
+# Reading the model back
+# --------------------------------------------------------------------------- #
 
 def section(model: dict[str, Any], section_id: str) -> dict[str, Any]:
     return next(s for s in model["sections"] if s.get("id") == section_id)
@@ -52,22 +71,32 @@ def has_section(model: dict[str, Any], section_id: str) -> bool:
     return any(s.get("id") == section_id for s in model["sections"])
 
 
-def titles(sec: dict[str, Any]) -> list[str]:
-    return [item["title"] for item in sec.get("items") or []]
+def items(sec: dict[str, Any]) -> list[dict[str, Any]]:
+    return list(sec.get("items") or [])
 
 
-def text_of(sec: dict[str, Any]) -> str:
-    return "\n".join(
-        [*(sec.get("body") or [])]
-        + [
-            f"{item.get('title', '')}\n{item.get('text', '')}"
-            for item in sec.get("items") or []
-        ]
-    )
+def blocks(item: dict[str, Any], kind: str = "") -> list[dict[str, Any]]:
+    found = [b for b in item.get("blocks") or [] if isinstance(b, dict)]
+    return [b for b in found if not kind or b.get("type") == kind]
+
+
+def text_of(value: Any) -> str:
+    """Every string anywhere inside a section, item or block, joined.
+
+    Deliberately blunt: a test that asked for one key would keep passing when the
+    builder moved the value to a different key and stopped printing it.
+    """
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        return "\n".join(text_of(v) for v in value.values())
+    if isinstance(value, (list, tuple)):
+        return "\n".join(text_of(v) for v in value)
+    return ""
 
 
 class WikiCase(unittest.TestCase):
-    """One store per test, and it is closed before the directory is removed.
+    """One store per test, closed before its directory is removed.
 
     Windows holds a lock on an open SQLite file, so a leaked connection has to
     fail in teardown rather than in the assertion that matters.
@@ -80,6 +109,7 @@ class WikiCase(unittest.TestCase):
         self.addCleanup(self.store.close)
 
     def write(self, cid: str, wave: str, agent: str, **kwargs: Any) -> None:
+        kwargs.setdefault("fields", {})
         self.store.write_node(
             cid=cid,
             type=cid.split("_")[0],
@@ -90,14 +120,724 @@ class WikiCase(unittest.TestCase):
         )
 
 
-class OneOfEach(WikiCase):
-    """A store carrying one node in every namespace canon §6 owns.
+# --------------------------------------------------------------------------- #
+# A piece, small enough to reason about and wide enough to exercise the page
+# --------------------------------------------------------------------------- #
 
-    The point is coverage of the *outline*, not of the fiction: if a namespace
-    exists and the wiki cannot find a heading for it, that is a page with a hole
-    in it, and the hole is invisible to anyone who does not already know the
-    namespace exists.
+def _populate(case: WikiCase) -> None:
+    """One project holding two cuts over one shared spine.
+
+    Both media are written because that is the shape the document now has to
+    handle: waves 1 to 2.5 are scope-independent and serve every cut, and a
+    document that read them as the medium's own would say the comic has its own
+    cast.
     """
+    case.write("cast_ren", "2", "cast_agent", fields={
+        "name": "Ren", "station": "harbour master", "pitch": "low", "timbre": "dry",
+        "tone": "flat", "delivery": "clipped", "wants": "the ledger closed",
+    })
+    case.write("cast_ilsa", "2", "cast_agent", fields={"name": "Ilsa"})
+    case.write("age_ren_adult", "2", "cast_agent", fields={"stage": "adult"})
+    case.write("state_ren_oilskin", "3.5", "states_agent", fields={
+        "cast_id": "cast_ren", "age_id": "age_ren_adult", "name": "in oilskin",
+        "cause": "the rain came in over the wall",
+    })
+    case.write("loc_harbour", "2", "location_agent", fields={
+        "name": "the harbour", "facing": "the sea wall at 000",
+        "orbital": {"000": "the wall", "060": "the crane", "120": "the sheds"},
+    })
+    case.write("subloc_harbour_office", "2", "location_agent", fields={"name": "the office"})
+    case.write("prop_ledger", "2", "prop_agent", fields={"name": "the ledger"})
+    case.write("mode_ledger_open", "2", "prop_agent", fields={"cause": "opened on the counter"})
+
+    # Four lines, four modes, and two of them reached by the agent's own reading.
+    case.write("dlg_0001", "2.5", "dialogue_agent", fields={
+        "speaker": "cast_ren", "line": "Close the ledger.",
+        "mode": "quoted", "attribution": "tagged", "extent": "r0001-r0002",
+    })
+    case.write("dlg_0002", "2.5", "dialogue_agent", fields={
+        "speaker": "cast_ilsa", "line": "She told him the tide would not wait.",
+        "mode": "indirect", "attribution": "inferred", "extent": "r0004-r0005",
+    })
+    case.write("dlg_0003", "2.5", "dialogue_agent", fields={
+        "speaker": "", "line": "Somebody in the crowd called the count.",
+        "mode": "implied", "attribution": "unnamed", "speaker_gap": "the source names nobody",
+        "extent": "r0007-r0008",
+    })
+    case.write("dlg_0004", "2.5", "dialogue_agent", fields={
+        "speaker": "cast_ren", "line": "A line nothing ever draws.",
+        "mode": "quoted", "attribution": "tagged", "extent": "r0010-r0011",
+    })
+    case.write(
+        "dlgx_chr_0001_0001", "3.2", "dlgx_agent",
+        fields={
+            "speaker": "cast_ren", "text": "Then close it yourself.",
+            "chr_id": "chr_0001", "rewords": "dlg_0001", "mode": "quoted",
+            "warrant": "the exchange needs an answer the source withheld",
+            "evidence": ["r0001-r0002"],
+        },
+        scope="film",
+        tags={"freedom": "balanced"},
+    )
+
+    # The index, with an audit field on it — the one surface allowed to see it.
+    case.write("lane_1", "3", "chrono_agent", fields={"name": "the present"})
+    case.write("chr_0001", "3", "chrono_agent", fields={
+        "line": "cast_ren refuses to close prop_ledger",
+        "extent": "r0001-r0002", "lane": "lane_1", "lane_seq": 1,
+        "grain_check": "2.0 rows per event so far against 2.0 since the last check",
+    })
+    case.write("chr_0002", "3", "chrono_agent", fields={
+        "line": "the tide turns", "extent": "r0009-r0010", "lane": "lane_1", "lane_seq": 2,
+    })
+
+    # The film cut: two scenes, one of them titled with a line it delivers.
+    case.write("scene_0001", "4", "scene_agent", scope="film", fields={
+        "title": "the ledger", "summary": "Ren refuses.", "location": "loc_harbour",
+        "cast_present": ["cast_ren"], "props_present": ["prop_ledger"],
+        "dialogue": ["dlg_0001"], "events": ["chr_0001"],
+        "disclosure": "vw_0001",
+        "act_position": "setup", "delivery_order": 1,
+        # A value carrying both separators the old boundary used as syntax.
+        "atmosphere_intent": "rain | wind · and the wall",
+    })
+    case.write("scene_0002", "4", "scene_agent", scope="film", fields={
+        "title": "the tide would not wait", "summary": "Ilsa answers.",
+        "location": "loc_harbour", "cast_present": ["cast_ilsa"],
+        "dialogue": ["dlg_0002"], "delivery_order": 2,
+    })
+    case.write("beat_scene_0001_0001", "5", "beat_agent", scope="film", fields={
+        "scene_id": "scene_0001", "intent": "the refusal lands",
+        "events": ["evt_beat_scene_0001_0001_0001"], "cast_present": ["cast_ren"],
+        "dialogue": ["dlg_0001"], "delivery_order": 1,
+    })
+    case.write("evt_beat_scene_0001_0001_0001", "5", "beat_agent", scope="film", fields={
+        "description": "Ren sets a hand on prop_ledger.",
+        "cast_age_state": "cast_ren at age_ren_adult in state_ren_oilskin",
+        "location": "loc_harbour", "delivery_order": 1,
+    })
+    case.write("frame_scene_0001_0001", "6", "frame_agent", scope="film", fields={
+        "evt_id": "evt_beat_scene_0001_0001_0001", "view": "orb_060",
+        "location": "loc_harbour", "shot": "medium", "angle": "level",
+        "subjects": ["cast_ren at age_ren_adult"], "dialogue": ["dlg_0001"],
+        "composition": "Ren over the counter, the ledger between them.",
+        "position": {
+            "positions": ["cast_ren at the counter, frame-left"],
+            "facing": "frame-right, toward Ilsa",
+            "screen_direction": "left to right",
+        },
+        "state": {"subject_states": [
+            {"cast_id": "cast_ren", "age_id": "age_ren_adult", "state_id": "state_ren_oilskin"}
+        ]},
+        "light": {"mood": "cold", "hour": "dusk",
+                  "inherited_from": {"hour": "the room", "mood": "the frame"}},
+        "weather": {"weather": "rain", "inherited_from": {"weather": "the chunk"}},
+        "delivery_order": 1,
+    })
+    case.write("frame_scene_0001_0002", "6", "frame_agent", scope="film", fields={
+        "evt_id": "evt_beat_scene_0001_0001_0001", "view": "spiral_090",
+        "location": "loc_harbour", "shot": "wide", "angle": "high",
+        "composition": "The office door, closed.", "delivery_order": 2,
+    })
+    # A frame naming a scene this medium does not declare — the comic's.
+    case.write("frame_scene_0009_0001", "6", "frame_agent", scope="film", fields={
+        "view": "orb_000", "composition": "Nothing in this cut holds this.",
+        "delivery_order": 1,
+    })
+
+    # Viewer disclosure, declared under the comic and cited by the film's scene.
+    # The live run's identity fault in miniature: the pointer resolves, it is a
+    # real pointer, and this cut does not hold what is at the other end.
+    case.write("vw_0001", "3.5", "viewer_agent", scope="comic", fields={
+        "chr_id": "chr_0001", "tension": "the ledger is not yet closed",
+    })
+
+    # The comic cut, over the same cast and the same lines.
+    case.write("page_0009", "4", "page_agent", scope="comic", fields={
+        "turn_hook": "Ren reaches for the ledger.", "dialogue": ["dlg_0001"],
+        "number": 9,
+    })
+    case.write("panel_page_0009_0001", "5", "panel_agent", scope="comic", fields={
+        "page_id": "page_0009", "size": "the top third", "shape": "wide",
+        "gutter_jump": "none", "delivery_order": 1,
+    })
+
+
+class ThePieceIsTheDocument(WikiCase):
+    """Part Two is the spine walked, and it is the bulk of the document."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        _populate(self)
+
+    def model(self, scope: str | None = "film") -> dict[str, Any]:
+        return build_wiki_model(scoped(self.store, scope), scope=scope)
+
+    def test_the_containers_are_in_delivery_order(self) -> None:
+        cut = section(self.model(), "cut")
+        containers = [i["cid"] for i in items(cut) if i.get("kind") == "container"]
+        self.assertEqual(containers, ["scene_0001", "scene_0002"])
+
+    def test_the_units_come_under_their_container(self) -> None:
+        """A beat, its event and its frames follow the scene and precede the next."""
+        order = [i.get("cid") or i.get("title") for i in items(section(self.model(), "cut"))]
+        scene = order.index("scene_0001")
+        beat = order.index("beat_scene_0001_0001")
+        event = order.index("evt_beat_scene_0001_0001_0001")
+        frame = order.index("frame_scene_0001_0001")
+        second = order.index("scene_0002")
+        self.assertLess(scene, beat)
+        self.assertLess(beat, event)
+        self.assertLess(event, frame)
+        self.assertLess(frame, second)
+
+    def test_the_shape_of_the_cut_is_one_table(self) -> None:
+        shape = section(self.model(), "shape")
+        [entry] = items(shape)
+        [table] = blocks(entry, "table")
+        self.assertEqual(len(table["rows"]), 2)
+        self.assertEqual(table["rows"][0][1], "scene_0001")
+        # The last column is a cross-reference, resolved by the renderer.
+        self.assertEqual(table["align"][-1], PAGE_REF)
+        self.assertEqual(table["rows"][0][-1], "scene_0001")
+
+    def test_a_container_with_no_title_says_so(self) -> None:
+        """A comic page carries no title field; the hook stands in, labelled."""
+        cut = section(self.model("comic"), "cut")
+        [page] = [i for i in items(cut) if i.get("kind") == "container"]
+        rendered = text_of(page)
+        self.assertIn("turn_hook", rendered)
+        self.assertIn("hook and not a title", rendered)
+
+    def test_the_shot_list_holds_every_frame(self) -> None:
+        cut = section(self.model(), "cut")
+        [shots] = [i for i in items(cut) if str(i["title"]).startswith("Shot list")]
+        [table] = blocks(shots, "table")
+        self.assertEqual([row[0] for row in table["rows"]], ["1", "2"])
+
+    def test_a_view_this_layer_cannot_read_is_printed_as_written(self) -> None:
+        cut = section(self.model(), "cut")
+        rendered = text_of([i for i in items(cut) if i.get("cid") == "frame_scene_0001_0002"])
+        self.assertIn("spiral_090", rendered)
+        self.assertIn("not one of the six slices", rendered)
+
+    def test_an_undeclared_wrap_slice_is_reported_rather_than_omitted(self) -> None:
+        """`loc_harbour` declares no radial wrap and 060 is orbital; 300 is absent."""
+        loc = section(self.model(), "loc")
+        rendered = text_of(loc)
+        self.assertIn("no slice declared", rendered)
+
+    def test_blocking_is_unpacked_into_labelled_runs(self) -> None:
+        cut = section(self.model(), "cut")
+        [frame] = [i for i in items(cut) if i.get("cid") == "frame_scene_0001_0001"]
+        [runs] = [b for b in blocks(frame, "runs") if b.get("label") == "blocking"]
+        self.assertTrue(any("positions —" in line for line in runs["items"]))
+        self.assertTrue(any("facing —" in line for line in runs["items"]))
+
+    def test_only_the_keys_this_frame_authored_are_printed(self) -> None:
+        """`hour` was inherited from the room; `mood` was set here."""
+        cut = section(self.model(), "cut")
+        [frame] = [i for i in items(cut) if i.get("cid") == "frame_scene_0001_0001"]
+        [light] = [b for b in blocks(frame, "fields") if b.get("label") == "light"]
+        self.assertEqual([row["label"] for row in light["rows"]], ["mood"])
+
+    def test_a_field_holding_a_pipe_and_a_middle_dot_survives_whole(self) -> None:
+        """The old boundary used both as syntax and read them back apart."""
+        cut = section(self.model(), "cut")
+        [scene] = [i for i in items(cut) if i.get("cid") == "scene_0001"]
+        values = [
+            row["value"]
+            for block in blocks(scene, "fields")
+            for row in block["rows"]
+        ]
+        self.assertIn("rain | wind · and the wall", values)
+
+
+class WhereThisRunStands(WikiCase):
+    """The verdict page, and the findings that are also beside the thing they name."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        _populate(self)
+        self.model = build_wiki_model(scoped(self.store, "film"), scope="film")
+
+    def test_the_cut_in_numbers_names_what_is_not_in_the_tree(self) -> None:
+        stand = section(self.model, "stand")
+        rendered = text_of(stand)
+        self.assertIn("not in the tree", rendered)
+
+    def test_the_tally_counts_findings_by_kind(self) -> None:
+        stand = section(self.model, "stand")
+        [tally] = [i for i in items(stand) if str(i["title"]).startswith("Findings")]
+        [table] = blocks(tally, "table")
+        kinds = {row[0]: row[1] for row in table["rows"]}
+        self.assertIn("title_is_a_line", kinds)
+        self.assertIn("unattached", kinds)
+        # Sorted by count, which is arithmetic. Nothing is scored or ranked.
+        counts = [row[1] for row in table["rows"]]
+        self.assertEqual(counts, sorted(counts, reverse=True))
+        self.assertNotIn("severity", json.dumps(table))
+
+    def test_the_same_finding_is_inside_the_card_it_names(self) -> None:
+        cut = section(self.model, "cut")
+        [scene] = [i for i in items(cut) if i.get("cid") == "scene_0002"]
+        kinds = [flag["kind"] for flag in scene["flags"]]
+        self.assertIn("title_is_a_line", kinds)
+        detail = " ".join(flag["detail"] for flag in scene["flags"])
+        self.assertIn("dlg_0002", detail + json.dumps(scene["flags"]))
+
+    def test_no_budget_is_said_out_loud(self) -> None:
+        stand = section(self.model, "stand")
+        self.assertIn("no frame budget was submitted", text_of(stand).lower())
+
+    def test_the_four_coverage_reads_are_on_the_page(self) -> None:
+        rendered = text_of(section(self.model, "stand"))
+        for label in ("Dialogue placed", "Blocking", "Reads into another cut", "Grain audit"):
+            self.assertIn(label, rendered)
+
+    def test_an_audit_field_reaches_the_page(self) -> None:
+        """`canon.is_audit_field` is held out of every payload; the wiki sees it."""
+        stand = section(self.model, "stand")
+        self.assertIn("1", text_of(stand))
+        index = section(self.model, "chr")
+        rows = [
+            row
+            for item in items(index)
+            for block in blocks(item, "fields")
+            for row in block["rows"]
+        ]
+        audit = [row for row in rows if row.get("audit")]
+        self.assertTrue(audit, "no audit field reached the index")
+        self.assertEqual({row["label"] for row in audit}, {"grain_check"})
+
+    def test_a_finding_carries_no_severity_and_is_never_called_an_error(self) -> None:
+        """`report` deliberately carries no severity and this must not add one."""
+        flags = [
+            flag
+            for sec in self.model["sections"]
+            for item in items(sec)
+            for flag in item.get("flags") or []
+        ]
+        self.assertTrue(flags)
+        for flag in flags:
+            self.assertEqual(
+                set(flag) & {"severity", "rank", "score", "level"},
+                set(),
+                f"{flag['kind']} was given a rank the graph package refuses to carry",
+            )
+            for word in ("error", "critical", "warning", "invalid"):
+                self.assertNotIn(word, flag["detail"].lower())
+
+
+class NotInThisCut(WikiCase):
+    """A unit under nothing is inside Part Two, immediately after the piece."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        _populate(self)
+
+    def test_an_orphan_is_reported_with_the_sentence_saying_why(self) -> None:
+        model = build_wiki_model(scoped(self.store, "film"), scope="film")
+        loose = section(model, "unattached")
+        cids = [i["cid"] for i in items(loose)]
+        self.assertIn("frame_scene_0009_0001", cids)
+        self.assertIn("scene_0009", text_of(loose))
+
+    def test_the_section_is_printed_at_zero(self) -> None:
+        """A section that only appeared when it had rows reads like a check that
+        never ran."""
+        model = build_wiki_model(scoped(self.store, "comic"), scope="comic")
+        loose = section(model, "unattached")
+        self.assertIn("0", loose["heading"])
+        self.assertTrue(items(loose))
+
+
+class OneProjectFourCuts(WikiCase):
+    """Each document holds one medium's material plus the shared spine."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        _populate(self)
+
+    def test_the_film_document_holds_no_comic_container(self) -> None:
+        rendered = json.dumps(build_wiki_model(scoped(self.store, "film"), scope="film"))
+        self.assertIn("scene_0001", rendered)
+        self.assertNotIn("panel_page_0009_0001", rendered)
+
+    def test_the_comic_document_holds_no_film_container(self) -> None:
+        rendered = json.dumps(build_wiki_model(scoped(self.store, "comic"), scope="comic"))
+        self.assertIn("page_0009", rendered)
+        self.assertNotIn("beat_scene_0001_0001", rendered)
+
+    def test_both_documents_hold_the_shared_spine(self) -> None:
+        for scope in ("film", "comic"):
+            rendered = json.dumps(build_wiki_model(scoped(self.store, scope), scope=scope))
+            self.assertIn("cast_ren", rendered)
+            self.assertIn("prop_ledger", rendered)
+            self.assertIn("dlg_0001", rendered)
+
+    def test_the_cover_names_the_medium_and_the_others(self) -> None:
+        cover = build_wiki_model(scoped(self.store, "film"), scope="film")["cover"]
+        self.assertEqual(cover["medium"], "FILM")
+        self.assertIn("comic", cover["siblings"])
+        self.assertIn("film", cover["siblings"])
+
+    def test_every_shared_entity_carries_a_cut_band(self) -> None:
+        model = build_wiki_model(scoped(self.store, "film"), scope="film")
+        [ren] = [i for i in items(section(model, "cast")) if i["cid"] == "cast_ren"]
+        [band] = blocks(ren, "band")
+        media = {cell["label"] for cell in band["rows"]}
+        self.assertEqual(media, {"comic", "film"})
+
+    def test_a_pointer_into_another_medium_is_counted_and_named(self) -> None:
+        """`scene_0001` cites `vw_0001`, which only the comic declares.
+
+        It resolves, it is a real pointer, and this document does not contain
+        what is at the other end. That has to be a row rather than a silence.
+        """
+        model = build_wiki_model(scoped(self.store, "film"), scope="film")
+        cross = section(model, "cross")
+        [entry] = items(cross)
+        [table] = blocks(entry, "table")
+        landing = {(row[0], row[1]) for row in table["rows"]}
+        self.assertIn(("disclosure", "vw_"), landing)
+
+    def test_a_cut_that_crosses_nothing_says_zero(self) -> None:
+        model = build_wiki_model(scoped(self.store, "comic"), scope="comic")
+        cross = section(model, "cross")
+        self.assertIn("(0)", cross["heading"])
+
+    def test_the_census_is_by_namespace_and_scope(self) -> None:
+        model = build_wiki_model(scoped(self.store, "film"), scope="film")
+        [entry] = items(section(model, "census"))
+        [table] = blocks(entry, "table")
+        self.assertIn("shared", table["columns"])
+        self.assertIn("comic", table["columns"])
+        rows = {row[0]: row for row in table["rows"]}
+        self.assertIn("cast_", rows)
+        self.assertIn("panel_", rows)
+
+
+class TheDialogue(WikiCase):
+    """Modes, attribution and the authored mark all survive to the page."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        _populate(self)
+        self.model = build_wiki_model(scoped(self.store, "film"), scope="film")
+
+    def rows(self) -> list[dict[str, Any]]:
+        found: list[dict[str, Any]] = []
+        for sid in ("speakers", "dlgx"):
+            for item in items(section(self.model, sid)):
+                found.extend(item.get("dialogue_block") or [])
+        return found
+
+    def test_the_distribution_counts_mode_and_attribution(self) -> None:
+        [entry] = items(section(self.model, "dlg"))
+        [table] = blocks(entry, "table")
+        pairs = {(row[0], row[1]): row[2] for row in table["rows"]}
+        self.assertEqual(pairs[("mode", "quoted")], "2")
+        self.assertEqual(pairs[("mode", "indirect")], "1")
+        self.assertEqual(pairs[("attribution", "inferred")], "1")
+
+    def test_a_reported_mode_is_named_and_never_set_as_speech(self) -> None:
+        [indirect] = [row for row in self.rows() if row["cid"] == "dlg_0002"]
+        self.assertEqual(indirect["mode"], "indirect")
+        self.assertTrue(indirect["reported"])
+
+    def test_an_uncertain_attribution_is_marked_rather_than_flattened(self) -> None:
+        marked = {row["cid"]: row for row in self.rows()}
+        self.assertTrue(marked["dlg_0002"]["uncertain"])
+        self.assertEqual(marked["dlg_0002"]["attribution"], "inferred")
+        self.assertTrue(marked["dlg_0003"]["uncertain"])
+        self.assertEqual(marked["dlg_0003"]["attribution"], "unnamed")
+        self.assertIn("speaker_gap", marked["dlg_0003"])
+        # A tagged line carries no column of its own: that is the ordinary case.
+        self.assertFalse(marked["dlg_0001"]["uncertain"])
+        self.assertEqual(marked["dlg_0001"]["attribution"], "")
+
+    def test_an_extra_who_speaks_gets_a_sheet_of_their_own(self) -> None:
+        speakers = section(self.model, "speakers")
+        names = [i.get("cid", "") for i in items(speakers)]
+        self.assertIn("cast_ren", names)
+        self.assertIn("", names, "a line with no speaker must still be reachable")
+
+    def test_an_authored_line_is_marked_and_carries_its_warrant(self) -> None:
+        [entry] = items(section(self.model, "dlgx"))
+        self.assertIn(AUTHORED_MARK, entry["title"])
+        self.assertIn("rewords dlg_0001", entry["title"])
+        rendered = text_of(blocks(entry))
+        self.assertIn("the exchange needs an answer", rendered)
+        rows = entry["dialogue_block"]
+        self.assertFalse(rows[0]["authored"])
+        self.assertTrue(rows[1]["authored"])
+
+    def test_the_lead_compares_authored_against_source(self) -> None:
+        lead = " ".join(section(self.model, "dlgx")["body"])
+        self.assertIn("authored lines project-wide", lead)
+        self.assertIn("balanced", lead)
+
+    def test_the_lines_this_cut_never_draws_are_listed(self) -> None:
+        unused = section(self.model, "dlg_unused")
+        rendered = text_of(unused)
+        self.assertIn("dlg_0004", rendered)
+        self.assertIn("A line nothing ever draws.", rendered)
+
+
+class TheIndexBehindIt(WikiCase):
+    """`chr_` in both orders — and the page that says when it is somewhere else."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        _populate(self)
+
+    def test_the_index_runs_in_source_order_with_its_lane_in_the_margin(self) -> None:
+        model = build_wiki_model(scoped(self.store, "film"), scope="film")
+        index = section(model, "chr")
+        events = [i for i in items(index) if i.get("kind") == "indexed"]
+        self.assertEqual([i["cid"] for i in events], ["chr_0001", "chr_0002"])
+        self.assertEqual([i["number"] for i in events], ["1", "2"])
+        self.assertEqual(events[0]["margin"], ["the present"])
+
+    def test_a_gap_between_events_is_read_off_the_extents(self) -> None:
+        model = build_wiki_model(scoped(self.store, "film"), scope="film")
+        rendered = text_of(section(model, "chr"))
+        self.assertIn("gap ·", rendered)
+
+    def test_where_the_index_is_another_medium_s_the_page_says_so(self) -> None:
+        """The identity fault, stated where a reader looking for it will look.
+
+        A whole project whose index is declared under one medium and cited by
+        another's containers. The part is one sentence naming which medium holds
+        it and how many pointers from this cut land in it — not filler, and not
+        an omission either.
+        """
+        with Store.open(self.dir / "split", "split") as store:
+            store.write_node(cid="chr_0001", type="chr", wave="3",
+                             authored_by="chrono_agent", run=RUN, scope="comic",
+                             fields={"line": "the ledger is refused"})
+            store.write_node(cid="scene_0001", type="scene", wave="4",
+                             authored_by="scene_agent", run=RUN, scope="film",
+                             fields={"title": "the ledger", "events": ["chr_0001"],
+                                     "delivery_order": 1})
+            model = build_wiki_model(scoped(store, "film"), scope="film")
+        rendered = text_of(section(model, "chr"))
+        self.assertIn("declares no story index", rendered)
+        self.assertIn("comic", rendered)
+
+
+class TheRecord(WikiCase):
+    """Provenance, pointers at nothing, the flags, the census and the ledger."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        _populate(self)
+        self.model = build_wiki_model(scoped(self.store, "film"), scope="film")
+
+    def test_provenance_groups_by_the_tier_that_permitted_it(self) -> None:
+        provenance = section(self.model, "provenance")
+        rendered = text_of(provenance)
+        self.assertIn("balanced", rendered)
+        self.assertIn("dlgx_chr_0001_0001", rendered)
+
+    def test_provenance_is_printed_empty_under_strict(self) -> None:
+        with Store.open(self.dir / "strict", "strict") as store:
+            store.write_node(cid="cast_ren", type="cast", wave="2",
+                             authored_by="cast_agent", run=RUN, fields={"name": "Ren"})
+            model = build_wiki_model(store)
+            rendered = text_of(section(model, "provenance"))
+        self.assertIn("emptiness is the proof", rendered)
+
+    def test_pointers_at_nothing_are_values_only(self) -> None:
+        """`query.dangling` walks dict keys and reads every `evt_id` field NAME as
+        a pointer. This is the same question asked of values."""
+        unresolved = section(self.model, "unresolved")
+        rows = [
+            row
+            for item in items(unresolved)
+            for block in blocks(item, "table")
+            for row in block["rows"]
+        ]
+        named = {row[2] for row in rows}
+        self.assertNotIn("evt_id", named)
+        self.assertNotIn("chr_id", named)
+
+    def test_the_flags_are_printed_at_zero(self) -> None:
+        flags = section(self.model, "flags")
+        headings = [i["title"] for i in items(flags)]
+        self.assertTrue(any("Marked stale (0)" in h for h in headings))
+        self.assertTrue(any("Human-locked fields (0)" in h for h in headings))
+
+    def test_unclaimed_source_says_when_it_was_not_measured(self) -> None:
+        unclaimed = section(self.model, "unclaimed")
+        self.assertIn("not measured", text_of(unclaimed))
+
+    def test_the_invoice_arrives_as_columns_rather_than_a_sentence(self) -> None:
+        model = build_wiki_model(
+            scoped(self.store, "film"),
+            scope="film",
+            usage={
+                "by_wave_agent": {
+                    "2": {"subtotal": {"calls": 3, "input_tokens": 90,
+                                       "output_tokens": 12, "cached_input_share": 0.5,
+                                       "total_cost_usd": 0.25},
+                          "agents": {"cast_agent": {"calls": 3, "input_tokens": 90,
+                                                    "output_tokens": 12,
+                                                    "cached_input_share": 0.5,
+                                                    "total_cost_usd": 0.25}}},
+                },
+                "totals": {"calls": 3, "input_tokens": 90, "output_tokens": 12,
+                           "cached_input_share": 0.5, "total_cost_usd": 0.25},
+            },
+        )
+        [entry] = items(section(model, "run"))
+        [table] = blocks(entry, "table")
+        self.assertEqual(
+            table["columns"][:6],
+            ["wave / agent", "calls", "input tok", "cached", "output tok", "cost"],
+        )
+        self.assertIn("50.0%", [row[3] for row in table["rows"]])
+
+    def test_an_unpriced_run_says_it_is_unpriced(self) -> None:
+        self.assertIn("unpriced one", text_of(section(self.model, "run")))
+
+    def test_every_field_in_the_store_is_accounted_for(self) -> None:
+        """Printed, folded into a richer block, or named as held. No fourth."""
+        accounting = section(self.model, "accounting")
+        [entry] = items(accounting)
+        [table] = blocks(entry, "table")
+        counted: dict[str, int] = {}
+        for row in table["rows"]:
+            counted[row[0]] = int(row[1]) + int(row[2]) + int(row[3])
+        for node in self.store.nodes():
+            if node.scope not in (None, "film"):
+                continue
+            prefix = f"{node.type}_"
+            self.assertIn(prefix, counted, f"{prefix} is on no accounting row")
+            self.assertGreaterEqual(counted[prefix], len(node.fields or {}))
+
+    def test_a_held_field_is_named_rather_than_merely_absent(self) -> None:
+        """A held field is spelled out in its own column, not merely missing."""
+        accounting = section(self.model, "accounting")
+        [entry] = items(accounting)
+        [table] = blocks(entry, "table")
+        held = {row[0]: row[4] for row in table["rows"]}
+        self.assertIn("weather", held["frame_"])
+        self.assertNotEqual(held["dlg_"], "—")
+
+
+class APartialRun(WikiCase):
+    """A person runs this mid-pipeline, and that is the common case."""
+
+    def test_an_empty_store_renders(self) -> None:
+        model = build_wiki_model(self.store)
+        self.assertEqual(model["format"], MODEL_FORMAT)
+        self.assertTrue(model["sections"])
+        self.assertIn("holds no cut yet", model["cover"]["siblings"])
+
+    def test_one_node_renders(self) -> None:
+        self.write("cast_ren", "2", "cast_agent", fields={"name": "Ren"})
+        model = build_wiki_model(self.store)
+        self.assertIn("cast_ren", json.dumps(model))
+
+    def test_scenes_with_no_frames_render_and_say_so(self) -> None:
+        """Wave 6 never happened. The document must not imply it is empty."""
+        self.write("scene_0001", "4", "scene_agent",
+                   fields={"title": "the ledger", "delivery_order": 1})
+        model = build_wiki_model(self.store)
+        cut = section(model, "cut")
+        self.assertTrue(items(cut))
+        self.assertFalse([i for i in items(cut) if i.get("kind") == "frame"])
+        stand = text_of(section(model, "stand"))
+        self.assertIn("no frame in this cut", stand)
+
+    def test_a_store_with_no_container_says_there_is_no_piece(self) -> None:
+        self.write("cast_ren", "2", "cast_agent", fields={"name": "Ren"})
+        model = build_wiki_model(self.store)
+        self.assertFalse(has_section(model, "cut"))
+        self.assertIn("no piece here yet", text_of(section(model, "stand")))
+
+    def test_a_dangling_pointer_does_not_raise(self) -> None:
+        self.write("scene_0001", "4", "scene_agent", fields={
+            "title": "the ledger", "location": "loc_nobody_declared",
+            "cast_present": ["cast_nobody"], "delivery_order": 1,
+        })
+        model = build_wiki_model(self.store)
+        rendered = json.dumps(model)
+        self.assertIn("loc_nobody_declared", rendered)
+        self.assertIn("cast_nobody", rendered)
+
+    def test_a_node_whose_fields_are_not_a_dict_does_not_raise(self) -> None:
+        self.store.write_node(cid="lore_odd", type="lore", wave="3",
+                              authored_by="lore_agent", run=RUN, fields={},
+                              body="a body and no fields")
+        build_wiki_model(self.store)
+
+    def test_no_scope_renders_the_whole_project_and_says_so(self) -> None:
+        _populate(self)
+        model = build_wiki_model(self.store)
+        self.assertIsNone(model["scope"])
+        self.assertIn("not a deliverable", model["cover"]["medium_note"])
+
+
+class TheDocumentIsDeterministic(WikiCase):
+    """Same store, same bytes. A view nobody can diff is a view nobody checks."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        _populate(self)
+
+    def test_two_builds_agree(self) -> None:
+        first = json.dumps(build_wiki_model(scoped(self.store, "film"), scope="film"))
+        second = json.dumps(build_wiki_model(scoped(self.store, "film"), scope="film"))
+        self.assertEqual(first, second)
+
+    def test_the_typed_document_and_the_dict_agree(self) -> None:
+        document = build_wiki_document(scoped(self.store, "film"), scope="film")
+        self.assertEqual(
+            document.to_dict(), build_wiki_model(scoped(self.store, "film"), scope="film")
+        )
+        self.assertTrue(all(s.title for s in document.sections))
+
+    def test_the_parts_are_in_the_order_a_reader_needs_them(self) -> None:
+        model = build_wiki_model(scoped(self.store, "film"), scope="film")
+        self.assertEqual(model["parts"], [part for part, _ in PARTS])
+
+    def test_the_scope_is_read_off_a_scoped_store_when_none_is_named(self) -> None:
+        model = build_wiki_model(scoped(self.store, "film"))
+        self.assertEqual(model["scope"], "film")
+
+
+class ItDoesNotTouchTheStore(WikiCase):
+    """The store keeps pointers and the views resolve them. Both halves."""
+
+    def test_building_the_model_changes_nothing(self) -> None:
+        _populate(self)
+        before = _snapshot(self.store)
+        patches = len(self.store.patches_for("chr_0001"))
+
+        build_wiki_model(scoped(self.store, "film"), scope="film", total_rows=500)
+
+        self.assertEqual(_snapshot(self.store), before)
+        self.assertEqual(len(self.store.patches_for("chr_0001")), patches)
+        stored = self.store.node("chr_0001")
+        assert stored is not None
+        self.assertIn("prop_ledger", stored.fields["line"])
+        self.assertNotIn("the ledger", stored.fields["line"])
+
+    def test_the_body_reads_as_english_on_the_page(self) -> None:
+        self.write("cast_ren", "2", "cast_agent", fields={"name": "Ren"})
+        self.write("prop_ledger", "2", "prop_agent", fields={"name": "the ledger"})
+        self.write("chr_0007", "3", "chrono_agent",
+                   fields={"extent": "(r0412-r0428)"},
+                   body="cast_ren refuses cast_nobody over prop_ledger")
+        rendered = text_of(section(build_wiki_model(self.store), "chr"))
+        self.assertIn("Ren refuses cast_nobody over the ledger", rendered)
+
+
+class EveryNamespaceReachesThePage(WikiCase):
+    """A node type added tomorrow must not silently vanish from the document."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -105,497 +845,38 @@ class OneOfEach(WikiCase):
             cid = _sample_cid(prefix, namespace)
             self.write(cid, namespace.wave, namespace.agent, fields=_sample_fields(prefix))
 
-    def test_every_namespace_reaches_the_page(self) -> None:
+    def test_every_namespace_is_accounted_for(self) -> None:
+        model = build_wiki_model(self.store)
+        [entry] = items(section(model, "accounting"))
+        [table] = blocks(entry, "table")
+        listed = {row[0] for row in table["rows"]}
+        for prefix in canon.NAMESPACES:
+            self.assertIn(prefix, listed, f"{prefix} is on no accounting row")
+
+    def test_every_node_reaches_the_page_somewhere(self) -> None:
+        """A namespace this outline never learned still gets a heading."""
         model = build_wiki_model(self.store)
         rendered = json.dumps(model, ensure_ascii=False)
         for prefix, namespace in canon.NAMESPACES.items():
             cid = _sample_cid(prefix, namespace)
             self.assertIn(cid, rendered, f"{prefix} never reached the page")
 
-    def test_every_part_of_the_outline_is_present(self) -> None:
-        model = build_wiki_model(self.store)
-        # `elsewhere` is the one part that only appears when something lands in
-        # it, and nothing here is outside canon §6.
-        expected = [part for part, _ in PARTS if part != "elsewhere"]
-        self.assertEqual(model["parts"], expected)
-        for part in expected:
-            self.assertTrue(has_section(model, f"part_{part}"), f"{part} has no heading")
-
-    def test_the_document_is_deterministic(self) -> None:
-        first = json.dumps(build_wiki_model(self.store), ensure_ascii=False, sort_keys=False)
-        second = json.dumps(build_wiki_model(self.store), ensure_ascii=False, sort_keys=False)
-        self.assertEqual(first, second)
-        self.assertEqual(build_wiki_model(self.store)["format"], MODEL_FORMAT)
-
-    def test_the_typed_document_and_the_dict_agree(self) -> None:
-        """The renderer consumes the typed shape; the JSON is the same view."""
-        document = build_wiki_document(self.store)
-        self.assertEqual(document.to_dict(), build_wiki_model(self.store))
-        self.assertTrue(all(s.title for s in document.sections))
-
-
-class TheDialogue(WikiCase):
-    """An authored line is legible as authored, beside the line it rewords."""
-
-    def setUp(self) -> None:
-        super().setUp()
-        self.write("cast_ren", "2", "cast_agent", fields={"name": "Ren"})
-        self.write(
-            "dlg_0042", "2.5", "dialogue_agent",
-            fields={"speaker": "cast_ren", "line": "I never said that.", "mode": "spoken"},
-        )
-        self.write(
-            "dlgx_0004", "3.2", "dlgx_agent",
-            fields={
-                "speaker": "cast_ren",
-                "text": "Then say it again.",
-                "rewords": "dlg_0042",
-                "mode": "spoken",
-            },
-            tags={"freedom": "balanced"},
-        )
-
-    def test_source_dialogue_is_delivered_blocked_by_speaker(self) -> None:
-        model = build_wiki_model(self.store)
-        [block] = section(model, "dlg")["items"]
-        [row] = block["dialogue_block"]
-        self.assertEqual(row["speaker_name"], "Ren")
-        self.assertEqual(row["line"], "I never said that.")
-        self.assertFalse(row["authored"])
-
-    def test_an_authored_line_is_marked_and_paired_with_its_original(self) -> None:
-        model = build_wiki_model(self.store)
-        authored = section(model, "dlgx")
-        self.assertEqual(authored["heading"], "Authored dialogue (1)")
-        [entry] = authored["items"]
-        self.assertIn(AUTHORED_MARK, entry["title"])
-        self.assertIn("rewords dlg_0042", entry["title"])
-
-        original, rewrite = entry["dialogue_block"]
-        # Both lines, both verbatim, and the reader decides.
-        self.assertEqual(original["line"], "I never said that.")
-        self.assertFalse(original["authored"])
-        self.assertEqual(rewrite["line"], f"{AUTHORED_MARK}Then say it again.")
-        self.assertTrue(rewrite["authored"])
-        self.assertEqual(rewrite["rewords"], "dlg_0042")
-
-    def test_the_two_namespaces_are_never_one_section(self) -> None:
-        """Collapse them and a STRICT run can no longer be read off the page."""
-        model = build_wiki_model(self.store)
-        self.assertTrue(has_section(model, "dlg"))
-        self.assertTrue(has_section(model, "dlgx"))
-
-    def test_a_rewords_pointer_at_nothing_stays_visible(self) -> None:
-        self.write(
-            "dlgx_0005", "3.2", "dlgx_agent",
-            fields={"speaker": "cast_ren", "text": "And again.", "rewords": "dlg_9999"},
-        )
-        model = build_wiki_model(self.store)
-        entry = next(
-            item for item in section(model, "dlgx")["items"] if item["cid"] == "dlgx_0005"
-        )
-        self.assertIn("rewords dlg_9999", entry["title"])
-        self.assertIn("dlg_9999", [row["cid"] for row in entry["dialogue_block"]])
-
-
-class Provenance(WikiCase):
-    """Which tier authorised what — and the section that is proof when empty."""
-
-    def test_a_strict_store_prints_the_section_and_says_it_is_empty(self) -> None:
-        self.write("cast_ren", "2", "cast_agent", fields={"name": "Ren"}, tags={"wave": "2"})
-        model = build_wiki_model(self.store)
-        provenance = section(model, "provenance")
-        self.assertEqual(provenance["heading"], "What the source did not supply (0)")
-        [entry] = provenance["items"]
-        self.assertEqual(entry["kind"], "empty")
-        self.assertIn("emptiness is the proof", entry["text"])
-
-    def test_freedom_tagged_nodes_are_grouped_by_the_tier_that_let_them_in(self) -> None:
-        self.write("cast_ren", "2", "cast_agent", fields={"name": "Ren"})
-        self.write(
-            "cast_invented", "2", "cast_agent",
-            fields={"name": "the invented ferryman"},
-            tags={"freedom": "creative"},
-        )
-        self.write(
-            "dlgx_0004", "3.2", "dlgx_agent",
-            fields={"speaker": "cast_ren", "text": "Then say it again."},
-            tags={"freedom": "balanced"},
-        )
-        model = build_wiki_model(self.store)
-        provenance = section(model, "provenance")
-        self.assertEqual(provenance["heading"], "What the source did not supply (2)")
-        # Grouped by tier, in the canon's own order: balanced, then creative.
-        groups = [i["title"] for i in provenance["items"] if i["kind"] == "group"]
-        self.assertEqual(groups, ["balanced (1)", "creative (1)"])
-        cids = [i["cid"] for i in provenance["items"] if i["kind"] == "node"]
-        self.assertEqual(cids, ["dlgx_0004", "cast_invented"])
-
-    def test_the_flattened_tag_spelling_is_read_too(self) -> None:
-        """Stores in the wild carry `freedom/creative` -> `true`."""
-        self.write(
-            "lore_invented", "3", "lore_agent",
-            fields={"name": "a history nobody wrote down"},
-            tags={"freedom/creative": "true"},
-        )
-        model = build_wiki_model(self.store)
-        self.assertIn(
-            "lore_invented", [i.get("cid") for i in section(model, "provenance")["items"]]
-        )
-
-    def test_an_authored_node_with_no_tier_is_reported_not_dropped(self) -> None:
-        self.write(
-            "dlgx_0004", "3.2", "dlgx_agent",
-            fields={"speaker": "cast_ren", "text": "Then say it again."},
-        )
-        model = build_wiki_model(self.store)
-        groups = [i["title"] for i in section(model, "provenance")["items"] if i["kind"] == "group"]
-        self.assertEqual(groups, ["tier not recorded (1)"])
-
-
-class TheTwoOrders(WikiCase):
-    """Source order down the page, lane order along the thread, both visible."""
-
-    def setUp(self) -> None:
-        super().setUp()
-        self.write("lane_1", "3", "chrono_agent", fields={"name": "the harbour, forwards"})
-        self.write("lane_2", "3", "chrono_agent", fields={"name": "six years earlier"})
-        # chr_0002 is the flashback: second on the page, and the source's own
-        # sequence puts it first in the lane it belongs to.
-        self.write(
-            "chr_0001", "3", "chrono_agent",
-            fields={"lane": "lane_1", "lane_seq": 1, "extent": "r0001-r0010"},
-            body="Ren opens the ledger",
-        )
-        self.write(
-            "chr_0002", "3", "chrono_agent",
-            fields={"lane": "lane_2", "lane_seq": 2, "extent": "r0011-r0020"},
-            body="Six years earlier, the ferry sinks",
-        )
-        self.write(
-            "chr_0003", "3", "chrono_agent",
-            fields={"lane": "lane_2", "lane_seq": 1, "extent": "r0040-r0050"},
-            body="Six years earlier, the ferry leaves",
-        )
-
-    def test_lanes_are_declared_threads_with_their_events_counted(self) -> None:
-        chrono = section(build_wiki_model(self.store), "chr")
-        self.assertEqual(chrono["heading"], "Chronology (3)")
-        self.assertIn("Lanes declared (2)", titles(chrono))
-        self.assertIn("the harbour, forwards · 1 event", titles(chrono))
-        self.assertIn("six years earlier · 2 events", titles(chrono))
-
-    def test_the_lane_tag_travels_with_every_event(self) -> None:
-        chrono = section(build_wiki_model(self.store), "chr")
-        self.assertIn("chr_0001 · on the harbour, forwards", titles(chrono))
-        self.assertIn("chr_0002 · on six years earlier", titles(chrono))
-
-    def test_a_flashback_is_named_where_the_two_orders_disagree(self) -> None:
-        chrono = section(build_wiki_model(self.store), "chr")
-        rendered = text_of(chrono)
-        self.assertIn("story order · chr_0003 → chr_0002", rendered)
-        self.assertIn("story order and page order disagree at:", rendered)
-        # And the lane that runs with the page says so rather than staying silent.
-        self.assertIn("story order and page order agree along this lane", rendered)
-
-    def test_the_gap_between_two_events_is_printed(self) -> None:
-        """Read out of the extents the agent wrote, never counted."""
-        chrono = section(build_wiki_model(self.store), "chr")
-        self.assertIn("gap · r0021–r0039 (19 rows between events)", titles(chrono))
-
-    def test_an_event_on_no_declared_lane_is_still_reported(self) -> None:
-        self.write("chr_0004", "3", "chrono_agent", fields={"extent": "r0060"}, body="a fourth")
-        chrono = section(build_wiki_model(self.store), "chr")
-        self.assertIn("On no declared lane (1)", titles(chrono))
-
-
-class Geometry(WikiCase):
-    """A frame carries one view, and the wrap slice is what makes it drawable."""
-
-    def setUp(self) -> None:
-        super().setUp()
-        self.write(
-            "loc_harbour", "2", "location_agent",
-            fields={
-                "name": "the Harbour",
-                "facing": "the seaward end of the jetty",
-                "orbital": {
-                    "000": "the jetty head, ropes coiled",
-                    "060": "the chandlery door",
-                    "120": "the slipway",
-                    "180": "the harbour office, lit",
-                    "240": "the fish dock",
-                    # 300 deliberately absent — a gap in a wrap is a fact.
-                },
-            },
-        )
-        self.write("cast_ren", "2", "cast_agent", fields={"name": "Ren"})
-        self.write(
-            "dlg_0042", "2.5", "dialogue_agent",
-            fields={"speaker": "cast_ren", "line": "I never said that."},
-        )
-        self.write("scene_0001", "4", "scene_agent", fields={"title": "The office"})
-        self.write(
-            "beat_0001", "5", "beat_agent",
-            fields={"scene_id": "scene_0001", "events": ["evt_0009"]},
-        )
-        self.write(
-            "frame_0001", "6", "frame_agent",
-            fields={
-                "evt_id": "evt_0009",
-                "location": "loc_harbour",
-                "view": "orb_180",
-                "subjects": ["cast_ren"],
-                "dialogue": ["dlg_0042"],
-            },
-        )
-
-    def test_the_location_wrap_is_expanded_slice_by_slice(self) -> None:
-        loc = section(build_wiki_model(self.store), "loc")
-        rendered = text_of(loc)
-        self.assertIn("wrap · orbital (from outside), measured from the seaward end", rendered)
-        self.assertIn("180° — the harbour office, lit", rendered)
-        # The slice nobody declared is reported rather than smoothed over.
-        self.assertIn("300° — (no slice declared)", rendered)
-
-    def test_a_frame_shows_its_view_the_place_it_faces_and_the_slice(self) -> None:
-        cut = section(build_wiki_model(self.store), "cut")
-        frame = next(item for item in cut["items"] if item.get("cid") == "frame_0001")
-        self.assertIn("view · orbital 180° (from outside) · facing the Harbour", frame["text"])
-        self.assertIn("wrap · loc_harbour orbital 180° — the harbour office, lit", frame["text"])
-
-    def test_a_frame_delivers_its_lines_with_the_speaker(self) -> None:
-        cut = section(build_wiki_model(self.store), "cut")
-        frame = next(item for item in cut["items"] if item.get("cid") == "frame_0001")
-        self.assertIn("delivers · 1 line", frame["text"])
-        self.assertIn("REN: I never said that.", frame["text"])
-
-    def test_the_frame_hangs_under_its_beat_through_an_undeclared_event(self) -> None:
-        """`evt_0009` is a node nobody declared, and it is still the join."""
-        cut = section(build_wiki_model(self.store), "cut")
-        order = [item.get("cid") or item["title"] for item in cut["items"]]
-        self.assertLess(order.index("beat_0001"), order.index("frame_0001"))
-        self.assertNotIn(
-            "Not placed under a container (1)", [item["title"] for item in cut["items"]]
-        )
-
-    def test_a_view_this_layer_cannot_read_is_printed_as_written(self) -> None:
-        self.write(
-            "frame_0002", "6", "frame_agent",
-            fields={"location": "loc_harbour", "view": "sideways_ish"},
-        )
-        cut = section(build_wiki_model(self.store), "cut")
-        frame = next(item for item in cut["items"] if item.get("cid") == "frame_0002")
-        self.assertIn("view · sideways_ish — not one of the six slices", frame["text"])
-
-
-class Coverage(WikiCase):
-    """The honest half, and it belongs in the document rather than only in REPORT.md."""
-
-    def setUp(self) -> None:
-        super().setUp()
-        self.write("cast_ren", "2", "cast_agent", fields={"name": "Ren"})
-        self.write(
-            "chr_0007", "3", "chrono_agent",
-            fields={"extent": "(r0412-r0428)"},
-            body="cast_ren refuses cast_nobody over prop_ledger",
-        )
-
-    def test_unclaimed_rows_are_listed_when_the_source_length_is_known(self) -> None:
-        absent = section(build_wiki_model(self.store, total_rows=500), "absent")
-        rendered = text_of(absent)
-        self.assertIn("17 of 500 rows claimed", rendered)
-        self.assertIn("r0001–r0411", rendered)
-        self.assertIn("r0429–r0500", rendered)
-
-    def test_coverage_says_so_when_it_could_not_be_measured(self) -> None:
-        """Silence would read exactly like complete coverage."""
-        absent = section(build_wiki_model(self.store), "absent")
-        self.assertIn("not measured", titles(absent))
-
-    def test_dangling_ids_are_named_with_the_node_that_wrote_them(self) -> None:
-        absent = section(build_wiki_model(self.store), "absent")
-        row = next(item for item in absent["items"] if item.get("cid") == "cast_nobody")
-        self.assertIn("written on chr_0007", row["text"])
-
-    def test_a_stale_node_is_reported_in_both_places(self) -> None:
-        self.store.flag_stale([("chr_0007", "cast_ren changed under it")], author=HUMAN, run=RUN)
-        model = build_wiki_model(self.store)
-        self.assertIn(
-            "cast_ren changed under it", text_of(section(model, "absent"))
-        )
-        # And on the node itself, because a flag nobody sees is a flag nobody acts on.
-        self.assertIn("chr_0007 · stale", titles(section(model, "chr")))
-
-
-class TheInvoice(WikiCase):
-    def setUp(self) -> None:
-        super().setUp()
-        self.write("cast_ren", "2", "cast_agent", fields={"name": "Ren"})
-
-    def test_the_bill_is_printed_per_wave_and_per_agent_with_the_cached_share(self) -> None:
-        usage = {
-            "totals": {
-                "calls": 3, "input_tokens": 1000, "output_tokens": 100,
-                "total_cost_usd": 0.05, "cached_input_share": 0.4, "currency": "USD",
-            },
-            "by_wave_agent": {
-                "2": {
-                    "wave": "2",
-                    "agents": {
-                        "cast_agent": {
-                            "calls": 1, "input_tokens": 400, "output_tokens": 40,
-                            "total_cost_usd": 0.02, "cached_input_share": 0.25,
-                        }
-                    },
-                    "subtotal": {
-                        "calls": 1, "input_tokens": 400, "output_tokens": 40,
-                        "total_cost_usd": 0.02, "cached_input_share": 0.25,
-                    },
-                }
-            },
-            "calls": [
-                {"agent": "cast_agent", "wave": "2", "model": "grok-4.3",
-                 "request_meta": {"tier": "grok-4.3"}}
-            ],
-            "invoice": {"line_count": 3, "grand_total_usd": 0.05, "currency": "USD"},
-        }
-        run = section(build_wiki_model(self.store, usage=usage), "run")
-        rendered = text_of(run)
-        self.assertIn("wave 2 · grok-4.3", titles(run))
-        self.assertIn("cast_agent · grok-4.3", titles(run))
-        self.assertIn("(25.0% cached)", rendered)
-        self.assertIn("$0.050000", rendered)
-        self.assertIn("Grand total", titles(run))
-
-    def test_an_unpriced_render_says_so_rather_than_printing_zero(self) -> None:
-        run = section(build_wiki_model(self.store), "run")
-        self.assertIn("not priced", titles(run))
-        self.assertIn("not a free run", text_of(run))
-
-
-class TheFallback(WikiCase):
-    """A node type added tomorrow must not silently vanish from the page."""
-
-    def test_a_prefix_no_namespace_owns_still_gets_a_heading(self) -> None:
-        self.store.write_node(
-            cid="zzz_something", type="zzz", wave="3", authored_by="lore_agent", run=RUN,
-            fields={"name": "the thing nobody minted"},
-        )
+    def test_a_prefix_canon_does_not_own_is_printed_under_elsewhere(self) -> None:
+        """It belongs to no registry, so a registry walk would drop it entirely."""
+        self.write("zzz_something", "3", "lore_agent",
+                   fields={"name": "the thing nobody minted"})
         model = build_wiki_model(self.store)
         stray = section(model, "unnamespaced")
-        self.assertEqual(titles(stray), ["the thing nobody minted"])
-        self.assertIn("elsewhere", model["parts"])
+        self.assertIn("the thing nobody minted", text_of(stray))
+        self.assertIn("belongs to no registry", text_of(stray))
 
-    def test_a_malformed_id_reaches_the_page_unrepaired(self) -> None:
-        self.store.write_node(
-            cid="cast_Ren_42", type="cast", wave="2", authored_by="cast_agent", run=RUN,
-            fields={"name": "Ren, again"},
-        )
-        self.assertIn("cast_Ren_42", json.dumps(build_wiki_model(self.store)))
-
-    def test_a_canon_namespace_the_outline_does_not_name_lands_by_its_wave(self) -> None:
-        """The outline names `vw_` nowhere; it is minted at 3.5, so it reads as story."""
-        self.write("vw_0001", "3.5", "viewer_agent", fields={"title": "what the viewer knows"})
+    def test_every_namespace_is_in_the_census(self) -> None:
         model = build_wiki_model(self.store)
-        self.assertEqual(section(model, "vw")["part"], "story")
-
-    def test_fields_render_in_the_order_the_agent_wrote_them(self) -> None:
-        self.write(
-            "lore_tide", "3", "lore_agent",
-            fields={"name": "the tide", "zeta": "last", "alpha": "first"},
-        )
-        [entry] = section(build_wiki_model(self.store), "lore")["items"]
-        self.assertLess(entry["text"].index("zeta"), entry["text"].index("alpha"))
-
-
-class NothingIsHidden(WikiCase):
-    """Arranging is not hiding: every key a node carries reaches the page once."""
-
-    def test_a_location_prints_every_key_exactly_once(self) -> None:
-        self.write(
-            "loc_harbour", "2", "location_agent",
-            fields={
-                "name": "the Harbour",
-                "facing": "the jetty",
-                "scale": "open ground",
-                "orbital": {"000": "the jetty head"},
-            },
-        )
-        [entry] = section(build_wiki_model(self.store), "loc")["items"]
-        self.assertEqual(entry["title"], "the Harbour")
-        self.assertIn("scale: open ground", entry["text"])
-        # Expanded rather than flattened, and flattened nowhere else.
-        self.assertIn("000° — the jetty head", entry["text"])
-        self.assertNotIn("orbital: ", entry["text"])
-        self.assertEqual(entry["text"].count("the jetty head"), 1)
-
-    def test_a_state_is_grouped_under_its_owner_with_its_cause_beside_the_name(self) -> None:
-        self.write("cast_ren", "2", "cast_agent", fields={"name": "Ren"})
-        self.write(
-            "state_ren_oilskin", "3.5", "states_agent",
-            fields={
-                "cast_id": "cast_ren",
-                "name": "soaked at the jetty",
-                "cause": "walking back through the squall",
-                "wardrobe": {"top": "oilskin"},
-            },
-        )
-        states = section(build_wiki_model(self.store), "state")
-        self.assertIn("Ren (1)", titles(states))
-        self.assertIn(
-            "soaked at the jetty · walking back through the squall", titles(states)
-        )
-        # Repeated in the title, never moved out of the body.
-        entry = next(i for i in states["items"] if i.get("cid") == "state_ren_oilskin")
-        self.assertIn("cause: walking back through the squall", entry["text"])
-
-    def test_an_owned_node_whose_owner_is_undeclared_is_still_printed(self) -> None:
-        self.write(
-            "state_nobody_wet", "3.5", "states_agent",
-            fields={"name": "wet", "cause": "the rain"},
-        )
-        states = section(build_wiki_model(self.store), "state")
-        self.assertIn("state_nobody_wet", json.dumps(states))
-
-
-class ItDoesNotTouchTheStore(WikiCase):
-    """The store keeps pointers and the views resolve them. Both halves."""
-
-    def test_building_the_model_changes_nothing(self) -> None:
-        self.write("cast_ren", "2", "cast_agent", fields={"name": "Ren"})
-        self.write(
-            "dlg_0042", "2.5", "dialogue_agent",
-            fields={"speaker": "cast_ren", "line": "I never said that."},
-        )
-        self.write(
-            "chr_0007", "3", "chrono_agent",
-            fields={"extent": "(r0412-r0428)"},
-            body="cast_ren delivers dlg_0042",
-        )
-        before = _snapshot(self.store)
-        patches = len(self.store.patches_for("chr_0007"))
-
-        build_wiki_model(self.store, total_rows=500, usage={"totals": {}})
-
-        self.assertEqual(_snapshot(self.store), before)
-        self.assertEqual(len(self.store.patches_for("chr_0007")), patches)
-        bullet = self.store.node("chr_0007")
-        assert bullet is not None
-        self.assertIn("dlg_0042", bullet.body)
-        self.assertNotIn("I never said that.", bullet.body)
-
-    def test_the_body_reads_as_english_on_the_page(self) -> None:
-        self.write("cast_ren", "2", "cast_agent", fields={"name": "Ren"})
-        self.write("prop_ledger", "2", "prop_agent", fields={"name": "the ledger"})
-        self.write(
-            "chr_0007", "3", "chrono_agent",
-            fields={"extent": "(r0412-r0428)"},
-            body="cast_ren refuses cast_nobody over prop_ledger",
-        )
-        chrono = section(build_wiki_model(self.store), "chr")
-        rendered = text_of(chrono)
-        self.assertIn("Ren refuses cast_nobody over the ledger", rendered)
+        [entry] = items(section(model, "census"))
+        [table] = blocks(entry, "table")
+        listed = {row[0] for row in table["rows"]}
+        for prefix in canon.NAMESPACES:
+            self.assertIn(prefix, listed, f"{prefix} is in no census row")
 
 
 # --------------------------------------------------------------------------- #

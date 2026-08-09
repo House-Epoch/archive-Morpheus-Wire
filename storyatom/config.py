@@ -134,6 +134,20 @@ class Config:
     # call sites that build a Config by hand keep constructing.
     gate_waves: tuple[str, ...] = DEFAULT_GATE_WAVES
 
+    # The default frame budget, for a job that names none. Zero means no budget,
+    # which is what every run did before this knob existed and what every run
+    # keeps doing until somebody sets one. Defaulted for the same reason
+    # `gate_waves` is.
+    #
+    # It is the LAST resort and never the answer. A budget belongs to the RUN:
+    # one project is cut at four sizes over one shared spine, and a comic and a
+    # feature of the same story plainly do not want the same number of pictures,
+    # so a single value declared once at intake would be wrong for three of the
+    # four cuts. `cli._resolve_policy` reads the invocation's flag first, then
+    # the project's own intake value, then this — the same three-step ladder
+    # `--scope` and `--freedom` already walk, for the same reason.
+    frame_budget: int = 0
+
     # Output ceilings, per tier, defaulted for the same reason as `gate_waves`.
     # They are separate fields rather than one constant because the two
     # providers do not have the same ceiling, and one number has to be low
@@ -259,4 +273,11 @@ def load_config() -> Config:
         prompts_dir=root / "agent_prompts",
         workspace_root=root,
         gate_waves=_waves("STORYATOM_GATE_WAVES", DEFAULT_GATE_WAVES),
+        # Clamped at zero rather than refused, because this is the environment's
+        # default and not a job's submission: a negative value here would fail
+        # every run in the workspace at policy resolution, including the ones
+        # that pass a budget of their own on the command line. A job that
+        # actually submits a bad number is refused, loudly, at
+        # `policy.resolve_frame_budget`.
+        frame_budget=max(0, _int("STORYATOM_FRAME_BUDGET", 0)),
     )

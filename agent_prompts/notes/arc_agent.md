@@ -2,7 +2,7 @@
 aliases: [arc agent, arc_agent, change lens, arcs]
 tags: [type/agent, project/story-atom, plan/v1.5, wave/3.5]
 created: 2026-08-08
-updated: 2026-08-08
+updated: 2026-08-09
 wave: 3.5
 kind: interpret
 namespace: arc_
@@ -41,6 +41,27 @@ It reads **no source**. Everything it needs was read once, at wave 3, by six len
 ### Fan-out shape
 
 One call per `cast_`. This is the fan-out v1 spent on entity enrichment, spent on the story layer instead — one character, full attention, everything about them in view at once.
+
+## An arc is for featured cast, and for nobody else
+
+[[cast_agent]] sorts every body into three tiers and only one gets an arc. **Featured cast** is the phrase both prompts now use for `cast_`, so the two describe the same tier in the same words.
+
+| Tier | Prefix | Arc |
+|---|---|---|
+| **featured cast** | `cast_` | **yes** — one arc, one call |
+| **extra** | `xtr_` | no |
+| **crowd** | `crd_` | no |
+
+The reason is structural rather than a judgement of importance. **An arc is a change measured across the whole piece, and an extra is present for one scene** — there is no interval to measure over, so an arc for an extra is a claim the story never makes. A crowd is one visual object, and a mass whose mood turns is a scene fact the frames carry.
+
+> [!warning] The live run wrote eleven arcs and six of them were empty
+> [[cast_agent]] declared eleven `cast_`, no `xtr_` at all, and two `crd_`. Six of the eleven were bit parts — `cast_bridge_worker_1`, `cast_bridge_worker_2`, `cast_fish_cook`, `cast_hunters_companion`, `cast_older_hunter`, `cast_elderly_dancer` — and every one came back with `turns: []`, `relations_moved: []`, `standing_moved: []`, `cost: "None."`, `shape: flat` and a `to` copied word for word from the `from`. Those nodes are in the graph looking like readings.
+
+So the prompt now opens the call with a question rather than a task: does the piece make a claim about this person changing at all? No `rel_` movement, no `chr_` turn and one declared appearance means it never followed them — **emit no node**, and say the `cast_` reads as an `xtr_` mis-tiered at wave 2. Relations that move and standing that changes, ending where they began, is a real `shape: flat` and gets written.
+
+The distinction that had to be stated is that those two look identical on the page and are opposite findings. `flat` says *this person was pressed and did not move*, which is one of the most useful things this lens reports. Silence says *nothing pressed on them*, and its honest form is no arc. Without that line `flat` becomes the drawer everything unanswerable gets filed in, which is what it was.
+
+Nothing in the code demands a node per call — `graph/derive.py` accepts `arc_` → `_CAST`, which includes `xtr_` and `crd_`, and no `diagnose` check counts arcs against cast — so the tier rule is prompt-level in both directions, and the emptiness of a declined call is the record.
 
 ## Emits
 
@@ -90,6 +111,8 @@ Directive: *check every `fac_` edge before you look at anything interior. A memb
 
 [[states_agent]] authored appearance states with causes at wave 3. An arc that crosses states is a change the piece can **show** — she comes in out of the rain, she is no longer in uniform, the coat is gone. An arc with no states crossed is an interior change with nothing visible attached to it, which is a real thing and worth flagging as such via `visible`.
 
+A `state_` is **a difference in physical appearance and nothing else**, and this lens has to hold that reading or `states_crossed[]` stops meaning anything. The temptation here is the opposite of [[states_agent]]'s: not to write a mood as a state, but to cite a state as though it were the scene it appears in — *in the rain after the squall* is a wet coat, and citing it because the turn happened in that scene is citing the wardrobe as evidence. The `chr_` id is the evidence; the state is what the change looks like.
+
 Same relationship v1 had between arcs and [[Appearance States]], now running in the correct direction: states exist first, and the arc points at them.
 
 ### `flat` is a real answer
@@ -118,10 +141,12 @@ Two arcs built independently can describe the same moment incompatibly. That is 
 - ❌ describe the thread the arc runs through — [[narrative_agent]]
 - ❌ read [[movement_action_agent]] or [[viewer_agent]] — they are running now
 - ❌ manufacture a change to fill a field
+- ❌ mint an arc for an `xtr_`, a `crd_`, or a `cast_` the piece shows once and never moves
+- ❌ use `shape: flat` for a person nothing pressed on — `flat` is a finding about resisted pressure, not a place to file silence
 
 ## Open
 
-- **Arcs for extras and crowds?** No. The tier means no change is tracked. A crowd whose mood turns is a scene fact, not an arc.
+- **Arcs for extras and crowds — settled: no.** The tier means no change is tracked. A crowd whose mood turns is a scene fact, not an arc. Settled up into its own section above, with the mis-tiered `cast_` case added, because the lean was never stated in the role prompt in the words [[cast_agent]] uses for the tiers.
 - **Relationship arcs.** A change *between* two people rather than inside one — a `rel_` with spans already holds it. Does it also want an `arc_`? Leaning no; the edge is the record, and two per-character arcs will both point at it.
 - **Faction arcs.** A `fac_` that itself changes — splits, is absorbed, loses its charter. Not a `cast_`, so it gets no call. Possibly [[faction_agent]] should carry spans of its own.
 - **Off-page change.** Someone who returns different after an unshown interval. The turn is a gap in [[chrono_agent]] — worth pointing at explicitly rather than attaching to the event on either side.

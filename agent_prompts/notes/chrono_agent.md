@@ -20,6 +20,76 @@ Wave 3. Grouped — one of six parallel lenses. Indexes every event in the sourc
 
 Answers **what happens, in what order, on which thread of time**. Shorthand only — this is an index, not a telling.
 
+## The unit: a `chr_` is story flow, not a panel
+
+> [!danger] The 12x drift is a granularity fault, not a discipline failure
+> The index opened at **2.9 rows per event** across the party and closed at **36.0** after the offer landed, over one 1,503-row episode, and no amount of "hold the unit" in the role prompt moved it. The cause is that the bullet was being written at **panel granularity** — a line describing what a picture contains. That is dense wherever the prose is visually rich and thin wherever it is not, so the figure tracks *visibility* rather than incident, and visibility varies twelvefold across a manuscript while incident does not. The party is not more eventful than the offer. It is more visible.
+
+The live run's opening three bullets, over eleven rows, are the whole diagnosis:
+
+```
+chr_0001  (r0011–r0018)  loc_high_forest canopy grown into terraces with bioluminescent veins and hanging lantern globes
+chr_0002  (r0019–r0020)  cast_lyra stands at top of stair overlooking crowd, ears raised sharply
+chr_0003  (r0021–r0021)  cast_kirya leans into cast_lyra shoulder, triumphant
+```
+
+**Not one of them is a thing that happened.** A canopy is a place and [[location_agent]] already owns it; the other two are poses. A reader of that index can say what the party looks like and not what occurs in it. The correct bullet over those rows is `cast_lyra and cast_kirya arrive at the festival in loc_high_forest`, extent `(r0011–r0027)` — and the whole 119-row party is **nine bullets**, against roughly thirty-five at the live grain.
+
+The role prompt carries those three bullets verbatim as its worked negative example. Naming the failure abstractly had already been tried on that page and did not hold; the file now shows the run its own output.
+
+### The two fields carry different things
+
+| | |
+|---|---|
+| `line` | a **to-the-point summary**. Short. What happened, not how it looked |
+| `extent` | the coordinates, as **granular** as the material needs |
+
+The cut test, stated in the prompt as a rule the agent runs on every line: **if the line is doing work the coordinates already do, cut the line.** Twenty-nine rows of dancing — the open circle, the crowd adopting them, the bad steps, the rescue, the heel-tap, the collapse against the rail — is one bullet whose line is **`they dance`**, extent `(r0028–r0056)`. Nothing is lost: every one of those moments is at the coordinates for the wave that needs them. This is [[Context Assembly v1.5#5 · Read full, write pointer]] applied to the index itself, and a line that re-narrates its own rows has copied the source into a field that exists to point at it. The *how* belongs to [[beat_agent]] at wave 5 and [[frame_agent]] at wave 6.
+
+### The four rules that follow from it
+
+- **Setting rides inside the event it hosts.** Rows r0011–r0018 describe the forest; they are covered by the arrival that happens in them, which is why the extent runs `(r0011–r0027)` and not `(r0019–r0027)`. This is what keeps coverage complete without set dressing becoming a story event, and it is also where unclaimed rows come from: extents that hug only the rows a line mentions left **135 rows inside no extent** on the measured run.
+- **One bullet may span many moments when they are one movement of the story.** Six distinct actions over twenty-nine rows are one bullet if the story's answer to *what happened here* is *they danced*. The tell for the other direction is exact: **writing the second half of a gesture as its own bullet is beat granularity, and it is wave 5's job.**
+- **Speech is not an event.** Four exchanges of dialogue in a stretch is one bullet if what happened is that somebody brought drinks. The lines are claimed as `dlg_` ids on that bullet; a long `dialogue[]` is not evidence of a coarse index.
+- **Density follows incident, not visibility.** Reframed from the old *not excitement*, which the measurement now shows was the wrong axis. The party is loud, crowded, richly described and nearly eventless. The offer is quiet, plain and is the whole episode, and it earns *more* bullets per row, not fewer.
+
+### What it does to the arithmetic
+
+At panel granularity the index has no natural size, because it tracks how vividly the prose is written — which is why a cap could never bind it and why the live run reached 80 bullets and was still drifting. At story-flow granularity it tracks the story, and the band becomes meaningful: 119 rows at nine bullets is about thirteen rows to a bullet. What the arithmetic will not survive is a return to panel-level bullets, which overshoots any cap by an order of magnitude and calls it thoroughness.
+
+> [!bug] The *roughly 40–60* this page used to print was an arithmetic error, and the three-run measurement was read against it
+> Thirteen rows to a bullet over a 1,503-row episode is **about 115 bullets**, not 40–60. Forty to sixty is 25–37 rows a bullet — *coarser* than the worked party example, on a page whose next rule is that the quiet stretch earns **more** bullets per row than the loud one. The two figures contradict each other and the smaller one was the more quotable, so it travelled. Against `budget.py` it is the **ceiling** that matches this grain — 100–133 events from a 400-frame job is eleven to fifteen rows a bullet — and the floor of 38–50 from a 150-frame job asks for 30–40, which is a real instruction to read the story coarsely and should be stated as one rather than dressed as the same grain. The corrected claim: **the worked example is thirteen rows a bullet at the party and about twelve across the offer, and a source of this length read at that unit comes to something over a hundred bullets.** The role prompt now says so and does the division on the page.
+
+> [!warning] A single run is not evidence here
+> `TEMPERATURE = 0.65` in `storyatom/agents/runner.py` and no seed anywhere. Eight chrono runs on near-identical prompts returned **108, 6, 127, 58, 95, 22 and 288** events, and two runs with identical operative instructions returned 41 and 15. Any claim that a prompt change moved the grain has to survive more than one sample. Two instruments on this page are known dead and should not be leaned on as evidence either: `grain_check` was emitted **zero** times across all eight runs, and `sweep_close` wrote *0 rows unclaimed* in **six of eight** runs where hundreds of rows were unclaimed. Coverage is computed from the extents, never read off the agent's own figure.
+
+## The three-run measurement: the unit changed, and the count was taken by a borrowed cap
+
+Three independent live runs of the rewritten prompt, same source (InterKnotted Ep1, 1,503 rows), feature-length, `--gate none`, **no frame budget submitted**. Every figure below was computed from the extents in `store.db`, never read off the agent's own fields.
+
+| | live reference | run 1 | run 2 | run 3 |
+|---|---|---|---|---|
+| events | 80 | 22 | 27 | 18 |
+| rows/event | 18.8 | 68.3 | 55.7 | 83.5 |
+| slope, Q1→Q4 | 12.6x | 3.0x | 4.0x | 2.25x |
+| rows unclaimed | 135 | 110 | 10 | 0 |
+| place/pose/mood bullets | 3 in the first 3 | 0 | 0 | 0 |
+
+**The unit changed and it is the one unambiguous win.** Not one bullet across 67 is a canopy, a stance or an atmosphere; every line has a verb of consequence and a subject; no line re-narrates its own rows. Three agents each asked what the episode is about *from the index alone* returned the same story — a departure story, the party as the life she is losing, the offer as what takes it — agreeing on the arrival, the walk home, the shuttle, the meal, the announcement, the six years, the falls, Bok's confession, and the boarding. The index reads as a debrief instead of a slideshow, which is exactly what the rewrite was for.
+
+> [!danger] The cap the runs held was the **scene band**, read out of the density block
+> All three wrote `inside the 24–70 the frame budget capped` into `sweep_close` on jobs submitted with **no frame budget at all**, and run 3 divided by it: *one every 21.5 at its floor* is `1503 / 70`. `24–70` is `Band(floor=24, ceiling=70)` for `"scene"` in `feature-length`, printed in chrono's own payload at `prefix.md:1565` as **Scenes for the whole piece: 24–70**, under a heading that calls itself a contract and an instruction to *merge or cut until it fits*. The counts 18, 22 and 27 sit at and below that floor. Earlier runs on the previous prompt — comic 288, short-film 53, trailer 22 — cite no band in `sweep_close` at all, so **the cap-hunting is new and this rewrite caused it**: the page taught the agent that a cap is a rate it can hold itself to at the row it is standing on, and then a line reading *the band in your payload lands on it* sent it to a payload whose only band counts scenes.
+
+That reframes the variance. 18/22/27 is a spread of 1.5x where the prior study saw 6–288 on near-identical prompts, and the tightness is **not** evidence the unit stabilised the count — it is three runs converging on the same borrowed number. The unit stabilised the *lines*; the band stabilised the *count*, at roughly a fifth of what the unit implies.
+
+**What still fails, in all three:**
+
+- **The slope still runs the wrong way.** 3.0x, 4.0x and 2.25x, every one coarser after the offer lands. Down from 12.6x, but the *direction* is unchanged, and the page's own claim is that the correct index inverts it. The magnitude fell because the panel unit went; the direction did not move at all.
+- **The pivot bought nothing.** The stretch the whole episode turns on is fused in every run: *family shares meal and cast_lyron announces colony assignment* (run 3), *cast_lyra accepts the six-year journey; cast_lyron states the conditions* followed by a bullet reacting in shock to a decision the previous bullet already made (run 2). The prompt carried a fully worked *negative* example of coarsening and only a prose description of the split, so the worked example was the only thing copied. It now carries the pivot worked at the same size, over `r0509`–`r0627`.
+- **The conjunction is the drop.** *cast_kirya brings drinks and cast_bok watches from the drink table* is `chr_0007` and `chr_0008` of this page's own corrected index, fused, and it appears in runs 2 and 3 nearly verbatim; run 1 has *reflects alone at loc_observation_limb then meets cast_kirya*. The cut test asks for shorter lines and the agent obeys by fusing rather than trimming. The role prompt now separates the two: cutting words is not cutting bullets.
+- **The audit fields are still not evidence.** `grain_check` fired 0, 2 and 0 times. `sweep_close` claimed *0 rows unclaimed · every extent begins where the last one ended* on run 1, which had 110 unclaimed rows in six runs and six extents that did not; and all three reported a cap that did not exist. It is now fabricating fluently rather than merely wrongly, which is worse.
+- **Coverage is improved but not held.** 0 and 10 unclaimed on two runs against the reference's 135, and 110 on the third — including `r0140`–`r0179`, which is Bok failing to ask, the last song, the two of them leaving and the bridge workers, i.e. this page's own `chr_0009`. It was dropped, not merged.
+
 ## One call, and the agent owns its own completeness
 
 > [!danger] The continuation loop did not compensate for size — it licensed stopping
@@ -42,13 +112,44 @@ This is not a new mechanism. [[Scope]] already rewrites `segmentation_directive`
 
 | Scope | What counts as one event |
 |---|---|
-| full-feature | any discrete change of state. If two things could be shown in different shots, they are two events. Prefer finer |
+| full-feature | one movement of the story, read at its finest resolution — every distinct movement indexed in its own right, nothing folded into a neighbour for being small or quiet |
 | feature-length | a change that advances a thread or discloses something. Incidental business folds into the event it accompanies |
 | short-film | a change that bears on the centre. Everything else folds up into the event it serves |
-| comic | a moment a single panel could hold. Prefer moments with a legible picture |
-| trailer | an image worth showing out of context. Index what could be a shot — a trailer selects rather than covers, and that is stated in [[Scope]]'s own coverage rule |
+| comic | a movement read at the resolution a page is cut from, with something in it to see |
+| trailer | one movement, read at its finest, with the **line** naming the visible turn inside it |
 
-**There is still no ceiling.** The count that results is a *consequence* of the unit, not a target. Nothing in the role prompt names a number, nothing compares the running total to one, and a run that reaches the end of the source with four hundred bullets under a comic grain has not overrun anything.
+**The directive sets the resolution; it does not set what a bullet is.** A finer directive means a movement the coarser reading holds in one bullet is worth two. It never means a bullet becomes a description of a picture, and the unit section above holds at every grain in that table.
+
+**Three of the five once did redefine the unit, and every one of them has been rewritten.** full-feature read *if two things could be shown in different shots, they are two events — prefer the finer reading*; comic read *a moment a single panel could hold*; trailer read *an image worth showing out of context… a moment that could not be a shot simply does not form an event here*. All three made the picture the test at the wave that indexes motion, and all three arrived **below** the role prompt in the payload, so the agent read the unit and then read the contradiction. The drawability test now lives at [[panel_agent]], wave 5, which authors the drawings.
+
+The trailer's carried a second fault worth remembering, because it is the one that cost coverage rather than grain: *does not form an event here* is a sentence telling an indexer that some rows need no bullet. Seven probe runs left between 108 and 1,061 rows inside no extent and all seven reported none. A unit may say how finely to read; it may never say which rows to skip.
+
+**The lesson about where to look.** None of the three was visible in the role prompt — the role prompt was correct throughout. They were only visible in an **assembled payload**, read in the order the agent reads it. Checking this file, or `chrono_agent.md`, cannot find this class of fault.
+
+**Nothing supplies a ceiling.** A unit is a resolution and never a count, and a run that reaches the end of the source with four hundred bullets under a comic grain has not overrun anything. The scope does not bound the count and neither does a submitted frame budget — the section below is about where that budget went instead, and why it had to go there.
+
+## The frame budget does not cap this index — the cap moved to wave 5
+
+> [!danger] The old rule was right about the danger and did not prevent it
+> *A ceiling on an index is a licence to drop* remains true of a bare ceiling. But the run measured after that rule was written shows it was not sufficient either: with no ceiling at all, the index drifted **9.4 → 36.9** rows per event under comic, **13.1 → 58.5** under feature-length and **31.1 → 76.5** under short-film, and left **125 / 87 / 206** source rows inside no extent. No ceiling did not buy coverage. It bought an agent with nothing to measure itself against.
+
+`frame_budget` was briefly turned into a `chr_` band here, and it did not survive contact with the thing a cap has to be. **A global cap on an index is a number the agent can only guess against**: sweeping a manuscript, it cannot see how much source is left when it spends its tenth bullet, so it holds a rate it invented and reports having held the one it was given. Three runs submitted with *no* budget went and found the scene band, divided by it and wrote `inside the 24–70 the frame budget capped` into `sweep_close`.
+
+So `storyatom/budget.py` spends the budget one tier down. Three quarters of it buys **beats**, wave 4 divides those by the scenes it actually cut, and each [[beat_agent]] call is handed its own share in its scene slice. **That per-scene allowance is the only cap in the system**, and it is the first one an agent can hold itself to, because it is spent inside one call over one scene the agent has read end to end.
+
+What reaches this page is the other half of the same decision. Chrono is uncapped, permanently and by design, and the role prompt says so in those words — including that the `## THE FRAME BUDGET` section in its own payload binds somebody else. Its instruction about size is one sentence and it is a coverage obligation: **every row of the source falls inside some event's extent.**
+
+### The count is small, and that is the finding
+
+Three live runs of the story-flow prompt over 1,503 rows returned **22, 27 and 18** events, against the prior panel-granularity prompt's swing of 6 to 288 over eight runs. The motion of a story is stable and it does not scale with how many pictures somebody ordered, which is exactly why capping it against a frame budget was asking the wrong tier to absorb the number. The budget's stated expectation for `chr_` is a consequence, printed as one, and nothing compares a run to it.
+
+### Widest bullets are correct, and splitting them is wave 5's job
+
+The material that used to live here — the pivot test, the drift procedure, *a stretch where the story's terms change is not one event*, density-follows-incident, the failure modes about summarising where the story turns — moved to [[beat_agent]] with the cap. It was not wrong; it was one wave too high. A beat **is** the finer event, and splitting a movement into its turns is precisely what wave 5 is for. Left on this page beside *`they dance` over twenty-nine rows is one bullet*, it told the agent two things at once and the agent drifted.
+
+What chrono keeps is the motion, the sweep, the coverage obligation, the lane rules, the one-unit-throughout rule and a `grain_check` that is a **position statement** rather than a drift instrument: the row reached and rows per event so far, written as the division that produced them.
+
+Nothing enforces any of it. No code fails a run, truncates a list, merges a bullet or renumbers an index to make a total come out; the landing report in [[Diagnose v1.5]] reports `chr_` as unmeasured, because nothing banded it.
 
 ### The honest consequence: the shared spine now ends at 2.5
 
@@ -63,7 +164,7 @@ Waves 1, 2 and 2.5 are one run serving every medium. Chrono branches per scope, 
 | 3 | wave-1 registries — `aes_` `vis_` `cul_` `spc_`, full |
 | 4 | wave-2 registries — `cast_registry`, `location_registry`, `prop_registry`, full |
 | 5 | wave-2.5 — `dialogue_extract`, full |
-| 7 | **role prompt** — the single call, lanes and when a second is owed, the two orders, the `event_grain_directive` with its stated rows-per-event check and closing statement, density-follows-incident, the pivot test, index-don't-summarise, gaps |
+| 7 | **role prompt** — the single call, the unit (story flow, the summary/extent split, setting inside the event, speech is not an event) with the live run's three panel-granularity bullets as its negative example, lanes and when a second is owed, the two orders, the `event_grain_directive` with its position statement and closing statement, **no cap of any kind** and the frame budget named as somebody else's, gaps |
 | 8 | output mandate |
 | 9 | — *(no fan-out; one call over the whole source)* |
 | 10 | the ask — one line |
@@ -91,14 +192,14 @@ INDEX
 |---|---|
 | `chr_id` | sequential in **source** order |
 | `lane` | `lane_` id |
-| `line` | one-line shorthand, **written in ids inline** |
+| `line` | a **to-the-point summary of what happened**, short, **written in ids inline** — never a re-telling of the rows, and cut wherever it does work the extent already does |
 | `grain` | the scope's unit, recorded so the index says what resolution it was taken at |
-| `extent` | coordinate range |
+| `extent` | coordinate range — the whole stretch the event runs over, setting included. This is where the detail lives |
 | `participants[]` | `cast_` / `loc_` / `prop_` ids present — a field for querying, redundant with the inline ids on purpose |
 | `dialogue[]` | `dlg_` ids delivered here |
 | `lane_seq` | position within its own lane |
-| `grain_check` | on the bullets where a check is taken — row reached, rows per event since the first row, rows per event over the stretch since the last check |
-| `sweep_close` | on the last bullet only — last row examined, events indexed, opening rows per event against closing, rows left unclaimed |
+| `grain_check` | on the bullets where a check is taken — row reached, rows per event since the first row, rows per event over the stretch since the last check, and the rate the cap asks for where a budget supplied one |
+| `sweep_close` | on the last bullet only — last row examined, events indexed against the cap where there was one, opening rows per event against closing and against the given rate, rows left unclaimed |
 
 `grain` is the unit in the directive's own words, the same phrase on every bullet. The InterKnotted run paraphrased it into another medium's unit — a comic grain recorded on a feature-length directive — which is a wrong answer to the one question that field exists to answer.
 
@@ -137,11 +238,13 @@ The list above is a list of shapes, and a list of shapes is answerable only by r
 
 The test also has to say when the answer is one, or it becomes a prompt for inventing lanes. The InterKnotted run declared **one lane on all three scopes**, which a reviewer flagged as suspicious and the source says was right: every backward glance in that episode — a mother remembering, a trunk split by lightning years earlier, a father's old voyages — is told about and never played, so it is lore rather than a lane. The prompt says so in those terms: *the count of lanes is not a quality score.*
 
-### Index, don't summarise
+### Index the picture, or summarise the turn — the two failures the unit sits between
 
-The characteristic failure. Given six events the agent writes *"they argue and reconcile"* — one bullet where six belong. It reads well and destroys the artifact, because everything downstream selects from these bullets and cannot select what was never listed.
+The characteristic failure **as measured** is the first one: the agent indexes what a shot contains, and the canopy, the stair and the shoulder become three bullets over eleven rows. The role prompt shows it that run's own output.
 
-Directive: *one bullet per unit, as the grain directive defines the unit. Compression happens later, in the bands; you have no band.*
+The opposite failure survives here in one form only: **two movements fused into one line by a conjunction.** Given an argument and a reconciliation the agent writes *"they argue and reconcile"*, and the index has one selectable moment where the story has two. It reads well and it is checkable mechanically — read every line back for *and*, *then*, *while*, *as* and the semicolon.
+
+What separates that from a wide bullet is not the length of the extent, which is why the old wording was reachable as an argument for panel granularity. `they dance` over twenty-nine rows is one movement and one bullet; *they argue and reconcile* over the same twenty-nine rows is two movements. **Asking what turned *inside* a movement is a different question, and it now belongs to [[beat_agent]]**, which is handed the movement and its rows and opens it out.
 
 ### The sweep is the numbering, and it runs once
 
@@ -159,40 +262,29 @@ Directive: *apply one unit to the whole source. A quiet stretch indexed coarsely
 
 The read is bullets per coordinate span, plotted across the source: a run with the right total and the wrong distribution fails this check and passes every other one.
 
-#### The directive named the failure; what it lacked was a test
-
-The first live run drifted from roughly **10 rows per bullet at the opening to 299 at the close** — the same unit nominally, applied at a thirtieth of the resolution by the end. Naming a failure is not a method for avoiding it, and a unit held as a feeling does not survive a manuscript. So the role prompt hands the agent the same check the reviewer uses, as arithmetic it can run while it writes:
-
-1. Index the opening stretch by the unit as written, then divide rows covered by bullets spent. That figure — **rows per event** — is what the unit costs on this source.
-2. Recompute it on the current stretch at every natural join: a chapter end, a scene break, a jump between lanes.
-3. Same order of magnitude means the grain held. Ten or thirty times coarser is not a quieter stretch, it is the same source read at a tenth or a thirtieth of the resolution.
-
-Two guards keep the check from becoming the failure it exists to prevent. **It is a ratio, never a total** — it never says stop and says nothing about how many bullets the index ends with. And **the fix is always more bullets, never fewer**; a check answered by coarsening what remains until the figures agree is the same drop arriving by a worse route, because the file then carries arithmetic saying the grain held.
-
-Wobble is expected and is not the signal: a page of one continuous action genuinely costs many rows, a page of rapid exchange genuinely costs few. *A wobble is the source; a slope is the agent.*
-
-#### The test was in the prompt and the run drifted anyway — because nothing made it state the number
+#### The unit was most of the fix, and the rest of the apparatus went one wave down
 
 > [!danger] A check the agent is told to run and never asked to show is a check that does not happen
-> InterKnotted Ep1, 1,503 rows, all three scopes. Every one drifted the same direction: **9.4 → 36.9** rows per event under the comic grain, **13.1 → 58.5** under feature-length, **31.1 → 76.5** under short-film, measured across the offer. The comic index opened at about **5 rows per event** through the party and spent a bullet on a character shouting one word over the music; the pivot — the assignment, the mother's new office, the invitation, the conditions, the six years, at **r0509–r0627** — is **one bullet for 119 rows**. Coverage was nominally complete, `has_more` was `false`, `problems` was empty, and nothing in the artifact showed the slope.
+> InterKnotted Ep1, 1,503 rows, all three scopes, under the panel-granularity prompt. Every one drifted the same direction: **9.4 → 36.9** rows per event under the comic grain, **13.1 → 58.5** under feature-length, **31.1 → 76.5** under short-film, measured across the offer. Coverage was nominally complete, `has_more` was `false`, `problems` was empty, and nothing in the artifact showed the slope.
 
-The step that was missing is not another instruction. It is a **place to write the number down**. So the check now ends in output:
+The first defence turned out not to be discipline. **It was pricing the unit as story flow.** A bullet written as what a picture contains tracks how visibly the prose is written, and visibility varies twelvefold across a manuscript while incident does not; a bullet written as a movement costs the same whether the movement runs two rows or twenty-nine. Rewritten around motion, three runs came back at 22, 27 and 18 events — a 1.5x spread against the prior 6-to-288 — with coverage rising from 135 unclaimed rows to as few as 10 and the slope falling from 12.6x to 3.0–4.0x.
 
-* **`grain_check`**, on the bullet where a check is taken: the **row reached**, **rows per event since the first row**, and **rows per event over the stretch since the last check**. Three figures the agent actually divided. A drift from five to thirty-seven is obvious the instant it is written beside a five, and invisible while it is only an intention not to drift.
-* **`sweep_close`**, on the last bullet: **last row examined**, **events indexed**, **opening rows per event against closing**, **rows left unclaimed**. That last figure is not decoration either — the same run left **125 rows inside no extent**, including the beat immediately after the six years land.
+What is left on this page is small on purpose:
 
-Neither field is read by anything. That is the point: they make the grain of the index readable **off the index**, with no code reading a story to decide whether it was indexed well. [[Diagnose v1.5]] can count them; it does not have to judge them.
+* **`grain_check`** is now a **position statement**: the row reached and rows per event since the first row, written as the division. It says where the sweep is, which is what makes a coverage claim checkable. It is no longer a drift instrument with a correction attached.
+* **`sweep_close`**, on the last bullet: **last row examined**, **events indexed** beside the words *no cap submitted*, **opening rows per event against closing**, **rows left unclaimed**. That last figure is not decoration — the measured run left **125 rows inside no extent**, including the beat immediately after the six years land.
 
-Two further additions, both aimed at the cause rather than the symptom:
+Neither field is read by anything. That is the point: they make the grain of the index readable **off the index**, with no code reading a story to decide whether it was indexed well.
 
-* **Density follows incident, not excitement.** The drift is not carelessness — loud prose feels as though it deserves fine indexing. The prompt says it in the run's own terms: the party is loud and very nearly eventless, the offer is quiet and is the whole episode. *A bullet is bought by a change, not by a volume.*
-* **The pivot test**, run before a long bullet is written rather than after. *If one bullet covers rows in which the story's terms change — an offer made, a condition set, a price named, a choice taken — it is not one event.* Name the turn and index its parts.
+##### What moved to [[beat_agent]], and why it is right there
 
-And the correction is stated as **forward-only**, because the sweep is: a bullet cannot be un-written, extents never run backwards, and telling the agent to "re-index the stretch it just left" invites exactly the restart that broke `lane_seq` on the earlier run. What the check buys is that the slip is caught after one stretch instead of after a third of the source, and the answer is more bullets from there to the last row.
+The rest of the apparatus this page built up is now wave 5's, in full: **the pivot test**, **the drift procedure and its rows-per-event checks**, ***a stretch where the story's terms change is not one event***, **density follows incident not visibility**, and the failure modes about **summarising where the story turns** and **reading visibility as incident**.
 
-#### The no-ceiling rule gets louder, because everything above asks for more bullets
+None of it was wrong. It was one wave too high. Every one of those passages argues for splitting a movement into its turns, and at wave 3 that argument sits directly beside *`they dance` over twenty-nine rows is one bullet* — a file telling an agent both things drifts, and did. At wave 5 the same passages are exactly right, because a beat **is** the finer event and a `chr_` arrives with its rows attached. They were rewritten there to speak in beats over one scene rather than bullets over a source: the pivot test asks what turns inside *this* scene, and the drift check runs across the scene's own span with the correction being *move a beat*, not *add one*, because wave 5 has an allowance and wave 3 does not.
 
-Splitting the pivot, holding the unit through a quiet stretch, indexing the turn's parts — every one of them lengthens the index, and an agent that half-believes in a budget will feel each as a cost. The role prompt now says outright that nothing is being spent: no count is compared to a limit, no total is reported against a budget, no downstream agent is handed a number it can find too large. **A longer index is not a more expensive index. It is a truer one.**
+#### Nothing here is softened by a cap, because there is no cap
+
+The count is a *consequence* of a unit applied evenly, and the only thing that ends this index is running out of source. The role prompt says outright that no heading in the payload caps it — not the density band, not a scene count, not the frame budget — and that a cap it was not handed is a fabrication with its name on it. Three runs given no budget went looking anyway and came back citing one, which is why the sentence is now a prohibition rather than a caveat.
 
 ### Unplaced events stay unplaced
 
@@ -217,11 +309,15 @@ The case for going cheap here is real and worth keeping on the page. High volume
 
 ## Must not
 
-- ❌ stop before the last row of the source — there is no second call, and no count, budget or completion limit stands between it and the end
+- ❌ index a place, a pose, a mood or what a shot contains as an event — a bullet is a thing that happened, and setting rides inside the event it hosts
+- ❌ re-narrate a bullet's own rows in its `line` — the line summarises, the extent holds the detail
+- ❌ split one movement of the story into the halves of a gesture — beat granularity, and it belongs to [[beat_agent]] at wave 5
+- ❌ mint a bullet whose whole content is that somebody spoke — claim the `dlg_` ids on the event that delivers them
+- ❌ stop before the last row of the source — there is no second call, and no number anywhere is a point at which the sweep ends
+- ❌ take a cap from anywhere — nothing caps this index, and the frame budget in its payload binds [[beat_agent]] per scene
 - ❌ restart the sweep, renumber a lane or reissue a `chr_` — one pass forward, counters only rising
-- ❌ vary the grain across the source — one unit, applied throughout, checked on a cadence and stated in `grain_check`
-- ❌ leave a stretch where the story's terms change standing as one bullet — an offer, a condition, a price, a choice, each in its own rows
-- ❌ answer a failed check by coarsening what remains — the correction is more bullets from there on, never fewer behind
+- ❌ vary the grain across the source — one unit, applied throughout, with the position stated in `grain_check`
+- ❌ split a movement because its extent runs wide — what turns inside it is [[beat_agent]]'s at wave 5
 - ❌ declare a lane for history the source only refers to — that is [[lore_agent]]'s, and a lane is owed only where the out-of-sequence moment has rows of its own
 - ❌ interpret meaning, theme or significance — [[thematic_agent]]
 - ❌ assign weight or importance — [[narrative_agent]] does that, beside it, on its own reading
@@ -233,9 +329,13 @@ The case for going cheap here is real and worth keeping on the page. High volume
 
 ## Open
 
+- **The density band is still in chrono's payload, and only prose stops it being taken.** The fix applied is text: `## The band governs authored containers only` now cancels *count before you close* and *merge or cut until it fits* by name, and the role prompt names the 24–70 and what three runs did with it. That is a mitigation, not a removal — the block is in the shared wave-3 prefix, so suppressing it for an index-only lens costs the prompt cache across all six lenses, which is a real trade and nothing here decides it. The clean answer is that an agent authoring no container should not be handed a band for containers at all, and the honest state is that it still is.
+- **The scope units that described a picture — CLOSED, all three, in code.** This entry used to name two of them (`full-feature`'s *if two things could be shown in different shots* and the comic overlay's *a bullet has to resolve to one drawing*) and record that changing them was a policy change nobody had made. They have since been changed, and so has a third the entry never named: `trailer`'s *an image worth showing out of context… a moment that could not be a shot simply does not form an event here*. All three now set resolution only; the drawability test is [[panel_agent]]'s. What is worth carrying forward is **why the third was missed for a whole round of this work** — it was checked by reading role prompts and scope files, and the fault is not visible there. It is visible only in an assembled payload, because the directive is appended below the role prompt and reads as the last word on the unit. The check that finds this class of fault is: build the real call, for every scope, and read the directive in position.
 - **Does `grain` let a re-run at a different scope reuse the index?** Leaning **no** — a comic grain is not a coarsening of a feature grain but a different question asked of the same text, and deriving one from the other reintroduces exactly the drops the unit rule exists to prevent. What it *does* buy is comparability: two indexes over one source, each stating its resolution, can be diffed at the 3.5 gate. Worth having for that alone.
 - **Lane granularity — closed, against the earlier lean.** The old answer here was "a lane only where more than one event sits on it", which contradicted the role prompt's *one event on it is enough* and left the recounted memory undecided either way. The shown/referred-to test decides it without counting events: a memory somebody recounts in two sentences is **referred to**, so it is [[lore_agent]]'s and gets no lane however many events are in the telling; a memory the source **plays**, with rows of its own, is a lane even at one event, because the lane tag is the only thing carrying story order. What remains open is only the boundary case of a source that plays a memory for two rows inside a paragraph of narration — the test answers it *lane*, and no run has yet produced one to check that against.
 - **Does the drift check want an eye at the 3.5 gate?** `grain_check` and `sweep_close` are prose the agent wrote, so nothing computes from them and nothing should — but the same arithmetic *is* computable from `extent` alone, which is how the InterKnotted slope was measured in the first place. A mechanical rows-per-event profile in [[Diagnose v1.5]] would order and report without judging any story, and it would catch the case these fields cannot: an index whose stated figures are wrong.
+- **The trailer and the comic take no allowance, and the payload now says so rather than bending a constant.** `storyatom/budget.py` spends three quarters of the budget on beats, and neither medium has a beat: the trailer has no wave 5 at all, and a comic `panel_` **is** the drawn image, banded 1–1, so three quarters of a budget in panels would contradict the identity that band states. Both are told *this budget caps nothing on this scope*. That is honest and it is not finished — a budgeted trailer still has a frame budget and no tier holding it, and closing that means either a scope-dependent share or declaring those media unbudgeted. Nothing in a role prompt can decide it.
+- **`evt_` has no place in the budget's arithmetic and it is still the unit a frame draws.** `budget.py` reads *one frame per beat plus the earned second*; the pipeline hangs a `frame_` off an `evt_`, and [[beat_agent]] authors both beats and the events inside them. Whichever is right, `frames ≈ beats × 4/3` and *one frame per `evt_`* are two answers to how many pictures a piece contains, and only a run measuring both can settle it.
 - **Simultaneity.** Two lanes running at the same moment need an anchor between them. A field here, or something the gate report reads off the lanes afterwards? There is no cross-reading wave to put it in — `contradiction_agent` is retired and the `ctr_` namespace it would have minted never entered [[Canon and Naming v1.5]] §6.
 
 ## Related

@@ -1,68 +1,129 @@
 {
   "nodes": [
     {
-      "cid": "cut_0002",
+      "cid": "cut_0003",
       "tags": {
         "wave": "4",
         "kind": "compose",
         "scope": "trailer",
         "authored_by": "cuts_agent"
       },
-      "movement": "promise",
-      "order": 2,
+      "movement": "escalation",
+      "order": 3,
+      "sells": "what the ledger is worth to the people who want it back",
       "shot": [
         {
-          "chr_id": "chr_0031",
-          "mov_id": "mov_chr_0031_0001",
+          "chr_id": "chr_0061",
+          "mov_id": "mov_chr_0061_0002",
+          "phase": "execution",
+          "cast_present": [
+            "cast_sett"
+          ],
+          "duration_feel": "clip",
+          "montage_run": true,
+          "withholds": "who is on the other end of the wire — the shot ends on the handset, never on a face",
+          "misleads": "that the call is being placed rather than answered"
+        },
+        {
+          "chr_id": "chr_0014",
+          "mov_id": "mov_chr_0014_0001",
+          "phase": "execution",
+          "cast_present": [
+            "cast_ren",
+            "xtr_dockhand_02"
+          ],
+          "duration_feel": "clip",
+          "montage_run": true,
+          "withholds": "that this is nine weeks earlier than the shot before it",
+          "misleads": "that Ren is running from the call, because the two are cut on the same movement"
+        },
+        {
+          "chr_id": "chr_0072",
+          "mov_id": "mov_chr_0072_0001",
+          "phase": "anticipation",
+          "cast_present": [
+            "crd_harbour_clerk"
+          ],
+          "duration_feel": "clip",
+          "montage_run": true,
+          "withholds": "what the clerk is reaching for; the frame ends at the drawer",
+          "misleads": "that the drawer holds a weapon"
+        },
+        {
+          "chr_id": "chr_0027",
+          "mov_id": "mov_chr_0027_0003",
           "phase": "execution",
           "cast_present": [
             "cast_ren"
           ],
-          "withholds": "the man on the other side of the counter — the frame ends at the counter's edge and nobody is standing there yet",
-          "misleads": "that the book is being handed over, because the hand is still moving when the shot ends",
-          "duration_feel": "a flash, cut on the sound of the clasp"
+          "dlg_id": "dlgx_chr_0027_0001",
+          "duration_feel": "flash",
+          "montage_run": true,
+          "withholds": "the second half of the sentence, which the cut takes out under the next image",
+          "misleads": "that the line is aimed at Sett, who is not in the frame and not in the room"
         },
         {
-          "chr_id": "chr_0034",
-          "mov_id": "mov_chr_0034_0001",
-          "phase": "aftermath",
+          "chr_id": "chr_0058",
+          "mov_id": "mov_chr_0058_0001",
+          "phase": "execution",
+          "cast_present": [
+            "cast_sett"
+          ],
+          "duration_feel": "flash",
+          "montage_run": true,
+          "withholds": "whether the hand closes on it",
+          "misleads": "that the object taken here is the ledger, which it is not"
+        },
+        {
+          "chr_id": "chr_0009",
+          "mov_id": "mov_chr_0009_0002",
+          "phase": "execution",
           "cast_present": [],
-          "dlg_id": "dlgx_chr_0034_0001",
-          "withholds": "when this is; nothing in the frame dates it to twenty years back",
-          "misleads": "that the wall came down tonight, in the weather the previous shot established",
-          "duration_feel": "a hold — long enough that the audience starts looking for a person in it"
+          "duration_feel": "blink",
+          "montage_run": true,
+          "withholds": "the whole room; only the failing latch is in it",
+          "misleads": "that the door is being forced from outside"
         },
         {
-          "chr_id": "chr_0032",
-          "mov_id": "mov_chr_0031_0001",
-          "phase": "aftermath",
+          "chr_id": "chr_0044",
+          "mov_id": "mov_chr_0044_0002",
+          "phase": "execution",
           "cast_present": [
             "cast_ren",
             "cast_sett"
           ],
-          "dlg_id": "dlg_0042",
-          "withholds": "what is in the book, which the trailer never shows and never will",
-          "misleads": "nothing — this is the shot that pays for the two before it",
-          "duration_feel": "a breath, and then out on the line"
+          "duration_feel": "blink",
+          "montage_run": true,
+          "withholds": "which of the two moves first",
+          "misleads": "that they are on opposite sides of it"
         }
       ],
       "edges": [
         {
-          "to": "chr_0031",
+          "to": "chr_0061",
           "type": "cites",
-          "evidence": "the ledger set down",
+          "evidence": "the handset left off its cradle",
           "span": [
-            412,
-            428
+            1180,
+            1194
           ]
         },
         {
-          "to": "chr_0032",
+          "to": "chr_0014",
           "type": "cites",
-          "evidence": "the refusal",
+          "evidence": "the run along the wet quay",
           "span": [
-            429,
-            437
+            301,
+            318
+          ]
+        },
+        {
+          "to": "chr_0044",
+          "type": "cites",
+          "evidence": "the two of them at the rail",
+          "span": [
+            842,
+            861
           ]
         }
       ]

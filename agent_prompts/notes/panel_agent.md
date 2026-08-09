@@ -20,7 +20,28 @@ Wave 5. Fan-out — one call per page, in parallel. **Comic scope only.** Breaks
 Answers **which panels this page is made of, how big each one is, and what the reader has to supply between them**. It takes one page from [[page_agent]] and elaborates it. Each panel becomes exactly one `frame_` at wave 6.
 
 > [!info] That 1–1 is a fact about comics, not a rule the pipeline imposes
-> Under the film scopes an `evt_` is the unit of *happening* and a `frame_` is the unit of *rendering*, and they are not the same: [[frame_agent]] may cover one moment in up to three pictures — a wide, a detail, a reaction. A panel has no such headroom, because **a panel already is a single drawn image**. The coverage decision was made here, when this agent decided the panel existed at that size; there is nothing left downstream to decide. See [[Scope]].
+> Under the film scopes an `evt_` is the unit of *happening* and a `frame_` is the unit of *rendering*, and they are not the same: [[frame_agent]] may cover one moment in more than one picture, and how many is stated in that run's own payload rather than here. A panel has no such headroom, because **a panel already is a single drawn image**. The coverage decision was made here, when this agent decided the panel existed at that size; there is nothing left downstream to decide. See [[Scope]].
+
+### It is handed no cap, and on this medium the budget buys nothing at all
+
+Where a job carried a `frame_budget`, the comic payload used to address this agent by name — *about four `panel_` per `chr_`*, and a total across the issue — and the role prompt said nothing about it. That is the same hazard [[beat_agent]] has a whole section for: a number in a payload reads as a limit unless it is told plainly that it is not one, and an agent that reads an expectation as a ceiling stops short of finishing a page to stay under it, with nothing reporting that it did.
+
+Both halves of that have now changed. The budget's arithmetic buys **beats at wave 5**, and this scope's wave-5 unit is not a beat — a `panel_` *is* the drawn image, banded 1–1, so three quarters of a frame budget expressed in panels would contradict the identity that band states. `RunPolicy.allows_beat_budget()` is false for comic, so the payload no longer prints a decomposition figure here at all: it says *this budget caps nothing on this scope*. The prompt says the one cap in the system is [[beat_agent]]'s, at wave 5 of a film scope, per scene — and that neither the agent nor the medium is this one.
+
+The one exact number here is unchanged and is a different instrument: `panel_budget` is a **tiling**, filled exactly, whatever any total elsewhere in the payload comes to. Those two must not be read as one, and the prompt keeps them apart in as many words.
+
+### The one-drawing test came down a wave, and this is where it belongs
+
+> [!abstract] *one, not none and not three*
+> The test used to sit on the comic overlay to [[chrono_agent]], as *a bullet has to resolve to one drawing*. It was one wave too high: it made the drawn image the definition of an **indexed bullet**, at the wave whose unit is the motion of the story and which has never seen a page. Under the settled arrangement wave 3 indexes movement and the wave-5 unit is what cuts a movement down — and on this medium the wave-5 unit *is* the drawing. So the test is this agent's, and it is the one agent that can answer it, because it holds the whole page and it is authoring the pictures themselves.
+
+The two directions are kept apart deliberately, because they are not the same failure.
+
+**Not none** survives unchanged in substance — *cast_lyra decides not to argue* is a moment with nothing in it, and it gets drawn as a person standing still. What is added is the alternative: where a movement has no visible half at all, the answer is the gutter and a `gutter_jump`, not a panel of an interior. That instrument already exists here and the live run filled it on 34 of 47 panels.
+
+**Not three** inverted when it moved. At wave 3 it was an instruction to *split the bullet*: *cast_sett leaves loc_office, crosses the yard and knocks* was three bullets. At wave 5 it is an instruction to **expand** — the bullet arrives whole and correct, and breaking a movement into the pictures it takes is the entire job of this wave. The same sentence at the two waves means opposite operations, which is the clearest evidence available that it was in the wrong place.
+
+What is left at wave 3 is the resolution and the visibility, and the comic overlay's `sweep_close` figure changed to match: it counts **bullets naming no visible participant** rather than bullets that do not resolve to exactly one drawing. The old figure asked an indexer to count drawings it was not authoring.
 
 ## Which branch this is
 

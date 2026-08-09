@@ -19,9 +19,10 @@ What changed at v1.5, and why each change is load-bearing:
   where that separation is stated as a number.** How much *happens* and how many
   *pictures it takes* are two different questions, and while `evt_` was both
   units at once only one of them was ever asked. Under the film scopes an event
-  may take one to three frames — the wide that establishes it, the detail that
-  carries it, the reaction that lands it — so the event count sets the floor on
-  the frame count and three times the event count sets the ceiling. Under comic
+  takes **one** frame and a second only where the moment earns one, so the event
+  count is the floor on the frame count and the band's ceiling is a hard stop
+  rather than an allowance — `roles/frame_agent.md` names the three conditions
+  that earn a second picture and names a third picture as sampling. Under comic
   and trailer the unit and the frame are the same object rather than two things
   that happen to correspond: a `panel_` is one drawn image and a `cut_` is one
   shot, so those scopes band frames at 1–1 and mean it.
@@ -46,6 +47,20 @@ What changed at v1.5, and why each change is load-bearing:
   `waves.runner` counts it once, to say in a note that it went past its ceiling,
   and that note changes nothing about what was stored.
 
+**A frame budget, where the job submitted one, takes a band over rather than
+sitting beside it.** `frame_budget` is the third knob and it is the only one that
+is a number. It caps `beat_` at wave 5 — one allowance per scene, divided by the
+scenes wave 4 actually cut — and nothing else; see `storyatom.budget`. The index
+at wave 3 has no ceiling and never had one. But some of the bands here state the
+quantity the budget states, and two answers to one quantity is the worst outcome
+available: the `frame` and `cut` bands count rendered pictures, and the `beat`
+band counts beats in one scene, which is exactly what the allowance is. So a
+budget SUPERSEDES those bands, by name, in the payload: `superseded_bands` says
+which, `directive_block` prints the supersession where the band's number used to
+be, and the budget section is then the only place that number appears. Where no
+budget is set nothing here changes and the bands govern exactly as they always
+have.
+
 Deliberately **not** here: sampling temperature. Freedom is an instruction, and
 these agents follow instructions; turning it into randomness would blur the
 directive rather than sharpen it.
@@ -54,6 +69,9 @@ directive rather than sharpen it.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+
+from storyatom.budget import Budget
+from storyatom.budget import derive as derive_budget
 
 FREEDOM_KEYS = ("strict", "balanced", "creative")
 SCOPE_KEYS = ("full-feature", "feature-length", "short-film", "comic", "trailer")
@@ -167,6 +185,30 @@ _FRAME_UNIT_NOUNS: dict[str, str] = {
     "panel": "panel",
     "cut": "shot",
 }
+
+# Bands that count RENDERED PICTURES FOR THE WHOLE PIECE, which is exactly what a
+# `frame_budget` counts. There is one, and it is the trailer's: a `cut_` is one
+# shot and one shot is one picture, so "Shots in the whole cut: 20–40" and a
+# frame budget of 150 are two answers to a single question. A budget supersedes
+# it; with no budget it governs as it always has.
+#
+# The others are deliberately absent and each absence is a decision. `scene` and
+# `movement` count containers, not pictures. `panel` counts pictures PER PAGE and
+# the budget says nothing per page. `evt` counts happenings per beat. `frame` is
+# handled separately in `superseded_bands`, because whether it collides with the
+# budget depends on its own ceiling rather than on the scope's name.
+_PICTURE_TOTAL_BANDS: frozenset[str] = frozenset({"cut"})
+
+# The wave-5 container the budget's arithmetic is actually about.
+#
+# `storyatom.budget` spends three quarters of the budget on beats and expects a
+# third of those to earn a second picture. That decomposition is film-shaped and
+# it does not survive being renamed: under comic a `panel_` IS the drawn image —
+# the frame band is 1–1 and says so — so three quarters of the budget in panels
+# would contradict the identity the band states, and under trailer there is no
+# wave 5 at all. So the allowance is derived for `beat_` and for nothing else,
+# and the other scopes are told that rather than handed a number bent to fit.
+_ALLOWANCE_CONTAINER = "beat"
 
 
 def _band_label(name: str, scope: "ScopePolicy") -> str:
@@ -462,12 +504,167 @@ class ScopePolicy:
 
 @dataclass(frozen=True)
 class RunPolicy:
-    """Resolved freedom x scope for one run."""
+    """Resolved freedom x scope for one run, and the budget it was submitted with."""
 
     freedom: FreedomPolicy
     scope: ScopePolicy
     project: str = ""
     run: str = ""
+    # The integer the job carried, and the ONLY thing stored about the budget.
+    # The band is derived from it on every read rather than kept beside it: a
+    # stored floor and a stored ceiling are two more values that can disagree
+    # with the number they came from, and `storyatom.budget.derive` is cheap,
+    # total and already tested. Zero means no budget was submitted, which is the
+    # same state as never having had the field.
+    frame_budget: int = 0
+
+    # ---- the budget ----------------------------------------------------
+
+    @property
+    def budget(self) -> Budget | None:
+        """The derived band, or None where the job submitted no budget.
+
+        `None` rather than a zeroed `Budget`, because every caller has to branch
+        on "was one set" anyway and a zeroed band renders as `0–0`, which reads
+        as a cap of nothing rather than as no cap at all.
+        """
+        if self.frame_budget <= 0:
+            return None
+        return derive_budget(self.frame_budget)
+
+    def superseded_bands(self) -> tuple[str, ...]:
+        """Which bands the frame budget takes over, in the scope's own band order.
+
+        Empty where no budget was submitted, so the bands govern unchanged.
+
+        A band is superseded when it states the quantity the budget states —
+        rendered pictures — and only then. Two of them can:
+
+        * `frame` where its ceiling is above one. Under the film scopes that band
+          says one moment may take one to three pictures and the budget says one
+          picture per moment plus the earned second. Same quantity, two numbers.
+          Where the ceiling is one it is an identity rather than a range — a
+          `panel_` IS the drawn image — and the budget claims nothing against it,
+          so it is kept and the budget's own text defers to it.
+        * `cut`, which counts shots for the whole cut, and a shot is one picture.
+
+        Nothing else here counts pictures, so nothing else is touched.
+
+        One band is superseded for a different reason and it is the `beat`. It
+        does not count pictures; it counts **beats in one scene**, which is
+        exactly the quantity `Budget.beats_per_scene` states, so a budgeted run
+        would otherwise hand `beat_agent` two answers to the one question it is
+        capped on. The band goes and the allowance in its scene slice is the only
+        statement of it left.
+        """
+        if self.budget is None:
+            return ()
+        out: list[str] = []
+        for name, band in self.scope.bands.items():
+            if name == "frame":
+                if band.ceiling > 1:
+                    out.append(name)
+            elif name == _ALLOWANCE_CONTAINER:
+                if self.allows_beat_budget():
+                    out.append(name)
+            elif name in _PICTURE_TOTAL_BANDS:
+                out.append(name)
+        return tuple(out)
+
+    # ---- the allowance -------------------------------------------------
+
+    def allows_beat_budget(self) -> bool:
+        """Whether this scope's wave 5 is the tier the budget's arithmetic caps.
+
+        True for the film scopes, whose wave-5 container is `beat_`. False for
+        comic, where the wave-5 unit is the drawn image itself, and for trailer,
+        which has no wave 5 to hand an allowance to.
+        """
+        return (
+            self.budget is not None
+            and self.scope.wave5_container == _ALLOWANCE_CONTAINER
+        )
+
+    def beat_allowance(self, scenes: int) -> float:
+        """This run's per-scene beat allowance, or 0.0 where there is none.
+
+        `scenes` is the count wave 4 **actually made**, read back out of the graph
+        at wave 5. It is never predicted and never taken from the scene band: how
+        a story divides is `scene_agent`'s judgment, and a divisor guessed ahead
+        of it would produce an allowance that no scene in the piece is a share of.
+        """
+        if not self.allows_beat_budget():
+            return 0.0
+        assert self.budget is not None
+        return self.budget.beats_per_scene(scenes)
+
+    def beat_allowance_block(self, scenes: int) -> str:
+        """The wave-5 fan-out call's own cap — segment 9, and only segment 9.
+
+        Empty where no budget was submitted, where the scope's wave 5 is not the
+        tier this budget caps, or where wave 4 made no scenes at all. An empty
+        string is how a caller says *print nothing*: an allowance of zero rendered
+        as a number reads as a cap of nothing rather than as no cap.
+
+        It is not in `directive_block` and it must not be. Segment 2.5 is inside
+        the cached prefix that every call of a fan-out has to hash identically,
+        and this figure is only knowable once wave 4 has closed — so it goes where
+        per-call material goes, beside the scene it is an allowance for.
+        """
+        allowance = self.beat_allowance(scenes)
+        if allowance <= 0:
+            return ""
+        assert self.budget is not None
+        budget = self.budget
+        return "\n".join(
+            [
+                f"## YOUR BEAT ALLOWANCE FOR THIS SCENE — about {allowance:.0f} beats",
+                "",
+                "**This is the only cap in this system and it is yours.** The division "
+                "is printed so you can check it:",
+                "",
+                f"- {budget.frame_budget} frames x {budget.beat_share:g} = "
+                f"**{budget.beats_total} beats** for the whole piece.",
+                f"- Wave 4 cut **{scenes} scenes**. "
+                f"{budget.beats_total} / {scenes} = **{allowance:.1f} beats** for this "
+                f"one.",
+                f"- The divisor is the scene count wave 4 **actually made**, counted out "
+                f"of the graph after wave 4 closed. Not a prediction, not the scene band, "
+                f"not a figure chosen to make the arithmetic come out.",
+                f"- What comes back out: wave 6 draws **one frame per beat, plus a second "
+                f"only where the moment earns one**, so the {budget.beats_total} beats "
+                f"come to about {budget.frames_expected} pictures across the piece and "
+                f"the {allowance:.0f} you write here come to about "
+                f"{allowance * (1.0 + budget.emphasis_share):.0f}. That is the whole "
+                f"chain: frames bought beats, the scenes divided them, and the beats buy "
+                f"the frames back. Nothing in it is a second cap on you.",
+                "",
+                "**It is an allowance for this scene and an average across the piece, "
+                "never a quota.** The arithmetic divided evenly because it has no way to "
+                "know which scene is which — it knows how many scenes there are and "
+                "nothing whatever about what happens inside them. A scene the story "
+                "turns on earns more than its share and an incidental one earns less, "
+                "and the two cancel across the piece rather than inside your call. You "
+                "cannot take that average yourself: the other scenes are being authored "
+                "at this moment by calls you cannot see. Open this one out at the weight "
+                "it actually carries and let the average be whatever the piece comes to.",
+                "",
+                "**The failure this names is a piece that comes out flat while sitting "
+                "inside every number it was given.** Spend the allowance evenly across "
+                "scenes of very different weight and every scene lands on its share, "
+                "every beat is individually defensible, the run reports clean — and the "
+                "moment the story turns on got exactly as much room as the man crossing "
+                "the yard. The same amount of room is what *not important* looks like "
+                "once the pictures are drawn, and nothing downstream can see it: a band "
+                "counts containers and this is a distribution inside them.",
+                "",
+                "Coming in over it or under it is reported after the run and never "
+                "repaired. Nothing counts you against it while you write and nothing "
+                "trims a list that runs past it. It bounds how finely you open this "
+                "scene; it never bounds whether you reach the end of it.",
+                "",
+            ]
+        )
 
     # ---- the one gate the tier holds -----------------------------------
 
@@ -594,15 +791,28 @@ class RunPolicy:
 
     # ---- prompt surface ------------------------------------------------
 
-    def _frame_cost_line(self, frames: Band | None) -> str:
+    def _frame_cost_line(self, frames: Band | None, *, superseded: bool = False) -> str:
         """Where cost is decided, said in the terms this medium actually uses.
 
         This line used to read *each one becomes exactly one rendered frame*, and
         under film that is now false. What survives the correction is the part
         that was doing the work: the `frame_unit` is still the lever, because
         every one of them buys pictures. It is no longer the count of them.
+
+        Where a frame budget has superseded the frame band, this line stops
+        quoting a ceiling and points at the budget instead. It is the sentence
+        most likely to become the second answer: it names the unit, it names the
+        cost, and it used to name the number as well.
         """
         unit = f"`{self.scope.frame_unit}_`"
+        if superseded:
+            return (
+                f"- The {unit} is the expensive unit, and it is not the same thing as a "
+                f"frame. Each one buys at least one rendered frame downstream. **How "
+                f"many it buys is stated once, under the frame budget below, and "
+                f"nowhere else** — this line does not restate it and the band above no "
+                f"longer holds it. Spend {unit} on moments that earn a picture."
+            )
         if frames is None or frames.ceiling <= 1:
             return (
                 f"- The {unit} is the expensive unit: each one is exactly one "
@@ -618,6 +828,296 @@ class RunPolicy:
             "picture count itself. Spend them on moments that earn a picture."
         )
 
+    def _budget_lines(self, *, source_rows: int) -> list[str]:
+        """The frame budget section, or nothing at all where none was submitted.
+
+        Everything the budget has to say is here, in one section, and every other
+        surface that could have said part of it defers to this one. That is the
+        whole arrangement: `superseded_bands` empties the band lines that would
+        have claimed the same quantity, `_frame_cost_line` stops quoting a
+        ceiling, and this is where the number lives.
+
+        **The cap and the expectations are typographically different on purpose.**
+        The cap is the wave-5 allowance and it is stated as a cap. What every
+        other tier is told is stated as an expectation, with the sentence that
+        says so ahead of the figures rather than after them — an agent that reads
+        "about 75 story events" and then reads "this is not a limit" has already
+        read a limit. They are told the arithmetic at all because an agent that
+        knows the shape it sits inside can tell when it is about to break it, and
+        the alternative — silence everywhere but wave 5 — is what produced a piece
+        with the emphasis frame never once switched on.
+
+        **The allowance itself is not printed here.** Its divisor is the scene
+        count wave 4 actually made, which nothing knows while this block is being
+        composed, and this block is inside the cached prefix. The figure reaches
+        the one call that spends it through `beat_allowance_block`, at segment 9.
+        """
+        budget = self.budget
+        if budget is None:
+            return []
+        scope = self.scope
+        unit = scope.frame_unit
+        noun = _FRAME_UNIT_NOUNS.get(unit, unit)
+
+        lines = [
+            f"## THE FRAME BUDGET — {budget.frame_budget} frames (submitted with this job)",
+            "",
+            "One number was submitted with this job. It binds in exactly one place, "
+            "and you read which place before you read the figures.",
+            "",
+        ]
+        lines.extend(self._budget_cap_lines(budget))
+        lines.extend(self._budget_chain_lines(budget))
+        # Gated on the same condition as the chain and the decomposition. It
+        # states a density in BEATS, and on a scope this arithmetic buys no beats
+        # for, `_budget_cap_lines` has just said in as many words that the budget
+        # caps nothing here and there is no wave-5 beat to buy. Printing a
+        # rows-per-beat grain underneath that was a figure about a tier the scope
+        # does not have, closing on "beats are spent per scene" for a medium with
+        # neither — and it read as authoritative because every other line in the
+        # section is.
+        if self.allows_beat_budget():
+            lines.append(self._budget_rate_line(budget, source_rows))
+        lines += [
+            "- **The cap is not on the index at wave 3.** `chrono_agent` has no ceiling "
+            "and never has: it indexes the motion of the story end to end, and every row "
+            "of the source falls inside some event's extent. A cap there would be a "
+            "number nobody could spend honestly — an agent sweeping a manuscript cannot "
+            "see how much source is left when it writes its tenth bullet — and a cap on "
+            "an index is satisfiable by indexing the first half of the source and "
+            "abandoning the second. A truncated index looks exactly like a finished one, "
+            "and nothing downstream can reach for material that was never indexed at all.",
+            "",
+            "### What the budget expects at the other tiers — expectation, never a limit",
+            "",
+            "**Nothing under this heading is a cap.** You are handed no number to stop "
+            "at. Nothing counts your output against these figures, nothing trims a list "
+            "that goes past them, and no run fails for missing them. They are here so "
+            "that you can tell when you are about to break the arithmetic you sit "
+            "inside — not so that you can write toward them.",
+            "",
+            f"- `chrono_agent`, at wave 3: about **{budget.story_events}** `chr_` for a "
+            f"source of this kind, because the motion of a story is stable and small and "
+            f"does not scale with how many pictures somebody ordered. That total is a "
+            f"consequence of the unit applied evenly, never a target, and three measured "
+            f"runs of one 1,503-row source came in at 22, 27 and 18.",
+        ]
+        lines.extend(self._budget_decomposition_lines(budget))
+        lines.append(self._budget_emphasis_line(unit, noun))
+        lines.extend(self._budget_identity_lines(budget, unit, noun))
+        lines += [
+            "",
+            "- **The budget is a target and it is never a gate.** The piece lands near "
+            "it, not on it. No code anywhere fails a run, truncates a list, merges a "
+            "node or renumbers anything to make a total come out. If your honest answer "
+            "misses this budget, hand back the honest answer: the miss is reported "
+            "after the run and it is never repaired.",
+            "",
+        ]
+        return lines
+
+    def _budget_cap_lines(self, budget: Budget) -> list[str]:
+        """Where this budget actually binds, said before any figure is read.
+
+        One tier is capped and the sentence names it, the agent that holds it and
+        the shape the cap arrives in. Every other agent reads this and learns that
+        nothing in the section is a limit on it — which is the whole reason the
+        cap moved off the index in the first place, and a run whose chrono call
+        went looking for a number found the scene band instead.
+
+        Where the scope's wave 5 is not the tier this arithmetic caps, that is
+        stated rather than the figure being bent to fit. The trailer authors its
+        images at wave 4 from the index directly and has no wave 5 at all; the
+        comic's wave-5 unit is the drawn image itself, banded 1–1, and three
+        quarters of a frame budget in panels would contradict that identity.
+        """
+        scope = self.scope
+        if not self.allows_beat_budget():
+            return [
+                f"- **This budget caps nothing on this scope.** Its arithmetic buys "
+                f"beats at wave 5, and `{scope.name}` has no wave-5 beat to buy — "
+                + (
+                    f"`{scope.wave4_agent}` authors the images directly from the index "
+                    f"at wave 4."
+                    if scope.wave5_agent is None
+                    else f"`{scope.wave5_agent}` authors `{scope.wave5_container}_`, "
+                    f"which on this medium *is* the drawn image and is banded as one."
+                )
+                + " No agent on this run is handed a number by this budget. Everything "
+                "below is the shape the piece is expected to land in, and none of it is "
+                "a limit on you.",
+            ]
+        return [
+            f"- **The cap is on `beat_`, at wave 5, and it is `{scope.wave5_agent}`'s — "
+            f"one allowance per scene.** This budget buys **{budget.beats_total} beats** "
+            f"for the whole piece; wave 4 divides them by the scenes it actually cuts, "
+            f"and each wave-5 call is handed its own share in its scene slice. **That is "
+            f"the only cap this budget sets.** No other agent in this system is handed a "
+            f"number by it, and if you are not `{scope.wave5_agent}` then nothing in this "
+            f"section is a limit on you.",
+            "- **It is there rather than at wave 3 because it is the only cap an agent "
+            "can hold itself to.** A per-scene allowance is spent inside one call, over "
+            "one scene, by an agent that can see the whole of it. A global cap on an "
+            "index is a number its agent can only guess against.",
+        ]
+
+    def _budget_chain_lines(self, budget: Budget) -> list[str]:
+        """The whole derivation on one line, so it can be checked rather than trusted.
+
+        Three steps and a reader can follow all three: the budget buys beats, the
+        beats divide by the scenes wave 4 cut, and the beats buy back the frames
+        the budget started from. Printing the arithmetic is what makes the middle
+        step legible as the only cap — a figure that arrives alone reads as a rule
+        somebody imposed, and a figure that arrives with its division reads as a
+        consequence the agent can check.
+
+        **The middle step is the one that cannot be printed here.** Its divisor is
+        a scene count that does not exist while this block is composed, and this
+        block is inside the cached prefix. So the step is named and its value is
+        not, and `beat_allowance_block` states the value in the one call that
+        spends it.
+
+        Nothing is printed at all where the scope's wave 5 is not the tier this
+        arithmetic buys. `_budget_cap_lines` has already said the budget caps
+        nothing there, and a chain deriving beats for a medium that authors none
+        would be arithmetic about a tier the run does not have.
+        """
+        if not self.allows_beat_budget():
+            return []
+        return [
+            f"- **The chain, end to end — check it rather than take it.** "
+            f"{budget.frame_budget} frames x {budget.beat_share:g} = "
+            f"{budget.beats_total} beats for the whole piece. Those "
+            f"{budget.beats_total} divided by the scenes wave 4 actually cuts is "
+            f"one scene's allowance, which is the cap named above and the only one. "
+            f"Then wave 6 draws one frame per beat plus a second where a moment "
+            f"earns it, so {budget.beats_total} beats x "
+            f"(1 + {budget.emphasis_share:.2f}) is about "
+            f"**{budget.frames_expected} frames** back out — the number this budget "
+            f"started from. The middle step is the one no figure can be printed for "
+            f"here: its divisor is a scene count that does not exist yet, and it is "
+            f"stated in the wave-5 call that spends it, in that call's own scene "
+            f"slice.",
+        ]
+
+    def _budget_rate_line(self, budget: Budget, source_rows: int) -> str:
+        """The budget turned into a grain the piece can be read against.
+
+        Not a cap and not a rate anybody holds themselves to mid-sweep: the beats
+        are spent per scene and the scenes are not cut yet when this is composed.
+        It is the density the budget implies over a source of this length, and it
+        is here so an agent can tell what size of piece it is inside.
+
+        Where the source length is not known, no figure is stated. A rate computed
+        from a row count of zero is a rate of zero, and a figure that is wrong
+        reads exactly like a figure that is right.
+        """
+        if source_rows <= 0:
+            return (
+                "- **The grain is not stated here**, because the row count of the source "
+                "was not resolved when this block was composed. Read the length off the "
+                "source above if you need it."
+            )
+        rows_per_beat = budget.rows_per_beat(source_rows)
+        return (
+            f"- **The grain that implies.** {source_rows:,} rows of source over "
+            f"{budget.beats_total} beats is about one beat every "
+            f"**{rows_per_beat:.1f} rows**. That is the density of the finished piece, "
+            f"not a spacing anybody writes to: beats are spent per scene, and a scene the "
+            f"story turns on runs finer than that figure while an incidental one runs "
+            f"coarser."
+        )
+
+    def _budget_decomposition_lines(self, budget: Budget) -> list[str]:
+        """What each remaining tier is told the budget assumed of it.
+
+        The wave-5 line is the decomposition — how many beats one `chr_` opens
+        into — and it is deliberately not a total: the total is the cap, it is
+        stated above, and it reaches wave 5 divided by scene rather than whole.
+
+        Where the scope has no wave 5, or has one this arithmetic does not cap,
+        `_budget_cap_lines` has already said so and there is nothing to add.
+        """
+        if not self.allows_beat_budget():
+            return []
+        agent = self.scope.wave5_agent
+        return [
+            f"- `{agent}`, at wave 5: about **{budget.events_per_story_event} beats per "
+            f"`chr_`** — one indexed movement of the story opens into that many turns on "
+            f"average. It is an average and not a ratio to apply: `they dance` over "
+            f"twenty-nine rows opens into four beats and an announcement of the same "
+            f"width opens into ten, because what turned is what buys a beat.",
+        ]
+
+    def _budget_identity_lines(
+        self, budget: Budget, unit: str, noun: str
+    ) -> list[str]:
+        """The budget restated in the medium's own noun, where a band was deleted.
+
+        Under comic and trailer a frame and a `{unit}_` are the same thing, so
+        the frame budget IS the piece's total count of them. Saying so is not a
+        second cap at a second tier — it is the one number this section already
+        carries, spelled in the noun the agent writing them uses.
+
+        **It is printed only where supersession took a whole-piece picture count
+        away, and never anywhere else.** That is the entire job it has. The
+        trailer's `Shots in the whole cut` band is deleted from the list above and
+        the deletion points down here; if this section then never named a shot
+        count, the payload would have taken a number away and put none in its
+        place, which is worse than the two answers supersession exists to prevent.
+
+        The comic is the case that shows why the condition has to be supersession
+        and not the 1–1 band alone. Nothing is superseded there — a `panel_` is
+        banded per page and no band ever stated a whole-issue total — so this line
+        would put a number in that nothing had removed, on the one medium where a
+        panel and a frame are least distinguishable, beside a section that has
+        already said this budget caps nothing on this scope. The heading names the
+        budget, so nothing is lost by staying quiet here.
+        """
+        frames = self.scope.bands.get("frame")
+        if frames is None or frames.ceiling > 1:
+            return []
+        if not (set(self.superseded_bands()) & _PICTURE_TOTAL_BANDS):
+            return []
+        return [
+            f"- **On this medium a frame and a `{unit}_` are the same object, so this "
+            f"budget is also the piece's whole {noun} count: {budget.frame_budget}.** "
+            f"That is the target the budget names and it is still not a gate — you are "
+            f"not stopped at it, nothing counts you against it while you write, and a "
+            f"piece that honestly needs more of them ships with more of them.",
+        ]
+
+    def _budget_emphasis_line(self, unit: str, noun: str) -> str:
+        """What `frame_agent` is told, in the terms its own medium uses.
+
+        Two mediums and two sentences, because a `panel_` and a `cut_` ARE the
+        drawn image: there is no gap between the moment and the picture for a
+        second frame to sit in, so the emphasis buys a second unit there and the
+        unit's own band already counts it. Telling a comic to draw a second frame
+        of one panel would contradict the identity the frame band states, and the
+        budget does not get to do that.
+        """
+        frames = self.scope.bands.get("frame")
+        if frames is not None and frames.ceiling <= 1:
+            return (
+                f"- `frame_agent`, at wave 6: **exactly one frame per `{unit}_`** — a "
+                f"{noun} is the picture itself, so there is no gap between the moment and "
+                f"the picture for a second frame to sit in. Where a moment earns a "
+                f"second picture on this medium, that picture is a second `{unit}_`, "
+                f"authored upstream, and it is counted there."
+            )
+        return (
+            f"- `frame_agent`, at wave 6: **one frame per `{unit}_`**, plus a second "
+            f"only where the moment earns one. Three things earn it and nothing else "
+            f"does: an action that has to be emphasised, like picking up or putting "
+            f"down something the story turns on; a reaction that wants a single shot of "
+            f"a portrait; an emotional showcase held close. The run before this budget "
+            f"existed drew 377 frames over 378 events — not one moment in a whole piece "
+            f"was judged worth a second picture, under a band that permitted three. "
+            f"That is the mechanism this expectation exists to switch on. It is a "
+            f"judgement you make at one moment, never a quota you fill."
+        )
+
     def directive_block(self, *, source_rows: int = 0) -> str:
         """The RESOLVED RUN POLICY text, injected as part of segment 7.
 
@@ -625,10 +1125,17 @@ class RunPolicy:
         it cannot reason about mid-scene. `source_rows` defaults to zero so the
         contract's no-argument call resolves the freedom-scaled bands; passing the
         real row count also applies the source-size lift on the floor.
+
+        **A run with no frame budget produces exactly the block it always did.**
+        Every budget line below is inside a branch on `self.budget`, which is None
+        unless a job submitted an integer, so the no-budget payload is unchanged
+        byte for byte — including its hash, which is the property the wave runner
+        stops the run over.
         """
         freedom = self.freedom
         scope = self.scope
         resolved = self.bands(source_rows=source_rows)
+        superseded = set(self.superseded_bands())
 
         lines: list[str] = [
             "# RESOLVED RUN POLICY (binding)",
@@ -647,6 +1154,16 @@ class RunPolicy:
             "## Density band (a contract you hold yourself to, not a token budget)",
         ]
         for name, band in resolved.items():
+            if name in superseded:
+                # The number is deleted here rather than repeated with a caveat.
+                # A reader who sees two figures for one quantity picks one, and
+                # which one they pick is not a thing this module gets to decide.
+                lines.append(
+                    f"- {_band_label(name, scope)}: **superseded by the frame budget "
+                    f"below**, which is the only statement of that number on this run. "
+                    f"Do not hold yourself to the band this scope declares for it."
+                )
+                continue
             lines.append(
                 f"- {_band_label(name, scope)}: **{band.floor}–{band.ceiling}**"
             )
@@ -658,16 +1175,36 @@ class RunPolicy:
             "expecting it to be trimmed for you. Nothing downstream deletes your "
             "work and nothing counts it for you; an over-long list ships exactly as "
             "you wrote it, with your name on it.",
-            self._frame_cost_line(resolved.get("frame")),
+            self._frame_cost_line(
+                resolved.get("frame"), superseded="frame" in superseded
+            ),
             "- The band is the density contract. Do not trade it for brevity, and do "
             "not exceed it to seem thorough.",
             "",
+        ]
+        lines += self._budget_lines(source_rows=source_rows)
+        lines += [
             "## The band governs authored containers only",
             "- Nothing above is a band on a reading. If your output is an index, an "
             "extract or a registry of what the source contains, **you have no "
             "ceiling**: continue until the source is covered and then say you are "
             "done. A ceiling on an index is a licence to drop, and a truncated index "
             "looks exactly like a finished one.",
+            # Three chrono runs submitted with no budget took the scene band as
+            # their own cap, divided the source by it, held the rate and reported
+            # it back as a cap they had been given. This disclaimer was already
+            # here and was not enough: it said what the band is not, after four
+            # imperative lines saying what to do about it, and left the reader to
+            # work out which of those four still applied. It now cancels them by
+            # name, and says what to do with a number addressed to somebody else.
+            "- **So the lines above about counting before you close and merging "
+            "or cutting until the list fits do not reach you**, and neither does "
+            "the floor. Every figure in that band counts an authored container — "
+            "scenes, beats, events, frames — and none of them is a count of what "
+            "an index holds. Applied to an index they merge away material the "
+            "source contains, and no wave below reads the source again to notice "
+            "it went. A number addressed to another agent is not a cap you can "
+            "adopt, divide by, hold a rate against, or report having held.",
             "",
             "## The unit of the index (chrono_agent's grain — a logic, never a limit)",
             f"- {scope.event_grain_directive}",
@@ -834,9 +1371,23 @@ SCOPES: dict[str, ScopePolicy] = {
         name="full-feature",
         medium="feature film, exhaustive coverage",
         act_shape=("setup", "confrontation", "escalation", "climax", "resolution"),
+        # This read "if two things could be shown in different shots, they are two
+        # events — prefer the finer reading", which is panel granularity stated as
+        # policy: it made the SHOT the test for what one bullet is, at the wave
+        # that indexes motion and does not know what a shot is. It arrived below
+        # the role prompt in the payload and contradicted it. A scope directive
+        # may set the RESOLUTION the motion is read at; it may not redefine the
+        # unit, and the unit is one movement.
         event_grain_directive=(
-            "One event is any discrete change of state. If two things could be shown "
-            "in different shots, they are two events — prefer the finer reading."
+            "One event is one movement of the story — what someone does, from where "
+            "it starts to where it stops. This scope reads that unit at its finest "
+            "resolution: every distinct movement the source contains is indexed in "
+            "its own right, and nothing folds into a neighbour for being small or "
+            "quiet. Finer than a movement is not this wave's resolution. How many "
+            "turns are inside one, and how many pictures those turns take, are "
+            "answered downstream by `beat_agent` and then `frame_agent`, off the "
+            "bullet you write — so a movement is not two movements because it could "
+            "be shown in two shots."
             + _GRAIN_RULE
         ),
         segmentation_directive=(
@@ -862,9 +1413,13 @@ SCOPES: dict[str, ScopePolicy] = {
             "scene": Band(floor=16, ceiling=120),
             "beat": Band(floor=5, ceiling=20),
             "evt": Band(floor=2, ceiling=6),
-            # An event is what happens; a frame is a picture of it. Exhaustive
-            # coverage is the whole point of this scope, so the moments that want
-            # a wide, a detail and a reaction should get all three.
+            # An event is what happens; a frame is a picture of it. The floor is
+            # the real instruction — every event is drawn — and the ceiling is a
+            # hard stop rather than an allowance: `frame_agent` writes ONE picture
+            # per event and a second only where one of three named conditions is
+            # met, and calls a third picture of one moment sampling rather than
+            # choosing. Exhaustive coverage is this scope's point and it is reached
+            # by indexing every movement, not by photographing each one three ways.
             "frame": Band(floor=1, ceiling=3),
         },
         floor_per_100_rows={"scene": 2.0},
@@ -907,9 +1462,9 @@ SCOPES: dict[str, ScopePolicy] = {
             "scene": Band(floor=24, ceiling=70),
             "beat": Band(floor=5, ceiling=14),
             "evt": Band(floor=2, ceiling=5),
-            # Schedulable discipline reaches coverage rather than the number: a
-            # unit still shoots the master, the insert and the reaction on the
-            # moment that needs them, and most moments need one picture.
+            # Schedulable discipline reaches coverage rather than the number, and
+            # most moments need one picture. The ceiling is the same hard stop as
+            # under full-feature: one frame per event, plus the earned second.
             "frame": Band(floor=1, ceiling=3),
         },
         floor_per_100_rows={"scene": 1.4},
@@ -954,9 +1509,10 @@ SCOPES: dict[str, ScopePolicy] = {
             "beat": Band(floor=4, ceiling=10),
             "evt": Band(floor=2, ceiling=4),
             # A short has fewer events than any other film scope and leans hardest
-            # on how each one is shown, so the headroom matters most here. It is
-            # still headroom: the economy is in what happens, not in refusing a
-            # moment its second picture.
+            # on how each one is shown, so the earned second fires most often here.
+            # It is still earned one moment at a time: the economy is in what
+            # happens, not in refusing a moment its second picture — and not in
+            # giving every moment one either.
             "frame": Band(floor=1, ceiling=3),
         },
         floor_per_100_rows={"scene": 0.6},
@@ -974,9 +1530,21 @@ SCOPES: dict[str, ScopePolicy] = {
         name="comic",
         medium="comic book — the page is the unit of composition, the panel is the moment",
         act_shape=("cold open", "rising sequence", "page-turn reveal", "cliffhanger"),
+        # This read "one event is a moment a single panel could hold", which made
+        # the drawn image the definition of a bullet at the wave that indexes
+        # motion. Drawability is a wave-5 question on this medium — `panel_agent`
+        # authors the drawn images and its role prompt already owns the test — so
+        # what survives here is the RESOLUTION: read the motion at the grain a page
+        # can be cut from, and index the movement rather than the picture.
         event_grain_directive=(
-            "One event is a moment a single panel could hold. Prefer moments with a "
-            "legible picture." + _GRAIN_RULE
+            "One event is one movement of the story, read at the resolution a page "
+            "is cut from: what someone does, from where it starts to where it stops, "
+            "told so that there is something in it to see. Prefer the movement you "
+            "can point at over the one you can only summarise. Whether a moment "
+            "resolves to exactly one drawing is `panel_agent`'s question, asked "
+            "downstream with the whole page in view, and not a test your bullet has "
+            "to pass — index the motion and let the page be composed out of it."
+            + _GRAIN_RULE
         ),
         segmentation_directive=(
             "Segment into pages. Each page is composed as a whole and ends on a turn. "
@@ -1036,11 +1604,31 @@ SCOPES: dict[str, ScopePolicy] = {
         name="trailer",
         medium="trailer cut — impact per shot, no resolution",
         act_shape=("hook", "promise", "escalation", "button"),
+        # This read "one event is an image worth showing out of context… index what
+        # could be a shot; a moment that could not be a shot simply does not form an
+        # event here". Two faults in one sentence, and it arrived BELOW the role
+        # prompt, so the agent read "a bullet is a thing that happened, not what a
+        # picture contains" and then read a directive making the picture the unit.
+        # The second fault is worse: "does not form an event here" licensed gaps at
+        # the index, against a role prompt whose whole instruction about size is
+        # that every row falls inside some event's extent — and seven probe runs
+        # left between 108 and 1,061 rows unindexed while reporting none. Charge is
+        # real on this scope and it belongs to the LINE; it is not a bullet's
+        # permission to exist.
         event_grain_directive=(
-            "One event is an image worth showing out of context. Read the whole source "
-            "at this unit and index what could be a shot; a moment that could not be a "
-            "shot simply does not form an event here, and selection proper happens later, "
-            "in the cut." + _GRAIN_RULE
+            "One event is one movement of the story — what someone does, from where "
+            "it starts to where it stops — and what the line names is the visible "
+            "turn inside it, the thing that changes where somebody can see it "
+            "change. This scope reads that unit at its finest resolution, for a "
+            "reason no other scope has: the cut goes straight from this index to "
+            "the images, with no later wave that opens a movement out, so a turn "
+            "folded into a neighbour here is one nothing downstream can ever show. "
+            "Charge is a test on what you write in the line and never on the "
+            "bullet's right to exist — a movement is not disqualified for being "
+            "hard to picture, and an indexed moment the cut never uses costs the "
+            "piece nothing, while one you left out cannot be recovered. Selecting "
+            "is `cuts_agent`'s work at wave four, done off the bullets you wrote."
+            + _GRAIN_RULE
         ),
         segmentation_directive=(
             "SELECT, do not cover. Segment by the movements of the cut — hook, promise, "
@@ -1133,23 +1721,61 @@ def resolve_scope(key: str | None) -> ScopePolicy:
     return SCOPES[normalized]
 
 
+def resolve_frame_budget(value: object) -> int:
+    """Read a submitted frame budget as the integer it is. Never a guess.
+
+    Absent, blank or None is zero, which is the state of every run before this
+    knob existed. A value that was set and is not a whole number is reported
+    rather than rounded or ignored: a job submitted with `--frame-budget 4o0`
+    that silently ran uncapped is a run whose size nobody can account for, and it
+    is indistinguishable afterwards from one nobody budgeted.
+
+    A negative budget is refused for the same reason rather than clamped. Zero is
+    accepted and means no budget — `budget.derive` reads it that way too.
+    """
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return 0
+    if isinstance(value, bool):
+        raise ValueError(f"frame_budget is a count of frames, not {value!r}")
+    try:
+        budget = int(str(value).strip())
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"frame_budget {value!r} is not a whole number of frames. It is the one "
+            f"integer that decides how big the piece is, so it is refused here rather "
+            f"than dropped — a run that quietly ignored it is indistinguishable "
+            f"afterwards from a run nobody budgeted."
+        ) from exc
+    if budget < 0:
+        raise ValueError(
+            f"frame_budget {budget} is negative. Zero, or no value at all, is how a "
+            f"run says it has no budget; a negative one says nothing."
+        )
+    return budget
+
+
 def resolve_policy(
     freedom: str | None,
     scope: str | None,
     *,
     project: str = "",
     run: str = "",
+    frame_budget: object = 0,
 ) -> RunPolicy:
-    """Resolve one run's freedom x scope.
+    """Resolve one run's freedom x scope, and the budget it was submitted with.
 
     Source size is not resolved here. It reaches a band through
     `RunPolicy.band(..., source_rows=...)`, because the row count belongs to the
     grid and a policy that carried a copy of it would be a second answer to the
     same question.
+
+    `frame_budget` defaults to zero, so every existing call site resolves the
+    policy it always resolved.
     """
     return RunPolicy(
         freedom=resolve_freedom(freedom),
         scope=resolve_scope(scope),
         project=project,
         run=run,
+        frame_budget=resolve_frame_budget(frame_budget),
     )

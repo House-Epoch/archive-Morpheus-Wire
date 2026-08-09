@@ -2,7 +2,7 @@
 aliases: [states agent, states_agent, appearance states, wardrobe lens, state_]
 tags: [type/agent, project/story-atom, plan/v1.5, wave/3.5]
 created: 2026-08-08
-updated: 2026-08-08
+updated: 2026-08-09
 wave: 3.5
 kind: compose
 namespace: state_
@@ -24,7 +24,12 @@ Wave 3.5. Grouped, parallel with arc, viewer and movement. Authors every appeara
 
 Answers **what is this person wearing at each moment the story visibly changes them**. The wardrobe, the condition it and they are in, and why. One entry per appearance, each nested under an `age_` and attached to exactly one person. Never the body underneath — that was described twice before this lens ran, and this lens does not describe it a third time.
 
-The boundary with [[cast_agent]] is exact and both prompts state it. Cast declares the state **names** — *off duty*, *in the rain*, *after the fire* — the cause in a phrase, and which `age_` each hangs under. This lens writes each one out in full. Nothing new is declared; the list is fixed at wave 2 and this lens honours it.
+> [!important] A `state_` is a difference in physical appearance, and nothing else
+> A wig on, a jacket off, a swimsuit, dressed for work, soaked through, in armour, hair cut. It is what a renderer needs in order to draw the same person differently. It is **not** an emotional state, **not** an activity and **not** a position in a room: [[blocking_agent]] owns where somebody stands, [[movement_action_agent]] owns what they are doing, [[arc_agent]] and the dialogue own what they feel, and none of the three changes the drawing. The test is asked of the picture — **if the person's appearance would be identical, it is not a state** — and two entries differing only in mood or only in location are one state. Stated here, in [[cast_agent]] where the names are declared, and in [[state_tracker_agent]] where they are pinned; the three have to agree or the namespace means something different at each wave.
+
+The boundary with [[cast_agent]] is exact and both prompts state it. Cast declares the state **names** — *high forest party*, *in the rain*, *after the fire* — the cause in a phrase, and which `age_` each hangs under. This lens writes each one out in full. Nothing new is declared; the list is fixed at wave 2 and this lens honours it.
+
+That rule now cuts both ways. Where cast hands over two names that are the **same appearance** — the live run's *at the rail above the party* and *at the Twin Moon Falls overlook*, one character, one set of clothes — this lens cannot merge them, delete one, or invent a difference to justify both. It writes both, honestly, and says in the second `cause` that it is the first appearance at another moment. Two entries whose wardrobe and condition come out word for word identical is the readable form of a wave-2 mis-declaration; smoothing them into two distinct outfits is what buries it, and that is the costume-range failure entered through a different door.
 
 A state now also records **which of the three sources dressed it**, in `dress_source`. That distinction stays readable for the rest of the pipeline: a wardrobe lifted from a register is a different kind of claim from one the page supplied, and the difference should never have to be reconstructed by inspection.
 
@@ -69,7 +74,7 @@ The test is one question: **would this still be true of them asleep, clean and u
 | 9 | the slice — the cast list this call covers |
 | 10 | the ask — one line |
 
-**What it actually needs.** `cast_` · `cul_` · `fac_` · `chr_` · the source. `cast_` says whose states these are, which `age_` each nests under, and fixes the list so nothing is invented. `cul_` and `fac_` are the two registers a wardrobe is **lifted** from where the page is silent, which it usually is. `chr_` supplies the events that *cause* states — the squall, the fire, the crossing — and it is the reason the cause field is now a pointer rather than a description. The source is what outranks both registers wherever it actually speaks. `prop_` supports `carried[]` and nothing else here turns on it; `aes_` keeps the wardrobe inside the register the whole piece is made in, because an oilskin in a woodcut and an oilskin in soft realism are different garments.
+**What it actually needs.** `cast_` · `cul_` · `fac_` · `chr_` · the source. `cast_` says whose states these are, which `age_` each nests under, and fixes the list so nothing is invented. `cul_` and `fac_` are the two registers a wardrobe is **lifted** from where the page is silent, which it usually is. `chr_` supplies the events that *cause* states — the squall, the fire, the crossing — and it is the reason the cause field is now a pointer rather than a description. The source is what outranks both registers wherever it actually speaks. `prop_` supports `carried[]` and nothing else here turns on it; `aes_` keeps the wardrobe inside the register the whole piece is made in, because an oilskin under a register where nothing is allowed to shine is not the same garment as an oilskin under one where wet things are the brightest thing in the picture. The register names qualities and never a way of making pictures — see [[aesthetic_agent]] — so this lens takes what is stated and infers no medium behind it.
 
 `spc_` is read for a different reason from the rest: not so a body can be written here, but so the body already written elsewhere is not written again. A kind whose covering *is* its skin has a wardrobe question this lens still has to answer, and answering it correctly starts with knowing what [[species_agent]] already said.
 
@@ -131,17 +136,20 @@ Full grammar: [[Canon and Naming v1.5]].
 
 A `state_` hangs off an `age_` because a person looks different at eight and at forty before wardrobe, weather or injury enter it. Height, build and permanent marks live on the age, written at wave 2 against a `baseline_form` written at wave 1; the coat, the exhaustion and the wet hair live on the state. Mixing them produces a character whose scar is as negotiable as their coat — and, run the other way, a coat as permanent as a scar.
 
-### A state is named for the moment, not for the coat
+### A state is named for the occasion — not for the coat, and not for the spot
 
 The naming rule follows from the narrowing and could not have preceded it. While a state was allowed to describe a person, naming one *the oilskin* was at least honest about what it held. Once a state is **not** a costume — once it is a wardrobe, a cause, and what the last hour did to a surface — a costume name is a name for the wrong thing.
 
-So the slug is the **event or reason the state exists**. That name is always available, because `cause` is already required: a state with no nameable story moment does not exist at all.
+So the slug is the **occasion or event that produced the appearance**. That name is always available, because `cause` is already required: a state with no nameable story moment does not exist at all.
 
 | | |
 |---|---|
-| Good | `state_ren_comes_in_from_rain` · `state_ren_after_the_wall` · `state_ren_dressed_to_petition` |
+| Good | `state_ren_comes_in_from_rain` · `state_ren_after_the_wall` · `state_ren_dressed_to_petition` · `state_bok_high_forest_party` |
 | Bad | `state_ren_oilskin` — names the costume. Two different moments can put someone in the same coat, and then the id cannot tell them apart |
+| Bad | `state_bok_at_the_rail_above_the_party` — names the **spot**, which [[location_agent]] owns and [[blocking_agent]] pins, and makes no claim about appearance at all. Minted for real, across the whole cast, on the live run |
 | Bad | `state_ren_2` — a counter, and [[Canon and Naming v1.5]] forbids disambiguating by number for the same reason `cast_ren_1` is forbidden |
+
+The wording moved from *moment* to *occasion or event that changed how they look*, because *moment* was satisfied by the position names above — the run obeyed the old rule exactly and produced a registry of blocking. The anti-costume half is unchanged; what is added is that a map reference is not a name either.
 
 The payoff is that the **duplicate-appearance** failure becomes visible on sight, with nothing checking it:
 
@@ -168,7 +176,15 @@ Where the source says nothing about dress — and it usually says nothing — th
 
 `dress_source` is what keeps that honest. `stated` means the page said it and the page wins. `cultural` and `factional` mean it was lifted, and the `culture_id` or `faction_id` says from where. [[assistant_agent]]'s gate report can then see exactly where the source was silent, and a STRICT run can be read for how much of its dress was inferred by reading a field rather than scoring anything.
 
-### The third failure: the body, described a third time
+### The third failure: mood written into `condition`
+
+The wrong entry rarely announces itself in the wardrobe slots. It announces itself in `condition`, where *tense across the shoulders because he has not said it yet* sits comfortably beside *stiff at the shoulders because the oilskin has set* and reads exactly like it. One is a drawing; the other is a feeling that looks like one.
+
+Exhaustion belongs in `condition` when it is legible in how somebody stands, and that is the line: legible. Apprehension is not, because it looks like nothing and a picture cannot carry it.
+
+Directive: *every clause of a state has to survive the question — what does this make me draw differently? If the answer is nothing, it belongs to a lens running beside you.*
+
+### The fourth failure: the body, described a third time
 
 The one the narrowing above exists to stop, and the one that reads most like diligence. An entry that opens *tall, broad through the shoulder, dark hair to the jaw* before it gets to the coat looks more complete than one that starts at the coat — and every word of it was already written by [[species_agent]] at wave 1 and [[cast_agent]] at wave 2.
 
@@ -183,7 +199,9 @@ An `xtr_` has exactly one appearance, written into its own entry at declaration,
 ## Must not
 
 - ❌ **describe, infer or restate the body** — build, height, face, skin, limbs, covering, scale, proportion, species traits, hair as a physical fact, any life-stage physiology. [[species_agent]] wrote `baseline_form` at wave 1 and [[cast_agent]] wrote the person and their `age_` at wave 2; a third description written here is the one that gets drawn
-- ❌ name a state for its costume, or with a number — `state_ren_oilskin`, `state_ren_2`. The slug is the moment
+- ❌ name a state for its costume, for where the person is standing, or with a number — `state_ren_oilskin`, `state_bok_at_the_rail_above_the_party`, `state_ren_2`. The slug is the occasion that changed how they look
+- ❌ write a mood, an intention or an activity into `condition` — a clause that changes no drawing belongs to another lens
+- ❌ merge, drop or rename two cast-declared names that turn out to be one appearance — write both and let the duplication show
 - ❌ declare a person, or add a state cast did not name — [[cast_agent]]
 - ❌ record permanent facts — height, build and scars belong on an `age_`, at wave 2
 - ❌ mint any state for an `xtr_` or a `crd_` — the tier exists to forbid exactly that
