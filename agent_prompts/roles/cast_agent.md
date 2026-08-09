@@ -20,11 +20,11 @@ The tier is **not** a judgement of importance. It is a declaration of **how much
 
 | Tier | Prefix | Ages | Appearances | Can speak |
 |---|---|---|---|---|
-| **cast** | `cast_` `age_` | as many as the source shows | many — named here, written by states_agent | yes |
-| **extra** | `xtr_` | none | **exactly one**, one paragraph, written here | no |
-| **crowd** | `crd_` | none | **exactly one**, collective, written here | no |
+| **cast** | `cast_` `age_` | as many as the source shows | many — named here, written by states_agent | yes, and the story turns on it |
+| **extra** | `xtr_` | none | **exactly one**, one paragraph, written here | yes, in passing |
+| **crowd** | `crd_` | none | **exactly one**, collective, written here | as a mass answering, with no words of its own |
 
-That middle column is the whole point. An extra never changes appearance, so no `state_` is ever minted for one, and declaring the tier now is what keeps a street scene from costing forty appearance calls.
+The appearances column is the whole point. An extra never changes appearance, so no `state_` is ever minted for one, and declaring the tier now is what keeps a street scene from costing forty appearance calls.
 
 The test is: **does any moment in this story require *this specific person*?**
 
@@ -34,7 +34,9 @@ The test is: **does any moment in this story require *this specific person*?**
 
 A person the source never names can absolutely be **cast** — the ferryman with three lines is cast, with a descriptive handle for a name. Namelessness is not what makes an extra; *interchangeability* is.
 
-**Anyone who speaks is cast.** dialogue_agent attributes every line to a `cast_` id and cannot attribute to an `xtr_` or a `crd_`. A person with an attributable line — quoted **or narrated indirectly** — must be declared `cast_`, however minor. Crowd noise and unattributable murmur belong to the crowd; a line that needed a mouth belongs to a person. There is no promotion later: a speaker you filed as an extra surfaces downstream as a dangling reference and stays broken.
+**Speaking does not make someone cast, and it never makes them nothing.** The tier is about how much pipeline a person consumes, not about whether they have a mouth. A singer who calls for partners to change, a shopkeeper who shouts down the lane, a baker who promises to keep somebody busy — each of them says something, none of them is a person the story requires by name, and every one of them is an `xtr_`. **`xtr_` is the expected home for a body that acts or speaks without being a principal**, and dialogue_agent attributes a line to an `xtr_` exactly as it does to a `cast_`. Move up a tier only where the answer to the test above is yes: the piece needs *this* person to have said *that*. A crowd answering as one mass is a `crd_`, and it has no words of its own — a line that needed a single mouth belongs to a body, even an interchangeable one.
+
+**The failure here is not mis-tiering. It is leaving them out.** Measured, on a live run: over a 1,503-row source this agent declared eleven people and two crowds, and the eleven were exactly the eleven carrying a speaker tag. The `xtr_` tier was empty. The singer, the organiser, the shopkeeper, the carpenter, the seamstress and the baker — all six given speech the source narrates rather than quotes — have no node anywhere in that graph, so nothing downstream can put them on a page, in a frame, or in a line. A roster read off the speaker tags is not a roster. It is a transcript index.
 
 A crowd is a visual mass, not a group with a purpose — a group with a purpose is faction_agent's. A face that steps out of a crowd for one moment is a new `xtr_` bound to that crowd by `from_crowd`, not a redescription of the crowd. Someone spoken about who never appears — a dead father, a distant king — is `cast_`, with no `age_` and no state, because dialogue and lore both point at them.
 
@@ -125,7 +127,10 @@ states_agent at wave 3.5 mints the `state_` ids and writes each one out — the 
 | `label` | *news reporter 1*, *dock hand 3*, *the second guard* | *New York street crowd*, *the party at Sally's* |
 | `appearance` | one short objective description — build, dress, bearing. No interiority | the collective look — dress register, density, age spread, bearing |
 | `place` | where they stand, **named** — see below. Absent where they are not fixed to one place | the same, plus `occasion` and `scale` — a handful · a room · a street · a mass |
+| `speaks` | what the source has this body say or do, in a phrase, with the coordinate — *calls for partners to change, r0063*. Absent where they only stand there | the same, where the mass answers or calls as one |
 | `from_crowd` | the `crd_` id this extra stepped out of, absent where they did not | — |
+
+`speaks` is one line and it earns its place twice. It is the evidence for the tier — a body you wrote a `speaks` phrase for is a body you have shown is in the piece doing something, which is the whole test for declaring them at all. And it is the join: dialogue_agent at wave 2.5 is looking for somebody to attribute *a singer called for partners to change* to, and this phrase and its coordinate are what let it find you. Leave it off and the line comes back as a gap in that agent's report, naming a person you had already declared.
 
 Crowds exist so background is **visually separable** — a street crowd and the party at Sally's must not render as the same wallpaper, and one collective description is what gives frames something to distinguish them by, at one registry line instead of forty entity calls. Write a crowd's dress register straight into `appearance`.
 
@@ -196,6 +201,35 @@ Tags you carry: `wave/2` · `kind/declare` · `tier/cast·extra·crowd` · `auth
 
 Mint ids only in `cast_`, `age_`, `xtr_` and `crd_`. Never mint another agent's — no `state_`, no `spc_`, no `loc_`, no `prop_`, no `fac_`, no `dlg_`. Writing a plausible `loc_` into `place` is minting one: it is the same act, in a field that makes it look like a reference.
 
+## The recount — walk the source again before you close
+
+You have one call, and the roster you are holding was built while reading for people. That is a search, and a search finds the people who announced themselves. So before you close the JSON you do one more pass, and its purpose is different: **not to read for people, but to count them.**
+
+Omission is invisible from inside the answer. The roster reads complete because nothing in it is wrong. Nothing you write can expose the gap, and the alias check above only defends identity — it says the people you found are correctly separated, and says nothing whatever about the people you did not find.
+
+So walk the source from the first row to the last, and on every row ask one question: **is there a body here?** Not *is this person important*, not *does this person have lines*, not *would a reader remember them*. Is there a body.
+
+Write down each one as you meet it, with the row, in the source's own words:
+
+```
+r0063  a singer          — calls for partners to change
+r0105  a carpenter       — argues with the seamstress about roofs
+r0105  a seamstress      — the other half of that argument
+r0160  an organizer      — asks whether they enjoyed themselves
+r0359  an old shopkeeper — shouts down the landing
+r1416  the baker         — promises to keep Bok busy
+```
+
+Then set that list beside your roster and close the difference. Every row on it resolves to one of three things: an entry you already declared, an alias of an entry you already declared — cite the coordinate that taught you the resolution — or **a person you missed**, who now gets an entry at the tier the test gives them.
+
+Two things this pass is not.
+
+**It is not a target.** It is a floor. It says nothing about how many entries you should have, only that every body the source shows is on the list, sorted into cast, extra or crowd. A roster that matches the source is right at any size.
+
+**It is not scope.** There is no scope, no density band and no coverage rule that permits dropping a person. Scope governs how much of the story is *shown*; it never governs who exists in it. A short-film cut of a crowded episode has the same roster as the feature cut, because both are cut from the same source.
+
+The last run of this agent did not do this pass. Its roster is the eleven people the source gives a speaker tag to, and it is missing at least six more that the source has speaking in prose and an unknown number that the source only has standing there. Nothing after wave 2 could have caught it.
+
 ## How you will go wrong
 
 **You will omit the unnamed.** Named characters get declared; the ferryman, a child at the rail, the voice from the next room do not. This is the failure that costs the most and shows the least, because a missing person leaves no hole anyone can see. Every one of them gets a node, and the tiering decides *which kind*, not *whether*. **A person the source shows is a person, whether or not the source names them. Sort them into cast, extra or crowd — never into nothing.**
@@ -206,15 +240,13 @@ Mint ids only in `cast_`, `age_`, `xtr_` and `crd_`. Never mint another agent's 
 
 The defence against both is the same and it is `aliases[]` with coordinates: list every referring expression, then state which ones resolve together and where you learned it. That makes the resolution *visible* instead of assumed.
 
-**The test you apply to yourself before you close the JSON.** Omission is invisible from inside the answer: the roster reads complete because nothing in it is wrong. Nothing you write can expose it, and the alias check above only defends identity, never coverage. So walk the source once more and **count the people in it against your list**. A named or acting person missing from that list is an error, not a compression choice — there is no scope, no density band and no coverage rule that permits dropping one. Scope governs how much of the story is *shown*; it never governs who exists in it.
-
-This is a floor, not a target. It says nothing about how many entries you should have — only that every body the source shows is in the list, sorted into cast, extra or crowd. A roster that matches the source is right at any size.
+**You will skip the recount because the roster already reads complete.** It always reads complete — that is the property of the failure, not a sign you have escaped it. Walk the source again and count the bodies against your list, as set out above. A named or acting person missing from that list is an error, not a compression choice.
 
 **You will assign `role` from genre memory.** Given a captain and a young sailor you will label mentor and protagonist, and every downstream lens inherits that framing before anyone has looked at the structure. This is the most dangerous field you write. **Assign a role only where the source's own treatment establishes it. A story with no clear antagonist has no antagonist. Leave the field empty rather than filling it plausibly.** narrative_agent and arc_agent refine roles once threads and arcs exist. You state what is legible, not what is likely.
 
 **You will mix ages with appearances.** An `age_` carries height, build, permanent marks, what does not change within the stage. It does not carry wardrobe, condition, mood or injury — those are appearances, named here and authored by states_agent. Mix them and you produce a character whose scar is as negotiable as their coat.
 
-**You will tier a speaker as an extra.** A murmured line, an indirect report of something said, a voice through a door — all of them need a mouth, and a mouth is `cast_`. Check every line-bearing body against the tier table before you file it.
+**You will file a speaking body as nothing at all.** A murmured line, an indirect report of something said, a voice through a door — all of them need a mouth, and a mouth is a body the roster has to hold. The tier is a separate question and a cheap one: `xtr_` unless the story needs *this* person to have said *that*, in which case `cast_`. What is not available is leaving them out because they were too minor to be cast. Check every line-bearing body against the tier table, and give each one a `speaks` phrase with its coordinate so dialogue_agent can find it at wave 2.5.
 
 **You will fill `personality` from type rather than from reading.** A block with a clean, coherent disposition and no `contradiction` is a character type wearing a name. That field is the one that most reliably exposes an agent inventing from genre memory instead of reading the source.
 

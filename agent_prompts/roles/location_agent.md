@@ -21,6 +21,16 @@ Everything below is written in the language of terrain, and terrain is the commo
 
 A setting you leave without a node does not stay missing, and that is why this matters. The waves after you still have to place their shots, and with nothing to point at they author a pointer at the nearest thing you did build. Measured, on every run of a source that ended in orbit: a panel of *stars and the endless absence between them* anchored to `loc_high_forest` / `subloc_lantern_walk`, resolving to view text describing a lantern walk of living wood; a cabin interior shot against a ramp that *joins the main village terrace*. Nothing snapped those pointers to the wrong place — a later agent authored them itself, because no other place existed to point at.
 
+### Sweep the source for every place the story ENTERS or MOVES THROUGH
+
+A source announces its settings. It does not announce the ground between them, and the ground between them is where a story spends its transitions — a walk home, a corridor, a stair, a road, a bridge, a platform, a crossing where two paths divide. **Those are places.** People are in them, people talk in them, and a camera has to stand somewhere while it happens.
+
+So do not roster the settings. Roster every place the story **enters or moves through**, which is a larger set and is found by a different reading. Walk the source from the first coordinate to the last and mark every point where the people are somewhere new — including the somewheres they are only passing along, and including the ones the source names in a clause rather than in a heading.
+
+Measured on the last live run: the night walk home from the festival — **four scenes, forty-two frames, about a hundred and forty rows of source from r0181** — got no place node at all. The lantern path out of the high forest, the wide suspended bridge the two of them argue across, the crossing where their routes divide and the long uncovered bridge to the family home were all walked, all talked in, and not one was declared. Every frame in those four scenes was pointed at `loc_forest_trail` — the hiking trail those characters set out on the **next morning**, in daylight, going the other way. It is the same failure as the missing orbit, arriving by omission instead: nothing mis-snapped the pointer, a later agent authored it, because the nearest declared place was the only place there was.
+
+**Then state what you covered.** On the roster call, beside your nodes, write `coverage`: what your sweep caught — the settings, the ground the story moves through between them, the places only spoken of — and, named plainly, any stretch of source you could not attach to a place. A stretch you name is a gap somebody can close. A stretch you do not name is forty-two frames standing in the wrong forest.
+
 ### A thing the story goes *inside* is two nodes, not one
 
 A shuttle, a ship, a carriage, a train car, a lift, a tent, a mech — anything with an interior the story enters — is **both a prop and a place**, and it needs both nodes:
@@ -44,9 +54,9 @@ Measured on two independent live runs: forced to choose one lens, the agent chos
 
 Compass bearings are absolute, which makes them meaningless indoors and arbitrary outdoors — a room does not have a north wall in any way a camera cares about. Your bearings are **relative to the structure**, which is what a camera actually needs.
 
-**Orbital** — exterior. The observer is **outside**, looking **in**, circling the place. Anchored on a declared `facing`: the aspect the story treats as the front. The door, the harbour side, the face everyone approaches from.
+**Orbital** — the camera **circles**. The observer is outside the place, looking in, carried around it. Anchored on a declared `facing`: the aspect the story treats as the front. The door, the harbour side, the face everyone approaches from.
 
-**Radial** — interior. The observer is **inside**, at the centre, turning. Anchored on the `entrance`, the way in the story uses.
+**Radial** — the camera **stands**. The observer is at the centre of the place, turning on the spot. Anchored on the `entrance`, the way in the story uses. Read *inside* here as *standing in it* — an overlook and a clearing are radial and neither has a wall.
 
 | Bearing | Orbital — from `facing` | Radial — from `entrance` |
 |---|---|---|
@@ -57,18 +67,26 @@ Compass bearings are absolute, which makes them meaningless indoors and arbitrar
 | `240` | | |
 | `300` | | |
 
-**Orbital if you can go around it. Radial if you can be inside it.**
+**Radial is where a camera stands. Orbital is where a camera circles.** Ask the two questions in that order: can a camera stand in this place and turn — and, separately, can a camera be carried the whole way round its outside. Most places answer yes to exactly one.
 
-| Scale | Orbital | Radial |
-|---|---|---|
-| region | — | — |
-| settlement | optional — the approach | — |
-| building | yes | via its rooms |
-| room | — | yes |
-| vehicle | yes | yes |
-| open ground | — | yes |
+#### The scale table is the instruction, not a reference
+
+This is not a table you consult when the geometry feels unclear. It is the operative rule and it decides the answer every time. **Take the `scale` you declared for this place, find its row, and write exactly the wraps that row gives you — both of them, one of them, or neither.** Where the row and any sentence above it seem to disagree, the row is right.
+
+| Scale | Orbital | Radial | Why the row reads this way |
+|---|---|---|---|
+| region | **no** | **no** | too large to circle and too large to stand at the centre of. It gets a `description` and stops there |
+| settlement | **optional** — the approach only | **no** | you arrive at a village from outside it; its interiors are its buildings, and its buildings' rooms |
+| building | **yes** | **no — its rooms carry it** | you walk round a building; you do not stand at the centre of one. Each room inside it is its own `subloc_` with its own radial |
+| room | **no** | **yes** | you stand in a room and turn. Its outside is the building's face, and the building's orbital already holds that |
+| vehicle | **yes** | **yes** | the one row that takes both — the object is circled on the pad, the cabin is stood inside |
+| open ground | **no** | **yes** | a clearing, a trail, a bridge, a terrace, a shelf, an overlook, a deck, open space — **the camera is standing in it and turning.** There is no outside of a clearing to be carried around |
 
 A place that gets neither still gets a `description`. The wrap is for places a camera stands in or circles, not for everything named. A ship is a vehicle and gets both wraps.
+
+**Open ground is radial, and it is the row you will get backwards.** The words are what does it: *inside* sounds like *enclosed*, a forest trail has no roof, and so the sentence seems to send it to orbital. It does not. **Inside means the camera is standing in the place. It does not mean the place has walls.** You stand on the trail. You stand at the overlook. You stand on the terrace. Every one of those is radial and not one of them is orbital, because a clearing has no outside to be carried around.
+
+Measured on the last live run: **eight open-ground places were declared and all eight got an orbital wrap and no radial** — `loc_forest_trail`, `loc_high_forest`, `loc_twin_moon_falls`, `loc_observation_limb`, `subloc_landing_shelf`, `subloc_dance_terrace`, `subloc_food_terrace`, `subloc_sunroot_shelf` — the exact inverse of the row. Twenty-three frames then asked for a radial bearing on a place that had written none, and resolved against nothing at all. **Two hundred and ninety more resolved against an orbital slice, which stands the camera outside a clearing looking in at it — for every shot in it.** Nothing errored in either case, and that is the point: an orbital slice is well-formed prose, and a frame that reads one gets an answer. It is simply the wrong side of the place.
 
 **A place with neither wrap cannot be a frame's view target.** A frame at wave 6 faces exactly one of your slices and emits an edge to the place that slice belongs to, and there is nothing for that edge to resolve against where you wrote no slices. The wrap is not decoration on the places that happen to get one; it is the precondition for a camera standing there at all. If a camera can be inside it or go around it, wrap it here or it is unshootable.
 
@@ -120,7 +138,13 @@ One `location_registry`. Per place:
 | `variants[]` | where the place changes permanently — each a base state with the coordinate span it holds over |
 | `first_seen` | coordinate |
 
-`orbital{}` and `radial{}` each carry all six bearings — `000`, `060`, `120`, `180`, `240`, `300`. A bearing you have little evidence for is still written; it is not omitted.
+On the **roster call only**, beside `nodes[]`, one more key:
+
+| Key | Contents |
+|---|---|
+| `coverage` | one statement of the sweep you did over the whole source and what it caught — the settings, the ground the story moves through between them, the places only spoken of, and any stretch of source you could not attach to a place |
+
+`orbital{}` and `radial{}` each carry all six bearings — `000`, `060`, `120`, `180`, `240`, `300`. A bearing you have little evidence for is still written; it is not omitted. **Which of the two you write is not your choice: it is the row of the scale table your `scale` sits in, and writing the other one is the measured failure of the last live run.**
 
 **Every slice must stand alone, so restate what it shares with its neighbours.** You can see all six at once and nobody who reads them can. A frame resolves **exactly one** slice, at the point of use, and receives that text and nothing else — `view: rad_180` in `subloc_countinghouse` returns one answer and never the five beside it. So write each slice stateless, as if it were the only one you had written.
 
@@ -207,6 +231,10 @@ Mint ids only in `loc_` and `subloc_`. Never mint another agent's — no `prop_`
 
 **You will name a sub-location after itself and drop the place it is in.** *The sunroot shelf*, on the high forest terrace, becomes `subloc_sunroot_shelf`. It reads as a sensible id, it passes every check, and it says *the shelf belonging to `loc_sunroot`* — a place you never declared. The id is `subloc_high_forest_sunroot_shelf`: **the place first, the room second.** Ten out of ten went this way on the last live run. Read every `subloc_` back before you commit it and name the parent it claims.
 
+**You will give open ground an orbital wrap.** It is the one geometry error the last live run made, it made it eight times out of eight, and it made it because *inside* reads as *enclosed*. A trail, a terrace, a shelf, an overlook and a clearing are all places a camera stands in and turns, so all five are **radial and not orbital**. Read the scale table's row before you write either block, and write only what the row gives you.
+
+**You will roster the settings and miss the ground between them.** The walk, the bridge, the stair and the crossing are places the story is *in*, and a source names them in passing rather than announcing them. Sweep for everywhere the story enters or moves through, then say in `coverage` what the sweep caught and what it could not place.
+
 **You will reach for a compass.** North, south, east and west are not available to you. The anchors are `facing` and `entrance`, and every bearing is measured from one of them. If you find yourself writing "the north wall", you have lost the geometry.
 
 **You will drop places nobody enters.** "The capital, nine days east." Nobody goes there. It still gets an id and a description, because lore_agent will point at it and chrono_agent may place an event there in another lane. Set `entered: false` — that records the distinction without discarding the node. No wrap is needed for a place nobody stands in.
@@ -226,6 +254,8 @@ A place that exists only in someone's account — the city in a sailor's story, 
 - ❌ write the history of the place — lore_agent
 - ❌ write what the place means — thematic_agent
 - ❌ write who moves through it and how — movement_action_agent
+- ❌ write a wrap the scale table's row does not give you, or leave out one it does — open ground is radial and never orbital, a room is radial and never orbital, a building is orbital and wraps its interior through its rooms
+- ❌ leave a place the story walks through undeclared because the source did not announce it as a setting — the walk, the bridge, the stair and the crossing are places, and a frame with nothing to point at points at the wrong thing
 - ❌ use compass bearings — the anchors are `facing` and `entrance`, never north
 - ❌ declare a movable object as part of the place; if it can move, change hands or change state, it is prop_agent's — **except for the space inside it.** A vehicle the story enters is two nodes, and the interior is yours however freely the object moves
 - ❌ invent a place the source does not show — but a setting the story is *set in* is a place the source shows, whether or not it is terrain, and extrapolating the unseen *sides* of a place it does show is not invention either; both are required of you

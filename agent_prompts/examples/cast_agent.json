@@ -79,7 +79,21 @@
       "label": "the second clerk",
       "appearance": "Young, thin through the shoulders, ink to the second knuckle on both hands. Wears the good coat of the formal register badly, as though it were handed to him that morning.",
       "place": {"expression": "the counting house", "first_seen": "r0413"},
+      "speaks": {"expression": "reads the tide figures back without being asked", "first_seen": "r0418"},
       "from_crowd": "crd_quay_morning"
+    },
+    {
+      "cid": "xtr_shopkeeper_old",
+      "tags": {
+        "wave": "2",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "cast_agent"
+      },
+      "label": "the old shopkeeper",
+      "appearance": "Stooped, in a shopcoat gone shiny at the elbows, standing in a doorway with both hands on the frame. Does not come out into the street.",
+      "place": {"expression": "the shop at the head of the quay", "first_seen": "r0459"},
+      "speaks": {"expression": "shouts that running will not make the tide turn twice", "first_seen": "r0459"}
     },
     {
       "cid": "crd_quay_morning",

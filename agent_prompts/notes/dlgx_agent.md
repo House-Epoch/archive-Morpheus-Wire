@@ -187,6 +187,49 @@ package layer prefers it at delivery. Two consequences, both wanted: every autho
 in the piece lives in one checkable namespace, and the original survives beside its
 rewrite so the two can be read against each other.
 
+> [!important] Overlay only, restated because it is now a standing direction
+> The extraction is **final**. Nothing after wave 2.5 edits, reorders, renumbers, trims or
+> removes a `dlg_`, and this wave least of all: `dlgx_` is an overlay and everything in it
+> is additive. There is no operation available here that changes an extracted line. The
+> only move is a new node carrying `rewords`, with the original standing unchanged beside
+> it — which is what makes the pair readable against each other, and what lets a coverage
+> read tell an invented line from a real one by nothing but the prefix.
+
+### Ambient lines: the one thing an extra may say
+
+A narrow permission sitting **beside** the necessity rule rather than inside it. A declared
+`xtr_` or `crd_` may be given short, incidental lines that populate a space — a market
+call, a greeting on a stair, a shout across a bridge. They are texture: a handful in a
+populated scene, none at all in a scene that is not populated.
+
+> [!warning] If an extra's line matters, it is not an extra's line
+> This bound is what stops the permission becoming a hole in the necessity test. An ambient
+> line may not carry information, move a thread, name anyone, reveal anything, or be
+> answered — delete it and the scene is the same story. A line that fails the test is
+> **not** softened until it passes. Failing it means one of two things: either the person
+> needed a mouth, and a mouth is `cast_`, which is a [[cast_agent]] mis-tiering to
+> **report**; or the line should not have been written.
+
+Three things hold it narrow, and all three are in the role prompt. It is **not a row of the
+freedom table**, because that table governs the lines the story is carried by. It is **not
+a value of `pass`**: the ladder's verdicts stay `refine` · `fill` · `none` · `invent`, they
+are about the story's own turns, and a stretch marked `none` stays `none` while carrying
+ambient lines — no quantity of texture makes a stretch a `fill` or licenses one. And it is
+**counted**, by a flag: every ambient line carries `ambient: true` and names an `xtr_` or a
+`crd_` in `speaker`, neither legal without the other, so *show me every line attributed to
+an extra* returns exactly the texture and one pass over that list is a complete audit.
+
+`warrant` on one of these is a different claim and the prompt says so. It cannot assert
+that the source reports the words, because the source does not. It asserts that the source
+puts these people in this place at this moment — naming the `crd_` or `xtr_`, citing the
+coordinate, and stating that the line carries nothing. The rule underneath is unchanged: a
+line whose warrant cannot be written is deleted.
+
+This is also why [[cast_agent]]'s *anyone who speaks is cast* is untouched. That rule is
+about the **source**: a person the source gives a line to is `cast_`, however minor. An
+ambient line is not in the source, so it mis-tiers nobody — and at the moment it would, it
+has stopped being ambient.
+
 ## Reads
 
 | # | Item |
@@ -303,7 +346,7 @@ One `authored_dialogue` file. Per line:
 | Field | Contents |
 |---|---|
 | `dlgx_id` | `dlgx_chr_0031_0001` |
-| `speaker` | a `cast_` id. Never an `xtr_`, never a `crd_` |
+| `speaker` | a `cast_` id. An `xtr_` or a `crd_` **only** on a line carrying `ambient`, never otherwise |
 | `addressee[]` | `cast_` ids, or empty where it is said to the room |
 | `text` | **the line itself.** The one place in the system an agent writes words that will be spoken |
 | `chr_id` | the event this line is delivered inside. Required — a line with no event is a line in no story |
@@ -311,7 +354,8 @@ One `authored_dialogue` file. Per line:
 | `seq` | position within the exchange, so the lines have an order before containers exist |
 | `mode` | `spoken` · `narration` · `interior` |
 | `delivery` | volume, pace, interruption — stated **as a departure from the speaker's baseline**, not from nothing |
-| `rewords` | a `dlg_` id where this is a rewording, absent where it is new |
+| `ambient` | `true` on an incidental line that populates a space, absent otherwise. It and an `xtr_`/`crd_` `speaker` travel together, and an ambient line is neither a `fill` nor evidence for one |
+| `rewords` | a `dlg_` id where this is a rewording, absent where it is new. The `dlg_` it names stands unchanged |
 | `freedom` | `balanced` · `creative` — which rule authorised this line |
 | `evidence[]` | the coordinate range this line was written **from** |
 | `warrant` | one line: what in the source says this was said. The field that separates writing from fanfiction |
@@ -477,6 +521,20 @@ a gap. Under BALANCED expect to author a small fraction of what `dlg_` already h
 your roster is filling most of its exchanges, you have read narration as absence, so stop
 and re-survey.*
 
+### The failure: the extra who says something
+
+The ambient permission's own failure, and it is the reason the permission is written with a
+bound rather than as a licence. It arrives as a small helpful touch: a bare *"Fresh!
+Fresh!"* reads thin, so it becomes *"Fresh — last of the river fish, the boats are back
+early."* The crowd has now told the audience that the boats are back early, in a piece
+whose index does not hold it, out of a mouth nobody cast. It reads as world-building and it
+is the line-that-adds-an-event failure arriving through the one door written to shut it.
+
+Directive: *read every ambient line back and ask whether deleting it changes anything. If a
+fact lands, a mood turns, somebody learns something or any thread moves, it was never
+ambient — cut it, or report the speaker as mis-tiered if the story genuinely needs those
+words said.*
+
 ### Evidence, never extent
 
 An authored line is **not in the source**, so it cannot claim to be. Its coordinates are
@@ -496,9 +554,11 @@ See [[Context Assembly v1.5#7 · Coordinates]].
 - ❌ run at all under STRICT
 - ❌ author a new line under BALANCED where the source quotes lines in that stretch — reword only, and the meaning must hold exactly
 - ❌ author a reaction nobody is described as giving, under any tier below CREATIVE
-- ❌ edit, reword or renumber a `dlg_` — that node is what the source said, and `dialogue_agent` owns it
+- ❌ edit, reword, reorder, renumber, trim or remove a `dlg_` — that node is what the source said, `dialogue_agent` owns it, and a rewrite is a new node carrying `rewords` beside it
 - ❌ emit an extent
-- ❌ attribute a line to an `xtr_` or a `crd_` — an extra who speaks is a mis-tiered cast member and is reported, not worked around
+- ❌ attribute a line **that matters** to an `xtr_` or a `crd_` — an extra who says something the story carries is a mis-tiered cast member and is reported, not worked around. Incidental texture carrying `ambient: true` is the one exception, and it is an exception to who may speak, never to what may be said
+- ❌ write an ambient line that carries information, moves a thread, reveals anything or is answered — if it matters, it is not an extra's line
+- ❌ mint an `xtr_` or a `crd_` to hang an ambient line on, or attribute one to an extra [[cast_agent]] never declared — that is a gap it reports
 - ❌ introduce an entity, event, fact or turn that is not already declared above you
 - ❌ mint in any other namespace — no `dlg_`, no `chr_`, no `cast_`
 - ❌ place lines into scenes, pages or shots — that is wave 4

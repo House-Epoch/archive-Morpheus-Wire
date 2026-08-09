@@ -42,11 +42,11 @@ The tier is **not** a judgement of importance. It is a declaration of **how much
 
 | Tier | Prefix | Ages | Appearances | Can speak |
 |---|---|---|---|---|
-| **cast** | `cast_` `age_` | as many as the source shows | many — named here, written by [[states_agent]] | yes |
-| **extra** | `xtr_` | none | **exactly one**, one paragraph, written here | no |
-| **crowd** | `crd_` | none | **exactly one**, collective, written here | no |
+| **cast** | `cast_` `age_` | as many as the source shows | many — named here, written by [[states_agent]] | yes, and the story turns on it |
+| **extra** | `xtr_` | none | **exactly one**, one paragraph, written here | yes, in passing |
+| **crowd** | `crd_` | none | **exactly one**, collective, written here | as a mass answering, with no words of its own |
 
-That middle column is the whole point. An extra never changes appearance, so no `state_` is ever minted for one, and declaring the tier early is what keeps a street scene from costing forty appearance calls. The test is **does any moment in this story require *this specific person*?**
+The appearances column is the whole point. An extra never changes appearance, so no `state_` is ever minted for one, and declaring the tier early is what keeps a street scene from costing forty appearance calls. The test is **does any moment in this story require *this specific person*?**
 
 - A line that only works because *she* said it, or someone the story does something to → **cast**
 - A body that has to be visible and identifiable, but is interchangeable → **extra**
@@ -54,8 +54,10 @@ That middle column is the whole point. An extra never changes appearance, so no 
 
 A person the source never names can absolutely be **cast** — the ferryman with three lines is cast, with a descriptive handle for a name. Namelessness is not what makes an extra; *interchangeability* is.
 
-> [!warning] Anyone who speaks is cast
-> [[dialogue_agent]] attributes every line to a `cast_id` and cannot attribute to an `xtr_` or a `crd_`. A person with an attributable line — quoted **or narrated indirectly** — must be declared `cast_`, however minor. Crowd noise and unattributable murmur belong to the crowd; a line that needed a mouth belongs to a person.
+> [!warning] Speaking does not make someone cast, and it never makes them nothing
+> The tier is about how much pipeline a person consumes, not about whether they have a mouth. A singer who calls for partners to change, a shopkeeper who shouts down the lane, a baker who promises to keep somebody busy — each says something, none is a person the story requires by name, and every one is an `xtr_`. **`xtr_` is the expected home for a body that acts or speaks without being a principal**, and [[dialogue_agent]] attributes to one exactly as it does to a `cast_`. Move up a tier only where the piece needs *this* person to have said *that*. A `crd_` answering as one mass has no words of its own.
+
+**This inverts the v1.5 rule, and the run is the argument.** The old rule was *anyone who speaks is cast*, resting on `dialogue_agent` being unable to attribute to an `xtr_`. It can: `graph/derive.py` has taken `cast_`, `xtr_` and `crd_` as `speaker` targets throughout, with the note *an extra who speaks is a person in the scene, not furniture*. Only the prompts and one gate hunt held the older reading, and holding it produced the worst possible outcome — not a run full of mis-tiered extras, but a run with **no extras at all**. Over a 1,503-row source this agent declared eleven people and two crowds, and the eleven were exactly the eleven carrying a speaker tag. The singer, the organiser, the shopkeeper, the carpenter, the seamstress and the baker are in none of it. Told that a speaking body must be `cast_` or nothing, an agent reading for principals files them as nothing. See [[Dialogue Coverage]].
 
 ## Emits
 
@@ -105,7 +107,10 @@ And each name is a **moment**, never a garment. *The oilskin* names a costume; [
 | `label` | *news reporter 1*, *dock hand 3*, *the second guard* | *New York street crowd*, *the party at Sally's* |
 | `appearance` | one short objective description — build, dress, bearing. No interiority | the collective look — dress register, density, age spread, bearing |
 | `place` | where they stand, **named** — an expression and a coordinate, never an id. See below | the same, plus `occasion` and `scale` — a handful · a room · a street · a mass |
+| `speaks` | what the source has this body say or do, in a phrase, with the coordinate. Absent where they only stand there | the same, where the mass answers or calls as one |
 | `from_crowd` | the `crd_` id this extra stepped out of, absent where they did not | — |
+
+`speaks` is one line and it earns its place twice. It is the **evidence for the tier** — a body with a `speaks` phrase is a body shown doing something, which is the test for declaring them at all — and it is the **join**: [[dialogue_agent]] at 2.5 is looking for somebody to attribute *a singer called for partners to change* to, and this phrase with its coordinate is what lets it find the entry. Left off, the line comes back as a `speaker_gap` naming a person this agent had already declared.
 
 Crowds exist so background is **visually separable** — a street crowd and the party at Sally's must not render as the same wallpaper, and one collective description is what gives frames something to distinguish them by, at one registry line instead of forty entity calls. A crowd is a visual mass, not a group with a purpose; that is [[faction_agent]]'s `fac_`.
 
@@ -223,6 +228,10 @@ Under v1 this landed at enrich. Under v1.5 it lands **one wave earlier and is un
 From `world_prompt.md` ## Cast and the naming section's *read the source once more for names you did not mint*. The prompt names the omission failure hard and gives the aliases defence for **identity** — it prescribed no second pass for **completeness**, and omission is invisible from inside the answer because the roster reads complete when nothing in it is wrong.
 
 Worded as a floor measured against the source, which is the exact inverse of a ceiling on an index and does not reopen that retirement. Three sibling prompts already carry the before-you-close self-check ([[narrative_agent]], [[dialogue_agent]], [[scene_agent]]) and that is the shape used.
+
+**Recovered again, because a bullet under a failure heading was not a pass.** v1.5 carried the sentence — *walk the source once more and count the people in it against your list* — as one paragraph in the middle of *How you will go wrong*, and the live run did not do it. It now has its own section before that heading, with a method rather than an instruction: sweep the source front to back asking **is there a body here**, write each one down with its row and the source's own words, then set that list beside the roster and close the difference against three outcomes — already declared, an alias of something declared with the coordinate that taught the resolution, or a person missed.
+
+The distinction that makes it work is the one the failure turns on. The first pass **reads for people**, which is a search, and a search finds the ones who announce themselves. The recount **counts bodies**, which is a sweep, and the question it asks on every row is deliberately not *is this person important* — it is *is there a body*. The worked list in the role prompt is the run's own missing six, at their real coordinates.
 
 ### The owner segment is copied, never re-derived
 

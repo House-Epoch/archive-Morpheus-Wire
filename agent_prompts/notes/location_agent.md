@@ -59,9 +59,9 @@ Same agent, same role prompt, same namespace. A fan-out *inside* one lens, never
 
 The replacement for v1's compass views. Compass bearings are absolute, which makes them meaningless indoors and arbitrary outdoors — a room does not have a north wall in any way a camera cares about. These are **relative to the structure**, which is what a camera actually needs.
 
-**Orbital** — exterior. Observer **outside**, looking **in**, circling the place. Anchored on a declared `facing`: the aspect the story treats as the front. The door, the harbour side, the face everyone approaches from.
+**Orbital** — the camera **circles**. Observer outside the place, looking in, carried around it. Anchored on a declared `facing`: the aspect the story treats as the front. The door, the harbour side, the face everyone approaches from.
 
-**Radial** — interior. Observer **inside**, at the centre, turning. Anchored on the `entrance`, the way in the story uses.
+**Radial** — the camera **stands**. Observer at the centre of the place, turning on the spot. Anchored on the `entrance`, the way in the story uses. *Inside* here means *standing in it* — an overlook and a clearing are radial and neither has a wall, and reading it as *enclosed* is what inverted the geometry on the live run.
 
 | Bearing | Orbital — from `facing` | Radial — from `entrance` |
 |---|---|---|
@@ -72,18 +72,25 @@ The replacement for v1's compass views. Compass bearings are absolute, which mak
 | `240` | | |
 | `300` | | |
 
-> **Orbital if you can go around it. Radial if you can be inside it.**
+> **Radial is where a camera stands. Orbital is where a camera circles.**
 
-| Scale | Orbital | Radial |
-|---|---|---|
-| region | — | — |
-| settlement | optional — the approach | — |
-| building | yes | via its rooms |
-| room | — | yes |
-| vehicle | yes | yes |
-| open ground | — | yes |
+### The scale table is the instruction, not a reference
+
+| Scale | Orbital | Radial | Why the row reads this way |
+|---|---|---|---|
+| region | **no** | **no** | too large to circle and too large to stand at the centre of |
+| settlement | **optional** — the approach only | **no** | you arrive at a village from outside it; its interiors are its buildings, and its buildings' rooms |
+| building | **yes** | **no — its rooms carry it** | you walk round a building; you do not stand at the centre of one |
+| room | **no** | **yes** | you stand in a room and turn; its outside is the building's face |
+| vehicle | **yes** | **yes** | the one row that takes both — circled on the pad, stood inside |
+| open ground | **no** | **yes** | a clearing, a trail, a bridge, a terrace, a shelf, an overlook, open space — the camera is standing in it and turning, and there is no outside of a clearing to be carried around |
 
 A place that gets neither still gets a `description`. The wrap is for places a camera stands in or circles, not for everything named.
+
+> [!failure] Eight open-ground places, eight orbital wraps, zero radial
+> The geometry ran **exactly inverted** on the live run, and the table it inverted was in the prompt the whole time. `loc_forest_trail`, `loc_high_forest`, `loc_twin_moon_falls`, `loc_observation_limb`, `subloc_landing_shelf`, `subloc_dance_terrace`, `subloc_food_terrace`, `subloc_sunroot_shelf` — every one open ground, every one wrapped orbital only. Twenty-three frames then asked for a radial bearing that had never been written and resolved against nothing; **290 more resolved against an orbital slice, which stands the camera outside a clearing looking in at it.** Nothing errored either way: an orbital slice is well-formed prose and a frame that reads one gets an answer.
+>
+> Three things read it backwards and the fix addresses all three. **The mnemonic**: *inside* reads as *enclosed*, a forest trail has no roof, so the sentence appeared to send it to orbital. It now says **stand** and **circle**, and the prompt states plainly that inside means the camera is standing in the place, not that the place has walls. **The table's status**: it was stated as a reference with no imperative and no failure attached, in a prompt where every other rule carries both — it is now the operative instruction, with a *why* column and a sentence saying the row wins over any prose above it. **The example**: `agent_prompts/examples/location_agent.json` declared `subloc_harbour_countinghouse` as a `room` carrying a **full orbital set the table forbids**, and held no open-ground place at all, so the last document read before the ask taught orbital-always. The counting house is now radial only, and `loc_coast_road` — open ground, radial only, walked through rather than set in — has been added.
 
 > [!important] A place with neither wrap cannot be a frame's view target
 > [[frame_agent]] carries **exactly one** `view` and emits an edge to the place whose slice it faces — `{"to": "<subloc_ or loc_ id>", "type": "views", "view": "rad_180"}`. There is nothing for that edge to resolve against where no slices were written. So the wrap is not decoration on the places that happen to get one: it is the precondition for a camera standing there at all. If a camera can be inside it or go around it, it is wrapped here, or it is unshootable.
@@ -109,6 +116,8 @@ One `location_registry`. Per place:
 | `object_of` | where this place is the inside of a movable object, that object **named** — an expression and a coordinate, never a `prop_` id. Absent otherwise |
 | `variants[]` | where the place changes permanently — each a base state with the coordinate span it holds over |
 | `first_seen` | coordinate |
+
+On the **roster call only**, one more key beside `nodes[]`: `coverage`, a statement of the sweep over the whole source and what it caught — the settings, the ground the story moves through between them, the places only spoken of, and any stretch it could not attach to a place.
 
 Sub-locations are not name-stubs any more. A `subloc_` is a full entry with its own description and its own radial set — a building's rooms each wrap independently.
 
@@ -154,6 +163,15 @@ The front of a building and the wall you face on entering are described in almos
 
 Directive: *the sides the source never shows still exist. Build them from what the front, the function and the culture imply. Say so plainly rather than leaving the slice thin.*
 
+### Sweep for everywhere the story enters or moves through, then state the coverage
+
+A source announces its settings. It does not announce the ground between them, and the ground between them is where a story spends its transitions — a walk home, a corridor, a stair, a road, a bridge, a crossing where two paths divide. Those are places: people are in them, people talk in them, and a camera has to stand somewhere while it happens. The roster is therefore built by a **different reading** from the one that lists settings: walk the source end to end and mark every point where the people are somewhere new, including the somewheres they are only passing along.
+
+> [!failure] Four scenes and forty-two frames standing in the wrong forest
+> The night walk home from the festival — roughly 140 rows from r0181 — got **no place node at all**. The lantern path out of the high forest, the wide suspended bridge, the crossing where the two friends' routes divide and the long uncovered bridge to the family home were all walked and all talked in, and none was declared. Every frame in those four scenes was pointed at `loc_forest_trail`: the hiking trail the same characters set out on the **next morning**, in daylight, going the other way.
+>
+> It is the missing-orbit failure arriving by omission. Nothing mis-snapped a pointer — [[frame_agent]] authored it, because the nearest declared place was the only place there was. The prompt now asks for the sweep by name and asks the roster call to **state what it covered**, in a `coverage` key beside `nodes[]`: the settings, the ground between them, the places only spoken of, and any stretch of source it could not attach to a place. The runner keeps an unrecognised top-level key verbatim in the recorded output and writes nothing from it, which is the right footing — a stretch that is named is a gap somebody can close, and the statement is a report rather than a repair.
+
 ### Places mentioned but never entered still get ids
 
 "The capital, nine days east." Nobody goes there. It gets an id and a description, because [[lore_agent]] will point at it and [[chrono_agent]] may place an event there in another lane. `entered: false` records the distinction without discarding the node. No wrap is needed for a place nobody stands in.
@@ -191,6 +209,8 @@ The span is not annotation, it is the **resolution mechanism**, and stating that
 - ❌ history of the place — [[lore_agent]]
 - ❌ what the place means — [[thematic_agent]]
 - ❌ who moves through it and how — [[movement_action_agent]]
+- ❌ a wrap the scale table's row does not give, or the omission of one it does — open ground is radial and never orbital, a room is radial and never orbital, a building is orbital and wraps its interior through its rooms
+- ❌ leaving a place the story walks through undeclared because the source never announced it as a setting — the walk, the bridge, the stair and the crossing are places
 - ❌ compass bearings — the anchors are `facing` and `entrance`, never north
 - ❌ a `cast_` id in `account_of` — [[cast_agent]] is minting those in a sibling call at this wave and none of them exists yet; the field names the teller and cites the coordinate
 

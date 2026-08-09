@@ -82,7 +82,7 @@ What it hunts:
 - **Coordinate collisions** — two lenses claiming incompatible things about the same rows. [[narrative_agent]] treats r0456–r0470 as a turning point; [[chrono_agent]] indexed no event there at all.
 - **Unclaimed source** — stretches of the grid no lens touched. The dark regions. This is the coverage check, arrived at by **reading extents rather than counting them**, and a source region nothing touched is a region nothing downstream can ever draw.
 - **Timeline disagreements** — [[narrative_agent]] and [[chrono_agent]] ran blind and in parallel, and may order the same event differently or place it in a different lane.
-- **Mis-tiered cast** — an `xtr_` that [[dialogue_agent]] found a line for. The ferryman was declared an extra and then spoke. It cannot be fixed in place; it can only be reported and re-run.
+- **Mis-tiered cast** — a `crd_` that [[dialogue_agent]] gave words to. A crowd may be the speaker of an `implied` line, where the source says the room answered and never says what it said; it can never be handed a quotation, because there is no mouth to draw one coming out of. An `xtr_` with a line is **not** this finding any more — the extra tier is now the expected home for a body that speaks in passing, and reading every one as a fault buried the finding that mattered under the ones that did not. It cannot be fixed in place; it can only be reported and re-run.
 - **Register conflicts** — [[aesthetic_agent]] naming one thing and [[visuals_agent]] specifying another, since those two also ran blind. A look that refuses saturation, and a palette built on it.
 
 ### The failure: pedantry
@@ -171,7 +171,7 @@ Directive: *never answer "I cannot find that". Answer "here is what I could chan
 - ❌ edit the normalized source; it is immutable after intake and every coordinate in the graph points into it
 - ❌ correct, coerce or tidy an agent's stored output — [[Pipeline v1.5]]'s rule applies to the SDK exactly as it applies to the mechanical layer
 - ❌ apply a patch set it resolved ambiguously, however confident the resolution felt
-- ❌ repair a finding anywhere but at its source — a mis-tiered `xtr_` is fixed by [[cast_agent]] re-running, never by editing the report away
+- ❌ repair a finding anywhere but at its source — a `crd_` handed words is fixed by [[cast_agent]] re-running, never by editing the report away
 - ❌ score, rank or threshold the gate report — the filter is the directive, not a priority field. See [[A count is not a quality signal]]
 
 ## Open

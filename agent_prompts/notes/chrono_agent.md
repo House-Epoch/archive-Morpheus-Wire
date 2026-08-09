@@ -2,7 +2,7 @@
 aliases: [chrono agent, chrono_agent, timeline lens, timeline lanes]
 tags: [type/agent, project/story-atom, plan/v1.5, wave/3]
 created: 2026-08-08
-updated: 2026-08-08
+updated: 2026-08-09
 wave: 3
 kind: index
 namespace: chr_, lane_
@@ -63,7 +63,7 @@ Waves 1, 2 and 2.5 are one run serving every medium. Chrono branches per scope, 
 | 3 | wave-1 registries — `aes_` `vis_` `cul_` `spc_`, full |
 | 4 | wave-2 registries — `cast_registry`, `location_registry`, `prop_registry`, full |
 | 5 | wave-2.5 — `dialogue_extract`, full |
-| 7 | **role prompt** — the single call, lanes, the two orders, the `event_grain_directive` and its rows-per-event check, index-don't-summarise, gaps |
+| 7 | **role prompt** — the single call, lanes and when a second is owed, the two orders, the `event_grain_directive` with its stated rows-per-event check and closing statement, density-follows-incident, the pivot test, index-don't-summarise, gaps |
 | 8 | output mandate |
 | 9 | — *(no fan-out; one call over the whole source)* |
 | 10 | the ask — one line |
@@ -97,6 +97,10 @@ INDEX
 | `participants[]` | `cast_` / `loc_` / `prop_` ids present — a field for querying, redundant with the inline ids on purpose |
 | `dialogue[]` | `dlg_` ids delivered here |
 | `lane_seq` | position within its own lane |
+| `grain_check` | on the bullets where a check is taken — row reached, rows per event since the first row, rows per event over the stretch since the last check |
+| `sweep_close` | on the last bullet only — last row examined, events indexed, opening rows per event against closing, rows left unclaimed |
+
+`grain` is the unit in the directive's own words, the same phrase on every bullet. The InterKnotted run paraphrased it into another medium's unit — a comic grain recorded on a feature-length directive — which is a wrong answer to the one question that field exists to answer.
 
 ### Events claim `dlg_` ids
 
@@ -127,6 +131,12 @@ Full grammar: [[Canon and Naming v1.5]].
 
 `[2]` is uninterpretable three waves downstream. `lane_2 — the harbour war, twenty years prior` is usable by every agent that reads it. The declaration block at the top of the file is not decoration; it is the only thing that makes the tags mean anything. A lane is declared for: a flashback thread, a parallel simultaneous storyline, a framing narrative, a dream or account nested inside the telling, and anything the source presents out of sequence.
 
+#### When a second lane is owed, as a test rather than a list
+
+The list above is a list of shapes, and a list of shapes is answerable only by recognising one. The role prompt now carries a test with a coordinate answer: **can the agent name the rows where it plays?** A stretch of rows in which the thing happens — people move in it, it has a place, somebody speaks in it — is *shown*, and shown out of sequence is a lane. A stretch of rows in which somebody says it happened is *referred to*, and referred-to history belongs to [[lore_agent]] and never enters this index. One event on a lane is still enough to owe it a declaration.
+
+The test also has to say when the answer is one, or it becomes a prompt for inventing lanes. The InterKnotted run declared **one lane on all three scopes**, which a reviewer flagged as suspicious and the source says was right: every backward glance in that episode — a mother remembering, a trunk split by lightning years earlier, a father's old voyages — is told about and never played, so it is lore rather than a lane. The prompt says so in those terms: *the count of lanes is not a quality score.*
+
 ### Index, don't summarise
 
 The characteristic failure. Given six events the agent writes *"they argue and reconcile"* — one bullet where six belong. It reads well and destroys the artifact, because everything downstream selects from these bullets and cannot select what was never listed.
@@ -151,15 +161,38 @@ The read is bullets per coordinate span, plotted across the source: a run with t
 
 #### The directive named the failure; what it lacked was a test
 
-The live run drifted from roughly **10 rows per bullet at the opening to 299 at the close** — the same unit nominally, applied at a thirtieth of the resolution by the end. Naming a failure is not a method for avoiding it, and a unit held as a feeling does not survive a manuscript. So the role prompt now hands the agent the same check the reviewer uses, as arithmetic it can run while it writes:
+The first live run drifted from roughly **10 rows per bullet at the opening to 299 at the close** — the same unit nominally, applied at a thirtieth of the resolution by the end. Naming a failure is not a method for avoiding it, and a unit held as a feeling does not survive a manuscript. So the role prompt hands the agent the same check the reviewer uses, as arithmetic it can run while it writes:
 
 1. Index the opening stretch by the unit as written, then divide rows covered by bullets spent. That figure — **rows per event** — is what the unit costs on this source.
 2. Recompute it on the current stretch at every natural join: a chapter end, a scene break, a jump between lanes.
-3. Same order of magnitude means the grain held. Ten or thirty times coarser is not a quieter stretch, it is the same source read at a tenth or a thirtieth of the resolution — re-index it before moving on.
+3. Same order of magnitude means the grain held. Ten or thirty times coarser is not a quieter stretch, it is the same source read at a tenth or a thirtieth of the resolution.
 
-Two guards keep the check from becoming the failure it exists to prevent. **It is a ratio, never a total** — it never says stop and says nothing about how many bullets the index ends with. And **the fix always adds bullets to the coarse stretch, never removes them from the fine one**; a check used to trim the dense chapters down to the sparse ones is the same drop arriving by a different route.
+Two guards keep the check from becoming the failure it exists to prevent. **It is a ratio, never a total** — it never says stop and says nothing about how many bullets the index ends with. And **the fix is always more bullets, never fewer**; a check answered by coarsening what remains until the figures agree is the same drop arriving by a worse route, because the file then carries arithmetic saying the grain held.
 
 Wobble is expected and is not the signal: a page of one continuous action genuinely costs many rows, a page of rapid exchange genuinely costs few. *A wobble is the source; a slope is the agent.*
+
+#### The test was in the prompt and the run drifted anyway — because nothing made it state the number
+
+> [!danger] A check the agent is told to run and never asked to show is a check that does not happen
+> InterKnotted Ep1, 1,503 rows, all three scopes. Every one drifted the same direction: **9.4 → 36.9** rows per event under the comic grain, **13.1 → 58.5** under feature-length, **31.1 → 76.5** under short-film, measured across the offer. The comic index opened at about **5 rows per event** through the party and spent a bullet on a character shouting one word over the music; the pivot — the assignment, the mother's new office, the invitation, the conditions, the six years, at **r0509–r0627** — is **one bullet for 119 rows**. Coverage was nominally complete, `has_more` was `false`, `problems` was empty, and nothing in the artifact showed the slope.
+
+The step that was missing is not another instruction. It is a **place to write the number down**. So the check now ends in output:
+
+* **`grain_check`**, on the bullet where a check is taken: the **row reached**, **rows per event since the first row**, and **rows per event over the stretch since the last check**. Three figures the agent actually divided. A drift from five to thirty-seven is obvious the instant it is written beside a five, and invisible while it is only an intention not to drift.
+* **`sweep_close`**, on the last bullet: **last row examined**, **events indexed**, **opening rows per event against closing**, **rows left unclaimed**. That last figure is not decoration either — the same run left **125 rows inside no extent**, including the beat immediately after the six years land.
+
+Neither field is read by anything. That is the point: they make the grain of the index readable **off the index**, with no code reading a story to decide whether it was indexed well. [[Diagnose v1.5]] can count them; it does not have to judge them.
+
+Two further additions, both aimed at the cause rather than the symptom:
+
+* **Density follows incident, not excitement.** The drift is not carelessness — loud prose feels as though it deserves fine indexing. The prompt says it in the run's own terms: the party is loud and very nearly eventless, the offer is quiet and is the whole episode. *A bullet is bought by a change, not by a volume.*
+* **The pivot test**, run before a long bullet is written rather than after. *If one bullet covers rows in which the story's terms change — an offer made, a condition set, a price named, a choice taken — it is not one event.* Name the turn and index its parts.
+
+And the correction is stated as **forward-only**, because the sweep is: a bullet cannot be un-written, extents never run backwards, and telling the agent to "re-index the stretch it just left" invites exactly the restart that broke `lane_seq` on the earlier run. What the check buys is that the slip is caught after one stretch instead of after a third of the source, and the answer is more bullets from there to the last row.
+
+#### The no-ceiling rule gets louder, because everything above asks for more bullets
+
+Splitting the pivot, holding the unit through a quiet stretch, indexing the turn's parts — every one of them lengthens the index, and an agent that half-believes in a budget will feel each as a cost. The role prompt now says outright that nothing is being spent: no count is compared to a limit, no total is reported against a budget, no downstream agent is handed a number it can find too large. **A longer index is not a more expensive index. It is a truer one.**
 
 ### Unplaced events stay unplaced
 
@@ -186,7 +219,10 @@ The case for going cheap here is real and worth keeping on the page. High volume
 
 - ❌ stop before the last row of the source — there is no second call, and no count, budget or completion limit stands between it and the end
 - ❌ restart the sweep, renumber a lane or reissue a `chr_` — one pass forward, counters only rising
-- ❌ vary the grain across the source — one unit, applied throughout and checked
+- ❌ vary the grain across the source — one unit, applied throughout, checked on a cadence and stated in `grain_check`
+- ❌ leave a stretch where the story's terms change standing as one bullet — an offer, a condition, a price, a choice, each in its own rows
+- ❌ answer a failed check by coarsening what remains — the correction is more bullets from there on, never fewer behind
+- ❌ declare a lane for history the source only refers to — that is [[lore_agent]]'s, and a lane is owed only where the out-of-sequence moment has rows of its own
 - ❌ interpret meaning, theme or significance — [[thematic_agent]]
 - ❌ assign weight or importance — [[narrative_agent]] does that, beside it, on its own reading
 - ❌ group events into threads — [[narrative_agent]]
@@ -198,7 +234,8 @@ The case for going cheap here is real and worth keeping on the page. High volume
 ## Open
 
 - **Does `grain` let a re-run at a different scope reuse the index?** Leaning **no** — a comic grain is not a coarsening of a feature grain but a different question asked of the same text, and deriving one from the other reintroduces exactly the drops the unit rule exists to prevent. What it *does* buy is comparability: two indexes over one source, each stating its resolution, can be diffed at the 3.5 gate. Worth having for that alone.
-- **Lane granularity.** Is "a memory someone recounts in two sentences" a lane, or an annotation on one bullet? Leaning: a lane only where more than one event sits on it.
+- **Lane granularity — closed, against the earlier lean.** The old answer here was "a lane only where more than one event sits on it", which contradicted the role prompt's *one event on it is enough* and left the recounted memory undecided either way. The shown/referred-to test decides it without counting events: a memory somebody recounts in two sentences is **referred to**, so it is [[lore_agent]]'s and gets no lane however many events are in the telling; a memory the source **plays**, with rows of its own, is a lane even at one event, because the lane tag is the only thing carrying story order. What remains open is only the boundary case of a source that plays a memory for two rows inside a paragraph of narration — the test answers it *lane*, and no run has yet produced one to check that against.
+- **Does the drift check want an eye at the 3.5 gate?** `grain_check` and `sweep_close` are prose the agent wrote, so nothing computes from them and nothing should — but the same arithmetic *is* computable from `extent` alone, which is how the InterKnotted slope was measured in the first place. A mechanical rows-per-event profile in [[Diagnose v1.5]] would order and report without judging any story, and it would catch the case these fields cannot: an index whose stated figures are wrong.
 - **Simultaneity.** Two lanes running at the same moment need an anchor between them. A field here, or something the gate report reads off the lanes afterwards? There is no cross-reading wave to put it in — `contradiction_agent` is retired and the `ctr_` namespace it would have minted never entered [[Canon and Naming v1.5]] §6.
 
 ## Related

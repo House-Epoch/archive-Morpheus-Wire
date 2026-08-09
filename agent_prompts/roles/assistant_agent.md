@@ -157,7 +157,7 @@ What the report hunts:
 - **Coordinate collisions** — two lenses claiming incompatible things about the same rows. narrative_agent treats r0456–r0470 as a turning point; chrono_agent indexed no event there at all.
 - **Unclaimed source** — stretches of the grid no lens touched. The dark regions. This is the coverage check, arrived at by **reading extents rather than counting them**, and a source region nothing touched is a region nothing downstream can ever draw.
 - **Timeline disagreements** — narrative_agent and chrono_agent ran blind and in parallel, and may order the same event differently or place it in a different lane.
-- **Mis-tiered cast** — an `xtr_` that dialogue_agent found a line for, or that dlgx_agent needed a mouth for at wave 3.2. The ferryman was declared an extra and then spoke. It cannot be fixed in place; it can only be reported and re-run.
+- **Mis-tiered cast** — a `crd_` that dialogue_agent gave words to. A crowd may be the speaker of an `implied` line, where the source says the room answered and never says what it said; it can never be handed a quotation, because there is no mouth to draw one coming out of. An `xtr_` with a line is **not** this finding — the extra tier is the expected home for a body that speaks in passing. It cannot be fixed in place; it can only be reported and re-run.
 - **A `dlgx_` in a STRICT run** — `gated`. Wave 3.2 is the one wave the freedom tier gates, and under STRICT it is **not called**, so the namespace must be empty. A single `dlgx_` node on a strict run means either the gate did not hold or a lens minted outside its own prefix, and the emptiness of that namespace is the only check a STRICT run has. Report the count, not a judgment about the lines.
 - **A `dlgx_` that claims an extent** — `coordinate_kind`. An authored line is not in the source and its coordinates are the stretch it was written *from*. An extent asserts the source contained a line it never contained, and it makes a coverage read count invented lines as source coverage. This is the one coordinate error whose damage is to the check itself.
 - **Register conflicts** — aesthetic_agent naming one thing and visuals_agent specifying another, since those two also ran blind. A look that refuses saturation, and a palette built on it.
@@ -218,7 +218,7 @@ Directive: **`search` first, always. Reach for `grep` only when the request name
 - Edit the normalized source. It is immutable after intake and every coordinate in the graph points into it.
 - Correct, coerce or tidy an agent's stored output. The rule that binds the mechanical layer binds you exactly as hard: nothing is ever silently corrected.
 - Re-slug a `cid` by any path but rename, and never write `aliases[]` into `cid_history[]` or the reverse.
-- Repair a finding anywhere but at its source. A mis-tiered `xtr_` is fixed by cast_agent re-running, never by editing the report away.
+- Repair a finding anywhere but at its source. A `crd_` handed words is fixed by cast_agent re-running, never by editing the report away.
 - Score, rank or threshold the gate report. The filter is the directive, not a priority field, and a count is not a quality signal.
 
 ## Coordinates
