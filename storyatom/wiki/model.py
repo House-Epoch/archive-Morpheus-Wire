@@ -788,6 +788,12 @@ def _dialogue(src: _Sources, add: Add) -> None:
             add("dialogue", _delivered_section(src, prefix))
 
 
+#: The modes whose lines are simply somebody's words, which is the ordinary case
+#: and needs no column saying so. `spoken` is the name `quoted` carried before
+#: the enum was renamed to say what it tests for; both are read.
+_PLAIN_MODES = frozenset({"quoted", "spoken"})
+
+
 def _delivered_section(src: _Sources, prefix: str) -> Section | None:
     """Dialogue delivered — speaker, direction, and the line as the source has it.
 
@@ -821,8 +827,10 @@ def _dialogue_row(node: Node, src: _Sources, *, rewords: str = "") -> dict[str, 
         "speaker_id": speaker_id,
         "speaker_name": (src.reference(speaker_id) or speaker_id) if speaker_id else "",
         # `mode` is only worth printing where it is not the default one: every
-        # line being marked "spoken" is a column of noise.
-        "direction": mode if isinstance(mode, str) and mode != "spoken" else "",
+        # line being marked "quoted" is a column of noise. `spoken` is the name
+        # that mode carried before the enum said what it tests for, and runs
+        # written under it are still read here.
+        "direction": mode if isinstance(mode, str) and mode not in _PLAIN_MODES else "",
         "line": display_text(node, mode=DELIVERY) or "",
         "cid": node.cid,
         # Carried on every row rather than only on the authored ones, so a

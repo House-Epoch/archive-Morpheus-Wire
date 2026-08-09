@@ -35,7 +35,7 @@ from storyatom.intake.grid import Grid
 from storyatom.intake.normalize import reflow
 from storyatom.llm.client import LlmError, LlmResult, RetryPolicy
 from storyatom.policy import FREEDOMS, SCOPES, Band, RunPolicy, resolve_policy
-from storyatom.store.db import Store
+from storyatom.store.db import AmbiguousScopeError, Store
 from storyatom.waves import gates
 from storyatom.waves.runner import PrefixMismatch, WaveRunner
 from storyatom.waves.spec import AGENTS
@@ -2368,3 +2368,157 @@ class TestEventsReachTheGraph(RunnerTestCase):
         sliced = self.slice_of(self.client.prompts[0][1])
         self.assertIn("## NAMED AND NOT DECLARED", sliced)
         self.assertIn("evt_beat_scene_0001_0001_0001", sliced)
+
+
+# --------------------------------------------------------------------------- #
+# 12 · Three media over one id space
+# --------------------------------------------------------------------------- #
+
+class TestTwoMediaThroughTheRunner(RunnerTestCase):
+    """The regression that cost feature-length four scenes, at the runner.
+
+    `test_scope_identity` proves the STORE keeps two media's `scene_0001` apart
+    when it is handed two scopes. This proves the RUNNER hands it two — that
+    `spec.scope_sensitive` reaches `call_agent(scope=...)` and lands in the
+    `scope` column — which is the half of the path the store's own tests cannot
+    see and the half that actually ran on the live episode.
+
+    One store, two runners, and a client answering with the SAME four cids both
+    times, because that is what really happened: each medium's wave-4 agent
+    mints off its own local counter and both counters start at one.
+    """
+
+    SCENES = [f"scene_{n:04d}" for n in range(1, 5)]
+    PROPS = ["prop_tide_book", "prop_ledger"]
+
+    def runner_for(self, scope: str, label: str, cids: list[str] | None = None):
+        """A runner at this scope over the shared store, answering with `label`.
+
+        A fresh `WaveRunner` per scope rather than one re-pointed, because that
+        is the shape `scripts/run_scopes.py` runs: the shared spine once, then
+        one invocation per medium. Each therefore gets its own `MintLedger`,
+        which is right — two media are not two calls of one fan-out, and a
+        ledger shared across them would refuse the second medium's entire wave.
+        """
+        written = self.SCENES if cids is None else cids
+        policy = resolve_policy("balanced", scope, project="harbour", run=f"run-{label}")
+        return self.runner(
+            lambda n, user: answer(
+                [{"cid": cid, "name": f"{label} {cid}"} for cid in written]
+            ),
+            policy=policy,
+        )
+
+    def test_two_media_wave_four_nodes_are_both_current(self) -> None:
+        """Four scenes per medium, eight nodes, and not one of them retired.
+
+        Under the old identity the second run read every cid as version 2, and
+        the feature came out four scenes shorter with every call still
+        reporting `problems: []`.
+        """
+        feature = self.run_async(
+            self.runner_for("feature-length", "feature").run_agent(AGENTS["scene_agent"])
+        )
+        short = self.run_async(
+            self.runner_for("short-film", "short").run_agent(AGENTS["scene_agent"])
+        )
+
+        self.assertEqual(feature.cid_writes, self.SCENES)
+        self.assertEqual(short.cid_writes, self.SCENES)
+        self.assertEqual(feature.problems, [])
+        self.assertEqual(short.problems, [])
+
+        # THE ASSERTION. Eight current nodes over four cids — two media, not two
+        # versions — and every one of them still at version 1.
+        stored = self.store.nodes(prefix="scene_")
+        self.assertEqual(len(stored), 8)
+        self.assertEqual(sorted({node.version for node in stored}), [1])
+        self.assertEqual(
+            sorted(node.scope for node in stored),
+            ["feature-length"] * 4 + ["short-film"] * 4,
+        )
+
+        for cid in self.SCENES:
+            held = self.store.node(cid, scope="feature-length")
+            other = self.store.node(cid, scope="short-film")
+            assert held is not None and other is not None
+            self.assertNotEqual(held.guid, other.guid)
+            self.assertEqual(held.fields["name"], f"feature {cid}")
+            self.assertEqual(other.fields["name"], f"short {cid}")
+
+    def test_each_medium_keeps_its_own_version_chain(self) -> None:
+        """A re-run of one branch moves that branch and leaves the other at 1."""
+        self.run_async(
+            self.runner_for("feature-length", "feature").run_agent(AGENTS["scene_agent"])
+        )
+        self.run_async(
+            self.runner_for("short-film", "short").run_agent(AGENTS["scene_agent"])
+        )
+        # The feature alone runs again — a re-cut of one medium, which is the
+        # ordinary thing to do and the thing that must not touch the other.
+        self.run_async(
+            self.runner_for("feature-length", "feature-v2").run_agent(AGENTS["scene_agent"])
+        )
+
+        for cid in self.SCENES:
+            feature = self.store.node(cid, scope="feature-length")
+            short = self.store.node(cid, scope="short-film")
+            assert feature is not None and short is not None
+            self.assertEqual(feature.version, 2)
+            self.assertEqual(feature.fields["name"], f"feature-v2 {cid}")
+            # Untouched: same version, same run, same words it was written with.
+            self.assertEqual(short.version, 1)
+            self.assertEqual(short.fields["name"], f"short {cid}")
+            self.assertEqual(short.run, "run-short")
+
+        self.assertEqual(len(self.store.nodes(prefix="scene_")), 8)
+
+    def test_a_bare_lookup_refuses_rather_than_picking_a_medium(self) -> None:
+        """Neither node won, so nothing may quietly answer as though one had.
+
+        This is the property that makes the original loss impossible to repeat
+        silently. The failure was never a raise — it was a read that returned
+        somebody else's scene and said nothing.
+        """
+        self.run_async(
+            self.runner_for("feature-length", "feature").run_agent(AGENTS["scene_agent"])
+        )
+        self.run_async(
+            self.runner_for("short-film", "short").run_agent(AGENTS["scene_agent"])
+        )
+
+        with self.assertRaises(AmbiguousScopeError) as caught:
+            self.store.node("scene_0001")
+        self.assertIn("feature-length", str(caught.exception))
+        self.assertIn("short-film", str(caught.exception))
+
+        # And the plural form answers, because a caller that wants both readings
+        # is not the caller this refusal is protecting.
+        self.assertEqual(
+            sorted(node.scope for node in self.store.nodes_at("scene_0001")),
+            ["feature-length", "short-film"],
+        )
+
+    def test_a_scope_independent_agent_still_writes_one_node(self) -> None:
+        """The control. Wave 2 is shared, so two media running it are two VERSIONS.
+
+        Without this the suite could pass by stamping a scope on everything,
+        which would fork the shared spine per medium — one cast, one prop table
+        and one set of places per cut — and that is the opposite failure.
+        """
+        self.assertFalse(AGENTS["prop_agent"].scope_sensitive)
+        self.run_async(
+            self.runner_for("feature-length", "feature", self.PROPS)
+            .run_agent(AGENTS["prop_agent"])
+        )
+        self.run_async(
+            self.runner_for("short-film", "short", self.PROPS)
+            .run_agent(AGENTS["prop_agent"])
+        )
+
+        stored = self.store.nodes(prefix="prop_")
+        self.assertEqual([node.cid for node in stored], sorted(self.PROPS))
+        self.assertEqual([node.scope for node in stored], [None, None])
+        for node in stored:
+            self.assertEqual(node.version, 2)
+            self.assertEqual(node.fields["name"], f"short {node.cid}")

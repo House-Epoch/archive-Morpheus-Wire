@@ -144,12 +144,41 @@ class AssistantCase(unittest.TestCase):
             fields={"name": "the Harbour", "description": "warm lamps along the quay"},
             body="The harbour smells of tar and diesel.",
         )
-        # Declared an extra, and then given a line at wave 2.5. The mis-tiering
-        # the gate report is the only place to see.
+        # An extra with a line in passing. This is the expected shape, not a
+        # finding — the tier exists for a body that speaks without the story
+        # turning on it being them.
         self.write("xtr_ferryman", "2", "cast_agent", fields={"appearance": "oilskin, unnamed"})
         self.write(
             "dlg_0007", "2.5", "dialogue_agent",
-            fields={"speaker": "xtr_ferryman", "line": "Not tonight.", "extent": "(r0005)"},
+            fields={
+                "speaker": "xtr_ferryman",
+                "line": "Not tonight.",
+                "mode": "quoted",
+                "extent": "(r0005)",
+            },
+        )
+        # A crowd handed words, which is the mis-tiering the gate report is the
+        # only place to see. A mass has no mouth to put a quotation in.
+        self.write("crd_quay", "2", "cast_agent", fields={"label": "the quay at morning"})
+        self.write(
+            "dlg_0008", "2.5", "dialogue_agent",
+            fields={
+                "speaker": "crd_quay",
+                "line": "Hold her off!",
+                "mode": "quoted",
+                "extent": "(r0006)",
+            },
+        )
+        # The same crowd as the speaker of an implied line, which is legal: the
+        # source says the quay answered and never says what it said.
+        self.write(
+            "dlg_0009", "2.5", "dialogue_agent",
+            fields={
+                "speaker": "crd_quay",
+                "line": "The whole quay answered her at once.",
+                "mode": "implied",
+                "extent": "(r0007)",
+            },
         )
         self.write("lane_1", "3", "chrono_agent", fields={"name": "the harbour week"})
         self.write(
@@ -357,11 +386,27 @@ class Gate(AssistantCase):
         span = found[0].spans[0]
         self.assertEqual((span.r_from, span.r_to), (31, 40))
 
-    def test_it_finds_the_extra_that_dialogue_agent_gave_a_line_to(self) -> None:
+    def test_it_finds_the_crowd_that_dialogue_agent_gave_words_to(self) -> None:
         found = self.of_kind(MIS_TIERED_CAST)
-        self.assertEqual([f.cids[0] for f in found], ["xtr_ferryman"])
-        self.assertIn("dlg_0007.speaker", found[0].detail)
+        self.assertEqual([f.cids[0] for f in found], ["crd_quay"])
+        self.assertIn("dlg_0008.speaker", found[0].detail)
         self.assertIn("cast_agent", found[0].detail)
+
+    def test_an_extra_with_a_line_is_not_a_finding(self) -> None:
+        """The tier is what it costs, not whether they have a mouth.
+
+        `xtr_` is the expected home for a body that speaks in passing. Reading
+        every one as mis-tiered buried the finding that matters — a source full
+        of speaking bodies and an empty `xtr_` tier — under the ones that do not.
+        """
+        reported = {cid for f in self.of_kind(MIS_TIERED_CAST) for cid in f.cids}
+        self.assertNotIn("xtr_ferryman", reported)
+
+    def test_a_crowd_speaking_an_implied_line_is_not_a_finding(self) -> None:
+        """A mass may answer. It may not be handed a quotation."""
+        found = self.of_kind(MIS_TIERED_CAST)
+        self.assertEqual(len(found), 1)
+        self.assertNotIn("dlg_0009", found[0].detail)
 
     def test_it_finds_the_register_conflict_and_quotes_both_sides(self) -> None:
         found = self.of_kind(REGISTER_CONFLICT)
@@ -384,7 +429,7 @@ class Gate(AssistantCase):
     def test_the_report_renders(self) -> None:
         rendered = self.report.render()
         self.assertIn("prop_missing_ledger", rendered)
-        self.assertIn("xtr_ferryman", rendered)
+        self.assertIn("crd_quay", rendered)
 
     def test_an_id_that_names_a_place_nobody_declared_reaches_this_hunt(self) -> None:
         """The pointer written INSIDE an identity, which no scan can reach.

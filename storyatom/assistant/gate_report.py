@@ -46,8 +46,8 @@ carries a number. Findings come back in the order the six hunts are listed in
 `agent_prompts/notes/assistant_agent.md`; that order is the note's, not a
 priority.
 
-Nothing here repairs anything either. A mis-tiered `xtr_` is fixed by `cast_agent`
-running again, never by editing the report away — the finding plus
+Nothing here repairs anything either. A `crd_` handed words is fixed by
+`cast_agent` running again, never by editing the report away — the finding plus
 `AssistantSDK.propose` is a repair loop, and the finding alone is a note.
 """
 
@@ -133,8 +133,8 @@ DIRECTIVES: dict[str, str] = {
         "sequences, and only one of them can be built"
     ),
     MIS_TIERED_CAST: (
-        "an extra never gets a state_ and never changes appearance, so a line "
-        "attributed to one is a speaking part nothing will ever dress"
+        "a crowd is a visual mass with no mouth, so words attributed to one are "
+        "words nothing downstream can put in anybody's balloon"
     ),
     REGISTER_CONFLICT: (
         "the look refuses something the visual spec specifies, and every frame is "
@@ -155,10 +155,24 @@ READING_PREFIXES: tuple[str, ...] = (
     "dlg_", "rel_", "nar_", "ke_", "cfl_", "thm_", "lore_", "arc_", "vw_",
 )
 
-# Tiers that cannot hold a line. `dialogue_agent` attributes to a `cast_` and
-# cannot attribute to either of these; a person with an attributable line is
-# `cast_`, however minor.
-NON_SPEAKING_PREFIXES: tuple[str, ...] = ("xtr_", "crd_")
+# The tier that cannot hold words. `xtr_` used to be here and is not any more:
+# an extra who speaks in passing is the expected shape, not a fault, and reading
+# it as one buried the real finding — a source full of speaking bodies and an
+# empty `xtr_` tier — under a page of noise about the ones that did get declared.
+# A `crd_` is still a mass rather than a mouth. It may be the speaker of an
+# `implied` line, where the source says a crowd answered and gives no words; it
+# may never be handed words of its own.
+NON_SPEAKING_PREFIXES: tuple[str, ...] = ("crd_",)
+
+# The one mode a `crd_` may speak in. Everything else in the enum puts words on
+# the page, and a mass has no mouth to put them in.
+WORDLESS_MODE = "implied"
+
+# Where a line names its speaker. The scan used to read every string on the node,
+# which reported a `crd_` in `addressee[]` — a target `dialogue_agent` is
+# explicitly told to write, because `relation_agent` draws address edges onto
+# crowds from that field.
+SPEAKER_FIELD = "speaker"
 
 # Fields on a `vis_` node that describe what ends up on screen. `evidence` and
 # `kind` say how the reading was reached rather than what it looks like, and the
@@ -539,13 +553,21 @@ def _thread_order(thread: Node, events: Sequence[_Event]) -> list[_Event]:
 # --------------------------------------------------------------------------- #
 
 def _mis_tiered(sdk: AssistantSDK, not_run: list[str]) -> list[Finding]:
-    """An `xtr_` or `crd_` that `dialogue_agent` found a line for.
+    """A `crd_` named as the speaker of a line that carries words.
 
-    The ferryman was declared an extra and then spoke. It cannot be fixed in
-    place: the tier is a declaration of how much pipeline a person consumes, an
-    extra never gets a `state_`, and promoting one here would be this module
-    authoring cast. Reported, grouped by the person, and repaired by `cast_agent`
-    running again.
+    An `xtr_` with a line is no longer reported. The tier is a declaration of how
+    much pipeline a person consumes, and a body who says one thing in passing
+    consumes almost none — `cast_agent` is told to file exactly those bodies as
+    extras and `dialogue_agent` is told to attribute to them, so a hunt that read
+    every one as a fault would bury the finding that matters under the ones that
+    do not.
+
+    What survives is the case with no reading at all: a crowd handed words. A
+    mass may be the speaker of an `implied` line, where the source says the room
+    answered and never says what it said. It cannot be handed a quotation,
+    because there is no mouth to put one in and nothing downstream can draw it.
+    Reported, grouped by the crowd, and repaired by `cast_agent` running again —
+    promoting one here would be this module authoring cast.
     """
     lines = sdk.search(prefix="dlg_")
     if not lines:
@@ -557,28 +579,30 @@ def _mis_tiered(sdk: AssistantSDK, not_run: list[str]) -> list[Finding]:
 
     grouped: dict[str, list[str]] = {}
     for line in lines:
+        if str(line.fields.get("mode", "")) == WORDLESS_MODE:
+            continue
         for path, text in iter_strings(line.fields):
+            if path != SPEAKER_FIELD and not path.startswith(SPEAKER_FIELD + "."):
+                continue
             for _, _, cid in canon.find_cids(text):
                 if cid.startswith(NON_SPEAKING_PREFIXES):
                     grouped.setdefault(cid, []).append(f"{line.cid}.{path}")
-        for edge in sdk.link(line.cid, direction="out"):
-            if edge.to_cid.startswith(NON_SPEAKING_PREFIXES):
-                grouped.setdefault(edge.to_cid, []).append(f"{line.cid} -{edge.type}->")
 
     findings: list[Finding] = []
     for person, where in sorted(grouped.items()):
-        tier = "an extra" if person.startswith("xtr_") else "a crowd"
         findings.append(
             Finding(
                 kind=MIS_TIERED_CAST,
-                summary=f"{person} was declared {tier} and dialogue_agent gave it a line",
+                summary=f"{person} was declared a crowd and dialogue_agent gave it words",
                 directive=DIRECTIVES[MIS_TIERED_CAST],
                 cids=(person, *sorted({w.split(".")[0].split(" ")[0] for w in where})),
                 spans=(),
                 detail=(
                     "Attributed at: " + "; ".join(sorted(set(where)))
-                    + ". A person with an attributable line is cast_, however "
-                    "minor — this is a scoped re-run of cast_agent, not an edit."
+                    + ". A crowd may be the speaker of an implied line and never "
+                    "of a spoken one — a line that needed a single mouth belongs "
+                    "to a body, cast_ or xtr_. This is a scoped re-run of "
+                    "cast_agent, not an edit."
                 ),
             )
         )

@@ -456,6 +456,54 @@ class ExampleIds(unittest.TestCase):
                         f"namespace it does not own and it dangles",
                     )
 
+    def test_an_owned_example_id_names_a_parent_the_example_declares(self) -> None:
+        """The one fault `canon.validate` cannot see, guarded where it starts.
+
+        `subloc_sunroot_shelf` is lowercase, well-formed, carries an owner
+        segment and a slug, and passes every string check there is — because no
+        string can know that *sunroot* is not a location. What it says is *the
+        shelf belonging to `loc_sunroot`*, and nothing declares one. The live
+        run minted ten sub-locations that way and every one of them resolved to
+        nothing for the whole run.
+
+        So the check is against the graph rather than the grammar: split the id
+        on the parents the example itself declares, and require the parent to be
+        one of them. Only families where the owner is minted by the same agent
+        can be checked here — a `state_` under its `cast_` has no peer in
+        `states_agent`'s own response to be checked against.
+
+        This guards the worked example, which is what an agent copies. A wrong
+        example is the one document that teaches the fault rather than reporting
+        it.
+        """
+        for agent in node_agents():
+            cids = [node[CID_KEY] for node in load(agent)[NODES_KEY]]
+            declared = set(cids)
+            own = AGENTS[agent].namespaces
+            for cid in cids:
+                namespace = canon.namespace_for(cid)
+                if namespace is None or namespace.owner_prefix is None:
+                    continue
+                if namespace.owner_prefix not in own:
+                    continue
+                slugs = frozenset(
+                    other[len(namespace.owner_prefix):]
+                    for other in declared
+                    if other.startswith(namespace.owner_prefix)
+                )
+                parsed = canon.parse(cid, owner_slugs=slugs)
+                with self.subTest(agent=agent, cid=cid):
+                    self.assertIsNotNone(parsed)
+                    self.assertIn(
+                        parsed.owner_cid,
+                        declared,
+                        f"{agent}'s example mints {cid}, which names "
+                        f"`{parsed.owner_cid}` as its owner and declares no such "
+                        f"node. The id is well-formed and points at nothing — copy "
+                        f"the owner segment off the parent's declared cid rather "
+                        f"than slugifying the child's own name",
+                    )
+
     def test_patch_targets_are_ids_that_parse(self) -> None:
         for agent in patch_agents():
             for patch in load(agent)[PATCHES_KEY]:
