@@ -19414,6 +19414,8 @@ button.outline-section-item {
 }
 .edit-media-reference-header-controls {
   min-width: 0;
+  /* Never squeezed, never wrapped away from its own header row. */
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
@@ -19579,14 +19581,26 @@ button.outline-section-item {
 .edit-media-reference-upload {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 5px 7px;
-  border-radius: 6px;
+  /* The label swaps "Upload" -> "Uploading..." the moment a file is chosen.
+     The button used to be sized by its content, so it grew ~36px mid-upload;
+     its header is flex-wrap:wrap with space-between, so that growth bumped
+     the controls onto a second row, jumped the header's height, and snapped
+     back when the upload finished — the flicker that reads as the label
+     colliding with the button. Reserving the wide state means the swap
+     changes nothing but the glyphs. */
+  /* Measured: "Uploading..." lays out at 122px in this face and size. */
+  min-width: 124px;
+  min-height: var(--tap-min);
+  padding: 5px var(--space-3);
+  border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(255, 255, 255, 0.04);
   color: var(--text-primary);
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 9px;
+  /* Was 9px, under the 11px customer-facing floor. */
+  font-size: var(--text-micro);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   cursor: pointer;
