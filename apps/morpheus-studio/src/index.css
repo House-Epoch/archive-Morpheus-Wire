@@ -32,6 +32,52 @@
   --radius-xl: 28px;
   --radius-lg: 22px;
   --radius-md: 16px;
+
+  /* ---- Layout scale -------------------------------------------------
+     One spacing ramp for the whole studio. Panels, headers and toolbars
+     that used to pick their own 11px / 13px / 14px paddings should reach
+     for these instead, so surfaces line up with each other instead of
+     each drifting a pixel or two.
+
+     Breakpoints (write media queries at these widths, not at yet another
+     nearby number):
+       520px   phone
+       768px   large phone / small tablet
+       1024px  tablet
+       1280px  small laptop
+     -------------------------------------------------------------------- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 28px;
+  --space-7: 40px;
+
+  /* Distance from the viewport edge to the app chrome. Every fixed or
+     full-bleed surface (nav pill, workspace shell, page gutters) uses
+     this one value so they stay flush with each other as it shrinks. */
+  --shell-gutter: var(--space-5);
+
+  /* Smallest comfortable tap target. Anything a finger has to hit should
+     be at least this tall. */
+  --tap-min: 44px;
+
+  /* Type floor. 10px is as small as label text goes on a customer-facing
+     surface; below that it stops being readable at arm's length. */
+  --text-micro: 11px;
+}
+
+@media (max-width: 1024px) {
+  :root {
+    --shell-gutter: var(--space-4);
+  }
+}
+
+@media (max-width: 768px) {
+  :root {
+    --shell-gutter: var(--space-3);
+  }
 }
 
 * {
@@ -90,6 +136,18 @@ h6 {
   font-weight: 700;
   letter-spacing: -0.04em;
   line-height: 1.02;
+}
+
+/* A long project name, email or file name with no spaces in it used to
+   push its whole panel sideways. Let those break instead. */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p {
+  overflow-wrap: break-word;
 }
 
 p {
@@ -173,7 +231,7 @@ img {
 
 .btn-accent,
 .btn-secondary {
-  min-height: 44px;
+  min-height: var(--tap-min);
   border-radius: 999px;
   padding: 0 18px;
   font-size: 13px;

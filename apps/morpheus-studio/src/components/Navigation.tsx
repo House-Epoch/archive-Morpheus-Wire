@@ -28,6 +28,7 @@ import type { AuthViewerState, UserProfile } from '../types/auth';
 import {
   gateLabelForScopes,
   continueTitleForGate,
+  humanizeWorkerFailure,
   type WorkflowGate,
 } from '../lib/pipelineDisplay';
 import { pendingUploadsForProject, referenceUploadLockTitle } from '../lib/referenceUploads';
@@ -79,22 +80,22 @@ interface NavigationProps {
 }
 
 function formatBlockedReason(reason: string): string {
-  // Map machine-readable failure_cause values onto human copy. Centralising
-  // keeps the same vocabulary used by run_pipeline.block_phase + the worker's
-  // _classify_failure_cause mapping. Unknown reasons fall back to a sentence-
-  // cased version so a new code shipped on the backend without a UI release
-  // still renders something readable.
+  // Machine-readable failure_cause values become one plain sentence that
+  // says what stopped and what to do next — no vendor names, no internal
+  // phase numbers, no jargon the reader has to decode. Unknown reasons
+  // fall back to a sentence-cased version so a new code shipped on the
+  // backend without a UI release still renders something readable.
   const mapping: Record<string, string> = {
-    reference_assets_incomplete: 'Reference assets did not finish — some cast, location, or prop images failed to render',
-    video_clips_incomplete: 'Video clip generation finished but produced no clips — the model API likely rejected every frame',
-    composed_frames_incomplete: 'Frame composition finished but produced no images — the model API likely rejected every frame',
+    reference_assets_incomplete: 'Some reference images did not come out. Retry to make the missing ones.',
+    video_clips_incomplete: 'No clips came out of this render. Retry to try again.',
+    composed_frames_incomplete: 'No images came out of this render. Retry to try again.',
     // Soft, recoverable validator gates — phrased as "needs your input"
-    // so a user knows the pipeline is paused waiting on a fix, not crashed.
-    graph_validation: 'Validator needs your input — open chat in apply mode and ask Morpheus to fix the flagged item',
-    pipeline_fail: 'Pipeline blocked — open the activity feed for the actionable detail and ask Morpheus to repair',
-    phase_4_references_blocked: 'Reference project blocked — review the failed assets and re-run, or ask Morpheus to regenerate them',
-    phase_6_video_generation_blocked: 'Video generation blocked — every clip failed (likely Replicate outage); retry shortly',
-    unknown: 'Pipeline blocked — see the activity feed for details',
+    // so a user knows the work is paused waiting on a fix, not crashed.
+    graph_validation: 'Something in the story needs a fix. Ask Morpheus in chat to sort it out.',
+    pipeline_fail: 'This step stopped early. Check the activity feed, or ask Morpheus to retry it.',
+    phase_4_references_blocked: 'The reference images stopped early. Retry, or ask Morpheus to remake them.',
+    phase_6_video_generation_blocked: 'Video is unavailable right now. Try again in a few minutes.',
+    unknown: 'This step stopped early. Check the activity feed for details.',
   };
   if (mapping[reason]) {
     return mapping[reason];
@@ -128,7 +129,14 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     entities,
     skeletonPlan,
     referenceUploads,
+    openOverlays,
   } = useMorpheusStore();
+  // Back does not step back one level — it closes the project and returns to
+  // the directory. With a dialog or a full-screen viewer up, it is also the
+  // nearest thing to a "close" button on screen, so reaching for it threw
+  // people out of the project they were working in. It stands down until
+  // whatever is on top has been dismissed.
+  const overlayOpen = openOverlays.length > 0;
   // Reference drops no longer hold the operator in the detail panel, so the
   // gate is the last thing standing between an in-flight photograph and a
   // phase that would generate a stand-in for it. Approve stays shut until the
@@ -162,9 +170,16 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const hasFailed =
     !hasInflightWorker &&
     (Boolean(failedWorker) || Boolean(pipelineBlocked));
+  // The queue stores the worker's raw failure text, and this went straight
+  // into the retry button's tooltip and its screen-reader label. Seen live on
+  // a finished comic: `Worker error: Supabase request failed: PUT
+  // /storage/v1/object/project-assets/…/comic_pages.zip -> 400
+  // {"statusCode":"413","error":"Payload too large",…}`. humanizeWorkerFailure
+  // already existed for exactly this and every other panel used it — the top
+  // bar was the one place that didn't.
+  const rawFailure = failedWorker?.message || failedWorker?.subProgress?.lastFailureMessage || null;
   const failureMessage =
-    failedWorker?.message ||
-    failedWorker?.subProgress?.lastFailureMessage ||
+    (rawFailure ? humanizeWorkerFailure(rawFailure) : null) ||
     (pipelineBlocked
       ? `${pipelineBlocked.phaseLabel}: ${formatBlockedReason(pipelineBlocked.reason)}`
       : null);
@@ -211,7 +226,9 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     timelineFrames.find((frame) => frame.videoUrl)?.videoUrl ||
     null;
   const showExportAction = showProjectChrome && currentProject?.status === 'complete' && activeTab === 'video';
-  const runtimeLabel = 'Morpheus Wire web runtime';
+  // Home has no project to name, so the centre pill says where you are
+  // instead of naming the runtime that serves the page.
+  const runtimeLabel = 'Your projects';
 
   const continueGate = showProjectChrome ? getContinueGate(currentProject?.status) : null;
   const finalFramesReady = currentProject?.status !== 'timeline_review'
@@ -267,6 +284,11 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   }, [profileOpen]);
 
   const handleBackToProjects = () => {
+    // Belt and braces with the `disabled` attribute: a keyboard activation
+    // landing in the same tick a dialog opens must not leave the project.
+    if (overlayOpen) {
+      return;
+    }
     setContinueError(null);
     // Navigate back to the directory IMMEDIATELY. Previously we
     // awaited bridgeService.returnToProjects() before setting
@@ -285,6 +307,10 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   };
 
   const handleOpenLandingPage = () => {
+    // Same reasoning as Back: the wordmark leaves the studio too.
+    if (overlayOpen) {
+      return;
+    }
     setContinueError(null);
     const shouldNotifyBackend = Boolean(currentProject) || currentView !== 'home';
     if (currentProject) {
@@ -465,11 +491,13 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     <nav className="navigation">
       <div className="nav-side nav-side-left">
         <button
-          className="nav-brand"
+          className={`nav-brand ${overlayOpen ? 'nav-exit-muted' : ''}`.trim()}
           type="button"
           data-testid="nav-brand-home"
           aria-label="Open Morpheus Wire landing page"
           onClick={handleOpenLandingPage}
+          disabled={overlayOpen}
+          aria-disabled={overlayOpen}
         >
           {showProjectChrome ? (
             <img className="nav-brand-icon-only" src="/morpheus-icon-canonical.svg" alt="" aria-hidden="true" />
@@ -480,9 +508,12 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
         {showProjectChrome && currentProject ? (
           <div className="nav-project-controls">
             <button
-              className="nav-back-btn"
+              className={`nav-back-btn ${overlayOpen ? 'nav-exit-muted' : ''}`.trim()}
               data-testid="nav-back-to-projects"
               onClick={handleBackToProjects}
+              disabled={overlayOpen}
+              aria-disabled={overlayOpen}
+              title={overlayOpen ? 'Close what is open first' : 'Back to your projects'}
             >
               <ChevronLeft size={18} />
               <span className="nav-back-text">Back</span>
@@ -524,12 +555,12 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
               className="btn-accent nav-create-btn"
               type="button"
               data-testid="home-start-creating"
-              aria-label="Create new film project"
-              title="Create new film project"
+              aria-label="Start a new project"
+              title="Start a new project"
               onClick={handleStartCreating}
             >
               <Plus size={16} />
-              <span className="nav-create-label">New Project</span>
+              <span className="nav-create-label">New project</span>
             </button>
           ) : showProjectChrome && currentProject ? (
             <>
@@ -581,19 +612,19 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                     uploadLockTitle
                       ? uploadLockTitle
                       : hasFailed && !isStagePaused
-                      ? failureMessage || 'Retry failed project'
+                      ? failureMessage || 'Something stopped early. Click to try again.'
                       : isStagePaused
-                        ? 'Paused — click to resume frame/video generation'
+                        ? 'Paused. Click to pick up where it left off.'
                         : isFrameOrVideoStage && hasInflightWorker
-                          ? 'Click to pause frame/video generation'
+                          ? 'Click to pause'
                           : showExportAction
                             ? exportUrl
-                              ? 'Export the current film output'
-                              : 'Export becomes available once the render is ready'
+                              ? 'Download or share your film'
+                              : 'Ready to download once the render finishes'
                             : continueGate
                               ? finalFramesReady
                                 ? continueTitleForGate(continueGate)
-                                : `${beatFrameSets.filter((beatSet) => beatSet.ready).length}/${beatFrameSets.length} beats have all authored frame images and a timeline hero`
+                                : `Pick a main image for every beat first — ${beatFrameSets.filter((beatSet) => beatSet.ready).length} of ${beatFrameSets.length} done`
                               : undefined
                   }
                   onClick={handleProgressButtonClick}
@@ -661,7 +692,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                       </button>
                     </div>
 
-                  <div className="nav-profile-section" aria-hidden="true">Credits &amp; Usage</div>
+                  <div className="nav-profile-section" aria-hidden="true">Credits</div>
                   <button
                     type="button"
                     className="nav-profile-row"
@@ -674,7 +705,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   >
                     <Activity size={14} />
                     <span>Usage</span>
-                    <em>Per-job costs</em>
+                    <em>What you spent</em>
                   </button>
                   <button
                     type="button"
@@ -686,10 +717,10 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                     }}
                   >
                     <Wallet size={14} />
-                    <span>Billing &amp; Credits</span>
+                    <span>Billing</span>
                   </button>
 
-                  <div className="nav-profile-section" aria-hidden="true">Workspace</div>
+                  <div className="nav-profile-section" aria-hidden="true">Account</div>
                   <button
                     type="button"
                     className="nav-profile-row"
@@ -700,7 +731,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                     }}
                   >
                     <Settings size={14} />
-                    <span>Account Settings</span>
+                    <span>Settings</span>
                   </button>
                   {onOpenNewsMore ? (
                     <button
@@ -713,7 +744,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                       }}
                     >
                       <Newspaper size={14} />
-                      <span>News &amp; More</span>
+                      <span>What&rsquo;s new</span>
                     </button>
                   ) : null}
                   {viewer?.canSeeAdminPanel && onOpenAdminConsole ? (
@@ -727,7 +758,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                       }}
                     >
                       <Shield size={14} />
-                      <span>Admin Console</span>
+                      <span>Admin console</span>
                       <em>Staff</em>
                     </button>
                   ) : null}
@@ -741,7 +772,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                     }}
                   >
                     <HelpCircle size={14} />
-                    <span>Help &amp; Support</span>
+                    <span>Help</span>
                   </button>
 
                   {onSignOut ? (
@@ -757,7 +788,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                         }}
                       >
                         <LogOut size={14} />
-                        <span>Sign Out</span>
+                        <span>Sign out</span>
                       </button>
                     </>
                   ) : null}

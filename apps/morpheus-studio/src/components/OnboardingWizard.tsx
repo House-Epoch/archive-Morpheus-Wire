@@ -22,61 +22,32 @@ import { PIPELINE_WORKER_NAMES } from '../lib/pipelineDisplay';
 import { PROJECT_SCOPE_OPTIONS, defaultMediaStyleForScope } from '../lib/projectScopes';
 import { getPaymentConfigQuiet } from '../lib/economyApi';
 
-const creativityLevels: { 
-  level: CreativityLevel; 
-  name: string; 
+// Name and one line each. The three-bullet lists these cards used to carry
+// were the same idea said twice: nobody reads nine bullets to pick between
+// three options, and the line under the name already answers the question.
+const creativityLevels: {
+  level: CreativityLevel;
+  name: string;
   description: string;
   icon: React.ElementType;
-  freedoms: string[];
-  constraints: string[];
 }[] = [
   {
     level: 'strict',
-    name: 'Strict',
-    description: 'Follow the plan exactly. Maximum fidelity to your creative vision.',
+    name: 'Stick to it',
+    description: 'Match what you wrote, shot for shot.',
     icon: Lock,
-    freedoms: [
-      'Exact shot composition matching the frame plan',
-      'Precise color grading per scene',
-      'Character continuity enforced',
-    ],
-    constraints: [
-      'No creative deviations from plan',
-      'Limited improvisation on set',
-      'Strict adherence to script',
-    ],
   },
   {
     level: 'balanced',
     name: 'Balanced',
-    description: 'Follow the story with room for organic moments.',
+    description: 'Follow your story, with room to breathe.',
     icon: Scale,
-    freedoms: [
-      'Minor framing adjustments allowed',
-      'Natural lighting variations',
-      'Subtle character expression freedom',
-    ],
-    constraints: [
-      'Core story beats preserved',
-      'Location integrity maintained',
-      'Dialogue timing respected',
-    ],
   },
   {
     level: 'creative',
-    name: 'Creative',
-    description: 'Keep the story, but allow creative reframes and interpretations.',
+    name: 'Surprise me',
+    description: 'Keep the story, take the visuals further.',
     icon: Zap,
-    freedoms: [
-      'Alternative shot angles explored',
-      'Creative color interpretations',
-      'Emphasis on mood over precision',
-    ],
-    constraints: [
-      'Narrative arc preserved',
-      'Character motivations intact',
-      'Scene transitions maintained',
-    ],
   },
 ];
 
@@ -137,7 +108,7 @@ const MEDIA_STYLE_PREVIEWS: Record<MediaStyle, { gradient: string }> = {
 };
 
 export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: string }) {
-  const { width, isMobile } = useWindowSize();
+  const { isMobile } = useWindowSize();
   const { 
     currentProject, 
     setCurrentView, 
@@ -364,7 +335,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
       }
 
       if (!bridgeService.isAvailable()) {
-        setSubmitError('Morpheus web runtime is unavailable. Check the deployment logs and try again.');
+        setSubmitError('Morpheus is not responding right now. Try again in a moment.');
         return;
       }
 
@@ -441,7 +412,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
             name: PIPELINE_WORKER_NAMES.creativeOutline,
             status: 'queued',
             progress: 0,
-            message: job.message || 'Preparing the creative outline, Bible, and scene packs...',
+            message: job.message || 'Working out the story and the scenes…',
           },
         ]);
         // Status only — the ProgressButton renders its "waiting" treatment for
@@ -451,7 +422,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
       } catch (error) {
         console.error('Failed to submit onboarding:', error);
         const message =
-          error instanceof Error ? error.message : 'Failed to submit onboarding.';
+          error instanceof Error ? error.message : 'Could not start this project. Try again.';
         setSubmitError(message);
         // Toast in addition to the inline banner because the wizard's
         // banner sits below the fold on small screens and the user is
@@ -476,7 +447,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
         setCurrentView('home');
       } catch (error) {
         console.error('Failed to return to projects:', error);
-        setSubmitError(error instanceof Error ? error.message : 'Failed to return to projects.');
+        setSubmitError(error instanceof Error ? error.message : 'Could not go back. Try again.');
       }
     }
   };
@@ -511,23 +482,20 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
     .map((file, index) => ({ file, index }))
     .filter(({ file }) => !isImageLike(file.type, file.name));
 
-  // Responsive grid for creativity cards
-  const creativityGridCols = isMobile ? 1 : width < 900 ? 2 : 2;
-
   return (
     <div
       className="onboarding-wizard"
       data-testid="onboarding-wizard"
     >
       <div className="wizard-header">
-        <span className="wizard-overline">Dream intake</span>
+        <span className="wizard-overline">New project</span>
         <h1 className="wizard-title">
-          {currentProject?.name || 'New Project'}
+          {currentProject?.name || 'Untitled project'}
         </h1>
-        <p className="wizard-subtitle">
-          Prompt to film starts here: share the idea, script, or reference images.
-        </p>
-        <div className="wizard-progress">
+        {/* The numbered dots are the only progress indicator now. The
+            "Step 1 of 2" line under each heading said the same thing a
+            second time, so it carries the label for screen readers. */}
+        <div className="wizard-progress" role="group" aria-label={`Step ${step} of 2`}>
           {[1, 2].map((stepNumber) => (
             <div
               key={stepNumber}
@@ -544,11 +512,10 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
         <div className="wizard-surface glass-panel">
         {step === 1 && (
           <div className="wizard-step">
-            <div className="step-label">Step 1 of 2</div>
             <h2 className="step-title">
-              Share the dream
+              What are you making?
             </h2>
-            
+
             <div className="wizard-stack">
               <div
                 className={`story-intake ${isDragging ? 'is-dragging' : ''}`}
@@ -561,7 +528,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
                   data-testid="onboarding-idea"
                   value={ideaText}
                   onChange={(e) => setIdeaText(e.target.value)}
-                  placeholder="Write the idea, paste a scene, describe the film, or drop reference images..."
+                  placeholder="Describe it, paste your script, or drop images in here."
                   className="story-intake-input"
                   style={{ minHeight: isMobile ? '150px' : '200px' }}
                 />
@@ -586,7 +553,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
                     onChange={handleFileInput}
                   />
                   <span className="story-upload-caption">
-                    PDF, DOCX, MD, TXT, PNG, JPG, WEBP
+                    PDF, DOCX, TXT, MD or images
                   </span>
                 </div>
               </div>
@@ -619,9 +586,9 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
                         <input
                           value={file.referenceLabel}
                           onChange={(event) => updateVisualReference(index, { referenceLabel: event.target.value })}
-                          placeholder="namebox"
+                          placeholder="Name this"
                           className="visual-reference-namebox"
-                          aria-label={`Namebox for ${file.name}`}
+                          aria-label={`Name for ${file.name}`}
                         />
                         <div className="visual-reference-types" aria-label={`Type for ${file.name}`}>
                           {VISUAL_REFERENCE_TYPES.map((typeOption) => {
@@ -682,7 +649,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
               >
                 <div className="wizard-field media-style-field">
                   <label className="wizard-field-label">
-                    Visual language
+                    Look and feel
                   </label>
                   <button
                     type="button"
@@ -708,8 +675,9 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
                         />
                       ) : null}
                     </span>
+                    {/* No kicker here — the field label directly above
+                        already says "Look and feel". */}
                     <span className="media-style-trigger-copy">
-                      <span className="media-style-trigger-kicker">Selected style</span>
                       <span className="media-style-trigger-name">{selectedStyle.name}</span>
                       <span className="media-style-trigger-description">{selectedStyle.description}</span>
                     </span>
@@ -735,14 +703,14 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
                       >
                         <div className="media-style-modal-header">
                           <div>
-                            <span className="wizard-field-label">Visual language</span>
-                            <h3 id="media-style-picker-title">Choose a media style</h3>
+                            <span className="wizard-field-label">Look and feel</span>
+                            <h3 id="media-style-picker-title">Pick a look</h3>
                           </div>
                           <button
                             type="button"
                             className="media-style-modal-close"
                             onClick={() => setShowMediaStylePicker(false)}
-                            aria-label="Close media style picker"
+                            aria-label="Close"
                           >
                             <X size={18} />
                           </button>
@@ -811,16 +779,11 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
 
          {step === 2 && (
           <div className="wizard-step">
-            <div className="step-label">Step 2 of 2</div>
-            <h2 className="step-title">
-              How should Morpheus dream with you?
+            <h2 className="step-title" id="onboarding-scope-label">
+              What are you making?
             </h2>
-             <p className="wizard-step-copy">
-              Choose how closely Morpheus Wire should follow your script and references while turning language into visuals.
-             </p>
 
             <div className="scope-section" data-testid="onboarding-scope-selector">
-              <span className="wizard-field-label" id="onboarding-scope-label">Production scope</span>
               <div className="scope-grid" role="radiogroup" aria-labelledby="onboarding-scope-label">
                 {PROJECT_SCOPE_OPTIONS.map((scope) => {
                   const Icon = scope.icon;
@@ -854,45 +817,45 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
                   );
                 })}
               </div>
-              <p className="wizard-note">
-                Pick the deliverable this project makes. Each scope runs its own pipeline, so a project is one of them.
-              </p>
             </div>
-            
-            <div
-              className="creativity-grid"
-               style={{ gridTemplateColumns: creativityGridCols === 1 ? '1fr' : 'repeat(3, minmax(0, 1fr))' }}
-            >
-              {creativityLevels.map((level) => {
-                const Icon = level.icon;
-                const isSelected = creativityLevel === level.level;
-                
-                return (
-                  <div
-                    key={level.level}
-                    className={`creativity-card ${isSelected ? 'selected' : ''}`}
-                    onClick={() => setCreativityLevel(level.level)}
-                  >
-                    <div className="creativity-card-header">
-                      <div className="creativity-card-icon">
-                        <Icon size={16} />
-                      </div>
-                      <span className="creativity-card-title">{level.name}</span>
-                    </div>
-                    <p className="creativity-card-description">
-                      {level.description}
-                    </p>
-                    <div className="creativity-card-list">
-                      {level.freedoms.slice(0, isMobile ? 2 : 3).map((freedom, idx) => (
-                        <div key={idx} className="creativity-card-item">
-                          <Check size={12} style={{ color: 'var(--success)', flexShrink: 0 }} />
-                          <span>{freedom}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
+
+            <div className="creativity-section">
+              <span className="wizard-field-label" id="onboarding-creativity-label">
+                How closely should we follow it?
+              </span>
+              {/* Same shape as the scope cards above: a real button, an
+                  icon, a name and one line. They sit on the same screen,
+                  so they should read as the same kind of choice. */}
+              <div
+                className="creativity-grid"
+                role="radiogroup"
+                aria-labelledby="onboarding-creativity-label"
+              >
+                {creativityLevels.map((level) => {
+                  const Icon = level.icon;
+                  const isSelected = creativityLevel === level.level;
+
+                  return (
+                    <button
+                      key={level.level}
+                      type="button"
+                      className={`creativity-card ${isSelected ? 'selected' : ''}`.trim()}
+                      role="radio"
+                      aria-checked={isSelected}
+                      data-testid={`onboarding-creativity-${level.level}`}
+                      onClick={() => setCreativityLevel(level.level)}
+                    >
+                      <span className="creativity-card-icon">
+                        <Icon size={17} />
+                      </span>
+                      <span className="creativity-card-copy">
+                        <strong className="creativity-card-title">{level.name}</strong>
+                        <span className="creativity-card-description">{level.description}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}
@@ -901,11 +864,11 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
           <div
             className="wizard-open-fee-note"
             data-testid="onboarding-open-fee"
-            title="A balance check only. Nothing is charged, held, or deducted to start a project — you pay for the generation you actually run."
+            title="We only check your balance. Nothing is charged until you render something."
           >
-            Starting a project needs a balance of at least{' '}
-            {Math.round(openMinimum.credits).toLocaleString('en-US')} CR
-            {openMinimum.usd > 0 ? ` (~$${openMinimum.usd.toFixed(2)})` : ''}. Nothing is deducted.
+            You need at least{' '}
+            {Math.round(openMinimum.credits).toLocaleString('en-US')} credits
+            {openMinimum.usd > 0 ? ` (about $${openMinimum.usd.toFixed(2)})` : ''} to start. Nothing is charged yet.
           </div>
         ) : null}
         <div className="wizard-actions">
@@ -916,7 +879,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
             onClick={() => void handleBack()}
             disabled={isSubmitting}
           >
-            {step === 1 ? 'Back to Projects' : 'Back'}
+            {step === 1 ? 'Back to projects' : 'Back'}
           </button>
           <button
             type="button"
@@ -930,10 +893,10 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
               isSubmitting ? (
                 <>
                   <Loader2 size={14} className="btn-spinner" />
-                  <span>Wiring the dream…</span>
+                  <span>Setting things up…</span>
                 </>
               ) : (
-                'Create Visual Plan'
+                'Start building'
               )
             ) : (
               'Next'

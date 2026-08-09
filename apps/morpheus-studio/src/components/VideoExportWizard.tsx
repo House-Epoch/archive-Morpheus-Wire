@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, BookOpen, Download, Film, X } from 'lucide-react';
 import API, { backendConfig } from '../services/api';
 import { useMorpheusStore } from '../store';
+import { useOverlayLock } from '../hooks/useOverlayLock';
 
 type ExportSourceOption = {
   id: string;
@@ -53,6 +54,7 @@ export function VideoExportWizard() {
     isExportWizardOpen,
     setIsExportWizardOpen,
   } = useMorpheusStore();
+  useOverlayLock('video-export', isExportWizardOpen);
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
   const [filename, setFilename] = useState('');
   const [isDownloading, setIsDownloading] = useState(false);
@@ -66,7 +68,7 @@ export function VideoExportWizard() {
         id: 'final-export',
         label: 'Final video',
         title: currentProject?.name || 'Final video',
-        description: 'Full assembled program — every approved clip stitched in timeline order.',
+        description: 'Your whole film, every approved clip joined in order.',
         extension,
         url: reports.finalExport,
         defaultFilename: `${sanitizeFilename(currentProject?.name || 'morpheus')}-final-export.${extension}`,
@@ -76,9 +78,9 @@ export function VideoExportWizard() {
     if (currentProject && clipCount > 0) {
       sources.push({
         id: 'clips-zip',
-        label: 'Individual clips ZIP',
+        label: 'Clips (ZIP)',
         title: `${clipCount} rendered clip${clipCount === 1 ? '' : 's'}`,
-        description: 'Every available timeline clip as separate files, plus a clip_index.json manifest.',
+        description: 'Each clip as its own file, plus a list of what is inside.',
         extension: 'zip',
         url: API.video.downloadClipsZipUrl(currentProject.id),
         defaultFilename: `${sanitizeFilename(currentProject.name || currentProject.id)}-video-clips.zip`,
@@ -88,9 +90,9 @@ export function VideoExportWizard() {
     if (currentProject && imageCount > 0) {
       sources.push({
         id: 'images-zip',
-        label: 'Frame images + prompts ZIP',
+        label: 'Frame images (ZIP)',
         title: `${imageCount} frame image${imageCount === 1 ? '' : 's'}`,
-        description: 'All approved frame images in story order, each paired with a .txt of its prompt, plus a frame_index.json manifest.',
+        description: 'Every approved frame in story order, each with the prompt that made it.',
         extension: 'zip',
         url: API.storyboard.downloadImagesZipUrl(currentProject.id),
         defaultFilename: `${sanitizeFilename(currentProject.name || currentProject.id)}-frame-images.zip`,
@@ -99,7 +101,7 @@ export function VideoExportWizard() {
         id: 'storyboard-pdf',
         label: 'Storyboard PDF',
         title: `${imageCount} frame${imageCount === 1 ? '' : 's'} on ${Math.ceil(imageCount / 6)} sheet${Math.ceil(imageCount / 6) === 1 ? '' : 's'}`,
-        description: 'Paged storyboard — six captioned frames per sheet, in story order.',
+        description: 'A printable storyboard, six captioned frames to a page.',
         extension: 'pdf',
         url: API.storyboard.downloadStoryboardPdfUrl(currentProject.id),
         defaultFilename: `${sanitizeFilename(currentProject.name || currentProject.id)}-storyboard.pdf`,

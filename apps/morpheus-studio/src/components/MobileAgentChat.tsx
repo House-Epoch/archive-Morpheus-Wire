@@ -342,82 +342,40 @@ export function MobileAgentChat() {
   };
 
   return (
-    <div
-      data-testid="mobile-agent-chat"
-      style={{
-      display: 'flex',
-      flexDirection: 'column',
-      height: '100%',
-      background: 'var(--bg-primary)',
-    }}
-    >
-      {/* Header */}
-      <div style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        padding: '12px 16px',
-        borderBottom: '1px solid var(--border-subtle)',
-        background: 'var(--bg-secondary)',
-      }}>
-        <button 
+    <div className="mobile-view" data-testid="mobile-agent-chat">
+      {/* Header. The title said "Morpheus Wire" — the app's own name, on the
+          app, between two controls that needed the room. It says what this
+          pane is instead, and both controls read as buttons now. */}
+      <header className="mobile-view-header">
+        <button
+          type="button"
+          className="mobile-view-switch"
           data-testid="mobile-chat-open-details"
           onClick={() => setMobileView('details')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            background: 'none',
-            border: 'none',
-            color: 'var(--text-primary)',
-            fontSize: '14px',
-            padding: '8px',
-          }}
         >
-          <PanelLeft size={20} />
-          <span>Details</span>
+          <PanelLeft size={16} />
+          <span>Project</span>
         </button>
-        
-        <span style={{ fontSize: '14px', fontWeight: 500 }}>Morpheus Wire</span>
-        
-        <button 
+
+        <h2 className="mobile-view-title">Morpheus</h2>
+
+        <button
+          type="button"
+          className="mobile-view-switch"
           data-testid="mobile-chat-open-timeline"
           onClick={() => setIsTimelineTrayOpen(true)}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            background: 'none',
-            border: 'none',
-            color: 'var(--text-primary)',
-            fontSize: '14px',
-            padding: '8px',
-          }}
         >
-          <Film size={20} />
+          <Film size={16} />
           <span>Timeline</span>
         </button>
-      </div>
+      </header>
 
       {/* Highlight Banner */}
       {highlightedItem && (
-        <div style={{
-          padding: '10px 16px',
-          background: 'rgba(16, 185, 129, 0.15)',
-          borderBottom: '1px solid var(--success)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-        }}>
-          <div style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--success)',
-            animation: 'pulse 1s infinite',
-          }} />
-          <span style={{ fontSize: '13px', color: 'var(--success)' }}>
-            Focusing on: <strong>{highlightedItem.name}</strong>
+        <div className="mobile-focus-note">
+          <span className="mobile-focus-dot" aria-hidden="true" />
+          <span>
+            Working on <strong>{highlightedItem.name}</strong>
           </span>
         </div>
       )}
@@ -442,7 +400,8 @@ export function MobileAgentChat() {
             color: 'var(--text-muted)',
           }}>
             <p style={{ fontSize: '14px', textAlign: 'center' }}>
-              Dream in plain language. Ask for a frame, scene, or reference change.
+              Tell Morpheus what to change. Pick a frame, scene or reference first and the
+              change stays inside it.
             </p>
           </div>
         )}
@@ -581,7 +540,7 @@ export function MobileAgentChat() {
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDownCapture={handleComposerKeyDown}
-            placeholder={activeCheckpoint ? 'Write a review change request...' : 'Prompt the film...'}
+            placeholder={activeCheckpoint ? 'Ask for a change before you approve…' : 'Ask for a change…'}
             rows={1}
             disabled={isTyping || Boolean(checkpointAction)}
             style={{
@@ -624,7 +583,7 @@ export function MobileAgentChat() {
         }}>
           {activeCheckpoint
             ? 'Review gate active.'
-            : 'Long press a visual target, then prompt Morpheus to suggest, apply, or regenerate.'}
+            : 'Tip: long-press anything on the Project tab, then say what you want done with it.'}
         </p>
       </div>
       )}

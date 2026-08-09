@@ -303,6 +303,15 @@ interface MorpheusState {
   billing: { open: boolean; tab: BillingTab };
   openBilling: (tab?: BillingTab) => void;
   closeBilling: () => void;
+  // Every dialog, lightbox and full-screen viewer currently over the studio,
+  // by name. Modals live in a dozen components with their own local state,
+  // so this is the one place that can answer "is something on top right
+  // now?" — which the nav needs, because Back leaves the project entirely
+  // and a user reaching to dismiss an overlay should not land there.
+  // Registered through the useOverlayLock hook, never set directly.
+  openOverlays: string[];
+  pushOverlay: (id: string) => void;
+  popOverlay: (id: string) => void;
   mediaView: 'prompt' | 'image' | 'video';
   setMediaView: (view: 'prompt' | 'image' | 'video') => void;
   
@@ -880,6 +889,22 @@ export const useMorpheusStore = create<MorpheusState>()(
       billing: { open: false, tab: 'wallet' },
       openBilling: (tab = 'wallet') => set({ billing: { open: true, tab } }),
       closeBilling: () => set((state) => ({ billing: { ...state.billing, open: false } })),
+      openOverlays: [],
+      // Idempotent on purpose: React may run an effect twice in StrictMode,
+      // and a double-push that never balances would leave Back disabled for
+      // the rest of the session.
+      pushOverlay: (id) =>
+        set((state) =>
+          state.openOverlays.includes(id)
+            ? state
+            : { openOverlays: [...state.openOverlays, id] },
+        ),
+      popOverlay: (id) =>
+        set((state) =>
+          state.openOverlays.includes(id)
+            ? { openOverlays: state.openOverlays.filter((entry) => entry !== id) }
+            : state,
+        ),
       mediaView: 'image',
       setMediaView: (view) => set({ mediaView: view }),
       

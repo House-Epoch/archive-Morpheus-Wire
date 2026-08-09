@@ -4400,28 +4400,31 @@
   margin-left: 10px;
 }
 
+/* Help sits beside the project name in the top bar. It used to be pink,
+   which in this palette is the failure colour — a permanent "something is
+   wrong" dot next to every project name. It is a quiet control now, and
+   lights up in the accent colour like every other one. */
 .help-menu-trigger {
   width: 28px;
   height: 28px;
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: 0;
+  border-radius: 999px;
   background: transparent;
-  color: rgba(255, 139, 160, 0.7);
+  color: var(--text-muted);
   cursor: pointer;
   transition: color 140ms ease, transform 140ms ease, filter 140ms ease;
 }
 
 .help-menu-trigger:hover {
   background: transparent;
-  color: rgba(255, 154, 174, 0.7);
-  filter: drop-shadow(0 0 10px rgba(255, 139, 160, 0.22));
+  color: var(--accent);
 }
 
 .help-menu-trigger.is-open {
   background: transparent;
-  color: rgba(255, 154, 174, 0.7);
+  color: var(--accent);
 }
 
 .help-menu-icon {
@@ -5357,13 +5360,13 @@
 .navigation {
   position: fixed;
   top: 18px;
-  left: 20px;
-  right: 20px;
+  left: var(--shell-gutter);
+  right: var(--shell-gutter);
   z-index: 120;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 16px;
+  gap: var(--space-4);
   height: 64px;
   min-height: 64px;
   padding: 0 18px;
@@ -5554,9 +5557,24 @@
   cursor: pointer;
 }
 
-.nav-back-btn:hover {
+.nav-back-btn:hover:not(:disabled) {
   border-color: var(--border-hover);
   background: rgba(255, 255, 255, 0.08);
+}
+
+/* Stood down while a dialog or full-screen viewer is up — it leaves the
+   project, and it is the button nearest the hand of someone trying to
+   dismiss the thing on top. Visibly quiet rather than gone, so the chrome
+   does not jump when the overlay closes.
+
+   Scoped through .navigation on purpose: index.css has a global
+   `button:disabled { opacity: .6 }` at the same specificity as a bare
+   class + pseudo-class, and it loads after this file, so anything less
+   specific silently lost to it. */
+.navigation button.nav-exit-muted {
+  opacity: 0.35;
+  cursor: default;
+  pointer-events: none;
 }
 
 .nav-back-text {
@@ -5956,11 +5974,11 @@ button.nav-project-spend:hover {
 }
 
 .nav-profile-section {
-  padding: 8px 8px 2px;
+  padding: var(--space-3) var(--space-2) var(--space-1);
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 8.5px;
+  font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--text-muted);
   user-select: none;
@@ -7077,7 +7095,10 @@ button.nav-project-spend:hover {
   display: flex;
   align-items: end;
   justify-content: space-between;
-  gap: 20px;
+  /* Title and its actions wrap onto separate rows instead of crowding
+     into one line that neither of them fits on. */
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-5);
 }
 
 .project-directory-title {
@@ -8378,9 +8399,27 @@ button.nav-project-spend:hover {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 18px;
+  padding: var(--space-5);
   background: rgba(2, 6, 10, 0.72);
   backdrop-filter: blur(18px);
+  /* A dialog taller than a short window (laptop, phone in landscape) used
+     to be clipped with no way to reach its buttons. Let the overlay
+     scroll, and cap the dialog to the window it sits in. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Whatever class a dialog uses, it is capped to the window it sits in
+   rather than running off the bottom. Scrolling is left to each dialog:
+   most already manage their own (the billing modal scrolls its body, not
+   its frame), so forcing it here would double the scrollbars. */
+.modal-overlay > * {
+  max-height: calc(100dvh - (2 * var(--space-5)));
+}
+
+/* The one overlay child with no scroll of its own. */
+.modal-overlay > .admin-console-card {
+  overflow-y: auto;
 }
 
 .modal-content,
@@ -8388,7 +8427,8 @@ button.nav-project-spend:hover {
   width: 100%;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: hidden auto;
+  max-height: calc(100dvh - (2 * var(--space-5)));
   background: linear-gradient(180deg, rgba(14, 22, 34, 0.96), rgba(7, 12, 18, 0.98));
   border: 1px solid var(--border-subtle);
   border-radius: 30px;
@@ -8397,7 +8437,7 @@ button.nav-project-spend:hover {
 
 .modal-content {
   max-width: 520px;
-  padding: 28px;
+  padding: var(--space-6);
 }
 
 /* Delete-project confirmation dialog. Uses the same glass panel as
@@ -8406,14 +8446,16 @@ button.nav-project-spend:hover {
 .modal-dialog {
   width: 100%;
   max-width: 460px;
-  padding: 24px 26px;
+  max-height: calc(100dvh - (2 * var(--space-5)));
+  overflow-y: auto;
+  padding: var(--space-6);
   background: linear-gradient(180deg, rgba(14, 22, 34, 0.96), rgba(7, 12, 18, 0.98));
   border: 1px solid var(--border-subtle);
   border-radius: 20px;
   box-shadow: var(--shadow-panel);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-3);
 }
 
 .modal-dialog-danger {
@@ -8637,12 +8679,15 @@ button.nav-project-spend:hover {
 /* Workspace */
 .project-workspace-shell {
   position: relative;
-  padding: 0 20px 20px;
+  padding: 0 var(--shell-gutter) var(--shell-gutter);
 }
 
 .project-workspace,
 .project-workspace-mobile {
-  height: calc(100vh - 104px);
+  /* dvh, not vh: on a phone the browser's collapsing address bar makes vh
+     taller than the window actually is, so the bottom strip sat under the
+     chrome until the user scrolled. */
+  height: calc(100dvh - 104px);
 }
 
 .project-workspace {
@@ -8697,11 +8742,19 @@ button.nav-project-spend:hover {
 
 .detail-tabs {
   display: flex;
-  gap: 8px;
-  padding: 14px;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--border-subtle);
   overflow-x: auto;
+  /* The strip scrolls sideways, so its tabs must keep their own width
+     rather than being squeezed to fit — squeezing is what turned the
+     labels into unreadable slivers on a narrow panel. */
+  flex-wrap: nowrap;
   scrollbar-width: none;
+}
+
+.detail-tabs > * {
+  flex: 0 0 auto;
 }
 
 .detail-tabs::-webkit-scrollbar {
@@ -8710,16 +8763,18 @@ button.nav-project-spend:hover {
 
 .tab {
   min-height: 38px;
-  padding: 0 14px;
+  padding: 0 var(--space-4);
   border-radius: 999px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px;
+  /* Uppercase mono at 10px with wide tracking was the hardest text in the
+     studio to read. One step up, one step tighter, same footprint. */
+  font-size: var(--text-micro);
   font-weight: 500;
   text-transform: uppercase;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.09em;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -14621,10 +14676,14 @@ button.outline-section-item {
 
 .agent-input {
   flex: 1;
-  min-height: 50px;
-  max-height: 140px;
+  /* Two lines, not one and a half. At 50px the box was shorter than its
+     own placeholder, so the second line was sliced through the middle
+     (measured live: 54px of room for 79px of text). */
+  min-height: 76px;
+  max-height: 160px;
   resize: none;
-  padding: 14px 16px;
+  padding: var(--space-3) var(--space-4);
+  line-height: 1.45;
   border-radius: 22px;
   border: 1px solid var(--border-subtle);
   background: rgba(6, 11, 18, 0.72);
@@ -14672,7 +14731,14 @@ button.outline-section-item {
   position: relative;
   display: flex;
   flex-direction: column;
-  min-height: 210px;
+  /* Measured on a 759px-tall laptop: this strip claimed 210px of a 655px
+     workspace — a third of it, for one row of 112px thumbnails — while the
+     panel above had 360px of window for 749px of content. Trimming the
+     chrome (header 62→54, content padding 22/18→12/12) lets the strip
+     settle around 190px, so ~24px goes back to the panel without the
+     thumbnails losing a pixel. The split itself is still fixed; making it
+     draggable is the real fix and a bigger change than this. */
+  min-height: 184px;
 }
 
 .timeline-bar.clip-modal-open {
@@ -14681,25 +14747,31 @@ button.outline-section-item {
 
 .timeline-bar-header {
   position: relative;
-  min-height: 62px;
+  min-height: 54px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 14px;
-  padding: 0 16px;
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-2) var(--space-4);
   border-bottom: 1px solid var(--border-subtle);
 }
 
 .timeline-bar-side {
   display: flex;
   align-items: center;
-  gap: 12px;
+  /* Wrap rather than overflow: on a narrow panel these controls used to
+     push each other off the edge of the header instead of taking a
+     second row. min-height above lets the header grow to suit. */
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
   min-width: 0;
 }
 
 .timeline-bar-side-right {
   justify-content: flex-end;
-  min-width: 260px;
+  /* Was a hard 260px floor inside a minmax(0, 1fr) column, so the header
+     could not shrink past it and the middle column got crushed first. */
+  min-width: 0;
 }
 
 .timeline-header-btn {
@@ -14883,7 +14955,7 @@ button.outline-section-item {
   flex: 1;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 22px 20px 18px;
+  padding: var(--space-3) var(--space-5) var(--space-3);
   background:
     radial-gradient(ellipse at left center, var(--timeline-edge-left-core, transparent) 0%, var(--timeline-edge-left-color, transparent) 42%, transparent 100%) left center / 15% 100% no-repeat,
     radial-gradient(ellipse at right center, var(--timeline-edge-right-core, transparent) 0%, var(--timeline-edge-right-color, transparent) 42%, transparent 100%) right center / 15% 100% no-repeat;
@@ -16287,11 +16359,6 @@ button.outline-section-item {
   font-size: clamp(34px, 6vw, 58px);
 }
 
-.wizard-subtitle {
-  margin-top: 10px;
-  color: var(--text-secondary);
-}
-
 .wizard-progress {
   display: inline-flex;
   align-items: center;
@@ -16362,11 +16429,6 @@ button.outline-section-item {
 
 .step-title {
   font-size: clamp(24px, 4vw, 34px);
-}
-
-.wizard-step-copy {
-  color: var(--text-secondary);
-  margin-top: -4px;
 }
 
 .wizard-stack {
@@ -16679,7 +16741,10 @@ button.outline-section-item {
 .media-style-modal-overlay {
   position: fixed;
   inset: 0;
-  z-index: 90;
+  /* Was 90, which is under .navigation's 120 — the top bar sat on top of
+     this dialog and stayed clickable through it. Every other overlay in the
+     app is above the nav; this one was the exception. */
+  z-index: 240;
   display: grid;
   place-items: center;
   padding: 24px;
@@ -16797,12 +16862,6 @@ button.outline-section-item {
   color: #07111b;
 }
 
-.wizard-note {
-  margin-top: 8px;
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
 .frame-target-control {
   min-height: 62px;
   display: flex;
@@ -16915,9 +16974,25 @@ button.outline-section-item {
   cursor: not-allowed;
 }
 
+.creativity-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
 .creativity-grid {
   display: grid;
-  gap: 12px;
+  /* Three short cards, so three across on anything wider than a phone.
+     The column count used to be set inline from a JS width read that
+     always resolved to 2 while the style string asked for 3. */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+@media (max-width: 720px) {
+  .creativity-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .storyboard-panel.is-hero {
@@ -17204,11 +17279,20 @@ button.outline-section-item {
   }
 }
 
+/* Matches .scope-card above — same row, same icon tile, same radius —
+   because the two sit on the same screen and ask the same kind of
+   question. */
 .creativity-card {
-  padding: 16px;
-  border-radius: 20px;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-height: 86px;
+  padding: var(--space-4);
+  border-radius: 18px;
   border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.03);
+  color: var(--text-primary);
+  text-align: left;
   cursor: pointer;
 }
 
@@ -17221,19 +17305,13 @@ button.outline-section-item {
   background: rgba(101, 211, 255, 0.08);
 }
 
-.creativity-card-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 10px;
-}
-
 .creativity-card-icon {
   width: 36px;
   height: 36px;
+  flex: 0 0 auto;
   display: grid;
   place-items: center;
-  border-radius: 14px;
+  border-radius: 12px;
   background: rgba(255, 255, 255, 0.06);
   color: var(--text-secondary);
 }
@@ -17243,28 +17321,21 @@ button.outline-section-item {
   color: #07111b;
 }
 
+.creativity-card-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
 .creativity-card-title {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
 }
 
 .creativity-card-description {
   font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.creativity-card-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 12px;
-}
-
-.creativity-card-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 11px;
+  line-height: 1.45;
   color: var(--text-secondary);
 }
 
@@ -18148,19 +18219,21 @@ button.outline-section-item {
   }
 
   .detail-tabs {
-    padding: 11px 12px;
+    padding: var(--space-3);
     gap: 6px;
   }
 
   .tab {
-    min-height: 32px;
-    padding: 0 11px;
-    font-size: 9px;
-    letter-spacing: 0.1em;
+    min-height: 34px;
+    padding: 0 var(--space-3);
+    /* Do not drop below the type floor to buy back a few pixels — the
+       strip already scrolls horizontally, so it does not need to. */
+    font-size: var(--text-micro);
+    letter-spacing: 0.07em;
   }
 
   .detail-content {
-    padding: 14px;
+    padding: var(--space-4);
   }
 }
 
@@ -18201,12 +18274,10 @@ button.outline-section-item {
   }
 
   .navigation {
-    top: 12px;
-    left: 12px;
-    right: 12px;
+    top: var(--space-3);
     height: 60px;
     min-height: 60px;
-    padding: 0 12px;
+    padding: 0 var(--space-3);
   }
 
   .nav-brand-mark,
@@ -19343,6 +19414,8 @@ button.outline-section-item {
 }
 .edit-media-reference-header-controls {
   min-width: 0;
+  /* Never squeezed, never wrapped away from its own header row. */
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
@@ -19508,14 +19581,26 @@ button.outline-section-item {
 .edit-media-reference-upload {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 5px 7px;
-  border-radius: 6px;
+  /* The label swaps "Upload" -> "Uploading..." the moment a file is chosen.
+     The button used to be sized by its content, so it grew ~36px mid-upload;
+     its header is flex-wrap:wrap with space-between, so that growth bumped
+     the controls onto a second row, jumped the header's height, and snapped
+     back when the upload finished — the flicker that reads as the label
+     colliding with the button. Reserving the wide state means the swap
+     changes nothing but the glyphs. */
+  /* Measured: "Uploading..." lays out at 122px in this face and size. */
+  min-width: 124px;
+  min-height: var(--tap-min);
+  padding: 5px var(--space-3);
+  border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(255, 255, 255, 0.04);
   color: var(--text-primary);
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 9px;
+  /* Was 9px, under the 11px customer-facing floor. */
+  font-size: var(--text-micro);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   cursor: pointer;
@@ -22297,4 +22382,265 @@ button.outline-section-item {
 .apply-reference-bulk-button:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+/* ==========================================================================
+   Mobile studio chrome
+   --------------------------------------------------------------------------
+   The phone layout was built entirely from inline styles: hard-coded pixels,
+   its own square 8px tab chips, its own header treatment, none of the tokens
+   or the glass surfaces the desktop uses. That is what made it read as a
+   different, older product. The chrome lives here now, on the same scale as
+   everything else, so it can be tuned in one place.
+   ========================================================================== */
+
+.mobile-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg-primary);
+}
+
+.mobile-view-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-secondary);
+}
+
+.mobile-view-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Centre the chat pane's title between its two buttons; the detail pane has
+   one button, so its title leads. */
+.mobile-agent-chat-title-centered .mobile-view-title,
+.mobile-view-header > .mobile-view-switch + .mobile-view-title {
+  text-align: center;
+}
+
+/* Switching panes is the most-used control on the phone, so it looks like a
+   control: a real pill at a real tap size, not naked text. */
+.mobile-view-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mobile-view-switch:active {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.mobile-tab-strip {
+  display: flex;
+  gap: 6px;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mobile-tab-strip::-webkit-scrollbar {
+  display: none;
+}
+
+/* Pills, matching the desktop tab strip rather than the old square chips. */
+.mobile-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mobile-tab.is-active {
+  background: rgba(101, 211, 255, 0.12);
+  border-color: var(--accent-border);
+  color: var(--accent-strong);
+}
+
+.mobile-tab.is-upload-target:not(.is-active) {
+  background: rgba(59, 212, 160, 0.12);
+  border-color: rgba(59, 212, 160, 0.55);
+  color: var(--success);
+}
+
+.mobile-tab:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.mobile-view-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-4);
+}
+
+.mobile-upload-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: var(--space-3) var(--space-4) 0;
+  padding: var(--space-3);
+  border: 1px solid rgba(59, 212, 160, 0.4);
+  border-radius: var(--radius-md);
+  background: rgba(59, 212, 160, 0.09);
+  color: var(--success);
+}
+
+.mobile-upload-note p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.mobile-upload-note strong {
+  color: var(--text-primary);
+}
+
+.mobile-focus-note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid rgba(59, 212, 160, 0.35);
+  background: rgba(59, 212, 160, 0.1);
+  color: var(--success);
+  font-size: 13px;
+}
+
+.mobile-focus-note strong {
+  color: var(--text-primary);
+}
+
+.mobile-focus-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--success);
+  animation: pulse 1.6s infinite;
+}
+
+/* ==========================================================================
+   Short viewports
+   --------------------------------------------------------------------------
+   The studio budgets its height in fixed pixels: 84px of nav clearance,
+   a workspace of `100vh - 104px`, then a bottom strip that sizes to its
+   own thumbnails. On a tall monitor that is fine. On a laptop at 100%
+   zoom — around 700-800px of page — the strip still claims ~200px of a
+   656px workspace and the panel above is left showing 374px of a 10,000px
+   outline.
+
+   Nothing here changes the layout's shape; it just spends less of a short
+   window on chrome. Measured on a 1512x760 page: the panel goes from 439px
+   to ~500px, entirely out of padding and thumbnail height.
+   ========================================================================== */
+@media (max-height: 820px) {
+  .navigation {
+    top: 10px;
+  }
+
+  .main-content {
+    padding-top: 72px;
+  }
+
+  /* 72 of nav clearance above + the shell's 20px gutter below. Get this
+     sum wrong and the page grows a scrollbar for the difference. */
+  .project-workspace,
+  .project-workspace-mobile {
+    height: calc(100dvh - 92px);
+  }
+
+  .timeline-bar {
+    min-height: 0;
+  }
+
+  .timeline-bar-header {
+    min-height: 46px;
+  }
+
+  .timeline-bar-content {
+    padding: var(--space-2) var(--space-5);
+  }
+
+  /* The strip's real floor is its thumbnails, not its min-height, so this
+     is the measurement that actually gives the panel above its room back.
+     Only the film strip is reachable from CSS — the comic strip sets its
+     page height inline from COMPACT_PAGE_HEIGHT (ComicPageStrip.tsx), so a
+     rule here would silently lose to the style attribute. Left alone rather
+     than fought with !important. */
+  .timeline-frame-thumb.compact {
+    height: 74px;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Narrow top bar
+   --------------------------------------------------------------------------
+   Below ~700px the nav is `1fr auto`, and `auto` is the actions column: the
+   progress button, the wallet and the avatar together demand ~300px. The 1fr
+   left column then collapses to whatever is left — measured at 23px on a
+   390px phone — but its children (brand, Back, the project spend pill) are
+   all flex-shrink:0, so they spilled straight out of their own column and the
+   progress button rendered on top of them.
+
+   Give the left column its intrinsic width and let the actions column be the
+   one that yields, then drop the piece that is genuinely redundant: the spend
+   pill repeats what the wallet badge beside it already says.
+   -------------------------------------------------------------------------- */
+@media (max-width: 700px) {
+  .navigation {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--space-2);
+  }
+
+  .nav-project-spend {
+    display: none;
+  }
+
+  /* .progress-button carries `min-width: 158px` (wide enough for the
+     "~30min wait" label). min-width beats max-width, so capping the width
+     alone did nothing and the button kept spilling out of its column and
+     over the Back button. Release the floor before capping the ceiling. */
+  .nav-progress-button {
+    min-width: 0;
+    max-width: min(150px, 34vw);
+  }
 }

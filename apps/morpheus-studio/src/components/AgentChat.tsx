@@ -813,10 +813,11 @@ export function AgentChat() {
             message" on first interaction. */}
         {messages.length === 0 && (
           <div className="agent-empty-state agent-empty-state-inline">
-            <span className="agent-empty-kicker">Dream in plain language</span>
-            <h3>Ask Morpheus to revise the cut, regenerate a visual, or follow a reference.</h3>
+            <span className="agent-empty-kicker">Just ask</span>
+            <h3>Tell Morpheus what to change.</h3>
             <p>
-              Focus scenes, frames, cast, props, or locations. The engine works inside that context.
+              Pick a scene, frame, cast member, prop or location first and the
+              change stays inside it.
             </p>
           </div>
         )}
@@ -913,7 +914,7 @@ export function AgentChat() {
           <textarea
             ref={inputRef}
             className="agent-input"
-            placeholder={activeCheckpoint ? 'Write a change request for the current review gate...' : 'Prompt a scene, revise a frame, or ask for a script-to-visual change...'}
+            placeholder={activeCheckpoint ? 'Ask for a change before you approve…' : 'Ask for a change…'}
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDown={handleComposerKeyDown}
@@ -946,7 +947,7 @@ export function AgentChat() {
         <p className="agent-helper-copy">
           {activeCheckpoint
             ? 'Review gate active.'
-            : 'Tip: shift-click anything in the workspace, then prompt Morpheus to conversate or execute.'}
+            : 'Tip: shift-click anything on the left, then say what you want done with it.'}
         </p>
       </div>
       )}

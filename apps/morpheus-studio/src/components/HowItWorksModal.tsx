@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useWindowSize } from '../hooks/useWindowSize';
 import { X, ChevronRight, ChevronLeft, FileText, Users, LayoutGrid, Image, Film, Sparkles } from 'lucide-react';
+import { useOverlayLock } from '../hooks/useOverlayLock';
 
 interface HowItWorksModalProps {
   isOpen: boolean;
@@ -47,6 +48,8 @@ const steps = [
 ];
 
 export function HowItWorksModal({ isOpen, onClose }: HowItWorksModalProps) {
+  useOverlayLock('how-it-works', isOpen);
+
   const [currentStep, setCurrentStep] = useState(0);
   const { height, isMobile } = useWindowSize();
   

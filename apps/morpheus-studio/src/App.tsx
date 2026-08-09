@@ -68,8 +68,7 @@ import {
   fetchAuthBootstrap,
   fetchAuthConfig,
   isPasswordRecoveryEvent,
-  lookupWhitelistAccess,
-  requestBetaAccess,
+  lookupAccountStatus,
   redeemTrialInvite,
   reportAuthTelemetry,
 } from './lib/auth';
@@ -90,6 +89,7 @@ type AccessMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password
 type AppSurface = 'studio' | 'admin_console' | 'landing' | 'news_more' | 'profile';
 const STUDIO_PROJECT_HISTORY_VIEW = 'project';
 const STUDIO_PROJECT_PAGE_LIMIT = 16;
+const DEFAULT_SUPPORT_EMAIL = 'info@morpheuswire.io';
 
 function formatAuthRedirectError() {
   const location = readAuthLocationState();
@@ -929,13 +929,13 @@ function App() {
               hasAccount: redeemed.hasAccount,
               role: 'trial',
               grantExpiresAt: redeemed.grantExpiresAt,
-              recommendedFlow: 'credentials',
+              recommendedFlow: redeemed.hasAccount ? 'sign_in' : 'sign_up',
             });
             setEmail(redeemed.email);
             setAccessMode('credentials');
             trialInviteStatusMessage = redeemed.hasAccount
-              ? 'Trial invite activated. Sign in with the invited email to continue.'
-              : 'Trial invite activated. Create a password with the invited email to continue.';
+              ? 'Your invite is active. Sign in to continue.'
+              : 'Your invite is active. Pick a password to finish setting up.';
           } catch (error) {
             trialInviteStatusMessage = error instanceof Error ? error.message : 'Unable to redeem this trial invite.';
           } finally {
@@ -1107,17 +1107,18 @@ function App() {
         bootstrappedUserIdRef.current = resolvedUserId;
         setBootstrap(payload);
         if (!payload.viewer.allowed) {
+          // Signup is open, so this is now rare: an account an admin has
+          // suspended. Say what to do about it rather than naming the
+          // internal state it is in.
           setAccessMode('lookup');
           setStatusMessage(
-            payload.viewer.trialExpired
-              ? 'Your trial window has ended. Request BETA access below and the team will review continued access.'
-              : 'This account is not on the active whitelist yet. Request access below and the team will review it.',
+            `This account is on hold. Email ${payload.supportEmail || DEFAULT_SUPPORT_EMAIL} and we'll sort it out.`,
           );
         }
       } catch (error) {
         if (!cancelled) {
           setBootstrapFailed(true);
-          setStatusMessage(error instanceof Error ? error.message : 'Unable to verify whitelist access.');
+          setStatusMessage(error instanceof Error ? error.message : 'Could not load your account. Try again.');
           setAccessMode('lookup');
         }
       } finally {
@@ -1167,7 +1168,7 @@ function App() {
         ? 0.85
         : 1;
 
-  const supportEmail = bootstrap?.supportEmail || authConfig?.supportEmail || 'info@morpheuswire.io';
+  const supportEmail = bootstrap?.supportEmail || authConfig?.supportEmail || DEFAULT_SUPPORT_EMAIL;
   const authLocation = readAuthLocationState();
   const protectionMessage = getAuthProtectionState(email).message;
 
@@ -1231,7 +1232,7 @@ function App() {
     const normalized = email.trim().toLowerCase();
     if (!normalized) {
       // A silent return here looks like a dead button.
-      setStatusMessage('Enter your email address to check access.');
+      setStatusMessage('Enter your email address to continue.');
       return;
     }
     if (!authConfig?.authEnabled) {
@@ -1241,40 +1242,15 @@ function App() {
     setBusy(true);
     setStatusMessage(null);
     try {
-      const payload = await lookupWhitelistAccess(normalized);
+      // Signup is open, so this only picks which form to show: the
+      // password field for a returning account, or the create-account
+      // fields for a new one.
+      const payload = await lookupAccountStatus(normalized);
       setLookup(payload);
       setEmail(payload.email);
-      if (payload.recommendedFlow === 'invite_only') {
-        const trialEnded = payload.role === 'trial' && Boolean(payload.grantExpiresAt);
-        // Non-whitelisted email: capture the request into beta_signups
-        // so an operator can review + invite while the user stays on the
-        // landing access surface.
-        try {
-          await requestBetaAccess({ email: normalized });
-          setStatusMessage(
-            trialEnded
-              ? "Your trial window has ended. We've logged your BETA access request for review."
-              : "Thanks - we've logged your request. Invitations usually go out within a week.",
-          );
-        } catch {
-          // Don't block the user-facing flow on a persistence error;
-          // the landing page still keeps support contact visible.
-        }
-        setAccessMode('lookup');
-      } else {
-        setAccessMode('credentials');
-        // Whitelisted but never signed up: nudge the portal to open
-        // directly on the sign-up tab with a clarifying status line.
-        // This replaces the previous "hit forgot-password, wait, get
-        // nothing" dead-end flow for new members.
-        if (!payload.hasAccount) {
-          setStatusMessage(
-            'Your email is approved. Create a password below to activate your account.',
-          );
-        }
-      }
+      setAccessMode('credentials');
     } catch (error) {
-      setStatusMessage(error instanceof Error ? error.message : 'Unable to check whitelist access.');
+      setStatusMessage(error instanceof Error ? error.message : 'Could not reach the sign-in service. Try again.');
     } finally {
       setBusy(false);
     }
@@ -1324,7 +1300,7 @@ function App() {
         || lowerMessage.includes('network request failed');
       if (looksLikeNetworkFailure) {
         setStatusMessage(
-          'Cannot reach the authentication service (Failed to fetch). Stay on http://localhost:3000 with the local gateway running, disable blockers for supabase.co, then retry.',
+          "We couldn't reach the sign-in service. Check your connection, turn off any ad or tracker blocker for this site, and try again.",
         );
         reportAuthTelemetry({
           event: 'signin_failed',
@@ -1340,21 +1316,19 @@ function App() {
         || lowerMessage.includes('invalid credentials')
         || lowerMessage.includes('bad request');
 
-      // If Supabase rejects credentials AND we know this email is
-      // whitelisted but has no auth.users row yet, route them to
-      // sign-up instead of burning lockout attempts. This is the same
-      // case handleForgotPassword already handles — a whitelisted user
-      // who has never completed signup can't sign in (no row to match
-      // the password against) and can't reset (no row to recover).
-      // The only viable action is to create the account.
+      // If Supabase rejects the credentials AND this email has no account
+      // yet, route the user to sign-up instead of burning lockout
+      // attempts. Same dead end handleForgotPassword covers: with no
+      // account there is nothing to match a password against and nothing
+      // to recover, so the only useful next step is creating one.
       if (looksLikeCredentialMismatch) {
         try {
-          const fresh = await lookupWhitelistAccess(normalized);
+          const fresh = await lookupAccountStatus(normalized);
           setLookup(fresh);
-          if (fresh.hasGrant && !fresh.hasAccount) {
+          if (!fresh.hasAccount) {
             setAccessMode('credentials');
             setStatusMessage(
-              'No account exists for this email yet. Create a password below to activate your approved access.',
+              "There's no account for this email yet. Pick a password below to create one.",
             );
             reportAuthTelemetry({
               event: 'signin_redirected_to_signup',
@@ -1371,7 +1345,7 @@ function App() {
       }
 
       const updatedProtection = registerAuthFailure(normalized);
-      setStatusMessage(updatedProtection.message || 'Unable to sign in with those credentials.');
+      setStatusMessage(updatedProtection.message || "That email and password don't match. Try again.");
       reportAuthTelemetry({
         event: 'signin_failed',
         email: normalized,
@@ -1414,16 +1388,16 @@ function App() {
       clearAuthFailures(normalized);
       setStatusMessage(
         data.session
-          ? 'Account created. Restoring your studio session.'
-          : `Account created for ${normalized}. Check your email to confirm the account, then sign in.`,
+          ? 'Account created. Opening your studio.'
+          : `Account created. Check ${normalized} for a confirmation link, then sign in.`,
       );
     } catch (error) {
       const raw = error instanceof Error ? error.message : '';
       const message = raw.toLowerCase();
       if (message.includes('already') || message.includes('registered')) {
-        setStatusMessage('An account already exists for that email. Sign in or use forgot password.');
+        setStatusMessage('That email already has an account. Sign in, or reset your password.');
       } else {
-        setStatusMessage('Unable to create the account with that email.');
+        setStatusMessage("We couldn't create an account for that email. Try again.");
       }
       reportAuthTelemetry({
         event: 'signup_failed',
@@ -1445,23 +1419,23 @@ function App() {
     setBusy(true);
     setStatusMessage(null);
     try {
-      // Re-check the whitelist + auth.users status before firing the
-      // reset. Supabase's resetPasswordForEmail is a silent no-op when
-      // the email has no auth.users row (anti-enumeration) — that path
-      // used to look like "email sent" but never actually delivered.
-      // Route those users to sign-up instead.
+      // Re-check whether an account exists before firing the reset.
+      // Supabase's resetPasswordForEmail is a silent no-op for an email
+      // with no account (anti-enumeration) — that path used to look like
+      // "email sent" but never actually delivered. Route those users to
+      // sign-up instead.
       let currentLookup = lookup;
       try {
-        currentLookup = await lookupWhitelistAccess(normalized);
+        currentLookup = await lookupAccountStatus(normalized);
         setLookup(currentLookup);
       } catch {
         // Lookup failure is non-fatal — fall through to the reset call
         // so behavior degrades to the old flow instead of blocking.
       }
-      if (currentLookup && currentLookup.hasGrant && !currentLookup.hasAccount) {
+      if (currentLookup && !currentLookup.hasAccount) {
         setAccessMode('credentials');
         setStatusMessage(
-          'No account exists for this email yet. Create a password below to activate your approved access.',
+          "There's no account for this email yet. Pick a password below to create one.",
         );
         reportAuthTelemetry({
           event: 'reset_redirected_to_signup',
@@ -1479,10 +1453,10 @@ function App() {
       if (error) {
         throw error;
       }
-      setStatusMessage(`Password reset instructions sent to ${normalized}.`);
+      setStatusMessage(`Reset link sent to ${normalized}. Check your inbox.`);
     } catch (error) {
       const raw = error instanceof Error ? error.message : '';
-      setStatusMessage('Unable to send password reset instructions right now.');
+      setStatusMessage("We couldn't send the reset link right now. Try again in a moment.");
       reportAuthTelemetry({
         event: 'reset_email_failed',
         email: normalized,
@@ -1561,7 +1535,7 @@ function App() {
   }
 
   if (observerShareToken) {
-    // View-only share link — no session, whitelist, or bootstrap required.
+    // View-only share link — no session, access grant, or bootstrap required.
     // The token itself is the credential; the gateway scopes it to a single
     // project and rejects every mutating request.
     return (
@@ -1574,7 +1548,7 @@ function App() {
   if (loadingConfig) {
     return (
       <AccessLoadingScreen
-        message="Checking authentication settings and whitelist configuration."
+        message="Starting up."
         progress={bootProgress}
         showSlowNotice={bootSlow}
         onRetry={retryBoot}
@@ -1594,7 +1568,7 @@ function App() {
   ) {
     return (
       <AccessLoadingScreen
-        message="Verifying whitelist access and restoring your studio session."
+        message="Opening your studio."
         progress={bootProgress}
         showSlowNotice={bootSlow}
         onRetry={retryBoot}
@@ -1754,9 +1728,7 @@ function App() {
         supportEmail={supportEmail}
         statusMessage={statusMessage}
         protectionMessage={protectionMessage}
-        recommendedCredentialTab={
-          lookup && lookup.hasGrant && !lookup.hasAccount ? 'sign_up' : 'sign_in'
-        }
+        recommendedCredentialTab={lookup?.recommendedFlow === 'sign_up' ? 'sign_up' : 'sign_in'}
         onEmailChange={setEmail}
         onLookupSubmit={handleLookupSubmit}
         onCredentialModeChange={(mode) => setAccessMode(mode)}

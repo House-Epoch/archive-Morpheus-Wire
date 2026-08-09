@@ -4,6 +4,7 @@ import {
   hasDialogueLinkForOutlineItem,
   fullDialogueForOutlineItem,
 } from '../lib/dialogueDisplay';
+import { displayName, displayState } from '../lib/entityDisplayNames';
 
 interface ShotListViewProps {
   skeletonPlan?: SkeletonPlan | null;
@@ -11,6 +12,13 @@ interface ShotListViewProps {
   dialogueBlocks?: DialogueBlock[];
   storyboardFrames?: StoryboardFrame[];
   timelineFrames?: TimelineFrame[];
+  /**
+   * Graph id → the name the user gave it. The outline items carry ids
+   * (`cast_lyra`, `loc_high_forest`), and printing those raw put database
+   * keys on the page. Anything not in here falls back to a readable
+   * version of the id rather than the id itself.
+   */
+  entityNames?: Record<string, string>;
 }
 
 function textValue(value: unknown): string {
@@ -196,13 +204,14 @@ function shotCardText(item: Record<string, unknown>): ShotCardText {
   };
 }
 
-function sceneLabel(item: Record<string, unknown>): string {
+function sceneLabel(item: Record<string, unknown>, names?: Record<string, string>): string {
   const number = textValue(item.sceneNumber);
   const base = number
     ? (item.isBeat ? `Scene ${number}` : `Beat ${number}`)
     : textValue(item.sceneId) || (item.isBeat ? 'Scene' : 'Beat');
   const timeOfDay = textValue(item.beatTimeOfDay);
-  const location = textValue(item.beatPrimaryLocation) || textValue(item.locationId);
+  const location =
+    textValue(item.beatPrimaryLocation) || displayName(textValue(item.locationId), names);
   return [base, timeOfDay, location].filter(Boolean).join(' · ');
 }
 
@@ -212,6 +221,7 @@ export function ShotListView({
   dialogueBlocks = [],
   storyboardFrames = [],
   timelineFrames = [],
+  entityNames,
 }: ShotListViewProps) {
   const beatItems =
     skeletonPlan?.outlineSections
@@ -223,7 +233,7 @@ export function ShotListView({
     const key = sceneKey(item);
     let group = acc.find((entry) => entry.key === key);
     if (!group) {
-      group = { key, label: sceneLabel(item), items: [] };
+      group = { key, label: sceneLabel(item, entityNames), items: [] };
       acc.push(group);
     }
     group.items.push(item);
@@ -256,9 +266,9 @@ export function ShotListView({
           <div className="shot-list-cards">
             {group.items.map((item, index) => {
               const localFrame = textValue(item.localFrame) || String(index + 1);
-              const location = textValue(item.locationId);
-              const cast = listValue(item.cast);
-              const props = listValue(item.props);
+              const location = displayName(textValue(item.locationId), entityNames);
+              const cast = listValue(item.cast).map((id) => displayName(id, entityNames));
+              const props = listValue(item.props).map((id) => displayName(id, entityNames));
               const dialogueTurns = dialogueTurnsForItem(item, dialogueBlocks, storyboardFrames, timelineFrames)
                 .filter((turn) => {
                   const key = dialogueTurnKey(turn);
@@ -270,7 +280,7 @@ export function ShotListView({
               const narratives = Array.isArray(item.narratives)
                 ? item.narratives.map((value) => textValue(value)).filter(Boolean)
                 : [];
-              const sublocation = textValue(item.sublocationId);
+              const sublocation = displayName(textValue(item.sublocationId), entityNames);
               const stateLabels = [
                 ...(Array.isArray(item.castStates) ? item.castStates : []),
                 ...(Array.isArray(item.propStates) ? item.propStates : []),
@@ -279,7 +289,7 @@ export function ShotListView({
                 const value = state as Record<string, unknown>;
                 const entity = textValue(value.entityId);
                 const stateId = textValue(value.stateId);
-                return entity && stateId ? `${entity} · ${stateId}` : entity || stateId;
+                return displayState(entity, stateId, entityNames);
               }).filter(Boolean);
               return (
                 <article key={`${group.key}-${localFrame}-${index}`} className="shot-list-card">

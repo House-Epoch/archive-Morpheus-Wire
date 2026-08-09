@@ -6,7 +6,6 @@ import { AgentChat } from './AgentChat';
 import { PageLoader } from './PageLoader';
 import { TimelineBar } from './TimelineBar';
 import { ComicPageStrip } from './ComicPageStrip';
-import { WorkerOverlay } from './WorkerOverlay';
 import { MobileAgentChat } from './MobileAgentChat';
 import { MobileTimelineTray } from './MobileTimelineTray';
 import { MobileDetailView } from './MobileDetailView';
@@ -119,13 +118,6 @@ export function ProjectWorkspace() {
     (worker) => worker.status === 'queued' || worker.status === 'running' || worker.status === 'idle',
   );
   const hasErrorWorker = workers.some((worker) => worker.status === 'error');
-  const hasVisibleWorker = workers.some(
-    (worker) =>
-      worker.status === 'queued' ||
-      worker.status === 'running' ||
-      worker.status === 'idle' ||
-      worker.status === 'error',
-  );
   const isGeneratingStatus = ['generating_assets', 'generating_references', 'generating_script', 'generating_frames', 'generating_video', 'generating_export'].includes(
     projectStatus ?? '',
   );
@@ -184,18 +176,18 @@ export function ProjectWorkspace() {
         // chooses its shots at stage 3 -- so there is no scene flow to review
         // at this rung. Asking for one describes a pass the scope never runs.
         content: stage1AuthorsScenes(projectScopes)
-          ? 'Outline is ready. Review the scenes, present entities, dialogue excerpts, and scene flow on the Outline tab, request changes, or accept it to continue.'
-          : 'The world is ready. Review the cast, locations, and props on the Outline tab, request changes, or accept it so the cut can choose its shots.',
+          ? 'Your outline is ready. Take a look on the Outline tab — ask for changes here, or approve it to keep going.'
+          : 'Your world is ready. Check the cast, locations and props on the Outline tab — ask for changes here, or approve it to build the cut.',
         actions: ['new_seed', 'edit', 'accept'],
       },
 	      reference_review: {
 	        gate: 'references',
-	        content: 'Reference images are ready. Review cast, location, and prop images, request changes, or accept them to begin script authoring.',
+	        content: 'Your reference images are ready. Look them over — ask for changes here, or approve them and we will write the script.',
 	        actions: ['edit', 'accept'],
 	      },
 	      entity_review: {
 	        gate: 'entity_review',
-	        content: 'Entity review is ready. Open Cast, Locations, or Props, review the authored entities, upload any references you already have, then accept to generate the missing reference assets.',
+	        content: 'Open Cast, Locations or Props to see what your story needs. Drop in any images you already have, then approve and we will make the rest.',
 	        actions: ['edit', 'accept'],
 	      },
       // A comic runs a different ladder from here down: `pages` replaced beats
@@ -207,22 +199,22 @@ export function ProjectWorkspace() {
       script_review: {
         gate: 'script',
         content: showsComicPageStrip(projectScopes)
-          ? 'The script and beat details are ready. Review every scene, beat, and dialogue block, request changes, or accept the script to lay the issue out into pages and panels.'
-          : 'The script and beat details are ready. Review every scene, beat, and dialogue block, request changes, or accept the script to generate Story Atom frame prompts.',
+          ? 'Your script is ready. Read through the scenes and dialogue — ask for changes here, or approve it and we will lay out the pages.'
+          : 'Your script is ready. Read through the scenes and dialogue — ask for changes here, or approve it and we will start on the frames.',
         actions: ['edit', 'accept'],
       },
       timeline_review: {
         gate: 'timeline',
         content: showsComicPageStrip(projectScopes)
-          ? 'The page layout is ready. Review the pages and their panels, request changes, or accept it to draw the issue.'
-          : 'Generated frames are ready. Review the frame pass, request changes, or accept it to begin video generation.',
+          ? 'Your page layout is ready. Check the pages and panels — ask for changes here, or approve it and we will draw them.'
+          : 'Your frames are ready. Look through them — ask for changes here, or approve them and we will render the video.',
         actions: ['edit', 'accept'],
       },
       video_review: {
         gate: 'video',
         content: showsComicPageStrip(projectScopes)
-          ? 'The drawn pages are ready. Review the Pages tab, request changes, or accept the issue to assemble final deliverables.'
-          : 'Rendered film clips are ready. Review the Video tab, request changes, or accept the film to assemble final deliverables.',
+          ? 'Your pages are drawn. Take a look on the Pages tab — ask for changes here, or approve them and we will package everything up.'
+          : 'Your video is rendered. Take a look on the Video tab — ask for changes here, or approve it and we will package everything up.',
         actions: ['edit', 'accept'],
       },
     };
@@ -425,7 +417,7 @@ export function ProjectWorkspace() {
       ) {
         const message = showFullErrorToast(
           'Could not open workspace',
-          'This project is no longer available for the signed-in Supabase account. Returning to the project directory.',
+          'This project is not available on your account. Taking you back to your projects.',
           {
             id: `workspace-open:${projectId}`,
           },
@@ -451,7 +443,7 @@ export function ProjectWorkspace() {
 
       if (isInitialLoadForProject && isStillTargetProject()) {
         const message = showFullErrorToast('Could not open workspace', lastError, {
-          fallback: 'The workspace failed to load. Check your session and try again.',
+          fallback: 'This project would not open. Refresh and try again.',
           id: `workspace-open:${projectId}`,
         });
         setLoadState('error');
@@ -693,9 +685,9 @@ export function ProjectWorkspace() {
     return (
       <div className="workspace-empty-state">
         <div className="workspace-empty-card glass-panel">
-          <span className="workspace-empty-kicker">No project selected</span>
-          <h2>Pick a production from the dashboard.</h2>
-          <p>The workspace opens once a project is active in the web runtime pipeline.</p>
+          <span className="workspace-empty-kicker">Nothing open</span>
+          <h2>Pick a project to get started.</h2>
+          <p>Choose one from your projects and it will open here.</p>
         </div>
       </div>
     );
@@ -707,7 +699,7 @@ export function ProjectWorkspace() {
         variant="error"
         kicker="Morpheus"
         title={`Couldn't open ${projectDisplayName(currentProject)}`}
-        message={loadError || 'The workspace failed to load. Check your session and try again.'}
+        message={loadError || 'This project would not open. Refresh and try again.'}
         onRetry={() => {
           lastLoadedProjectIdRef.current = null;
           for (const controller of activeControllersRef.current) {
@@ -727,7 +719,7 @@ export function ProjectWorkspace() {
   const workspaceHydrateMessage =
     loadAttempt > 1
       ? `Still opening ${displayName}.`
-      : 'Preparing the latest boards, references, and timeline.';
+      : 'Getting your project ready.';
 
   // Hold the full-bleed brand splash until the first workspace snapshot
   // hydrates. Mounting DetailPanel/AgentChat/TimelineBar mid-hydrate showed
@@ -743,10 +735,14 @@ export function ProjectWorkspace() {
     );
   }
 
-  const showWorkers =
-    hasVisibleWorker || isGeneratingStatus;
-
-  // Mobile Layout
+  // Mobile Layout.
+  //
+  // WorkerOverlay used to float here whenever anything was running. It is an
+  // engineering panel — worker counts, artifact tallies, correlation ids,
+  // trace ids, a JSON event log with Grafana deep links — and on a phone it
+  // covered the work while repeating what the nav's progress button already
+  // says. Progress lives in one place now; the overlay stays a desktop
+  // diagnostic.
   if (isMobile) {
     return (
       <div className="project-workspace-mobile" data-testid="project-workspace-mobile">
@@ -756,7 +752,6 @@ export function ProjectWorkspace() {
             ? <ComicPageStrip />
             : <MobileTimelineTray />
         )}
-        {showWorkers && <WorkerOverlay />}
       </div>
     );
   }

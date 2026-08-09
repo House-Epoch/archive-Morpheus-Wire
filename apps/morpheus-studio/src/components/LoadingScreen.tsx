@@ -94,8 +94,8 @@ const HEADLINE_DEFAULT: HeadlineItem[] = [
   },
   {
     kind: 'tip',
-    kicker: 'Private beta',
-    text: 'Request access with a sample page.',
+    kicker: 'Credits',
+    text: 'You only spend when you render.',
   },
 ];
 
@@ -250,7 +250,7 @@ export function LoadingScreen({
             <span>
               <span className="mw-loader-bottom-dot" /> Guided project
             </span>
-            <span>Private beta</span>
+            <span>Open beta</span>
           </div>
         </footer>
       </div>

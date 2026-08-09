@@ -115,36 +115,36 @@ export function LandingPage({
 
   const title = useMemo(() => {
     if (isAuthenticatedLanding) {
-      return 'Studio access active';
+      return "You're signed in";
     }
     if (mode === 'reset_password') {
-      return 'Reset your password';
+      return 'Set a new password';
     }
     if (mode === 'forgot_password') {
-      return 'Recover access';
+      return 'Forgot your password?';
     }
     if (mode === 'credentials') {
-      return credentialTab === 'sign_up' ? 'Create your studio login' : 'Welcome back';
+      return credentialTab === 'sign_up' ? 'Create your account' : 'Welcome back';
     }
-    return 'Request access';
+    return 'Sign in';
   }, [credentialTab, isAuthenticatedLanding, mode]);
 
   const copy = useMemo(() => {
     if (isAuthenticatedLanding) {
-      return 'You are signed in. Open the studio when you are ready to continue the project.';
+      return 'Pick up where you left off.';
     }
     if (mode === 'reset_password') {
-      return 'Set a new password, then return to the studio with the same approved email.';
+      return 'Choose a new password and we will sign you straight in.';
     }
     if (mode === 'forgot_password') {
-      return 'We will send reset instructions to the email already cleared for studio access.';
+      return 'We will email you a link to set a new one.';
     }
     if (mode === 'credentials') {
       return credentialTab === 'sign_up'
-        ? 'Your email is approved. Create a password to activate the studio account.'
-        : 'Use the password connected to this approved email to enter the studio.';
+        ? 'Pick a password and your studio is ready.'
+        : 'Enter your password to open your studio.';
     }
-    return 'Enter your email first. If you already have access, Morpheus opens sign in or account creation automatically.';
+    return 'Enter your email to sign in, or to start a new account.';
   }, [credentialTab, isAuthenticatedLanding, mode]);
 
   return (
@@ -168,7 +168,7 @@ export function LandingPage({
           </button>
         ) : (
           <a className="access-nav-cta" href="#access-form">
-            Request access
+            Sign in
           </a>
         )}
       </nav>
@@ -179,7 +179,7 @@ export function LandingPage({
             <div className="access-hero-copy">
               <p className="access-hero-kicker">
                 <span aria-hidden="true" />
-                Private beta
+                Open beta
               </p>
               <h1 className="access-hero-title">
                 Direct films the way you <em>dream</em> them.
@@ -195,7 +195,7 @@ export function LandingPage({
                   </button>
                 ) : (
                   <a className="access-landing-btn access-landing-btn-primary" href="#access-form">
-                    Request access <span aria-hidden="true">→</span>
+                    Start creating <span aria-hidden="true">→</span>
                   </a>
                 )}
                 <a className="access-landing-btn access-landing-btn-ghost" href="#onboarding-walkthrough">
@@ -249,7 +249,7 @@ export function LandingPage({
 
             {!authEnabled ? (
               <div className="access-inline-alert">
-                Authentication is not configured on this environment yet. Contact {supportEmail}.
+                Sign-in is temporarily unavailable. Email {supportEmail} and we will help.
               </div>
             ) : null}
 
@@ -259,7 +259,7 @@ export function LandingPage({
                   <p className="access-authenticated-session">Signed in as {authenticatedEmail}</p>
                 ) : null}
                 <button className="btn-accent access-submit" type="button" onClick={onEnterStudio}>
-                  Enter studio
+                  Open studio
                 </button>
               </div>
             ) : null}
@@ -278,7 +278,7 @@ export function LandingPage({
                   />
                 </label>
                 <button className="btn-accent access-submit" disabled={busy || !authEnabled} type="submit">
-                  {busy ? 'Checking access...' : 'Continue'}
+                  {busy ? 'One moment…' : 'Continue'}
                 </button>
               </form>
             ) : null}
@@ -316,7 +316,7 @@ export function LandingPage({
                   }}
                 >
                   <label className="access-field">
-                    <span>Approved email</span>
+                    <span>Email address</span>
                     <input className="input-field" type="email" value={email} disabled readOnly />
                   </label>
                   <label className="access-field">
@@ -325,7 +325,7 @@ export function LandingPage({
                       className="input-field"
                       type="password"
                       autoComplete={credentialTab === 'sign_up' ? 'new-password' : 'current-password'}
-                      placeholder={credentialTab === 'sign_up' ? 'Create a strong password' : 'Enter your password'}
+                      placeholder={credentialTab === 'sign_up' ? 'Choose a password' : 'Your password'}
                       value={password}
                       onChange={(event) => setPassword(event.target.value)}
                     />
@@ -337,7 +337,7 @@ export function LandingPage({
                         className="input-field"
                         type="password"
                         autoComplete="new-password"
-                        placeholder="Repeat the password"
+                        placeholder="Type it again"
                         value={confirmPassword}
                         onChange={(event) => setConfirmPassword(event.target.value)}
                       />
@@ -346,8 +346,8 @@ export function LandingPage({
                   <button className="btn-accent access-submit" disabled={busy || !authEnabled} type="submit">
                     {busy
                       ? credentialTab === 'sign_up'
-                        ? 'Creating account...'
-                        : 'Signing in...'
+                        ? 'Creating your account…'
+                        : 'Signing you in…'
                       : credentialTab === 'sign_up'
                         ? 'Create account'
                         : 'Sign in'}
@@ -384,11 +384,11 @@ export function LandingPage({
                 }}
               >
                 <label className="access-field">
-                  <span>Approved email</span>
+                  <span>Email address</span>
                   <input className="input-field" type="email" value={email} disabled readOnly />
                 </label>
                 <button className="btn-accent access-submit" disabled={busy || !authEnabled} type="submit">
-                  {busy ? 'Sending reset...' : 'Send reset email'}
+                  {busy ? 'Sending…' : 'Email me a reset link'}
                 </button>
                 <button
                   className="btn-secondary access-reset"
@@ -415,7 +415,7 @@ export function LandingPage({
                     className="input-field"
                     type="password"
                     autoComplete="new-password"
-                    placeholder="Set a strong replacement password"
+                    placeholder="Choose a new password"
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
                   />
@@ -440,31 +440,27 @@ export function LandingPage({
                     className="input-field"
                     type="password"
                     autoComplete="new-password"
-                    placeholder="Repeat the new password"
+                    placeholder="Type it again"
                     value={confirmPassword}
                     onChange={(event) => setConfirmPassword(event.target.value)}
                   />
                 </label>
                 {confirmPassword.length > 0 && confirmPassword !== password ? (
-                  <p className="access-password-mismatch">Passwords do not match yet.</p>
+                  <p className="access-password-mismatch">These two do not match yet.</p>
                 ) : null}
                 <button className="btn-accent access-submit" disabled={busy || !authEnabled} type="submit">
-                  {busy ? 'Updating password...' : 'Update password'}
+                  {busy ? 'Saving…' : 'Save password'}
                 </button>
               </form>
             ) : null}
 
             <div className="access-security-note">
-              <strong>Morpheus Wire is in private beta.</strong>
+              <strong>Free to join. You only pay for what you make.</strong>
               <span>
-                Request access with your production email or contact{' '}
-                <a href={`mailto:${landingContactEmail}`}>{landingContactEmail}</a>.
+                Questions? Email <a href={`mailto:${landingContactEmail}`}>{landingContactEmail}</a>.
               </span>
             </div>
 
-            <p className="access-meta">
-              Approved emails continue to sign in or account creation after the access check.
-            </p>
             {protectionMessage && protectionMessage !== statusMessage ? (
               <p className="access-status-message">{protectionMessage}</p>
             ) : null}

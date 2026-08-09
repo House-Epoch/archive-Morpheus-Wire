@@ -21,22 +21,51 @@ describe('humanizeWorkerFailure', () => {
   it('never leaks a raw decode error to a member', () => {
     const copy = humanizeWorkerFailure(failedOutlineWorker.message);
     expect(copy).not.toMatch(/UnicodeDecodeError|0x89|utf-8/i);
-    expect(copy).toMatch(/source file could not be read as text/i);
+    expect(copy).toMatch(/one of your files couldn't be read/i);
   });
 
   it('maps the new phase-0 guard message', () => {
     expect(
       humanizeWorkerFailure('ValueError: onboarding sourceFiles declares no readable narrative source (1 entry)'),
-    ).toMatch(/No readable story document/i);
+    ).toMatch(/No readable story file/i);
   });
 
   it('collapses unknown tracebacks instead of showing them', () => {
     const copy = humanizeWorkerFailure('Traceback (most recent call last): ... RuntimeError: boom');
-    expect(copy).toBe('The job stopped with an unexpected error.');
+    expect(copy).toBe('Something went wrong. Try again.');
+  });
+
+  it('never pastes a raw Supabase failure onto the page', () => {
+    // Seen live in the top bar on a finished comic — the retry button's
+    // tooltip and its screen-reader label were the whole wire response.
+    const raw =
+      'Worker error: Supabase request failed: PUT /storage/v1/object/project-assets/'
+      + 'interknotted_issue_1/comic/export/pages.zip -> 400 {"statusCode":"413",'
+      + '"error":"Payload too large","message":"The object exceeded the maximum allowed size",'
+      + '"code":"EntityTooLarge"}';
+    const copy = humanizeWorkerFailure(raw);
+
+    expect(copy).not.toMatch(/storage\/v1|statusCode|EntityTooLarge|\{"/);
+    expect(copy).toMatch(/too big to package/i);
+  });
+
+  it('collapses any other message still carrying wire debris', () => {
+    expect(humanizeWorkerFailure('GET /rest/v1/foo -> 500 {"hint":null}')).toBe(
+      'Something went wrong. Try again.',
+    );
+    expect(humanizeWorkerFailure('failed: https://example.supabase.co/x')).toBe(
+      'Something went wrong. Try again.',
+    );
+  });
+
+  it('still lets a plain human sentence through untouched', () => {
+    expect(humanizeWorkerFailure('The scene had no dialogue to render.')).toBe(
+      'The scene had no dialogue to render.',
+    );
   });
 
   it('falls back to a plain sentence when there is no message', () => {
-    expect(humanizeWorkerFailure(null)).toBe('The job stopped before it finished.');
+    expect(humanizeWorkerFailure(null)).toBe('This stopped before it finished.');
   });
 });
 
@@ -50,7 +79,7 @@ describe('phasePanelState', () => {
       hasContent: false,
     });
     expect(state.kind).toBe('failed');
-    expect(state.reason).toMatch(/source file could not be read as text/i);
+    expect(state.reason).toMatch(/one of your files couldn't be read/i);
   });
 
   it('still reports pending while the job is actually running', () => {

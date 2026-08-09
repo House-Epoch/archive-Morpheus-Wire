@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { transitionClips } from '../services/mediaTools';
+import { useOverlayLock } from '../hooks/useOverlayLock';
 
 
 interface Props {
@@ -20,6 +21,8 @@ interface Props {
 
 
 export function TransitionClipsModal({ projectId, leftFrameId, rightFrameId, onSuccess, onClose }: Props) {
+  useOverlayLock('transition-clips', true);
+
   // -1 = let seedance choose ("recommended time" from the hidden prompt).
   // Otherwise clamp 4..15 — the model's accepted range.
   const [autoDuration, setAutoDuration] = useState(true);

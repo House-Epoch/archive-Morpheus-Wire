@@ -221,8 +221,8 @@ export function ProgressButton({
   const showBusyChrome = isBusy || uploadLocked;
   const uploadLockTitle =
     uploadsPending === 1
-      ? 'Uploading a reference — approve unlocks when it lands'
-      : `Uploading ${uploadsPending} references — approve unlocks when they land`;
+      ? 'Uploading a reference — you can approve once it finishes'
+      : `Uploading ${uploadsPending} references — you can approve once they finish`;
 
   const transportIcon =
     state.transport === 'paused' ? (
@@ -251,7 +251,7 @@ export function ProgressButton({
 
   const transportTitle =
     state.transport === 'paused'
-      ? `Paused · ${state.wave} · ${progressStatusText} — click play to resume`
+      ? `Paused · ${state.wave} · ${progressStatusText} — click to pick it back up`
       : state.transport === 'playing'
         ? `${state.wave} · ${progressStatusText} — click to pause`
         : null;
@@ -293,10 +293,10 @@ export function ProgressButton({
           ? 'Export film'
           : state.mode === 'retry'
             ? failureMessage
-              ? `Retry failed project: ${failureMessage}`
-              : 'Retry failed project'
+              ? `Try again: ${failureMessage}`
+              : 'Try again'
             : state.mode === 'approve'
-              ? `Approve ${state.wave} and continue${state.hadFailure ? ' (one item failed — see the worker strip)' : ''}`
+              ? `Approve ${state.wave} and continue${state.hadFailure ? ' (one item did not finish — check the activity strip)' : ''}`
               : state.transport === 'paused'
                 ? `${state.wave} paused at ${fillPct} percent — resume`
                 : state.transport === 'playing'
@@ -321,8 +321,8 @@ export function ProgressButton({
         transportTitle ||
         (state.mode === 'retry'
           ? failureMessage
-            ? `Retry: ${failureMessage}`
-            : 'Retry failed project'
+            ? `Try again: ${failureMessage}`
+            : 'Try again'
           : state.mode === 'progress'
             ? detailSummary
               ? `${state.wave} · ${detailSummary} · ${fillPct}%`
@@ -333,11 +333,11 @@ export function ProgressButton({
                   : `${state.wave} · ${progressStatusText}`
             : state.mode === 'export'
               ? exportReady
-                ? 'Export the current film output'
-                : 'Export becomes available once the render is ready'
+                ? 'Download or share your film'
+                : 'Ready to download once the render finishes'
               : continueGate
-                ? `Approve ${state.wave} and continue${state.hadFailure ? ' (one item failed — see the worker strip)' : ''}`
-                : 'Approve becomes available when the stage is ready')
+                ? `Approve ${state.wave} and continue${state.hadFailure ? ' (one item did not finish — check the activity strip)' : ''}`
+                : 'You can approve once this step finishes')
       }
       onClick={() => {
         if (clickable) onClick?.();

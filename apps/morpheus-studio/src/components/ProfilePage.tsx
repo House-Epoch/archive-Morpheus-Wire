@@ -64,7 +64,7 @@ export function ProfilePage({
     if (!file) return;
     setAvatarError(null);
     if (file.size > AVATAR_MAX_BYTES) {
-      setAvatarError('Image must be 5 MB or smaller.');
+      setAvatarError('Pick an image under 5 MB.');
       return;
     }
     setAvatarUploading(true);
@@ -271,7 +271,7 @@ export function ProfilePage({
                 type="text"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="How should we show you in the studio?"
+                placeholder="What should we call you?"
                 maxLength={120}
               />
             </label>
@@ -286,7 +286,7 @@ export function ProfilePage({
                 placeholder="@your-handle"
                 maxLength={80}
               />
-              <small>Used on watermark + share cards.</small>
+              <small>Shown on watermarks and share cards.</small>
             </label>
           </fieldset>
 
@@ -300,7 +300,7 @@ export function ProfilePage({
               />
               <span>
                 <strong>Newsletter</strong>
-                <em>Product updates + roadmap notes. About one email per month.</em>
+                <em>What is new, about once a month.</em>
               </span>
             </label>
             <label className="profile-toggle">

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API, { preloadMediaWindow } from '../services/api';
@@ -320,6 +320,13 @@ export function DetailPanel() {
   const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');
   const locations = entities.filter((e): e is Entity & { type: 'location' } => e.type === 'location');
   const props = entities.filter((e): e is Entity & { type: 'prop' } => e.type === 'prop');
+  // Outline items reference cast, locations and props by graph id. The
+  // Script tab used to print those ids as-is ("cast_lyra", "loc_high_forest"),
+  // so hand it the names the user actually sees everywhere else.
+  const entityNames = useMemo(
+    () => Object.fromEntries(entities.filter((e) => e.id && e.name).map((e) => [e.id, e.name])),
+    [entities],
+  );
   // The script/entity-review checkpoint is the window where uploading your
   // own cast / location / prop references is the active, optional move
   // (before the pipeline generates the missing ones). Drives the green tab
@@ -1009,7 +1016,7 @@ export function DetailPanel() {
       ''
     ).trim();
     if (!raw) {
-      return 'Location description will land here once the entity pack is enriched.';
+      return 'A description of this place will appear here.';
     }
     const cut = raw.search(/\n(?:Exterior:|Interior:|space_kind:|\[exterior\]|\[interior\])/i);
     let mainOnly = (cut >= 0 ? raw.slice(0, cut) : raw).trim();
@@ -1070,7 +1077,7 @@ export function DetailPanel() {
       return (
         entityMetadataText(entity, 'story_summary', 'storySummary') ||
         entity.storySummary?.trim() ||
-        'Cast story summary will land here once the entity pack is enriched.'
+        'A short summary of this character will appear here.'
       );
     }
     if (entity.type === 'location') {
@@ -1080,7 +1087,7 @@ export function DetailPanel() {
       return (
         entityMetadataText(entity, 'description') ||
         entity.description?.trim() ||
-        'Prop description will land here once the entity pack is enriched.'
+        'A description of this prop will appear here.'
       );
     }
     return entity.description?.trim() || entity.storySummary?.trim() || '';
@@ -1783,9 +1790,16 @@ export function DetailPanel() {
         subtitle: `View cell · ${cell.label}`,
       })),
     ];
-    const modeLabel = artifact?.mode
-      ? String(artifact.mode).replace(/_/g, ' ')
-      : 'Sub-location';
+    // The raw mode is a layout code (`spatial_tour_2x3`). What the reader
+    // cares about is how many angles of the place they are looking at.
+    const modeLabel =
+      artifact?.mode === 'spatial_tour_2x3'
+        ? '6 views'
+        : artifact?.mode === 'cardinal_2x2'
+          ? '4 views'
+          : artifact?.mode
+            ? String(artifact.mode).replace(/_/g, ' ')
+            : 'Part of this place';
     return (
       <section className="location-sublocation-card" key={entity.id} data-testid={`location-sublocation-card-${entity.id}`}>
         <div className="location-sublocation-header">
@@ -1877,6 +1891,7 @@ export function DetailPanel() {
                 dialogueBlocks={dialogueBlocks}
                 storyboardFrames={storyboardFrames}
                 timelineFrames={timelineFrames}
+                entityNames={entityNames}
               />
             </>
           ) : (
@@ -2455,7 +2470,7 @@ export function DetailPanel() {
                         <Check size={14} style={{ color: 'var(--bg-primary)' }} />
                       </div>
                     )}
-                    {isHero ? <span className="storyboard-panel-hero-mark">Timeline hero</span> : null}
+                    {isHero ? <span className="storyboard-panel-hero-mark">On the timeline</span> : null}
                   </div>
                 );
               })}
@@ -2733,12 +2748,12 @@ export function DetailPanel() {
             <Upload size={16} />
           </div>
           <div className="reference-upload-nudge-copy">
-            <span className="reference-upload-nudge-title">Upload references (optional)</span>
+            {/* Was five lines explaining base portraits, state thumbnails
+                and multi-drop. A banner gets one idea; the cards themselves
+                show where a drop lands. */}
+            <span className="reference-upload-nudge-title">Got your own images?</span>
             <p>
-              Drag and drop your own images onto cast, location, and prop cards — drop onto the
-              base portrait or onto any state thumbnail to assign the image to that state. You can
-              drop multiple images for different states; anything you skip is auto-generated when
-              you continue.
+              Drop them onto any cast, location or prop card. Anything you skip, we make for you.
             </p>
             <div className="reference-upload-nudge-actions">
               {populatedReferenceUploadTargets.map(({ tab, label, count, Icon }) => (

@@ -216,7 +216,7 @@ describe('progressDetailLabels', () => {
   it('maps every known enumerable kind onto operator vocabulary', () => {
     const kinds = [
       ['scenes_written', 'scenes'],
-      ['frame_contracts', 'frame contracts'],
+      ['frame_contracts', 'shots'],
       ['reference_entities', 'references'],
       ['frames_composed', 'frames'],
       ['clips_rendered', 'clips'],

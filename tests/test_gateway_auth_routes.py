@@ -14,7 +14,6 @@ def _client_for(
     *,
     enabled: bool = True,
     grants: list[dict[str, Any]] | None = None,
-    expired_trial: dict[str, Any] | None = None,
     select_rows: list[list[dict[str, Any]]] | None = None,
     write_rows: list[list[dict[str, Any]]] | None = None,
     fetch_user: dict[str, Any] | Exception | None = None,
@@ -47,9 +46,6 @@ def _client_for(
     async def fetch_access_grants(_email: str) -> list[dict[str, Any]]:
         return grants or []
 
-    async def fetch_latest_expired_trial_grant(_email: str) -> dict[str, Any] | None:
-        return expired_trial
-
     async def fetch_supabase_user(_token: str | None) -> dict[str, Any] | None:
         if isinstance(fetch_user, Exception):
             raise fetch_user
@@ -72,7 +68,6 @@ def _client_for(
         supabase_rest_write=supabase_rest_write,
         supabase_admin_has_user=supabase_admin_has_user,
         fetch_access_grants=fetch_access_grants,
-        fetch_latest_expired_trial_grant=fetch_latest_expired_trial_grant,
         is_grant_active=lambda _grant: True,
         parse_datetime=lambda _value: None,
         now_utc=lambda: datetime(2026, 5, 14, tzinfo=timezone.utc),
@@ -117,9 +112,39 @@ def test_auth_lookup_route_uses_grants_and_alias_path() -> None:
         "hasAccount": True,
         "role": "admin",
         "grantExpiresAt": "2026-05-15T00:00:00+00:00",
-        "recommendedFlow": "credentials",
+        "recommendedFlow": "sign_in",
     }
     assert calls["account_lookups"] == ["user@example.com"]
+
+
+def test_auth_lookup_sends_a_brand_new_email_to_signup_not_a_waitlist() -> None:
+    """Signup is open: no grant is a new customer, not a rejection."""
+    calls: dict[str, Any] = {}
+    client = _client_for(grants=[], has_account=False, calls=calls)
+
+    response = client.get("/auth/lookup", params={"email": "newcomer@example.com"})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "email": "newcomer@example.com",
+        "hasGrant": False,
+        "hasAccount": False,
+        "role": None,
+        "grantExpiresAt": None,
+        "recommendedFlow": "sign_up",
+    }
+    # The account probe must run even without a grant — it is what decides
+    # between the sign-in and create-account forms.
+    assert calls["account_lookups"] == ["newcomer@example.com"]
+
+
+def test_auth_lookup_returns_sign_in_for_an_ungranted_email_that_already_signed_up() -> None:
+    client = _client_for(grants=[], has_account=True)
+
+    payload = client.get("/auth/lookup", params={"email": "returning@example.com"}).json()
+
+    assert payload["hasGrant"] is False
+    assert payload["recommendedFlow"] == "sign_in"
 
 
 def test_trial_invite_redeem_updates_token_and_reports_account_status() -> None:

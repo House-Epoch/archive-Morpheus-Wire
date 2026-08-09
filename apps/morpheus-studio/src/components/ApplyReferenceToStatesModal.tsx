@@ -23,6 +23,7 @@ import { createPortal } from 'react-dom';
 import { Check, Image as ImageIcon, X } from 'lucide-react';
 
 import type { StateApplyCandidate } from './applyReferenceToStates';
+import { useOverlayLock } from '../hooks/useOverlayLock';
 
 interface Props {
   entityName: string;
@@ -53,6 +54,7 @@ export function ApplyReferenceToStatesModal({
   // Empty states start ticked; a state that already has an image does not,
   // because silently replacing work the operator (or a completed render)
   // already produced is not a default anyone asked for. They stay tickable.
+  useOverlayLock('apply-reference-to-states', true);
   const [selected, setSelected] = useState<Set<string>>(
     () => new Set(candidates.filter((item) => !item.hasImage).map((item) => item.tag)),
   );

@@ -22,6 +22,7 @@ import {
   REFERENCE_LIBRARY_CATEGORIES,
   type ReferenceLibraryCategory,
 } from './referenceAssetFilters';
+import { useOverlayLock } from '../hooks/useOverlayLock';
 
 type EditMediaMode = 'edit' | 'regenerate';
 
@@ -101,6 +102,7 @@ export function EditMediaModal({
   onSuccess,
   onClose,
 }: Props) {
+  useOverlayLock('edit-media', true);
   const [prompt, setPrompt] = useState(initialPrompt);
   const [assets, setAssets] = useState<FrameReferenceAsset[]>([]);
   const [activeIds, setActiveIds] = useState<string[]>([]);
