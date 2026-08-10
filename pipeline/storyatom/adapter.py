@@ -617,12 +617,28 @@ def run_stage1(
         if not intake_result.ok:
             return intake_result
     waves = stage_phases(scope)[0]
-    return engine.run_waves(
+    result = engine.run_waves(
         sandbox_root=sandbox,
         project_id=project_id,
         waves=waves,
         frame_budget=budget,
     )
+    if result.ok:
+        # Waves write the SQLite store; translate reads project_graph.json.
+        # Export the projection before MW harvest (wave 8 media leaves optional).
+        # Soft-fail: a missing graph is recoverable via later package; never
+        # fail the wave stage because export alone exploded.
+        try:
+            export = engine.package(sandbox_root=sandbox, project_id=project_id)
+        except StoryAtomError as exc:
+            logger.warning("storyatom graph export after stage 1 raised: %s", exc)
+        else:
+            if not export.ok:
+                logger.warning(
+                    "storyatom graph export after stage 1 failed (translate may be empty): %s",
+                    export.stderr_tail or export.stdout_tail,
+                )
+    return result
 
 
 def run_atom_outline(
@@ -661,12 +677,24 @@ def run_stage3(
             f"(store.db or graph/project_graph.json) at {sandbox_dir}; "
             "run stage 1 first"
         )
-    return engine.run_waves(
+    result = engine.run_waves(
         sandbox_root=sandbox,
         project_id=project_id,
         waves=waves,
         frame_budget=project_frame_budget_int(root, config),
     )
+    if result.ok:
+        try:
+            export = engine.package(sandbox_root=sandbox, project_id=project_id)
+        except StoryAtomError as exc:
+            logger.warning("storyatom graph export after stage 3 raised: %s", exc)
+        else:
+            if not export.ok:
+                logger.warning(
+                    "storyatom graph export after stage 3 failed: %s",
+                    export.stderr_tail or export.stdout_tail,
+                )
+    return result
 
 
 def run_stage4(
@@ -706,12 +734,24 @@ def run_stage4(
                 f"scope {scope!r} has an empty stage-4 wave plan; nothing to run"
             ),
         )
-    return engine.run_waves(
+    result = engine.run_waves(
         sandbox_root=sandbox,
         project_id=project_id,
         waves=waves,
         frame_budget=project_frame_budget_int(root, config),
     )
+    if result.ok:
+        try:
+            export = engine.package(sandbox_root=sandbox, project_id=project_id)
+        except StoryAtomError as exc:
+            logger.warning("storyatom graph export after stage 4 raised: %s", exc)
+        else:
+            if not export.ok:
+                logger.warning(
+                    "storyatom graph export after stage 4 failed: %s",
+                    export.stderr_tail or export.stdout_tail,
+                )
+    return result
 
 
 def run_stage_video(
@@ -753,12 +793,25 @@ def run_stage_video(
             f"video stage requires prior package output at {sandbox_dir}; "
             "run stage 4 (frames + package) first"
         )
-    return engine.run_waves(
+    result = engine.run_waves(
         sandbox_root=sandbox,
         project_id=project_id,
         waves=waves,
         frame_budget=project_frame_budget_int(root, config),
     )
+    # Package after wave 9 so graph/video_prompts.json lands under the project
+    # sandbox (project-relative). MW clip pack reads that export — no host paths.
+    if result.ok:
+        try:
+            export = engine.package(sandbox_root=sandbox, project_id=project_id)
+            if not export.ok:
+                logger.warning(
+                    "storyatom graph export after wave 9 failed: %s",
+                    export.stderr_tail or export.stdout_tail,
+                )
+        except Exception as exc:  # noqa: BLE001 — soft-fail; clip path may still synthesize
+            logger.warning("storyatom graph export after wave 9 raised: %s", exc)
+    return result
 
 
 def package_wiki(

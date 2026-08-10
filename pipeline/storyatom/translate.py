@@ -535,7 +535,12 @@ def _dialogue_ranges(story: dict[str, Any]) -> list[tuple[str, tuple[int, int] |
     for index, item in enumerate(story.get("dialogue") or []):
         if not isinstance(item, dict):
             continue
-        rows.append((f"dlg_{index + 1:03d}", _line_range(item.get("excerpt")), item))
+        raw_id = str(item.get("id") or item.get("cid") or item.get("dialogue_id") or "").strip()
+        if raw_id:
+            dialogue_id = _safe_id(raw_id, "dlg_")
+        else:
+            dialogue_id = f"dlg_{index + 1:03d}"
+        rows.append((dialogue_id, _line_range(item.get("excerpt")), item))
     return rows
 
 
@@ -591,6 +596,7 @@ def _world_node(world: dict[str, Any]) -> WorldNode:
     return WorldNode(
         era=str(body.get("era") or ""),
         advancements=str(body.get("advancements") or ""),
+        description=str(body.get("description") or body.get("visual_register") or ""),
         principles=principles,
         species_records=species_records,
     )
@@ -776,12 +782,21 @@ def _cast_and_age_nodes(
         flat_states: list[EntityState] = []
         age_ids: list[str] = []
         phenotype: dict[str, str] = {}
+        genotype_raw = item.get("genotype")
+        if isinstance(genotype_raw, str) and genotype_raw.strip():
+            genotype_map = {"species": genotype_raw.strip()}
+        else:
+            genotype_map = _str_map(genotype_raw)
         species = str(
             item.get("species")
             or item.get("species_id")
-            or (item.get("genotype") or {}).get("species")
+            or genotype_map.get("species")
+            or genotype_map.get("species_id")
             or ""
         ).strip()
+        # Authored color / phenotype bag from SA — copy only; do not invent.
+        if isinstance(item.get("phenotype"), dict) and item.get("phenotype"):
+            phenotype = _str_map(item.get("phenotype"))
         seen_keys: set[tuple[str, str]] = set()
         for age_entry in merged_ages:
             source_age_id = _age_node_id(age_entry)
@@ -789,7 +804,29 @@ def _cast_and_age_nodes(
                 continue
             graph_age_id = _graph_age_id(cast_id, source_age_id)
             age_states: list[EntityState] = []
-            age_phys: dict[str, str] = {}
+            # Age-level physiology (v1.5 age nodes carry build/face/hair directly).
+            age_level_phys = age_entry.get("physiological")
+            if not isinstance(age_level_phys, dict):
+                age_level_phys = {}
+            for pkey in (
+                "band",
+                "build",
+                "height",
+                "face",
+                "hair",
+                "marks",
+                "eyes",
+                "skin",
+                "body",
+                "voice",
+            ):
+                if age_entry.get(pkey) not in (None, "") and pkey not in age_level_phys:
+                    age_level_phys[pkey] = age_entry.get(pkey)
+            age_phys: dict[str, str] = {
+                str(pkey): _join_traits(value)
+                for pkey, value in age_level_phys.items()
+                if _join_traits(value)
+            }
             for index, state in enumerate(age_entry.get("states") or []):
                 if not isinstance(state, dict):
                     continue
@@ -810,8 +847,8 @@ def _cast_and_age_nodes(
                     for pkey, value in physiological.items()
                     if _join_traits(value)
                 }
-                if phys_map and not age_phys:
-                    age_phys = phys_map
+                if phys_map:
+                    age_phys = {**phys_map, **age_phys} if age_phys else phys_map
                 if phys_map and not phenotype:
                     phenotype = dict(phys_map)
                 entity_state = EntityState(
@@ -823,6 +860,9 @@ def _cast_and_age_nodes(
                 )
                 age_states.append(entity_state)
                 flat_states.append(entity_state)
+            if age_phys and not phenotype:
+                # Surface age body traits on cast phenotype when no state bag exists.
+                phenotype = dict(age_phys)
             years_raw = age_entry.get("years")
             years_text = (
                 str(years_raw).strip()
@@ -832,6 +872,7 @@ def _cast_and_age_nodes(
             label = str(
                 age_entry.get("label")
                 or age_entry.get("name")
+                or age_entry.get("band")
                 or years_text
                 or source_age_id
             ).strip()
@@ -847,14 +888,33 @@ def _cast_and_age_nodes(
                 )
             )
             age_ids.append(graph_age_id)
+        role = str(item.get("role") or genotype_map.get("role") or "").strip()
+        # Shell summary: Story Atom station only (who they are in the story).
+        station = str(
+            item.get("station") or genotype_map.get("station") or item.get("description") or ""
+        ).strip()
+        description = station
+        tier = _cast_tier(
+            role=role,
+            branch=str(item.get("branch") or genotype_map.get("branch") or ""),
+            name=str(item.get("name") or ""),
+            explicit=str(item.get("tier") or ""),
+        )
+        # Crowds are group plates — do not invent per-age state trees.
+        if tier == "crowd":
+            age_nodes = [a for a in age_nodes if a.cast_id != cast_id]
+            age_ids = []
+            flat_states = []
         cast_nodes.append(
             CastNode(
                 cast_id=cast_id,
                 name=str(item.get("name") or ""),
-                tier="key",
+                role=role,
+                description=description,
+                tier=tier,
                 species=species,
-                age=age_label,
-                genotype=_str_map(item.get("genotype")),
+                age=age_label if tier != "crowd" else "",
+                genotype=genotype_map,
                 phenotype=phenotype,
                 # Compatibility mirror for render/UI that still walk cast.states.
                 states=flat_states,
@@ -862,6 +922,44 @@ def _cast_and_age_nodes(
             )
         )
     return cast_nodes, age_nodes
+
+
+def _cast_tier(*, role: str, branch: str, name: str, explicit: str = "") -> str:
+    """Map SA cues onto key | extra | crowd without inventing story meaning."""
+    explicit_norm = explicit.strip().lower()
+    if explicit_norm in {"key", "extra", "crowd"}:
+        return explicit_norm
+    blob = " ".join(
+        part.strip().lower() for part in (role, branch, name) if part and str(part).strip()
+    )
+    if any(
+        token in blob
+        for token in (
+            "crowd",
+            "group",
+            "mob",
+            "throng",
+            "onlookers",
+            "bystanders",
+            "ensemble plate",
+        )
+    ):
+        return "crowd"
+    if any(
+        token in blob
+        for token in (
+            "extra",
+            "walk-on",
+            "walk on",
+            "background",
+            "bit part",
+            "day player",
+        )
+    ):
+        return "extra"
+    if branch.strip().lower() in {"group", "crowd", "mass"}:
+        return "crowd"
+    return "key"
 
 
 def _format_zone_blob(zone: Any, *, label: str) -> str:
@@ -963,9 +1061,33 @@ def _sublocations_from_zone(
             for key in view_keys
             if str(sub.get(key) or "").strip()
         ]
+        base_desc = str(sub.get("description") or "").strip()
+        radial = sub.get("radial")
+        if isinstance(radial, dict):
+            for rkey, rtext in radial.items():
+                text = str(rtext or "").strip()
+                if text:
+                    view_bits.append(f"radial_{rkey}={text}")
+        elif isinstance(radial, str) and radial.strip():
+            view_bits.append(f"radial={radial.strip()}")
+        for extra_key in ("orbital", "entrance"):
+            extra = sub.get(extra_key)
+            if isinstance(extra, dict):
+                for ek, ev in extra.items():
+                    text = str(ev or "").strip()
+                    if text:
+                        view_bits.append(f"{extra_key}_{ek}={text}")
+            elif extra not in (None, "") and str(extra).strip():
+                view_bits.append(f"{extra_key}={str(extra).strip()}")
         desc = "; ".join(view_bits)
-        if zone_kind:
+        if base_desc and desc:
+            desc = f"{base_desc}; {desc}"
+        elif base_desc:
+            desc = base_desc
+        if zone_kind and desc:
             desc = f"[{zone_kind}] {desc}".strip()
+        elif zone_kind and not desc:
+            desc = f"[{zone_kind}]"
         out.append(
             SubLocationNode(
                 location_id=sub_id,
@@ -1148,11 +1270,19 @@ def _dialogue_lines(
 ) -> list[DialogueLine]:
     lines: list[DialogueLine] = []
     for dialogue_id, span, item in _dialogue_ranges(story):
-        speaker = _safe_id(item.get("cast_id"), "cast_") if item.get("cast_id") else ""
+        raw_speaker = str(
+            item.get("cast_id") or item.get("speaker_id") or item.get("speaker") or ""
+        ).strip()
+        speaker = ""
+        if raw_speaker.startswith("cast_"):
+            speaker = _safe_id(raw_speaker, "cast_")
+        elif raw_speaker:
+            # Display name only — leave speaker_id empty, keep speaker_name.
+            speaker = ""
         # The line the agent authored wins over the range it points at: story-atom
         # resolves an excerpt-only entry before it writes the doc, and a line
         # written out in full under creative freedom has no range to resolve.
-        text = str(item.get("line") or "").strip()
+        text = str(item.get("line") or item.get("text") or "").strip()
         if not text:
             # Whole grid lines come back with the speaker tag and whatever else
             # the range swept up — extract the speech rather than lettering that.
@@ -1163,9 +1293,10 @@ def _dialogue_lines(
                 speaker_id=speaker if speaker in cast_ids else "",
                 # Kept even when the id resolved: a story-level line whose
                 # cast_id later stops matching still knows who said it.
-                speaker_name=speaker_display_name(item),
+                speaker_name=speaker_display_name(item)
+                or (raw_speaker if not raw_speaker.startswith("cast_") else ""),
                 text=text,
-                delivery=str(item.get("note") or ""),
+                delivery=str(item.get("note") or item.get("delivery") or ""),
             )
         )
     return lines
@@ -1427,10 +1558,34 @@ def _scene_nodes(
         scene_id = _safe_id(item.get("id") or f"scene_{position + 1}", "scene_")
         excerpts = item.get("excerpts") or {}
         scene_span = _line_range(excerpts.get("scene"))
-        entities = item.get("entities") or {}
+        entities = item.get("entities") if isinstance(item.get("entities"), dict) else {}
+        # Explicit cast/location lists from v1.5 projection (no span needed).
+        if item.get("cast_present") and not entities.get("cast"):
+            entities = {**entities, "cast": list(item.get("cast_present") or [])}
+        if item.get("location") and not (
+            entities.get("locations") or entities.get("main_locations") or entities.get("location")
+        ):
+            entities = {**entities, "location": item.get("location")}
         narratives = [
-            _safe_id(value, "nar_") for value in item.get("narrative_edges") or []
+            _safe_id(value, "nar_")
+            for value in (
+                item.get("narrative_edges")
+                or item.get("narratives")
+                or []
+            )
         ]
+        # Prefer SA-authored event id lists; fall back to excerpt span overlap.
+        explicit_events: list[str] = []
+        for raw in item.get("events") or []:
+            eid = _safe_id(raw, "evt_")
+            if eid in known_events and eid not in explicit_events:
+                explicit_events.append(eid)
+        span_events = [
+            event_id
+            for event_id, span in event_spans
+            if event_id in known_events and _overlaps(span, scene_span)
+        ]
+        scene_event_ids = explicit_events or span_events
         nodes.append(
             SceneNode(
                 scene_id=scene_id,
@@ -1438,11 +1593,7 @@ def _scene_nodes(
                 number=int(item.get("number") or (position + 1)),
                 title=str(item.get("title") or ""),
                 summary=str(item.get("summary") or ""),
-                event_ids=[
-                    event_id
-                    for event_id, span in event_spans
-                    if event_id in known_events and _overlaps(span, scene_span)
-                ],
+                event_ids=scene_event_ids,
                 cast_ids=_entity_cast_ids(entities, cast_ids),
                 location_ids=_entity_main_location_ids(entities, location_ids),
                 prop_ids=_entity_prop_ids(entities, prop_ids),

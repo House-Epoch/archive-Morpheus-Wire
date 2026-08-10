@@ -187,16 +187,25 @@ class CastAgeNode(_Strict):
 
 
 class CastNode(_Strict):
-    """Cast identity only: name, species, genotype/phenotype.
+    """Cast identity only: name, role, tier, species, genotype/phenotype.
 
     Ages are first-class ``CastAgeNode`` rows edged via ``cast_id``. For
     compatibility, ``states`` may still mirror a flat denormalized list
     (age_id + state_id) so older render/UI paths keep working.
+
+    Tier:
+    * ``key`` — named principals (default)
+    * ``extra`` — named walk-ons; same reference path as key cast
+    * ``crowd`` — group plate only (single 1:1 image of the group, no per-member ages)
     """
 
     cast_id: str = Field(min_length=1)
     name: str = ""
-    tier: Literal["key", "extra"] = "key"
+    # Story function (protagonist, extra, crowd plate, …) — Studio cast cards.
+    role: str = ""
+    # Cast-level identity prose (not a wardrobe state). Separate from phenotype.
+    description: str = ""
+    tier: Literal["key", "extra", "crowd"] = "key"
     species: str = ""
     # Human summary of primary age (display only); not a node id.
     age: str = ""
@@ -595,10 +604,60 @@ class FrameNode(_Strict):
     revision_history: list[MediaRevision] = Field(default_factory=list, max_length=3)
 
 
+class VideoClipSegment(_Strict):
+    """One timed beat inside a Grok clip (usually one Story Atom frame).
+
+    Wall-clock is relative to the clip start (0.00), not the whole film.
+    Dialogue is the spoken line for this window (lip-sync / native audio).
+    """
+
+    frame_id: str = Field(min_length=1)
+    t_start: float = Field(default=0.0, ge=0)
+    t_end: float = Field(default=0.0, ge=0)
+    duration_seconds: float = Field(default=0.0, ge=0)
+    # Motion / camera / staging prose for this window (no leading time stamp).
+    motion_prompt: str = ""
+    # Spoken line(s) occurring in this window; empty when silent.
+    dialogue_text: str = ""
+    dialogue_ids: list[str] = Field(default_factory=list)
+    # Frame-level cast_age_state pointers used for this segment's identity.
+    cast_states: list[EntityStateBinding] = Field(default_factory=list)
+    location_id: str = ""
+    sublocation_id: str = ""
+
+
 class VideoClipNode(_Strict):
+    """One Grok Imagine **1.5** generation unit (1–10s).
+
+    This is the MW ship unit — not a scene-long SA brief. Continuous frames
+    whose durations sum to ≤ ``MAX`` (10s) pack into one node with ordered
+    ``segments``; the render path sends ``video_prompt`` (timed prose) plus
+    ``reference_artifact_ids`` (cast states + location tagged by this clip).
+
+    Duration: explicit ``duration_seconds``, or derived as sum(segment.duration)
+    / last segment t_end. Grok R2V clamps to 1–10s at the handler.
+    """
+
     clip_id: str = Field(min_length=1)
-    beat_id: str = Field(min_length=1)
+    beat_id: str = ""
+    scene_id: str = ""
     hero_frame_id: str = Field(min_length=1)
+    # Multi-frame range (continuous pack); hero is first / primary still.
+    frame_ids: list[str] = Field(default_factory=list)
+    segments: list[VideoClipSegment] = Field(default_factory=list)
+    # Total clip length for the provider (≤ 10 for Grok Imagine 1.5).
+    duration_seconds: float = Field(default=0.0, ge=0, le=10)
+    # True when more than one frame was continuous-packed into this clip.
+    continuous_pack: bool = False
+    # Self-tagged pack for this clip only (cast state plates + location/subloc).
+    reference_artifact_ids: list[str] = Field(default_factory=list)
+    cast_states: list[EntityStateBinding] = Field(default_factory=list)
+    location_id: str = ""
+    sublocation_id: str = ""
+    # As-sent timed prose: ``0.00–2.00s: … Dialogue: "…"`` per segment.
+    video_prompt: str = ""
+    # Optional raw SA wave-9 brief (machine grammar) for audit — not sent as-is.
+    source_sa_video_prompt: str = ""
     video_artifact_id: str = ""
     content_hash: str = Field(default="", pattern=r"^$|^[a-f0-9]{64}$")
     status: Literal["pending", "rendering", "complete", "failed", "stale"] = "pending"
@@ -852,6 +911,17 @@ class NarrativeGraphV5(_Strict):
                 raise ValueError(
                     f"clip {clip.clip_id} hero frame does not belong to beat {clip.beat_id}"
                 )
+            range_ids = list(clip.frame_ids or [])
+            if range_ids:
+                _require_subset(
+                    range_ids,
+                    frame_ids,
+                    f"clip {clip.clip_id} frame range",
+                )
+                if clip.hero_frame_id not in range_ids:
+                    raise ValueError(
+                        f"clip {clip.clip_id} hero frame must be a member of frame_ids"
+                    )
         for page in self.pages:
             if page.scene_id and page.scene_id not in scene_ids:
                 raise ValueError(f"page {page.page_id} references unknown scene {page.scene_id}")
@@ -962,6 +1032,7 @@ __all__ = [
     "SubLocationNode",
     "TimelineFrameSelection",
     "TimelineSlot",
+    "VideoClipSegment",
     "VideoClipNode",
     "WorldNode",
     "content_hash_payload",

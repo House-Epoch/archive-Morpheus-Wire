@@ -136,9 +136,10 @@ def test_run_stage1_subprocess_contract(tmp_path: Path, monkeypatch: pytest.Monk
     assert result.phases == STAGE1_WAVES
     assert result.project_id == "blue_door_001"
     assert result.sandbox_dir == sandbox_root(project) / "blue_door_001"
-    assert len(recorder.calls) == 2
+    # intake + run + package export (graph projection for MW translate)
+    assert len(recorder.calls) == 3
 
-    intake, run = recorder.calls
+    intake, run, package = recorder.calls
     assert intake["command"][:4] == [sys.executable, "-m", "storyatom", "intake"]
     assert str((project / "source_files" / "pitch.md").resolve()) in intake["command"]
     for flag, value in (
@@ -156,6 +157,8 @@ def test_run_stage1_subprocess_contract(tmp_path: Path, monkeypatch: pytest.Monk
     wave_end = run["command"].index("--gate")
     assert run["command"][7:wave_end] == list(STAGE1_WAVES)
     assert run["command"][wave_end : wave_end + 2] == ["--gate", "none"]
+    assert package["command"][:4] == [sys.executable, "-m", "storyatom", "package"]
+    assert package["command"][4:6] == ["--project", "blue_door_001"]
 
     for call in recorder.calls:
         env = call["env"]
@@ -182,7 +185,7 @@ def test_run_stage1_skips_intake_when_source_grid_exists(
     result = run_stage1(project, SubprocessStoryAtomEngine())
 
     assert result.ok is True
-    assert [call["command"][3] for call in recorder.calls] == ["run"]
+    assert [call["command"][3] for call in recorder.calls] == ["run", "package"]
 
 
 def test_run_stage3_requires_stage1_sandbox(
@@ -207,10 +210,13 @@ def test_run_stage3_requires_stage1_sandbox(
     scenes.write_text('{"scenes": []}', encoding="utf-8")
     result = run_stage3(project, engine)
     assert result.phases == STAGE3_WAVES
-    cmd = recorder.calls[-1]["command"]
+    run_calls = [c for c in recorder.calls if c["command"][3] == "run"]
+    assert run_calls, "expected a storyatom run invocation"
+    cmd = run_calls[-1]["command"]
     assert cmd[6] == "--waves"
     wave_end = cmd.index("--gate")
     assert cmd[7:wave_end] == list(STAGE3_WAVES)
+    assert any(c["command"][3] == "package" for c in recorder.calls)
 
 
 def test_run_stage_video_invokes_wave_9_only(
@@ -228,10 +234,14 @@ def test_run_stage_video_invokes_wave_9_only(
     result = run_stage_video(project, SubprocessStoryAtomEngine())
     assert result.ok is True
     assert result.phases == STAGE_VIDEO_WAVES
-    cmd = recorder.calls[-1]["command"]
+    run_calls = [c for c in recorder.calls if c["command"][3] == "run"]
+    assert run_calls, "expected a storyatom run invocation for wave 9"
+    cmd = run_calls[-1]["command"]
     assert cmd[6] == "--waves"
     wave_end = cmd.index("--gate")
     assert cmd[7:wave_end] == ["9"]
+    # Package after wave 9 lands graph/video_prompts.json for MW clip handoff.
+    assert any(c["command"][3] == "package" for c in recorder.calls)
 
 
 def test_select_intake_files_declared_plus_pitch_and_exclusions(tmp_path: Path) -> None:

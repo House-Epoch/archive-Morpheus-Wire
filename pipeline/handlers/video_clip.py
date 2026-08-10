@@ -521,8 +521,16 @@ class VideoClipHandler(BaseHandler):
         output_path = inp.output_dir / frame_video_path(inp.frame_id)
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
-        # Clamp duration to safe range
-        duration = max(MIN_DURATION_S, min(MAX_DURATION_S, inp.suggested_duration))
+        # Request duration: caller plans clip length (VideoClipNode /
+        # continuous pack). Clamp to Grok Imagine 1.5 legal range only —
+        # do not substitute a different default when a positive plan is set.
+        try:
+            planned = int(inp.suggested_duration)
+        except (TypeError, ValueError):
+            planned = 5
+        if planned <= 0:
+            planned = 5
+        duration = max(MIN_DURATION_S, min(MAX_DURATION_S, planned))
 
         # Validate frame image exists
         if not inp.frame_image_path.exists():

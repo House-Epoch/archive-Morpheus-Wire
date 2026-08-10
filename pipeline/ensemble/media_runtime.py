@@ -4817,6 +4817,110 @@ class EnsembleMediaRuntime:
                 f"{result.stderr_tail or result.stdout_tail or 'unknown error'}"
             )
 
+    def _load_storyatom_video_prompt_docs(self) -> list[Any]:
+        """Load wave-9 export from the project sandbox (relative paths only)."""
+        from pipeline.project_runtime_config import story_engine_from_config
+        from pipeline.storyatom.adapter import sandbox_root, storyatom_project_id
+        from pipeline.storyatom.sa_video_prompt import (
+            docs_from_export,
+            load_sa_video_prompt_export,
+        )
+
+        if story_engine_from_config(self.config) != "storyatom":
+            return []
+        project_id = storyatom_project_id(self.project_dir, self.config)
+        sandbox_dir = sandbox_root(self.project_dir) / project_id
+        if not sandbox_dir.is_dir():
+            return []
+        scope = None
+        try:
+            from pipeline.storyatom.adapter import project_scope
+
+            scope = project_scope(self.project_dir, self.config)
+        except Exception:  # noqa: BLE001
+            scope = None
+        export = load_sa_video_prompt_export(sandbox_dir, scope=scope)
+        return docs_from_export(export)
+
+    def _storyatom_pack_clip_plans(
+        self, graph: NarrativeGraphV5
+    ) -> list[Any] | None:
+        """Build ClipRenderPlans from continuous frame packs (Grok ≤10s).
+
+        Loads SA wave-9 ``video_prompts.json`` from the project sandbox when
+        present so as-sent prompts carry event + motion (and phase sub-stamps)
+        and each clip keeps ``source_sa_video_prompt`` for audit.
+
+        Returns None when Story Atom is not the engine or there are no frames,
+        so the caller falls back to the beat-scoped phase-5 plan.
+        """
+        from pipeline.ensemble.media_plan import ClipRenderPlan
+        from pipeline.project_runtime_config import story_engine_from_config
+        from pipeline.video_clip_plan import pack_frames_into_clips
+
+        if story_engine_from_config(self.config) != "storyatom":
+            return None
+        if not graph.frames:
+            return None
+        sa_docs = self._load_storyatom_video_prompt_docs()
+        nodes = pack_frames_into_clips(graph, sa_docs=sa_docs or None)
+        if not nodes:
+            return None
+        # Persist the planned nodes (pending) so dirty keys and Studio see ids.
+        pending = [
+            node.model_copy(
+                update={
+                    "status": "pending",
+                    "video_artifact_id": "",
+                }
+            )
+            for node in nodes
+        ]
+        # Keep completed clips that aren't being re-planned this run.
+        prior_complete = {
+            clip.clip_id: clip
+            for clip in graph.video_clips
+            if clip.status == "complete" and clip.video_artifact_id
+        }
+        merged: list[VideoClipNode] = []
+        seen: set[str] = set()
+        for node in pending:
+            if node.clip_id in prior_complete and not any(
+                fid for fid in node.frame_ids  # always refresh plan text
+            ):
+                pass
+            merged.append(node)
+            seen.add(node.clip_id)
+        for clip_id, clip in prior_complete.items():
+            if clip_id not in seen:
+                merged.append(clip)
+        graph.video_clips = merged
+
+        plans: list[ClipRenderPlan] = []
+        for node in pending:
+            dialogue_bits = [
+                str(seg.dialogue_text).strip()
+                for seg in node.segments
+                if str(seg.dialogue_text or "").strip()
+            ]
+            plans.append(
+                ClipRenderPlan(
+                    beat_id=str(node.beat_id or ""),
+                    mode=(
+                        "multi_frame_cuts"
+                        if node.continuous_pack
+                        else "per_frame_fallback"
+                    ),
+                    frame_ids=tuple(node.frame_ids or [node.hero_frame_id]),
+                    reference_images=tuple(node.reference_artifact_ids or ()),
+                    prompt=str(node.video_prompt or ""),
+                    duration_seconds=float(node.duration_seconds or 2.0),
+                    clip_id=str(node.clip_id or ""),
+                    dialogue_text="\n".join(dialogue_bits),
+                )
+            )
+        return plans
+
     async def render_clips(
         self,
         *,
@@ -4863,16 +4967,25 @@ class EnsembleMediaRuntime:
         scoped = dirty_only and not degrade
         if scoped and not dirty_clips and not dirty_frames:
             return report
-        plan = self._phase5_render_plan(
-            multi_frame_r2v_verified=multi_frame_r2v_verified,
-        )
-        clip_plans = list(plan.clips)
+        # Prefer continuous-pack plans for Story Atom (timed prompts, ≤10s).
+        packed = self._storyatom_pack_clip_plans(graph)
+        if packed is not None:
+            clip_plans = list(packed)
+            report.notes.append(
+                f"storyatom continuous clip pack: {len(clip_plans)} Grok-sized unit(s)"
+            )
+        else:
+            plan = self._phase5_render_plan(
+                multi_frame_r2v_verified=multi_frame_r2v_verified,
+            )
+            clip_plans = list(plan.clips)
         if scoped:
             clip_plans = [
                 item
                 for item in clip_plans
-                if f"clip_{item.beat_id}" in dirty_clips
-                or (item.frame_ids and item.frame_ids[0] in dirty_frames)
+                if (item.clip_id and item.clip_id in dirty_clips)
+                or f"clip_{item.beat_id}" in dirty_clips
+                or any(fid in dirty_frames for fid in item.frame_ids)
             ]
             if not clip_plans:
                 report.notes.append(
@@ -4885,22 +4998,39 @@ class EnsembleMediaRuntime:
             self._check_spend(
                 "clips",
                 multi_frame_r2v_verified=multi_frame_r2v_verified,
-                only=[item.beat_id for item in clip_plans] if scoped else None,
+                only=[
+                    (item.clip_id or item.beat_id) for item in clip_plans
+                ]
+                if scoped
+                else None,
             )
-        report.expected = [f"clip:{item.beat_id}" for item in clip_plans]
+        report.expected = [
+            f"clip:{(item.clip_id or item.beat_id)}" for item in clip_plans
+        ]
         dialogue = {item.dialogue_id: item for item in graph.dialogue}
         beats = {beat.beat_id: beat for beat in graph.beats}
         existing_clips = {clip.clip_id: clip for clip in graph.video_clips}
         progress = _RenderProgress(6, "clips", "Rendering video clips", len(clip_plans))
         resolved: list[tuple[str, str]] = []
         for clip_plan in clip_plans:
-            progress.start(kind="clip", item_id=clip_plan.beat_id, action="generate")
-            beat = beats.get(clip_plan.beat_id)
-            if beat is None or not clip_plan.frame_ids:
-                report.fail(f"clip:{clip_plan.beat_id}", "no curated frames")
+            plan_key = str(clip_plan.clip_id or clip_plan.beat_id or "")
+            progress.start(kind="clip", item_id=plan_key, action="generate")
+            beat = beats.get(clip_plan.beat_id) if clip_plan.beat_id else None
+            if not clip_plan.frame_ids:
+                report.fail(f"clip:{plan_key}", "no curated frames")
                 progress.finish(
                     kind="clip",
-                    item_id=clip_plan.beat_id,
+                    item_id=plan_key,
+                    status="failed",
+                    error_type="no_frames",
+                )
+                continue
+            # Continuous packs may span beats; only require beat when present.
+            if clip_plan.beat_id and beat is None and packed is None:
+                report.fail(f"clip:{plan_key}", "no curated frames")
+                progress.finish(
+                    kind="clip",
+                    item_id=plan_key,
                     status="failed",
                     error_type="no_frames",
                 )
@@ -4908,40 +5038,71 @@ class EnsembleMediaRuntime:
             hero_frame_id = clip_plan.frame_ids[0]
             frame_image = self.project_dir / f"frames/composed/{hero_frame_id}_gen.png"
             if not frame_image.exists():
-                report.fail(f"clip:{clip_plan.beat_id}", "hero frame is missing")
+                report.fail(f"clip:{plan_key}", "hero frame is missing")
                 progress.finish(
                     kind="clip",
-                    item_id=clip_plan.beat_id,
+                    item_id=plan_key,
                     status="failed",
                     error_type="hero_frame_missing",
                 )
                 continue
-            clip_id = f"clip_{clip_plan.beat_id}"
+            clip_id = str(clip_plan.clip_id or f"clip_{clip_plan.beat_id}" or f"clip_{hero_frame_id}")
             target_rel = f"video/clips/{hero_frame_id}.mp4"
+            beat_complete = bool(beat and beat.clip.status == "complete")
             if scoped or degrade:
                 # Dirty clip (or a degrade run consuming a legacy row that
                 # declared every clip stale): reset the recorded status and
                 # version the old asset aside so the skip guard below cannot
                 # shortcut it.
-                if beat.clip.status == "complete":
+                if beat is not None and beat.clip.status == "complete":
                     beat.clip.status = "stale"
+                if clip_id in existing_clips and existing_clips[clip_id].status == "complete":
+                    existing_clips[clip_id].status = "stale"
                 self._version_aside(self.project_dir / target_rel)
-            if beat.clip.status == "complete" or (self.project_dir / target_rel).exists():
+                beat_complete = False
+            node_complete = (
+                clip_id in existing_clips
+                and existing_clips[clip_id].status == "complete"
+                and bool(existing_clips[clip_id].video_artifact_id)
+            )
+            if (
+                beat_complete or node_complete or (self.project_dir / target_rel).exists()
+            ) and not (scoped or degrade):
                 report.skipped.append(target_rel)
             else:
-                dialogue_text = self._clip_dialogue_script(graph, beat, dialogue)
+                if str(getattr(clip_plan, "dialogue_text", "") or "").strip():
+                    dialogue_text = str(clip_plan.dialogue_text).strip()
+                elif beat is not None:
+                    dialogue_text = self._clip_dialogue_script(graph, beat, dialogue)
+                else:
+                    dialogue_text = ""
                 references = [
                     self.project_dir / item
                     for item in clip_plan.reference_images
                     if (self.project_dir / item).exists()
                 ]
+                # Motion prompt is the timed multi-window body for packed clips.
+                motion_prompt = str(clip_plan.prompt or "").strip()
+                # Request duration = VideoClipNode / pack plan duration (1–10s).
+                # Prefer the node on the graph when present so ship length and
+                # xAI ``duration`` stay one number.
+                from pipeline.video_clip_plan import video_request_duration_seconds
+
+                node_for_duration = existing_clips.get(clip_id)
+                planned_seconds = (
+                    float(node_for_duration.duration_seconds)
+                    if node_for_duration is not None
+                    and float(node_for_duration.duration_seconds or 0) > 0
+                    else float(clip_plan.duration_seconds or 0)
+                )
+                request_duration = video_request_duration_seconds(planned_seconds)
                 handler = self._handler("video_clip")
                 async with handler:
                     output = await handler.generate(
                         VideoClipInput(
                             frame_id=hero_frame_id,
                             dialogue_text=dialogue_text,
-                            motion_prompt=clip_plan.prompt,
+                            motion_prompt=motion_prompt,
                             frame_image_path=frame_image,
                             reference_images=references,
                             # Parity with the legacy phase6 CLI
@@ -4950,63 +5111,80 @@ class EnsembleMediaRuntime:
                             # they ship in the reserved final r2v slot, so
                             # they must ride the sheet or they are lost.
                             prompt_sheet_video_text=video_prompt_sheet_overflow(
-                                clip_plan.prompt
+                                motion_prompt
                             ),
-                            suggested_duration=max(1, int(clip_plan.duration_seconds)),
+                            # Grok Imagine 1.5 body field ``duration`` (seconds).
+                            suggested_duration=request_duration,
                             output_dir=self.project_dir,
                         )
                     )
                 if not output.video_path:
-                    report.fail(f"clip:{clip_plan.beat_id}", "provider returned no video")
+                    report.fail(f"clip:{plan_key}", "provider returned no video")
                     progress.finish(
                         kind="clip",
-                        item_id=clip_plan.beat_id,
+                        item_id=plan_key,
                         status="failed",
                         error_type="empty_output",
                     )
                     continue
                 report.rendered.append(self._rel(Path(output.video_path)))
-                await self._complete_clip_dialogue(
-                    report,
-                    clip_plan,
-                    hero_frame_id,
-                    Path(output.video_path),
-                    dialogue_text,
-                )
-            beat.timeline_slot.clip_id = clip_id
-            beat.clip.asset_ref = target_rel
-            beat.clip.status = "complete"
+                if beat is not None:
+                    await self._complete_clip_dialogue(
+                        report,
+                        clip_plan,
+                        hero_frame_id,
+                        Path(output.video_path),
+                        dialogue_text,
+                    )
+            if beat is not None:
+                beat.timeline_slot.clip_id = clip_id
+                beat.clip.asset_ref = target_rel
+                beat.clip.status = "complete"
+            artifact_hash = (
+                file_hash(self.project_dir / target_rel)
+                if (self.project_dir / target_rel).is_file()
+                else ""
+            )
             if clip_id not in existing_clips:
                 graph.video_clips.append(
                     VideoClipNode(
                         clip_id=clip_id,
-                        beat_id=clip_plan.beat_id,
+                        beat_id=str(clip_plan.beat_id or ""),
                         hero_frame_id=hero_frame_id,
+                        frame_ids=list(clip_plan.frame_ids),
+                        duration_seconds=float(clip_plan.duration_seconds or 0.0),
+                        continuous_pack=len(clip_plan.frame_ids) > 1,
+                        reference_artifact_ids=list(clip_plan.reference_images),
+                        video_prompt=str(clip_plan.prompt or ""),
                         video_artifact_id=target_rel,
-                        content_hash=(
-                            file_hash(self.project_dir / target_rel)
-                            if (self.project_dir / target_rel).is_file()
-                            else ""
-                        ),
+                        content_hash=artifact_hash,
                         status="complete",
                     )
                 )
+                existing_clips[clip_id] = graph.video_clips[-1]
             else:
-                existing_clips[clip_id].video_artifact_id = target_rel
-                existing_clips[clip_id].content_hash = (
-                    file_hash(self.project_dir / target_rel)
-                    if (self.project_dir / target_rel).is_file()
-                    else existing_clips[clip_id].content_hash
-                )
-                existing_clips[clip_id].status = "complete"
+                node = existing_clips[clip_id]
+                node.video_artifact_id = target_rel
+                node.content_hash = artifact_hash or node.content_hash
+                node.status = "complete"
+                node.frame_ids = list(clip_plan.frame_ids)
+                node.duration_seconds = float(clip_plan.duration_seconds or node.duration_seconds)
+                node.continuous_pack = len(clip_plan.frame_ids) > 1
+                node.reference_artifact_ids = list(clip_plan.reference_images)
+                node.video_prompt = str(clip_plan.prompt or node.video_prompt)
+                node.hero_frame_id = hero_frame_id
+                if clip_plan.beat_id:
+                    node.beat_id = clip_plan.beat_id
             progress.finish(
                 kind="clip",
-                item_id=clip_plan.beat_id,
+                item_id=plan_key,
                 status="succeeded",
                 path=target_rel,
             )
-            report.completed.append(f"clip:{clip_plan.beat_id}")
-            if scoped and clip_id in dirty_clips:
+            report.completed.append(f"clip:{plan_key}")
+            if scoped and (
+                clip_id in dirty_clips or f"clip_{clip_plan.beat_id}" in dirty_clips
+            ):
                 resolved.append(("clip", clip_id))
         self._finalize_dirty_ledger(report, graph, resolved)
         self.pipeline._save_graph()

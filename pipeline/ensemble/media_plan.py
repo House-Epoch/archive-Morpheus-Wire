@@ -97,6 +97,10 @@ class ClipRenderPlan:
     prompt: str
     duration_seconds: float
     native_audio: bool = True
+    # First-class VideoClipNode id when planned via pack_frames_into_clips.
+    clip_id: str = ""
+    # Dialogue lines already placed in timed windows (optional; empty → beat script).
+    dialogue_text: str = ""
 
 
 @dataclass(frozen=True, slots=True)

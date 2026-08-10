@@ -985,6 +985,91 @@ class EnsemblePipeline:
             }
         )
 
+    @staticmethod
+    def _storyatom_stage1_is_hollow(graph: NarrativeGraphV5) -> bool:
+        """True when translate produced nothing Studio outline can show."""
+        has_cast = bool(graph.cast)
+        has_scenes = bool(graph.scenes)
+        has_synopsis = bool(str(graph.story.synopsis or "").strip())
+        has_narratives = bool(graph.story.narratives)
+        return not (has_cast or has_scenes or has_synopsis or has_narratives)
+
+    def _ensure_storyatom_project_graph(
+        self, sandbox_dir: Path, project_id: str
+    ) -> None:
+        """Force package export if waves left only store.db (no project_graph)."""
+        sandbox = Path(sandbox_dir)
+        graph_path = sandbox / "graph" / "project_graph.json"
+        store_path = sandbox / "store.db"
+        if graph_path.is_file() and graph_path.stat().st_size > 2:
+            return
+        if not store_path.is_file() and not graph_path.is_file():
+            raise StoryAtomError(
+                f"story-atom stage 1 sandbox missing store.db and project_graph.json "
+                f"at {sandbox}; cannot translate"
+            )
+        if not store_path.is_file() and graph_path.is_file():
+            # Tiny/corrupt graph without a store — still unusable for re-package.
+            if graph_path.stat().st_size <= 2:
+                raise StoryAtomError(
+                    f"story-atom stage 1 project_graph.json is empty at {graph_path}"
+                )
+            return
+
+        # Best-effort package via the same engine instance as the stage run.
+        # STORYATOM_SANDBOX_ROOT is the parent of the per-project sandbox folder.
+        engine = self._storyatom_engine()
+        sa_id = str(project_id or sandbox.name).strip() or sandbox.name
+        try:
+            export = engine.package(
+                sandbox_root=sandbox.parent,
+                project_id=sa_id,
+            )
+        except Exception as exc:  # noqa: BLE001 - surface as stage error
+            raise StoryAtomError(
+                f"story-atom package export after stage 1 raised: {exc}"
+            ) from exc
+        if not graph_path.is_file() or graph_path.stat().st_size <= 2:
+            raise StoryAtomError(
+                "story-atom package export after stage 1 failed and "
+                f"project_graph.json is still missing/empty at {graph_path}; "
+                f"ok={getattr(export, 'ok', None)} "
+                f"{getattr(export, 'stderr_tail', '') or getattr(export, 'stdout_tail', '') or ''}"
+            )
+
+    def _assert_stage1_graph_persisted(self, expected: NarrativeGraphV5) -> None:
+        """Re-read disk after save; refuse a hollow file after a full translate."""
+        path = self.graph_path
+        if not path.is_file():
+            raise StoryAtomError(
+                f"story-atom stage 1 save did not create {path}"
+            )
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            on_disk = NarrativeGraphV5.model_validate(payload)
+        except Exception as exc:  # noqa: BLE001
+            raise StoryAtomError(
+                f"story-atom stage 1 wrote unreadable graph at {path}: {exc}"
+            ) from exc
+        if self._storyatom_stage1_is_hollow(on_disk) and not self._storyatom_stage1_is_hollow(
+            expected
+        ):
+            # Attempt one repair write of the in-memory graph.
+            self._save_graph(phase=1)
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+                on_disk = NarrativeGraphV5.model_validate(payload)
+            except Exception as exc:  # noqa: BLE001
+                raise StoryAtomError(
+                    f"story-atom stage 1 repair re-read failed at {path}: {exc}"
+                ) from exc
+            if self._storyatom_stage1_is_hollow(on_disk):
+                raise StoryAtomError(
+                    "story-atom stage 1 on-disk narrative_graph.v5.json is hollow "
+                    f"after save+repair (cast={len(on_disk.cast)} scenes="
+                    f"{len(on_disk.scenes)}); refusing empty Outline state"
+                )
+
     def _phase1_storyatom(self) -> NarrativeGraphV5:
         """Atom outline: Story Atom phases 1–4 (world/story/enrich/scenes).
 
@@ -1013,14 +1098,30 @@ class EnsemblePipeline:
                 f"{_vendor_context(result)}"
                 f"stderr tail: {result.stderr_tail.strip() or '(empty)'}"
             )
+        # Package export must exist before translate — waves alone leave store.db
+        # without project_graph.json and MW harvests empty.
+        sa_project_id = str(
+            getattr(result, "project_id", "") or Path(result.sandbox_dir).name
+        )
+        self._ensure_storyatom_project_graph(result.sandbox_dir, sa_project_id)
         translated = translate_stage1(
             result.sandbox_dir,
             project_name=graph.project.title,
             project_id=graph.project.project_id,
             existing_graph=graph,
         )
+        if self._storyatom_stage1_is_hollow(translated):
+            raise StoryAtomError(
+                "story-atom stage 1 returned an empty graph-v5 harvest "
+                "(no cast, scenes, or synopsis) after a successful vendor run; "
+                "refusing to persist a hollow narrative_graph.v5.json that would "
+                "blank Outline/Script. "
+                f"sandbox={result.sandbox_dir}"
+            )
         self.graph = self._carry_forward(translated, graph, phase=1)
         self._save_graph(phase=1)
+        # Post-save guard: never leave the on-disk file thinner than memory.
+        self._assert_stage1_graph_persisted(translated)
         # Studio outline/review UI: always project Story Atom 1–4 graph facts.
         materialize_atom_outline_artifacts(self.project_dir, self._graph())
         self._harvest_storyatom_observability(stage="stage1")

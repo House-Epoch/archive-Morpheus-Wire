@@ -407,7 +407,12 @@ export interface Entity {
 export interface CastMember extends Entity {
   type: 'cast';
   age?: number;
+  /** Story Atom role (protagonist, extra, …) — card type line. */
   role?: string;
+  /** Story Atom station — shell summary body. */
+  station?: string;
+  /** key | extra | crowd */
+  tier?: 'key' | 'extra' | 'crowd' | string;
   appearance?: string;
 }
 
