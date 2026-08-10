@@ -468,7 +468,7 @@ class Script:
             "edges": [{"to": "state_lila_coat", "type": "cites"}],
         }])
 
-    # ---- wave 7 — four lenses, four disjoint fields ---------------------
+    # ---- wave 7 — three lenses, three disjoint fields --------------------
 
     def blocking_agent(self, target):
         return patches(self._frames(target, "position", "she is downstage of the piling"))
@@ -481,8 +481,6 @@ class Script:
     def sfx_agent(self, target):
         return patches(self._frames(target, "sound", "the radio's static under everything"))
 
-    def state_tracker_agent(self, target):
-        return patches(self._frames(target, "state", "coat soaked through from r0009 on"))
 
     @staticmethod
     def _frames(target, field, value):
@@ -691,14 +689,16 @@ class TestWaves(EndToEndCase):
         self.assertEqual(self.cids("dlg_"), ["dlg_0001", "dlg_0002", "dlg_0003"])
         self.assertEqual(self.cids("dlgx_"), ["dlgx_chr_0003_0001"])
 
-    def test_wave_7_patches_four_disjoint_fields_on_one_frame(self) -> None:
+    def test_wave_7_patches_three_disjoint_fields_on_one_frame(self) -> None:
         self.run_all()
 
         frame = self.store.node("frame_scene_0001_0001")
         assert frame is not None
-        for field in ("position", "light", "weather", "sound", "state"):
+        for field in ("position", "light", "weather", "sound"):
             self.assertIn(field, frame.fields, f"{field} was never patched on")
-        # frame_agent's own field is untouched by the four lenses.
+        # state is no longer a wave-7 patch field (P10).
+        self.assertNotIn("state", frame.fields)
+        # frame_agent's own field is untouched by the three lenses.
         self.assertEqual(frame.fields["of"], "evt_beat_scene_0001_0001_0001")
 
     def test_a_fanout_shares_one_prefix_hash(self) -> None:

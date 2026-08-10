@@ -809,8 +809,8 @@ class ParserTest(unittest.TestCase):
         ]
         self.assertEqual(
             set(actions[0].choices),
-            {"intake", "run", "check", "gate", "ask", "apply", "map", "package",
-             "status", "usage", "serve"},
+            {"start", "intake", "run", "check", "gate", "ask", "apply", "map",
+             "package", "status", "usage", "serve"},
         )
 
     def test_run_takes_waves_not_phases(self) -> None:

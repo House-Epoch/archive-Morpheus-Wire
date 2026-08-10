@@ -65,6 +65,13 @@ WIKI_MODEL = "wiki/wiki_model.json"
 AGENTS_DIR = "agents"
 GATES_DIR = "gates"
 
+# Test-mode ops materialise every call's raw JSON here so a person can read one
+# tree instead of walking agents/wave_*/**/*.output.json. Production runs do
+# not write this directory.
+WAVE_LOGS_DIR = "wave_logs"
+WAVE_LOGS_INDEX = "wave_logs/INDEX.md"
+WAVE_LOGS_LIVE = "wave_logs/LIVE.md"
+
 STATUS = "status.json"
 USAGE = "usage.json"
 REPORT = "REPORT.md"

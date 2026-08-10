@@ -4,7 +4,13 @@ from pathlib import Path
 
 
 def extract_text(path: Path) -> str:
-    from docx import Document
+    try:
+        from docx import Document
+    except ImportError as exc:
+        raise ImportError(
+            "Reading .docx needs python-docx. Install with: "
+            "python -m pip install 'python-docx>=1.1.0'"
+        ) from exc
 
     doc = Document(str(path))
     # Empty paragraphs are kept. v1 dropped them, which quietly deleted the only

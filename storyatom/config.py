@@ -268,7 +268,11 @@ def load_config() -> Config:
         sandbox_root=sandbox,
         creative_freedom=_env("STORYATOM_CREATIVE_FREEDOM", "balanced"),
         scope=_env("STORYATOM_SCOPE", "full-feature"),
-        max_concurrency=max(1, _int("STORYATOM_MAX_CONCURRENCY", 4)),
+        # Container fan-outs (beat/frame/wave-7 per scene) run in parallel up to
+        # this many in-flight LLM calls. 4 made multi-scene runs look sequential;
+        # 16 is the product default for overlapping container work without
+        # overwhelming typical provider rate limits. Override per machine.
+        max_concurrency=max(1, _int("STORYATOM_MAX_CONCURRENCY", 16)),
         max_upload_mb=max(1, _int("STORYATOM_MAX_UPLOAD_MB", 25)),
         prompts_dir=root / "agent_prompts",
         workspace_root=root,

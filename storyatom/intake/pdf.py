@@ -4,7 +4,13 @@ from pathlib import Path
 
 
 def extract_text(path: Path) -> str:
-    from pypdf import PdfReader
+    try:
+        from pypdf import PdfReader
+    except ImportError as exc:
+        raise ImportError(
+            "Reading .pdf needs pypdf. Install with: "
+            "python -m pip install 'pypdf>=4.0.0'"
+        ) from exc
 
     reader = PdfReader(str(path))
     parts: list[str] = []

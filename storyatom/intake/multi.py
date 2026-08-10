@@ -21,6 +21,11 @@ from storyatom.sandbox.project import SandboxProject
 TEXT_SUFFIXES = {".txt", ".md", ".markdown", ".json"}
 SUPPORTED_SUFFIXES = TEXT_SUFFIXES | PDF_SUFFIXES | DOCX_SUFFIXES | IMAGE_SUFFIXES
 
+# Product surface order — prose first, then documents, then reference images.
+SUPPORTED_FORMATS_HELP = (
+    "txt, md, pdf, docx, png, jpeg/jpg, webp"
+)
+
 # The v1.5 sandbox layout names these `source/grid.*`. `sandbox/paths.py` still
 # carries the v1 spellings and belongs to another module's rewrite.
 GRID_JSON = "source/grid.json"
@@ -62,9 +67,12 @@ def intake_files(
         if not src.is_file():
             raise FileNotFoundError(f"Not a file: {src}")
         suffix = src.suffix.lower()
-        if suffix not in SUPPORTED_SUFFIXES and suffix != "":
+        if suffix not in SUPPORTED_SUFFIXES:
             allowed = ", ".join(sorted(SUPPORTED_SUFFIXES))
-            raise ValueError(f"Unsupported source type {suffix or '(none)'}; allowed: {allowed}")
+            raise ValueError(
+                f"Unsupported source type {suffix or '(none)'}; "
+                f"allowed: {allowed} ({SUPPORTED_FORMATS_HELP})"
+            )
         data = src.read_bytes()
         total += len(data)
         if total > max_bytes:

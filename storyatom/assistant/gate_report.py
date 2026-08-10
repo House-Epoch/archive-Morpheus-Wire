@@ -67,6 +67,7 @@ from storyatom.store.query import (
     dangling,
     gated_namespace_rows,
     orphan_parents,
+    unclaimed_dialogue_ids,
     unclaimed_rows,
 )
 
@@ -83,6 +84,7 @@ __all__ = [
     "MIS_TIERED_CAST",
     "REGISTER_CONFLICT",
     "TIMELINE_DISAGREEMENT",
+    "UNCLAIMED_DIALOGUE",
     "UNCLAIMED_SOURCE",
     "gate_report",
 ]
@@ -90,6 +92,7 @@ __all__ = [
 DANGLING_REFERENCE = "dangling_reference"
 COORDINATE_COLLISION = "coordinate_collision"
 UNCLAIMED_SOURCE = "unclaimed_source"
+UNCLAIMED_DIALOGUE = "unclaimed_dialogue"
 TIMELINE_DISAGREEMENT = "timeline_disagreement"
 MIS_TIERED_CAST = "mis_tiered_cast"
 REGISTER_CONFLICT = "register_conflict"
@@ -99,11 +102,13 @@ REGISTER_CONFLICT = "register_conflict"
 # every run whether or not a gate is ever opened.
 GATED = "gated"
 
-# The seven, in the order the note lists them. An order, not a ranking.
+# Order is the note's list, not a priority. `unclaimed_dialogue` is mode A only:
+# dlg_ missing from every chr_.dialogue[] — never invented by extent overlap.
 HUNTS: tuple[str, ...] = (
     DANGLING_REFERENCE,
     COORDINATE_COLLISION,
     UNCLAIMED_SOURCE,
+    UNCLAIMED_DIALOGUE,
     TIMELINE_DISAGREEMENT,
     MIS_TIERED_CAST,
     REGISTER_CONFLICT,
@@ -128,6 +133,10 @@ DIRECTIVES: dict[str, str] = {
         "source no extent-emitting lens claimed is source nothing downstream can "
         "ever draw"
     ),
+    UNCLAIMED_DIALOGUE: (
+        "a spoken line chrono never listed on any chr_.dialogue[] has no delivery "
+        "path — beats cannot place it by extent overlap (mode A only)"
+    ),
     TIMELINE_DISAGREEMENT: (
         "two orderings of the same events inside one lane cut into two different "
         "sequences, and only one of them can be built"
@@ -148,11 +157,13 @@ DIRECTIVES: dict[str, str] = {
 
 # The interpretive lenses. Their coordinates are **evidence** — I read this from
 # here — so they never claim source themselves, which is exactly why a claim of
-# theirs that the index does not cover is worth reporting. `dlg_` is here for the
-# opposite reason: its coordinates are an extent, and a line no event indexed is
-# the single most expensive thing this hunt finds.
+# theirs that the index does not cover is worth reporting.
+#
+# `dlg_` is **not** here. Spoken lines bind by mode A agent claim on
+# `chr_.dialogue[]` (`UNCLAIMED_DIALOGUE`), not by extent-overlap with the
+# chrono index. Putting dlg_ in this list would reintroduce mode B as a hunt.
 READING_PREFIXES: tuple[str, ...] = (
-    "dlg_", "rel_", "nar_", "ke_", "cfl_", "thm_", "lore_", "arc_", "vw_",
+    "rel_", "nar_", "ke_", "cfl_", "thm_", "lore_", "arc_", "vw_",
 )
 
 # The tier that cannot hold words. `xtr_` used to be here and is not any more:
@@ -263,6 +274,7 @@ def gate_report(store: Store, grid: Grid, *, policy: "RunPolicy") -> GateReport:
     findings.extend(_dangling(store))
     findings.extend(_collisions(sdk, events, not_run))
     findings.extend(_unclaimed(store, grid, not_run))
+    findings.extend(_unclaimed_dialogue(store, events, not_run))
     findings.extend(_timeline(sdk, events, not_run))
     findings.extend(_mis_tiered(sdk, not_run))
     findings.extend(_register(sdk, not_run))
@@ -408,6 +420,51 @@ def _collisions(sdk: AssistantSDK, events: Sequence[_Event], not_run: list[str])
                 )
             )
     return findings
+
+
+# --------------------------------------------------------------------------- #
+# 3b · Unclaimed dialogue (mode A)
+# --------------------------------------------------------------------------- #
+
+def _unclaimed_dialogue(
+    store: Store, events: Sequence[_Event], not_run: list[str]
+) -> list[Finding]:
+    """Every `dlg_` must appear on some `chr_.dialogue[]` — agent claim only.
+
+    Does not invent bindings from extent overlap. Empty chrono means the hunt
+    cannot run (no claim lists to disagree with).
+    """
+    if not events:
+        not_run.append(
+            "unclaimed dialogue — chrono_agent has written no chr_ nodes, so "
+            "there is no dialogue[] claim list to check against"
+        )
+        return []
+    missing = unclaimed_dialogue_ids(store)
+    if not missing:
+        return []
+    # One finding naming every unclaimed line — not one finding per line —
+    # so the gate stays readable (same grouping rule as dangling).
+    preview = ", ".join(missing[:12])
+    if len(missing) > 12:
+        preview += f", … (+{len(missing) - 12} more)"
+    return [
+        Finding(
+            kind=UNCLAIMED_DIALOGUE,
+            summary=(
+                f"{len(missing)} spoken line(s) never claimed on any "
+                f"chr_.dialogue[]"
+            ),
+            directive=DIRECTIVES[UNCLAIMED_DIALOGUE],
+            cids=tuple(missing),
+            spans=(),
+            detail=(
+                f"Mode A only: chrono must list each dlg_ on the progress point "
+                f"that delivers it. Unclaimed: {preview}. Beats must not invent "
+                f"bindings by extent overlap."
+            ),
+        )
+    ]
 
 
 # --------------------------------------------------------------------------- #

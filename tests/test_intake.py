@@ -159,6 +159,90 @@ class NormalizeTest(unittest.TestCase):
         grid = normalize([path])
         self.assertEqual(grid.rows[0].text.rstrip(), "INT. OFFICE")
 
+    def test_md_and_txt_are_prose_rows(self):
+        md = self.write("notes.md", "# Harbour\n\nRen opened the ledger.\n")
+        txt = self.write("notes.txt", "plain follow-on\n")
+        grid = normalize([md, txt])
+        self.assertGreaterEqual(len(grid.rows), 3)
+        self.assertEqual(grid.files, ["notes.md", "notes.txt"])
+        self.assertIn("Harbour", " ".join(r.text for r in grid.rows))
+
+    def test_jpeg_and_webp_are_image_assets(self):
+        for name, mime in (
+            ("ref.jpeg", "image/jpeg"),
+            ("ref.jpg", "image/jpeg"),
+            ("ref.webp", "image/webp"),
+            ("ref.png", "image/png"),
+        ):
+            path = self.tmp / name
+            path.write_bytes(b"not-a-real-image-but-enough-for-intake")
+            grid = normalize([path])
+            self.assertEqual(len(grid.rows), 0, name)
+            self.assertEqual(len(grid.assets), 1, name)
+            self.assertEqual(grid.assets[0].mime, mime, name)
+            self.assertEqual(grid.assets[0].kind, "image", name)
+
+
+class MultiFormatBoundaryTest(unittest.TestCase):
+    """The sandbox intake boundary — what a run may accept."""
+
+    def test_product_formats_are_supported(self) -> None:
+        from storyatom.intake.multi import SUPPORTED_SUFFIXES
+
+        required = {
+            ".txt",
+            ".md",
+            ".pdf",
+            ".docx",
+            ".png",
+            ".jpg",
+            ".jpeg",
+            ".webp",
+        }
+        self.assertTrue(
+            required.issubset(SUPPORTED_SUFFIXES),
+            f"missing: {sorted(required - SUPPORTED_SUFFIXES)}",
+        )
+
+    def test_intake_rejects_unknown_suffix(self) -> None:
+        import tempfile
+
+        from storyatom.config import Config
+        from storyatom.intake.multi import intake_files
+        from storyatom.sandbox.project import SandboxProject
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project = SandboxProject.create(root / "sandboxes", "fmt")
+            bad = root / "script.fountain"
+            bad.write_text("INT. OFFICE\n", encoding="utf-8")
+            with self.assertRaises(ValueError) as ctx:
+                intake_files(project, [bad], max_bytes=10_000_000)
+            self.assertIn("Unsupported source type", str(ctx.exception))
+            self.assertIn(".docx", str(ctx.exception))
+
+    def test_intake_accepts_md_txt_and_png_together(self) -> None:
+        import tempfile
+
+        from storyatom.intake.multi import intake_files
+        from storyatom.sandbox.project import SandboxProject
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project = SandboxProject.create(root / "sandboxes", "mix")
+            md = root / "story.md"
+            md.write_text("# Title\n\nBody line.\n", encoding="utf-8")
+            txt = root / "notes.txt"
+            txt.write_text("extra\n", encoding="utf-8")
+            png = root / "ref.png"
+            png.write_bytes(b"\x89PNG\r\n\x1a\n")
+            result = intake_files(project, [md, txt, png], max_bytes=10_000_000)
+            manifest = result["manifest"]
+            self.assertEqual(manifest["file_count"], 3)
+            self.assertGreater(manifest["row_count"], 0)
+            suffixes = {f["suffix"] for f in manifest["files"]}
+            self.assertEqual(suffixes, {".md", ".txt", ".png"})
+
 
 class GridTest(unittest.TestCase):
     def setUp(self):

@@ -169,13 +169,16 @@ class BusyProviderTests(unittest.IsolatedAsyncioTestCase):
         v1 kept `_deepseek_disabled_reason` on the agent, so one bad minute moved
         the rest of a run onto the fallback. The replacement is not a better
         heuristic — it is the absence of the switch.
-        """
-        first = _Transport([_busy(), _frame()])
-        await self._call(first)
 
-        second = _Transport([_frame()])
-        await self._call(second)
-        self.assertEqual(second.hosts, ["deepseek"])
+        One transport scripts both calls: the pool caches the httpx client, so a
+        second scripted transport would never be constructed after the first call
+        primed `for_model`.
+        """
+        transport = _Transport([_busy(), _frame(), _frame()])
+        await self._call(transport)
+        await self._call(transport)
+        # busy + ok on call 1, ok on call 2 — all still deepseek, never xAI.
+        self.assertEqual(transport.hosts, ["deepseek", "deepseek", "deepseek"])
 
         # And the pool handed back the same client object both times, because the
         # conversation id is part of what keeps a wave on one cache.

@@ -119,7 +119,7 @@ class AssistantCase(unittest.TestCase):
         )
 
     def plant(self) -> None:
-        """A miniature graph with one of everything the six hunts read."""
+        """A miniature graph with one of everything the gate hunts read."""
         self.write(
             "aes_main", "1", "aesthetic_agent",
             fields={

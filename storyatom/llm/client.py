@@ -117,6 +117,36 @@ class OpenAICompatClient:
             if accepts_images is None
             else accepts_images
         )
+        # One client for the whole run, not one per call. A fresh AsyncClient per
+        # request opens a new TLS session every time and under a parallel fan-out
+        # that serialises on connection setup — which is how container work looked
+        # sequential even when the semaphore said four were free. Keepalive limits
+        # are generous enough for STORYATOM_MAX_CONCURRENCY defaults.
+        self._http: httpx.AsyncClient | None = None
+        self._http_limits = httpx.Limits(
+            max_connections=64,
+            max_keepalive_connections=32,
+        )
+
+    def _http_client(self) -> httpx.AsyncClient:
+        # Tests may patch `httpx.AsyncClient` with a stand-in that has no
+        # `is_closed`; only rebuild when the real client reports closed.
+        if self._http is None or getattr(self._http, "is_closed", False):
+            self._http = httpx.AsyncClient(
+                timeout=self.timeout,
+                limits=self._http_limits,
+            )
+        return self._http
+
+    async def aclose(self) -> None:
+        """Close the shared transport. Safe to call more than once."""
+        http = self._http
+        self._http = None
+        if http is None:
+            return
+        close = getattr(http, "aclose", None)
+        if close is not None:
+            await close()
 
     async def chat_json(
         self,
@@ -185,17 +215,17 @@ class OpenAICompatClient:
             headers["x-grok-conv-id"] = self.conv_id
 
         url = f"{self.base_url}/chat/completions"
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            resp = await client.post(url, headers=headers, json=body)
-            if resp.status_code >= 400:
-                detail = (resp.text or "")[:800]
-                raise LlmError(
-                    f"{self.provider} HTTP {resp.status_code}: {detail}",
-                    status_code=resp.status_code,
-                    provider=self.provider,
-                    body=detail,
-                )
-            data = resp.json()
+        client = self._http_client()
+        resp = await client.post(url, headers=headers, json=body)
+        if resp.status_code >= 400:
+            detail = (resp.text or "")[:800]
+            raise LlmError(
+                f"{self.provider} HTTP {resp.status_code}: {detail}",
+                status_code=resp.status_code,
+                provider=self.provider,
+                body=detail,
+            )
+        data = resp.json()
 
         choice = (data.get("choices") or [{}])[0]
         message = choice.get("message") or {}
@@ -330,6 +360,13 @@ class ClientPool:
         self.conv_id = conv_id
         self.retry = retry
         self._clients: dict[str, OpenAICompatClient] = {}
+
+    async def aclose(self) -> None:
+        """Close every tier's shared HTTP client."""
+        for client in self._clients.values():
+            close = getattr(client, "aclose", None)
+            if close is not None:
+                await close()
 
     def for_model(self, model: str) -> OpenAICompatClient:
         cached = self._clients.get(model)

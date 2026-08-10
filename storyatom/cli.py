@@ -70,11 +70,20 @@ def main(argv: list[str] | None = None) -> int:
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    # Bare `python -m storyatom` opens the local ops wizard (production | test).
+    # Explicit subcommands keep the scripted surface unchanged.
+    argv_list = list(sys.argv[1:] if argv is None else argv)
+    if not argv_list:
+        from storyatom.ops import cmd_start
+
+        return cmd_start(load_config(), None)
+
     parser = _parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(argv_list)
     cfg = load_config()
 
     handlers = {
+        "start": cmd_start_ops,
         "intake": cmd_intake,
         "run": cmd_run,
         "check": cmd_check,
@@ -98,11 +107,46 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
 
+def cmd_start_ops(cfg: Config, args: Any) -> int:
+    """Interactive production/test flow — see ``storyatom.ops``."""
+    from storyatom.ops import cmd_start
+
+    return cmd_start(cfg, args)
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="storyatom", description="Story Atom v1.5 — the wave pipeline"
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_start = sub.add_parser(
+        "start",
+        help="Interactive ops: production or test → source → scope → freedom → budget",
+    )
+    p_start.add_argument(
+        "--mode",
+        choices=["production", "test"],
+        default=None,
+        help="Skip the first screen",
+    )
+    p_start.add_argument(
+        "--source",
+        type=Path,
+        default=None,
+        help="Source file path (skips the drop-in prompt when set with --yes)",
+    )
+    p_start.add_argument("--name", default=None, help="Project display name")
+    p_start.add_argument("--scope", default=None, choices=list(SCOPE_CHOICES))
+    p_start.add_argument("--freedom", default=None, choices=list(FREEDOM_CHOICES))
+    p_start.add_argument(
+        "--frame-budget", type=int, default=None, metavar="N", help=FRAME_BUDGET_HELP
+    )
+    p_start.add_argument(
+        "--yes",
+        action="store_true",
+        help="Non-interactive: require --mode, --source, --scope, --freedom, --frame-budget",
+    )
 
     p_intake = sub.add_parser("intake", help="Wave 0 — copy sources in and coordinate them. No LLM")
     p_intake.add_argument("files", nargs="+", type=Path, help="Source files")
@@ -396,6 +440,7 @@ async def run_waves(
         raise ValueError("\n".join(missing))
 
     store = _store(project)
+    pool = ClientPool(cfg, conv_id=project.project_id)
     try:
         runner = WaveRunner(
             store=store,
@@ -406,7 +451,7 @@ async def run_waves(
             # away the largest cached block in the system on the first call of
             # every wave. `ClientPool` documents this as the failure it prevents,
             # and until now nothing was passing the id it needs to prevent it.
-            client_pool=ClientPool(cfg, conv_id=project.project_id),
+            client_pool=pool,
             prompts=_prompts(cfg),
             on_event=on_event,
             sandbox=project.root,
@@ -443,6 +488,10 @@ async def run_waves(
             _print_landing(store, policy, grid, scope=scope)
         return report
     finally:
+        try:
+            await pool.aclose()
+        except Exception:  # noqa: BLE001 - shutdown must not mask the run
+            pass
         store.close()
 
 
@@ -454,7 +503,11 @@ def cmd_run(cfg: Config, args: Any) -> int:
     waves = list(args.waves) if args.waves else list(WAVE_ORDER)
     gate_waves = _gate_waves(cfg, args.gate)
 
-    print(f"{project.project_id} · waves {' '.join(waves)} · gates {' '.join(gate_waves) or '(none)'}")
+    print(
+        f"{project.project_id} · waves {' '.join(waves)} · "
+        f"gates {' '.join(gate_waves) or '(none)'} · "
+        f"concurrency {cfg.max_concurrency}"
+    )
     print()
     try:
         report = asyncio.run(
@@ -534,7 +587,8 @@ def _event_printer(*, verbose: bool):
 
     Call events are behind `--verbose` because a fan-out is one call per chunk
     and there are hundreds of chunks, so a line each would bury the wave
-    boundaries that are the thing worth watching.
+    boundaries that are the thing worth watching. When verbose, each line also
+    shows how many calls are in flight so container parallel is visible.
     """
 
     def on_event(event: dict) -> None:
@@ -542,6 +596,13 @@ def _event_printer(*, verbose: bool):
         if kind == "wave.start":
             agents = ", ".join(event.get("agents") or []) or "(nothing to dispatch)"
             print(f"wave {event['wave']}: {agents}")
+        elif kind == "agent.start" and verbose:
+            targets = event.get("targets", 0)
+            fanout = event.get("fanout") or "none"
+            print(
+                f"  {event['agent']:<24} fan-out {fanout} · "
+                f"{targets} target(s) · parallel up to concurrency cap"
+            )
         elif kind == "agent.done":
             print(
                 f"  {event['agent']:<24} {event.get('calls', 0):>4} calls  "
@@ -554,10 +615,19 @@ def _event_printer(*, verbose: bool):
                 f"{event.get('dangling', 0)} dangling, "
                 f"{event.get('unclaimed', 0)} unclaimed stretches"
             )
+        elif kind == "call.active" and verbose:
+            target = event.get("target") or "(whole source)"
+            print(
+                f"    >> {event['agent']} {target}  "
+                f"in_flight={event.get('in_flight', '?')}/"
+                f"{event.get('max_concurrency', '?')}"
+            )
         elif kind == "call.done" and verbose:
             print(
                 f"    {event['agent']} {event.get('target') or '(whole source)'} "
-                f"-> {event.get('writes', 0)} writes"
+                f"-> {event.get('writes', 0)} writes  "
+                f"(peak {event.get('peak_in_flight', '?')}/"
+                f"{event.get('max_concurrency', '?')})"
             )
 
     return on_event
@@ -1134,7 +1204,14 @@ def cmd_package(cfg: Config, args: Any) -> int:
 def _package(
     project: SandboxProject, store: Any, policy: Any, grid: Any, *, scope: str | None = None
 ) -> None:
-    from storyatom.package.render import write_graph, write_map, write_report, write_wiki
+    from storyatom.package.render import (
+        MAP_DIR,
+        WikiPdfUnavailable,
+        write_graph,
+        write_map,
+        write_report,
+        write_wiki,
+    )
     from storyatom.package.scoped import scoped
 
     # One project holds every medium, because waves 1-2.5 are shared. So a
@@ -1143,7 +1220,14 @@ def _package(
     view = scoped(store, scope)
     graph = write_graph(view, project.root, scope=scope)
     pages = write_map(view, project.root, scope=scope)
-    wiki = write_wiki(view, project.root, scope=scope)
+    try:
+        wiki: str | None = str(write_wiki(view, project.root, scope=scope))
+    except WikiPdfUnavailable as exc:
+        # PDF is a view; graph/map/report still ship. Do not fail the run.
+        wiki = None
+        wiki_skip = str(exc)
+    else:
+        wiki_skip = ""
     report = write_report(
         view,
         project.root,
@@ -1153,10 +1237,13 @@ def _package(
     )
     print(f"Packaged {project.project_id}" + (f" — {scope}" if scope else ""))
     print(f"  graph:  {graph}")
-    from storyatom.package.render import MAP_DIR, scoped_path
+    from storyatom.package.render import scoped_path
 
     print(f"  map:    {pages} pages under {project.resolve(scoped_path(MAP_DIR, scope))}")
-    print(f"  wiki:   {wiki}")
+    if wiki is None:
+        print(f"  wiki:   skipped ({wiki_skip})")
+    else:
+        print(f"  wiki:   {wiki}")
     print(f"  report: {report}")
 
 
