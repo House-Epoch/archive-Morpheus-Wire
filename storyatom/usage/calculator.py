@@ -17,10 +17,86 @@ from storyatom.usage.pricing import (
     round_usd,
     tokens_to_usd,
 )
+from storyatom.waves.spec import AGENTS, WAVE_ORDER
+
+# Wave and agent attribution for the rollups. `waves.spec` is the roster — it has
+# no I/O, no client and no store — so importing it here costs nothing and means
+# the invoice cannot disagree with the pipeline about what a wave is or which
+# wave an agent runs at. Re-declaring either would be a second source of truth
+# that nobody updates when the roster moves.
+UNKNOWN_WAVE = "unknown"
+UNKNOWN_AGENT = "unknown"
+
+_ROSTER_ORDER: dict[str, int] = {name: index for index, name in enumerate(AGENTS)}
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _wave_sort_key(wave: str) -> tuple[int, str]:
+    """Pipeline order, never text order.
+
+    "2.5" sorts before "2" as a string and after "2" in the pipeline, so an
+    alphabetical cost table tells the reader the wrong story about where the
+    money went — and the reader has no way to notice. A wave the roster does not
+    know sorts last rather than being dropped; an unattributable cost that is
+    visible is a bug report, an unattributable cost that is missing is not.
+    """
+    try:
+        return (WAVE_ORDER.index(wave), "")
+    except ValueError:
+        return (len(WAVE_ORDER), wave)
+
+
+def _agent_sort_key(agent: str) -> tuple[int, str]:
+    """Roster order within a wave; unknown names alphabetically after it."""
+    return (_ROSTER_ORDER.get(agent, len(_ROSTER_ORDER)), agent)
+
+
+def _call_identity(call: dict[str, Any]) -> tuple[str, str]:
+    """(agent, wave) for one recorded call, from whichever shape recorded it.
+
+    The runner stamps `agent`, `wave` and `tier` on its usage record; the CLI
+    ledger writes the agent name into `role` and the wave into `request_meta`.
+    Both are read, so a usage.json written before this rollup existed still
+    attributes. When a record carries no wave and the agent is in the roster,
+    the roster answers — that is the table's own fact, not a guess about a call.
+    """
+    agent = ""
+    for key in ("agent", "role"):
+        value = call.get(key)
+        if isinstance(value, str) and value.strip():
+            agent = value.strip()
+            break
+
+    meta = call.get("request_meta")
+    meta = meta if isinstance(meta, dict) else {}
+    wave = ""
+    for source in (call, meta):
+        value = source.get("wave")
+        if value is not None and str(value).strip():
+            wave = str(value).strip()
+            break
+
+    if not wave:
+        spec = AGENTS.get(agent)
+        wave = spec.wave if spec is not None else UNKNOWN_WAVE
+    return (agent or UNKNOWN_AGENT, wave)
+
+
+def _cached_share(bucket: dict[str, Any]) -> float:
+    """Cached share of input tokens, 0.0–1.0.
+
+    The whole wave/prefix design is a bet that most of an agent's input is a
+    prefix the provider already holds. An agent whose share is low is the signal
+    that its prefix broke, and a signal you have to compute by hand from two
+    other columns is a signal nobody reads.
+    """
+    total_input = int(bucket.get("input_tokens") or 0)
+    if total_input <= 0:
+        return 0.0
+    return round(int(bucket.get("cache_hit_tokens") or 0) / total_input, 6)
 
 
 def _as_int(value: Any) -> int | None:
@@ -725,14 +801,23 @@ def enrich_call_record(
 
 
 def build_usage_report(calls: list[dict[str, Any]], pricing: PricingTable | None = None) -> dict[str, Any]:
-    """Aggregate call list into totals / by_provider / by_model / by_role.
+    """Aggregate call list into totals / by_provider / by_model / by_role,
+    and into by_wave / by_agent / by_wave_agent.
 
     Always re-prices from provider_usage.raw when available so calculator upgrades
     apply retroactively on --recompute.
+
+    `by_wave_agent` is the nested view: per wave, one line per agent that ran in
+    it, plus that wave's subtotal. It is the shape the bill is actually read in —
+    a run costs what its waves cost, and a wave costs what its agents cost — and
+    the flat `by_wave` and `by_agent` are the same numbers sliced one axis at a
+    time for anything that wants them without the nesting.
     """
     pricing = pricing or PricingTable.from_env()
     priced_calls: list[dict[str, Any]] = []
+    identities: list[tuple[str, str]] = []
     for c in calls:
+        identities.append(_call_identity(c))
         usage_raw = None
         pu = c.get("provider_usage")
         if isinstance(pu, dict) and isinstance(pu.get("raw"), dict):
@@ -764,6 +849,10 @@ def build_usage_report(calls: list[dict[str, Any]], pricing: PricingTable | None
                 request_meta=c.get("request_meta") if isinstance(c.get("request_meta"), dict) else {},
             )
         )
+        # Stamped on the priced record so the attribution survives the rebuild:
+        # usage.json's `calls` are these records, and they are what the next
+        # --recompute reads back.
+        priced_calls[-1]["agent"], priced_calls[-1]["wave"] = identities[-1]
 
     totals = {
         "calls": len(priced_calls),
@@ -787,6 +876,11 @@ def build_usage_report(calls: list[dict[str, Any]], pricing: PricingTable | None
     by_provider: dict[str, dict[str, Any]] = {}
     by_model: dict[str, dict[str, Any]] = {}
     by_role: dict[str, dict[str, Any]] = {}
+    by_wave: dict[str, dict[str, Any]] = {}
+    by_agent: dict[str, dict[str, Any]] = {}
+    # wave → agent → bucket, accumulated flat and nested at the end.
+    per_wave_agent: dict[str, dict[str, dict[str, Any]]] = {}
+    agent_waves: dict[str, set[str]] = {}
 
     def bucket(store: dict[str, dict[str, Any]], key: str) -> dict[str, Any]:
         if key not in store:
@@ -805,7 +899,9 @@ def build_usage_report(calls: list[dict[str, Any]], pricing: PricingTable | None
             }
         return store[key]
 
-    for c in priced_calls:
+    for call_index, c in enumerate(priced_calls):
+        agent, wave = identities[call_index]
+        agent_waves.setdefault(agent, set()).add(wave)
         tin = int(c.get("input_tokens") or 0)
         tout = int(c.get("output_tokens") or 0)
         ttot = int(c.get("total_tokens") or (tin + tout))
@@ -840,6 +936,9 @@ def build_usage_report(calls: list[dict[str, Any]], pricing: PricingTable | None
             (by_provider, str(c.get("provider") or "unknown")),
             (by_model, str(c.get("model") or "unknown")),
             (by_role, str(c.get("role") or "unknown")),
+            (by_wave, wave),
+            (by_agent, agent),
+            (per_wave_agent.setdefault(wave, {}), agent),
         ):
             b = bucket(store, key)
             b["calls"] += 1
@@ -871,8 +970,54 @@ def build_usage_report(calls: list[dict[str, Any]], pricing: PricingTable | None
         for k in list(store.keys()):
             store[k] = round_bucket(store[k])
 
+    def labelled(label: dict[str, Any], raw_bucket: dict[str, Any]) -> dict[str, Any]:
+        """A rollup row: what it is, then what it cost, then its cached share."""
+        out = dict(label)
+        out.update(round_bucket(raw_bucket))
+        out["cached_input_share"] = _cached_share(raw_bucket)
+        return out
+
+    for wave_key in list(by_wave):
+        by_wave[wave_key] = labelled({"wave": wave_key}, by_wave[wave_key])
+    by_wave = {w: by_wave[w] for w in sorted(by_wave, key=_wave_sort_key)}
+
+    for agent_key in list(by_agent):
+        seen = sorted(agent_waves.get(agent_key, set()), key=_wave_sort_key)
+        label: dict[str, Any] = {
+            "agent": agent_key,
+            "wave": seen[0] if seen else UNKNOWN_WAVE,
+        }
+        if len(seen) > 1:
+            # An agent runs at one wave. Two means a record disagrees with the
+            # roster, which is worth seeing rather than picking a winner for.
+            label["waves"] = seen
+        by_agent[agent_key] = labelled(label, by_agent[agent_key])
+    by_agent = {
+        a: by_agent[a]
+        for a in sorted(
+            by_agent,
+            key=lambda name: (
+                _wave_sort_key(str(by_agent[name].get("wave") or UNKNOWN_WAVE)),
+                _agent_sort_key(name),
+            ),
+        )
+    }
+
+    by_wave_agent: dict[str, dict[str, Any]] = {}
+    for wave_key in sorted(per_wave_agent, key=_wave_sort_key):
+        in_wave = per_wave_agent[wave_key]
+        by_wave_agent[wave_key] = {
+            "wave": wave_key,
+            "agents": {
+                name: labelled({"agent": name, "wave": wave_key}, in_wave[name])
+                for name in sorted(in_wave, key=_agent_sort_key)
+            },
+            "subtotal": dict(by_wave[wave_key]),
+        }
+
     totals = round_bucket(totals)
     totals["calls"] = len(priced_calls)
+    totals["cached_input_share"] = _cached_share(totals)
     b = pricing.billing
 
     invoice = _aggregate_invoice(priced_calls, currency=pricing.currency)
@@ -920,6 +1065,9 @@ def build_usage_report(calls: list[dict[str, Any]], pricing: PricingTable | None
         "by_provider": by_provider,
         "by_model": by_model,
         "by_role": by_role,
+        "by_wave": by_wave,
+        "by_agent": by_agent,
+        "by_wave_agent": by_wave_agent,
         "invoice": invoice,
     }
 
@@ -1046,6 +1194,62 @@ def _bucket_cost_line(name: str, b: dict[str, Any]) -> str:
         f"cache hit {int(b.get('cache_hit_tokens') or 0):,} · "
         f"**total ${float(b.get('total_cost_usd') or 0):.6f}**"
     )
+
+
+_WAVE_TABLE_COLUMNS = (
+    f"  {'WAVE / AGENT':<34} {'CALLS':>7} {'IN_TOK':>12} {'CACHED_IN':>12} "
+    f"{'CACHED%':>8} {'OUT_TOK':>12} {'TOTAL_$':>12}"
+)
+_WAVE_TABLE_RULE = "  " + "-" * (34 + 7 + 12 + 12 + 8 + 12 + 12 + 6)
+
+
+def _wave_table_row(label: str, b: dict[str, Any], *, indent: int = 0) -> str:
+    name = (" " * indent + label)[:34]
+    share = float(b.get("cached_input_share") or 0.0) * 100.0
+    return (
+        f"  {name:<34} "
+        f"{int(b.get('calls') or 0):>7,} "
+        f"{int(b.get('input_tokens') or 0):>12,} "
+        f"{int(b.get('cache_hit_tokens') or 0):>12,} "
+        f"{share:>7.1f}% "
+        f"{int(b.get('output_tokens') or 0):>12,} "
+        f"{float(b.get('total_cost_usd') or 0):>12.6f}"
+    )
+
+
+def format_wave_agent_table(report: dict[str, Any]) -> list[str]:
+    """The nested bill: each wave a section, its agents the rows beneath it.
+
+    The call count sits beside the cost because one agent is not one call —
+    `cast_agent` is one, and everything from wave 5 down is one call per chunk
+    across hundreds of chunks — and a four-figure cost
+    with no count beside it cannot be read as cheap or expensive. The cached share sits beside both because that is the number the
+    wave/prefix design is a bet on: an agent low on it has a broken prefix, and
+    that is a fact about the run, not an arithmetic exercise for the reader.
+    """
+    # ASCII only, deliberately: this prints to a console, and a Windows cp1252
+    # stdout raises UnicodeEncodeError on an arrow rather than mangling it, which
+    # would take the whole `usage` command down over a decoration.
+    lines = ["By wave, then agent", _WAVE_TABLE_COLUMNS]
+    nested = report.get("by_wave_agent") or {}
+    if not nested:
+        lines.append("  (no wave usage recorded)")
+        return lines
+
+    for wave, section in nested.items():
+        lines.append(f"  wave {wave}")
+        agents = section.get("agents") or {}
+        if not agents:
+            lines.append("      (no agents recorded)")
+        for name, b in agents.items():
+            lines.append(_wave_table_row(name, b, indent=4))
+        subtotal = section.get("subtotal") or {}
+        lines.append(_wave_table_row(f"wave {wave} subtotal", subtotal, indent=2))
+
+    totals = report.get("totals") or {}
+    lines.append(_WAVE_TABLE_RULE)
+    lines.append(_wave_table_row("GRAND TOTAL", totals))
+    return lines
 
 
 def format_usage_summary(report: dict[str, Any]) -> list[str]:

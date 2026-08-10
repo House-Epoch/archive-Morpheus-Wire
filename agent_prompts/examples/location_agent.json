@@ -1,0 +1,178 @@
+{
+  "nodes": [
+    {
+      "cid": "loc_harbour",
+      "tags": {
+        "wave": "2",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "location_agent"
+      },
+      "name": "the harbour",
+      "aliases": [
+        {"expression": "the harbour", "first_seen": "r0006"},
+        {"expression": "the quay", "first_seen": "r0011"},
+        {"expression": "down there", "first_seen": "r0463"}
+      ],
+      "first_seen": "r0006",
+      "scale": "settlement",
+      "description": "A working harbour built into a north-facing bite of coast, one long sea wall closing it from the west and a shingle spit doing the same badly from the east. The quay runs the whole southern edge in dressed grey stone laid before anyone now living, with iron rings at four-pace intervals and a channel cut behind them that carries the runoff and everything else. Behind the quay a single row of buildings — the counting house, the chandler, three warehouses, the tavern — all gable-end to the water, all in the same stone with the same green tide-line at the bottom four feet of them. Nothing is painted. The whole place slopes toward the water by about one part in twelve, so a dropped thing runs.",
+      "has_exterior": true,
+      "has_interior": false,
+      "facing": "the sea wall head, which is the fixed point everybody navigates by and which is at 000",
+      "entrance": null,
+      "orbital": {
+        "000": "The sea wall runs out from here, dressed stone six feet above the highest tide, wide enough for two men. The open sea beyond it is a flat lighter grey than the water inside.",
+        "060": "The shingle spit, low and shifting, with the wrecked coal hulk at its end that nobody has moved in nine years.",
+        "120": "The east warehouses, gable-ends on, doors shut and barred; the alley between the second and third is the only way through to the town.",
+        "180": "The quay proper and the row behind it — the counting house squared up in the middle of the row with the chandler's low against it.",
+        "240": "The slip, tar-black and always wet, where boats come out; the smell of the place is strongest here.",
+        "300": "The west wall's inner face, in shadow most of the day, with the rings and the channel running along the foot of it."
+      },
+      "radial": null,
+      "sub_locations": ["subloc_harbour_countinghouse"],
+      "entered": true,
+      "account_of": null,
+      "variants": [
+        {
+          "name": "before the wall came down",
+          "description": "The west wall runs unbroken and the slip at 240 is dry ground; there is no channel behind the quay rings.",
+          "span": [1, 411]
+        },
+        {
+          "name": "after the wall came down",
+          "description": "Forty feet of the west wall's inner face are gone to rubble and the water comes over at 300 at every spring tide, which is why the channel was cut.",
+          "span": [412, 1780]
+        }
+      ]
+    },
+    {
+      "cid": "subloc_harbour_countinghouse",
+      "tags": {
+        "wave": "2",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "location_agent"
+      },
+      "name": "the counting house",
+      "aliases": [
+        {"expression": "the counting house", "first_seen": "r0413"},
+        {"expression": "the office", "first_seen": "r0421"}
+      ],
+      "first_seen": "r0413",
+      "scale": "room",
+      "description": "One room, deeper than it is wide, with a counter across it two paces inside the door that nobody but the clerks goes behind. Everything on the public side is worn to a shine at hand height and dark everywhere else. One window, high and small, in the wall to the right of the door, which is the only daylight the room gets and is the reason the counter sits where it does. A brass lamp on a bracket over the counter for when it does not. The floor is stone and holds the wet.",
+      "has_exterior": false,
+      "has_interior": true,
+      "facing": null,
+      "entrance": "the street door, which is 000 of this room",
+      "orbital": null,
+      "radial": {
+        "000": "The street door, half-glazed with green wavy glass, the daylight from it falling in a long rectangle short of the counter.",
+        "060": "The high window in the side wall, and under it the standing desk with the tide book.",
+        "120": "The back of the room behind the counter, shelved to the ceiling with bound years, the oldest at the top.",
+        "180": "The back door and the coal store beyond it, both dark.",
+        "240": "The clerks' side of the counter, two stools, the ink and the sand.",
+        "300": "The blank wall the public side stands against, with the bench along it and the mark on the plaster at shoulder height where a hundred people have leaned."
+      },
+      "sub_locations": [],
+      "entered": true,
+      "account_of": null,
+      "variants": [],
+      "edges": [{"to": "loc_harbour", "type": "belongs_to"}]
+    },
+    {
+      "cid": "loc_coast_road",
+      "tags": {
+        "wave": "2",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "location_agent"
+      },
+      "name": "the coast road",
+      "aliases": [
+        {"expression": "the coast road", "first_seen": "r0121"},
+        {"expression": "the top road", "first_seen": "r0133"},
+        {"expression": "the way up", "first_seen": "r0418"}
+      ],
+      "first_seen": "r0121",
+      "scale": "open ground",
+      "description": "Two miles of cart road on the cliff shoulder between the harbour and the headland, cut into the turf rather than built, one rut deep enough to hold water and a second one filling. Whin and thrift on the seaward side, a drystone wall on the landward side with three gaps in it and a stile at the second. It is not a setting the source stops in and it is where a third of the source's walking happens: everything said between the quay and the headland is said on this road. No structure stands on it and no wrap can be taken round it, so it is radial from the point the road is walked, at the stile.",
+      "has_exterior": false,
+      "has_interior": true,
+      "facing": null,
+      "entrance": "the stile at the second gap, which is where the source joins the road at r0121 and is 000",
+      "orbital": null,
+      "radial": {
+        "000": "The wall and the stile, three worn steps of the same grey stone as the quay, the top one dished. Beyond the wall the land goes up in poor pasture, and the road runs off to the left and right of the stile with the deep rut on the left of it.",
+        "060": "The road running back down toward the harbour, falling steadily, the ruts converging as the surface hardens; the roofs of the row and the sea wall head are in line at the bottom of it, the whole harbour laid out low and small.",
+        "120": "The seaward edge, whin thinning to thrift and then to nothing, and the drop below it — a broken face of the same stone, then shingle, then the water. No rail and no verge; the road's own edge is the edge.",
+        "180": "The road running on toward the headland, rising, the wall stopping at the third gap and the turf taking over. What you face on walking in from the stile, and the direction everything in this source is going.",
+        "240": "The open sea from a hundred feet up, one continuous horizon with nothing in front of it, the water taking the whole of that side and the road's edge cutting across the bottom of it.",
+        "300": "The drystone wall again on the landward side, unbroken along this stretch, throat-high and dry-laid, with the pasture rising behind it to the top of the shoulder."
+      },
+      "sub_locations": [],
+      "entered": true,
+      "account_of": null,
+      "variants": [],
+      "edges": []
+    },
+    {
+      "cid": "loc_river_town",
+      "tags": {
+        "wave": "2",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "location_agent"
+      },
+      "name": "the town upriver",
+      "aliases": [
+        {"expression": "the town upriver", "first_seen": "r0455"},
+        {"expression": "where he came from", "first_seen": "r0459"}
+      ],
+      "first_seen": "r0455",
+      "scale": "settlement",
+      "description": "A river town four days inland, known here only from the account of it: timber rather than stone, a single bridge that takes carts one at a time, and a mill that stopped in his grandfather's time and was never taken down. Nobody in this story goes there and nothing in the source shows it — the whole of it rests on one man's telling, at a table, to people who have never seen a river that size.",
+      "has_exterior": false,
+      "has_interior": false,
+      "facing": null,
+      "entrance": null,
+      "orbital": null,
+      "radial": null,
+      "sub_locations": ["subloc_river_town_old_mill"],
+      "entered": false,
+      "account_of": {"expression": "the harbourmaster", "first_seen": "r0014"},
+      "variants": [],
+      "edges": []
+    },
+    {
+      "cid": "subloc_river_town_old_mill",
+      "tags": {
+        "wave": "2",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "location_agent"
+      },
+      "name": "the old mill",
+      "aliases": [
+        {"expression": "the old mill", "first_seen": "r0457"}
+      ],
+      "first_seen": "r0457",
+      "scale": "building",
+      "description": "A timber mill on the town side of the bridge, stopped since his grandfather's time and never taken down. The wheel is still in the race and still turns when the water is high, driving nothing. Three floors, the top two shuttered, the ground floor open at both ends because the doors went for firewood in a hard winter. In his telling it is the landmark you steer by coming downriver, and the only building in the town anybody outside it has heard of.",
+      "has_exterior": false,
+      "has_interior": false,
+      "facing": null,
+      "entrance": null,
+      "orbital": null,
+      "radial": null,
+      "sub_locations": [],
+      "entered": false,
+      "account_of": {"expression": "the harbourmaster", "first_seen": "r0014"},
+      "variants": [],
+      "edges": [{"to": "loc_river_town", "type": "belongs_to"}]
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}

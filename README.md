@@ -1,510 +1,529 @@
-# Story Atom (greenfield)
+# Story Atom v1.5
 
-Local **agent sandbox** that atomizes multi-format story sources into a coalescent story graph and a deterministic wiki PDF.
+A local agent sandbox that reads a story — prose, script, PDF, photographs — and turns it
+into a graph you can look at, argue with and edit: every character, place, object, line,
+event, scene, beat and frame, each one addressable, each one pointing back at the rows of
+source it was read from.
 
-Built from the northstar mind map (`Story Atom.mmap` / `Story Atom.md`) in this workspace — no external StoryAtom codebases.
+v1.5 is a rebuild, not a release. v1 worked and produced a wiki PDF, and two things about
+how it worked turned out to be wrong at the root:
 
-Plan model aliases: **grok-latest** (world / story / entity enrich / scenes / cut / beats / pages
-via `XAI_MODEL`, default `grok-4.3`) and **deepseek v4 flash** (frames via `DEEPSEEK_MODEL`).
+- **One agent doing ten jobs works at low resolution.** v1's `world` phase declared cast,
+  locations, props, cultures, species and the visual register in one call, then a later
+  `enrich` phase re-described what it had declared — from the world phase's *paraphrase*,
+  not from the source. The handoff was lossy by construction.
+- **Code was judging content.** `normalize.py` was 2,845 lines of id correction, entity-slot
+  coercion, alias migration, placeholder detection and shape repair. Every line of it was
+  the pipeline quietly deciding an agent had been wrong, and none of it was visible
+  afterwards.
 
-## Reference images are graph nodes
+v1.5 gives each agent **one job at full resolution including the description**, and deletes
+the repair layer entirely. What replaces it is not a better repair layer. It is a store that
+records what the agent said, verbatim, and a report that says where the graph disagrees with
+itself.
 
-An image is a source, not a prompt attachment. Attaching the file to every call that might care
-about it is wrong twice over: it costs an image payload per call whether or not that call has
-anything to do with the picture, and it only works on a provider that can see images at all —
-`deepseek-v4-flash` rejects image parts outright (`HTTP 400: unknown variant image_url`), and frames
-is the phase that writes what a shot looks like.
+---
 
-So the picture is read **once**, by world and story, the phases that turn source into graph. They
-say what it shows and which node it depicts, and the result is a node like any other:
+## The three constraints
 
-```json
-{"id": "ref_001", "asset": "mei.png", "depicts": ["cast_mei"], "kind": "cast",
- "description": "form-fitting red satin qipao with white crane embroidery, high collar, …"}
+Everything in the codebase answers to these. They are worth reading before the code, because
+most of what looks like a missing feature is one of them being enforced.
+
+### 1 · The mechanical layer may move, never judge
+
+The rule is not *no code*. It is that **code has no authority over content**.
+
+| Verb | May | May not |
+|---|---|---|
+| **Normalize** | reflow to fixed-width rows, preserve indent, concatenate at stable offsets, assign coordinates | decide what a scene break is, strip "noise", detect speakers, classify anything |
+| **Slice** | assemble a payload from declared graph position | rank by relevance, similarity-search, summarise to fit, "smart" trim |
+| **Call** | retry on transport failure, time out, bound concurrency, route providers | retry because the answer *looks wrong* — that is a judgment, and judgments come from agents |
+| **Store** | write verbatim, append to an index, record ids and coordinates exactly as given | correct ids, coerce shapes, fill defaults, normalise spelling, dedupe, migrate aliases |
+| **Rehydrate** | literal lookup and substitution | guess when an id is missing — leave the raw token visible instead |
+
+There is one legitimate exception, and only because it reports rather than edits: marking a
+node **stale** when something upstream of it changed. Marked, never cascaded.
+
+The honest trade: a code check is cheap, deterministic and never wrong about what it can
+measure. An agent check is expensive, non-deterministic and can miss. What you buy is that
+**nothing is ever silently corrected** — and a wrong answer you can see beats a wrong answer
+a validator smoothed into a plausible one.
+
+### 2 · Coordinate-normalized source
+
+Intake reflows every source to fixed-width rows — 72 characters, `r0001`, `r0412c04` — and
+writes `source/grid.txt` beside the JSON. Every claim any agent makes points in and out of
+the source by row and column. Coordinates and entity ids are the **two universal join keys**,
+and they are what let six lenses read the same source in parallel, blind to each other, and
+still compose with nobody reconciling them.
+
+Two kinds of citation, and every agent states which it emits. **Extent** — *the thing is
+here*; the range **is** the item. **Evidence** — *I read this from here*; the range is what
+the claim rests on. Dialogue and chronology emit extents. Cultures, lore and themes emit
+evidence. Authored dialogue emits evidence and never extent, because a line the source never
+contained cannot claim to be in it.
+
+### 3 · Read full, write pointer
+
+`dialogue_agent` extracts every spoken line into one registry. Every agent after it reads
+that registry **in full** and is instructed to **write** in `dlg_` ids. The package layer
+substitutes the real lines back at render time.
+
+Four things fall out of it at once. Comprehension stays intact, because the agent read the
+actual words and knows what a line weighs before placing it. Drift becomes impossible,
+because the output is a pointer and there is nothing to reword. Output collapses to a
+fraction of its prose size. And **a dropped item is visible**: an id that appears in no
+output was dropped, readable with no code at all.
+
+It generalises past dialogue. Every declaration lens mints a vocabulary, and everything
+downstream reads registries whole and writes in ids.
+
+---
+
+## The wave model
+
+A **wave** is a set of agents that share one payload. Not a stage of a cascade — a cache
+unit. Segments 1–8 of the prompt are byte-identical for every call in a wave, `prefix_hash`
+proves it, and the runner stops the run if two calls of one fan-out disagree.
+
+```mermaid
+flowchart TD
+    I[Wave 0 · Intake · mechanical] --> W1
+
+    subgraph W1[Wave 1 · The ground · source only]
+        AE[aesthetic_agent]
+        VI[visuals_agent]
+        CU[cultures_agent]
+        SP[species_agent]
+    end
+    W1 --> W2
+
+    subgraph W2[Wave 2 · Entities · full descriptions]
+        CA[cast_agent]
+        LO[location_agent]
+        PR[prop_agent]
+    end
+    W2 --> DL[Wave 2.5 · dialogue_agent<br/>alone · mints the vocabulary]
+    DL --> W3
+
+    subgraph W3[Wave 3 · Lenses · 6 parallel, blind to each other]
+        CH[chrono_agent<br/>scope-sensitive]
+        RE[relation_agent]
+        FA[faction_agent]
+        NA[narrative_agent]
+        TH[thematic_agent]
+        LR[lore_agent]
+    end
+    W3 --> DX[Wave 3.2 · dlgx_agent<br/>authors what the source narrated<br/>deepseek · NOT CALLED under STRICT]
+    DX --> W35
+
+    subgraph W35[Wave 3.5 · Cross-reading · reads wave 3]
+        AR[arc_agent]
+        VW[viewer_agent]
+        MO[movement_action_agent]
+        ST[states_agent]
+    end
+
+    W35 --> SEAM{{scope decides}}
+    SEAM -->|film| SC[Wave 4 · scene_agent]
+    SEAM -->|trailer| CT[Wave 4 · cuts_agent<br/>branch ends here]
+    SEAM -->|comic| PG[Wave 4 · page_agent]
+
+    SC --> BT[Wave 5 · beat_agent]
+    PG --> PN[Wave 5 · panel_agent]
+
+    BT --> FR[Wave 6 · frame_agent]
+    PN --> FR
+    CT --> FR
+
+    FR --> W7
+    subgraph W7[Wave 7 · Frame lenses · per scene / page / cut]
+        BL[blocking_agent]
+        AT[atmosphere_agent]
+        SF[sfx_agent]
+        TR[state_tracker_agent]
+    end
+
+    W7 --> PK[Wave 8 · Package · mechanical]
+    AS[assistant_agent<br/>outside the waves · edits the graph] -.-> W3
+    PK -.-> AS
 ```
 
-`storyatom/graph/references.py` then resolves it per entity, so every later phase receives the
-reference the same way it receives atmosphere or staging — as text, on any provider, and only where
-it bears. A cast reference never reaches a prop call. `kind: style` is the one broadcast form, for
-an image that sets the look of the piece without picturing any single node, and it is only ever a
-deliberate declaration: a reference that names nothing is `unassigned` and reaches nobody, because
-letting it drift into `style` would push one character's dress into every shot in the piece.
+Twenty-nine agents. Waves 0 and 8 are mechanical and make no calls.
 
-Measured on one source with one reference photo:
+### Why the role prompt goes at position 7
 
-| | states | image tokens | cost | frames naming the garment |
+This is counterintuitive and it is the whole trick. A per-agent **system** prompt at
+position 1 breaks the shared prefix, and every agent in the wave then pays full price for the
+source. So there is one generic system prompt for every agent in the system and the role goes
+in the *user* turn at segment 7. Six lenses over one wave cost one cache write and five cheap
+reads instead of six full reads.
+
+| # | Segment | Varies by |
+|---|---|---|
+| 1 | generic system framing | never |
+| 2 | the normalized source | project |
+| 3 | wave-1 registries | wave |
+| 4 | wave-2 registries | wave |
+| 4b | `dialogue_extract` · `authored_dialogue` | wave |
+| 5 | wave-3 registries | wave |
+| 6 | the cut so far | wave |
+| 7 | **role prompt** | agent |
+| 8 | output mandate and shape | agent |
+| 9 | the per-item slice | call |
+| 10 | the ask — one line | call |
+
+**Fan-out varies the ask, not the payload.** Four hundred frames is one cache write plus
+three hundred and ninety-nine reads. And a fan-out is never fired cold: the first call runs
+alone and the rest launch only after it returns, because launching all four hundred at once
+means all four hundred miss the cache the first one had not yet written.
+
+This inverts v1's slicing rule, which said to give each call only its node, its ancestors and
+a source excerpt. That was written when a slice was how you controlled cost. With prefix
+caching the arithmetic flipped: **N different slices cost N full reads; N identical payloads
+cost one.** Focus still matters — it now comes from the ask rather than from omission.
+
+### Scope supplies a logic, never a limit
+
+Tell `chrono_agent` "at most 300 events" and it stops at 300 with the last third of the
+source unindexed and nothing able to tell you. A count ceiling on an index is a licence to
+drop, and a truncated index looks exactly like a finished one.
+
+So scope does not cap the count. It supplies an `event_grain_directive` that defines **what
+one event is**. Same source, different unit, complete coverage either way, and the count is a
+consequence rather than a target.
+
+| Scope | Wave 4 | Wave 5 | Frame unit | Banded containers |
 |---|---|---|---|---|
-| enrich on DeepSeek, no vision anywhere | 16 | 7,134 | $0.150 | 0 |
-| enrich on grok, image attached to every enrich call | 8 | 49,938 | $0.286 | 0 |
-| enrich on grok, image attached to cast calls only | 12 | 21,402 | $0.254 | 0 |
-| **reference nodes, image read only by world and story** | 10 | **4,756** | **$0.208** | **9 / 17** |
-
-The last row is the point. Frames runs on DeepSeek and cannot see a picture under any arrangement,
-yet its shot descriptions now carry the observed garment — because it is reading the graph, not the
-image. Broadcasting the file instead cost ten times the image tokens *and* collapsed the appearance
-states, because a model handed a photograph tends to return the one state in the photograph.
-
-**A reference is one state, not the whole character.** It fixes what is constant — build, face, hair,
-and the culture and register the wardrobe belongs to — and the single state it shows. Every other
-state the story implies is still required, dressed consistently with it rather than copied from it.
-
-### Why frames is the only DeepSeek phase
-
-Every phase that reasons about what something *looks like* now reads reference nodes rather than
-pixels, so vision is not what decides the split. Frames stays on DeepSeek because it is one call per
-event and by far the largest generation in the pipeline — every call writes a full previz paragraph,
-so it is the one place output throughput and price dominate.
-
-Entity enrich moved to grok-4.3 because it authors wardrobe, physiology and every appearance state.
-Live proof of what it was getting wrong: on a Chinese setting with a photograph of a red
-crane-embroidered qipao, it returned a *kimono* with tabi socks, geta and hakama, embroidered with
-peonies — internally consistent, faithful to the prose's one loose use of "kimono", and contradicted
-by the picture. It now returns the qipao, and still returns a blue kimono for the state where the
-prose itself says kimono, which is the correct resolution of the two inputs.
-
-## Outputs (service contract)
-
-Every successful project sandbox contains:
-
-| Artifact | Path |
-|----------|------|
-| Full graph | `sandboxes/<id>/graph/project_graph.json` |
-| Story atom (plan alias) | `sandboxes/<id>/graph/story_atom.json` |
-| Wiki PDF | `sandboxes/<id>/wiki/project_wiki.pdf` |
-| Wiki model | `sandboxes/<id>/wiki/wiki_model.json` |
-| Schemas | `schemas/*.schema.json` |
-
-Packaging (graph coalesce + PDF) is **script-only** — no LLM.
-
-## Local project view
-
-The optional local service (`python -m storyatom serve`) exposes project intake, a
-scene/beat/frame timeline, story cells, pipeline status, and the wiki PDF.
-
-## Pipeline
-
-1. **World** (xAI Grok) — entities + `world.atmosphere` baseline + `cultures[]` dress idiom
-2. **Story** (xAI Grok)
-3. **Entity enrich** cast/location/prop (xAI Grok, parallel — needs vision for reference images)
-4. **Scenes** (xAI Grok)
-5. **Beats** per scene (xAI Grok, parallel)
-6. **Frames** per event (DeepSeek, parallel)
-7. **Package** → `project_graph.json` + `project_wiki.pdf`
-
-Comic replaces steps 5–6 with a single **Pages** call; trailer replaces steps 4–5 with a **Cut**.
-
-The list above is the **full-feature** pipeline. A scope may run a different one — see
-"Per-scope pipelines" below.
-
-## Per-scope pipelines
-
-`scenes → beats → frames` is a *story-decomposition* shape: scenes segment the source in order,
-beats decompose scenes in order, frames render events in order. That cascade manufactures
-chronology. For a film that is correct. For a trailer it is fatal, because a trailer is a selection
-and **reordering** of images, not a decomposition of a story — and no amount of prompt text undoes
-a shape the pipeline imposes. So the shape itself is per-scope, declared as `ScopePolicy.phase_plan`:
-
-| Scope | Pipeline |
-|-------|----------|
-| full-feature / feature-length / short-film | world → story → enrich → **scenes → beats** → frames → package |
-| trailer | world → story → enrich → **cut** → frames → package |
-| comic | world → story → enrich → scenes → **pages** → package |
-
-Both replace the cascade, for different reasons. A trailer breaks the chronology the cascade
-manufactures. A comic is chronological and keeps the scene phase, but its *page* is composed as a
-whole — so the per-panel half of the cascade goes, and a single pass authors the issue instead.
-
-The `cut` phase (`agent_prompts/cut_agent.md`) sees the whole graph at once and chooses shots from
-anywhere in it, in any order. `storyatom/graph/cut.py` then projects the cut onto the scene/beat
-contract the rest of the pipeline reads — a movement becomes a scene, a montage run becomes a beat
-— so frames still inherit location, sub-location, dialogue, time of day, atmosphere and cast
-staging exactly as before. Nothing downstream knows the difference.
-
-A montage run breaks at a **change of tempo**. A beat carries one `tension.pace`, and a trailer's
-escalation is usually authored as one long montage that speeds up inside itself; collapsing it into
-a single beat would keep only the first term and delete the acceleration from the graph. An
-accelerating montage is a series of runs, each faster than the last.
-
-### Measuring a cut
-
-Cut-mode containers are *synthesised*, so cascade measures misread them: a movement became a scene
-because the act shape has that many movements, and a beat holds five events because a montage
-grouped five shots. `ScopePolicy.container_mode` switches `scope_adherence` onto what the agent
-actually chose — **movements** against the act shape and **shots** against a shot band.
-
-The harder problem is that a plain chronological retelling passes every other check. The act shape
-is there, the pace accelerates, a montage exists — and it is still a synopsis with trailer
-vocabulary on it. So every shot names the key event it was drawn from in `source_event_id`, and
-`graph/cut.py` measures the cut order against story order:
-
-| Field | Meaning |
-|-------|---------|
-| `forward_ratio` | share of consecutive shots that move forward through the story; 1.0 never looked back |
-| `hook_position` | where in the story the opening image came from, 0..1 |
-| `backward_jumps` | how many times the cut reached back |
-
-`forward_ratio ≥ 0.9` raises `cut_follows_chronology` and reads as scope drift; a hook drawn from
-the story's own opening raises `cut_hook_from_opening`. The judge reports both as
-`reorders_not_recounts` and `hook_not_from_opening` — real content checks rather than proxies.
-
-### Comic — the page is authored whole
-
-A comic page is composed as a unit: panel count, panel size and the page turn are one decision.
-None of them is decidable one panel at a time, and the old pipeline decided them exactly that way —
-the beat phase chose how many panels a page had, the frame phase chose each panel's shape in its own
-call, in parallel, blind to the others.
-
-The result was not uneven, it was **undrawable**. In a live issue, 22 of 45 pages claimed a full-page
-panel alongside other panels; one page claimed three splashes across three panels. A splash *is* the
-page.
-
-So one call lays out the whole issue and `storyatom/graph/pages.py` projects it — one beat per page,
-one event per panel, one frame per panel. A page authors at **concept** level rather than previz,
-which is what lets an issue fit in one response and why no frame pass follows: the panel's own visual
-is the shot.
-
-**Geometry is a template, not free-form sizes.** "Sizes that add up to about one page" is an
-arithmetic constraint, and it did not hold — three live runs returned pages summing to 1.33, 1.50 and
-2.00 of a page, the last with the fractions written into the prompt. A page now picks one of ten
-tilings and supplies exactly that many panels:
-
-| `layout` | panels | pages | the page |
-|----------|--------|-------|----------|
-| `spread` | 1 | **2** | one image across two facing pages — the apex. Opens on a verso |
-| `splash` | 1 | 1 | the whole page — the reveal, the arrival |
-| `two_stack` | 2 | 1 | a moment and its consequence |
-| `three_tier` | 3 | 1 | establish, act, react |
-| `feature_pair` | 3 | 1 | a half above two quarters |
-| `four_grid` | 4 | 1 | the working rhythm |
-| `feature_row` | 4 | 1 | a half above three sixths |
-| `five_beat` | 5 | 1 | pressure building under one image |
-| `six_grid` | 6 | 1 | rapid exchange, time passing |
-| `seven_beat` | 7 | 1 | the densest page in the book |
-
-Seven panels is the ceiling — past that a page reads as a contact sheet. **Fewer panels means more
-importance:** at an apex the count *drops*, six to three to one, so the page gets larger and quieter
-as the moment gets bigger.
-
-Area comes from the template, so a page cannot claim room it does not have. The failure became
-*inexpressible* rather than discouraged, and the next run returned zero geometry remarks.
-
-Pagination is a plan, not a measurement. Page numbers are authored, so the call knows while composing
-whether its turn lands on a recto (seen beside its own setup — nothing withheld) or a verso (invisible
-until the reader commits). That is the difference between designing a turn and auditing one.
-
-**The page declares its cast, and panels draw from that roster.** Presence had no declaration layer
-in a comic: only each panel said who was in it, so five panels of one page could disagree about who
-was in the room and what they were wearing — the same failure as free-form geometry, displaced from
-size to cast. Worse, the synthesised beat carried `placements: []` and no `state_changes`, so
-`_declared_state_change` returned `""` for *every* beat in an issue. The comic was the one format
-with no way to say a change was intended, and every state flip between panels was an undeclared
-break by construction.
-
-A page now declares `cast` — who appears anywhere on it, in what state — drawn from the ids the
-sequence already lists as present, and it declares a change with the panel it lands on:
-
-```json
-"cast": [{"cast_id": "cast_1", "age_id": "age_1", "state_id": "state_dry"}],
-"state_changes": [{"cast_id": "cast_1", "from_state_id": "state_dry",
-                   "to_state_id": "state_soaked", "during_panel": 3,
-                   "reason": "she comes in out of the rain"}]
-```
-
-`during_panel` is a 1-based index into the page's own panels — the author cannot name an `evt_*`
-because the ids are minted during projection — and `pages.py` resolves it to the `during_event_id`
-the continuity checker already reads. Panels before it show `from_state_id`, panels from it on show
-`to_state_id`. This is the same discipline as the rest of the graph: a scene declares
-`entities.cast_age_state` before its beats, a beat declares `staging` before its frames.
-
-A declared `"cast": []` means nobody and is left meaning nobody — a landscape splash is not a page
-whose roster went missing. An issue authored before the roster existed still projects, recovered
-from its panels, and says so with `cast_roster_missing`.
-
-**A panel's cast is who is visibly in it, binding both ways** — drawn means listed with state, not
-drawn means not listed. Not "in the room", not "just outside the frame". A comic has no off-camera,
-so anchoring the rule to visibility rather than presence is what keeps the roster from becoming a
-checklist: everybody listed, so everybody drawn, in every panel.
-
-That matters because **who is in frame is the axis that goes flat first**, and it is invisible to
-every geometry check. A page can vary its tiling perfectly and still be the same two faces at five
-different sizes. Measured across three live issues:
-
-| | panels | distinct framings | longest identical run | panels with nobody in frame |
-|---|---|---|---|---|
-| orchids6 | 62 | 13 | 4 | 5 |
-| orchids7 | 62 | 11 | 6 | 5 |
-| orchids9 | 53 | 10 | 5 | **0** |
-
-The last column is the finding. `orchids9` drew fifty-three panels and never once cut away to an
-object or a detail — no hand on the rail, no open logbook, no empty chair. Those panels are not gaps
-where a character should have been; they are how a comic carries dread and consequence, and they are
-what makes the panel that *does* hold a face land. Blessing `"cast": []` as a first-class answer is
-therefore the same move as requiring declaration, not a concession to it.
-
-`panel_framing_flat` reports four or more consecutive panels holding exactly the same people, read
-straight across pages because the reader does not see page boundaries either. Three is left alone —
-a two-shot, a reverse and a return is coverage, not a stuck camera. Runs of empty framings are never
-grouped, since a sequence of objects is a device. On the three issues above the check fires once,
-once and twice: enough to be worth reading, not enough to be noise.
-
-| Flag | Meaning |
-|------|---------|
-| `page_template_unknown` / `page_panel_count_mismatch` | the page does not tile — an error |
-| `page_sequence_replayed` | pages returned to a sequence already told; dropped, and the issue renumbered |
-| `sequence_undrawn` | a sequence the scene phase authored that no page draws |
-| `page_rhythm_flat` | 3+ consecutive pages on the same panel count |
-| `cast_undeclared_on_page` | a panel draws somebody the page never declared — an error |
-| `cast_state_undeclared_on_page` | a panel dresses a declared character differently, with no `state_changes` entry |
-| `cast_absent_from_sequence` | the page roster names cast the sequence does not list as present |
-| `cast_declared_but_unseen` | a roster name no panel draws — the checklist creeping back in |
-| `cast_roster_missing` | the page declares no `cast` at all; the roster was recovered from its panels |
-| `panel_framing_flat` | 4+ consecutive panels holding exactly the same people |
-| `panel_view_unset` / `panel_view_unknown` | a panel placed in a space that does not say which way it looks |
-
-**A panel points at the geography, or cannot reach it.** A film frame resolves
-`camera_facing_direction` → the sub_location's matching `*_view` during the frames phase. A comic
-runs no frames phase, and its synthesised frames carried neither a sub_location nor a view: across
-three live issues, `camera_facing_direction` was present on **0 of 62, 0 of 62 and 0 of 53** frames.
-The page phase is handed the six directional views in its own context — `SUB_LOCATION GEOGRAPHY`,
-"place panels against fixtures these views describe" — and had nowhere to point back with, so the
-geography reached the prompt and never reached the graph.
-
-A panel now carries `view`, one of the six directions, naming the way it looks; the projection
-resolves it against the page's main location and stamps the same `camera_facing_direction` edge a
-film frame gets. Same room, two pictures: looking `north` in a shop puts the open front and the road
-beyond it in shot, looking `south` puts the mahogany back wall there — a difference knowable only
-from the geography, never from the character. A panel in no particular space needs no view, because
-forcing a direction on a close-up of a hand would invent geography rather than point at it.
-
-**A page floor the source cannot fill is a floor that gets padded.** `page_band()` was the only band
-here that never consulted source size: a 52-line pitch was held to an 18-page floor, told a complete
-story in 13 pages, and reached 18 by replaying five pages of its own middle. That was the band
-fighting the source, and padding was the compliant answer rather than a lapse. The floor is now
-clamped by the story's own size — roughly a page and a half per sequence — while the ceiling stays
-the format's. A replayed sequence is still dropped if one appears, and the issue then runs short,
-which reads as an honest page count rather than a padded one.
-
-## Run policy — freedom and scope drive the pipeline
-
-`creative_freedom` and `scope` are resolved into a `RunPolicy` (`storyatom/policy.py`) that
-changes pipeline behaviour, not just prompt text:
-
-| Knob | What it drives |
-|------|----------------|
-| `creative_freedom` | density multiplier, invention permissions, source authority, how wide a source window each excerpt resolves — and the directive text every agent reads |
-| `scope` | act shape, coverage mode, scene / beat / event **floors and ceilings**, continuation pass counts, per-scope role-prompt overlays |
-
-The resolved band is injected into every system prompt as a `RESOLVED RUN POLICY` block, so an
-agent sees the numbers it is held to. Source size can raise a floor but never a ceiling — a trailer
-cut from a long novel is still a trailer.
-
-**Ceilings are held by prompting and pipeline shape, never by deleting output.** The continuation
-loops stop asking once the ceiling is reached, and the band is stated as a binding contract the
-agent counts against before closing its JSON. Nothing truncates a returned list: overage is
-recorded as `beats_over_ceiling` / `events_over_ceiling` remarks and surfaces as scope drift, so a
-run that overshoots is visible rather than silently cut.
-
-**Freedom does not change sampling.** Every call runs at the same fixed temperature. Freedom is an
-instruction and these agents follow instructions; turning it into randomness would blur the
-directive rather than sharpen it.
-
-Scope is structural, not a token budget. The old `<100k tokens`-style guidance is gone; nothing
-measured it and no agent could act on it mid-scene.
-
-### Scope-specific prompt sets
-
-A scope may re-brief any agent for its medium via `agent_prompts/scope/<scope>/<role>.md`, appended
-to the base role prompt. Shipped overlays:
-
-- `comic/` — beat = page, event = panel, page-turn discipline, lettering and SFX
-- `trailer/` — scene = movement of the cut, beat = cut, withholding over coverage
-- `short-film/` — name the center, test every scene against it
-
-The per-call directives the pipeline appends are scope-aware too, via
-`ScopePolicy.segmentation_directive` and `.dialogue_directive`. This matters: a blanket "prefer
-over-segmentation, set `has_more` until the source is covered" is correct for a full feature and
-directly contradicts a trailer, which selects rather than covers. Likewise "block every spoken
-line" is right for a feature and wrong for a trailer, where a line is a stinger. For trailer scope,
-`has_more` means *another movement of the cut is needed*, not that source material remains.
-
-### Adherence
-
-`package` measures the finished graph against the band and writes `meta.scope_adherence` +
-`meta.continuity` into the graph, `status.json` (shown in the local UI), and `REPORT.md`.
-
-## Atmosphere
-
-Atmosphere is a first-class channel that cascades down the DAG (`agent_prompts/atmosphere_contract.md`):
+| full-feature | `scene_agent` | `beat_agent` | `evt_` | scene 16–120 · beat 5–20 · evt 2–6 |
+| feature-length | `scene_agent` | `beat_agent` | `evt_` | scene 24–70 · beat 5–14 · evt 2–5 |
+| short-film | `scene_agent` | `beat_agent` | `evt_` | scene 6–18 · beat 4–10 · evt 2–4 |
+| comic | `page_agent` | `panel_agent` | `panel_` | panel 3–7 |
+| trailer | `cuts_agent` | *(skipped)* | `cut_` | movement 4–8 · cut 20–40 |
+
+Bands govern **authored containers only**. There is no band on a lens, and `RunPolicy.band`
+raises if you ask for one — it has to be impossible to request, not merely discouraged. Note
+what the comic bands: panels, not pages. An issue is as long as what it has to say, and a
+page count taken from the format padded a short story and truncated a long one.
+
+A trailer skips wave 5 entirely rather than getting a stand-in. The scene → beat → frame
+cascade *manufactures chronology*, and a trailer exists to break it.
+
+---
+
+## The store, and why SQL rather than files
+
+v1 kept the graph in JSON files and coalesced them at the end. v1.5 keeps it in SQLite at
+`sandboxes/<project>/store.db`, and the markdown is a **projection** of the database rather
+than the other way round.
+
+Files could not answer the questions that turned out to matter:
+
+- *What did this node look like before the re-run?* Files overwrite. The store versions: a
+  re-run appends, the previous row stays with `is_current = 0`.
+- *Who wrote this field, and when?* Every field-level write leaves a `patches` row with its
+  author and its before-value. The audit trail is not a log beside the data; it is the data.
+- *Did a human edit survive the agent that owns this node running again?* This is the one
+  that decides whether conversational editing is real. `write_node` on an existing cid
+  supersedes it, and **every field named in the superseded version's `locked[]` is carried
+  forward unchanged**, over the top of whatever the re-running agent wrote. The agent is not
+  blocked; it is overruled, and the patch row says so. Without this, editing is theatre —
+  patch a node, re-run its wave, lose the edit. Nobody edits a document that forgets.
+- *What points at nothing?* `dangling()` is one query. In a file layout it was a graph walk
+  somebody had to remember to run.
+
+Four tables: `nodes`, `edges`, `patches`, `tags`. `fields` holds the agent's JSON exactly as
+it was returned. If an agent wrote a malformed cid, the store holds the malformed cid and the
+report names it.
+
+### The document map
+
+`map/<type>/<cid>.md` — one page per node, YAML frontmatter of the typed fields,
+`[[wikilinks]]` for every edge, then the prose body. Point Obsidian at it and the graph is a
+wiki you can walk.
+
+It is **read-only**. Editing the markdown does not flow back, because two write paths into
+one graph is two graphs. `ask` and `apply` are the write path.
 
 ```
-world.atmosphere    genre, tone, register, palette, light_signature,
-                    sound_signature, weather_baseline, season, sensory_motifs
-  scene.atmosphere  mood, weather, light, palette, sound, tone
-    beat.atmosphere light_state, weather, sound, mood_shift  (+ time_of_day)
-      frame.atmosphere  RESOLVED BY THE PIPELINE — narrower layer wins,
-                        with `inherited_from` recording which layer supplied each channel
+python -m storyatom map --project <id>
 ```
 
-Frames never author atmosphere, exactly as they never author cast blocking — that is what makes
-consecutive shots agree. Location descriptions and directional views stay a **neutral base state**;
-atmosphere overlays the set at frame time rather than being baked into it.
+### The id grammar, and the failure class it kills
 
-## Pacing
+Two identities per node. `guid` is a UUIDv7, belongs to the store, never appears in a prompt,
+and never changes. `cid` is the short readable handle — `cast_ren` — belongs to the declaring
+agent, appears in every prompt, and re-slugs on rename with `cid_history[]` keeping the old
+handle resolvable.
 
-Density says *how much*; pacing says *how it moves*, and the two are independent — a run can sit
-inside every band and still be a flat line. `storyatom/graph/pacing.py` maps `beat.tension.pace`
-onto an ordered slow→fast scale so rhythm is comparable beat to beat, then measures variance and
-trend and judges them against the scope's form.
-
-Each scope declares a `pacing_shape`: accelerating for a trailer, contrast for a short film, page
-rhythm for a comic, a wave for the features.
-
-**Rhythm is a whole-piece property, but beats are generated one scene per call, in parallel.** A
-call that only sees its own scene will run a self-contained arc, and if every scene does that the
-piece comes out flat no matter what the prompt says. `RunPolicy.position_brief(index, total)` maps
-each scene onto its movement of the act shape and states the pace and event density for that
-movement *relative to the rest of the piece* — a trailer's hook holds one image, its escalation
-compresses into montage runs, its button stops dead.
-
-```bash
-python scripts/judge_scope_fitness.py sandboxes/<project>
-```
-
-Scope adherence asks "is this the right size?". The judge asks "is this the right *kind of thing*?"
-— tone clarity, acceleration, montage, withholding and residue for a trailer; a declared center,
-concentration and contrast for a short. Checks that can only approximate the real property are
-marked `proxy` and reported as evidence rather than verdict.
-
-## Culture and dress
-
-Most of what a viewer sees is somebody wearing something, and until now the graph had nowhere to
-say what. The world phase could write an era, an atmosphere and a faction uniform; everything else
-a person had on was decided per character at enrich time out of era prose, so three people from one
-village came back in three unrelated idioms and a garment named in the source turned into the
-nearest lookalike from a neighbouring culture.
-
-`cultures[]` is a first-class entity list beside `factions` (`agent_prompts/culture_contract.md`,
-`storyatom/graph/culture.py`). The distinction is the useful part:
-
-| Channel | Answers | Example |
-|---------|---------|---------|
-| `culture` | what world you are **from** | waxed canvas, knotwork at cuff and hem, deck boots turned down |
-| `faction` | what body you are **in** | navy patrol cap, badge, duty boots — a mandate, issued |
-| `atmosphere` | how the piece is **shot** | sodium light, wet slate palette, late autumn |
-
-They stack: a guard wears the mandate cut by their own culture's hands, so `faction_attire` says
-the uniform is on today and `wardrobe.culture_id` says whose idiom it is made in.
+Three forms, and which applies is a property of the namespace rather than a choice:
 
 ```
-world.cultures[]        description, aesthetic{silhouette, palette, materials, motifs,
-                        ornament, craft, grooming, architecture},
-                        dress{everyday|labor|formal|ceremonial → the four wardrobe slots},
-                        codes[{marker, meaning}], customs[], taboos[]
-  cast.culture_ids[]    which of them this character is of
-    wardrobe.culture_id + culture_register   the idiom THIS state is dressed in
+<prefix>_<slug>              named      cast_ren · loc_harbour · thm_ledger_debt
+<prefix>_<NNNN>              ordinal    dlg_0042 · chr_0117 · scene_0012
+<prefix>_<owner>_<slug>      owned      state_ren_oilskin · mode_lantern_broken
+<prefix>_<owner cid>_<NNNN>  owned      frame_scene_0012_0001 · mov_chr_0031_0001
+                             sequence
 ```
 
-`dress` uses the same four slots the cast agent fills (`headware`/`top`/`bottoms`/`footware`), so a
-register reads into a state without translation. A register is a **rule, not an outfit** — "undyed
-linen, wrapped and pinned at the left shoulder, hem to mid-calf" — and phase 3 cuts the specific
-garment for a specific moment out of it. Membership is edged either way round (`cast.culture_ids`
-or `cultures[].members`), and a world declaring a single culture needs no edges at all: everyone
-inherits it.
+The fourth form exists because a bare ordinal cannot be minted by parallel calls that
+cannot see each other. Fourteen `frame_agent` calls, one per scene, each counted
+`frame_0001` upward from its own local counter; the store correctly read each re-used id
+as a new version, so 212 frames became 70 and `frame_0001` was written eleven times, with
+every call reporting no problems. An owned sequence is scoped to the one thing a blind
+call does know — its own target — and where the node lands in the finished piece became a
+field, `delivery_order`, because it was never something such a call could put in an id.
 
-The block reaches the calls that need it — cast enrich, where wardrobe is actually written, and
-location/prop enrich in a variant that carries materials, craft and architecture and none of the
-dress instruction. Culture is lasting, so it belongs in a location's neutral base state exactly as
-the architecture does; weather and light still do not.
+The owned form is the one worth arguing for. v1 had to state repeatedly, in prompt after
+prompt, that *a state belongs to one character* — and models put `state_oilskin` on the wrong
+person readily, because the name fit the moment. Under owner-scoping the id is
+`state_ren_oilskin`, and assigning it to `cast_sett` is **self-evidently wrong on sight**. No
+validator, no check. The convention does it.
 
-| Flag | Meaning |
-|------|---------|
-| `culture_without_dress` | values and history, no dress — worldbuilding no frame will show |
-| `culture_unworn` | no cast member belongs to it, so the piece never shows it |
-| `cast_without_culture` | in a multi-culture world, this character is dressed from era prose alone |
-| `wardrobe_culture_unknown` | a state points at a `cul_*` the world never declared |
-| `wardrobe_without_culture` | the idiom was supplied to the call and not used |
+Collisions disambiguate by meaning, never by counter: two characters called Ren become
+`cast_ren_harbourmaster` and `cast_ren_smith`, not `cast_ren_1` and `cast_ren_2`. A counter
+tells a later agent nothing and makes every downstream reference unreadable.
 
-Wearing **another** culture's dress is a story move, not an error — a disguise, an exile, a
-marriage, a uniform issued by somebody else's army — so a foreign `culture_id` passes and the
-state's `cause` says why.
+**One lens owns one namespace.** No two agents mint the same prefix, which is what makes a
+fully parallel wave safe — and it is what replaced v1's id-normalisation code, because there
+is nothing to reconcile.
 
-## Appearance states
+At wave 7 the same rule applies one level down: `blocking_agent` patches `position`,
+`atmosphere_agent` patches `light` and `weather`, `sfx_agent` patches `sound`,
+`state_tracker_agent` patches `state`. Disjoint fields, so four lenses patch the same frame
+node in parallel with no merge step.
 
-A state answers one question: **where in this story would this person visibly look different, and
-why?** It is not a wardrobe catalogue, and its count is not a quality signal — the cheapest way to
-raise "states per cast" is to invent appearances the story never shows.
+### `dlg_` and `dlgx_` are never merged
 
-Both failure modes are invisible to a count, so each state now carries a **`cause`**: the story
-moment that produces it. An event, a need, weather, a new day, a change in standing. If no moment
-can be named, the state does not exist.
+Under BALANCED and CREATIVE, `dlgx_agent` writes dialogue for scenes the source only
+narrated. Those lines live in their own namespace and the package layer may not flatten the
+two together. Collapse them and two things break at once: a STRICT run can no longer be
+checked by reading whether a namespace that should be empty is empty, and a coverage read
+counts invented lines as source coverage. Every rendered view marks an authored line as
+authored.
 
-| Flag | Meaning |
-|------|---------|
-| `cast_state_uncaused` | no story moment named — a wardrobe idea, not an appearance the piece will use |
-| `cast_state_duplicate_appearance` | wardrobe *and* hair match another state — two rows, one drawing |
+Under STRICT, wave 3.2 is **not called at all** — not called and returning nothing. It is the
+only wave a freedom tier gates, and the distinction matters: an agent that ran and chose to
+emit nothing is indistinguishable from one that ran and drifted.
 
-Hair counts as much as clothing: the pivotal image of one live source was the same qipao with the
-ribbon untied, which is a different drawing and a different beat. Comparing garments alone called
-that a duplicate.
+---
 
-Measured on one source, before and after:
+## Gates, and why 3.5 is the one that pays for itself
 
-| | cast | states | caused | notes |
-|---|---|---|---|---|
-| before | 6 | 16 | 0 | an unseen suitor in armour, court robes *and* a private-chambers robe; a servant "at rest" |
-| after | 6 | 8 | **8** | one state per character per moment the story actually shows |
+A run can stop after any wave. The gate that earns its interruption sits after **3.5**:
+roughly twenty calls sit above it, hundreds to thousands sit below it, and it is the last
+scope-independent point in the pipeline. Reviewing twenty calls before authorising two
+thousand is not a process bolted on — it is a seam the pipeline already has.
 
-Sixteen states described *less* of the story than eight, because two thirds of them were dressing
-characters for scenes that do not exist.
+**A gate that shows six registries and a good intention is not a gate.** So the payload
+carries four things a person can read in one sitting:
 
-**Cast is never omitted.** The world phase is the only one that declares cast, so a character left
-out cannot be recovered downstream — they vanish from the finished piece along with every moment
-that needed them. A cast member is anyone who *interacts with the story*: acts, is acted upon, is
-spoken to, delivers something, owns something, blocks something. A servant who carries one note is
-cast; a rival named but never seen is cast. Scope governs how much of the story is shown, never who
-exists in it — so no density band permits dropping one. Adding is the bounded direction: a character
-the source does not imply may be introduced only where the creative-freedom tier allows invention.
+- the wave's new nodes, as document-map pages
+- **the report** — `assistant_agent`'s cross-reading, which the gate *calls for* rather than
+  waits to receive, because `contradiction_agent` is retired and nothing else produces it
+- every pointer with no node at the other end
+- every stretch of source no extent claims
 
-## Continuity checks
+The report hunts six things and nothing else: dangling references, coordinate collisions,
+unclaimed source, timeline disagreements inside one lane, mis-tiered cast (an extra who
+spoke), and register conflicts between the aesthetic and visual readings.
 
-Deterministic, no LLM. Flags land on `frame.continuity_flags` and roll up into `meta.continuity`.
+Nothing in it is scored, ranked or thresholded. The next person to touch that file will want
+to fix its noise with a `severity: int`, and the reason not to is written at the top of it:
+**the filter is the directive.** Report a disagreement when acting on one reading rather than
+the other would change what gets drawn. A count is not a quality signal, and a rank invites a
+reader to stop partway down a list whose tail was never ordered by anything real.
 
-| Kind | Codes | Window |
-|------|-------|--------|
-| Geometric (`graph/staging.py`) | `eyeline_same_side`, `axis_crossed` | beat |
-| Appearance (`graph/continuity.py`) | `appearance_state_jump`, `appearance_age_jump`, `appearance_state_unknown`, `appearance_state_missing`, `appearance_state_age_mismatch`, `appearance_cast_unknown` | scene |
-| Props | `prop_state_flicker` | scene |
-| Atmosphere | `atmosphere_time_of_day_jump`, `atmosphere_weather_jump`, `atmosphere_light_jump` | scene |
+```powershell
+python -m storyatom gate --project <id> --wave 3.5            # read it
+python -m storyatom gate --project <id> --wave 3.5 --resume   # release it
+```
 
-Each check distinguishes intent from drift:
+Resuming is a file, not a flag: a run that stopped at a gate is a run somebody walks away
+from, and `gates/<wave>.json` records both what they were shown and that they said go.
 
-- A prop *changing* state between shots is the story happening; a prop oscillating is an error, so
-  only reversion is flagged.
-- A cast wardrobe change is legitimate when the beat declares it in `state_changes[]`.
-- An atmosphere change is legitimate when the beat declares that channel in its own `atmosphere`
-  overlay (or its `time_of_day`) — the prompt asks beats to bend the register, so a declared bend is
-  intent. Only an undeclared change is flagged, which means the overlay silently lapsed.
+---
+
+## Conversational editing
+
+The assistant sits outside the wave model and authors nothing. It has four tools over the
+store — `search` (structured, try it first), `grep` (text, returns coordinates), `link`
+(edges), `edit` (one field, one node, one call) — plus a propose/apply pair.
+
+`ask` resolves a sentence to a patch set and **applies nothing**. It prints what it would
+write, every other honest reading of the same sentence, and what a write there would reach:
+
+```powershell
+python -m storyatom ask --project <id> "cast_ren's coat is oilskin, not wool" \
+    --field material --value oilskin
+python -m storyatom apply --project <id> --patchset ask_0001
+```
+
+Three refusals hold, and they are the same refusal three times.
+
+**It never picks between readings for you.** Ambiguity is the normal condition of the input,
+so a proposal names every node that could satisfy the request and says which it would pick.
+`alternatives` are never silently dropped — the failure being guarded against is a confident
+resolution the person never learns was a choice.
+
+**It will not read a value out of your sentence.** `--value` and `--value-json` supply it
+explicitly. Without one, the proposal resolves the node and the field, every `after` is
+unresolved, and `apply` refuses. Deciding what "make her colder" means is the mechanical
+layer judging content.
+
+**It mints no ids.** Where something must exist that does not, the answer is a scoped re-run
+of the lens that owns that prefix.
+
+`apply` locks every field it writes and then marks the dependents stale — **marked, never
+cascaded**, so one adjective does not become two thousand calls. Stale is the one flag the
+mechanical layer sets, and it is only legitimate because it moves and reports rather than
+deciding.
+
+---
+
+## Model assignment
+
+**Strong where it is irreversible, cheap where it is constrained.** Model tier tracks
+decision authority; cost happens to fall the same way.
+
+| Wave | Agents | Tier | Why |
+|---|---|---|---|
+| 1 | aesthetic · visuals · cultures · species | grok 4.3 | irreversible ground, cultural nuance |
+| 2 | cast · location · prop | grok 4.3 | declaration is permanent; an omission cannot be recovered downstream |
+| 2.5 | dialogue | grok 4.3 | indirect-speech detection is the subtlest instruction in the system |
+| 3 | chrono · relation · faction · narrative · thematic · lore | grok 4.3 | interpretation, and declaration that is still irreversible |
+| **3.2** | dlgx | **DeepSeek V4** | composing inside a specification — see below |
+| 3.5 | arc · viewer · movement_action · states | grok 4.3 | judgment, and manner is judgment |
+| 4 | scene · cuts · page | grok 4.3 | scope adherence and act shape |
+| **5** | beat · panel | **DeepSeek V4** | elaborates a supplied event list under a band |
+| **6** | frame | **DeepSeek V4** | the most constrained call in the system and the largest fan-out |
+| 7 | blocking · atmosphere · sfx · state_tracker | grok 4.3 | a patch is small, but continuity across a chunk is judgment |
+
+Waves 5 and 6 are cheap because by then the agent is handed the entities, the geometry, the
+palette, the motion with its phases, the wardrobe and the dialogue ids. Everything the
+picture is *of* has been decided upstream; what is left is how to shoot it. That is where
+cost compounds, because a wave-6 call authors one to three frames for every event in its
+scene — an `evt_` is the unit of happening, a `frame_` is the unit of rendering, and under
+comic and trailer the multiplier is one because a panel and a shot are each already a
+single picture.
+
+Wave 3.2 is the same argument rather than an exception to it: `dlgx_agent` gets the speaker's
+four voice qualities and the whole dialogue extract as worked examples, so it is composing
+inside a specification, and its failure is legible by eye against that extract. Putting it
+there also pays the DeepSeek cache write that waves 5 and 6 used to pay cold — its payload is
+built to be a prefix of theirs.
+
+Wave 7 looks cheap and is not. And the reason entity work is not on the cheap tier is a live
+failure worth keeping in the file: on a Chinese setting with a photograph of a red
+crane-embroidered qipao, v1's DeepSeek enrich phase returned a **kimono** with tabi socks,
+geta and hakama, embroidered with peonies. Internally consistent, faithful to the prose's one
+loose use of the word "kimono", and contradicted by the picture. Waves 1 and 2 own exactly
+that class of decision now, and they are permanent.
+
+### Images are source, and nothing after wave 2 sees pixels
+
+Images supplied with a project ride in the payload at waves 1 and 2 and are read natively.
+Each lens reads only its own kind: a face is `cast_agent`'s, a street is `location_agent`'s,
+a garment is `cultures_agent`'s, grade and grain are `aesthetic_agent`'s. By 2.5 an image has
+become nodes, and `context.build` raises if images are passed to a later wave.
+
+This is what resolves the qipao case correctly, and it is also why the three DeepSeek waves
+are safe: DeepSeek rejects image parts outright, and all three sit well past the last wave
+that reads one.
+
+A model tier is a name, not a model id. `AgentSpec.model` carries `grok-4.3` or `deepseek-v4`
+and config resolves it to whatever is currently serving that tier, so retiring a model is one
+env var rather than an edit to twenty-nine agent specs.
+
+---
 
 ## Setup
 
 ```powershell
-cd "C:\Users\Nikoles\Documents\Story Atom\story atom"
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-copy .env.example .env   # if needed; fill keys
+copy .env.example .env   # then fill the keys
 ```
 
-Required env keys (see `.env.example`):
+Required env keys:
 
-- `XAI_API_KEY` — world / story / scenes / beats (`XAI_MODEL=grok-4.3`)
-- `DEEPSEEK_API` — frames (`DEEPSEEK_MODEL=deepseek-v4-flash`)
+- `XAI_API_KEY` — waves 1, 2, 2.5, 3, 3.5, 4 and 7 (`XAI_MODEL=grok-4.3`)
+- `DEEPSEEK_API` — waves 3.2, 5 and 6 (`DEEPSEEK_MODEL=deepseek-v4-flash`)
+
+A missing key stops the run before the first call, naming the variable to set. v1 fell back
+to the other provider here, which turned an unset env var into a run that finished, reported
+success, and had answered every DeepSeek wave on grok — a difference no artifact recorded.
 
 Never commit `.env`.
 
+---
+
+## CLI
+
+```powershell
+# Wave 0 — mechanical, no LLM
+python -m storyatom intake samples\short_story.txt --name blue-door
+
+# Waves 1..8, stopping at the 3.5 gate by default
+python -m storyatom run --project blue-door
+
+# Some waves only, in the order given
+python -m storyatom run --project blue-door --waves 4 5 6 7
+
+# Gate somewhere else, or nowhere
+python -m storyatom run --project blue-door --gate 1 3.5
+python -m storyatom run --project blue-door --gate none
+
+# Read a gate, then release it
+python -m storyatom gate --project blue-door --wave 3.5
+python -m storyatom gate --project blue-door --wave 3.5 --resume
+
+# Propose an edit; applies nothing
+python -m storyatom ask --project blue-door "cast_ren's coat is oilskin" --field material --value oilskin
+python -m storyatom apply --project blue-door --patchset ask_0001
+
+# Projections. Neither makes a call
+python -m storyatom map --project blue-door
+python -m storyatom package --project blue-door
+
+python -m storyatom status --project blue-door
+python -m storyatom usage  --project blue-door
+```
+
+`--freedom` and `--scope` are set at intake and read off the project afterwards; passing them
+to `run` overrides for that run. `--waves` is taken verbatim, including an order nobody would
+run on purpose — a name that is not a wave is reported rather than corrected.
+
+## Web service
+
+```powershell
+python -m storyatom serve
+# http://localhost:8787
+```
+
+Deliberately small: it is a way to look at a sandbox from a browser, not a second
+implementation of the pipeline. A run started through it goes through the same function the
+CLI calls.
+
+- `POST /v1/projects` multipart (`name`, `creative_freedom`, `scope`, `waves`, `gate`, `files`)
+- `GET /v1/projects` · `GET /v1/projects/{id}`
+- `GET /v1/projects/{id}/graph` — `project_graph.json`
+- `GET /v1/projects/{id}/map` · `GET /v1/projects/{id}/map/{type}/{cid}`
+- `GET /v1/projects/{id}/gates` · `GET /v1/projects/{id}/gates/{wave}`
+- `GET /v1/projects/{id}/wiki.pdf` · `GET /v1/projects/{id}/report`
+- `GET /v1/projects/{id}/usage` · `GET /health`
+
+Editing is not exposed over HTTP. `apply` requires a person approving a patch set by id, and
+a text box in front of that would be a write path in front of the approval it exists to
+require.
+
+---
+
 ## Usage & cost calculator
 
-Every LLM call stores **provider-reported** `prompt_tokens` / `completion_tokens` (plus DeepSeek cache hit/miss when present). Costs are computed in USD from published rates:
+Every call stores **provider-reported** `prompt_tokens` / `completion_tokens`, plus DeepSeek
+cache hit/miss where present. Costs are computed in USD from published rates:
 
 | Model | Input | Output |
 |-------|-------|--------|
@@ -512,30 +531,24 @@ Every LLM call stores **provider-reported** `prompt_tokens` / `completion_tokens
 | **grok-4.3** (long, ≥200k prompt) | $2.50 / 1M · cached $0.40 | $5.00 / 1M |
 | **deepseek-v4-flash** | cache hit $0.0028 / 1M · miss $0.14 / 1M | $0.28 / 1M |
 
-Artifacts:
-
-- `sandboxes/<id>/usage.json` — per-call tokens + cost, totals, by_provider / by_model / by_role
-- `REPORT.md` — includes usage summary after package
-- `status.json` → `usage_summary` for live UI
-
 ```powershell
-python -m storyatom usage --project <project_id>
-python -m storyatom usage --project <project_id> --recompute
-python -m storyatom usage --project <project_id> --json   # full usage.json after table
+python -m storyatom usage --project <id>
+python -m storyatom usage --project <id> --recompute
+python -m storyatom usage --project <id> --json
 # API: GET /v1/projects/{id}/usage
 ```
 
-The CLI prints an **invoice** (SKU totals for cache-hit input, uncached input, output, tools), a **by-model** table (input/output tokens + $), and a project grand total. `usage.json` → `invoice` holds every line item + `by_sku` rollups; `status.json` → `usage_summary.invoice_sku_totals` mirrors SKUs for the UI.
+The CLI prints an **invoice** — SKU totals for cache-hit input, uncached input, output and
+tools — a by-model table, and a grand total. `usage.json` → `invoice` holds every line item;
+`by_role` is keyed by agent name, so a wave's cost is the sum of its lens rows.
 
 ```text
-# example SKUs
 xai.grok-4.3.input.cache_hit
 xai.grok-4.3.input.uncached
 xai.grok-4.3.output
 deepseek.deepseek-v4-flash.input.cache_hit
 deepseek.deepseek-v4-flash.input.cache_miss
 deepseek.deepseek-v4-flash.output
-tool.web_search
 ```
 
 ### Where the prompt cache breaks
@@ -543,81 +556,78 @@ tool.web_search
 `usage.json` says what a run cost. It does not say what the run *could* have cost, because
 the expensive part is invisible to a token count: providers bill on a matching prefix, so a
 block that never changes across forty calls is still paid forty times if one per-call line
-sits in front of it. `scripts/audit_prompt_cache.py` measures that boundary.
+sits in front of it.
 
-```powershell
-python scripts/audit_prompt_cache.py                  # static — the stack every call re-sends
-python scripts/audit_prompt_cache.py sandboxes/<id>   # measured — a real run's prompt bundles
-```
+v1.5 makes that failure loud rather than measurable after the fact. Every call reports the
+`prefix_hash` of segments 1–8, every call of a fan-out must report the same one, and a
+mismatch **stops the run** — it is a bug in payload assembly, and there is no safe way to
+carry on with it. The symptom otherwise is nothing at all except the bill, forever, with
+nothing in any artifact to say what happened.
 
-Static mode needs no run and no key: it builds the real system prompts from
-`agent_prompts/` and prices the shared stack. Sandbox mode reads the `prompt_bundle.*.md`
-artifacts a run already writes, reconstructs what went on the wire, and reports per phase
-the true common prefix, which `##` block first diverges, and how many **stable bytes sit
-behind that break** — the recoverable number. Chars-per-token is calibrated against the
-provider's own `prompt_tokens` when `usage.json` is present, rather than assumed.
-
+`scripts/audit_prompt_cache.py` measures the boundary against a real run's prompt bundles.
 Findings and the ranked change list are in [`EFFICIENCY.md`](EFFICIENCY.md).
 
-**The prompt is ordered by how often each block changes**, most stable first, because that
-is what a provider bills on. The system message carries only run-stable text — shared
-stack, role prompt, schema example — and per-call instruction travels as a `CALL DIRECTIVE`
-block at the tail of the user message, declared binding in `context_contract.md`. A phase
-whose source grid is a coordinate slice rather than the whole grid sets
-`source_is_call_scoped=True`, so the slice moves behind the shared context instead of
-diverging on the user message's first line. Measured on eight frames-shaped calls, that
-took the cacheable prefix from 70% to 87% of the phase and cut stable-bytes-behind-the-break
-by two thirds.
+---
 
-**A response shape is not a graph shape.** `schemas/frames_response_example.json` shows the
-four keys the frames agent authors; `frames_graph_example.json` remains the contract for
-`normalize_*` and the wiki. The graph example demonstrated seventeen keys of which the
-pipeline overwrites eleven — 61% of the example was shape the model must not author, paid
-for on input and returned at output rates on the one phase where output dominates.
+## Sandbox layout
 
-## CLI
+Agents and scripts may write only under `sandboxes/<project_id>/`. `intake/raw/` is immutable
+after accept, and `SandboxProject.resolve` rejects any path that escapes the project root.
+`storyatom/sandbox/paths.py` names the layout for the CLI and the service; a few modules
+transcribe their own paths from contract §11 directly rather than importing them, on the
+grounds that §11 is the spec they answer to.
 
-```powershell
-# Full run (intake + pipeline)
-python -m storyatom run samples\short_story.txt --name blue-door --freedom balanced
-
-# Intake only, then run later
-python -m storyatom intake samples\short_story.txt --name blue-door
-python -m storyatom run --project blue-door
-
-# Ordered partial plan (omitted dependencies must already exist for an existing project)
-python -m storyatom run --project blue-door --phases scenes beats frames package
-
-# Rebuild graph + wiki without LLM
-python -m storyatom package --project <project_id>
-
-python -m storyatom status --project <project_id>
-python -m storyatom usage --project <project_id>
+```
+sandboxes/<project>/
+  store.db                     the source of truth
+  intake/manifest.json
+  intake/raw/                  immutable after accept
+  source/grid.json
+  source/grid.txt              fixed-width, the coordinate substrate
+  source/assets/
+  map/<type>/<cid>.md          the document-map projection (read-only)
+  agents/wave_<w>/<agent>/     prefix.md, one prompt + output + usage per call
+  agents/wave_<w>/<agent>/<scope>/   the same, per medium, at a wave the medium branches at
+  asks/<id>.json               a proposed patch set, awaiting a person
+  gates/<wave>.json            what somebody was shown, and whether they released it
+  graph/project_graph.json
+  wiki/project_wiki.pdf
+  status.json  usage.json  REPORT.md
 ```
 
-## Web intake
+Every call's prompt and its verbatim response are on disk. Segments 1–8 are written **once
+per agent** to `prefix.md`, because the prefix assertion has already proved they are
+byte-identical across the fan-out and four hundred copies of the manuscript would be storage
+spent restating it.
 
-```powershell
-python -m storyatom serve
-# open http://localhost:8787
-```
-
-API:
-
-- `POST /v1/projects` multipart (`name`, `creative_freedom`, `scope`, `phases`, `files`); `phases` is `full` or a comma-separated canonical phase plan
-- `GET /v1/projects` — project selection list
-- `GET /v1/projects/{id}`
-- `GET /v1/projects/{id}/graph`
-- `GET /v1/projects/{id}/story_atom` — plan alias of the coalesced graph
-- `GET /v1/projects/{id}/wiki.pdf`
-- `GET /health`
+One project holds every medium, so at a wave the medium branches at — waves 3 through 7 —
+each cut's calls land under a scope directory of their own. Waves 1, 2 and 2.5 stay
+unscoped: one call happened there, and a scope directory would claim four. A run that
+declared no `--scope` writes exactly the paths it always wrote. `scripts/run_scopes.py`
+ends a run by checking that no path was written by two media and saying so.
 
 ## Tests
 
 ```powershell
-python -m unittest discover -s tests -v
+python -m unittest discover -s tests
 ```
 
-## Sandbox layout
+No network. The wave-runner and CLI tests substitute the provider and nothing else — a test
+that mocked the store or the runner would prove only that the test agrees with itself.
 
-Agents and scripts may write only under `sandboxes/<project_id>/`. Intake `raw/` is immutable after accept. See plan / `storyatom/sandbox/paths.py` for fixed relative paths.
+## Where the design lives
+
+The design notes are vendored into the repo and are the source of truth the code answers to:
+
+- [`docs/v1.5_contract.md`](docs/v1.5_contract.md) — the binding interface spec
+- `agent_prompts/design/Pipeline_v1.5.md` — the constraints and the wave diagram
+- `agent_prompts/design/Architecture_v1.5.md` — the store, editing, gates
+- `agent_prompts/design/Context_Assembly_v1.5.md` — payload order, model tiers
+- `agent_prompts/design/Canon_and_Naming_v1.5.md` — ids, tags, the standing instruction
+- `agent_prompts/design/Agent_Roster_v1.5.md` — every agent, namespaces, fan-out
+- `agent_prompts/notes/<agent>.md` — the per-agent note each role prompt is written from
+
+Every agent note answers six questions, and the fourth is not optional: **the failure mode,
+named explicitly.** Naming *how this will go wrong while looking reasonable* is a stronger
+guardrail than a list of permissions, and it is the single most transferable idea v1
+produced.

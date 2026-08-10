@@ -1,0 +1,41 @@
+{
+  "nodes": [
+    {
+      "cid": "fac_pilots_company",
+      "tags": {
+        "wave": "3",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "faction_agent"
+      },
+      "name": "the Pilots' Company",
+      "aliases": ["the Company", "the pilots", "them", "the men with the wall"],
+      "purpose": "To hold the sole right to bring a vessel through the channel, and to keep that right by keeping the channel unreadable to anybody outside the Company.",
+      "structure": "Twelve seats, held for life, filled by vote of the remaining eleven. No head; the senior seat chairs and has no casting vote. Apprenticed pilots hold no seat and are not members.",
+      "members": [
+        {"id": "cast_sett", "rank": "seat, eleven years"},
+        {"id": "xtr_clerk_2", "rank": "apprenticed, no seat"}
+      ],
+      "cultures": ["cul_harbour_idiom"],
+      "attire": {
+        "headware": "the hard hat of the formal register, worn on Company business and at no other time",
+        "top": "the good dark coat, with the Company's four brass buttons replacing the horn ones",
+        "bottoms": "the formal register's dark trousers, unchanged",
+        "footware": "the everyday boots, blacked"
+      },
+      "insignia": "Four brass buttons in a square rather than a line, on the left breast. Worn only by seated members; an apprentice's coat has the button holes cut and left empty, which everyone on the quay can read at forty paces.",
+      "standing": "sanctioned",
+      "rivals": [],
+      "allies": [],
+      "territory": ["loc_harbour"],
+      "evidence": ["r0104-r0118", "r0456-r0470", "r0891-r0902"],
+      "kind": "stated",
+      "edges": [
+        {"to": "cast_sett", "type": "participates_in", "evidence": "the four buttons, named at r0459", "span": [456, 470]},
+        {"to": "loc_harbour", "type": "owns"}
+      ]
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}

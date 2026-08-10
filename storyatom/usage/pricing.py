@@ -1,8 +1,29 @@
 """Provider list prices (USD per 1M tokens) + billing-surface config.
 
-Defaults match official docs (verified against):
-  https://docs.x.ai/developers/pricing
+Rates are **per model id**, not per provider, and that is the whole point of the
+tables below. A single set of grok numbers silently prices `grok-4.5` at
+`grok-4.3`'s rates — a 60% under-report on every line of the invoice, with
+nothing anywhere to say so. The same holds for `deepseek-v4-pro` against
+`-flash`, where the gap is 3x. Switching a model is one env var, so mispricing a
+switched model has to be impossible rather than unlikely.
+
+An id the tables do not carry raises. That is deliberate and it is the same
+argument as everywhere else in this codebase: a number nobody can check is worse
+than a missing one, and a silently wrong invoice is the one artifact here whose
+wrongness never shows up in any output.
+
+Verified 2026-08-09 against the providers' own pages:
+  https://docs.x.ai/docs/models
   https://api-docs.deepseek.com/quick_start/pricing
+
+xAI applies its long-context tier to **every token in the request** once the
+prompt reaches the threshold — not just the tokens past it. `long_context` on a
+call record therefore switches the whole line, which is what `calculator` does.
+
+DeepSeek publishes no context tier: flat rates to a 1M window. Its pricing page
+carries a standing notice that rates will rise "in the near future, with a
+significant increase expected", so the verification date above is load-bearing
+rather than decorative.
 """
 
 from __future__ import annotations
@@ -32,9 +53,50 @@ def _s(name: str, default: str) -> str:
     return str(raw).strip().lower()
 
 
+class UnknownModelPrice(KeyError):
+    """No published rate for this model id, so no honest number can be produced.
+
+    Raised rather than defaulted. Defaulting is how `grok-4.5` gets billed at
+    `grok-4.3`'s prices: every figure downstream stays plausible, the invoice
+    balances against itself, and it is 60% wrong.
+    """
+
+
+# docs.x.ai/docs/models, verified 2026-08-09. Per 1M tokens.
+#   (short_in, short_cached, short_out, long_in, long_cached, long_out)
+# The long tier applies to EVERY token in a request whose prompt reaches the
+# threshold. At the cache hit rates this pipeline actually runs at — 95% cached —
+# `long_cached` is the number that decides the bill, so it is the one worth
+# getting right: it is double, not the headline input price.
+_GROK_TABLE: dict[str, tuple[float, float, float, float, float, float]] = {
+    "grok-4.3": (1.25, 0.20, 2.50, 2.50, 0.40, 5.00),
+    "grok-4.5": (2.00, 0.30, 6.00, 4.00, 0.60, 12.00),
+}
+
+# api-docs.deepseek.com/quick_start/pricing, verified 2026-08-09. Per 1M tokens.
+#   (cache_hit_in, cache_miss_in, out).  No context tier: flat to a 1M window.
+_DEEPSEEK_TABLE: dict[str, tuple[float, float, float]] = {
+    "deepseek-v4-flash": (0.0028, 0.14, 0.28),
+    "deepseek-v4-pro": (0.003625, 0.435, 0.87),
+}
+
+
+def _known(table: dict, model_id: str, provider: str) -> str:
+    """The table key for this id, or a refusal naming what is priced."""
+    key = (model_id or "").strip().lower()
+    if key in table:
+        return key
+    raise UnknownModelPrice(
+        f"no published {provider} price for {model_id!r}. Priced models: "
+        f"{', '.join(sorted(table))}. Add it to storyatom/usage/pricing.py with "
+        f"the date you read it off the provider's page, or set the rate env vars "
+        f"for this run — an unpriced model must not be billed at another's rates."
+    )
+
+
 @dataclass(frozen=True)
 class GrokRates:
-    """xAI grok-4.3 short/long context pricing (docs.x.ai)."""
+    """xAI short/long context pricing, per model id (docs.x.ai)."""
 
     model_id: str
     short_input_per_1m: float
@@ -47,21 +109,25 @@ class GrokRates:
 
     @classmethod
     def from_env(cls, model_id: str = "grok-4.3") -> "GrokRates":
+        si, sc, so, li, lc, lo = _GROK_TABLE[_known(_GROK_TABLE, model_id, "xAI")]
+        # The env vars override the table rather than replacing it, so a price
+        # change mid-month is one variable and not an edit — and the default a
+        # variable falls back to is THIS model's, never another's.
         return cls(
             model_id=model_id,
-            short_input_per_1m=_f("GROK_INPUT_USD_PER_1M", 1.25),
-            short_cached_input_per_1m=_f("GROK_CACHED_INPUT_USD_PER_1M", 0.20),
-            short_output_per_1m=_f("GROK_OUTPUT_USD_PER_1M", 2.50),
-            long_input_per_1m=_f("GROK_LONG_INPUT_USD_PER_1M", 2.50),
-            long_cached_input_per_1m=_f("GROK_LONG_CACHED_INPUT_USD_PER_1M", 0.40),
-            long_output_per_1m=_f("GROK_LONG_OUTPUT_USD_PER_1M", 5.00),
+            short_input_per_1m=_f("GROK_INPUT_USD_PER_1M", si),
+            short_cached_input_per_1m=_f("GROK_CACHED_INPUT_USD_PER_1M", sc),
+            short_output_per_1m=_f("GROK_OUTPUT_USD_PER_1M", so),
+            long_input_per_1m=_f("GROK_LONG_INPUT_USD_PER_1M", li),
+            long_cached_input_per_1m=_f("GROK_LONG_CACHED_INPUT_USD_PER_1M", lc),
+            long_output_per_1m=_f("GROK_LONG_OUTPUT_USD_PER_1M", lo),
             long_context_threshold=_i("GROK_LONG_CONTEXT_THRESHOLD", 200_000),
         )
 
 
 @dataclass(frozen=True)
 class DeepSeekRates:
-    """DeepSeek-V4-Flash pricing (api-docs.deepseek.com)."""
+    """DeepSeek pricing, per model id (api-docs.deepseek.com)."""
 
     model_id: str
     cache_hit_input_per_1m: float
@@ -70,11 +136,14 @@ class DeepSeekRates:
 
     @classmethod
     def from_env(cls, model_id: str = "deepseek-v4-flash") -> "DeepSeekRates":
+        hit, miss, out = _DEEPSEEK_TABLE[
+            _known(_DEEPSEEK_TABLE, model_id, "DeepSeek")
+        ]
         return cls(
             model_id=model_id,
-            cache_hit_input_per_1m=_f("DEEPSEEK_CACHE_HIT_INPUT_USD_PER_1M", 0.0028),
-            cache_miss_input_per_1m=_f("DEEPSEEK_CACHE_MISS_INPUT_USD_PER_1M", 0.14),
-            output_per_1m=_f("DEEPSEEK_OUTPUT_USD_PER_1M", 0.28),
+            cache_hit_input_per_1m=_f("DEEPSEEK_CACHE_HIT_INPUT_USD_PER_1M", hit),
+            cache_miss_input_per_1m=_f("DEEPSEEK_CACHE_MISS_INPUT_USD_PER_1M", miss),
+            output_per_1m=_f("DEEPSEEK_OUTPUT_USD_PER_1M", out),
         )
 
 

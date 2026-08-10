@@ -1,0 +1,90 @@
+{
+  "nodes": [
+    {
+      "cid": "panel_page_0021_0001",
+      "tags": {
+        "wave": "5",
+        "kind": "compose",
+        "scope": "comic",
+        "authored_by": "panel_agent"
+      },
+      "page_id": "page_0021",
+      "delivery_order": 1,
+      "size": "the top third, full width",
+      "shape": "wide",
+      "description": "The counting house from the door, both men small against the counter.",
+      "cast_age_state": [
+        "cast_ren at age_ren_grown in state_ren_walked_the_sea_wall",
+        "cast_sett at age_sett_grown in state_sett_good_coat"
+      ],
+      "prop_state": ["prop_ledger in mode_ledger_shut"],
+      "location": "subloc_harbour_countinghouse",
+      "source_events": ["chr_0031"],
+      "dialogue": [
+        {"id": "dlgx_chr_0031_0001", "lettering": "balloon"}
+      ],
+      "sfx_lettering": [],
+      "motion_phase": "mov_chr_0031_0001 anticipation",
+      "gutter_jump": "none",
+      "edges": [{"to": "page_0021", "type": "belongs_to"}]
+    },
+    {
+      "cid": "panel_page_0021_0002",
+      "tags": {
+        "wave": "5",
+        "kind": "compose",
+        "scope": "comic",
+        "authored_by": "panel_agent"
+      },
+      "page_id": "page_0021",
+      "delivery_order": 2,
+      "size": "the middle third, full width",
+      "shape": "wide",
+      "description": "The ledger alone on the counter, a hand still flat on its cover.",
+      "cast_age_state": ["cast_ren at age_ren_grown in state_ren_walked_the_sea_wall"],
+      "prop_state": ["prop_ledger in mode_ledger_shut"],
+      "location": "subloc_harbour_countinghouse",
+      "dialogue": [],
+      "sfx_lettering": ["a low THUD tucked against the counter's edge, small"],
+      "motion_phase": "mov_chr_0031_0001 execution",
+      "gutter_jump": "the crossing of the room; the reader supplies the walk",
+      "edges": [{"to": "page_0021", "type": "belongs_to"}]
+    },
+    {
+      "cid": "panel_page_0021_0003",
+      "tags": {
+        "wave": "5",
+        "kind": "compose",
+        "scope": "comic",
+        "authored_by": "panel_agent"
+      },
+      "page_id": "page_0021",
+      "delivery_order": 3,
+      "size": "the bottom third, full width",
+      "shape": "bleed",
+      "description": "Sett's face turned away, the door behind him already open.",
+      "cast_age_state": ["cast_sett at age_sett_grown in state_sett_good_coat"],
+      "prop_state": [],
+      "location": "subloc_harbour_countinghouse",
+      "source_events": ["chr_0033"],
+      "dialogue": [
+        {"id": "dlg_0042", "lettering": "whisper"}
+      ],
+      "sfx_lettering": [],
+      "motion_phase": "mov_chr_0031_0001 aftermath",
+      "gutter_jump": "the refusal itself; two panels, and the reader supplies the answer",
+      "edges": [
+        {"to": "page_0021", "type": "belongs_to"},
+        {
+          "to": "chr_0033",
+          "type": "cites",
+          "evidence": "he is already at the door when he answers",
+          "span": [430, 441]
+        },
+        {"to": "dlg_0042", "type": "delivers"}
+      ]
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}

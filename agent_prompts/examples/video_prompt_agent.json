@@ -1,0 +1,15 @@
+{
+  "patches": [
+    {
+      "cid": "video_frame_scene_0001_0001",
+      "field": "video_prompt",
+      "value": "video_prompt container=scene_0001 frames=2 duration_s=4.00 clip_s=2.00 max_group_s=10.00 groups=1\n\ngroup=1 continuous=true t=0.00-4.00s duration_s=4.00 frames=2\nframes=frame_scene_0001_0001,frame_scene_0001_0002 delivery=1-2\ndlg=dlg_0001\nlocation=loc_harbour\ncondition=—\ncamera_shot=medium|level|orb_060\ncontinuous_ok=true\nenter_transition=open\n\n  t=0.00-2.00s clip_s=2.00 frame=frame_scene_0001_0001 delivery=1 dlg=dlg_0001\n  continuous_with_prev=false\n  camera_shot=medium|level|orb_060\n  location_from=— location_to=loc_harbour\n  condition_from=— condition_to=—\n  transition=open\n  event=Ren sets a hand on the ledger.\n  motion=hand settles on the cover\n  movements\n    mov_chr_0001_0001 kind=action\n      actors=cast_ren\n      description=Ren sets a hand on the ledger cover.\n      performance=Slow, final, no flourish.\n      phases\n        anticipation=Hand lifts above the cover.\n        execution=Palm settles on the leather.\n        aftermath=Fingers still; weight on the book.\n  composition\n  Ren over the counter.\n  atmosphere\n    light=hour=late afternoon; light=grey window light\n    weather=weather=fine rain on the glass\n  sound\n    ambience=harbour rain\n    perspective=close on the ledger\n  dialogue\n    Ren: Close the ledger.\n"
+    },
+    {
+      "cid": "video_frame_scene_0001_0002",
+      "field": "video_prompt",
+      "value": "video_prompt container=scene_0001 frames=2 duration_s=4.00 clip_s=2.00 max_group_s=10.00 groups=1\n\ngroup=1 continuous=true t=0.00-4.00s duration_s=4.00 frames=2\nframes=frame_scene_0001_0001,frame_scene_0001_0002 delivery=1-2\ndlg=dlg_0001\nlocation=loc_harbour\ncondition=—\ncamera_shot=medium|level|orb_060\ncontinuous_ok=true\nenter_transition=open\n\n  t=0.00-2.00s clip_s=2.00 frame=frame_scene_0001_0001 delivery=1 dlg=dlg_0001\n  continuous_with_prev=false\n  camera_shot=medium|level|orb_060\n  location_from=— location_to=loc_harbour\n  condition_from=— condition_to=—\n  transition=open\n  event=Ren sets a hand on the ledger.\n  motion=hand settles on the cover\n  movements\n    mov_chr_0001_0001 kind=action\n      actors=cast_ren\n      description=Ren sets a hand on the ledger cover.\n      performance=Slow, final, no flourish.\n      phases\n        anticipation=Hand lifts above the cover.\n        execution=Palm settles on the leather.\n        aftermath=Fingers still; weight on the book.\n  composition\n  Ren over the counter.\n  atmosphere\n    light=hour=late afternoon; light=grey window light\n    weather=weather=fine rain on the glass\n  sound\n    ambience=harbour rain\n    perspective=close on the ledger\n  dialogue\n    Ren: Close the ledger.\n"
+    }
+  ],
+  "has_more": false
+}

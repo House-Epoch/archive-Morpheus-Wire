@@ -1,0 +1,113 @@
+{
+  "nodes": [
+    {
+      "cid": "dlgx_chr_0031_0001",
+      "tags": {
+        "wave": "3.2",
+        "kind": "compose",
+        "scope": "full-feature",
+        "authored_by": "dlgx_agent",
+        "freedom": "balanced"
+      },
+      "speaker": "cast_ren",
+      "addressee": ["cast_sett"],
+      "text": "Eleven years.",
+      "chr_id": "chr_0031",
+      "exchange": 7,
+      "seq": 2,
+      "mode": "spoken",
+      "delivery": "quieter than his baseline and slower, laid down between the two quoted lines rather than over either of them",
+      "freedom": "balanced",
+      "evidence": ["r0425-r0428"],
+      "warrant": "The prose says he set the book down and named the number of years before Sett answered. It gives the number and does not give the line."
+    },
+    {
+      "cid": "dlgx_chr_0032_0001",
+      "tags": {
+        "wave": "3.2",
+        "kind": "compose",
+        "scope": "full-feature",
+        "authored_by": "dlgx_agent",
+        "freedom": "balanced"
+      },
+      "speaker": "cast_sett",
+      "addressee": ["cast_ren"],
+      "text": "I know what it is.",
+      "chr_id": "chr_0032",
+      "exchange": 7,
+      "seq": 3,
+      "mode": "spoken",
+      "delivery": "flat and fast, cutting in before the number has finished landing — a departure from his baseline, which trails",
+      "freedom": "balanced",
+      "evidence": ["r0429"],
+      "warrant": "The prose says he did not need to be told, immediately before the line it does quote."
+    },
+    {
+      "cid": "dlgx_chr_0032_0002",
+      "tags": {
+        "wave": "3.2",
+        "kind": "compose",
+        "scope": "full-feature",
+        "authored_by": "dlgx_agent",
+        "freedom": "balanced"
+      },
+      "speaker": "cast_ren",
+      "addressee": [],
+      "text": "He had not meant to say the number out loud.",
+      "chr_id": "chr_0032",
+      "exchange": 7,
+      "seq": 4,
+      "mode": "interior",
+      "delivery": "unspoken, level, the same flatness turned inward",
+      "freedom": "balanced",
+      "evidence": ["r0430"],
+      "warrant": "The prose reports that he regretted it as soon as it was out, in narration the extract already carries as dlg_0043's position but does not quote as a thought."
+    },
+    {
+      "cid": "dlgx_chr_0032_0003",
+      "tags": {
+        "wave": "3.2",
+        "kind": "compose",
+        "scope": "full-feature",
+        "authored_by": "dlgx_agent",
+        "freedom": "balanced"
+      },
+      "speaker": "cast_sett",
+      "addressee": ["cast_ren"],
+      "text": "Then put it back on the shelf.",
+      "chr_id": "chr_0032",
+      "exchange": 7,
+      "seq": 5,
+      "mode": "spoken",
+      "delivery": "the same flatness, one beat later than his baseline, said to the book rather than to Ren",
+      "rewords": "dlg_0044",
+      "freedom": "balanced",
+      "evidence": ["r0431-r0432"],
+      "warrant": "dlg_0044 is quoted, and it is written prose rather than speech — Sett's declared delivery is clipped and takes no subordinate clauses. The meaning is held exactly and the sentence is cut to his shape. dlg_0044 itself is untouched and stands where it is."
+    },
+    {
+      "cid": "dlgx_chr_0033_0001",
+      "tags": {
+        "wave": "3.2",
+        "kind": "compose",
+        "scope": "full-feature",
+        "authored_by": "dlgx_agent",
+        "freedom": "balanced"
+      },
+      "speaker": "xtr_quay_caller_1",
+      "addressee": [],
+      "text": "Last of it! Last of it!",
+      "chr_id": "chr_0033",
+      "exchange": 8,
+      "seq": 1,
+      "mode": "spoken",
+      "ambient": true,
+      "delivery": "pitched over the crowd, twice, the second already turning away",
+      "freedom": "balanced",
+      "evidence": ["r0433-r0436"],
+      "warrant": "xtr_quay_caller_1 is declared on the quay out of crd_quay_evening, and the source has the stalls closing across this whole stretch. The line carries nothing: delete it and the scene is the same story."
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}

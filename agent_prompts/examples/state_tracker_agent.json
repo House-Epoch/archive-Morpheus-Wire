@@ -1,0 +1,74 @@
+{
+  "patches": [
+    {
+      "cid": "frame_scene_0012_0001",
+      "field": "state",
+      "value": {
+        "subject_states": [
+          {"cast_id": "cast_ren", "age_id": "age_ren_adult", "state_id": "state_ren_walked_the_sea_wall"}
+        ],
+        "prop_states": [
+          {"prop_id": "prop_ledger", "mode_id": "mode_ledger_shut"}
+        ],
+        "carried": ["prop_ledger leaves cast_ren's person in this frame and is on the counter from here on"],
+        "chunk": {
+          "entry_states": [
+            "cast_ren at age_ren_adult in state_ren_walked_the_sea_wall, carrying prop_ledger under the oilskin",
+            "cast_sett at age_sett_grown in state_sett_good_coat, carrying nothing",
+            "xtr_clerk_2 in the formal register's coat, ink to the second knuckle",
+            "prop_ledger in mode_ledger_shut"
+          ],
+          "changes": [
+            {
+              "frame": "frame_scene_0012_0001",
+              "what": "prop_ledger passes from carried to set down; it does not change mode",
+              "before": "mode_ledger_shut, carried by cast_ren",
+              "after": "mode_ledger_shut, on the counter under cast_ren's hand",
+              "cause": "mov_chr_0031_0001"
+            },
+            {
+              "frame": "frame_scene_0012_0004",
+              "what": "prop_ledger is carried again, under the near arm rather than under the oilskin",
+              "before": "mode_ledger_shut, on the counter",
+              "after": "mode_ledger_shut, carried by cast_ren",
+              "cause": "mov_chr_0033_0001"
+            }
+          ],
+          "continuity_from": "scene_0011 put Ren in the full weather, so he enters soaked at the shoulders and the oilskin is still stiff with it. Sett has been indoors the whole time and is dry, which is the visible difference between them for the whole chunk."
+        }
+      }
+    },
+    {
+      "cid": "frame_scene_0012_0002",
+      "field": "state",
+      "value": {
+        "subject_states": [
+          {"cast_id": "cast_sett", "age_id": "age_sett_grown", "state_id": "state_sett_good_coat"}
+        ],
+        "prop_states": [],
+        "carried": []
+      }
+    },
+    {
+      "cid": "frame_scene_0012_0004",
+      "field": "state",
+      "value": {
+        "subject_states": [
+          {"cast_id": "cast_ren", "age_id": "age_ren_adult", "state_id": "state_ren_walked_the_sea_wall"}
+        ],
+        "prop_states": [
+          {"prop_id": "prop_ledger", "mode_id": "mode_ledger_shut"}
+        ],
+        "carried": ["prop_ledger clamped under cast_ren's near arm"],
+        "chunk": {
+          "exit_states": [
+            "cast_ren at age_ren_adult in state_ren_walked_the_sea_wall, drying rather than soaked, carrying prop_ledger",
+            "cast_sett at age_sett_grown in state_sett_good_coat, unchanged from entry",
+            "prop_ledger in mode_ledger_shut — it is never opened in this chunk and the next one must not open on it open"
+          ]
+        }
+      }
+    }
+  ],
+  "has_more": false
+}

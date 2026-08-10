@@ -1,0 +1,60 @@
+{
+  "logline": "A harbourmaster who has kept an exact account of a debt for eleven years is finally in a position to call it in, and discovers that collecting is the one thing he cannot make himself do.",
+  "time_span": "Six days in the present lane, against a single night twenty years back that the piece returns to three times.",
+  "genre": "A chamber drama in a working port — procedural in its surface, moral in its argument.",
+  "nodes": [
+    {
+      "cid": "nar_the_ledger",
+      "tags": {
+        "wave": "3",
+        "kind": "compose",
+        "scope": "full-feature",
+        "authored_by": "narrative_agent"
+      },
+      "title": "the ledger",
+      "spine": "The book exists from the first page and is not opened until the last quarter. It starts as an object on a shelf that one man keeps and another man knows about, becomes a thing that can be set down on a counter as a threat, and ends as a thing set down and walked away from. The thread is not about whether the debt is paid — it is about what it costs to be the only person who has been keeping count.",
+      "events": [[412, 437], [891, 940], [1204, 1219], [1655, 1702]],
+      "dialogue": ["dlg_0041", "dlg_0042", "dlg_0088"],
+      "principals": ["cast_ren", "cast_sett"],
+      "themes": ["what a debt is for", "the cost of being the one who remembers"],
+      "resolution": "resolved"
+    },
+    {
+      "cid": "ke_ledger_refused",
+      "tags": {
+        "wave": "3",
+        "kind": "compose",
+        "scope": "full-feature",
+        "authored_by": "narrative_agent"
+      },
+      "extent": [412, 437],
+      "dialogue": ["dlg_0041", "dlg_0042"],
+      "weight": "The hinge of the piece. Everything before it is Ren deciding to do this and everything after is him living with having not done it.",
+      "narratives": ["nar_the_ledger"],
+      "why": "The offer is made and refused in nine rows without either man naming what is being offered. It is the only moment where both of them are in a position to end it and neither does, and the piece cannot be compressed past it without becoming a different piece.",
+      "edges": [{"to": "nar_the_ledger", "type": "belongs_to"}]
+    },
+    {
+      "cid": "cfl_debt_called_in",
+      "tags": {
+        "wave": "3",
+        "kind": "compose",
+        "scope": "full-feature",
+        "authored_by": "narrative_agent"
+      },
+      "name": "the debt, and whether it is ever called",
+      "between": ["cast_ren", "cast_sett"],
+      "kind": "interpersonal",
+      "over": "prop_ledger",
+      "stakes": {
+        "cast_ren": "If he calls it he is the man who called it, in a place where that is the one thing a person is remembered for. If he does not, he has spent eleven years keeping a record for nothing, which is the reading he cannot survive.",
+        "cast_sett": "The seat, which is held for life and lost for cause. A called debt is cause."
+      },
+      "escalations": [[412, 437], "dlg_0088", [1204, 1219], [1655, 1702]],
+      "resolution": "It ends without being called. Ren lifts his hand off the book and leaves it shut on the counter, and the piece is clear that this is a choice rather than a failure of nerve.",
+      "edges": [{"to": "nar_the_ledger", "type": "belongs_to"}]
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}
