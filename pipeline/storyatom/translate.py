@@ -1730,6 +1730,7 @@ def _scene_nodes(
     prop_ids: set[str],
     dialogue_ids: set[str],
     narrative_ids: set[str],
+    sublocation_ids: set[str] | None = None,
 ) -> list[SceneNode]:
     event_spans = [
         (
@@ -1790,11 +1791,32 @@ def _scene_nodes(
                 cast_ids=_entity_cast_ids(entities, cast_ids),
                 location_ids=_entity_main_location_ids(entities, location_ids),
                 prop_ids=_entity_prop_ids(entities, prop_ids),
-                dialogue_ids=[
-                    dialogue_id
-                    for dialogue_id, span in dialogue_spans
-                    if dialogue_id in dialogue_ids and _overlaps(span, scene_span)
+                # A v1.5 scene cites chronicle rows; its sub-spaces and spoken
+                # lines are stated there rather than on the scene, and the span
+                # overlap below finds nothing when the scene carries no excerpt.
+                sublocation_ids=[
+                    sid
+                    for sid in (
+                        _safe_id(value, "subloc_")
+                        for value in (item.get("sublocations") or [])
+                    )
+                    if sid in (sublocation_ids or set())
                 ],
+                dialogue_ids=list(
+                    dict.fromkeys(
+                        [
+                            dialogue_id
+                            for dialogue_id, span in dialogue_spans
+                            if dialogue_id in dialogue_ids
+                            and _overlaps(span, scene_span)
+                        ]
+                        + [
+                            str(value)
+                            for value in (item.get("dialogue") or [])
+                            if str(value) in dialogue_ids
+                        ]
+                    )
+                ),
                 narrative_id=next((value for value in narratives if value in narrative_ids), ""),
             )
         )
@@ -1843,6 +1865,7 @@ def translate_stage1(
         prop_ids={item.prop_id for item in prop_nodes},
         dialogue_ids={item.dialogue_id for item in dialogue},
         narrative_ids={item.narrative_id for item in story_node.narratives},
+        sublocation_ids={item.location_id for item in sublocation_nodes},
     )
 
     if existing_graph is not None:
@@ -2064,6 +2087,9 @@ def translate_stage3(
     prop_ids = {item.prop_id for item in graph.props}
     location_ids = {item.location_id for item in graph.locations}
     dialogue_ids = {item.dialogue_id for item in graph.dialogue}
+    # BeatNode.sublocation_id is validated against the graph's sublocations, so
+    # an id read off an event must be checked before it is bound.
+    known_sublocation_ids = {item.location_id for item in graph.sublocations}
     dialogue_spans = [(dialogue_id, span) for dialogue_id, span, _ in _dialogue_ranges(story)]
     extra_dialogue: list[DialogueLine] = []
 
@@ -2089,6 +2115,7 @@ def translate_stage3(
             prop_ids=prop_ids,
             dialogue_ids=dialogue_ids,
             narrative_ids={item.narrative_id for item in graph.story.narratives},
+            sublocation_ids=known_sublocation_ids,
         )
     scene_order = {item.scene_id: item.ordinal for item in scenes}
     beats: list[BeatNode] = []
@@ -2252,6 +2279,15 @@ def translate_stage3(
                 sublocation_id = _event_space_sublocation(event)
                 if sublocation_id:
                     break
+            if not sublocation_id:
+                # v1.5 events name the space directly rather than nesting it
+                # under exterior/interior.sub_location, so the legacy probe
+                # above found nothing on any beat.
+                for event in events:
+                    space = str(event.get("location") or "").strip()
+                    if space in known_sublocation_ids:
+                        sublocation_id = space
+                        break
 
             # Blank event descriptions must not win the slot: initial_action
             # takes descriptions[0] and resolving_action descriptions[-1], so an
@@ -2552,6 +2588,16 @@ def translate_stage3(
                                 shot.get("time_of_day") or item.get("time_of_day") or ""
                             ).strip(),
                             atmosphere=frame_atmosphere,
+                            # The degree the shot faces IS the environment
+                            # reference: media_runtime resolves this to that
+                            # single camera view's asset and hands the model
+                            # the one correct cell instead of the contact-sheet
+                            # grid plate (six viewpoints, separator bands and
+                            # baked corner labels). SA states the token on
+                            # every frame and it was going nowhere.
+                            selected_location_view_ids=(
+                                [sa_view] if sa_view.startswith(("rad_", "orb_")) else []
+                            ),
                             image_prompt=image_prompt,
                         )
                     )

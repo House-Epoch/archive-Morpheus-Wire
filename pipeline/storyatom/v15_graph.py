@@ -797,18 +797,31 @@ def project_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
         event_ids = [str(e) for e in (item.get("events") or []) if e]
         cast_present = list(item.get("cast_present") or [])
         location = item.get("location")
-        # Recover cast/location from chronology participants when scene omits them.
-        if not cast_present or not location:
-            for eid in event_ids:
-                chr_node = chr_by_id.get(eid)
-                if not chr_node:
-                    continue
-                for part in chr_node.get("participants") or []:
-                    pref = str(part)
-                    if pref.startswith("cast_") and pref not in cast_present:
-                        cast_present.append(pref)
-                    if pref.startswith("loc_") and not location:
-                        location = pref
+        # A v1.5 scene cites chronicle rows and states nothing else itself, so
+        # its props, its sub-spaces and its spoken lines all live on the chr_
+        # participants/dialogue. Harvesting only cast_ and loc_ left every
+        # scene with no prop_ids, no sublocation_ids and no dialogue_ids.
+        props_present = list(item.get("props_present") or [])
+        sublocations: list[str] = []
+        dialogue_ids = list(item.get("dialogue") or [])
+        for eid in event_ids:
+            chr_node = chr_by_id.get(eid)
+            if not chr_node:
+                continue
+            for part in chr_node.get("participants") or []:
+                pref = str(part)
+                if pref.startswith("cast_") and pref not in cast_present:
+                    cast_present.append(pref)
+                elif pref.startswith("loc_") and not location:
+                    location = pref
+                elif pref.startswith("prop_") and pref not in props_present:
+                    props_present.append(pref)
+                elif pref.startswith("subloc_") and pref not in sublocations:
+                    sublocations.append(pref)
+            for did in chr_node.get("dialogue") or []:
+                text = str(did)
+                if text.startswith(("dlg_", "dlgx_")) and text not in dialogue_ids:
+                    dialogue_ids.append(text)
         summary = str(item.get("summary") or "").strip()
         act = str(item.get("act_position") or "").strip()
         if not summary and act:
@@ -822,13 +835,16 @@ def project_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
                 "events": event_ids,
                 "location": location,
                 "cast_present": cast_present,
-                "props_present": item.get("props_present") or [],
-                "dialogue": item.get("dialogue") or [],
+                "props_present": props_present,
+                "dialogue": dialogue_ids,
+                "sublocations": sublocations,
                 "narratives": item.get("narratives") or [],
                 # Explicit entity bag for translate._scene_nodes
                 "entities": {
                     "cast": cast_present,
                     "locations": [location] if location else [],
+                    "props": props_present,
+                    "sublocations": sublocations,
                 },
                 "narrative_edges": item.get("narratives") or [],
             }
