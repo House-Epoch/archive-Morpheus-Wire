@@ -2362,6 +2362,7 @@ def translate_stage3(
                 dialogue_by_id[item_dlg.dialogue_id] = item_dlg
             used_frame_ids: set[str] = {frame.frame_id for frame in frames}
             if shot_frames:
+                shot_sfx_cues: list[str] = []
                 for frame_index, shot in enumerate(shot_frames, start=1):
                     # Stable unique id: prefer explicit id/frame_id. Never use
                     # event_id alone — multiple shots share one event id.
@@ -2547,15 +2548,27 @@ def translate_stage3(
                         dialogue_by_id=dialogue_by_id,
                     )
                     panel_lettering.append((frame_id, frame_lettering))
+                    for cue in shot.get("sfx_lettering") or []:
+                        text = str(cue or "").strip()
+                        if text and text not in shot_sfx_cues:
+                            shot_sfx_cues.append(text)
                     # Panel size/shape are part of comic blocking prose.
                     panel_size = str(shot.get("size") or "").strip()
                     panel_shape = str(shot.get("shape") or "").strip()
-                    image_prompt = str(
-                        shot.get("shot_description")
-                        or shot.get("description")
-                        or shot.get("composition")
-                        or ""
-                    ).strip()
+                    # Story Atom's package_agent assembles the prompt it intends
+                    # this picture to be drawn from -- composition, focus,
+                    # staging, the aesthetic register and its restraint clauses
+                    # -- on the wave-8 image_ leaf. Prefer it over re-composing
+                    # shot/angle/view + composition here, which dropped the
+                    # register and the restraint entirely.
+                    image_prompt = str(shot.get("packaged_prompt") or "").strip()
+                    if not image_prompt:
+                        image_prompt = str(
+                            shot.get("shot_description")
+                            or shot.get("description")
+                            or shot.get("composition")
+                            or ""
+                        ).strip()
                     if panel_size or panel_shape:
                         geom = ", ".join(bit for bit in (panel_size, panel_shape) if bit)
                         if image_prompt and geom:
@@ -2662,6 +2675,10 @@ def translate_stage3(
                         # panel, and the page was drawn with its dialogue
                         # guessed onto the first frame.
                         "dialogue_map": [],
+                        # Panel sfx lettering is the page's onomatopoeia: SA
+                        # authors it per panel and it reached the panel row and
+                        # stopped there, so no THUD or crash was ever lettered.
+                        "onomatopoeia": [],
                         "panels": 0,
                     },
                 )
@@ -2675,6 +2692,9 @@ def translate_stage3(
                         {"panel": panel, "frame_id": frame_id, **row} for row in rows
                     )
                 page["panels"] += len(panel_lettering)
+                for cue in shot_sfx_cues:
+                    if cue not in page["onomatopoeia"]:
+                        page["onomatopoeia"].append(cue)
                 page["beat_ids"].append(beat_id)
                 page["frame_ids"].extend(frame.frame_id for frame in beat_frames)
 
@@ -2758,6 +2778,7 @@ def translate_stage3(
                     beat_ids=list(page["beat_ids"]),
                     frame_ids=list(dict.fromkeys(page["frame_ids"])),
                     dialogue_map=list(page["dialogue_map"]),
+                    onomatopoeia_cues=list(page["onomatopoeia"]),
                 )
                 for number, page in sorted(pages_by_number.items())
             ],
