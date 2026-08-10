@@ -1185,11 +1185,23 @@ class EnsemblePipeline:
                 f"stderr tail: {result.stderr_tail.strip() or '(empty)'}"
             )
         translated = translate_stage4(result.sandbox_dir, graph)
+        # Film/trailer need frame records. Comic pictures are panels (projected
+        # as frames) or page geometry — empty frames with authored pages is OK.
+        from pipeline.storyatom.adapter import (
+            project_scope as _sa_project_scope,
+            scope_authors_film_frames,
+            scope_authors_pages,
+        )
+
+        sa_scope = _sa_project_scope(self.project_dir, self.config)
         if translated.beats and not translated.frames:
-            raise StoryAtomError(
-                "story-atom stage 4 completed without authored frame records; "
-                "refusing to continue with synthetic camera slots"
-            )
+            if scope_authors_pages(sa_scope) and translated.pages:
+                pass  # comic: pages carry panel lettering without film frames
+            elif scope_authors_film_frames(sa_scope) or not translated.pages:
+                raise StoryAtomError(
+                    "story-atom stage 4 completed without authored frame records; "
+                    "refusing to continue with synthetic camera slots"
+                )
         spatial_world = translated.spatial_world
         if prior_spatial.status == "built" and prior_spatial.construct_ref_map:
             spatial_world = prior_spatial

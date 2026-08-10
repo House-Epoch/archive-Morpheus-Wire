@@ -68,6 +68,7 @@ def _make_project(
     source_files: list[str] | None = None,
     project_name: str = "Blue Door",
     with_pitch: bool = True,
+    scope: str = "film",
 ) -> Path:
     project = tmp_path / "proj"
     source_dir = project / "source_files"
@@ -78,7 +79,7 @@ def _make_project(
         "projectName": project_name,
         "projectId": "blue_door_001",
         "creativeFreedom": "balanced",
-        "projectScope": "film",
+        "projectScope": scope,
         "mediaStyle": "live_clear",
         "sourceFiles": (
             source_files if source_files is not None else ["source_files/pitch.md"]
@@ -222,6 +223,8 @@ def test_run_stage3_requires_stage1_sandbox(
 def test_run_stage_video_invokes_wave_9_only(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from pipeline.storyatom.adapter import StoryAtomStageError
+
     project = _make_project(tmp_path)
     sandbox = sandbox_root(project) / "blue_door_001"
     (sandbox / "source").mkdir(parents=True)
@@ -231,6 +234,16 @@ def test_run_stage_video_invokes_wave_9_only(
     recorder = _RunRecorder()
     monkeypatch.setattr(subprocess, "run", recorder)
 
+    # Stage-1 only is not enough for wave 9 — package media leaves required.
+    with pytest.raises(StoryAtomStageError, match="stage-4 package"):
+        run_stage_video(project, SubprocessStoryAtomEngine())
+
+    # Stage-4 package evidence (video leaves in project_graph).
+    (sandbox / "graph" / "project_graph.json").write_text(
+        '{"nodes": [{"cid": "video_frame_scene_0001_0001", "type": "video"}]}',
+        encoding="utf-8",
+    )
+    (sandbox / "store.db").write_bytes(b"")
     result = run_stage_video(project, SubprocessStoryAtomEngine())
     assert result.ok is True
     assert result.phases == STAGE_VIDEO_WAVES
@@ -242,6 +255,48 @@ def test_run_stage_video_invokes_wave_9_only(
     assert cmd[7:wave_end] == ["9"]
     # Package after wave 9 lands graph/video_prompts.json for MW clip handoff.
     assert any(c["command"][3] == "package" for c in recorder.calls)
+
+
+def test_comic_stage_waves_skip_film_frames_and_wave9(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pipeline.storyatom.adapter import stage_phases, stage_video_waves
+
+    s1, s3, s4 = stage_phases("comic")
+    assert "4" not in s1
+    assert s3 == ("4", "5")
+    assert "6" not in s4
+    assert s4 == ("7", "8")
+    assert stage_video_waves("comic") == ()
+
+
+def test_run_stage4_comic_requires_stage3_pages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pipeline.storyatom.adapter import StoryAtomStageError, run_stage4
+
+    project = _make_project(tmp_path, scope="comic")
+    sandbox = sandbox_root(project) / "blue_door_001"
+    (sandbox / "source").mkdir(parents=True)
+    (sandbox / "source" / "grid.json").write_text("{}", encoding="utf-8")
+    (sandbox / "graph").mkdir(parents=True)
+    (sandbox / "graph" / "scenes.json").write_text('{"scenes": []}', encoding="utf-8")
+    (sandbox / "store.db").write_bytes(b"")
+    recorder = _RunRecorder()
+    monkeypatch.setattr(subprocess, "run", recorder)
+
+    with pytest.raises(StoryAtomStageError, match="stage-3 atoms"):
+        run_stage4(project, SubprocessStoryAtomEngine())
+
+    # Comic stage-3 evidence: page nodes in project graph.
+    (sandbox / "graph" / "project_graph.json").write_text(
+        '{"nodes": [{"cid": "page_0001", "type": "page"}, '
+        '{"cid": "panel_page_0001_0001", "type": "panel"}]}',
+        encoding="utf-8",
+    )
+    result = run_stage4(project, SubprocessStoryAtomEngine())
+    assert result.ok is True
+    assert list(result.phases) == ["7", "8"]
 
 
 def test_select_intake_files_declared_plus_pitch_and_exclusions(tmp_path: Path) -> None:

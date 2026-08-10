@@ -201,23 +201,31 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
                 ok=False,
                 stderr="intake has not happened for this project (source grid missing)",
             )
+        # frame_budget accepted for StoryAtomEngine API parity (fixture ignores).
+        _ = frame_budget
         for wave in waves:
             self._copy(sandbox_dir, _PHASE_ARTIFACTS.get(str(wave), ()))
         last = list(waves)[-1] if waves else "1"
-        complete = (
-            set(waves) >= set(STAGE1_WAVES)
-            or set(waves) >= set(STAGE3_WAVES)
-            or set(waves) >= set(STAGE4_WAVES)
-            or set(waves) >= set(STAGE1_PHASES)
-            or set(waves) >= set(STAGE3_PHASES)
-            or set(waves) >= set(STAGE4_PHASES)
+        # Any successful scope-specific bundle (comic 7+8, trailer 4, …) is complete.
+        wave_set = {str(w) for w in waves}
+        complete = bool(wave_set) and (
+            wave_set >= set(STAGE1_WAVES)
+            or wave_set >= set(STAGE3_WAVES)
+            or wave_set >= set(STAGE4_WAVES)
+            or "8" in wave_set  # package ends stage 4 for every scope
+            or wave_set >= {"4", "5"}  # comic stage 3
+            or wave_set == {"4"}  # trailer stage 3
+            or wave_set == {"5"}  # film stage 3
+            or wave_set >= {"6", "7", "8"}
+            or wave_set >= {"7", "8"}
+            or wave_set == {"9"}
         )
         self._write_status(
             sandbox_dir,
             project_id,
             status="completed" if complete else "running",
             phase=str(last),
-            progress_pct=90 if set(waves) >= set(STAGE3_WAVES) else 55,
+            progress_pct=90 if complete else 55,
         )
         self._write_fixture_usage(sandbox_dir, phases=tuple(str(w) for w in waves))
         return self._result(sandbox_dir, project_id, phases=tuple(waves))
@@ -228,9 +236,13 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
         sandbox_root: Path,
         project_id: str,
         phases: Sequence[str],
+        frame_budget: int | None = None,
     ) -> StoryAtomRunResult:
         return self.run_waves(
-            sandbox_root=sandbox_root, project_id=project_id, waves=phases
+            sandbox_root=sandbox_root,
+            project_id=project_id,
+            waves=phases,
+            frame_budget=frame_budget,
         )
 
     def _write_fixture_usage(self, sandbox_dir: Path, *, phases: tuple[str, ...]) -> None:

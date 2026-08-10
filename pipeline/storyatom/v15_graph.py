@@ -197,15 +197,42 @@ def _nodes_by_prefix(graph: dict[str, Any], prefix: str) -> list[dict[str, Any]]
     """Flatten nodes of one cid-prefix into field dicts for translate.
 
     Rehydration is additive display only — see :func:`merge_raw_and_rehydrated_fields`.
+
+    Accepts both package-export shape (``fields`` bag on the node) and flat
+    fixture/test nodes (top-level keys). Flat keys other than package metadata
+    are treated as authored fields.
     """
+    _META = frozenset(
+        {
+            "cid",
+            "id",
+            "type",
+            "fields",
+            "rehydrated",
+            "wave",
+            "authored_by",
+            "run",
+            "scope",
+            "tags",
+            "created_at",
+            "updated_at",
+        }
+    )
     out: list[dict[str, Any]] = []
     for node in graph.get("nodes") or []:
         if not isinstance(node, dict):
             continue
-        cid = str(node.get("cid") or "")
+        cid = str(node.get("cid") or node.get("id") or "")
         if not cid.startswith(prefix):
             continue
         fields = node.get("fields") if isinstance(node.get("fields"), dict) else {}
+        if not fields:
+            # Flat node (tests / simplified exports): lift non-meta keys.
+            fields = {
+                key: value
+                for key, value in node.items()
+                if key not in _META and value not in (None, "")
+            }
         rehyd = node.get("rehydrated") if isinstance(node.get("rehydrated"), dict) else {}
         re_fields = rehyd.get("fields") if isinstance(rehyd.get("fields"), dict) else {}
         out.append(merge_raw_and_rehydrated_fields(fields, re_fields, machine_cid=cid))
@@ -805,20 +832,111 @@ def project_frames(graph: dict[str, Any]) -> list[dict[str, Any]]:
                 },
             }
         )
-    # Comic panels are the picture unit
+    # Comic panels are the picture unit (wave 5 panel_agent). Project them as
+    # frames so MW translate_stage4 + page render see one picture list.
     if not frames:
         for item in _nodes_by_prefix(graph, "panel_"):
+            parent_scene, parent_beat, parent_page, layout = _panel_parent_ids(item)
+            composition = str(item.get("composition") or "").strip()
+            focus = str(item.get("focus") or "").strip()
+            subjects = item.get("subjects") or []
+            cast_age_state: list[dict[str, Any]] = []
+            for sub in subjects:
+                if isinstance(sub, dict):
+                    cast_age_state.append(sub)
+                elif isinstance(sub, str) and sub.strip():
+                    cast_age_state.append({"cast_id": sub.strip()})
             frames.append(
                 {
-                    "id": item.get("cid"),
-                    "delivery_order": item.get("delivery_order"),
+                    "id": item.get("cid") or item.get("id"),
+                    "delivery_order": item.get("delivery_order") or item.get("order"),
+                    "evt_id": item.get("evt_id") or item.get("event_id") or "",
+                    "event_id": item.get("evt_id") or item.get("event_id") or "",
+                    "parent_scene_id": parent_scene,
+                    "parent_beat_id": parent_beat,
+                    "parent_page_id": parent_page,
+                    "layout": layout,
                     "location": item.get("location"),
-                    "composition": item.get("composition"),
-                    "subjects": item.get("subjects") or [],
+                    "shot": item.get("shot") or "panel",
+                    "angle": item.get("angle") or "",
+                    "view": item.get("view") or "",
+                    "composition": composition,
+                    "shot_description": composition or focus or str(
+                        item.get("description") or ""
+                    ).strip(),
+                    "subjects": subjects,
+                    "props": item.get("props") or [],
                     "dialogue": item.get("dialogue") or [],
+                    "focus": focus,
+                    "visible": {"cast_age_state": cast_age_state} if cast_age_state else {},
+                    "camera": {
+                        "angle": item.get("angle") or "",
+                        "focus": focus,
+                        "facing_direction": item.get("view") or "",
+                    },
                 }
             )
     return frames
+
+
+def _panel_parent_ids(
+    item: dict[str, Any],
+) -> tuple[str, str, str, dict[str, Any]]:
+    """Derive (scene, beat, page, layout) for a comic ``panel_`` node."""
+    cid = str(item.get("cid") or item.get("id") or "")
+    parent_page = str(
+        item.get("page_id") or item.get("parent_page_id") or item.get("of") or ""
+    ).strip()
+    parent_scene = str(item.get("parent_scene_id") or item.get("scene_id") or "").strip()
+    parent_beat = str(item.get("parent_beat_id") or item.get("beat_id") or "").strip()
+    layout: dict[str, Any] = {}
+    if isinstance(item.get("layout"), dict):
+        layout = dict(item["layout"])
+
+    # panel_page_0001_0003 → page_0001
+    if not parent_page.startswith("page_") and cid.startswith("panel_page_"):
+        parts = cid.split("_")
+        # panel, page, 0001, 0003
+        if len(parts) >= 3 and parts[1] == "page":
+            parent_page = f"page_{parts[2]}"
+
+    # page_0001 → recover page number for PageNode layout
+    if parent_page.startswith("page_"):
+        tail = parent_page[len("page_") :]
+        try:
+            layout.setdefault("page", int(tail))
+        except ValueError:
+            # page_scene_0001_0002 style — keep string id only
+            pass
+
+    # panel_page_… may still lack beat; keep empty so translate can place via page
+    if not parent_scene.startswith("scene_"):
+        for key in ("scene_id", "parent_scene_id", "of"):
+            raw = str(item.get(key) or "").strip()
+            if raw.startswith("scene_"):
+                parent_scene = raw
+                break
+        if not parent_scene and "scene_" in cid:
+            i = cid.find("scene_")
+            bits = cid[i:].split("_")
+            if len(bits) >= 2:
+                parent_scene = f"scene_{bits[1]}"
+
+    if not parent_beat.startswith("beat_"):
+        for key in ("beat_id", "parent_beat_id", "evt_id"):
+            raw = str(item.get(key) or "").strip()
+            if raw.startswith("beat_"):
+                parent_beat = raw
+                break
+            if raw.startswith("evt_beat_"):
+                parent_beat = raw[len("evt_") :]
+                # evt_beat_scene_0001_0001_0001 → beat_scene_0001_0001
+                parts = parent_beat.split("_")
+                if len(parts) >= 5 and parts[0] == "beat":
+                    parent_beat = "_".join(parts[:-1])
+                break
+
+    return parent_scene, parent_beat, parent_page, layout
 
 
 def project_source_grid(sandbox_dir: Path | str) -> dict[int, str]:

@@ -134,7 +134,10 @@ def load_scenes(sandbox_dir: Path | str) -> list[dict[str, Any]]:
     payload = _load_json(sandbox_dir, "graph/scenes.json") or {}
     if payload:
         scenes = payload.get("scenes") if isinstance(payload, dict) else payload
-        return [item for item in scenes or [] if isinstance(item, dict)]
+        rows = [item for item in scenes or [] if isinstance(item, dict)]
+        if rows:
+            return rows
+    # Empty legacy ``{"scenes": []}`` must not mask a populated project_graph.
     graph = load_project_graph(sandbox_dir)
     return project_scenes(graph) if graph else []
 
@@ -145,7 +148,21 @@ def load_beats(sandbox_dir: Path | str) -> dict[str, Any]:
     payload = _load_json(sandbox_dir, "graph/beats.json") or {}
     by_scene = payload.get("by_scene") if isinstance(payload, dict) else {}
     if isinstance(by_scene, dict) and by_scene:
-        return by_scene
+        # Normalize bare lists to document shape {beats: [...]}
+        normalized: dict[str, Any] = {}
+        for scene_id, doc in by_scene.items():
+            if isinstance(doc, list):
+                normalized[str(scene_id)] = {
+                    "parent_scene_id": scene_id,
+                    "beats": [b for b in doc if isinstance(b, dict)],
+                }
+            elif isinstance(doc, dict):
+                normalized[str(scene_id)] = doc
+        if any(
+            (d.get("beats") if isinstance(d, dict) else d)
+            for d in normalized.values()
+        ):
+            return normalized
     graph = load_project_graph(sandbox_dir)
     if graph:
         projected = project_beats(graph)
@@ -159,7 +176,10 @@ def load_frames(sandbox_dir: Path | str) -> list[dict[str, Any]]:
     payload = _load_json(sandbox_dir, "graph/frames.json") or {}
     if payload:
         frames = payload.get("frames") if isinstance(payload, dict) else payload
-        return [item for item in frames or [] if isinstance(item, dict)]
+        rows = [item for item in frames or [] if isinstance(item, dict)]
+        if rows:
+            return rows
+    # Empty legacy frames.json falls through to project_graph (incl. panel_).
     graph = load_project_graph(sandbox_dir)
     return project_frames(graph) if graph else []
 
@@ -484,10 +504,8 @@ def _atmosphere_text(value: Any) -> str:
 
     Accepts both shapes: the pre-`e6a6cb2` prose string is returned as-is, so a
     sandbox authored against the older pin still translates, and the current
-    channel object renders as ``life; mood: …; light: …`` in a fixed order.
-
-    The leading `life` clause carries no label — it is the whole of what the
-    old string meant, and labelling it would change every existing prompt.
+    channel object renders as ``life: …; mood: …; light: …`` in a fixed order.
+    Every channel is labelled, including ``life``.
     """
     if isinstance(value, str):
         return value.strip()
@@ -2046,12 +2064,41 @@ def translate_stage3(
                 str(event.get("description") or "") for event in events
             ]
             entity_ids = [*cast_states, *prop_states]
-            shot_frames = [
-                frame
-                for frame in raw_frames
-                if str(frame.get("parent_scene_id") or "") == raw_scene_id
-                and str(frame.get("parent_beat_id") or "") == raw_beat_id
-            ]
+            # Match film frames by scene+beat. Comic panels may only carry a
+            # page id — also accept parent_beat_id alone, or page-number layout
+            # shared with this beat's layout.page.
+            beat_layout = (
+                item.get("layout") if isinstance(item.get("layout"), dict) else {}
+            )
+            beat_page_num = beat_layout.get("page")
+            shot_frames = []
+            for frame in raw_frames:
+                f_scene = str(frame.get("parent_scene_id") or "")
+                f_beat = str(frame.get("parent_beat_id") or "")
+                f_page = str(frame.get("parent_page_id") or "")
+                f_layout = (
+                    frame.get("layout") if isinstance(frame.get("layout"), dict) else {}
+                )
+                f_page_num = f_layout.get("page")
+                if f_scene == raw_scene_id and f_beat == raw_beat_id:
+                    shot_frames.append(frame)
+                elif f_beat and f_beat == raw_beat_id:
+                    shot_frames.append(frame)
+                elif (
+                    beat_page_num is not None
+                    and f_page_num is not None
+                    and int(beat_page_num) == int(f_page_num)
+                ):
+                    shot_frames.append(frame)
+                elif f_page and beat_page_num is not None:
+                    # panel_page_0003_* vs layout.page=3
+                    try:
+                        if f_page.endswith(f"_{int(beat_page_num):04d}") or f_page.endswith(
+                            f"_{int(beat_page_num):03d}"
+                        ) or f_page == f"page_{int(beat_page_num):03d}" or f_page == f"page_{int(beat_page_num):04d}":
+                            shot_frames.append(frame)
+                    except (TypeError, ValueError):
+                        pass
             beat_frames: list[FrameNode] = []
             # Panel/shot -> the lines it speaks, in reading order. Filled from
             # the frames when there are frames, and from the events otherwise —

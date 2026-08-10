@@ -103,6 +103,27 @@ def test_comic_pages_in_stage3_and_no_film_frame_wave() -> None:
 
 
 @_SKIP
+def test_all_vendor_scopes_have_stage_plans() -> None:
+    """Every SA CLI scope the vendor declares has a non-empty MW stage map."""
+    from pipeline.storyatom.adapter import stage_video_waves
+
+    policy = _load_policy()
+    for sa_scope in sorted(policy.SCOPES):
+        s1, s3, s4 = stage_phases(sa_scope)
+        assert s1, f"{sa_scope}: empty stage 1"
+        # Trailer stage 3 is cut-only; comic stage 3 is pages+panels; film has beats.
+        assert s3 or sa_scope in set(), f"{sa_scope}: empty stage 3"
+        assert s4, f"{sa_scope}: empty stage 4"
+        assert s4[-1] == "8", f"{sa_scope}: stage 4 must end on package wave 8"
+        if sa_scope == "comic":
+            assert stage_video_waves(sa_scope) == ()
+            assert "6" not in s4
+        else:
+            assert stage_video_waves(sa_scope) == ("9",)
+            assert "6" in s4
+
+
+@_SKIP
 def test_every_declared_atmosphere_channel_reaches_the_prompt() -> None:
     """`atmosphere` is an object now; no channel may be silently dropped."""
     rendered = _atmosphere_text(
