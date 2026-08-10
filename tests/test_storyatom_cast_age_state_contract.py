@@ -226,3 +226,49 @@ def test_fixture_sandbox_bindings_carry_age_id() -> None:
     assert cast_state_variant_rel("cast_1", lila.states[0]).endswith(
         "cast_1_age_1_state_1.png"
     )
+
+
+def test_cast_card_resolves_identity_from_the_age_when_the_mirror_is_empty() -> None:
+    """A cast card must not blank because cast[].states is empty.
+
+    Story Atom v1.5 hangs states off the age nodes and leaves the cast[].states
+    mirror empty, so `_first_reference` found nothing and every cast card
+    rendered blank at "pending" while its own cast_age card showed the very
+    same picture. Measured live: cast 0/9 with images, cast_age 6/6 complete,
+    with GET /file on the composite returning 200 image/png.
+    """
+    from web.workspace_graph_v5 import project_graph_v5_for_workspace
+
+    plate = "cast/composites/cast_mei_age_mei_adult_ref.png"
+    graph = {
+        "schema_version": 5,
+        "project": {"pipeline_engine": "ensemble_v0_2_1"},
+        "cast": [
+            {"cast_id": "cast_mei", "name": "Mei", "tier": "key", "states": [],
+             "age_ids": ["age_mei_mei_adult"]},
+            {"cast_id": "crd_patrons", "name": "patrons", "tier": "crowd", "states": []},
+        ],
+        "ages": [
+            {"age_id": "age_mei_mei_adult", "cast_id": "cast_mei",
+             "source_age_id": "age_mei_adult", "states": [],
+             "reference_artifact_ids": [plate]},
+        ],
+    }
+
+    cast = project_graph_v5_for_workspace(graph)["cast"]
+    assert cast["cast_mei"]["composite_path"] == plate
+    assert cast["cast_mei"]["composite_status"] == "complete"
+    assert cast["cast_mei"]["storage_object_path"] == plate
+
+    # An unrendered cast must still resolve nothing.
+    graph["ages"][0]["reference_artifact_ids"] = []
+    assert project_graph_v5_for_workspace(graph)["cast"]["cast_mei"]["composite_path"] == ""
+
+    # The states mirror still wins when a graph does fill it.
+    graph["cast"][0]["states"] = [
+        {"state_id": "base", "reference_artifact_ids": ["cast/composites/cast_mei_ref.png"]}
+    ]
+    assert (
+        project_graph_v5_for_workspace(graph)["cast"]["cast_mei"]["composite_path"]
+        == "cast/composites/cast_mei_ref.png"
+    )
