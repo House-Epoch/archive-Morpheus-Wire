@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-story_atom_ref="${STORY_ATOM_REF:-85ed5346121eef8cb2f83a54e52fcaefed8be7d9}"
+story_atom_ref="${STORY_ATOM_REF:-4bc9592429cb276b7546c6341ae8a8e5e97b15b0}"
 story_atom_dir="/app/vendors/story_atom"
 ref_stamp="${story_atom_dir}/.story_atom_ref"
 
