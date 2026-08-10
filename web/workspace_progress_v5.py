@@ -317,9 +317,52 @@ def _graph_facts(
         for item in beats
     )
 
+    # Cast identity media, in whichever shape the graph carries it.
+    #
+    # ``cast[].states`` is a denormalized mirror of ``ages[].states`` that the
+    # v5 model documents as optional ("Prefer graph.ages"), and Story Atom v1.5
+    # stopped filling it: its age nodes carry build/face/hair directly and
+    # declare no state list, so translate projects ``states: []`` for every
+    # character. Reading only the mirror therefore made references_rendered
+    # unreachable on every v1.5 project -- reference_build rendered all the art,
+    # stamped it onto graph.ages, and still failed its own phase-4 gate.
+    #
+    # Ask each of the places a rendered identity plate is legitimately stamped:
+    # the mirror, a user-supplied base identity, or the cast's age nodes (where
+    # MediaRuntime._heal_cast_reference_stamps writes on the v1.5 shape).
+    ages_by_cast: dict[str, list[dict[str, Any]]] = {}
+    for age in graph.get("ages") or []:
+        if isinstance(age, dict):
+            ages_by_cast.setdefault(str(age.get("cast_id") or ""), []).append(age)
+
+    def _cast_has_reference(item: dict[str, Any]) -> bool:
+        states = item.get("states") or []
+        if states and (states[0] or {}).get("reference_artifact_ids"):
+            return True
+        if str(item.get("uploaded_base_identity") or "").strip():
+            return True
+        return any(
+            age.get("reference_artifact_ids")
+            for age in ages_by_cast.get(str(item.get("cast_id") or ""), [])
+        )
+
+    # A crowd is a group plate by contract -- CastNode documents the tier as
+    # "group plate only (single 1:1 image of the group, no per-member ages)" --
+    # so it carries neither ages nor states and can never answer the question.
+    # Gating on it is the same unreachable demand the prop check already avoids
+    # by skipping stateless props; crowds pass vacuously for the same reason.
+    #
+    # Known gap, deliberate: the crowd's rendered plate
+    # (cast/composites/{crd_id}_ref.png) is stamped nowhere in the graph, so an
+    # all-crowd cast opens this gate having verified nothing -- the same
+    # vacuous-truth the prop check already accepts. Closing it means giving
+    # CastNode somewhere render-inert to hold the plate; it must NOT be done by
+    # adding a mirror state, because _ages_for_cast synthesizes an age shell
+    # from cast.states and would bill a fresh age + variant render per crowd.
     cast_refs = bool(cast) and all(
-        (item.get("states") or [{}])[0].get("reference_artifact_ids")
+        _cast_has_reference(item)
         for item in cast
+        if isinstance(item, dict) and str(item.get("tier") or "") != "crowd"
     )
 
     def _location_has_reference(item: dict[str, Any]) -> bool:
