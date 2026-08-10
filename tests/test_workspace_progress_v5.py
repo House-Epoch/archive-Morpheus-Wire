@@ -93,6 +93,68 @@ def test_references_rendered_readiness_signal() -> None:
     assert ensemble_references_rendered(_graph(references_rendered=True)) is True
 
 
+def _v15_graph(*, age_stamped: bool, with_crowd: bool = True) -> dict[str, Any]:
+    """A Story Atom v1.5 project: cast.states empty, identity on graph.ages.
+
+    v1.5 age nodes carry build/face/hair directly and declare no state list, so
+    ``pipeline.storyatom.v15_graph.project_world`` projects ``states: []`` onto
+    every CastNode. The rendered identity plate is stamped on the age node.
+    """
+    graph = _graph(references_rendered=True)
+    graph["cast"] = [{"cast_id": "cast_a", "tier": "key", "states": []}]
+    graph["ages"] = [
+        {
+            "age_id": "age_a_adult",
+            "cast_id": "cast_a",
+            "states": [],
+            "reference_artifact_ids": (
+                ["cast/composites/cast_a_age_a_adult_ref.png"] if age_stamped else []
+            ),
+        }
+    ]
+    if with_crowd:
+        # Crowds are group plates: no ages, no states, by CastNode contract.
+        graph["cast"].append({"cast_id": "crd_market", "tier": "crowd", "states": []})
+    return graph
+
+
+def test_references_rendered_reads_v15_age_stamps() -> None:
+    """Phase 4 must not demand the optional cast.states mirror.
+
+    Regression for the #366 Story Atom v1.5 pin: reference_build rendered every
+    plate, stamped them onto graph.ages, and still failed its own gate contract
+    ("references_rendered is still false after reference_build"), wedging every
+    new project at phase 4 with no image generation downstream.
+    """
+    from web.workspace_progress_v5 import ensemble_references_rendered
+
+    assert ensemble_references_rendered(_v15_graph(age_stamped=True)) is True
+    # A genuinely unrendered v1.5 project must still be false.
+    assert ensemble_references_rendered(_v15_graph(age_stamped=False)) is False
+    # A crowd alongside stamped cast must not hold the gate shut.
+    assert ensemble_references_rendered(_v15_graph(age_stamped=True, with_crowd=False)) is True
+    # A crowd must not mask an unrendered character either.
+    assert ensemble_references_rendered(_v15_graph(age_stamped=False)) is False
+    # Documented gap: an all-crowd cast carries no stamp anywhere in the graph,
+    # so it opens the gate vacuously -- exactly as a stateless prop already
+    # does. Pinned so that closing it (by stamping the plate on CastNode) is a
+    # deliberate change to this expectation, not a silent one.
+    crowd_only = _v15_graph(age_stamped=False)
+    crowd_only["cast"] = [{"cast_id": "crd_market", "tier": "crowd", "states": []}]
+    assert ensemble_references_rendered(crowd_only) is True
+
+
+def test_references_rendered_still_reads_the_states_mirror() -> None:
+    """Legacy graphs that do fill cast.states keep working unchanged."""
+    from web.workspace_progress_v5 import ensemble_references_rendered
+
+    legacy = _graph(references_rendered=True)
+    assert not legacy.get("ages")
+    assert ensemble_references_rendered(legacy) is True
+    legacy["cast"][0]["states"][0]["reference_artifact_ids"] = []
+    assert ensemble_references_rendered(legacy) is False
+
+
 def test_video_gate_readiness_matches_the_status_ladder() -> None:
     """The video gate must open on the same facts that park the run at video_review.
 
