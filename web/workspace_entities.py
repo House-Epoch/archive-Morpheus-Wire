@@ -58,10 +58,11 @@ def _entity_story_summary(entity_type: str, graph_item: dict[str, Any], manifest
 
     manifest_item = manifest_item or {}
     if entity_type == "cast":
+        # Shell summary is Story Atom station (who they are in the story).
         return _sentence_limited_summary(
-            graph_item.get("arc_summary"),
-            graph_item.get("role"),
-            graph_item.get("personality"),
+            graph_item.get("station"),
+            graph_item.get("story_summary"),
+            graph_item.get("description"),
         )
     if entity_type == "location":
         return _sentence_limited_summary(
@@ -875,17 +876,45 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
             storage_object_path=graph_item.get("storage_object_path"),
         )
         cast_display_name = graph_item.get("display_name") or graph_item.get("name") or item.get("name") or cast_id
+        cast_role = str(
+            graph_item.get("role")
+            or (graph_item.get("genotype") or {}).get("role")
+            or item.get("role")
+            or ""
+        ).strip()
+        cast_station = str(
+            graph_item.get("station")
+            or (graph_item.get("genotype") or {}).get("station")
+            or graph_item.get("description")
+            or item.get("description")
+            or ""
+        ).strip()
+        cast_tier = str(graph_item.get("tier") or "key").strip().lower() or "key"
+        if cast_tier not in {"key", "extra", "crowd"}:
+            cast_tier = "key"
         entities.append(
             {
                 "id": cast_id,
                 "type": "cast",
                 "name": cast_display_name,
-                "description": graph_item.get("description") or graph_item.get("personality") or item.get("description") or "",
-                "storySummary": _entity_story_summary("cast", graph_item, item),
+                "role": cast_role,
+                "station": cast_station,
+                "tier": cast_tier,
+                "description": cast_station,
+                "storySummary": cast_station or _entity_story_summary("cast", graph_item, item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
                 "status": item.get("compositeStatus") or graph_item.get("composite_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
-                "stateVariants": _build_cast_state_variants(project_dir, cast_id, graph_item),
-                "metadata": graph_item,
+                "stateVariants": (
+                    []
+                    if cast_tier == "crowd"
+                    else _build_cast_state_variants(project_dir, cast_id, graph_item)
+                ),
+                "metadata": {
+                    **graph_item,
+                    "role": cast_role,
+                    "station": cast_station,
+                    "tier": cast_tier,
+                },
             }
         )
         entities.extend(
@@ -913,17 +942,43 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
             storage_object_path=graph_item.get("storage_object_path"),
         )
         cast_display_name = graph_item.get("display_name") or graph_item.get("name") or cast_id
+        cast_role = str(
+            graph_item.get("role")
+            or (graph_item.get("genotype") or {}).get("role")
+            or ""
+        ).strip()
+        cast_station = str(
+            graph_item.get("station")
+            or (graph_item.get("genotype") or {}).get("station")
+            or graph_item.get("description")
+            or ""
+        ).strip()
+        cast_tier = str(graph_item.get("tier") or "key").strip().lower() or "key"
+        if cast_tier not in {"key", "extra", "crowd"}:
+            cast_tier = "key"
         entities.append(
             {
                 "id": cast_id,
                 "type": "cast",
                 "name": cast_display_name,
-                "description": graph_item.get("description") or graph_item.get("personality") or "",
-                "storySummary": _entity_story_summary("cast", graph_item),
+                "role": cast_role,
+                "station": cast_station,
+                "tier": cast_tier,
+                "description": cast_station,
+                "storySummary": cast_station or _entity_story_summary("cast", graph_item),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
                 "status": graph_item.get("composite_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
-                "stateVariants": _build_cast_state_variants(project_dir, cast_id, graph_item),
-                "metadata": graph_item,
+                "stateVariants": (
+                    []
+                    if cast_tier == "crowd"
+                    else _build_cast_state_variants(project_dir, cast_id, graph_item)
+                ),
+                "metadata": {
+                    **graph_item,
+                    "role": cast_role,
+                    "station": cast_station,
+                    "tier": cast_tier,
+                },
             }
         )
         entities.extend(

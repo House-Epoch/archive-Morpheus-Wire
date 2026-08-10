@@ -1,0 +1,157 @@
+{
+  "project_id": "orchid-florist-short-test-aa113d1d51",
+  "name": "orchid-florist-short-test",
+  "status": "completed",
+  "phase": "9",
+  "progress_pct": 100,
+  "creative_freedom": "creative",
+  "scope": "short-film",
+  "frame_budget": 60,
+  "waves": [
+    "9"
+  ],
+  "created_at": "2026-08-10T08:07:36.927599+00:00",
+  "updated_at": "2026-08-10T09:14:43.203748+00:00",
+  "error": null,
+  "run": "019feaef-d2b1-7309-95c1-c88dc295b464",
+  "usage_summary": {
+    "calls": 95,
+    "input_tokens": 7201893,
+    "output_tokens": 229718,
+    "total_tokens": 7468970,
+    "cache_hit_tokens": 6054592,
+    "cache_miss_tokens": 1147301,
+    "input_cost_usd": 2.532692,
+    "output_cost_usd": 0.508059,
+    "tool_cost_usd": 0.0,
+    "total_cost_usd": 3.040751,
+    "invoice_total_usd": 3.040751,
+    "invoice_line_count": 285,
+    "currency": "USD",
+    "by_model": {
+      "grok-4.3": {
+        "calls": 87,
+        "input_tokens": 6274471,
+        "output_tokens": 166949,
+        "total_tokens": 6478779,
+        "cache_hit_tokens": 5377728,
+        "cache_miss_tokens": 896743,
+        "input_cost_usd": 2.495717,
+        "output_cost_usd": 0.490484,
+        "tool_cost_usd": 0.0,
+        "total_cost_usd": 2.986201
+      },
+      "deepseek-v4-flash": {
+        "calls": 8,
+        "input_tokens": 927422,
+        "output_tokens": 62769,
+        "total_tokens": 990191,
+        "cache_hit_tokens": 676864,
+        "cache_miss_tokens": 250558,
+        "input_cost_usd": 0.036975,
+        "output_cost_usd": 0.017575,
+        "tool_cost_usd": 0.0,
+        "total_cost_usd": 0.05455
+      }
+    },
+    "by_provider": {
+      "xai": {
+        "calls": 87,
+        "input_tokens": 6274471,
+        "output_tokens": 166949,
+        "total_tokens": 6478779,
+        "cache_hit_tokens": 5377728,
+        "input_cost_usd": 2.495717,
+        "output_cost_usd": 0.490484,
+        "total_cost_usd": 2.986201
+      },
+      "deepseek": {
+        "calls": 8,
+        "input_tokens": 927422,
+        "output_tokens": 62769,
+        "total_tokens": 990191,
+        "cache_hit_tokens": 676864,
+        "input_cost_usd": 0.036975,
+        "output_cost_usd": 0.017575,
+        "total_cost_usd": 0.05455
+      }
+    },
+    "invoice_sku_totals": [
+      {
+        "sku": "deepseek.deepseek-v4-flash.input.cache_hit",
+        "description": "DeepSeek deepseek-v4-flash input (cache hit)",
+        "category": "input_cache_hit",
+        "provider": "deepseek",
+        "model": "deepseek-v4-flash",
+        "unit": "tokens",
+        "unit_price_usd": 2.8e-09,
+        "quantity": 676864,
+        "amount_usd": 0.001896,
+        "line_count": 8
+      },
+      {
+        "sku": "deepseek.deepseek-v4-flash.input.cache_miss",
+        "description": "DeepSeek deepseek-v4-flash input (cache miss)",
+        "category": "input_uncached",
+        "provider": "deepseek",
+        "model": "deepseek-v4-flash",
+        "unit": "tokens",
+        "unit_price_usd": 1.4e-07,
+        "quantity": 250558,
+        "amount_usd": 0.035079,
+        "line_count": 8
+      },
+      {
+        "sku": "deepseek.deepseek-v4-flash.output",
+        "description": "DeepSeek deepseek-v4-flash output",
+        "category": "output",
+        "provider": "deepseek",
+        "model": "deepseek-v4-flash",
+        "unit": "tokens",
+        "unit_price_usd": 2.8e-07,
+        "quantity": 62769,
+        "amount_usd": 0.017575,
+        "line_count": 8
+      },
+      {
+        "sku": "xai.grok-4.3.input.cache_hit",
+        "description": "xAI grok-4.3 cached input (short-context)",
+        "category": "input_cache_hit",
+        "provider": "xai",
+        "model": "grok-4.3",
+        "unit": "tokens",
+        "unit_price_usd": 2.0000000000000002e-07,
+        "quantity": 5377728,
+        "amount_usd": 1.117859,
+        "line_count": 87
+      },
+      {
+        "sku": "xai.grok-4.3.input.uncached",
+        "description": "xAI grok-4.3 uncached input (short-context)",
+        "category": "input_uncached",
+        "provider": "xai",
+        "model": "grok-4.3",
+        "unit": "tokens",
+        "unit_price_usd": 1.25e-06,
+        "quantity": 896743,
+        "amount_usd": 1.377858,
+        "line_count": 87
+      },
+      {
+        "sku": "xai.grok-4.3.output",
+        "description": "xAI grok-4.3 output (short-context)",
+        "category": "output",
+        "provider": "xai",
+        "model": "grok-4.3",
+        "unit": "tokens",
+        "unit_price_usd": 2.5e-06,
+        "quantity": 173921,
+        "amount_usd": 0.490484,
+        "line_count": 87
+      }
+    ]
+  },
+  "stopped_at": "",
+  "problems": 0,
+  "problems_detail": "run_report.json"
+}

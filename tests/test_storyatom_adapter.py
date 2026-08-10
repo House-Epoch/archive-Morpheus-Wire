@@ -12,8 +12,10 @@ import pytest
 
 from core.vendor_pins import STORY_SUBMODULE, vendors_root
 from pipeline.storyatom.adapter import (
-    STAGE1_PHASES,
-    STAGE3_PHASES,
+    STAGE1_WAVES,
+    STAGE3_WAVES,
+    STAGE4_WAVES,
+    STAGE_VIDEO_WAVES,
     StoryAtomStageError,
     StoryAtomUnavailableError,
     SubprocessStoryAtomEngine,
@@ -23,8 +25,10 @@ from pipeline.storyatom.adapter import (
     run_stage1,
     run_stage3,
     run_stage4,
+    run_stage_video,
     sandbox_root,
     select_intake_files,
+    stage_video_waves,
 )
 from pipeline.storyatom.testing import FixtureStoryAtomEngine
 
@@ -64,6 +68,7 @@ def _make_project(
     source_files: list[str] | None = None,
     project_name: str = "Blue Door",
     with_pitch: bool = True,
+    scope: str = "film",
 ) -> Path:
     project = tmp_path / "proj"
     source_dir = project / "source_files"
@@ -74,7 +79,7 @@ def _make_project(
         "projectName": project_name,
         "projectId": "blue_door_001",
         "creativeFreedom": "balanced",
-        "projectScope": "film",
+        "projectScope": scope,
         "mediaStyle": "live_clear",
         "sourceFiles": (
             source_files if source_files is not None else ["source_files/pitch.md"]
@@ -112,6 +117,15 @@ def test_scope_and_freedom_vocabulary_mapping() -> None:
     assert map_creative_freedom("") == "balanced"
 
 
+def test_wave_9_is_produce_only_not_stage4() -> None:
+    """MW video clips phase owns wave 9; frame stage 4 must not run it."""
+    assert "9" not in STAGE4_WAVES
+    assert STAGE_VIDEO_WAVES == ("9",)
+    assert stage_video_waves("feature-length") == ("9",)
+    assert stage_video_waves("trailer") == ("9",)
+    assert stage_video_waves("comic") == ()
+
+
 def test_run_stage1_subprocess_contract(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _make_project(tmp_path)
     recorder = _RunRecorder()
@@ -120,12 +134,13 @@ def test_run_stage1_subprocess_contract(tmp_path: Path, monkeypatch: pytest.Monk
     result = run_stage1(project, SubprocessStoryAtomEngine())
 
     assert result.ok is True
-    assert result.phases == STAGE1_PHASES
+    assert result.phases == STAGE1_WAVES
     assert result.project_id == "blue_door_001"
     assert result.sandbox_dir == sandbox_root(project) / "blue_door_001"
-    assert len(recorder.calls) == 2
+    # intake + run + package export (graph projection for MW translate)
+    assert len(recorder.calls) == 3
 
-    intake, run = recorder.calls
+    intake, run, package = recorder.calls
     assert intake["command"][:4] == [sys.executable, "-m", "storyatom", "intake"]
     assert str((project / "source_files" / "pitch.md").resolve()) in intake["command"]
     for flag, value in (
@@ -138,8 +153,13 @@ def test_run_stage1_subprocess_contract(tmp_path: Path, monkeypatch: pytest.Monk
         assert intake["command"][index + 1] == value
     assert run["command"][:4] == [sys.executable, "-m", "storyatom", "run"]
     assert run["command"][4:6] == ["--project", "blue_door_001"]
-    assert run["command"][6] == "--phases"
-    assert run["command"][7:] == list(STAGE1_PHASES)
+    assert run["command"][6] == "--waves"
+    # waves… then --gate none
+    wave_end = run["command"].index("--gate")
+    assert run["command"][7:wave_end] == list(STAGE1_WAVES)
+    assert run["command"][wave_end : wave_end + 2] == ["--gate", "none"]
+    assert package["command"][:4] == [sys.executable, "-m", "storyatom", "package"]
+    assert package["command"][4:6] == ["--project", "blue_door_001"]
 
     for call in recorder.calls:
         env = call["env"]
@@ -157,7 +177,7 @@ def test_run_stage1_skips_intake_when_source_grid_exists(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = _make_project(tmp_path)
-    grid = sandbox_root(project) / "blue_door_001" / "source" / "source_grid.json"
+    grid = sandbox_root(project) / "blue_door_001" / "source" / "grid.json"
     grid.parent.mkdir(parents=True)
     grid.write_text("{}", encoding="utf-8")
     recorder = _RunRecorder()
@@ -166,7 +186,7 @@ def test_run_stage1_skips_intake_when_source_grid_exists(
     result = run_stage1(project, SubprocessStoryAtomEngine())
 
     assert result.ok is True
-    assert [call["command"][3] for call in recorder.calls] == ["run"]
+    assert [call["command"][3] for call in recorder.calls] == ["run", "package"]
 
 
 def test_run_stage3_requires_stage1_sandbox(
@@ -180,18 +200,103 @@ def test_run_stage3_requires_stage1_sandbox(
     with pytest.raises(StoryAtomStageError, match="run stage 1 first"):
         run_stage3(project, engine)
 
-    grid = sandbox_root(project) / "blue_door_001" / "source" / "source_grid.json"
+    grid = sandbox_root(project) / "blue_door_001" / "source" / "grid.json"
     grid.parent.mkdir(parents=True)
     grid.write_text("{}", encoding="utf-8")
-    with pytest.raises(StoryAtomStageError, match="scenes.json"):
+    with pytest.raises(StoryAtomStageError, match="stage-1 output"):
         run_stage3(project, engine)
 
     scenes = sandbox_root(project) / "blue_door_001" / "graph" / "scenes.json"
     scenes.parent.mkdir(parents=True)
     scenes.write_text('{"scenes": []}', encoding="utf-8")
     result = run_stage3(project, engine)
-    assert result.phases == STAGE3_PHASES
-    assert recorder.calls[-1]["command"][7:] == list(STAGE3_PHASES)
+    assert result.phases == STAGE3_WAVES
+    run_calls = [c for c in recorder.calls if c["command"][3] == "run"]
+    assert run_calls, "expected a storyatom run invocation"
+    cmd = run_calls[-1]["command"]
+    assert cmd[6] == "--waves"
+    wave_end = cmd.index("--gate")
+    assert cmd[7:wave_end] == list(STAGE3_WAVES)
+    assert any(c["command"][3] == "package" for c in recorder.calls)
+
+
+def test_run_stage_video_invokes_wave_9_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pipeline.storyatom.adapter import StoryAtomStageError
+
+    project = _make_project(tmp_path)
+    sandbox = sandbox_root(project) / "blue_door_001"
+    (sandbox / "source").mkdir(parents=True)
+    (sandbox / "source" / "grid.json").write_text("{}", encoding="utf-8")
+    (sandbox / "graph").mkdir(parents=True)
+    (sandbox / "graph" / "scenes.json").write_text('{"scenes": []}', encoding="utf-8")
+    recorder = _RunRecorder()
+    monkeypatch.setattr(subprocess, "run", recorder)
+
+    # Stage-1 only is not enough for wave 9 — package media leaves required.
+    with pytest.raises(StoryAtomStageError, match="stage-4 package"):
+        run_stage_video(project, SubprocessStoryAtomEngine())
+
+    # Stage-4 package evidence (video leaves in project_graph).
+    (sandbox / "graph" / "project_graph.json").write_text(
+        '{"nodes": [{"cid": "video_frame_scene_0001_0001", "type": "video"}]}',
+        encoding="utf-8",
+    )
+    (sandbox / "store.db").write_bytes(b"")
+    result = run_stage_video(project, SubprocessStoryAtomEngine())
+    assert result.ok is True
+    assert result.phases == STAGE_VIDEO_WAVES
+    run_calls = [c for c in recorder.calls if c["command"][3] == "run"]
+    assert run_calls, "expected a storyatom run invocation for wave 9"
+    cmd = run_calls[-1]["command"]
+    assert cmd[6] == "--waves"
+    wave_end = cmd.index("--gate")
+    assert cmd[7:wave_end] == ["9"]
+    # Package after wave 9 lands graph/video_prompts.json for MW clip handoff.
+    assert any(c["command"][3] == "package" for c in recorder.calls)
+
+
+def test_comic_stage_waves_skip_film_frames_and_wave9(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pipeline.storyatom.adapter import stage_phases, stage_video_waves
+
+    s1, s3, s4 = stage_phases("comic")
+    assert "4" not in s1
+    assert s3 == ("4", "5")
+    assert "6" not in s4
+    assert s4 == ("7", "8")
+    assert stage_video_waves("comic") == ()
+
+
+def test_run_stage4_comic_requires_stage3_pages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pipeline.storyatom.adapter import StoryAtomStageError, run_stage4
+
+    project = _make_project(tmp_path, scope="comic")
+    sandbox = sandbox_root(project) / "blue_door_001"
+    (sandbox / "source").mkdir(parents=True)
+    (sandbox / "source" / "grid.json").write_text("{}", encoding="utf-8")
+    (sandbox / "graph").mkdir(parents=True)
+    (sandbox / "graph" / "scenes.json").write_text('{"scenes": []}', encoding="utf-8")
+    (sandbox / "store.db").write_bytes(b"")
+    recorder = _RunRecorder()
+    monkeypatch.setattr(subprocess, "run", recorder)
+
+    with pytest.raises(StoryAtomStageError, match="stage-3 atoms"):
+        run_stage4(project, SubprocessStoryAtomEngine())
+
+    # Comic stage-3 evidence: page nodes in project graph.
+    (sandbox / "graph" / "project_graph.json").write_text(
+        '{"nodes": [{"cid": "page_0001", "type": "page"}, '
+        '{"cid": "panel_page_0001_0001", "type": "panel"}]}',
+        encoding="utf-8",
+    )
+    result = run_stage4(project, SubprocessStoryAtomEngine())
+    assert result.ok is True
+    assert list(result.phases) == ["7", "8"]
 
 
 def test_select_intake_files_declared_plus_pitch_and_exclusions(tmp_path: Path) -> None:
@@ -238,7 +343,7 @@ def test_unavailable_when_vendors_root_is_empty(
     sandbox = tmp_path / "proj" / "story_atom"
 
     with pytest.raises(StoryAtomUnavailableError, match="git submodule update"):
-        engine.run_phases(sandbox_root=sandbox, project_id="p1", phases=STAGE1_PHASES)
+        engine.run_waves(sandbox_root=sandbox, project_id="p1", waves=STAGE1_WAVES)
     with pytest.raises(StoryAtomUnavailableError):
         engine.intake(
             sandbox_root=sandbox, project_id="p1", name="P", files=[tmp_path / "a.md"]

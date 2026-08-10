@@ -110,13 +110,13 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Branch pin: **`morpheus`** @ `b54fd354ef1c76079d250c3ab57f7eb7a7310213`
-  (*Merge main into morpheus* — the cut-agent release: the cut agent gets what
-  the beat agent gets so it stops inventing, the beat-side output slots it
-  could not reach are closed, and a state change now needs verified provenance
-  to be licensed). Bump only via deliberate submodule update + MW translate
-  tests. Must match `STORY_ATOM_REF` in `Dockerfile`, `STORY_ATOM_PINNED_REF`
-  in `core/vendor_pins.py`, and the default in `scripts/restore_story_atom.sh`.
+- Branch pin: **`morpheus`** @ `4bc9592429cb276b7546c6341ae8a8e5e97b15b0` (**v1.5 wave engine**)
+  (*wave-9 fan-out* — `video_prompt_agent` writes the scene timed brief onto
+  every `video_{frame}` leaf under the container so package export / MW handoff
+  share one prompt; includes the prior cut-agent / beat-slot / state-provenance
+  line). Bump only via deliberate submodule update + MW translate tests. Must
+  match `STORY_ATOM_REF` in `Dockerfile`, `STORY_ATOM_PINNED_REF` in
+  `core/vendor_pins.py`, and the default in `scripts/restore_story_atom.sh`.
   All four move together — `core.vendor_pins` compares the installed stamp
   against `STORY_ATOM_PINNED_REF` at runtime, so a bump that misses that
   constant fails phase 1 on `vendor lineage` rather than on anything that

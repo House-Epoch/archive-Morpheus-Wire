@@ -1,0 +1,1168 @@
+"""Project Story Atom v1.5 ``graph/project_graph.json`` into translate intermediates.
+
+v1.5 stores truth in ``store.db`` and projects ``graph/project_graph.json`` as
+a flat node list (cid/type/fields). The wire translate path historically read
+coalesced v1 JSON files (``world.json``, ``entities.json``, …). This module
+rebuilds those intermediate shapes so existing translate helpers keep working.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+
+def is_v15_sandbox(sandbox_dir: Path | str) -> bool:
+    root = Path(sandbox_dir)
+    return (root / "graph" / "project_graph.json").is_file() or (
+        root / "source" / "grid.json"
+    ).is_file()
+
+
+def load_project_graph(sandbox_dir: Path | str) -> dict[str, Any] | None:
+    path = Path(sandbox_dir) / "graph" / "project_graph.json"
+    if not path.is_file():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+# Keys that carry machine ids / structural refs. Rehydration must NEVER overwrite
+# these — only add parallel display companions (see ``_display_field_name``).
+_STRUCTURAL_REF_KEYS = frozenset(
+    {
+        "ages",
+        "events",
+        "narratives",
+        "participants",
+        "dialogue",
+        "principals",
+        "sub_locations",
+        "genotype",
+        "lane",
+        "of",
+        "parent",
+        "location",
+        "cast_id",
+        "from",
+        "to",
+        "chr_events",
+        "actors",
+        "objects",
+        "between",
+        "chr_id",
+        "holds",
+        "themes",
+        # Beat / frame / dialogue pointers (must stay machine ids)
+        "scene_id",
+        "evt_id",
+        "event_id",
+        "speaker",
+        "addressee",
+        "cast_present",
+        "props_present",
+        "source_events",
+        "subjects",
+        "prop_id",
+        "movements",
+    }
+)
+
+# Friendly display companions when rehydration expands an identity field.
+_DISPLAY_FIELD_ALIASES: dict[str, str] = {
+    "name": "display_name",
+    "scene_id": "scene_name_display",
+    "speaker": "speaker_display",
+    "cast_id": "cast_name_display",
+    "location": "location_name_display",
+    "addressee": "addressee_display",
+    "cast_present": "cast_present_display",
+    "principals": "principals_display",
+    "narratives": "narratives_display",
+    "genotype": "genotype_display",
+    "participants": "participants_display",
+    "dialogue": "dialogue_display",
+    "events": "events_display",
+    "ages": "ages_display",
+    "subjects": "subjects_display",
+}
+
+
+def _display_field_name(key: str) -> str:
+    return _DISPLAY_FIELD_ALIASES.get(key, f"{key}_display")
+
+
+def _is_empty(value: Any) -> bool:
+    return value in (None, "", [], {}, ())
+
+
+def _values_differ(raw: Any, rehyd: Any) -> bool:
+    if _is_empty(raw) or _is_empty(rehyd):
+        return False
+    return raw != rehyd
+
+
+def merge_raw_and_rehydrated_fields(
+    fields: dict[str, Any],
+    re_fields: dict[str, Any],
+    *,
+    machine_cid: str,
+) -> dict[str, Any]:
+    """Merge SA raw + rehydrated fields without identity overwrite.
+
+    Contract (what rehydration *should* be):
+    * Raw ``fields`` own machine ids and structural refs.
+    * Rehydration **adds** expanded prose / display companions.
+    * Rehydration must **not** replace ``cast_mei`` with ``"Mei"`` on the same key.
+
+    When a rehydrated value collides with a non-empty raw value (especially
+    structural ids), the raw value is kept and the rehydrated form is stored on
+    a parallel display key (``speaker_display``, ``scene_name_display``, …).
+    """
+    merged: dict[str, Any] = dict(fields)
+
+    for key, re_val in re_fields.items():
+        if key in {"cid", "id"}:
+            # Never take identity from rehydration; cid is the node machine id.
+            continue
+
+        raw_val = fields.get(key)
+        structural = key in _STRUCTURAL_REF_KEYS
+
+        if structural:
+            # Keep machine id; stash human form if rehydration expanded it.
+            if not _is_empty(raw_val):
+                if _values_differ(raw_val, re_val):
+                    display_key = _display_field_name(key)
+                    if _is_empty(merged.get(display_key)):
+                        merged[display_key] = re_val
+                # raw already set on merged via dict(fields)
+                continue
+            # Raw missing structural value — only accept rehyd if it still looks
+            # like a machine id (cast_/scene_/loc_/dlg_/…); else display-only.
+            if isinstance(re_val, str) and (
+                re_val.startswith(
+                    (
+                        "cast_",
+                        "scene_",
+                        "loc_",
+                        "subloc_",
+                        "dlg_",
+                        "beat_",
+                        "frame_",
+                        "prop_",
+                        "nar_",
+                        "age_",
+                        "state_",
+                        "evt_",
+                        "chr_",
+                        "ke_",
+                        "spc_",
+                    )
+                )
+            ):
+                merged[key] = re_val
+            elif not _is_empty(re_val):
+                display_key = _display_field_name(key)
+                if _is_empty(merged.get(display_key)):
+                    merged[display_key] = re_val
+            continue
+
+        # Non-structural: fill empties; never clobber non-empty raw.
+        if _is_empty(raw_val):
+            if not _is_empty(re_val):
+                merged[key] = re_val
+            continue
+
+        if _values_differ(raw_val, re_val):
+            # e.g. name already set but rehyd has a longer display form
+            display_key = _display_field_name(key)
+            if _is_empty(merged.get(display_key)):
+                merged[display_key] = re_val
+            # Prefer explicit display_name for human name
+            if key == "name" and _is_empty(merged.get("display_name")):
+                merged["display_name"] = re_val
+
+    # Identity is always the top-level machine cid (never a display name).
+    merged["cid"] = machine_cid
+    merged["id"] = machine_cid
+    return merged
+
+
+def _nodes_by_prefix(graph: dict[str, Any], prefix: str) -> list[dict[str, Any]]:
+    """Flatten nodes of one cid-prefix into field dicts for translate.
+
+    Rehydration is additive display only — see :func:`merge_raw_and_rehydrated_fields`.
+
+    Accepts both package-export shape (``fields`` bag on the node) and flat
+    fixture/test nodes (top-level keys). Flat keys other than package metadata
+    are treated as authored fields.
+    """
+    _META = frozenset(
+        {
+            "cid",
+            "id",
+            "type",
+            "fields",
+            "rehydrated",
+            "wave",
+            "authored_by",
+            "run",
+            "scope",
+            "tags",
+            "created_at",
+            "updated_at",
+        }
+    )
+    out: list[dict[str, Any]] = []
+    for node in graph.get("nodes") or []:
+        if not isinstance(node, dict):
+            continue
+        cid = str(node.get("cid") or node.get("id") or "")
+        if not cid.startswith(prefix):
+            continue
+        fields = node.get("fields") if isinstance(node.get("fields"), dict) else {}
+        if not fields:
+            # Flat node (tests / simplified exports): lift non-meta keys.
+            fields = {
+                key: value
+                for key, value in node.items()
+                if key not in _META and value not in (None, "")
+            }
+        rehyd = node.get("rehydrated") if isinstance(node.get("rehydrated"), dict) else {}
+        re_fields = rehyd.get("fields") if isinstance(rehyd.get("fields"), dict) else {}
+        out.append(merge_raw_and_rehydrated_fields(fields, re_fields, machine_cid=cid))
+    return out
+
+
+def _first(graph: dict[str, Any], prefix: str) -> dict[str, Any]:
+    rows = _nodes_by_prefix(graph, prefix)
+    return rows[0] if rows else {}
+
+
+def _age_physiological(age: dict[str, Any]) -> dict[str, Any]:
+    """Map SA age body fields into a physiological bag without inventing text."""
+    existing = age.get("physiological")
+    phys: dict[str, Any] = dict(existing) if isinstance(existing, dict) else {}
+    for key in (
+        "band",
+        "build",
+        "height",
+        "face",
+        "hair",
+        "marks",
+        "eyes",
+        "skin",
+        "body",
+        "voice",
+    ):
+        val = age.get(key)
+        if val not in (None, "") and key not in phys:
+            phys[key] = val
+    return phys
+
+
+def _parent_from_edges(item: dict[str, Any], graph: dict[str, Any]) -> str:
+    """Resolve belongs_to parent cid for subloc/cast links from graph edges."""
+    cid = str(item.get("cid") or item.get("id") or "")
+    for edge in graph.get("edges") or []:
+        if not isinstance(edge, dict):
+            continue
+        if str(edge.get("from_cid") or "") == cid and str(edge.get("type") or "") in {
+            "belongs_to",
+            "in",
+            "of",
+        }:
+            return str(edge.get("to_cid") or "")
+    for edge in item.get("edges") or []:
+        if not isinstance(edge, dict):
+            continue
+        if str(edge.get("type") or "") in {"belongs_to", "in", "of"}:
+            return str(edge.get("to") or "")
+    return ""
+
+
+def project_world(graph: dict[str, Any]) -> dict[str, Any]:
+    """Shape expected by ``_world_node`` / cast-location loaders."""
+    aes = _first(graph, "aes_")
+    vis = _first(graph, "vis_")
+    spc_nodes = _nodes_by_prefix(graph, "spc_")
+    spc = spc_nodes[0] if spc_nodes else {}
+    spc_by_cid = {str(s.get("cid") or ""): s for s in spc_nodes}
+    age_nodes = {str(a.get("cid") or ""): a for a in _nodes_by_prefix(graph, "age_")}
+    state_nodes = {str(s.get("cid") or ""): s for s in _nodes_by_prefix(graph, "state_")}
+    subloc_nodes = {str(s.get("cid") or ""): s for s in _nodes_by_prefix(graph, "subloc_")}
+
+    cast_rows = []
+    for item in _nodes_by_prefix(graph, "cast_"):
+        ages = item.get("ages") if isinstance(item.get("ages"), list) else []
+        resolved_ages: list[dict[str, Any]] = []
+        for age_ref in ages or []:
+            if isinstance(age_ref, dict):
+                aid = str(age_ref.get("cid") or age_ref.get("id") or "")
+                base = dict(age_nodes.get(aid, age_ref))
+                base.update({k: v for k, v in age_ref.items() if v not in (None, "")})
+            else:
+                aid = str(age_ref)
+                base = dict(age_nodes.get(aid, {"id": aid, "cid": aid}))
+            states_raw = base.get("states") if isinstance(base.get("states"), list) else []
+            states: list[dict[str, Any]] = []
+            for st in states_raw:
+                if isinstance(st, dict):
+                    states.append(st)
+                else:
+                    sid = str(st)
+                    states.append(state_nodes.get(sid, {"id": sid, "name": sid}))
+            phys = _age_physiological(base)
+            label = (
+                str(base.get("label") or base.get("name") or base.get("band") or aid).strip()
+            )
+            resolved_ages.append(
+                {
+                    **base,
+                    "id": base.get("cid") or base.get("id") or aid,
+                    "cid": base.get("cid") or aid,
+                    "label": label,
+                    "name": label,
+                    "physiological": phys,
+                    "states": states,
+                }
+            )
+
+        genotype_raw = item.get("genotype")
+        genotype: dict[str, Any]
+        species = str(item.get("species") or "").strip()
+        if isinstance(genotype_raw, dict):
+            genotype = {str(k): v for k, v in genotype_raw.items() if v not in (None, "")}
+            species = species or str(genotype.get("species") or "").strip()
+        elif isinstance(genotype_raw, str) and genotype_raw.strip():
+            # Machine id (spc_human) or rehydrated name — keep both when possible.
+            gkey = genotype_raw.strip()
+            genotype = {"species": gkey}
+            if gkey in spc_by_cid:
+                species = species or str(
+                    spc_by_cid[gkey].get("name") or spc_by_cid[gkey].get("cid") or gkey
+                )
+                genotype["species_id"] = gkey
+            else:
+                species = species or gkey
+        else:
+            genotype = {}
+
+        color = item.get("color") if isinstance(item.get("color"), dict) else {}
+        # Preserve voice / role / station in genotype bag (CastNode has no freeform
+        # slot for them) without inventing values — only copy what SA authored.
+        for key in (
+            "role",
+            "station",
+            "gender",
+            "branch",
+            "pitch",
+            "timbre",
+            "tone",
+            "delivery",
+            "disposition",
+            "under_pressure",
+            "wants",
+            "avoids",
+            "moral_line",
+            "humour",
+            "tells",
+            "contradiction",
+        ):
+            val = item.get(key)
+            if val not in (None, "") and key not in genotype:
+                genotype[key] = val
+
+        # Shell summary = station only; role is its own field.
+        role = str(item.get("role") or "").strip()
+        station = str(item.get("station") or "").strip()
+        tier_hint = str(item.get("tier") or "").strip()
+        cast_rows.append(
+            {
+                "id": item.get("cid") or item.get("id"),
+                "name": item.get("name") or "",
+                "role": role,
+                "station": station,
+                "tier": tier_hint,
+                "branch": item.get("branch") or "",
+                "species": species,
+                "genotype": genotype,
+                "phenotype": {str(k): str(v) for k, v in color.items() if v not in (None, "")},
+                "ages": resolved_ages,
+                "description": station,
+            }
+        )
+
+    # Crowd plates (crd_) and walk-on extras (xtra_) — map 1:1 onto cast rows.
+    # SA already authored appearance / how_many / place; do not invent ages.
+    for item in _nodes_by_prefix(graph, "crd_"):
+        cid = str(item.get("cid") or item.get("id") or "").strip()
+        if not cid:
+            continue
+        appearance = str(item.get("appearance") or item.get("description") or "").strip()
+        label = str(item.get("label") or item.get("name") or cid).strip()
+        how_many = str(item.get("how_many") or "").strip()
+        station_bits = [bit for bit in (how_many, appearance) if bit]
+        genotype: dict[str, Any] = {}
+        graw = item.get("genotype")
+        if isinstance(graw, str) and graw.strip():
+            genotype = {"species": graw.strip()}
+        elif isinstance(graw, dict):
+            genotype = {str(k): v for k, v in graw.items() if v not in (None, "")}
+        for key in ("branch", "scale", "occasion"):
+            val = item.get(key)
+            if isinstance(val, str) and val.strip():
+                genotype[key] = val.strip()
+        place = item.get("place")
+        if isinstance(place, dict) and place.get("expression"):
+            genotype["place"] = str(place.get("expression")).strip()
+        elif isinstance(place, str) and place.strip():
+            genotype["place"] = place.strip()
+        cast_rows.append(
+            {
+                "id": cid,
+                "name": label,
+                "role": "crowd",
+                "station": " · ".join(station_bits) if station_bits else label,
+                "tier": "crowd",
+                "branch": str(item.get("branch") or "group"),
+                "species": str(genotype.get("species") or ""),
+                "genotype": genotype,
+                "phenotype": {},
+                "ages": [],
+                "description": appearance or label,
+            }
+        )
+    for item in _nodes_by_prefix(graph, "xtra_"):
+        cid = str(item.get("cid") or item.get("id") or "").strip()
+        if not cid:
+            continue
+        label = str(item.get("label") or item.get("name") or cid).strip()
+        appearance = str(item.get("appearance") or item.get("description") or "").strip()
+        role = str(item.get("role") or "extra").strip()
+        genotype = {}
+        graw = item.get("genotype")
+        if isinstance(graw, str) and graw.strip():
+            genotype = {"species": graw.strip()}
+        cast_rows.append(
+            {
+                "id": cid,
+                "name": label,
+                "role": role,
+                "station": appearance or label,
+                "tier": "extra",
+                "branch": str(item.get("branch") or "extra"),
+                "species": str(genotype.get("species") or ""),
+                "genotype": genotype,
+                "phenotype": {},
+                "ages": [],
+                "description": appearance or label,
+            }
+        )
+
+    locations = []
+    for item in _nodes_by_prefix(graph, "loc_"):
+        loc_id = str(item.get("cid") or item.get("id") or "")
+        raw_subs = item.get("sub_locations") if isinstance(item.get("sub_locations"), list) else []
+        interior_subs: list[dict[str, Any]] = []
+        exterior_subs: list[dict[str, Any]] = []
+        # Prefer full subloc_ nodes (machine ids + descriptions + radial views).
+        for sub_ref in raw_subs:
+            if isinstance(sub_ref, dict):
+                sid = str(sub_ref.get("cid") or sub_ref.get("id") or "")
+                sub = dict(subloc_nodes.get(sid, sub_ref))
+            else:
+                sid = str(sub_ref)
+                sub = dict(subloc_nodes.get(sid, {"id": sid, "cid": sid, "name": sid}))
+            sid = str(sub.get("cid") or sub.get("id") or sid)
+            sub_row = {
+                "id": sid,
+                "cid": sid,
+                "name": sub.get("name") or sid,
+                "description": sub.get("description") or "",
+            }
+            # Carry radial/orbital prose if present (view keys).
+            for vk in (
+                "northwest_view",
+                "north_view",
+                "northeast_view",
+                "southeast_view",
+                "south_view",
+                "southwest_view",
+                "west_view",
+                "east_view",
+                "radial",
+                "orbital",
+                "entrance",
+            ):
+                if sub.get(vk) not in (None, "", {}):
+                    sub_row[vk] = sub.get(vk)
+            if sub.get("has_exterior") and not sub.get("has_interior"):
+                exterior_subs.append(sub_row)
+            else:
+                interior_subs.append(sub_row)
+
+        # Also attach any subloc edged to this loc but missing from sub_locations list.
+        for sid, sub in subloc_nodes.items():
+            parent = _parent_from_edges(sub, graph)
+            if parent != loc_id:
+                continue
+            if any(str(s.get("cid") or s.get("id")) == sid for s in interior_subs + exterior_subs):
+                continue
+            sub_row = {
+                "id": sid,
+                "cid": sid,
+                "name": sub.get("name") or sid,
+                "description": sub.get("description") or "",
+            }
+            for vk in ("radial", "orbital", "entrance"):
+                if sub.get(vk) not in (None, "", {}):
+                    sub_row[vk] = sub.get(vk)
+            interior_subs.append(sub_row)
+
+        loc_payload: dict[str, Any] = {
+            "id": loc_id,
+            "name": item.get("name") or "",
+            "description": item.get("description") or "",
+            "scale": item.get("scale") or "",
+            "facing": item.get("facing") or "",
+            "sub_locations": [str(s.get("cid") or s.get("id")) for s in interior_subs + exterior_subs],
+        }
+        # SA direction views — pass through, do not invent compass renames.
+        for vk in ("radial", "orbital", "entrance", "has_interior", "has_exterior"):
+            if item.get(vk) not in (None, "", {}):
+                loc_payload[vk] = item.get(vk)
+        if exterior_subs:
+            loc_payload["exterior"] = {"sub_locations": exterior_subs}
+        if interior_subs:
+            loc_payload["interior"] = {"sub_locations": interior_subs}
+        locations.append(loc_payload)
+
+    props = []
+    for item in _nodes_by_prefix(graph, "prop_"):
+        props.append(
+            {
+                "id": item.get("cid") or item.get("id"),
+                "name": item.get("name") or "",
+                "description": item.get("description") or "",
+                "function": item.get("function") or "",
+            }
+        )
+    principles = []
+    for index, p in enumerate(aes.get("principles") or []):
+        if isinstance(p, str) and p.strip():
+            principles.append({"tag": f"p{index+1}", "description": p.strip()})
+        elif isinstance(p, dict):
+            principles.append(p)
+    # Aesthetic qualities are authored content — fold into principles when list of objects.
+    for index, q in enumerate(aes.get("qualities") or []):
+        if isinstance(q, dict):
+            name = str(q.get("name") or "").strip()
+            shows = str(q.get("shows_as") or q.get("description") or "").strip()
+            text = f"{name}: {shows}".strip(": ").strip() if name or shows else ""
+            if text:
+                principles.append({"tag": f"q{index+1}", "description": text})
+        elif isinstance(q, str) and q.strip():
+            principles.append({"tag": f"q{index+1}", "description": q.strip()})
+
+    species_enum = []
+    species_custom = []
+    for node in spc_nodes:
+        species_enum.append(str(node.get("name") or node.get("cid") or "species"))
+        species_custom.append(node)
+    if not species_enum and spc:
+        species_enum.append(str(spc.get("name") or spc.get("cid") or "species"))
+        species_custom = [spc]
+
+    world_description_parts = [
+        str(vis.get("register") or "").strip(),
+        str(vis.get("signature_image") or "").strip(),
+        str(aes.get("register") or "").strip(),
+    ]
+    world_description = " ".join(p for p in world_description_parts if p)
+
+    return {
+        "world": {
+            "era": str(aes.get("period_characteristics") or aes.get("register") or ""),
+            "advancements": str(aes.get("advancements") or ""),
+            "description": world_description,
+            "principles": principles,
+            "species": {
+                "enum": species_enum,
+                "custom": species_custom,
+            },
+            "visual_register": str(vis.get("register") or aes.get("register") or ""),
+            "palette": str(vis.get("palette") or ""),
+            "texture": str(vis.get("texture") or ""),
+            "light_behaviour": str(vis.get("light_behaviour") or ""),
+        },
+        "cast": cast_rows,
+        "locations": locations,
+        "props": props,
+    }
+
+
+def project_story(graph: dict[str, Any]) -> dict[str, Any]:
+    syn = _first(graph, "syn_")
+    ke_rows = _nodes_by_prefix(graph, "ke_")
+    chr_rows = _nodes_by_prefix(graph, "chr_")
+    nar_rows = _nodes_by_prefix(graph, "nar_")
+    dlg_rows = _nodes_by_prefix(graph, "dlg_")
+    key_events: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+
+    def _event_summary(item: dict[str, Any]) -> str:
+        for key in (
+            "description",
+            "summary",
+            "what",
+            "line",
+            "why",
+            "weight",
+            "premise",
+        ):
+            text = str(item.get(key) or "").strip()
+            if text:
+                return text
+        return ""
+
+    for index, item in enumerate(ke_rows):
+        eid = str(item.get("cid") or item.get("id") or f"evt_{index + 1}")
+        if eid in seen_ids:
+            continue
+        seen_ids.add(eid)
+        key_events.append({"id": eid, "summary": _event_summary(item)})
+
+    # Chronology events (chr_*) are first-class action units scenes cite — always
+    # surface them. Prefer line text so summaries are not empty when ke.why alone
+    # was the only prior source.
+    for index, item in enumerate(chr_rows[:40]):
+        eid = str(item.get("cid") or item.get("id") or f"chr_{index + 1}")
+        if eid in seen_ids:
+            continue
+        seen_ids.add(eid)
+        key_events.append({"id": eid, "summary": _event_summary(item)})
+
+    narratives = []
+    for item in nar_rows:
+        narratives.append(
+            {
+                "id": item.get("cid") or item.get("id"),
+                "title": item.get("title") or item.get("name") or "",
+                "synopsis": item.get("description")
+                or item.get("synopsis")
+                or item.get("spine")
+                or "",
+                "events": item.get("events") or [],
+                "principals": item.get("principals") or [],
+                "themes": item.get("themes") or [],
+                "resolution": item.get("resolution") or "",
+            }
+        )
+    # Extracted lines (dlg_) and wave-3.2 authored lines (dlgx_) both ship as
+    # first-class dialogue. Frames/panels reference both by id; dropping dlgx_
+    # was a silent translate loss (balloons never lettered).
+    dialogue = []
+    seen_dlg: set[str] = set()
+    for item in [*dlg_rows, *_nodes_by_prefix(graph, "dlgx_")]:
+        cid = str(item.get("cid") or item.get("id") or "").strip()
+        if not cid or cid in seen_dlg:
+            continue
+        seen_dlg.add(cid)
+        speaker = str(
+            item.get("speaker") or item.get("who") or item.get("cast_id") or ""
+        ).strip()
+        dialogue.append(
+            {
+                "id": cid,
+                "cast_id": speaker if speaker.startswith("cast_") else "",
+                "speaker": speaker,
+                "speaker_name": item.get("speaker_name") or "",
+                "text": item.get("text") or item.get("line") or "",
+                "line": item.get("line") or item.get("text") or "",
+                "excerpt": item.get("excerpt") or item.get("evidence"),
+                "delivery": item.get("delivery") or item.get("mode") or "",
+                "note": item.get("delivery") or item.get("note") or "",
+            }
+        )
+
+    # Preserve full synopsis channels as a single logline-preferring string while
+    # keeping secondary SA fields available for story body if premise alone is thin.
+    premise = str(syn.get("premise") or "").strip()
+    follows = str(syn.get("follows") or "").strip()
+    turns_on = str(syn.get("turns_on") or "").strip()
+    changes = str(syn.get("changes") or "").strip()
+    logline = premise or follows or str(syn.get("logline") or "").strip()
+    # If only secondary fields exist, concatenate without inventing connectors.
+    if not logline:
+        logline = " ".join(p for p in (follows, turns_on, changes) if p)
+
+    return {
+        "logline": logline,
+        "follows": follows,
+        "turns_on": turns_on,
+        "changes": changes,
+        "key_events": key_events,
+        "narratives": narratives,
+        "dialogue": dialogue,
+    }
+
+
+def project_entities(graph: dict[str, Any]) -> dict[str, Any]:
+    """Enrichment bag — cast ages/states already merged into world cast when possible."""
+    return {"cast": {}, "locations": {}, "props": {}}
+
+
+def project_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
+    chr_by_id = {str(c.get("cid") or ""): c for c in _nodes_by_prefix(graph, "chr_")}
+    scenes = []
+    for item in _nodes_by_prefix(graph, "scene_"):
+        event_ids = [str(e) for e in (item.get("events") or []) if e]
+        cast_present = list(item.get("cast_present") or [])
+        location = item.get("location")
+        # Recover cast/location from chronology participants when scene omits them.
+        if not cast_present or not location:
+            for eid in event_ids:
+                chr_node = chr_by_id.get(eid)
+                if not chr_node:
+                    continue
+                for part in chr_node.get("participants") or []:
+                    pref = str(part)
+                    if pref.startswith("cast_") and pref not in cast_present:
+                        cast_present.append(pref)
+                    if pref.startswith("loc_") and not location:
+                        location = pref
+        summary = str(item.get("summary") or "").strip()
+        act = str(item.get("act_position") or "").strip()
+        if not summary and act:
+            summary = act
+        scenes.append(
+            {
+                "id": item.get("cid") or item.get("id"),
+                "number": item.get("number") or item.get("delivery_order"),
+                "title": item.get("title") or "",
+                "summary": summary,
+                "events": event_ids,
+                "location": location,
+                "cast_present": cast_present,
+                "props_present": item.get("props_present") or [],
+                "dialogue": item.get("dialogue") or [],
+                "narratives": item.get("narratives") or [],
+                # Explicit entity bag for translate._scene_nodes
+                "entities": {
+                    "cast": cast_present,
+                    "locations": [location] if location else [],
+                },
+                "narrative_edges": item.get("narratives") or [],
+            }
+        )
+    # Trailer cuts may stand in for scenes
+    if not scenes:
+        for item in _nodes_by_prefix(graph, "cut_"):
+            scenes.append(
+                {
+                    "id": item.get("cid") or item.get("id"),
+                    "number": item.get("delivery_order") or item.get("number"),
+                    "title": item.get("title") or item.get("cid") or "",
+                    "summary": item.get("summary") or item.get("description") or "",
+                    "events": item.get("events") or [],
+                    "location": item.get("location"),
+                    "cast_present": item.get("cast_present") or [],
+                    "props_present": item.get("props_present") or [],
+                    "dialogue": item.get("dialogue") or [],
+                    "narratives": item.get("narratives") or [],
+                    "entities": {
+                        "cast": item.get("cast_present") or [],
+                        "locations": [item.get("location")] if item.get("location") else [],
+                    },
+                    "narrative_edges": item.get("narratives") or [],
+                }
+            )
+    return scenes
+
+
+def project_beats(graph: dict[str, Any]) -> dict[str, Any]:
+    by_scene: dict[str, list[dict[str, Any]]] = {}
+    for item in _nodes_by_prefix(graph, "beat_"):
+        # Machine scene id only (rehydration may expand titles into scene_id).
+        scene_id = str(item.get("scene_id") or item.get("of") or "").strip()
+        if not scene_id.startswith("scene_"):
+            # Recover from beat cid: beat_scene_0001_0001 → scene_0001
+            cid = str(item.get("cid") or item.get("id") or "")
+            parts = cid.split("_")
+            if len(parts) >= 3 and parts[0] == "beat" and parts[1] == "scene":
+                scene_id = f"scene_{parts[2]}"
+            else:
+                scene_id = "scene_unknown"
+        beat_row = {
+            "id": item.get("cid") or item.get("id"),
+            "order": item.get("delivery_order") or item.get("order"),
+            "delivery_order": item.get("delivery_order"),
+            "intent": item.get("intent") or "",
+            "events": item.get("events") or item.get("source_events") or [],
+            "dialogue": item.get("dialogue") or [],
+            "dialogue_block": item.get("dialogue_block") or [],
+            "cast_present": item.get("cast_present") or [],
+            "movements": item.get("movements") or [],
+            "description": item.get("intent") or item.get("description") or "",
+            # String event ids from SA — expand later if only cids present.
+            "source_events": item.get("source_events") or item.get("events") or [],
+            # Comic page_agent stamps page geometry on the beat; pages accumulate
+            # by layout.page in translate_stage3.
+            "layout": item.get("layout") if isinstance(item.get("layout"), dict) else {},
+        }
+        # v1 beats.json shape: by_scene[scene_id] = { beats: [...] }
+        bucket = by_scene.setdefault(
+            scene_id,
+            {"parent_scene_id": scene_id, "beats": []},
+        )
+        if isinstance(bucket, list):
+            # Defensive: older callers expected a bare list.
+            bucket = {"parent_scene_id": scene_id, "beats": bucket}
+            by_scene[scene_id] = bucket
+        bucket.setdefault("beats", []).append(beat_row)
+    return {"by_scene": by_scene}
+
+
+def _frame_parent_ids(item: dict[str, Any]) -> tuple[str, str]:
+    """Derive (parent_scene_id, parent_beat_id) from frame cid / evt_id."""
+    cid = str(item.get("cid") or item.get("id") or "")
+    evt = str(item.get("evt_id") or item.get("event_id") or "").strip()
+    parent_scene = str(item.get("parent_scene_id") or item.get("scene_id") or "").strip()
+    parent_beat = str(item.get("parent_beat_id") or item.get("beat_id") or "").strip()
+
+    if not parent_scene.startswith("scene_") and cid.startswith("frame_scene_"):
+        # frame_scene_0001_0001 → scene_0001
+        parts = cid.split("_")
+        if len(parts) >= 3 and parts[1] == "scene":
+            parent_scene = f"scene_{parts[2]}"
+
+    if not parent_beat.startswith("beat_") and evt.startswith("evt_beat_"):
+        # evt_beat_scene_0001_0001_0001 → beat_scene_0001_0001
+        body = evt[len("evt_") :]
+        parts = body.split("_")
+        if len(parts) >= 5 and parts[0] == "beat":
+            parent_beat = "_".join(parts[:-1])
+        elif body.startswith("beat_"):
+            parent_beat = body
+
+    if not parent_beat.startswith("beat_") and cid.startswith("frame_scene_"):
+        # frame_scene_0001_0001 → beat_scene_0001_0001 (frame ordinal = beat ordinal)
+        parts = cid.split("_")
+        if len(parts) >= 4 and parts[1] == "scene":
+            parent_beat = f"beat_scene_{parts[2]}_{parts[3]}"
+
+    return parent_scene, parent_beat
+
+
+def project_frames(graph: dict[str, Any]) -> list[dict[str, Any]]:
+    frames = []
+    for item in _nodes_by_prefix(graph, "frame_"):
+        parent_scene, parent_beat = _frame_parent_ids(item)
+        composition = str(item.get("composition") or "").strip()
+        focus = str(item.get("focus") or "").strip()
+        shot_bits = [
+            bit
+            for bit in (
+                str(item.get("shot") or "").strip(),
+                str(item.get("angle") or "").strip(),
+                str(item.get("view") or "").strip(),
+            )
+            if bit
+        ]
+        shot_description = composition or focus
+        if shot_bits and shot_description:
+            shot_description = f"{', '.join(shot_bits)}. {shot_description}"
+        elif shot_bits:
+            shot_description = ", ".join(shot_bits)
+
+        # Subjects may be cast_age_state tokens ("cast_x at age_y [in state_z]"),
+        # objects, or bare cast ids. Normalize so translate builds cast_blocking.
+        subjects = item.get("subjects") or []
+        cast_age_state = _normalize_cast_age_state_list(
+            item.get("cast_age_state") or subjects
+        )
+        prop_state = _normalize_prop_state_list(
+            item.get("prop_state") or item.get("props") or []
+        )
+        position = item.get("position") if isinstance(item.get("position"), dict) else {}
+
+        frames.append(
+            {
+                "id": item.get("cid") or item.get("id"),
+                "delivery_order": item.get("delivery_order"),
+                "evt_id": item.get("evt_id") or item.get("event_id"),
+                "event_id": item.get("evt_id") or item.get("event_id"),
+                "parent_scene_id": parent_scene,
+                "parent_beat_id": parent_beat,
+                "location": item.get("location"),
+                "shot": item.get("shot"),
+                "angle": item.get("angle"),
+                "view": item.get("view"),
+                "composition": composition,
+                "shot_description": shot_description,
+                "subjects": subjects,
+                "cast_age_state": cast_age_state,
+                "prop_state": prop_state,
+                "props": item.get("props") or [],
+                "dialogue": item.get("dialogue") or [],
+                "dialogue_block": item.get("dialogue_block")
+                if isinstance(item.get("dialogue_block"), list)
+                else [],
+                "focus": focus,
+                "motion_phase": item.get("motion_phase"),
+                "light": item.get("light"),
+                "weather": item.get("weather"),
+                "position": position,
+                "visible": {
+                    "cast_age_state": cast_age_state,
+                    "prop_state": prop_state,
+                },
+                "entities_visible": cast_age_state,
+                "props_visible": prop_state,
+                "camera": {
+                    "angle": item.get("angle") or "",
+                    "focus": focus,
+                    "facing_direction": item.get("view") or item.get("bearing") or "",
+                },
+            }
+        )
+    # Comic panels are the picture unit (wave 5 panel_agent). Project them as
+    # frames so MW translate + page render see one picture list with the same
+    # dialogue / cast blocking shape film frames use.
+    if not frames:
+        for item in _nodes_by_prefix(graph, "panel_"):
+            parent_scene, parent_beat, parent_page, layout = _panel_parent_ids(item)
+            composition = str(
+                item.get("composition") or item.get("description") or ""
+            ).strip()
+            focus = str(item.get("focus") or "").strip()
+            subjects = item.get("subjects") or []
+            # Panel agent authors cast_age_state / prop_state (string tokens or
+            # objects). Fold into the film-frame ``visible`` bag so translate
+            # ``_frame_visibility`` builds FrameCastBlocking the same way.
+            cast_age_state = _normalize_cast_age_state_list(
+                item.get("cast_age_state") or subjects
+            )
+            prop_state = _normalize_prop_state_list(item.get("prop_state") or [])
+            dialogue = item.get("dialogue") if isinstance(item.get("dialogue"), list) else []
+            dialogue_block = (
+                item.get("dialogue_block")
+                if isinstance(item.get("dialogue_block"), list)
+                else []
+            )
+            frames.append(
+                {
+                    "id": item.get("cid") or item.get("id"),
+                    "delivery_order": item.get("delivery_order") or item.get("order"),
+                    "evt_id": item.get("evt_id") or item.get("event_id") or "",
+                    "event_id": item.get("evt_id") or item.get("event_id") or "",
+                    "parent_scene_id": parent_scene,
+                    "parent_beat_id": parent_beat,
+                    "parent_page_id": parent_page,
+                    "layout": layout,
+                    "location": item.get("location"),
+                    "shot": item.get("shot") or "panel",
+                    "angle": item.get("angle") or "",
+                    "view": item.get("view") or "",
+                    "composition": composition,
+                    "description": str(item.get("description") or "").strip(),
+                    "size": str(item.get("size") or "").strip(),
+                    "shape": str(item.get("shape") or "").strip(),
+                    "shot_description": composition or focus,
+                    "subjects": subjects,
+                    "cast_age_state": cast_age_state,
+                    "prop_state": prop_state,
+                    "props": item.get("props") or [],
+                    # Comic panel speech: [{id, lettering}] and/or dialogue_block.
+                    "dialogue": dialogue,
+                    "dialogue_block": dialogue_block,
+                    "sfx_lettering": item.get("sfx_lettering") or [],
+                    "focus": focus,
+                    "visible": {
+                        "cast_age_state": cast_age_state,
+                        "prop_state": prop_state,
+                    },
+                    "entities_visible": cast_age_state,
+                    "props_visible": prop_state,
+                    "camera": {
+                        "angle": item.get("angle") or "",
+                        "focus": focus,
+                        "facing_direction": item.get("view") or "",
+                    },
+                }
+            )
+    return frames
+
+
+def _normalize_cast_age_state_list(raw: Any) -> list[dict[str, Any]]:
+    """Panel ``cast_age_state`` tokens → dicts for frame visibility / blocking."""
+    out: list[dict[str, Any]] = []
+    if not isinstance(raw, (list, tuple)):
+        return out
+    for entry in raw:
+        if isinstance(entry, dict):
+            cast_id = str(
+                entry.get("cast_id") or entry.get("id") or entry.get("cid") or ""
+            ).strip()
+            if not cast_id:
+                continue
+            out.append(
+                {
+                    "cast_id": cast_id,
+                    "age_id": str(entry.get("age_id") or "").strip(),
+                    "state_id": str(entry.get("state_id") or "state").strip() or "state",
+                    "action": str(entry.get("action") or "").strip(),
+                    "appearance_note": str(entry.get("appearance_note") or "").strip(),
+                    "position": entry.get("position")
+                    if isinstance(entry.get("position"), dict)
+                    else {},
+                }
+            )
+            continue
+        text = str(entry or "").strip()
+        if not text:
+            continue
+        # "cast_ren at age_ren_grown in state_ren_walked_the_sea_wall"
+        # or film frames: "cast_mei at age_mei_adolescent" (state optional)
+        m = re.match(
+            r"(cast_[\w]+)(?:\s+at\s+(age_[\w]+))?(?:\s+in\s+(state_[\w]+))?",
+            text,
+            flags=re.IGNORECASE,
+        )
+        if m and m.group(1):
+            out.append(
+                {
+                    "cast_id": m.group(1),
+                    "age_id": m.group(2) or "",
+                    "state_id": m.group(3) or "state",
+                }
+            )
+            continue
+        if text.startswith("cast_"):
+            # Bare id with trailing junk stripped at first space
+            cast_id = text.split()[0]
+            out.append({"cast_id": cast_id, "age_id": "", "state_id": "state"})
+    return out
+
+
+def _normalize_prop_state_list(raw: Any) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    if not isinstance(raw, (list, tuple)):
+        return out
+    for entry in raw:
+        if isinstance(entry, dict):
+            prop_id = str(
+                entry.get("prop_id") or entry.get("id") or entry.get("cid") or ""
+            ).strip()
+            if prop_id:
+                out.append(
+                    {
+                        "prop_id": prop_id,
+                        "state_id": str(entry.get("state_id") or "state").strip()
+                        or "state",
+                        "note": str(entry.get("note") or "").strip(),
+                    }
+                )
+            continue
+        text = str(entry or "").strip()
+        if not text:
+            continue
+        # "prop_ledger in mode_ledger_shut" or "prop_ledger"
+        m = re.match(r"(prop_[\w]+)(?:\s+in\s+(\w+))?", text, flags=re.IGNORECASE)
+        if m:
+            out.append(
+                {
+                    "prop_id": m.group(1),
+                    "state_id": m.group(2) or "state",
+                    "note": "",
+                }
+            )
+    return out
+
+
+def _panel_parent_ids(
+    item: dict[str, Any],
+) -> tuple[str, str, str, dict[str, Any]]:
+    """Derive (scene, beat, page, layout) for a comic ``panel_`` node."""
+    cid = str(item.get("cid") or item.get("id") or "")
+    parent_page = str(
+        item.get("page_id") or item.get("parent_page_id") or item.get("of") or ""
+    ).strip()
+    parent_scene = str(item.get("parent_scene_id") or item.get("scene_id") or "").strip()
+    parent_beat = str(item.get("parent_beat_id") or item.get("beat_id") or "").strip()
+    layout: dict[str, Any] = {}
+    if isinstance(item.get("layout"), dict):
+        layout = dict(item["layout"])
+
+    # panel_page_0001_0003 → page_0001
+    if not parent_page.startswith("page_") and cid.startswith("panel_page_"):
+        parts = cid.split("_")
+        # panel, page, 0001, 0003
+        if len(parts) >= 3 and parts[1] == "page":
+            parent_page = f"page_{parts[2]}"
+
+    # page_0001 → recover page number for PageNode layout
+    if parent_page.startswith("page_"):
+        tail = parent_page[len("page_") :]
+        try:
+            layout.setdefault("page", int(tail))
+        except ValueError:
+            # page_scene_0001_0002 style — keep string id only
+            pass
+
+    # panel_page_… may still lack beat; keep empty so translate can place via page
+    if not parent_scene.startswith("scene_"):
+        for key in ("scene_id", "parent_scene_id", "of"):
+            raw = str(item.get(key) or "").strip()
+            if raw.startswith("scene_"):
+                parent_scene = raw
+                break
+        if not parent_scene and "scene_" in cid:
+            i = cid.find("scene_")
+            bits = cid[i:].split("_")
+            if len(bits) >= 2:
+                parent_scene = f"scene_{bits[1]}"
+
+    if not parent_beat.startswith("beat_"):
+        for key in ("beat_id", "parent_beat_id", "evt_id"):
+            raw = str(item.get(key) or "").strip()
+            if raw.startswith("beat_"):
+                parent_beat = raw
+                break
+            if raw.startswith("evt_beat_"):
+                parent_beat = raw[len("evt_") :]
+                # evt_beat_scene_0001_0001_0001 → beat_scene_0001_0001
+                parts = parent_beat.split("_")
+                if len(parts) >= 5 and parts[0] == "beat":
+                    parent_beat = "_".join(parts[:-1])
+                break
+
+    return parent_scene, parent_beat, parent_page, layout
+
+
+def project_source_grid(sandbox_dir: Path | str) -> dict[int, str]:
+    """v1.5 ``source/grid.json`` rows → line number map."""
+    path = Path(sandbox_dir) / "source" / "grid.json"
+    if not path.is_file():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return {}
+    lines: dict[int, str] = {}
+    for row in payload.get("rows") or []:
+        if not isinstance(row, dict):
+            continue
+        try:
+            number = int(row.get("r"))
+        except (TypeError, ValueError):
+            continue
+        lines[number] = str(row.get("text") or "").rstrip()
+    return lines

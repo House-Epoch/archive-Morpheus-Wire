@@ -299,51 +299,64 @@ def project_graph_v5_for_workspace(
     def cast_item(item: dict[str, Any]) -> dict[str, Any]:
         phenotype = item.get("phenotype") if isinstance(item.get("phenotype"), dict) else {}
         genotype = item.get("genotype") if isinstance(item.get("genotype"), dict) else {}
-        description = ", ".join(str(value) for value in phenotype.values() if str(value).strip())
+        # Role = dramatic function; station = shell summary (description).
+        role = str(item.get("role") or genotype.get("role") or "").strip()
+        station = str(
+            item.get("station")
+            or genotype.get("station")
+            or item.get("description")
+            or ""
+        ).strip()
+        description = station
+        tier = str(item.get("tier") or "key").strip().lower() or "key"
+        if tier not in {"key", "extra", "crowd"}:
+            tier = "key"
         reference = _first_reference(item)
         states = item.get("states")
         # Prefer first-class graph.ages when present; fall back to flat states.
+        # Crowds are group plates — skip age state trees in the studio rail.
         age_variants: dict[str, dict[str, Any]] = {}
-        for age in graph.get("ages") or []:
-            if not isinstance(age, dict):
-                continue
-            if str(age.get("cast_id") or "") != str(item.get("cast_id") or ""):
-                continue
-            source_age = str(age.get("source_age_id") or age.get("age_id") or "").strip()
-            if not source_age:
-                continue
-            states_map: dict[str, dict[str, Any]] = {}
-            for state in age.get("states") or []:
-                if isinstance(state, dict) and state.get("state_id"):
-                    states_map[str(state["state_id"])] = _project_state_row(state)
-            media = ""
-            for artifact in age.get("reference_artifact_ids") or []:
-                if str(artifact).strip():
-                    media = str(artifact)
-                    break
-            if not media:
-                for state_row in states_map.values():
-                    media = str(
-                        state_row.get("media_path")
-                        or state_row.get("image_path")
-                        or ""
-                    ).strip()
-                    if media:
+        if tier != "crowd":
+            for age in graph.get("ages") or []:
+                if not isinstance(age, dict):
+                    continue
+                if str(age.get("cast_id") or "") != str(item.get("cast_id") or ""):
+                    continue
+                source_age = str(age.get("source_age_id") or age.get("age_id") or "").strip()
+                if not source_age:
+                    continue
+                states_map: dict[str, dict[str, Any]] = {}
+                for state in age.get("states") or []:
+                    if isinstance(state, dict) and state.get("state_id"):
+                        states_map[str(state["state_id"])] = _project_state_row(state)
+                media = ""
+                for artifact in age.get("reference_artifact_ids") or []:
+                    if str(artifact).strip():
+                        media = str(artifact)
                         break
-            age_variants[source_age] = {
-                "tag": source_age,
-                "age_id": age.get("age_id") or source_age,
-                "source_age_id": source_age,
-                "label": age.get("label") or source_age.replace("_", " "),
-                "years": age.get("years") or "",
-                "physiological": age.get("physiological") or {},
-                "media_path": media,
-                "image_path": media,
-                "states": states_map,
-            }
-        if not age_variants:
-            age_variants = _age_variants_from_states(states)
-        flat_states = _states_by_id(states)
+                if not media:
+                    for state_row in states_map.values():
+                        media = str(
+                            state_row.get("media_path")
+                            or state_row.get("image_path")
+                            or ""
+                        ).strip()
+                        if media:
+                            break
+                age_variants[source_age] = {
+                    "tag": source_age,
+                    "age_id": age.get("age_id") or source_age,
+                    "source_age_id": source_age,
+                    "label": age.get("label") or source_age.replace("_", " "),
+                    "years": age.get("years") or "",
+                    "physiological": age.get("physiological") or {},
+                    "media_path": media,
+                    "image_path": media,
+                    "states": states_map,
+                }
+            if not age_variants:
+                age_variants = _age_variants_from_states(states)
+        flat_states = _states_by_id(states) if tier != "crowd" else {}
         if age_variants:
             for age_id, age_raw in age_variants.items():
                 for state_id in (age_raw.get("states") or {}):
@@ -354,11 +367,15 @@ def project_graph_v5_for_workspace(
             **item,
             "display_name": item.get("name") or item.get("cast_id"),
             "description": description,
+            "role": role,
+            "station": station,
+            "tier": tier,
+            "story_summary": station,
             "species": species,
             "genotype": genotype,
             "state_variants": flat_states,
             "age_variants": age_variants,
-            "age_ids": list(item.get("age_ids") or []),
+            "age_ids": list(item.get("age_ids") or []) if tier != "crowd" else [],
             "composite_path": reference,
             "composite_status": "complete" if reference else "",
             "storage_object_path": reference,

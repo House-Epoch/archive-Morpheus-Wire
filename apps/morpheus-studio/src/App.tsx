@@ -223,6 +223,10 @@ function writeSurfaceToLocation(surface: AppSurface, replace = false) {
     url.searchParams.set('surface', 'profile');
   } else if (surface === 'studio') {
     url.searchParams.set('surface', 'studio');
+  } else if (surface === 'landing') {
+    // Keep landing explicit so a signed-in "view marketing" choice is not
+    // re-derived as studio on the next auth bootstrap pass.
+    url.searchParams.set('surface', 'landing');
   } else {
     url.searchParams.delete('surface');
   }
@@ -1182,6 +1186,25 @@ function App() {
     }
   };
 
+  // Signed-in users who land on a bare URL (no surface=) open the studio shell
+  // instead of the marketing page. Explicit ?surface=landing keeps marketing.
+  useEffect(() => {
+    if (!session?.access_token || !bootstrap?.viewer.allowed) {
+      return;
+    }
+    if (surface !== 'landing') {
+      return;
+    }
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const explicit = new URL(window.location.href).searchParams.get('surface');
+    if (explicit === 'landing') {
+      return;
+    }
+    moveToSurface('studio', true);
+  }, [session?.access_token, bootstrap?.viewer.allowed, surface]);
+
   // A non-admin landing on ?surface=admin-console (or /admin-console) gets
   // the studio render, but nothing corrected the URL — every reload and
   // history round-trip re-derived the admin surface while showing the
@@ -1287,6 +1310,9 @@ function App() {
         throw error;
       }
       clearAuthFailures(normalized);
+      // Always open the product shell after a successful sign-in — do not leave
+      // the user on the marketing landing with an "Open studio" second click.
+      moveToSurface('studio', true);
     } catch (error) {
       const raw = error instanceof Error ? error.message : '';
       const lowerMessage = raw.toLowerCase();
@@ -1378,7 +1404,7 @@ function App() {
         password,
         options: {
           emailRedirectTo: buildAppRedirect(AUTH_ACTION_PATH, {
-            next: '/',
+            next: '/?surface=studio',
           }),
         },
       });
@@ -1386,11 +1412,14 @@ function App() {
         throw error;
       }
       clearAuthFailures(normalized);
-      setStatusMessage(
-        data.session
-          ? 'Account created. Opening your studio.'
-          : `Account created. Check ${normalized} for a confirmation link, then sign in.`,
-      );
+      if (data.session) {
+        setStatusMessage('Account created. Opening your studio.');
+        moveToSurface('studio', true);
+      } else {
+        setStatusMessage(
+          `Account created. Check ${normalized} for a confirmation link, then sign in.`,
+        );
+      }
     } catch (error) {
       const raw = error instanceof Error ? error.message : '';
       const message = raw.toLowerCase();

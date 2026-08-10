@@ -1529,7 +1529,10 @@ export const CreativeConceptAPI = {
     // projectScopes carries the full ordered multi-select.
     projectScope: Project['projectScope'];
     projectScopes?: Project['projectScope'][];
-    beatCount: number | string;
+    /** Preferred: total stills target for Story Atom / ensemble (`auto` or int). */
+    frameBudget?: number | string;
+    /** Legacy: beats × 6 → frameBudget when frameBudget omitted. */
+    beatCount?: number | string;
     creativityLevel: CreativityLevel;
     visualReferences?: VisualReferenceSeed[];
   }): Promise<CreativeConcept> =>

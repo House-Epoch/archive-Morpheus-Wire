@@ -35,8 +35,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from pipeline.graph.v5.dirty import plan_dirty
 from pipeline.graph.v5.identity_projection import apply_identity_projection
-from pipeline.graph.v5.models import InjectRecord, NarrativeGraphV5
+from pipeline.graph.v5.invalidation import merge_dirty
+from pipeline.graph.v5.models import DirtyRecord, InjectRecord, NarrativeGraphV5
 
 # Dirty kind -> the collections carrying nodes of that kind, and the id field.
 # "entity" spans four collections, matching how the invalidation planner treats
@@ -98,6 +100,8 @@ class EditReceipt:
     # age rows that feed the render cascade. A receipt that cannot see the
     # derived copies will certify an edit whose pixels come out wrong.
     projected: dict[str, Any] = field(default_factory=dict)
+    # Downstream media/work marks planned when the inject landed (entity→frame→clip…).
+    dirty: list[dict[str, Any]] = field(default_factory=list)
     error: str = ""
 
     def to_dict(self) -> dict[str, Any]:
@@ -110,6 +114,7 @@ class EditReceipt:
             "rejected": self.rejected,
             "readback": self.readback,
             "projected": self.projected,
+            "dirty": self.dirty,
             "error": self.error,
         }
 
@@ -397,14 +402,29 @@ class GraphSDK:
 
         inject = InjectRecord(
             inject_id=f"inj_{uuid.uuid4().hex[:12]}",
-            kind=kind,
+            kind=kind,  # type: ignore[arg-type]
             target_id=target_id,
             fields=written,
             reason=reason,
             actor=actor,
             created_at=created_at,
         )
-        self._save(graph.model_copy(update={"injects": [*graph.injects, inject]}))
+        # One atomic save: inject + dirty cascade. Media workflows read
+        # graph.dirty; without this an inject can land while render lanes
+        # still believe the project is clean.
+        next_graph = graph.model_copy(update={"injects": [*graph.injects, inject]})
+        dirty_reason = reason or "morpheus_inject"
+        try:
+            planned: list[DirtyRecord] = plan_dirty(
+                next_graph,
+                kind=kind,
+                target_id=target_id,
+                reason=dirty_reason,
+            )
+            next_graph = merge_dirty(next_graph, planned)
+        except (KeyError, ValueError, TypeError):
+            planned = []
+        self._save(next_graph)
 
         readback = self.node(kind, target_id)
         landed = {
@@ -412,6 +432,15 @@ class GraphSDK:
             for key in written
             if _matches(readback.get(key), written[key])
         }
+        dirty_payload = [
+            {
+                "kind": item.kind,
+                "target_id": item.target_id,
+                "reason": item.reason,
+                "source_id": item.source_id,
+            }
+            for item in planned
+        ]
         return EditReceipt(
             committed=len(landed) == len(written),
             kind=kind,
@@ -421,6 +450,7 @@ class GraphSDK:
             rejected=rejected,
             readback={key: readback.get(key) for key in written},
             projected=self._projected_identity(kind, target_id),
+            dirty=dirty_payload,
             error="" if len(landed) == len(written) else "the read-after-write did not match",
         )
 

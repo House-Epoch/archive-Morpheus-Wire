@@ -41,6 +41,7 @@ from pipeline.ensemble.spec import PIPELINE_ENGINE, PIPELINE_SPEC_VERSION
 from pipeline.graph.v5.models import (
     ActRef,
     BeatNode,
+    CameraPose,
     CastAgeNode,
     CastNode,
     DialogueLine,
@@ -51,6 +52,7 @@ from pipeline.graph.v5.models import (
     FrameCastBlocking,
     FrameNode,
     FramePropBlocking,
+    LocationCameraView,
     LocationNode,
     LocationSpatialSpec,
     NarrativeGraphV5,
@@ -99,33 +101,89 @@ def load_status(sandbox_dir: Path | str) -> dict[str, Any]:
 
 
 def load_world(sandbox_dir: Path | str) -> dict[str, Any]:
-    return _load_json(sandbox_dir, "graph/world.json") or {}
+    from pipeline.storyatom.v15_graph import load_project_graph, project_world
+
+    legacy = _load_json(sandbox_dir, "graph/world.json")
+    if legacy:
+        return legacy
+    graph = load_project_graph(sandbox_dir)
+    return project_world(graph) if graph else {}
 
 
 def load_story(sandbox_dir: Path | str) -> dict[str, Any]:
-    return _load_json(sandbox_dir, "graph/story.json") or {}
+    from pipeline.storyatom.v15_graph import load_project_graph, project_story
+
+    legacy = _load_json(sandbox_dir, "graph/story.json")
+    if legacy:
+        return legacy
+    graph = load_project_graph(sandbox_dir)
+    return project_story(graph) if graph else {}
 
 
 def load_entities(sandbox_dir: Path | str) -> dict[str, Any]:
-    return _load_json(sandbox_dir, "graph/entities.json") or {}
+    from pipeline.storyatom.v15_graph import load_project_graph, project_entities
+
+    legacy = _load_json(sandbox_dir, "graph/entities.json")
+    if legacy:
+        return legacy
+    graph = load_project_graph(sandbox_dir)
+    return project_entities(graph) if graph else {}
 
 
 def load_scenes(sandbox_dir: Path | str) -> list[dict[str, Any]]:
+    from pipeline.storyatom.v15_graph import load_project_graph, project_scenes
+
     payload = _load_json(sandbox_dir, "graph/scenes.json") or {}
-    scenes = payload.get("scenes") if isinstance(payload, dict) else payload
-    return [item for item in scenes or [] if isinstance(item, dict)]
+    if payload:
+        scenes = payload.get("scenes") if isinstance(payload, dict) else payload
+        rows = [item for item in scenes or [] if isinstance(item, dict)]
+        if rows:
+            return rows
+    # Empty legacy ``{"scenes": []}`` must not mask a populated project_graph.
+    graph = load_project_graph(sandbox_dir)
+    return project_scenes(graph) if graph else []
 
 
 def load_beats(sandbox_dir: Path | str) -> dict[str, Any]:
+    from pipeline.storyatom.v15_graph import load_project_graph, project_beats
+
     payload = _load_json(sandbox_dir, "graph/beats.json") or {}
     by_scene = payload.get("by_scene") if isinstance(payload, dict) else {}
+    if isinstance(by_scene, dict) and by_scene:
+        # Normalize bare lists to document shape {beats: [...]}
+        normalized: dict[str, Any] = {}
+        for scene_id, doc in by_scene.items():
+            if isinstance(doc, list):
+                normalized[str(scene_id)] = {
+                    "parent_scene_id": scene_id,
+                    "beats": [b for b in doc if isinstance(b, dict)],
+                }
+            elif isinstance(doc, dict):
+                normalized[str(scene_id)] = doc
+        if any(
+            (d.get("beats") if isinstance(d, dict) else d)
+            for d in normalized.values()
+        ):
+            return normalized
+    graph = load_project_graph(sandbox_dir)
+    if graph:
+        projected = project_beats(graph)
+        return projected.get("by_scene") or {}
     return by_scene if isinstance(by_scene, dict) else {}
 
 
 def load_frames(sandbox_dir: Path | str) -> list[dict[str, Any]]:
+    from pipeline.storyatom.v15_graph import load_project_graph, project_frames
+
     payload = _load_json(sandbox_dir, "graph/frames.json") or {}
-    frames = payload.get("frames") if isinstance(payload, dict) else payload
-    return [item for item in frames or [] if isinstance(item, dict)]
+    if payload:
+        frames = payload.get("frames") if isinstance(payload, dict) else payload
+        rows = [item for item in frames or [] if isinstance(item, dict)]
+        if rows:
+            return rows
+    # Empty legacy frames.json falls through to project_graph (incl. panel_).
+    graph = load_project_graph(sandbox_dir)
+    return project_frames(graph) if graph else []
 
 
 def load_intake_manifest(sandbox_dir: Path | str) -> dict[str, Any]:
@@ -218,7 +276,9 @@ def dialogue_coverage_losses(coverage: dict[str, Any]) -> list[str]:
 
 
 def load_source_grid(sandbox_dir: Path | str) -> dict[int, str]:
-    """Line number -> text map from the sandbox source grid."""
+    """Line number -> text map from the sandbox source grid (v1 or v1.5)."""
+    from pipeline.storyatom.v15_graph import project_source_grid
+
     payload = _load_json(sandbox_dir, "source/source_grid.json") or {}
     lines: dict[int, str] = {}
     for row in payload.get("lines") or []:
@@ -229,7 +289,9 @@ def load_source_grid(sandbox_dir: Path | str) -> dict[int, str]:
         except (TypeError, ValueError):
             continue
         lines[number] = str(row.get("text") or "")
-    return lines
+    if lines:
+        return lines
+    return project_source_grid(sandbox_dir)
 
 
 # ---------------------------------------------------------------------------
@@ -444,10 +506,8 @@ def _atmosphere_text(value: Any) -> str:
 
     Accepts both shapes: the pre-`e6a6cb2` prose string is returned as-is, so a
     sandbox authored against the older pin still translates, and the current
-    channel object renders as ``life; mood: …; light: …`` in a fixed order.
-
-    The leading `life` clause carries no label — it is the whole of what the
-    old string meant, and labelling it would change every existing prompt.
+    channel object renders as ``life: …; mood: …; light: …`` in a fixed order.
+    Every channel is labelled, including ``life``.
     """
     if isinstance(value, str):
         return value.strip()
@@ -490,12 +550,25 @@ def _time_of_day(value: Any) -> str:
 
 
 def _dialogue_ranges(story: dict[str, Any]) -> list[tuple[str, tuple[int, int] | None, dict[str, Any]]]:
-    """Deterministic ``(dialogue_id, line span, raw entry)`` rows in story order."""
+    """Deterministic ``(dialogue_id, line span, raw entry)`` rows in story order.
+
+    Preserves both ``dlg_`` (extracted) and ``dlgx_`` (authored at wave 3.2)
+    machine ids — ``_safe_id(..., "dlg_")`` keeps ``dlgx_*`` because they
+    already start with the ``dlg_`` prefix characters.
+    """
     rows: list[tuple[str, tuple[int, int] | None, dict[str, Any]]] = []
     for index, item in enumerate(story.get("dialogue") or []):
         if not isinstance(item, dict):
             continue
-        rows.append((f"dlg_{index + 1:03d}", _line_range(item.get("excerpt")), item))
+        raw_id = str(item.get("id") or item.get("cid") or item.get("dialogue_id") or "").strip()
+        if raw_id.startswith(("dlg_", "dlgx_")):
+            # Keep SA machine ids verbatim (only normalize charset).
+            dialogue_id = re.sub(r"[^a-z0-9_]+", "_", raw_id.lower()).strip("_")
+        elif raw_id:
+            dialogue_id = _safe_id(raw_id, "dlg_")
+        else:
+            dialogue_id = f"dlg_{index + 1:03d}"
+        rows.append((dialogue_id, _line_range(item.get("excerpt")), item))
     return rows
 
 
@@ -551,6 +624,7 @@ def _world_node(world: dict[str, Any]) -> WorldNode:
     return WorldNode(
         era=str(body.get("era") or ""),
         advancements=str(body.get("advancements") or ""),
+        description=str(body.get("description") or body.get("visual_register") or ""),
         principles=principles,
         species_records=species_records,
     )
@@ -726,8 +800,12 @@ def _cast_and_age_nodes(
     for item in world.get("cast") or []:
         if not isinstance(item, dict):
             continue
-        raw_id = str(item.get("id") or "")
-        cast_id = _safe_id(raw_id, "cast_")
+        raw_id = str(item.get("id") or "").strip()
+        # Keep SA machine ids for cast_ / crd_ / xtra_ — do not rewrite crd_→cast_crd_.
+        if raw_id.startswith(("cast_", "crd_", "xtra_")):
+            cast_id = re.sub(r"[^a-z0-9_]+", "_", raw_id.lower()).strip("_")
+        else:
+            cast_id = _safe_id(raw_id, "cast_")
         enr = enrichment.get(raw_id) if isinstance(enrichment, dict) else None
         if not isinstance(enr, dict) and isinstance(enrichment, dict):
             enr = enrichment.get(cast_id)
@@ -736,12 +814,21 @@ def _cast_and_age_nodes(
         flat_states: list[EntityState] = []
         age_ids: list[str] = []
         phenotype: dict[str, str] = {}
+        genotype_raw = item.get("genotype")
+        if isinstance(genotype_raw, str) and genotype_raw.strip():
+            genotype_map = {"species": genotype_raw.strip()}
+        else:
+            genotype_map = _str_map(genotype_raw)
         species = str(
             item.get("species")
             or item.get("species_id")
-            or (item.get("genotype") or {}).get("species")
+            or genotype_map.get("species")
+            or genotype_map.get("species_id")
             or ""
         ).strip()
+        # Authored color / phenotype bag from SA — copy only; do not invent.
+        if isinstance(item.get("phenotype"), dict) and item.get("phenotype"):
+            phenotype = _str_map(item.get("phenotype"))
         seen_keys: set[tuple[str, str]] = set()
         for age_entry in merged_ages:
             source_age_id = _age_node_id(age_entry)
@@ -749,7 +836,29 @@ def _cast_and_age_nodes(
                 continue
             graph_age_id = _graph_age_id(cast_id, source_age_id)
             age_states: list[EntityState] = []
-            age_phys: dict[str, str] = {}
+            # Age-level physiology (v1.5 age nodes carry build/face/hair directly).
+            age_level_phys = age_entry.get("physiological")
+            if not isinstance(age_level_phys, dict):
+                age_level_phys = {}
+            for pkey in (
+                "band",
+                "build",
+                "height",
+                "face",
+                "hair",
+                "marks",
+                "eyes",
+                "skin",
+                "body",
+                "voice",
+            ):
+                if age_entry.get(pkey) not in (None, "") and pkey not in age_level_phys:
+                    age_level_phys[pkey] = age_entry.get(pkey)
+            age_phys: dict[str, str] = {
+                str(pkey): _join_traits(value)
+                for pkey, value in age_level_phys.items()
+                if _join_traits(value)
+            }
             for index, state in enumerate(age_entry.get("states") or []):
                 if not isinstance(state, dict):
                     continue
@@ -770,8 +879,8 @@ def _cast_and_age_nodes(
                     for pkey, value in physiological.items()
                     if _join_traits(value)
                 }
-                if phys_map and not age_phys:
-                    age_phys = phys_map
+                if phys_map:
+                    age_phys = {**phys_map, **age_phys} if age_phys else phys_map
                 if phys_map and not phenotype:
                     phenotype = dict(phys_map)
                 entity_state = EntityState(
@@ -783,6 +892,9 @@ def _cast_and_age_nodes(
                 )
                 age_states.append(entity_state)
                 flat_states.append(entity_state)
+            if age_phys and not phenotype:
+                # Surface age body traits on cast phenotype when no state bag exists.
+                phenotype = dict(age_phys)
             years_raw = age_entry.get("years")
             years_text = (
                 str(years_raw).strip()
@@ -792,6 +904,7 @@ def _cast_and_age_nodes(
             label = str(
                 age_entry.get("label")
                 or age_entry.get("name")
+                or age_entry.get("band")
                 or years_text
                 or source_age_id
             ).strip()
@@ -807,14 +920,42 @@ def _cast_and_age_nodes(
                 )
             )
             age_ids.append(graph_age_id)
+        role = str(item.get("role") or genotype_map.get("role") or "").strip()
+        # Shell summary: Story Atom station only (who they are in the story).
+        station = str(
+            item.get("station") or genotype_map.get("station") or item.get("description") or ""
+        ).strip()
+        description = station
+        tier = _cast_tier(
+            role=role,
+            branch=str(item.get("branch") or genotype_map.get("branch") or ""),
+            name=str(item.get("name") or ""),
+            explicit=str(item.get("tier") or ""),
+        )
+        # SA crowd/extra prefixes are authoritative when present.
+        if cast_id.startswith("crd_"):
+            tier = "crowd"
+            if not role:
+                role = "crowd"
+        elif cast_id.startswith("xtra_"):
+            tier = "extra"
+            if not role:
+                role = "extra"
+        # Crowds are group plates — do not invent per-age state trees.
+        if tier == "crowd":
+            age_nodes = [a for a in age_nodes if a.cast_id != cast_id]
+            age_ids = []
+            flat_states = []
         cast_nodes.append(
             CastNode(
                 cast_id=cast_id,
                 name=str(item.get("name") or ""),
-                tier="key",
+                role=role,
+                description=description,
+                tier=tier,
                 species=species,
-                age=age_label,
-                genotype=_str_map(item.get("genotype")),
+                age=age_label if tier != "crowd" else "",
+                genotype=genotype_map,
                 phenotype=phenotype,
                 # Compatibility mirror for render/UI that still walk cast.states.
                 states=flat_states,
@@ -822,6 +963,44 @@ def _cast_and_age_nodes(
             )
         )
     return cast_nodes, age_nodes
+
+
+def _cast_tier(*, role: str, branch: str, name: str, explicit: str = "") -> str:
+    """Map SA cues onto key | extra | crowd without inventing story meaning."""
+    explicit_norm = explicit.strip().lower()
+    if explicit_norm in {"key", "extra", "crowd"}:
+        return explicit_norm
+    blob = " ".join(
+        part.strip().lower() for part in (role, branch, name) if part and str(part).strip()
+    )
+    if any(
+        token in blob
+        for token in (
+            "crowd",
+            "group",
+            "mob",
+            "throng",
+            "onlookers",
+            "bystanders",
+            "ensemble plate",
+        )
+    ):
+        return "crowd"
+    if any(
+        token in blob
+        for token in (
+            "extra",
+            "walk-on",
+            "walk on",
+            "background",
+            "bit part",
+            "day player",
+        )
+    ):
+        return "extra"
+    if branch.strip().lower() in {"group", "crowd", "mass"}:
+        return "crowd"
+    return "key"
 
 
 def _format_zone_blob(zone: Any, *, label: str) -> str:
@@ -879,6 +1058,60 @@ def _scale_to_spatial(detail: dict[str, Any], item: dict[str, Any]) -> LocationS
     return LocationSpatialSpec(size=size) if size else LocationSpatialSpec()
 
 
+def _sa_direction_view_id(kind: str, key: Any) -> str:
+    """SA frame tokens are ``rad_240`` / ``orb_000`` — keep that id shape."""
+    prefix = "rad_" if kind == "radial" else "orb_" if kind == "orbital" else f"{kind}_"
+    token = str(key).strip()
+    if token.isdigit():
+        return f"{prefix}{int(token):03d}"
+    if token.startswith(("rad_", "orb_")):
+        return token
+    return f"{prefix}{token}"
+
+
+def _camera_views_from_sa_direction_bags(
+    *,
+    location_id: str,
+    item: dict[str, Any],
+    view_class: str = "environment",
+) -> list[LocationCameraView]:
+    """Map SA radial/orbital prose bags → LocationCameraView rows (direct).
+
+    No SpatialLang rebuild — view_id is the SA token frames already cite.
+    """
+    views: list[LocationCameraView] = []
+    seen: set[str] = set()
+    for kind in ("radial", "orbital"):
+        bag = item.get(kind)
+        if not isinstance(bag, dict):
+            continue
+        for key, prose in bag.items():
+            label = str(prose or "").strip()
+            if not label:
+                continue
+            view_id = _sa_direction_view_id(kind, key)
+            if view_id in seen:
+                continue
+            seen.add(view_id)
+            views.append(
+                LocationCameraView(
+                    view_id=view_id,
+                    location_id=location_id,
+                    view_class=(
+                        view_class
+                        if view_class in {"interior", "exterior", "environment"}
+                        else "environment"
+                    ),
+                    role=kind,
+                    # Pose is unknown until spatial solve; keep a neutral stub so
+                    # the SA label/token can still address the view.
+                    camera=CameraPose(eye=(0.0, 1.6, 0.0), target=(0.0, 1.6, -1.0)),
+                    label=label,
+                )
+            )
+    return views
+
+
 def _sublocations_from_zone(
     *,
     parent_id: str,
@@ -908,31 +1141,28 @@ def _sublocations_from_zone(
             sub_id = f"{base}_{serial}"
             serial += 1
         seen.add(sub_id)
-        view_keys = (
-            "northwest_view",
-            "north_view",
-            "northeast_view",
-            "southeast_view",
-            "south_view",
-            "southwest_view",
-            "west_view",
-            "east_view",
+        base_desc = str(sub.get("description") or "").strip()
+        # Keep description clean; direction prose lives on camera_views.
+        if zone_kind and base_desc:
+            desc = f"[{zone_kind}] {base_desc}".strip()
+        elif zone_kind:
+            desc = f"[{zone_kind}]"
+        else:
+            desc = base_desc
+        space = zone_kind if zone_kind in {"interior", "exterior"} else ""
+        camera_views = _camera_views_from_sa_direction_bags(
+            location_id=sub_id,
+            item=sub,
+            view_class=space or "environment",
         )
-        view_bits = [
-            f"{key}={str(sub.get(key) or '').strip()}"
-            for key in view_keys
-            if str(sub.get(key) or "").strip()
-        ]
-        desc = "; ".join(view_bits)
-        if zone_kind:
-            desc = f"[{zone_kind}] {desc}".strip()
         out.append(
             SubLocationNode(
                 location_id=sub_id,
                 parent_location_id=parent_id,
                 name=str(sub.get("name") or raw_sub),
                 description=desc,
-                space_kind=zone_kind if zone_kind in {"interior", "exterior"} else "",
+                space_kind=space,
+                camera_views=camera_views,
             )
         )
     return out
@@ -971,6 +1201,23 @@ def _location_nodes(
         interior = detail.get("interior")
         if interior is None:
             interior = item.get("interior")
+        loc_camera_views = _camera_views_from_sa_direction_bags(
+            location_id=parent_id,
+            item=item if isinstance(item, dict) else {},
+            view_class="environment",
+        )
+        # Also pull radial/orbital from enrichment detail when present.
+        if isinstance(detail, dict):
+            for kind in ("radial", "orbital"):
+                if kind not in item and detail.get(kind) not in (None, "", {}):
+                    bag = {kind: detail.get(kind)}
+                    loc_camera_views.extend(
+                        _camera_views_from_sa_direction_bags(
+                            location_id=parent_id,
+                            item=bag,
+                            view_class="environment",
+                        )
+                    )
         nodes.append(
             LocationNode(
                 location_id=parent_id,
@@ -978,6 +1225,7 @@ def _location_nodes(
                 description=main_description,
                 classification="named",
                 spatial=_scale_to_spatial(detail, item),
+                camera_views=loc_camera_views,
             )
         )
         sublocations.extend(
@@ -1108,11 +1356,19 @@ def _dialogue_lines(
 ) -> list[DialogueLine]:
     lines: list[DialogueLine] = []
     for dialogue_id, span, item in _dialogue_ranges(story):
-        speaker = _safe_id(item.get("cast_id"), "cast_") if item.get("cast_id") else ""
+        raw_speaker = str(
+            item.get("cast_id") or item.get("speaker_id") or item.get("speaker") or ""
+        ).strip()
+        speaker = ""
+        if raw_speaker.startswith("cast_"):
+            speaker = _safe_id(raw_speaker, "cast_")
+        elif raw_speaker:
+            # Display name only — leave speaker_id empty, keep speaker_name.
+            speaker = ""
         # The line the agent authored wins over the range it points at: story-atom
         # resolves an excerpt-only entry before it writes the doc, and a line
         # written out in full under creative freedom has no range to resolve.
-        text = str(item.get("line") or "").strip()
+        text = str(item.get("line") or item.get("text") or "").strip()
         if not text:
             # Whole grid lines come back with the speaker tag and whatever else
             # the range swept up — extract the speech rather than lettering that.
@@ -1123,9 +1379,10 @@ def _dialogue_lines(
                 speaker_id=speaker if speaker in cast_ids else "",
                 # Kept even when the id resolved: a story-level line whose
                 # cast_id later stops matching still knows who said it.
-                speaker_name=speaker_display_name(item),
+                speaker_name=speaker_display_name(item)
+                or (raw_speaker if not raw_speaker.startswith("cast_") else ""),
                 text=text,
-                delivery=str(item.get("note") or ""),
+                delivery=str(item.get("note") or item.get("delivery") or ""),
             )
         )
     return lines
@@ -1284,6 +1541,7 @@ def _panel_dialogue(
     cast_by_name: dict[str, str],
     grid: dict[int, str] | None,
     index: dict[str, str],
+    dialogue_by_id: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """One panel's or shot's lettering, resolved onto the beat's dialogue ids.
 
@@ -1294,6 +1552,14 @@ def _panel_dialogue(
     line placed on the container above its moment is not slightly wrong, it is
     unplaceable, and the renderer has to guess which panel speaks it.
 
+    Comic **panels** (wave 5) author speech as structured id refs::
+
+        "dialogue": [{"id": "dlg_0042", "lettering": "balloon"}]
+
+    Those must resolve the same way film frames' ``dialogue_block`` rows do —
+    panel placement + lettering style on the page map — with text filled from
+    the graph dialogue table (or grid) rather than re-minted.
+
     So this resolves rather than materializes. Rows are matched into ``index``
     by the same normalized key the beat pass wrote, and a row that matches
     nothing is reported by returning no ``dialogue_id`` for it — that is a line
@@ -1303,6 +1569,39 @@ def _panel_dialogue(
     if not isinstance(container, dict):
         return []
     rows: list[dict[str, Any]] = []
+    dialogue_by_id = dialogue_by_id or {}
+
+    def _append_row(
+        *,
+        dialogue_id: str,
+        speaker: str,
+        speaker_name: str,
+        text: str,
+        style: str,
+    ) -> None:
+        if not text and not dialogue_id:
+            return
+        # Prefer content-key match into the beat index when text is known.
+        resolved_id = dialogue_id
+        if text:
+            keyed = index.get(dialogue_line_key(speaker, speaker_name, text), "")
+            if keyed:
+                resolved_id = keyed
+        rows.append(
+            {
+                "dialogue_id": resolved_id,
+                "speaker": speaker,
+                "speaker_name": speaker_name,
+                "line": text,
+                # The lettering decision, not a stylistic note: `caption`,
+                # `off-panel` and `thought` say the speaker is not talking in
+                # this panel, and a page drawn without them puts a tail on a
+                # mouth that is not there.
+                "style": style.strip().lower() or "balloon",
+            }
+        )
+
+    # --- Film / event shape: dialogue_block with line text -------------------
     for raw in container.get("dialogue_block") or []:
         if not isinstance(raw, dict):
             continue
@@ -1338,21 +1637,66 @@ def _panel_dialogue(
         # minted for it, or the page loses the binding that lets the renderer
         # letter it in the right balloon.
         speaker_name = speaker_display_name(raw)
-        rows.append(
-            {
-                "dialogue_id": index.get(
-                    dialogue_line_key(speaker, speaker_name, text), ""
-                ),
-                "speaker": speaker,
-                "speaker_name": speaker_name,
-                "line": text,
-                # The lettering decision, not a stylistic note: `caption`,
-                # `off-panel` and `thought` say the speaker is not talking in
-                # this panel, and a page drawn without them puts a tail on a
-                # mouth that is not there.
-                "style": str(raw.get("style") or "").strip().lower() or "balloon",
-            }
+        style = str(
+            raw.get("style") or raw.get("lettering") or ""
+        ).strip().lower() or "balloon"
+        _append_row(
+            dialogue_id=str(raw.get("dialogue_id") or raw.get("id") or "").strip(),
+            speaker=speaker,
+            speaker_name=speaker_name,
+            text=text,
+            style=style,
         )
+
+    # --- Comic panel shape: dialogue: [{id, lettering}] ----------------------
+    for raw in container.get("dialogue") or []:
+        dialogue_id = ""
+        lettering = "balloon"
+        if isinstance(raw, str) and raw.strip().startswith(("dlg_", "dlgx_")):
+            dialogue_id = raw.strip()
+        elif isinstance(raw, dict):
+            dialogue_id = str(raw.get("id") or raw.get("dialogue_id") or "").strip()
+            lettering = str(
+                raw.get("lettering") or raw.get("style") or "balloon"
+            ).strip() or "balloon"
+        else:
+            continue
+        if not dialogue_id.startswith(("dlg_", "dlgx_")):
+            continue
+        # Skip if dialogue_block already claimed this id (avoid double balloons).
+        if any(r.get("dialogue_id") == dialogue_id for r in rows):
+            continue
+        record = dialogue_by_id.get(dialogue_id)
+        text = ""
+        speaker = ""
+        speaker_name = ""
+        if record is not None:
+            text = str(getattr(record, "text", None) or "").strip()
+            if not text and isinstance(record, dict):
+                text = str(record.get("text") or record.get("line") or "").strip()
+            speaker = str(
+                getattr(record, "speaker_id", None)
+                or (record.get("speaker_id") if isinstance(record, dict) else "")
+                or ""
+            ).strip()
+            speaker_name = str(
+                getattr(record, "speaker_name", None)
+                or (record.get("speaker_name") if isinstance(record, dict) else "")
+                or ""
+            ).strip()
+        # Only place a panel balloon when we can resolve the spoken line (or the
+        # id already exists on the graph). Unresolved dlgx_ ids must not land on
+        # FrameNode.dialogue_ids — graph validation refuses unknown dialogue refs.
+        if not text and dialogue_id not in dialogue_by_id:
+            continue
+        _append_row(
+            dialogue_id=dialogue_id,
+            speaker=speaker,
+            speaker_name=speaker_name,
+            text=text,
+            style=lettering,
+        )
+
     return rows
 
 
@@ -1387,10 +1731,34 @@ def _scene_nodes(
         scene_id = _safe_id(item.get("id") or f"scene_{position + 1}", "scene_")
         excerpts = item.get("excerpts") or {}
         scene_span = _line_range(excerpts.get("scene"))
-        entities = item.get("entities") or {}
+        entities = item.get("entities") if isinstance(item.get("entities"), dict) else {}
+        # Explicit cast/location lists from v1.5 projection (no span needed).
+        if item.get("cast_present") and not entities.get("cast"):
+            entities = {**entities, "cast": list(item.get("cast_present") or [])}
+        if item.get("location") and not (
+            entities.get("locations") or entities.get("main_locations") or entities.get("location")
+        ):
+            entities = {**entities, "location": item.get("location")}
         narratives = [
-            _safe_id(value, "nar_") for value in item.get("narrative_edges") or []
+            _safe_id(value, "nar_")
+            for value in (
+                item.get("narrative_edges")
+                or item.get("narratives")
+                or []
+            )
         ]
+        # Prefer SA-authored event id lists; fall back to excerpt span overlap.
+        explicit_events: list[str] = []
+        for raw in item.get("events") or []:
+            eid = _safe_id(raw, "evt_")
+            if eid in known_events and eid not in explicit_events:
+                explicit_events.append(eid)
+        span_events = [
+            event_id
+            for event_id, span in event_spans
+            if event_id in known_events and _overlaps(span, scene_span)
+        ]
+        scene_event_ids = explicit_events or span_events
         nodes.append(
             SceneNode(
                 scene_id=scene_id,
@@ -1398,11 +1766,7 @@ def _scene_nodes(
                 number=int(item.get("number") or (position + 1)),
                 title=str(item.get("title") or ""),
                 summary=str(item.get("summary") or ""),
-                event_ids=[
-                    event_id
-                    for event_id, span in event_spans
-                    if event_id in known_events and _overlaps(span, scene_span)
-                ],
+                event_ids=scene_event_ids,
                 cast_ids=_entity_cast_ids(entities, cast_ids),
                 location_ids=_entity_main_location_ids(entities, location_ids),
                 prop_ids=_entity_prop_ids(entities, prop_ids),
@@ -1650,7 +2014,18 @@ def translate_stage3(
     """
     sandbox = Path(sandbox_dir)
     by_scene = load_beats(sandbox)
-    raw_frames = load_frames(sandbox) if include_frame_descriptions else []
+    # Film stage 4 and comic panels both project into load_frames(). Comic
+    # stage 3 already authors panels (wave 5) — treat them as frames so
+    # dialogue blocking lands on panels before stage 4 package.
+    if include_frame_descriptions:
+        raw_frames = load_frames(sandbox)
+    else:
+        all_pictures = load_frames(sandbox)
+        raw_frames = [
+            row
+            for row in all_pictures
+            if str(row.get("id") or "").startswith("panel_")
+        ]
     story = load_story(sandbox)
     # Needed here, not only at stage 1: under story-atom's dialogue contract a
     # supplied line is pointed at by coordinates instead of retyped, so a beat
@@ -1855,19 +2230,54 @@ def translate_stage3(
                 str(event.get("description") or "") for event in events
             ]
             entity_ids = [*cast_states, *prop_states]
-            shot_frames = [
-                frame
-                for frame in raw_frames
-                if str(frame.get("parent_scene_id") or "") == raw_scene_id
-                and str(frame.get("parent_beat_id") or "") == raw_beat_id
-            ]
+            # Match film frames by scene+beat. Comic panels may only carry a
+            # page id — also accept parent_beat_id alone, or page-number layout
+            # shared with this beat's layout.page.
+            beat_layout = (
+                item.get("layout") if isinstance(item.get("layout"), dict) else {}
+            )
+            beat_page_num = beat_layout.get("page")
+            shot_frames = []
+            for frame in raw_frames:
+                f_scene = str(frame.get("parent_scene_id") or "")
+                f_beat = str(frame.get("parent_beat_id") or "")
+                f_page = str(frame.get("parent_page_id") or "")
+                f_layout = (
+                    frame.get("layout") if isinstance(frame.get("layout"), dict) else {}
+                )
+                f_page_num = f_layout.get("page")
+                if f_scene == raw_scene_id and f_beat == raw_beat_id:
+                    shot_frames.append(frame)
+                elif f_beat and f_beat == raw_beat_id:
+                    shot_frames.append(frame)
+                elif (
+                    beat_page_num is not None
+                    and f_page_num is not None
+                    and int(beat_page_num) == int(f_page_num)
+                ):
+                    shot_frames.append(frame)
+                elif f_page and beat_page_num is not None:
+                    # panel_page_0003_* vs layout.page=3
+                    try:
+                        if f_page.endswith(f"_{int(beat_page_num):04d}") or f_page.endswith(
+                            f"_{int(beat_page_num):03d}"
+                        ) or f_page == f"page_{int(beat_page_num):03d}" or f_page == f"page_{int(beat_page_num):04d}":
+                            shot_frames.append(frame)
+                    except (TypeError, ValueError):
+                        pass
             beat_frames: list[FrameNode] = []
             # Panel/shot -> the lines it speaks, in reading order. Filled from
             # the frames when there are frames, and from the events otherwise —
             # a comic's pages are translated at stage 3, before frames are read,
             # and its page still has to know which panel says what.
             panel_lettering: list[tuple[str, list[dict[str, Any]]]] = []
-            if include_frame_descriptions:
+            # Graph dialogue table for resolving panel {id, lettering} refs.
+            dialogue_by_id: dict[str, Any] = {
+                item.dialogue_id: item for item in graph.dialogue
+            }
+            for item_dlg in extra_dialogue:
+                dialogue_by_id[item_dlg.dialogue_id] = item_dlg
+            if shot_frames:
                 for frame_index, shot in enumerate(shot_frames, start=1):
                     raw_frame_id = str(
                         shot.get("id")
@@ -1875,7 +2285,13 @@ def translate_stage3(
                         or f"{raw_beat_id}_{frame_index:03d}"
                     )
                     raw_event_id = str(shot.get("event_id") or "")
-                    frame_id = _safe_id(f"frame_{beat_id}_{raw_frame_id}", "frame_")
+                    # Keep comic panel ids stable (panel_page_…) for page maps.
+                    if raw_frame_id.startswith("panel_"):
+                        frame_id = _safe_id(raw_frame_id, "panel_")
+                    else:
+                        frame_id = _safe_id(
+                            f"frame_{beat_id}_{raw_frame_id}", "frame_"
+                        )
 
                     cast_blocking, prop_blocking, bound_from_shot = _frame_visibility(
                         shot, cast_ids=cast_ids, prop_ids=prop_ids
@@ -1944,38 +2360,57 @@ def translate_stage3(
                             "view": sub_view.get("field") or "",
                             "description": sub_view.get("description") or "",
                         }
+                    # SA frame view tokens (rad_240 / orb_000) — use as-is.
+                    sa_view = str(
+                        shot.get("view")
+                        or cam_raw.get("view")
+                        or cam_raw.get("facing_direction")
+                        or cfd.get("view")
+                        or cfd.get("direction")
+                        or ""
+                    ).strip()
                     facing_direction = str(
                         cfd.get("direction") or cam_raw.get("facing_direction") or ""
                     ).strip().lower()
                     facing_view = str(cfd.get("view") or "").strip().lower()
-                    if not facing_view and facing_direction:
-                        facing_view = f"{facing_direction}_view"
-                    if facing_view.endswith("_view") and not facing_direction:
-                        facing_direction = facing_view[: -len("_view")]
-                    # Normalize short compass tokens to six-dir names.
-                    _facing_aliases = {
-                        "nw": "northwest",
-                        "n": "north",
-                        "ne": "northeast",
-                        "se": "southeast",
-                        "s": "south",
-                        "sw": "southwest",
-                        "w": "northwest",
-                        "west": "northwest",
-                        "e": "northeast",
-                        "east": "northeast",
-                    }
-                    facing_direction = _facing_aliases.get(
-                        facing_direction, facing_direction
-                    )
-                    if facing_view in {"west_view", "east_view"}:
-                        facing_direction = (
-                            "northwest" if facing_view == "west_view" else "northeast"
-                        )
-                        facing_view = f"{facing_direction}_view"
+                    if sa_view.startswith(("rad_", "orb_")):
+                        # Direct map: do not rewrite to compass names or *_view.
+                        facing_direction = sa_view
+                        facing_view = sa_view
+                    else:
+                        if not facing_view and facing_direction:
+                            facing_view = f"{facing_direction}_view"
+                        if facing_view.endswith("_view") and not facing_direction:
+                            facing_direction = facing_view[: -len("_view")]
+                        # Only alias short compass tokens — never rad_/orb_.
+                        _facing_aliases = {
+                            "nw": "northwest",
+                            "n": "north",
+                            "ne": "northeast",
+                            "se": "southeast",
+                            "s": "south",
+                            "sw": "southwest",
+                            "w": "northwest",
+                            "west": "northwest",
+                            "e": "northeast",
+                            "east": "northeast",
+                        }
+                        if facing_direction in _facing_aliases:
+                            facing_direction = _facing_aliases[facing_direction]
+                        if facing_view in {"west_view", "east_view"}:
+                            facing_direction = (
+                                "northwest"
+                                if facing_view == "west_view"
+                                else "northeast"
+                            )
+                            facing_view = f"{facing_direction}_view"
                     authored_camera = FrameAuthoredCamera(
-                        angle=str(cam_raw.get("angle") or "").strip(),
-                        focus=str(cam_raw.get("focus") or "").strip(),
+                        angle=str(
+                            cam_raw.get("angle") or shot.get("angle") or ""
+                        ).strip(),
+                        focus=str(
+                            cam_raw.get("focus") or shot.get("focus") or ""
+                        ).strip(),
                         focal_length=str(cam_raw.get("focal_length") or "").strip(),
                         facing_direction=facing_direction,
                         facing_view=facing_view,
@@ -2004,8 +2439,24 @@ def translate_stage3(
                         cast_by_name=cast_by_name,
                         grid=grid,
                         index=beat_line_index,
+                        dialogue_by_id=dialogue_by_id,
                     )
                     panel_lettering.append((frame_id, frame_lettering))
+                    # Panel size/shape are part of comic blocking prose.
+                    panel_size = str(shot.get("size") or "").strip()
+                    panel_shape = str(shot.get("shape") or "").strip()
+                    image_prompt = str(
+                        shot.get("shot_description")
+                        or shot.get("description")
+                        or shot.get("composition")
+                        or ""
+                    ).strip()
+                    if panel_size or panel_shape:
+                        geom = ", ".join(bit for bit in (panel_size, panel_shape) if bit)
+                        if image_prompt and geom:
+                            image_prompt = f"{image_prompt} [{geom}]"
+                        elif geom:
+                            image_prompt = geom
                     beat_frames.append(
                         FrameNode(
                             frame_id=frame_id,
@@ -2032,7 +2483,7 @@ def translate_stage3(
                                 shot.get("time_of_day") or item.get("time_of_day") or ""
                             ).strip(),
                             atmosphere=frame_atmosphere,
-                            image_prompt=str(shot.get("shot_description") or "").strip(),
+                            image_prompt=image_prompt,
                         )
                     )
             frames.extend(beat_frames)
@@ -2052,6 +2503,7 @@ def translate_stage3(
                             cast_by_name=cast_by_name,
                             grid=grid,
                             index=beat_line_index,
+                            dialogue_by_id=dialogue_by_id,
                         ),
                     )
                     for event in events

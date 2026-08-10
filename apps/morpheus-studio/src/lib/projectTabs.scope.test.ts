@@ -134,17 +134,19 @@ describe('projectTabsForScopes', () => {
 // the tab permanently muted on a pass that had done everything it owed.
 
 describe('stage1AuthorsScenes', () => {
-  it('is false only for a trailer-only project', () => {
+  it('is false for trailer-only and comic-only (containers land later)', () => {
     expect(stage1AuthorsScenes(['trailer'])).toBe(false);
     expect(stage1AuthorsScenes([' Trailer ' as ProjectScope])).toBe(false);
-    for (const scopes of [['film'], ['short_story'], ['comic']] as ProjectScope[][]) {
+    expect(stage1AuthorsScenes(['comic'])).toBe(false);
+    for (const scopes of [['film'], ['short_story']] as ProjectScope[][]) {
       expect(stage1AuthorsScenes(scopes)).toBe(true);
     }
   });
 
-  it('keeps the scene-shaped answer for a mix or an unknown scope', () => {
-    // The other lane does author scenes, so the film-shaped test is right.
+  it('keeps the scene-shaped answer for a film mix or an unknown scope', () => {
+    // Film lane authors scenes in stage 1, so a mix that includes film is true.
     expect(stage1AuthorsScenes(['trailer', 'film'])).toBe(true);
+    expect(stage1AuthorsScenes(['comic', 'film'])).toBe(true);
     expect(stage1AuthorsScenes([])).toBe(true);
     expect(stage1AuthorsScenes(null)).toBe(true);
   });
@@ -168,6 +170,16 @@ describe('isTabPopulated: outline', () => {
     expect(
       isTabPopulated('outline', ctx({ scopes: ['trailer'], cast: [{}], locations: [{}] })),
     ).toBe(true);
+  });
+
+  it('populates a comic outline from world entities, not from film scenes', () => {
+    // Comic stage 1 has no wave-4 scenes; pages land later.
+    expect(
+      isTabPopulated('outline', ctx({ scopes: ['comic'], cast: [{}], locations: [{}] })),
+    ).toBe(true);
+    expect(
+      isTabPopulated('outline', ctx({ scopes: ['comic'], cast: [{}] })),
+    ).toBe(false);
   });
 
   it('leaves a trailer outline empty until the world lands', () => {

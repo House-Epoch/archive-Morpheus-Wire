@@ -32,6 +32,7 @@ import {
   type StateApplyCandidate,
 } from './applyReferenceToStates';
 import type {
+  CastMember,
   DialogueCoverageReport,
   Entity,
   Location,
@@ -1074,9 +1075,12 @@ export function DetailPanel() {
 
   const entityCardDescription = (entity: Entity) => {
     if (entity.type === 'cast' || entity.type === 'cast_variant') {
+      // Shell summary is Story Atom station (who they are in the story).
       return (
+        entityMetadataText(entity, 'station') ||
         entityMetadataText(entity, 'story_summary', 'storySummary') ||
         entity.storySummary?.trim() ||
+        entity.description?.trim() ||
         'A short summary of this character will appear here.'
       );
     }
@@ -1934,7 +1938,24 @@ export function DetailPanel() {
           const isSelected = isItemSelected(member.id);
           const isDragOver = dragState.isDragging && dragState.entityId === member.id;
           const summaryText = entityCardDescription(member);
-          const hasStatesRail = states.length > 0;
+          const castRole =
+            (member as CastMember).role?.trim() ||
+            entityMetadataText(member, 'role') ||
+            '';
+          const castTier =
+            entityMetadataText(member, 'tier') ||
+            (member.metadata && typeof member.metadata.tier === 'string'
+              ? member.metadata.tier
+              : '') ||
+            'key';
+          const typeLabel = castRole
+            ? castRole
+            : castTier === 'crowd'
+              ? 'Crowd'
+              : castTier === 'extra'
+                ? 'Extra'
+                : 'Cast';
+          const hasStatesRail = states.length > 0 && castTier !== 'crowd';
           const activeStateTag = activeCastStateByMember[member.id] || 'base';
           const activeState = states.find((variant) => variant.tag === activeStateTag) || null;
           const activeImageUrl = activeState?.imageUrl || baseUrl;
@@ -2055,7 +2076,7 @@ export function DetailPanel() {
                           {getStatusIcon(activeState?.status || member.status)}
                         </div>
                         <span className="entity-card-type entity-card-type-overlay">
-                          {activeState ? `Cast state · ${activeStateLabel}` : 'Cast'}
+                          {activeState ? `Cast state · ${activeStateLabel}` : typeLabel}
                         </span>
                         <p className="entity-card-story-summary entity-card-story-summary-overlay">
                           {summaryText}
@@ -2068,7 +2089,7 @@ export function DetailPanel() {
                         <span className="entity-card-name">{member.name}</span>
                         {getStatusIcon(member.status)}
                       </div>
-                      <span className="entity-card-type">Cast</span>
+                      <span className="entity-card-type">{typeLabel}</span>
                       <p className="entity-card-story-summary">{summaryText}</p>
                     </div>
                   )}

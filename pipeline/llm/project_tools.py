@@ -238,6 +238,10 @@ _MUTATING_PROJECT_TOOLS = {
     "transform_media",
     # Composite workflow: entity reference refresh + frame propagation
     "update_entity_reference_and_propagate",
+    # Graph-level dirty media workflow (inject → dirty → re-render cascade)
+    "list_graph_dirty",
+    "preview_dirty_cascade",
+    "run_dirty_media",
 }
 
 
@@ -1271,6 +1275,63 @@ def build_project_tools(
                     "duration": {"type": "integer", "minimum": 1, "maximum": 10},
                 },
                 "required": ["video_path", "output_path"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "list_graph_dirty",
+            "description": (
+                "List the graph-v5 dirty ledger (what needs media rework after injects/edits). "
+                "Each row names dirty kind (entity/frame/clip/page), target id, reason, and the "
+                "render operation that would rebuild it. Call this after update_graph_node to "
+                "preview cascade, then run_dirty_media to spend only on those targets."
+            ),
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+        {
+            "type": "function",
+            "name": "preview_dirty_cascade",
+            "description": (
+                "Plan the dirty cascade for one graph node WITHOUT writing the ledger or spending. "
+                "Use before committing a user edit to show what media would re-run "
+                "(e.g. cast → frames → clips)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "kind": {
+                        "type": "string",
+                        "description": "Dirty kind or node type: entity|cast|prop|location|frame|clip|page|scene|beat",
+                    },
+                    "target_id": {"type": "string"},
+                    "reason": {"type": "string"},
+                },
+                "required": ["kind", "target_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "run_dirty_media",
+            "description": (
+                "Execute the media rebuild tree for current graph.dirty in cascade order: "
+                "entity references → frames → clips → pages. Uses dirty_only + explicit target "
+                "lists so nothing unscoped can spend. Prefer after update_graph_node / injects; "
+                "requires a costed approval / spend grant path for live provider work when "
+                "configured. Optional kinds filters to a subset (e.g. only entity)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "kinds": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "enum": ["entity", "frame", "clip", "page", "cast", "prop", "location"],
+                        },
+                        "description": "Optional filter of dirty kinds to run",
+                    },
+                },
+                "required": [],
             },
         },
         {
@@ -4116,6 +4177,8 @@ def make_project_tool_executor(
             return _create_graph_node(str(operation.get("node_type") or ""), dict(operation.get("data") or {}))
         if kind in {"delete_graph_node", "graph_delete"}:
             return _delete_graph_node(str(operation.get("node_type") or ""), str(operation.get("node_id") or ""))
+        if kind in {"run_dirty_media", "dirty_media"}:
+            return _run_dirty_media(kinds=operation.get("kinds"))
         if kind in {"render", "regenerate"}:
             # The whole point of the costed approval card. Before this, a
             # confirmed plan could only rewrite graph *text*: the user approved
@@ -4732,6 +4795,48 @@ def make_project_tool_executor(
             mark_project_file_change(
                 project_root, produced, source=f"morpheus_regenerate_{node_type}"
             )
+        return json.dumps(payload, ensure_ascii=False, indent=2)
+
+    def _list_graph_dirty() -> str:
+        from pipeline.agent.render_v5 import list_dirty
+
+        rows = list_dirty(project_root)
+        return json.dumps(
+            {"ok": True, "count": len(rows), "dirty": rows},
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _preview_dirty_cascade(
+        kind: str, target_id: str, reason: str = "preview"
+    ) -> str:
+        from pipeline.agent.render_v5 import preview_dirty_cascade
+
+        rows = preview_dirty_cascade(
+            project_root, kind=kind, target_id=target_id, reason=reason
+        )
+        return json.dumps(
+            {
+                "ok": True,
+                "kind": kind,
+                "target_id": target_id,
+                "count": len(rows),
+                "cascade": rows,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _run_dirty_media(kinds: list[str] | None = None) -> str:
+        from pipeline.agent.render_v5 import RenderBridgeError, run_dirty_media
+
+        try:
+            payload = run_dirty_media(
+                project_root,
+                kinds=list(kinds) if isinstance(kinds, list) else None,
+            )
+        except RenderBridgeError as exc:
+            raise ValueError(str(exc)) from exc
         return json.dumps(payload, ensure_ascii=False, indent=2)
 
     def _regenerate_frame_image(
@@ -5719,6 +5824,15 @@ def make_project_tool_executor(
             prompt=kwargs.get("prompt", ""),
             duration=kwargs.get("duration", 5),
             frame_id=kwargs.get("frame_id", ""),
+        ),
+        "list_graph_dirty": lambda **kwargs: _list_graph_dirty(),
+        "preview_dirty_cascade": lambda **kwargs: _preview_dirty_cascade(
+            kwargs["kind"],
+            kwargs["target_id"],
+            reason=str(kwargs.get("reason") or "preview"),
+        ),
+        "run_dirty_media": lambda **kwargs: _run_dirty_media(
+            kinds=kwargs.get("kinds"),
         ),
         "regenerate_frame_image": lambda **kwargs: _regenerate_frame_image(
             kwargs["frame_id"],

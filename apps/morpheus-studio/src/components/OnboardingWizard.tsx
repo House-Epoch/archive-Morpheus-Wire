@@ -13,7 +13,6 @@ import {
   FileText,
   Image,
   X,
-  ChevronDown,
   Loader2
 } from 'lucide-react';
 import type { CreativityLevel, MediaStyle, ProjectScope, SourceDocument, VisualReferenceSeed, VisualReferenceType } from '../types';
@@ -70,6 +69,16 @@ const VISUAL_REFERENCE_TYPES: Array<{ value: Exclude<VisualReferenceType, ''>; l
   { value: 'aesthetic', label: 'Aesthetic' },
   { value: 'prop', label: 'Prop' },
   { value: 'cast', label: 'Cast' },
+];
+
+/** Still-frame produce targets shown on the scope step. */
+const FRAME_BUDGET_OPTIONS: Array<{ value: 'auto' | number; label: string; hint: string }> = [
+  { value: 'auto', label: 'Auto', hint: 'Let the pipeline size the cut from your story.' },
+  { value: 24, label: '24', hint: 'Short sample / proof.' },
+  { value: 48, label: '48', hint: 'Compact short.' },
+  { value: 72, label: '72', hint: 'Typical short film.' },
+  { value: 120, label: '120', hint: 'Longer short / pilot cut.' },
+  { value: 240, label: '240', hint: 'Feature-scale sample.' },
 ];
 
 interface UploadedFile {
@@ -147,7 +156,8 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
   // user actually picked a style: while they have not, the scope they choose
   // next sets it, and once they have, nothing overrides them.
   const [mediaStyleTouched, setMediaStyleTouched] = useState(false);
-  const [showMediaStylePicker, setShowMediaStylePicker] = useState(false);
+  // Produce target for Story Atom --frame-budget / ensemble frameBudget.
+  const [frameBudget, setFrameBudget] = useState<'auto' | number>('auto');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   // Balance the wallet must SHOW to start a project — nothing is taken. Shown
@@ -197,19 +207,6 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
   }, [currentProject?.id, currentProject?.description]);
   
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    if (!showMediaStylePicker) {
-      return;
-    }
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        setShowMediaStylePicker(false);
-      }
-    }
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [showMediaStylePicker]);
-
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -317,7 +314,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
 
   const handleNext = async () => {
     setSubmitError(null);
-    if (step < 2) {
+    if (step < 3) {
       setStep(step + 1);
     } else {
       const concept = {
@@ -388,8 +385,8 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
           // Legacy single-scope mirror = primary (first selected) scope.
           projectScope: projectScopes[0],
           projectScopes,
-          // Always 'auto': Story Atom derives the beat count from the brief.
-          beatCount: 'auto',
+          // Still-frame target for SA wave budget + ensemble readers.
+          frameBudget,
           creativityLevel,
           visualReferences,
         });
@@ -457,7 +454,9 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
       case 1:
         return ideaText.trim().length > 0 || uploadedFiles.length > 0;
       case 2:
-        return true;
+        return Boolean(selectedMediaStyle);
+      case 3:
+        return projectScopes.length > 0;
       default:
         return false;
     }
@@ -495,8 +494,8 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
         {/* The numbered dots are the only progress indicator now. The
             "Step 1 of 2" line under each heading said the same thing a
             second time, so it carries the label for screen readers. */}
-        <div className="wizard-progress" role="group" aria-label={`Step ${step} of 2`}>
-          {[1, 2].map((stepNumber) => (
+        <div className="wizard-progress" role="group" aria-label={`Step ${step} of 3`}>
+          {[1, 2, 3].map((stepNumber) => (
             <div
               key={stepNumber}
               className={`wizard-progress-step ${stepNumber <= step ? 'active' : ''}`}
@@ -643,127 +642,64 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
                 </div>
               )}
 
-              <div
-                className="wizard-settings-grid"
-                style={{ gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr' }}
-              >
-                <div className="wizard-field media-style-field">
-                  <label className="wizard-field-label">
-                    Look and feel
-                  </label>
+            </div>
+          </div>
+        )}
+
+
+        {step === 2 && (
+          <div className="wizard-step" data-testid="onboarding-media-style-step">
+            <h2 className="step-title">
+              How should it look?
+            </h2>
+            <p className="wizard-step-lead">
+              Pick a visual language. This leads every image and video prompt.
+            </p>
+            <div
+              className="media-style-grid media-style-step-grid"
+              role="radiogroup"
+              aria-label="Look and feel"
+            >
+              {MEDIA_STYLES.map((style) => {
+                const selected = selectedMediaStyle === style.id;
+                return (
                   <button
+                    key={style.id}
                     type="button"
-                    className={`media-style-trigger ${showMediaStylePicker ? 'open' : ''}`}
-                    data-testid="onboarding-media-style-toggle"
-                    onClick={() => setShowMediaStylePicker(true)}
-                    aria-haspopup="dialog"
-                    aria-expanded={showMediaStylePicker}
-                    aria-controls="media-style-picker"
+                    role="radio"
+                    aria-checked={selected}
+                    data-testid={`media-style-${style.id}`}
+                    onClick={() => {
+                      setSelectedMediaStyle(style.id);
+                      setMediaStyleTouched(true);
+                    }}
+                    className={`media-style-option ${selected ? 'selected' : ''}`}
                   >
-                    <span
-                      className="media-style-trigger-preview"
-                      style={{ background: MEDIA_STYLE_PREVIEWS[selectedStyle.id].gradient }}
-                      aria-hidden="true"
+                    <div
+                      className="media-style-preview"
+                      style={{ background: MEDIA_STYLE_PREVIEWS[style.id].gradient }}
                     >
-                      {selectedStyle.thumbnailUrl ? (
+                      {style.thumbnailUrl ? (
                         <img
-                          src={selectedStyle.thumbnailUrl}
+                          src={style.thumbnailUrl}
                           alt=""
+                          className="media-style-preview-image"
                           onError={(e) => {
                             (e.currentTarget as HTMLImageElement).style.display = 'none';
                           }}
                         />
                       ) : null}
-                    </span>
-                    {/* No kicker here — the field label directly above
-                        already says "Look and feel". */}
-                    <span className="media-style-trigger-copy">
-                      <span className="media-style-trigger-name">{selectedStyle.name}</span>
-                      <span className="media-style-trigger-description">{selectedStyle.description}</span>
-                    </span>
-                    <span className="media-style-trigger-action">
-                      Change
-                      <ChevronDown size={16} />
-                    </span>
-                  </button>
-                  
-                  {showMediaStylePicker && (
-                    <div
-                      className="media-style-modal-overlay"
-                      role="presentation"
-                      onMouseDown={() => setShowMediaStylePicker(false)}
-                    >
-                      <div
-                        id="media-style-picker"
-                        className="media-style-modal"
-                        role="dialog"
-                        aria-modal="true"
-                        aria-labelledby="media-style-picker-title"
-                        onMouseDown={(event) => event.stopPropagation()}
-                      >
-                        <div className="media-style-modal-header">
-                          <div>
-                            <span className="wizard-field-label">Look and feel</span>
-                            <h3 id="media-style-picker-title">Pick a look</h3>
-                          </div>
-                          <button
-                            type="button"
-                            className="media-style-modal-close"
-                            onClick={() => setShowMediaStylePicker(false)}
-                            aria-label="Close"
-                          >
-                            <X size={18} />
-                          </button>
-                        </div>
-                        <div className="media-style-grid media-style-modal-grid">
-                        {MEDIA_STYLES.map((style) => (
-                          <button
-                            key={style.id}
-                            type="button"
-                            data-testid={`media-style-${style.id}`}
-                            onClick={() => {
-                              setSelectedMediaStyle(style.id);
-                              setMediaStyleTouched(true);
-                              setShowMediaStylePicker(false);
-                            }}
-                            className={`media-style-option ${selectedMediaStyle === style.id ? 'selected' : ''}`}
-                          >
-                            <div
-                              className="media-style-preview"
-                              style={{ background: MEDIA_STYLE_PREVIEWS[style.id].gradient }}
-                            >
-                              {style.thumbnailUrl ? (
-                                <img
-                                  src={style.thumbnailUrl}
-                                  alt={style.name}
-                                  className="media-style-preview-image"
-                                  onError={(e) => {
-                                    (e.currentTarget as HTMLImageElement).style.display = 'none';
-                                  }}
-                                />
-                              ) : null}
-                            </div>
-                            <span className="media-style-name">{style.name}</span>
-                            <span className="media-style-description">{style.description}</span>
-                            {selectedMediaStyle === style.id ? (
-                              <span className="media-style-selected-mark" aria-hidden="true">
-                                <Check size={13} />
-                              </span>
-                            ) : null}
-                          </button>
-                        ))}
-                        </div>
-                      </div>
                     </div>
-                  )}
-                </div>
-
-                {/* Beat target removed: the control was collected but never
-                    honoured. Story Atom derives the beat and frame count from
-                    the brief itself -- a run created with beatBudget 4
-                    authored 60 beats / 64 frames -- so the field only ever
-                    misled people about what their project would cost. */}
-              </div>
+                    <span className="media-style-name">{style.name}</span>
+                    <span className="media-style-description">{style.description}</span>
+                    {selected ? (
+                      <span className="media-style-selected-mark" aria-hidden="true">
+                        <Check size={13} />
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
@@ -777,10 +713,10 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
           </div>
         )}
 
-         {step === 2 && (
+        {step === 3 && (
           <div className="wizard-step">
             <h2 className="step-title" id="onboarding-scope-label">
-              What are you making?
+              Format and size
             </h2>
 
             <div className="scope-section" data-testid="onboarding-scope-selector">
@@ -813,6 +749,40 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
                       <span className="scope-card-copy">
                         <strong>{scope.name}</strong>
                       </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+
+            <div className="frame-budget-section" data-testid="onboarding-frame-budget">
+              <span className="wizard-field-label" id="onboarding-frame-budget-label">
+                How many frames?
+              </span>
+              <p className="wizard-field-hint">
+                Still pictures the cut will aim for. Auto lets Story Atom size from the story.
+              </p>
+              <div
+                className="frame-budget-grid"
+                role="radiogroup"
+                aria-labelledby="onboarding-frame-budget-label"
+              >
+                {FRAME_BUDGET_OPTIONS.map((option) => {
+                  const selected = frameBudget === option.value;
+                  return (
+                    <button
+                      key={String(option.value)}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      data-testid={`onboarding-frame-budget-${option.value}`}
+                      className={`frame-budget-card ${selected ? 'selected' : ''}`}
+                      onClick={() => setFrameBudget(option.value)}
+                      title={option.hint}
+                    >
+                      <strong>{option.label}</strong>
+                      <span>{option.hint}</span>
                     </button>
                   );
                 })}
@@ -860,7 +830,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
           </div>
         )}
 
-        {step === 2 && openMinimum ? (
+        {step === 3 && openMinimum ? (
           <div
             className="wizard-open-fee-note"
             data-testid="onboarding-open-fee"
@@ -884,12 +854,12 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
           <button
             type="button"
             className="btn-accent"
-            data-testid={step === 2 ? 'onboarding-submit' : 'onboarding-next'}
+            data-testid={step === 3 ? 'onboarding-submit' : 'onboarding-next'}
             onClick={handleNext}
             disabled={!canProceed() || isSubmitting}
             aria-busy={isSubmitting}
           >
-            {step === 2 ? (
+            {step === 3 ? (
               isSubmitting ? (
                 <>
                   <Loader2 size={14} className="btn-spinner" />
