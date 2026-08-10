@@ -30,6 +30,59 @@ from pipeline.storyatom.v15_graph import (
 )
 
 
+# Every Story Atom node kind, and what Morpheus is supposed to do with it.
+#
+# This registry exists because a count-only audit cannot see a kind it was never
+# told about. The v1.5 pin introduced first-class ``state_`` nodes and this audit
+# reported "zero drops" while every wardrobe state was being dropped on the
+# floor: cast cards rendered empty and the phase-4 references gate could not
+# open. A new SA pin that adds a kind now fails here instead.
+#
+#   consumed  — lands in the MW graph and is inventory-checked below
+#   rewritten — lands in the MW graph under Morpheus ids (count-checked, not id-checked)
+#   folded    — carried as prose/fields on another node rather than as its own node
+#   internal  — deliberately agent-side only; must NOT reach the graph or the UI
+SA_NODE_KINDS: dict[str, str] = {
+    "age": "consumed",
+    "cast": "consumed",
+    "crd": "consumed",       # crowd plate -> CastNode(tier="crowd")
+    "xtra": "consumed",      # named walk-on -> CastNode(tier="extra")
+    "state": "consumed",     # wardrobe state -> ages[].states + cast[].states mirror
+    "loc": "consumed",
+    "subloc": "consumed",
+    "prop": "consumed",
+    "scene": "consumed",
+    "dlg": "consumed",
+    "dlgx": "consumed",
+    "spc": "consumed",
+    "nar": "consumed",
+    "ke": "consumed",
+    "chr": "consumed",       # chronicle rows -> scene outline + beat citations
+    "beat": "rewritten",
+    "frame": "rewritten",
+    "panel": "rewritten",
+    "page": "rewritten",
+    "vw": "rewritten",       # -> LocationCameraView
+    "evt": "folded",         # beat events -> beat/frame prose
+    "mov": "folded",         # movement phases -> frame motion
+    "aes": "folded",         # -> project media style
+    "vis": "folded",         # -> world/visual register
+    "syn": "folded",         # -> project synopsis
+    "thm": "folded",
+    "arc": "folded",
+    "rel": "folded",
+    "lore": "folded",
+    "lane": "folded",
+    "mode": "folded",
+    "cfl": "folded",
+    "cul": "internal",       # cultures feed wardrobe authoring only
+    "image": "internal",
+    "sound": "internal",
+    "video": "internal",
+    "media": "internal",
+}
+
+
 def _cid(node: dict[str, Any]) -> str:
     return str(node.get("cid") or node.get("id") or "").strip()
 
@@ -335,6 +388,60 @@ def audit(sandbox: Path, *, scope: str = "short_story") -> dict[str, Any]:
             "extra_in_mw": [],
             "ok": not missing_views,
             "note": "SA rad_/orb_ tokens must not be replaced away",
+        }
+    )
+
+    # Wardrobe states: SA authors them as first-class state_ nodes that point up
+    # at their owner (cast_id + age_id). Regression guard for the v1.5 pin, which
+    # dropped all of them because project_world only read age.states downward.
+    sa_state_ids = {_cid(n) for n in (sa.get("nodes") or []) if _cid(n).startswith("state_")}
+    mw_state_ids: set[str] = set()
+    for age in graph.ages:
+        mw_state_ids.update(str(s.state_id) for s in (age.states or []))
+    checks.append(diff_sets("cast_states", sa_state_ids, mw_state_ids))
+
+    # The mirror the studio cast cards and the phase-4 gate both read.
+    mirrored = {str(s.state_id) for c in graph.cast for s in (c.states or [])}
+    checks.append(
+        {
+            "name": "cast_states_mirror",
+            "sa": len(sa_state_ids),
+            "mw": len(mirrored),
+            "missing": sorted(sa_state_ids - mirrored),
+            "extra_in_mw": [],
+            "ok": not (sa_state_ids - mirrored),
+            "note": "cast[].states mirror — empty here renders empty cast cards",
+        }
+    )
+
+    sa_age_ids = {_cid(n) for n in (sa.get("nodes") or []) if _cid(n).startswith("age_")}
+    checks.append(
+        {
+            "name": "ages_count",
+            "sa": len(sa_age_ids),
+            "mw": mw_inv["ages"],
+            "missing": [],
+            "extra_in_mw": [],
+            "ok": mw_inv["ages"] >= len(sa_age_ids),
+            "note": "MW re-ids ages as {cast_id}_{source_age_id}",
+        }
+    )
+
+    # Unknown node kinds: a new SA pin must declare its intent in SA_NODE_KINDS
+    # rather than silently vanishing between the package and the graph.
+    seen_kinds = {
+        _cid(n).split("_", 1)[0] for n in (sa.get("nodes") or []) if "_" in _cid(n)
+    }
+    unknown = sorted(seen_kinds - set(SA_NODE_KINDS))
+    checks.append(
+        {
+            "name": "known_node_kinds",
+            "sa": len(seen_kinds),
+            "mw": len(seen_kinds) - len(unknown),
+            "missing": unknown,
+            "extra_in_mw": [],
+            "ok": not unknown,
+            "note": "undeclared SA node kind — map it or mark it internal",
         }
     )
 
