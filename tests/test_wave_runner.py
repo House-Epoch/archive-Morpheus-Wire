@@ -765,7 +765,7 @@ class TestWaveSevenSlice(RunnerTestCase):
         report = self.run_async(runner.run_agent(AGENTS["blocking_agent"]))
 
         self.assertNotIn("position", self.store.node("scene_0001").fields)
-        self.assertTrue(any("frame_ nodes only" in problem for problem in report.problems))
+        self.assertTrue(any("nodes only" in problem for problem in report.problems))
         # The refusal is what keeps this true: nothing wave 7 wrote reached a
         # registry, so both calls still hash the same prefix.
         self.assertEqual(len({call.prefix_hash for call in report.calls}), 1)
@@ -800,16 +800,10 @@ class TestWaveSevenSlice(RunnerTestCase):
 class TestChunkHandoff(RunnerTestCase):
     """Field ownership answers who may write; data dependency answers when.
 
-    The four lenses patch disjoint fields, which is why they may all write at
-    once — and it was read as though it also settled the schedule. It does not.
-    Three of the four role prompts promised material from the chunk before:
-    `state_tracker_agent` said its slice held the previous chunk's `exit_states`,
-    `atmosphere_agent` emitted `continuity_from`, and `blocking_agent` claimed to
-    check screen direction across boundaries that are other chunks. Every chunk
-    ran in parallel and the slice carried only its own frames, so all three were
-    causally impossible.
-
-    `AgentSpec.chunk_handoff` is the second axis and these are its three answers.
+    Wave 7 patches three disjoint fields (position/bearing, light/weather, sound).
+    P10 removed `state_tracker_agent`; appearance continuity is derived via
+    `state_.cause` / `applies` → `applies_over` → `chr_`. Blocking still gets a
+    boundary-frame handoff; atmosphere and sfx remain pure-parallel.
     """
 
     def seed(self, chunks: int = 3) -> None:
@@ -849,54 +843,12 @@ class TestChunkHandoff(RunnerTestCase):
             )
         return responder
 
-    # ---- the chained lens ------------------------------------------------
+    # ---- P10: state_tracker removed --------------------------------------
 
-    def test_state_tracker_runs_its_chunks_one_after_another(self) -> None:
-        """The one serial fan-out in the system, and it is serial on purpose."""
-        self.seed()
-        runner = self.runner(self.patcher("state", {"chunk": {"exit_states": "wet"}}))
-
-        report = self.run_async(runner.run_agent(AGENTS["state_tracker_agent"]))
-
-        self.assertEqual([call.target for call in report.calls],
-                         ["scene_0001", "scene_0002", "scene_0003"])
-        # Never two at once. The priming guard alone would only prove it of the
-        # first call; this is the property for every call after it.
-        self.assertEqual(self.client.peak, 1)
-        self.assertEqual(self.client.entry_in_flight, [1, 1, 1])
-
-    def test_the_chained_lens_is_handed_the_previous_chunks_own_answer(self) -> None:
-        self.seed()
-        runner = self.runner(
-            self.patcher("state", {"chunk": {"exit_states": "the oilskin, soaked"}})
-        )
-
-        self.run_async(runner.run_agent(AGENTS["state_tracker_agent"]))
-
-        first, second, third = (self.slice_of(user) for _, user in self.client.prompts)
-        # The opening chunk has no predecessor and is told so rather than left
-        # to read an absence as a gap.
-        self.assertIn("THE CHUNK BEFORE YOURS — none", first)
-        # The two behind it carry the state the call before them wrote, which is
-        # only true because the call before them had already returned.
-        self.assertIn("THE CHUNK BEFORE YOURS — scene_0001", second)
-        self.assertIn("the oilskin, soaked", second)
-        self.assertIn("THE CHUNK BEFORE YOURS — scene_0002", third)
-
-    def test_the_handoff_is_this_lenss_field_and_never_a_siblings(self) -> None:
-        """A sibling's write is withheld even where it happens to have landed."""
-        self.seed()
-        self.store.patch_field(
-            "frame_0001", "sound", "gulls", author="sfx_agent", run="run1",
-            kind="write",
-        )
-        runner = self.runner(self.patcher("state", {"chunk": {"exit_states": "dry"}}))
-
-        self.run_async(runner.run_agent(AGENTS["state_tracker_agent"]))
-
-        second = self.slice_of(self.client.prompts[1][1])
-        self.assertIn("dry", second)
-        self.assertNotIn("gulls", second)
+    def test_state_tracker_is_no_longer_on_the_roster(self) -> None:
+        """Appearance continuity is a graph walk (state → chr), not a chained lens."""
+        self.assertNotIn("state_tracker_agent", AGENTS)
+        self.assertNotIn("exit_state", {s.chunk_handoff for s in AGENTS.values()})
 
     # ---- the boundary-frame lens ----------------------------------------
 
@@ -946,16 +898,20 @@ class TestChunkHandoff(RunnerTestCase):
                 for _, user in self.client.prompts:
                     self.assertNotIn("THE CHUNK BEFORE YOURS", self.slice_of(user))
 
-    def test_a_wave_runs_both_schedules_at_once(self) -> None:
-        """One chained lens beside three parallel ones, in one wave."""
+    def test_wave_seven_runs_three_parallel_lenses(self) -> None:
+        """P10: three patch lenses, all parallel — no chained state_tracker."""
         self.seed()
         runner = self.runner(self.patcher("position", "frame-left"))
 
         report = self.run_async(runner.run_wave("7"))
 
-        self.assertEqual(len(report.agents), 4)
-        # Twelve calls: four lenses, three chunks each, one call per chunk.
-        self.assertEqual(sum(len(a.calls) for a in report.agents), 12)
+        self.assertEqual(len(report.agents), 3)
+        self.assertEqual(
+            sorted(a.agent for a in report.agents),
+            ["atmosphere_agent", "blocking_agent", "sfx_agent"],
+        )
+        # Nine calls: three lenses, three chunks each, one call per chunk.
+        self.assertEqual(sum(len(a.calls) for a in report.agents), 9)
         self.assertGreater(self.client.peak, 1)
         for agent in report.agents:
             with self.subTest(agent=agent.agent):

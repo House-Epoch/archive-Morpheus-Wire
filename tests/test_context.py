@@ -347,7 +347,7 @@ class TestRoleAnchor(ContextTestCase):
         # The failure mode is an anchor that grows until it competes with the
         # prompt it summarises.
         for name, wave in (("lore_agent", "3"), ("beat_agent", "5"),
-                           ("location_agent", "2"), ("state_tracker_agent", "7")):
+                           ("location_agent", "2"), ("blocking_agent", "7")):
             with self.subTest(agent=name):
                 text = roles.role_anchor(
                     name, (Path("agent_prompts/roles") / f"{name}.md").read_text(

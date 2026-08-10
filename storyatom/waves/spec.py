@@ -183,6 +183,8 @@ __all__ = [
     "agents_at",
     "fanout_over_for",
     "owner_of_namespace",
+    "patch_targets_for",
+    "picture_wave_for",
 ]
 
 # What an agent's output *is*, structurally. Everything mints nodes except the
@@ -613,17 +615,20 @@ _TABLE: tuple[AgentSpec, ...] = (
     # ---- Wave 4 · segmentation · exclusive, never siblings -----------------
     # Three branches, one of which runs. `agents_for` resolves which from the
     # scope; the other two are not "skipped", they are a different medium.
+    # Wave 4 hub: pick nar_, bag matching chr_ (which already carry mode-A
+    # dialogue[] claims). Dialogue is NOT re-claimed here — beat opens chr
+    # excerpts and places claimed dlg_ ids only.
     _spec("scene_agent", "4", "compose",
           ("scene_",),
-          ("chr_", "nar_", "vw_", "mov_", SCOPE),
+          ("syn_", "chr_", "nar_", "ke_", "arc_", "vw_", SCOPE),
           scope_sensitive=True),
     _spec("cuts_agent", "4", "compose",
           ("cut_",),
-          ("chr_", "nar_", "vw_", "mov_", SCOPE),
+          ("syn_", "chr_", "nar_", "ke_", "arc_", "vw_", SCOPE),
           scope_sensitive=True),
     _spec("page_agent", "4", "compose",
           ("page_",),
-          ("chr_", "nar_", "vw_", "mov_", SCOPE),
+          ("syn_", "chr_", "nar_", "ke_", "arc_", "vw_", SCOPE),
           scope_sensitive=True),
 
     # ---- Wave 5 · atoms · exclusive, then a fan-out ------------------------
@@ -632,7 +637,10 @@ _TABLE: tuple[AgentSpec, ...] = (
     # break. `agents_for("5", trailer)` returns nothing at all.
     _spec("beat_agent", "5", "compose",
           ("beat_", "evt_"),
-          ("scene_", "chr_", "dlg_", "dlgx_", "mov_"),
+          # `nar_` is load-bearing: the role uses narrative threads to weight
+          # which chr_ open wide vs stay thin. Without it the working set cannot
+          # join threads and weight advice is cold-prefix-only (Prompt Fix Pack P7).
+          ("scene_", "chr_", "dlg_", "dlgx_", "mov_", "nar_"),
           fanout=FANOUT_PER_ENTITY, fanout_over="scene_", scope_sensitive=True),
     _spec("panel_agent", "5", "compose",
           ("panel_",),
@@ -729,24 +737,17 @@ _TABLE: tuple[AgentSpec, ...] = (
     # would be writing it — `PATCH_FIELDS` is withheld from every wave-7 slice,
     # so making `view` blocking's field would hand atmosphere a superseded value
     # with no way to know it was superseded.
+    # load_bearing includes panel_ so comic no-frame working sets join pictures.
     _spec("blocking_agent", "7", "render", (),
-          ("frame_", "mov_", "loc_", "subloc_", SOURCE),
+          ("frame_", "panel_", "mov_", "loc_", "subloc_", SOURCE),
           fanout=FANOUT_PER_CHUNK, scope_sensitive=True,
           patches_field="position,bearing",
           chunk_handoff=HANDOFF_BOUNDARY_FRAME),
-    # Nothing. The light is free to change between chunks and its own prompt says
-    # so, so there was never a dependency here worth serialising a fan-out for —
-    # what there was, was `continuity_from`, a field asking the lens to record
-    # what it inherited from a chunk it was never handed. The field is gone from
-    # the role prompt rather than left as one a lens can only fill by guessing.
     _spec("atmosphere_agent", "7", "render", (),
-          ("frame_", "aes_", "vis_", "chr_"),
+          ("frame_", "panel_", "aes_", "vis_", "chr_"),
           fanout=FANOUT_PER_CHUNK, scope_sensitive=True, patches_field="light,weather"),
-    # Nothing, and for the same reason: the bed dropping out between chunks is
-    # the edit. `silence` is defined against what came before it *inside* the
-    # chunk, which is the span this lens already holds.
     _spec("sfx_agent", "7", "render", (),
-          ("frame_", "mov_", "dlg_", "dlgx_", "aes_"),
+          ("frame_", "panel_", "mov_", "dlg_", "dlgx_", "aes_"),
           fanout=FANOUT_PER_CHUNK, scope_sensitive=True, patches_field="sound"),
     # The one chained lens in the system. What it is handed is the previous
     # chunk's closing `state` — the `exit_states` the predecessor call wrote —
@@ -765,30 +766,18 @@ _TABLE: tuple[AgentSpec, ...] = (
     # and `chr_` are the only two things that can license a change mid-chunk" —
     # and the load-bearing column is what the working set at segment 9 joins on.
     # It was the one input the prompt required and the table did not name.
-    _spec("state_tracker_agent", "7", "render", (),
-          ("frame_", "state_", "mode_", "mov_", "chr_"),
-          fanout=FANOUT_PER_CHUNK, scope_sensitive=True, patches_field="state",
-          chunk_handoff=HANDOFF_EXIT_STATE),
+    # state_tracker_agent REMOVED (P10 / Plan §6b). Appearance continuity is a
+    # graph walk: frame/panel → unit → chr → state (states_agent edges cause→chr
+    # at 3.5). No chained wave-7 wardrobe pass.
 )
 
 
 AGENTS: dict[str, AgentSpec] = {spec.name: spec for spec in _TABLE}
 
-# The only namespaces a wave-7 lens may write into: the ones wave 6 minted.
-#
-# This is not a stylistic rule, it is what keeps a wave-7 fan-out's prefix
-# still. Context Assembly §1 carries waves 1 through 5 in segments 3..6, and
-# `frame_` is carried nowhere — so a patch onto a `frame_` changes nothing any
-# call is assembled from, and a patch onto anything else rewrites a registry
-# that every sibling chunk still in flight is about to hash. That is exactly the
-# mismatch behaviour 2 stops the run over, and the run it stopped had a lens
-# patching `scene_0001` because nothing had handed it a frame.
-#
-# Derived from the table rather than written down, so a second namespace added
-# at wave 6 reaches this list without anyone remembering it exists.
-PATCH_TARGETS: tuple[str, ...] = tuple(
-    prefix for spec in _TABLE if spec.wave == FRAME_WAVE for prefix in spec.namespaces
-)
+# Default picture namespaces wave 7 may patch. **Scope-sensitive override:**
+# under comic, `panel_` is the picture (no frame mint); use `patch_targets_for`.
+# Film/trailer still mint `frame_` at wave 6.
+PATCH_TARGETS: tuple[str, ...] = ("frame_", "panel_")
 
 # Every field any wave-7 lens writes, in table order. Derived for the same reason
 # PATCH_TARGETS is, and read by the slice builder: a frame shown to one lens is
@@ -938,6 +927,7 @@ def agents_for(wave: str, policy: "RunPolicy") -> list[AgentSpec]:
 
     It also fills in `fanout_over` for waves 6 and 7, whose fan-out container is
     a property of the scope rather than of the agent. See `fanout_over_for`.
+    **Wave 6 is skipped under comic** — panel_ is the picture.
 
     Waves 1, 2, 2.5, 3 and 3.5 run their full roster in every medium. Wave 8 is
     the mechanical package and has no agents; it returns an empty list rather
@@ -965,4 +955,24 @@ def agents_for(wave: str, policy: "RunPolicy") -> list[AgentSpec]:
                 f"agent by that name is in the roster"
             )
         return [_resolved(spec, policy)]
+    if wave == FRAME_WAVE and picture_wave_for(policy) == "5":
+        # Comic no-frame: panels already minted at wave 5.
+        return []
     return [_resolved(spec, policy) for spec in _TABLE if spec.wave == wave]
+
+
+def picture_wave_for(policy: "RunPolicy") -> str:
+    """Which wave mints the medium's picture nodes: 6 (frame_) or 5 (panel_)."""
+    if policy.scope.wave5_agent == "panel_agent":
+        return "5"
+    return FRAME_WAVE
+
+
+def patch_targets_for(policy: "RunPolicy") -> tuple[str, ...]:
+    """Namespaces wave 7 may patch under this scope.
+
+    Film/trailer: frame_. Comic: panel_ only (comic no-frame).
+    """
+    if policy.scope.wave5_agent == "panel_agent":
+        return ("panel_",)
+    return ("frame_",)

@@ -1,0 +1,213 @@
+"""Prompt Fix Pack P1–P9 — documents and dispatch agree with the vault.
+
+These tests hold the *intended* agent-facing prose after the northstar alignment:
+policy dialogue cites both dialogue namespaces, density bands name their wave
+addressees, chrono's role opens without a band, beat load-bearing includes `nar_`,
+worked examples teach uneven beats and earned second frames, and the dead comic
+scene overlay is gone.
+"""
+
+from __future__ import annotations
+
+import json
+import unittest
+from pathlib import Path
+
+from storyatom.agents.roles import default_prompts, example_document
+from storyatom.policy import SCOPE_KEYS, resolve_policy
+from storyatom.waves.spec import AGENTS
+
+ROOT = Path(__file__).resolve().parents[1]
+ROLES = ROOT / "agent_prompts" / "roles"
+EXAMPLES = ROOT / "agent_prompts" / "examples"
+SCOPE = ROOT / "agent_prompts" / "scope"
+
+
+class DialogueDirectiveAlignmentTests(unittest.TestCase):
+    def test_every_scope_dialogue_directive_cites_both_namespaces(self) -> None:
+        for key in SCOPE_KEYS:
+            with self.subTest(scope=key):
+                text = resolve_policy("balanced", key).scope.dialogue_directive
+                self.assertIn("`dlg_`", text)
+                self.assertIn("`dlgx_`", text)
+                self.assertNotRegex(
+                    text,
+                    r"Cite `dlg_` ids[^.]*\.",
+                    msg="old dlg-only citation line must not remain",
+                )
+
+
+class DensityAddresseeTests(unittest.TestCase):
+    def test_density_heading_names_container_authors_only(self) -> None:
+        block = resolve_policy("balanced", "feature-length").directive_block(
+            source_rows=1503
+        )
+        self.assertIn(
+            "## Density band — for container authors only (waves 4–6)",
+            block,
+        )
+        self.assertIn(
+            "### For scene_agent / page_agent / cuts_agent (wave 4)",
+            block,
+        )
+        self.assertIn("### For beat_agent / panel_agent (wave 5)", block)
+        self.assertIn("### For frame_agent (wave 6)", block)
+        self.assertIn(
+            "If you are chrono_agent or any index / extract / registry lens",
+            block,
+        )
+        self.assertIn("chrono_agent has no count ceiling", block)
+
+    def test_merge_until_fits_is_scoped_to_container_authors(self) -> None:
+        block = resolve_policy("balanced", "feature-length").directive_block(
+            source_rows=1503
+        )
+        # The merge instruction must sit after the wave-4/5/6 author gate.
+        merge_at = block.index("merge or cut until it fits")
+        gate_at = block.index(
+            "If you are a wave-4, wave-5 or wave-6 container author"
+        )
+        self.assertLess(gate_at, merge_at)
+
+
+class ChronoRoleAlignmentTests(unittest.TestCase):
+    def test_role_opens_with_no_band_is_yours(self) -> None:
+        text = (ROLES / "chrono_agent.md").read_text(encoding="utf-8")
+        self.assertIn("No density band, scene count, beat count, frame count", text)
+        self.assertIn("dividing the source by a scene band", text)
+        self.assertIn("| 2.5 |", text)
+        self.assertIn("| 4.5 |", text)
+        self.assertIn("| 9.5 |", text)
+
+
+class BeatLoadBearingTests(unittest.TestCase):
+    def test_beat_load_bearing_includes_nar(self) -> None:
+        row = AGENTS["beat_agent"]
+        self.assertIn("nar_", row.load_bearing)
+        self.assertIn("scene_", row.load_bearing)
+        self.assertIn("chr_", row.load_bearing)
+        self.assertIn("dlg_", row.load_bearing)
+        self.assertIn("dlgx_", row.load_bearing)
+        self.assertIn("mov_", row.load_bearing)
+
+
+class BeatExampleUnevenWeightTests(unittest.TestCase):
+    def test_example_has_thin_and_heavy_beats(self) -> None:
+        raw = example_document("beat_agent")
+        assert raw is not None
+        doc = json.loads(raw)
+        beats = [n for n in doc["nodes"] if n["cid"].startswith("beat_")]
+        self.assertGreaterEqual(len(beats), 2)
+        evt_counts = [len(b.get("events") or []) for b in beats]
+        self.assertTrue(
+            min(evt_counts) <= 2 and max(evt_counts) >= 4,
+            msg=f"expected uneven weight, got evt counts {evt_counts}",
+        )
+        # Peer nodes: every events[] id has a top-level evt_ node.
+        evt_ids = {
+            n["cid"] for n in doc["nodes"] if n["cid"].startswith("evt_")
+        }
+        for beat in beats:
+            for eid in beat["events"]:
+                self.assertIn(eid, evt_ids)
+
+
+class FrameExampleEmphasisTests(unittest.TestCase):
+    def test_example_earns_a_second_frame_on_one_event(self) -> None:
+        raw = example_document("frame_agent")
+        assert raw is not None
+        doc = json.loads(raw)
+        frames = [n for n in doc["nodes"] if n["cid"].startswith("frame_")]
+        by_evt: dict[str, list] = {}
+        for fr in frames:
+            by_evt.setdefault(fr["evt_id"], []).append(fr)
+        multi = {k: v for k, v in by_evt.items() if len(v) >= 2}
+        self.assertTrue(multi, msg="example must include at least one earned second")
+        pair = next(iter(multi.values()))
+        pair = sorted(pair, key=lambda n: n["delivery_order"])
+        self.assertNotEqual(pair[0]["motion_phase"], pair[1]["motion_phase"])
+        for fr in pair:
+            self.assertTrue(
+                any(e.get("type") == "views" for e in fr.get("edges") or []),
+                msg=f"{fr['cid']} missing views edge",
+            )
+        # Reason for emphasis lives in composition or focus of the second.
+        second = pair[1]
+        prose = f"{second.get('composition', '')} {second.get('focus', '')}".lower()
+        self.assertTrue(
+            "earn" in prose or "reaction" in prose or "portrait" in prose
+            or "test" in prose or "answer" in prose,
+            msg="second frame must state why it was earned",
+        )
+
+
+class DeadOverlayTests(unittest.TestCase):
+    def test_comic_scene_agent_overlay_is_gone(self) -> None:
+        path = SCOPE / "comic" / "scene_agent.md"
+        self.assertFalse(
+            path.exists(),
+            msg="dead overlay scope/comic/scene_agent.md must be deleted (P8)",
+        )
+
+
+class BlockingFacingLookingTests(unittest.TestCase):
+    """Every person mark in blocking's example carries facing + looking."""
+
+    FACING = frozenset({"front", "side", "profile", "back", "partial"})
+
+    def test_role_requires_facing_vocabulary(self) -> None:
+        text = (ROLES / "blocking_agent.md").read_text(encoding="utf-8")
+        self.assertIn("Facing and looking", text)
+        for token in self.FACING:
+            self.assertIn(f"`{token}`", text)
+        self.assertIn("`looking`", text)
+
+    def test_example_person_marks_carry_facing_and_looking(self) -> None:
+        raw = example_document("blocking_agent")
+        assert raw is not None
+        doc = json.loads(raw)
+        people = 0
+        for patch in doc.get("patches") or []:
+            if patch.get("field") != "position":
+                continue
+            for entry in (patch.get("value") or {}).get("mark") or []:
+                sub = str(entry.get("subject") or "")
+                if not (sub.startswith("cast_") or sub.startswith("xtr_")):
+                    continue
+                people += 1
+                self.assertIn(
+                    entry.get("facing"),
+                    self.FACING,
+                    msg=f"{sub} facing={entry.get('facing')!r}",
+                )
+                looking = entry.get("looking")
+                self.assertIsInstance(looking, str)
+                self.assertTrue(looking.strip(), msg=f"{sub} empty looking")
+        self.assertGreaterEqual(people, 4, msg="example should show several person marks")
+
+
+class SynopsisMustNotTests(unittest.TestCase):
+    def test_synopsis_forbids_ordered_event_lists(self) -> None:
+        text = (ROLES / "synopsis_agent.md").read_text(encoding="utf-8")
+        self.assertIn("List what happens in order", text)
+        self.assertIn("chrono_agent", text)
+
+
+class PerAgentRoleProseSmokeTests(unittest.TestCase):
+    """Every dispatched agent has a role that names cid and a must-not section."""
+
+    def test_every_agent_role_is_present_and_shaped(self) -> None:
+        prompts = default_prompts()
+        for name, agent in AGENTS.items():
+            with self.subTest(agent=name):
+                path = prompts.role_path(name)
+                self.assertTrue(path.is_file(), msg=f"missing role {name}")
+                text = path.read_text(encoding="utf-8")
+                self.assertIn("## Your job", text)
+                self.assertIn("## You must not", text)
+                # Envelope id key must be cid in emit guidance or body.
+                self.assertIn("cid", text.lower())
+
+
+if __name__ == "__main__":
+    unittest.main()

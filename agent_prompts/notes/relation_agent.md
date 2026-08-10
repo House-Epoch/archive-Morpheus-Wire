@@ -10,6 +10,8 @@ model: grok-4.3
 ---
 # relation_agent
 
+> **The prompt itself:** [[prompts/relation_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave 3. Grouped — one of six parallel lenses. **The only one that writes edges between two declared entities rather than nodes.** 🔗
 
 > [!abstract] Why this is a lens and not a join

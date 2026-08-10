@@ -47,11 +47,20 @@ __all__ = [
     "USAGE_JSON",
     "WIKI_MODEL_JSON",
     "WIKI_PDF",
+    "WikiPdfUnavailable",
     "write_graph",
     "write_map",
     "write_report",
     "write_wiki",
 ]
+
+
+class WikiPdfUnavailable(RuntimeError):
+    """ReportLab (or a wiki PDF dependency) is not installed.
+
+    Wave 8 still produces graph, map and report. The PDF is a view, not the
+    deliverable — missing it must not fail a finished agent run.
+    """
 
 # Contract §11, transcribed. Relative to the project sandbox.
 GRAPH_JSON = "graph/project_graph.json"
@@ -134,11 +143,22 @@ def write_wiki(
     landing prints the counts and the two realised rates and says plainly that no
     budget was submitted — which is the same sentence it prints for a run that
     genuinely had none, and it is the truthful one either way.
+
+    **Missing ReportLab is a soft skip, not a hard crash.** Wave 8 still writes
+    graph, map and report; the PDF is optional tooling. A run that spent API
+    budget must not die after wave 7 because a PDF library is not installed.
     """
     # Imported here, not at module scope: `wiki.model` reads its resolver out of
     # this package, and a module-level import would close the cycle.
-    from storyatom.wiki.model import build_wiki_model
-    from storyatom.wiki.pdf_render import render_wiki_pdf
+    try:
+        from storyatom.wiki.model import build_wiki_model
+        from storyatom.wiki.pdf_render import render_wiki_pdf
+    except ModuleNotFoundError as exc:
+        name = getattr(exc, "name", None) or "dependency"
+        raise WikiPdfUnavailable(
+            f"wiki PDF skipped — install missing dependency ({name}): "
+            f"pip install reportlab  (listed in requirements.txt)"
+        ) from exc
 
     stored = _read_json(_resolve(out, USAGE_JSON, make_parent=False))
     usage = stored if isinstance(stored, dict) else None

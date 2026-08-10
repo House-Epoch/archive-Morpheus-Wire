@@ -100,9 +100,10 @@ CREATIVE the authored lines can outnumber the extracted ones, and a budget count
 `dlg_` alone is then short by most of the page's lettering. Divide the weighted total by the
 balloon budget first, and let that decide how many panels the page needs. A dense exchange is a `six_grid`,
 not a `three_tier` with two thirds of the talking dropped. Where the lines are concentrated,
-spread them across more pages rather than crowding one — every `dlg_` and `dlgx_` id
-delivered by an event on this page appears in this page's `dialogue[]`, and none of them is
-left behind.
+spread them across more pages rather than crowding one. **Mode A:** every line
+delivered by a bagged `chr_` is already on that `chr_.dialogue[]` — place those ids
+on panels; do not invent bindings. A page-level `dialogue[]` is optional legacy.
+No claimed line is left behind.
 
 ### The page count is an output, not an input
 

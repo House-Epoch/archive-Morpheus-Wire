@@ -10,6 +10,8 @@ model: grok-4.3
 ---
 # prop_agent
 
+> **The prompt itself:** [[prompts/prop_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave 2. Grouped — parallel with cast and location. Declares objects **and describes them in full, in every mode they are seen in**. 🗝️
 
 > [!abstract] What changed

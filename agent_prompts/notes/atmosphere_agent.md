@@ -10,6 +10,8 @@ model: grok-4.3
 ---
 # atmosphere_agent
 
+> **The prompt itself:** [[prompts/atmosphere_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave 7. Fan-out — one call per chunk, in parallel with the other three lenses. Patches the condition a chunk's frames happen under. 🌦️
 
 > [!abstract] The exclusion upstream and the overlay here are one design

@@ -29,6 +29,8 @@
           {
             "subject": "cast_ren",
             "placement": "near side of the counter, hand flat on the ledger, weight forward",
+            "facing": "partial",
+            "looking": "down at prop_ledger under his palm",
             "mark": "attested",
             "from": "mov_chr_0031_0004 — he sets the ledger down and keeps his hand on it"
           },
@@ -41,6 +43,8 @@
           {
             "subject": "cast_sett",
             "placement": "out of shot, counter's far side, across the ledger",
+            "facing": "front",
+            "looking": "at cast_ren's hand on the ledger, across the counter",
             "mark": "placed",
             "from": "he speaks in this frame, so he is within a counter's width; nothing states where"
           }
@@ -56,12 +60,16 @@
           {
             "subject": "cast_sett",
             "placement": "behind the counter, inner door a stride behind him, turned three-quarters toward the near side",
+            "facing": "side",
+            "looking": "down at cast_ren's hand on prop_ledger, not at his face",
             "mark": "placed",
             "from": "the wrap puts the counter and the inner door at `rad_180`; the turn is supplied"
           },
           {
             "subject": "cast_ren",
             "placement": "unchanged, out of shot on the near side",
+            "facing": "partial",
+            "looking": "still down at prop_ledger",
             "mark": "attested",
             "from": "mov_chr_0031_0004 — the hand does not leave the book in this beat"
           },
@@ -83,18 +91,24 @@
           {
             "subject": "cast_sett",
             "placement": "square to the counter, both hands flat on the far side",
+            "facing": "front",
+            "looking": "across at cast_ren (out of shot) over prop_ledger",
             "mark": "attested",
             "from": "the source: \"he put both hands on the counter and left them there\""
           },
           {
             "subject": "xtr_clerk_2",
             "placement": "two paces behind Sett toward the inner door, turned away",
+            "facing": "back",
+            "looking": "toward the inner door, not the counter",
             "mark": "placed",
             "from": "the frame names him and nothing places him; the wrap gives the inner door to stand toward"
           },
           {
             "subject": "cast_ren",
             "placement": "unchanged, out of shot on the near side",
+            "facing": "partial",
+            "looking": "at prop_ledger under his hand",
             "mark": "placed",
             "from": "held from the frame before; nothing states a move"
           },
@@ -116,6 +130,8 @@
           {
             "subject": "cast_ren",
             "placement": "on the sea wall, mid-stride away from the counting house end, ledger clamped under the coat",
+            "facing": "back",
+            "looking": "ahead along the wall toward crd_dock_hands, head down into the walk",
             "mark": "attested",
             "from": "mov_chr_0031_0006 — he leaves the counting house and walks the wall"
           },

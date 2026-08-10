@@ -10,6 +10,8 @@ model: grok-4.3
 ---
 # arc_agent
 
+> **The prompt itself:** [[prompts/arc_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave 3.5. Fan-out — one call per `cast_`. Traces what changes in a person. 🌱
 
 > [!abstract] An arc is relations that moved

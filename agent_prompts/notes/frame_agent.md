@@ -10,6 +10,8 @@ model: deepseek-v4
 ---
 # frame_agent
 
+> **The prompt itself:** [[prompts/frame_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave 6. Fan-out — one call per chunk, in parallel. Composes every picture a scene, a page or a cut takes: one per event, and a second where the moment earns it. 🎞️
 
 > [!abstract] A moment in time, made visible

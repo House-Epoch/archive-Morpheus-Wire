@@ -10,6 +10,8 @@ model: grok-4.3
 ---
 # cast_agent
 
+> **The prompt itself:** [[prompts/cast_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave 2. Grouped — one call, the whole cast. Declares that a person exists, and describes who they are. 👤
 
 > [!important] This is the only agent that can declare a person

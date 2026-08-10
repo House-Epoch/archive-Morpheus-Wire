@@ -10,6 +10,8 @@ model: grok-4.3
 ---
 # species_agent
 
+> **The prompt itself:** [[prompts/species_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave 1. Grouped — parallel with the other ground lenses. Declares what kinds of being exist here, and what their bodies are. 🦴
 
 > [!abstract] Why species is its own lens

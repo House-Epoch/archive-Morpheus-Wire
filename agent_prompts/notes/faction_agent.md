@@ -10,6 +10,8 @@ model: grok-4.3
 ---
 # faction_agent
 
+> **The prompt itself:** [[prompts/faction_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave 3. Grouped — one of the parallel lenses. Declares every organised grouping of people, and what belonging to one does to how a person looks. 🏴
 
 ## Role

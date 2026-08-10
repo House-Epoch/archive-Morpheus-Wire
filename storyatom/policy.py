@@ -1151,63 +1151,88 @@ class RunPolicy:
         lines += [
             f"- Source authority: {freedom.source_authority}",
             "",
-            "## Density band (a contract you hold yourself to, not a token budget)",
+            # Addressee is part of the heading on purpose. Chrono and every other
+            # index/extract lens used to adopt the scene band as a chr_ cap because
+            # the merge-until-fits lines sat under a generic density heading with no
+            # named consumer. Waves 4–6 only.
+            "## Density band — for container authors only (waves 4–6)",
+            "",
+            "The floors and ceilings below apply to the agents that *author those "
+            "containers*. They do **not** apply to `chrono_agent` or any other "
+            "index, extract or registry lens. An index has no count ceiling.",
+            "",
         ]
-        for name, band in resolved.items():
-            if name in superseded:
-                # The number is deleted here rather than repeated with a caveat.
-                # A reader who sees two figures for one quantity picks one, and
-                # which one they pick is not a thing this module gets to decide.
+        # Group bands by the wave that spends them so a blind index cannot
+        # "find" a number that looks like its own.
+        wave4_names = [n for n in resolved if n in ("scene", "page", "cut", "movement")]
+        wave5_names = [n for n in resolved if n in ("beat", "panel", "evt")]
+        wave6_names = [n for n in resolved if n == "frame"]
+        other_names = [
+            n for n in resolved
+            if n not in wave4_names and n not in wave5_names and n not in wave6_names
+        ]
+
+        def _emit_band_group(heading: str, names: list[str]) -> None:
+            if not names:
+                return
+            lines.append(heading)
+            for name in names:
+                if name in superseded:
+                    lines.append(
+                        f"- {_band_label(name, scope)}: **superseded by the frame "
+                        f"budget below**, which is the only statement of that number "
+                        f"on this run. Do not hold yourself to the band this scope "
+                        f"declares for it."
+                    )
+                    continue
+                b = resolved[name]
                 lines.append(
-                    f"- {_band_label(name, scope)}: **superseded by the frame budget "
-                    f"below**, which is the only statement of that number on this run. "
-                    f"Do not hold yourself to the band this scope declares for it."
+                    f"- {_band_label(name, scope)}: **{b.floor}–{b.ceiling}**"
                 )
-                continue
-            lines.append(
-                f"- {_band_label(name, scope)}: **{band.floor}–{band.ceiling}**"
-            )
+            lines.append("")
+
+        _emit_band_group(
+            "### For scene_agent / page_agent / cuts_agent (wave 4)",
+            wave4_names,
+        )
+        _emit_band_group(
+            "### For beat_agent / panel_agent (wave 5)",
+            wave5_names,
+        )
+        _emit_band_group(
+            "### For frame_agent (wave 6)",
+            wave6_names,
+        )
+        _emit_band_group("### Other container bands", other_names)
+
         lines += [
-            "- Below the floor the piece is under-built; above the ceiling it stops "
-            "being this scope and becomes a different medium.",
-            "- **Count before you close the JSON.** If a list is over its ceiling, "
-            "merge or cut until it fits — do not hand back an over-long list "
-            "expecting it to be trimmed for you. Nothing downstream deletes your "
-            "work and nothing counts it for you; an over-long list ships exactly as "
-            "you wrote it, with your name on it.",
+            "- **If you are a wave-4, wave-5 or wave-6 container author:** below the "
+            "floor the piece is under-built; above the ceiling it stops being this "
+            "scope and becomes a different medium. **Count before you close the "
+            "JSON.** If a list is over its ceiling, merge or cut until it fits — do "
+            "not hand back an over-long list expecting it to be trimmed for you. "
+            "Nothing downstream deletes your work and nothing counts it for you; an "
+            "over-long list ships exactly as you wrote it, with your name on it.",
+            "- **If you are chrono_agent or any index / extract / registry lens: you "
+            "have no ceiling** from the density band. None of the numbers above is a "
+            "count of what you hold. Do not adopt a scene, beat, event or frame band "
+            "as a ceiling, floor, rate or division target. Do not merge, cut or stop "
+            "early to match them. Your only size rule is complete coverage of the "
+            "source at your unit.",
             self._frame_cost_line(
                 resolved.get("frame"), superseded="frame" in superseded
             ),
-            "- The band is the density contract. Do not trade it for brevity, and do "
-            "not exceed it to seem thorough.",
+            "- The band is the density contract for the agents named above. Do not "
+            "trade it for brevity, and do not exceed it to seem thorough.",
             "",
         ]
         lines += self._budget_lines(source_rows=source_rows)
         lines += [
-            "## The band governs authored containers only",
-            "- Nothing above is a band on a reading. If your output is an index, an "
-            "extract or a registry of what the source contains, **you have no "
-            "ceiling**: continue until the source is covered and then say you are "
-            "done. A ceiling on an index is a licence to drop, and a truncated index "
-            "looks exactly like a finished one.",
-            # Three chrono runs submitted with no budget took the scene band as
-            # their own cap, divided the source by it, held the rate and reported
-            # it back as a cap they had been given. This disclaimer was already
-            # here and was not enough: it said what the band is not, after four
-            # imperative lines saying what to do about it, and left the reader to
-            # work out which of those four still applied. It now cancels them by
-            # name, and says what to do with a number addressed to somebody else.
-            "- **So the lines above about counting before you close and merging "
-            "or cutting until the list fits do not reach you**, and neither does "
-            "the floor. Every figure in that band counts an authored container — "
-            "scenes, beats, events, frames — and none of them is a count of what "
-            "an index holds. Applied to an index they merge away material the "
-            "source contains, and no wave below reads the source again to notice "
-            "it went. A number addressed to another agent is not a cap you can "
-            "adopt, divide by, hold a rate against, or report having held.",
-            "",
             "## The unit of the index (chrono_agent's grain — a logic, never a limit)",
             f"- {scope.event_grain_directive}",
+            "- **chrono_agent has no count ceiling.** The total number of `chr_` "
+            "events is a consequence of this unit applied end to end, never a "
+            "target taken from a density band or a frame budget.",
             "",
             "## Coverage vs density (do not confuse them)",
             f"- {scope.coverage_rule}",
@@ -1391,12 +1416,18 @@ SCOPES: dict[str, ScopePolicy] = {
             + _GRAIN_RULE
         ),
         segmentation_directive=(
-            "Prefer over-segmentation: every distinct movement gets its own container. "
+            "Group the chrono index into natural dramatic sequences — several chr_ "
+            "events per scene is the default. Every movement of the source is placed "
+            "somewhere; consecutive events of one continuous sequence share a scene. "
+            "Never one scene per chr_ bullet. "
             "Set has_more=true while source material remains unsegmented."
         ),
         dialogue_directive=(
             "Every spoken line is placed, by speaker, on the container that delivers it. "
-            "Cite `dlg_` ids; never reproduce the line."
+            "Cite both `dlg_` (source extract) and `dlgx_` (authored at wave 3.2 where "
+            "the freedom tier allows) as ids only — never merge the two lists into one "
+            "coverage claim, and never reproduce the line text. Under STRICT, wave 3.2 "
+            "is not called and `dlgx_` is empty, so place only `dlg_`."
         ),
         pacing_rule=(
             "Pace varies within every scene and across acts. A run of beats that all "
@@ -1410,7 +1441,9 @@ SCOPES: dict[str, ScopePolicy] = {
         wave5_agent="beat_agent",
         frame_unit="evt",
         bands={
-            "scene": Band(floor=16, ceiling=120),
+            # Floors are sequence counts for a whole piece, not "one per chr_".
+            # Over-high floors pushed agents toward one scene per event.
+            "scene": Band(floor=12, ceiling=60),
             "beat": Band(floor=5, ceiling=20),
             "evt": Band(floor=2, ceiling=6),
             # An event is what happens; a frame is a picture of it. The floor is
@@ -1422,11 +1455,15 @@ SCOPES: dict[str, ScopePolicy] = {
             # by indexing every movement, not by photographing each one three ways.
             "frame": Band(floor=1, ceiling=3),
         },
-        floor_per_100_rows={"scene": 2.0},
-        coverage_mode="exhaustive — atomize every movement the source contains",
+        floor_per_100_rows={"scene": 1.0},
+        coverage_mode=(
+            "exhaustive coverage of the source in natural dramatic sequences — not "
+            "one scene per chrono event"
+        ),
         structure_directive=(
-            "every movement of the source becomes its own container; chapters never "
-            "collapse into a single scene"
+            "group the chrono index into natural scenes (continuous dramatic sequences); "
+            "every movement of the source appears inside some scene, but consecutive "
+            "events of one sequence share a scene — never one scene per chr_ bullet"
         ),
         pacing_shape="wave — each act builds and releases, with the largest build before the climax",
     ),
@@ -1439,13 +1476,19 @@ SCOPES: dict[str, ScopePolicy] = {
             "Incidental business folds into the event it accompanies." + _GRAIN_RULE
         ),
         segmentation_directive=(
-            "Segment by what carries the arc, not by everything the source contains. "
-            "Fold a movement into a neighbour when it would not earn its own scene. "
-            "Set has_more=true only while arc-bearing scenes are still missing."
+            "A scene is a natural dramatic sequence — several chr_ events that hang "
+            "together as one continuous container — not one chrono bullet retitled. "
+            "Read the synopsis and arcs for the story's shape, then group. Fold a "
+            "movement into a neighbour when it would not earn its own scene. "
+            "If scene count approaches chr_ count, you have not grouped. "
+            "Set has_more=true only while arc-bearing sequences are still missing."
         ),
         dialogue_directive=(
             "Every spoken line is placed, by speaker, on the container that delivers it. "
-            "Cite `dlg_` ids; never reproduce the line."
+            "Cite both `dlg_` (source extract) and `dlgx_` (authored at wave 3.2 where "
+            "the freedom tier allows) as ids only — never merge the two lists into one "
+            "coverage claim, and never reproduce the line text. Under STRICT, wave 3.2 "
+            "is not called and `dlgx_` is empty, so place only `dlg_`."
         ),
         pacing_rule=(
             "Contrast is what makes a feature readable: quiet before the set-piece, "
@@ -1459,7 +1502,9 @@ SCOPES: dict[str, ScopePolicy] = {
         wave5_agent="beat_agent",
         frame_unit="evt",
         bands={
-            "scene": Band(floor=24, ceiling=70),
+            # Sequence-scale scenes for a schedulable feature / episode cut.
+            # Floor is low enough that one-scene-per-chr is never the way to hit it.
+            "scene": Band(floor=8, ceiling=36),
             "beat": Band(floor=5, ceiling=14),
             "evt": Band(floor=2, ceiling=5),
             # Schedulable discipline reaches coverage rather than the number, and
@@ -1467,11 +1512,14 @@ SCOPES: dict[str, ScopePolicy] = {
             # under full-feature: one frame per event, plus the earned second.
             "frame": Band(floor=1, ceiling=3),
         },
-        floor_per_100_rows={"scene": 1.4},
-        coverage_mode="structured — full arc at a schedulable size",
+        floor_per_100_rows={"scene": 0.7},
+        coverage_mode=(
+            "structured — full arc in natural sequences at a schedulable size"
+        ),
         structure_directive=(
-            "a complete three-act feature that a unit could actually schedule: full "
-            "arcs, supporting cast, set-pieces, and no summary-only scenes"
+            "a complete three-act piece in thick scenes a unit could schedule: full "
+            "arcs, supporting cast, set-pieces; several chr_ events per scene is "
+            "normal; no one-to-one map of the chrono index"
         ),
         pacing_shape="wave — three acts, each with its own build and release",
     ),
@@ -1484,13 +1532,17 @@ SCOPES: dict[str, ScopePolicy] = {
             "into the event it serves." + _GRAIN_RULE
         ),
         segmentation_directive=(
-            "Prefer fewer containers with more inside them. Do not build connective scenes; "
-            "cut the bridge and trust the audience across the gap. "
+            "Prefer fewer containers with more inside them — a scene is a sequence, "
+            "several chr_ events thick, never one bullet per scene. Do not build "
+            "connective scenes; cut the bridge and trust the audience across the gap. "
             "Set has_more=true only while the center is not yet fully realised."
         ),
         dialogue_directive=(
             "Every spoken line is placed, by speaker, on the container that delivers it. "
-            "Cite `dlg_` ids; never reproduce the line."
+            "Cite both `dlg_` (source extract) and `dlgx_` (authored at wave 3.2 where "
+            "the freedom tier allows) as ids only — never merge the two lists into one "
+            "coverage claim, and never reproduce the line text. Under STRICT, wave 3.2 "
+            "is not called and `dlgx_` is empty, so place only `dlg_`."
         ),
         pacing_rule=(
             "A short earns its turn by holding still and then breaking. Spend at least one "
@@ -1552,9 +1604,12 @@ SCOPES: dict[str, ScopePolicy] = {
         ),
         dialogue_directive=(
             "Place every spoken line by speaker, with a lettering style on each "
-            "(balloon | caption | thought | whisper | burst | off_panel). Cite `dlg_` ids; "
-            "never reproduce the line. Respect the balloon budget of a page: if the lines "
-            "will not fit, that is another page."
+            "(balloon | caption | thought | whisper | burst | off_panel). Cite both "
+            "`dlg_` (source extract) and `dlgx_` (authored at wave 3.2 where the freedom "
+            "tier allows) as ids only — never merge the two lists into one coverage "
+            "claim, and never reproduce the line text. Under STRICT, wave 3.2 is not "
+            "called and `dlgx_` is empty, so place only `dlg_`. Respect the balloon "
+            "budget of a page: if the lines will not fit, that is another page."
         ),
         pacing_rule=(
             "Vary panels per page deliberately: a splash is one, a grid is nine. Pages of "
@@ -1639,7 +1694,9 @@ SCOPES: dict[str, ScopePolicy] = {
         dialogue_directive=(
             "Dialogue is a stinger, not coverage. Most shots carry no spoken line at all; "
             "at most one line per shot, and more only when the exchange itself is the hook. "
-            "Cite `dlg_` ids for whatever lines you do use."
+            "Cite both `dlg_` and `dlgx_` as ids only for whatever lines you do use — "
+            "never merge the two lists, never reproduce the text. Under STRICT, only "
+            "`dlg_` exists."
         ),
         pacing_rule=(
             "RHYTHM IS THE STRUCTURE HERE. The cut must measurably accelerate: later "

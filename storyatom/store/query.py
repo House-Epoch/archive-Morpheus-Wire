@@ -69,6 +69,8 @@ __all__ = [
     "owner_slugs",
     "registry",
     "unclaimed_rows",
+    "dialogue_claimed_ids",
+    "unclaimed_dialogue_ids",
 ]
 
 STALE = "stale"
@@ -287,6 +289,42 @@ def orphan_parents(store: Store) -> list[OrphanParent]:
             )
         )
     return sorted(found, key=lambda row: (row.owner_cid, row.cid))
+
+
+def dialogue_claimed_ids(store: Store) -> set[str]:
+    """Every `dlg_` id chrono listed on some `chr_.dialogue[]` (mode A claims).
+
+    Mechanical read of agent-authored claim lists only. Does **not** invent
+    bindings from extent overlap — that path is forbidden by design (mode A only).
+    """
+    claimed: set[str] = set()
+    for node in store.nodes(prefix="chr_"):
+        raw = node.fields.get("dialogue")
+        if not isinstance(raw, (list, tuple)):
+            continue
+        for item in raw:
+            if isinstance(item, str) and item.startswith("dlg_"):
+                claimed.add(item)
+            elif isinstance(item, dict):
+                cid = item.get("cid") or item.get("dlg_id") or item.get("id")
+                if isinstance(cid, str) and cid.startswith("dlg_"):
+                    claimed.add(cid)
+    return claimed
+
+
+def unclaimed_dialogue_ids(store: Store) -> list[str]:
+    """`dlg_` nodes that appear in no `chr_.dialogue[]` claim list.
+
+    Mode A only: if chrono did not list the id, the line is unclaimed for
+    downstream delivery even when its rows sit inside some event's extent.
+    """
+    claimed = dialogue_claimed_ids(store)
+    missing = [
+        node.cid
+        for node in store.nodes(prefix="dlg_")
+        if node.cid not in claimed
+    ]
+    return sorted(missing)
 
 
 def unclaimed_rows(

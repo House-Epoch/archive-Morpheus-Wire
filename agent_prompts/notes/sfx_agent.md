@@ -10,6 +10,8 @@ model: grok-4.3
 ---
 # sfx_agent
 
+> **The prompt itself:** [[prompts/sfx_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave 7. Fan-out — one call per chunk, in parallel with the other three lenses. Patches what a chunk's frames are heard as. 🔊
 
 > [!abstract] Sound had no owner at all

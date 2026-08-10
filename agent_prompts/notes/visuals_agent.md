@@ -10,6 +10,8 @@ model: grok-4.3
 ---
 # visuals_agent
 
+> **The prompt itself:** [[prompts/visuals_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave 1. Grouped — parallel with [[aesthetic_agent]]. Writes the executable half of the look. 🎨
 
 > [!abstract] Aesthetic names, visuals specifies

@@ -10,6 +10,8 @@ model: grok-4.3
 ---
 # movement_action_agent
 
+> **The prompt itself:** [[prompts/movement_action_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave 3.5. Grouped, parallel with arc and viewer. Authors who does what, where they move, and how. 🏃
 
 > [!abstract] Motion is a property of the story, not of a cut

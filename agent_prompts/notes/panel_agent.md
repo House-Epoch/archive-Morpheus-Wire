@@ -10,6 +10,8 @@ model: deepseek-v4
 ---
 # panel_agent
 
+> **The prompt itself:** [[prompts/panel_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave 5. Fan-out — one call per page, in parallel. **Comic scope only.** Breaks a page into the panels it is made of. ▦
 
 > [!abstract] The page is composed as a whole

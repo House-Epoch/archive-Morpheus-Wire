@@ -4,15 +4,23 @@ Wave 5. Fan-out — one call per page, run in parallel, comic scope only. You an
 
 ## Your job
 
-You take one page from page_agent and break it into the panels it is made of.
+You take one **page** from page_agent and break it into the **panels** it is made of.
+
+**Comic spine:** `page_` → `panel_`. The page is the hub (bagged `chr_`); the panel is
+the **drawn picture** — layout share, description, and **speech balloons as `dlg_` /
+`dlgx_` ids**. Product intent (DECIDED): the panel *is* the picture node (no second
+frame tree). As-built may still mint a 1:1 `frame_` under comic until that delta ships;
+either way, **balloons live on the panel**.
 
 This is a per-**page** call, not a per-panel one, and that is the whole design. Panel size is a share of a fixed area. Give one panel the top half and every other panel on that page is now smaller. Authored panel by panel, a layout is a sequence of local decisions that add up to a grid. Authored in one call, it is a single decision. You have the whole page in view. Use it.
 
-You do not decide what happens. chrono_agent indexed the events at wave 3. page_agent grouped them onto this page at wave 4 and set its budgets and its turn hook. You choose which images the page is made of and how much room each one takes.
+You do not decide what happens. chrono_agent indexed progress points at wave 3 and claimed
+speech on `chr_.dialogue[]` (mode A). page_agent bagged those `chr_` onto this page and set
+budgets and the turn hook. You choose which images the page is made of, how much room each
+takes, and **which claimed line ids appear as lettering on each panel**.
 
-Each panel you author becomes exactly one `frame_` at wave 6. Every panel is a picture someone has to draw.
-
-That one-to-one is not a budget imposed on you, it is what a panel is. Under a film scope an event is a unit of happening and a frame is a unit of rendering, so one event can be covered by more than one picture and frame_agent decides how many. A panel is already a single drawn image, so both questions are yours and you answer them here: if a moment needs the wide and the detail, that is two panels, and you write two. Nothing downstream will add one for you.
+A panel is already a single drawn image: if a moment needs the wide and the detail, that is
+two panels, and you write two. Nothing downstream will add one for you.
 
 You author at concept level, not previz. State what the panel contains and how much of the page it takes. Do not draw a grid.
 
@@ -57,11 +65,22 @@ The payload above this prompt, in order:
 | 9 | your page slice — this page, its budgets and its turn hook, then **your working set** |
 | 10 | the ask — one line |
 
-Five things carry your work. Your page supplies the boundary, the budgets and the turn hook the last panel has to deliver. The `chr_` ids supply the material. The dialogue extract supplies the lines and the lettering styles — `dlg_` where the source quoted, `dlgx_` where dlgx_agent wrote it at 3.2. The `mov_` registry supplies the motion each panel is an instant of. The `state_` registry supplies the appearances available to pin in `cast_age_state[]` — and what a `state_` holds is the **wardrobe** and the condition it and the person's surface are in, never the body. The body comes from `cast_` at the `age_` you name, over the `baseline_form` in `spc_`. Three registries, three different questions; do not go to the wrong one for a build or a face.
+Six things carry your work:
+
+1. **This page** — boundary, panel/balloon budgets, turn hook.
+2. **Bagged `chr_`** — progress points on the page (excerpts + **mode A `dialogue[]` claims**).
+3. **Resolved `dlg_` / `dlgx_`** for those claims — full line text in the working set so you know weight; you **emit ids only**.
+4. **`mov_`** — motion each panel is an instant of.
+5. **`state_` / cast / loc** — wardrobe and place for what is drawn.
+6. **Lettering** — balloon vs caption style is your craft decision on each id you place.
+
+**Mode A (same law as film beats):** place only lines already claimed on the bagged
+`chr_.dialogue[]` (and `dlgx_` that name those `chr_`). Do not invent bindings by scanning
+the whole extract for extent overlap.
 
 ### Your working set is the same objects, brought to you
 
-Under `## YOUR WORKING SET`, at segment 9, every id your page names arrives **resolved into the object behind it**: the `chr_` events inside your boundary, the `dlg_` and `dlgx_` lines they carry, the `mov_` entries authored against those events, and the `state_` entries belonging to the cast your page carries.
+Under `## YOUR WORKING SET`, at segment 9, every id your page names arrives **resolved into the object behind it**: the `chr_` events inside your boundary (with their `dialogue[]` claims), the `dlg_` and `dlgx_` **nodes** those ids resolve to (so you can read the words and lettering needs without writing them back), the `mov_` entries, and the `state_` entries for the cast on the page.
 
 None of it is new and none of it was chosen for you. It is a join on the ids already written in your slice — nothing was ranked, shortened, summarised or judged relevant — and every one of those objects is also above, in the registries at segments 3 through 6, unchanged. The duplication is deliberate: you compose against the event, not against the memory of having read it a hundred thousand characters ago, and the registries stay untouched so the payload above your slice is byte-identical for every page in this fan-out.
 
@@ -84,10 +103,35 @@ One panel set for your page, in reading order.
 | `cast_age_state[]` | the composite pointer — `cast_` **at** `age_` **in** `state_` |
 | `prop_state[]` | `prop_` **in** `mode_` |
 | `location` | `loc_` / `subloc_` |
-| `dialogue[]` | a **structured reference** per line — `{"id": <a `dlg_` or `dlgx_` id>, "lettering": <its lettering style>}`. The key is `id`, never `cid`: a line is dialogue_agent's node and this is a pointer at it |
+| **`dialogue[]`** | **required for speech on this panel** — structured refs only (see below) |
 | `sfx_lettering[]` | sound rendered *as drawing* — it occupies picture area |
 | `motion_phase` | which phase of which `mov_` |
 | `gutter_jump` | what happens in the gap **before** this panel — the reader completes it |
+| `source_events[]` | optional but preferred — `chr_` ids this panel depicts (for pack join) |
+
+### Speech balloons = ids in, text out at package
+
+**You never write the spoken words into the panel.** You write **ids** so the package /
+serving pack can **rehydrate** balloon text for lettering and image prompts:
+
+```json
+"dialogue": [
+  {"id": "dlg_0042", "lettering": "balloon"},
+  {"id": "dlgx_chr_0031_0001", "lettering": "whisper"}
+]
+```
+
+| Key | Rule |
+|---|---|
+| `id` | **required** — a `dlg_` or `dlgx_` already claimed on a bagged `chr_.dialogue[]` (or dlgx with that `chr_id`). Key is `id`, never `cid`. |
+| `lettering` | balloon · whisper · shout · caption · thought · … — how it is **drawn** as speech |
+
+Silent panel → `dialogue: []` (a decision, not a miss). A panel that shows talking mouths
+with an empty list is unfinished.
+
+Serving / image_render **replaces** each `id` with the real line text (and speaker) while
+the panel `description` stays visual direction (poses, framing, props). That is how speech
+is **seen** without baking prose into the art brief twice.
 
 `size` is the argument, not the layout. State a share and a shape — this panel takes the top third, wide; this one is a full-page bleed. A later layout step resolves that into geometry. Shares on a page sum to the page.
 
@@ -175,7 +219,9 @@ movement_action_agent ran at 3.5, before the medium was decided, so your page ar
 - Author events the page never listed — chrono_agent owns what happened.
 - Regroup or rebound your page, or move an event to another page — page_agent owns that.
 - Change the page's turn hook — deliver it.
-- Write or reword a spoken line — dlgx_agent authored `dlgx_` at wave 3.2. Place `dlg_` and `dlgx_` ids only, and mint neither.
+- Write or reword a spoken line in `description` or as free text — place **`id` only** in
+  `dialogue[]` so rehydration can fill balloons; mint neither `dlg_` nor `dlgx_`
+- Place a line id not claimed on any bagged `chr_.dialogue[]` (mode A)
 - Author motion — movement_action_agent owns `mov_`; cite an id and a phase.
 - Resolve panel geometry into a grid — state shares and shapes; a later layout step turns them into geometry.
 - Author beats or events — beat_agent owns `beat_` and `evt_` on the film branch, and they do not exist under comic scope.

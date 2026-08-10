@@ -132,9 +132,12 @@ class BandArithmeticTests(unittest.TestCase):
         policy = resolve_policy("balanced", "full-feature")
         small = policy.band("scene", source_rows=100)
         large = policy.band("scene", source_rows=2000)
-        self.assertEqual(small.floor, 16)  # the scope floor still wins on a short source
-        self.assertEqual(large.floor, 40)  # 2000 rows x 2.0 per 100
+        # Sequence-scale floors: short source keeps the scope floor; long source
+        # raises via floor_per_100_rows (1.0 / 100), never the ceiling.
+        self.assertEqual(small.floor, 12)
+        self.assertEqual(large.floor, 20)  # 2000 rows x 1.0 per 100
         self.assertEqual(small.ceiling, large.ceiling)
+        self.assertEqual(small.ceiling, 60)
 
     def test_the_floor_is_clamped_to_the_ceiling_never_the_reverse(self) -> None:
         # A trailer cut from a nine-hundred-page novel is still a trailer.
@@ -355,7 +358,7 @@ class DirectiveBlockTests(unittest.TestCase):
 
     def test_the_block_carries_the_resolved_numbers(self) -> None:
         block = resolve_policy("balanced", "full-feature").directive_block(source_rows=2000)
-        self.assertIn("**40–120**", block)
+        self.assertIn("**20–60**", block)
 
     def test_the_block_promises_nothing_will_trim_the_output(self) -> None:
         block = resolve_policy("balanced", "full-feature").directive_block()

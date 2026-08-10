@@ -19,7 +19,10 @@
       ],
       "prop_state": ["prop_ledger in mode_ledger_shut"],
       "location": "subloc_harbour_countinghouse",
-      "dialogue": [{"id": "dlgx_chr_0031_0001", "lettering": "balloon"}],
+      "source_events": ["chr_0031"],
+      "dialogue": [
+        {"id": "dlgx_chr_0031_0001", "lettering": "balloon"}
+      ],
       "sfx_lettering": [],
       "motion_phase": "mov_chr_0031_0001 anticipation",
       "gutter_jump": "none",
@@ -63,7 +66,10 @@
       "cast_age_state": ["cast_sett at age_sett_grown in state_sett_good_coat"],
       "prop_state": [],
       "location": "subloc_harbour_countinghouse",
-      "dialogue": [{"id": "dlg_0042", "lettering": "whisper"}],
+      "source_events": ["chr_0033"],
+      "dialogue": [
+        {"id": "dlg_0042", "lettering": "whisper"}
+      ],
       "sfx_lettering": [],
       "motion_phase": "mov_chr_0031_0001 aftermath",
       "gutter_jump": "the refusal itself; two panels, and the reader supplies the answer",
@@ -74,7 +80,8 @@
           "type": "cites",
           "evidence": "he is already at the door when he answers",
           "span": [430, 441]
-        }
+        },
+        {"to": "dlg_0042", "type": "delivers"}
       ]
     }
   ],

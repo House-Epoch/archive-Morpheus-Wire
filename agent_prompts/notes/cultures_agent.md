@@ -10,6 +10,8 @@ model: grok-4.3
 ---
 # cultures_agent
 
+> **The prompt itself:** [[prompts/cultures_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave 1. Grouped — parallel with the other ground lenses. Reads the source for how people live, and names each idiom it finds. 🧵
 
 ## Role

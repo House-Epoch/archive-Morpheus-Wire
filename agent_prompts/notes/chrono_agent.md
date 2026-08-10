@@ -11,6 +11,8 @@ scope_sensitive: true
 ---
 # chrono_agent
 
+> **The prompt itself:** [[prompts/chrono_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave 3. Grouped — one of six parallel lenses. Indexes every event in the source, in order, tagged by timeline lane, at the grain its scope calls for. ⏳
 
 > [!abstract] The one artifact carrying two orders at once
@@ -20,7 +22,7 @@ Wave 3. Grouped — one of six parallel lenses. Indexes every event in the sourc
 
 Answers **what happens, in what order, on which thread of time**. Shorthand only — this is an index, not a telling.
 
-## The unit: a `chr_` is story flow, not a panel
+## The unit: a `chr_` is a story-progress point, not a panel
 
 > [!danger] The 12x drift is a granularity fault, not a discipline failure
 > The index opened at **2.9 rows per event** across the party and closed at **36.0** after the offer landed, over one 1,503-row episode, and no amount of "hold the unit" in the role prompt moved it. The cause is that the bullet was being written at **panel granularity** — a line describing what a picture contains. That is dense wherever the prose is visually rich and thin wherever it is not, so the figure tracks *visibility* rather than incident, and visibility varies twelvefold across a manuscript while incident does not. The party is not more eventful than the offer. It is more visible.
@@ -205,7 +207,7 @@ INDEX
 
 ### Events claim `dlg_` ids
 
-Now that [[dialogue_agent]] runs at 2.5, every event lists the lines delivered in it. That is what makes an event renderable later without a second lookup — a beat, a panel or a shot handed `chr_0003` is handed its speech with it, rather than resolving an extent overlap to find it. It is also what makes a dropped line visible: **a `dlg_` claimed by no event is a line the index never placed.** No scoring, no code — a set difference over two files.
+Now that dialogue runs at 2.5, every event lists the lines delivered in it on `dialogue[]` **at index time**. **Mode A only** (Ratified §17): that is the sole delivery path — no extent-overlap substitute. A beat handed `chr_0003` gets exactly those claimed ids. A `dlg_` on no `chr_.dialogue[]` is unclaimed (gate: `unclaimed_dialogue`).
 
 ### Ids are written inline, not only in a field
 

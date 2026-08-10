@@ -10,6 +10,8 @@ model: grok-4.3
 ---
 # narrative_agent
 
+> **The prompt itself:** [[prompts/narrative_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave 3. Grouped. The full story as events, threads and pressure. 🧶
 
 > [!abstract] It absorbed two agents

@@ -8,7 +8,14 @@ kind: render
 namespace: none — patches `state` fields on `frame_`
 model: grok-4.3
 ---
+
+> [!warning] RETIRED (P10)
+> Removed from the pipeline roster. Appearance continuity is a graph walk
+> frame/panel → unit → chr_ → state_ (states_agent cause/applies). This note is historical.
+
 # state_tracker_agent
+
+> **The prompt itself:** [[prompts/state_tracker_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
 
 Wave 7. Fan-out — one call per chunk, **chained**: in parallel with the other three lenses and never with itself. Patches which state everyone is in across a chunk's frames. 🧵
 

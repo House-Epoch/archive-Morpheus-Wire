@@ -1,6 +1,46 @@
 {
   "nodes": [
     {
+      "cid": "beat_scene_0012_0002",
+      "tags": {
+        "wave": "5",
+        "kind": "compose",
+        "scope": "full-feature",
+        "authored_by": "beat_agent"
+      },
+      "scene_id": "scene_0012",
+      "delivery_order": 2,
+      "intent": "Ren crosses the yard to the counting house — transit, not a turn.",
+      "source_events": ["chr_0030"],
+      "events": ["evt_beat_scene_0012_0002_0001"],
+      "dialogue": [],
+      "cast_present": ["cast_ren"],
+      "movements": ["mov_chr_0030_0001"],
+      "turn": false,
+      "edges": [
+        {"to": "scene_0012", "type": "belongs_to"},
+        {"to": "chr_0030", "type": "cites", "evidence": "the walk across the yard", "span": [400, 411]}
+      ]
+    },
+    {
+      "cid": "evt_beat_scene_0012_0002_0001",
+      "tags": {
+        "wave": "5",
+        "kind": "compose",
+        "scope": "full-feature",
+        "authored_by": "beat_agent"
+      },
+      "delivery_order": 1,
+      "description": "Ren walks the yard with the ledger under his arm and reaches the counting-house steps.",
+      "cast_age_state": "cast_ren at age_ren_grown in state_ren_walked_the_sea_wall",
+      "prop_state": "prop_ledger in mode_ledger_shut",
+      "location": "loc_harbour_front",
+      "motion_phase": "mov_chr_0030_0001 execution",
+      "dialogue": [],
+      "disclosure": "nothing new; he is going in",
+      "edges": [{"to": "beat_scene_0012_0002", "type": "belongs_to"}]
+    },
+    {
       "cid": "beat_scene_0012_0003",
       "tags": {
         "wave": "5",

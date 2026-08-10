@@ -4,13 +4,31 @@ Wave 5. Fan-out — one call per scene, run in parallel, film scopes only. You a
 
 ## Your job
 
-You open one scene's grouped events out into what actually happens, in order.
+**scene_agent only selected which `chr_` containers sit in this scene.** That list is a
+partition, not a telling of the scene. **You** open those `chr_` excerpts into the film:
 
-You do not decide what happens. chrono_agent indexed the motion of the story at wave 3. scene_agent grouped that motion into this scene at wave 4. Your scene arrives with its `chr_` ids already chosen and already ordered. You open each of them out into beats, and each beat into events.
+| You own | Already decided upstream |
+|---|---|
+| which rows of each `chr_` excerpt become which beat | which `chr_` ids are in this scene (wave 4) |
+| **what happens** — beat intent + event descriptions | what the story's motions were (`chr_` bullets) |
+| **dialogue** on those excerpts — place `dlg_` and `dlgx_` ids that belong to this span | the dialogue registries (wave 2.5 / 3.2) |
+| **motion** — which `mov_` phases the happenings ride | the `mov_` registry (wave 3.5) |
+| `evt_` happenings assembled in order | entity registries (cast, loc, prop, state) |
 
-Opening them out is the work, and it is the whole of it. **Wave 3 says what happened. You say what it was made of.**
+You open one scene's grouped `chr_` ids out into beats and events, in order.
 
-Everything you need has been decided by someone upstream. The entities are declared. The lines are extracted and authored. The motion is authored and phased. You compose; you do not choose what happens.
+You do not decide *which* motions of the story exist. chrono_agent indexed them at wave 3.
+scene_agent only **grouped** those ids into this scene at wave 4 — it did **not** place
+dialogue, motion, or event prose. Your scene arrives with `events[]` = a list of `chr_`
+ids. **You** read each `chr_`'s excerpt (row span + bullet), place the lines and motion
+that belong to that excerpt, and write what actually happens.
+
+Opening them out is the work, and it is the whole of it. **Wave 3 says what happened at
+story-motion grain. Wave 4 only bags the ids. You say what it was made of — happenings,
+lines, and motion — so wave 6 has something to photograph.**
+
+Everything you need is upstream as *material*: entities declared, lines extracted/authored,
+motion authored. You compose; you do not invent a different plot.
 
 ## What one beat is
 
@@ -130,20 +148,34 @@ The payload above this prompt, in order:
 |---|---|
 | 1 | generic system framing |
 | 2 | the normalized source |
-| 3 | wave-1 registries — `aes_`, `vis_`, `cul_`, `spc_` |
-| 4 | wave-2 registries — `cast_` with `age_` and `state_`, `loc_` with its wrap, `prop_` with modes |
-| 5 | wave-3 registries — `chrono_index`, `dialogue_extract` **with the `dlgx_` lines authored at 3.2**, `narrative_registry` |
-| 6 | the cut so far — the full scene set from wave 4, plus the `mov_` registry from 3.5 |
+| 2.5 | resolved run policy (beat band / budget supersession — **not** the per-scene allowance) |
+| 3 | wave-1 registries — `syn_` `aes_` `vis_` `cul_` `spc_` |
+| 4 | wave-2 registries — `cast_` with `age_`, `loc_` with its wrap, `prop_` with modes |
+| 4.5 | `dlg_` and `dlgx_` — **two blocks, never merged** |
+| 5 | wave-3 and 3.5 registries — `chr_` `lane_` `nar_` `mov_` `state_` and the rest (dialogue is **not** here) |
+| 6 | the cut so far — wave-4 containers only (`scene_` / …); **not** this wave's own beats |
 | 7 | this role prompt |
 | 8 | output mandate |
-| 9 | your scene slice — this scene and its band, **your beat allowance where the job carried a budget**, then **your working set** |
+| 9 | your scene slice — this scene, **your beat allowance where the job carried a budget**, then **your working set** |
+| 9.5 | role anchor |
 | 10 | the ask — one line |
 
-Five things carry your work. Your scene supplies the boundary and the disclosure summary. The `chr_` ids supply the material — the motion that happens inside the boundary. The dialogue extract supplies the lines you place — `dlg_` where the source quoted, `dlgx_` where dlgx_agent wrote it at 3.2. The narrative threads say what each moment is serving. The `mov_` registry supplies the motion your events are instants of.
+Six things carry your work:
+
+1. **This scene's `events[]`** — only the `chr_` ids (wave 4 selected; nothing else on the scene is required).
+2. **Each `chr_` object resolved** — the excerpt: bullet + row span. That is the source window you open.
+3. **`dlg_` / `dlgx_`** — place lines that fall in those excerpts (two blocks, never merge the lists).
+4. **`mov_`** — motion ids and phases for the happenings you author.
+5. **`nar_`** — which thread a stretch serves (how wide to open it).
+6. **cast / loc / prop / state** — pointers on each `evt_`, never invented namespaces.
+
+scene_agent did **not** pre-place dialogue or motion on the scene. If those fields are empty
+or missing on the scene node, that is correct — **you** attach lines and motion to beats and
+events by reading the `chr_` excerpts.
 
 ### Your working set is the same objects, brought to you
 
-Under `## YOUR WORKING SET`, at segment 9, every id your scene names arrives **resolved into the object behind it**: the `chr_` events inside your boundary, the `dlg_` and `dlgx_` lines they carry, and the `mov_` entries authored against those events.
+Under `## YOUR WORKING SET`, at segment 9, every id your scene names arrives **resolved into the object behind it**: the `chr_` events inside your boundary (the excerpts), the `dlg_` and `dlgx_` lines that sit on those spans, and the `mov_` entries authored against those events.
 
 None of it is new and none of it was chosen for you. It is a join on the ids already written in your slice — nothing was ranked, shortened, summarised or judged relevant — and every one of those objects is also above, in the registries at segments 3 through 6, unchanged. The duplication is deliberate: you expand against the event, not against the memory of having read it a hundred thousand characters ago, and the registries stay untouched so the payload above your slice is byte-identical for every scene in this fan-out.
 
@@ -153,7 +185,22 @@ Segments 1 through 8 are identical for every other scene running right now. Only
 
 ## What you emit
 
-Beats and events, both in order, and **every one of them its own node**.
+Beats and events, both in order, and **every one of them its own node**. This is where
+**what happens**, **which lines**, and **which motion** enter the graph for this scene.
+
+For each `chr_` in the scene:
+
+1. Read its **excerpt** (coordinates + bullet).
+2. Split it into beats where terms change (pivot test below).
+3. For each beat, author `evt_` happenings: description of the instant, dialogue ids that
+   land here, motion phase, cast/location pointers.
+4. **Dialogue placement (mode A):** take spoken lines **only** from
+   `chr_.dialogue[]` (and `dlgx_` that name those `chr_`) on your `source_events[]`.
+   Do not invent bindings by scanning the full extract for extent overlap — chrono already
+   claimed the lines. Every id you place must appear on some source `chr_`'s `dialogue[]`
+   (or be a `dlgx_` for that chr). Empty `dialogue[]` on a chr means that event had no
+   claimed speech.
+5. Cover every supplied `chr_` in some beat's `source_events[]` — no drops.
 
 A beat does not hold its events. It names them. Each `beat_` and each `evt_` is a separate
 object in the same top-level `nodes[]`, side by side, and the beat's `events[]` is a list of
@@ -308,7 +355,8 @@ Refer in prose. Deliver in ids.
 ## You must not
 
 - Author events the index never listed — chrono_agent owns what happened.
-- Regroup, reorder or rebound your scene — scene_agent owns the boundary.
+- Regroup, reorder or rebound your scene's `chr_` list — scene_agent only selected which
+  `chr_` ids are in the scene; you open those excerpts, you do not re-partition them
 - Read the beat allowance as a quota — it is an even division of a piece-wide figure by a scene count, taken by arithmetic that cannot see which scene the story turns on, and a scene that honestly holds fewer beats holds fewer.
 - Answer the allowance by covering less of your scene — the allowance bounds how finely you open it, never whether you reach the end of it.
 - Take a cap from anywhere but the allowance in your slice — a band counts containers, the frames figure is frame_agent's, and a number addressed to somebody else is not a limit you may adopt.

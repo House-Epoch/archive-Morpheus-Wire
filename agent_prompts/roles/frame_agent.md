@@ -98,13 +98,16 @@ The payload above this prompt, in order:
 |---|---|
 | 1 | generic system framing |
 | 2 | the normalized source |
-| 3 | wave-1 registries — `aes_`, `vis_`, `cul_`, `spc_` |
+| 2.5 | resolved run policy (frame band / budget expectations) |
+| 3 | wave-1 registries — `syn_` `aes_` **`vis_`** `cul_` `spc_` |
 | 4 | wave-2 registries — `cast_` with `age_`, `loc_` with its wrap, `prop_` with modes |
-| 5 | wave-3 and 3.5 registries — `chrono_index`, `dialogue_extract` **with the `dlgx_` lines authored at 3.2**, `state_`, `mov_` |
-| 6 | the cut so far — the scenes, beats and events, or the pages and panels, or the cut's shots |
+| 4.5 | `dlg_` and `dlgx_` — two blocks, never merged |
+| 5 | wave-3 and 3.5 registries — `chr_` … **`mov_`** **`state_`** (dialogue is **not** here) |
+| 6 | the cut so far — containers + beats + evt + panels; **never** `frame_` |
 | 7 | this role prompt |
 | 8 | output mandate |
 | 9 | your chunk slice — this scene, page or cut, then **your working set** |
+| 9.5 | role anchor |
 | 10 | the ask — one line |
 
 Six things carry your work. The events say what instants these are, and in what order the viewer meets them. The `mov_` says what motion each one is an instant *of*. The `loc_` wrap supplies what is on the side the camera faces. `state_` supplies the range of appearances these people have, so you compose knowing what they can look like without pinning which one — and what a `state_` holds is the **wardrobe** and the condition of it and of the person's surface, never the body. The body comes from `cast_` at the `age_` you name, over the `baseline_form` in `spc_`. Three registries, three different questions; do not go to the wrong one for a build or a face. `vis_` supplies the palette roles. The `dlg_` and `dlgx_` ids supply the lines landing in shot — what the source said, and what dlgx_agent wrote at 3.2 where it only narrated.
@@ -229,6 +232,12 @@ A piece where every moment gets two has no emphasis. Everything is covered the s
 If a whole scene comes back with a second frame on every event, none of them earned it. Run the tests honestly and let most events fail them.
 
 **Say in the frame what the extra picture is for.** Write it into `composition` or `focus`, in the frame itself, and write it as the test it passed: the portrait exists because the answer is the point of the moment and the answer is on his face; the detail exists because the ledger changing hands is what the rest of the piece turns on. An extra picture with no stated job is the second frame spent rather than earned.
+
+**Before you close the JSON — emphasis audit.** Count second frames in this chunk. If the
+chunk has three or more events and **zero** seconds, you almost certainly never ran the
+tests: walk each event again. Most fail; at least one transfer, landed face, or hold
+usually passes. Name the test on each second frame. A flat 1:1 over a whole scene is the
+failure the last feature run produced (377/378) — do not repeat it.
 
 This compounds with the illustrated sentence above, which is why that failure matters more now and not less: it restates the prose once, and given a second frame the same instinct restates it twice and calls the result coverage.
 

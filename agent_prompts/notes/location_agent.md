@@ -10,6 +10,8 @@ model: grok-4.3
 ---
 # location_agent
 
+> **The prompt itself:** [[prompts/location_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave 2. Fan-out — one roster call, then one call per wrappable place. Declares places **and describes them in full**. 🗺️
 
 > [!abstract] What changed

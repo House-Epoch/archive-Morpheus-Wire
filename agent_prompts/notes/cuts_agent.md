@@ -10,6 +10,8 @@ model: grok-4.3
 ---
 # cuts_agent
 
+> **The prompt itself:** [[prompts/cuts_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave 4. Exclusive — **trailer scope only**, one call. Selects images out of the event pool, reorders them against story order on purpose, and emits the shots inside four movements. ✂️
 
 > [!abstract] Its scope ends at wave 4

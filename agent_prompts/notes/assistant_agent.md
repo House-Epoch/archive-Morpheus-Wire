@@ -10,6 +10,8 @@ model: grok-4.3
 ---
 # assistant_agent
 
+> **The prompt itself:** [[prompts/assistant_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Outside the wave model. Sits over the stored graph and edits it in plain language, at any time. 🛠️
 
 > [!abstract] It is a retrieval-and-patch problem, not a generation problem

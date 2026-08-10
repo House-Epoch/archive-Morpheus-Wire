@@ -10,6 +10,8 @@ model: grok-4.3
 ---
 # blocking_agent
 
+> **The prompt itself:** [[prompts/blocking_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave 7. Fan-out — one call per chunk, in parallel with the other three lenses and with itself. Says where every body and every object in a chunk's frames stands, how it is posed, and how it sits relative to the others and to the place. 🚶
 
 > [!abstract] The job is descriptive, and that is a change

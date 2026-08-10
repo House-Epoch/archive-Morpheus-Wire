@@ -10,16 +10,16 @@ model: deepseek-v4
 ---
 # beat_agent
 
-Wave 5. Fan-out — one call per scene, in parallel. **Film scopes only.** Opens a scene's grouped events out into what actually happens, in order. 🥁
+> **The prompt itself:** [[prompts/beat_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
+Wave 5. Fan-out — one call per **scene hub**, in parallel. **Film scopes only.** Opens the hub's bagged `chr_` into happenings + claimed speech + motion. 🥁
 
 > [!abstract] An event is the unit of happening, not the unit of rendering
-> v1 carried these as one object and v1.5 pulls them apart. An `evt_` is what **happens**; a `frame_` is a **picture of it**, and [[frame_agent]] decides at wave 6 how many pictures each one takes — one, and a second only where that moment earns it. Separating them is the point: how much *happens* and how many *pictures it takes* are two different questions, and while a single atom answered both, only one of them was ever actually being asked. What survives the correction is that `evt_` is still where cost is decided — every event authored buys at least one frame, and events remain the lever every density argument downstream is really about. What is gone is the arithmetic: **the event count is the floor on the frame count, and it is no longer the frame count itself.**
+> An `evt_` is what **happens**; a `frame_` is a **picture of it**. **Mode A:** spoken lines come only from `chr_.dialogue[]` on the bagged progress points — never invent bindings by extent overlap. Scene does not re-list dialogue.
 
 ## Role
 
-Answers **what actually happens inside this scene, in order, at the resolution the band asks for**. It does not decide *what* happens; [[chrono_agent]] did that at wave 3 and [[scene_agent]] grouped it at wave 4.
-
-What it does is **expand**. The `chr_` ids its scene wraps are what the story *tells* — the events as the source recounts them, at whatever grain the prose reached for. An `evt_` is what actually *happens*, at the grain a picture can hold. One indexed event opening into three instants is the ordinary case rather than an overreach: *she refuses him and walks out* is one thing the story tells and three things that happen. Going the other way — one `evt_` per `chr_`, straight down the supplied list — is not fidelity. It is the expansion skipped, and it leaves wave 6 composing a picture of a summary.
+Does **not** re-partition the piece. Chrono listed progress points and claimed `dlg_`; scene bagged `chr_` under a `nar_`. Beat expands **inside that bag**: excerpts → beats → peer `evt_`, place claimed lines, attach `mov_` phases.
 
 This note used to under-describe that job, and the reason is worth naming: while an event and a frame were the same object it was possible to argue about density for pages without ever stating what the grain of an event was, because *an event is a frame* stood in for it. They are two objects now, so the grain has to be said out loud. **The grain is what one picture can hold.** How many pictures that moment then gets is [[frame_agent]]'s decision — one, and a second only where the moment earns it.
 

@@ -10,6 +10,8 @@ model: grok-4.3
 ---
 # viewer_agent
 
+> **The prompt itself:** [[prompts/viewer_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave 3.5. Grouped, parallel with arc and movement. Traces what the audience is given, and when. 👁️
 
 > [!abstract] It traces the story's disclosure, not the cut's

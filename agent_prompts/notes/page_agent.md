@@ -10,6 +10,8 @@ model: grok-4.3
 ---
 # page_agent
 
+> **The prompt itself:** [[prompts/page_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave 4. Exclusive — **comic scope only**, one call. Groups an authored event set into pages, composed as wholes. 📖
 
 > [!abstract] A page is a unit of concealment

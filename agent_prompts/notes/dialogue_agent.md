@@ -10,6 +10,8 @@ model: grok-4.3
 ---
 # dialogue_agent
 
+> **The prompt itself:** [[prompts/dialogue_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave 2.5. Alone. Extracts every saying the source reports, in order, attributed — and the narration, as a voice and a position. 💬
 
 > [!abstract] The output is a vocabulary, not a list

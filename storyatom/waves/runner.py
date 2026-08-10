@@ -139,6 +139,7 @@ from storyatom.waves.spec import (
     AgentSpec,
     agents_for,
     fanout_over_for,
+    patch_targets_for,
 )
 
 __all__ = [
@@ -348,7 +349,7 @@ class WaveRunner:
         self.max_concurrency = int(
             max_concurrency
             if max_concurrency is not None
-            else getattr(config, "max_concurrency", 4)
+            else getattr(config, "max_concurrency", 16)
         )
         self.gate_waves: tuple[str, ...] = tuple(
             gate_waves
@@ -386,6 +387,11 @@ class WaveRunner:
         self._images: list[tuple[Path, str]] | None = None
         self._sem_obj: asyncio.Semaphore | None = None
         self._sem_loop: Any = None
+        # How many LLM calls are inside the concurrency semaphore right now.
+        # Emitted on call events so a person watching the terminal can see that
+        # container fan-out is overlapping, not serialised by accident.
+        self._in_flight = 0
+        self._peak_in_flight = 0
 
         # Which call of this run minted which cid. Built once and never reset,
         # because the run is the scope of the question and this runner is the
@@ -686,29 +692,46 @@ class WaveRunner:
         primed = await primer.acquire()
         self._emit(
             "call.start", wave=ctx.spec.wave, agent=ctx.spec.name, target=target,
-            priming=primed,
+            priming=primed, max_concurrency=self.max_concurrency,
         )
+        payload = None
+        result = None
         try:
             async with self._sem():
-                payload = self._payload(ctx.spec, target, ask)
-                result = await call_agent(
-                    spec=ctx.spec,
-                    payload=payload,
-                    client=ctx.client,
-                    store=self.store,
-                    run=self.run_id,
-                    scope=ctx.scope,
-                    freedom=ctx.freedom,
-                    retry=self._retry,
-                    ledger=self._ledger,
-                    call=_call_label(ctx.spec, target),
-                    subject=target,
+                self._in_flight += 1
+                self._peak_in_flight = max(self._peak_in_flight, self._in_flight)
+                self._emit(
+                    "call.active",
+                    wave=ctx.spec.wave,
+                    agent=ctx.spec.name,
+                    target=target,
+                    in_flight=self._in_flight,
+                    peak_in_flight=self._peak_in_flight,
+                    max_concurrency=self.max_concurrency,
                 )
+                try:
+                    payload = self._payload(ctx.spec, target, ask)
+                    result = await call_agent(
+                        spec=ctx.spec,
+                        payload=payload,
+                        client=ctx.client,
+                        store=self.store,
+                        run=self.run_id,
+                        scope=ctx.scope,
+                        freedom=ctx.freedom,
+                        retry=self._retry,
+                        ledger=self._ledger,
+                        call=_call_label(ctx.spec, target),
+                        subject=target,
+                    )
+                finally:
+                    self._in_flight = max(0, self._in_flight - 1)
         finally:
             # Released even on a raise: every sibling of a failed priming call is
             # waiting on this event, and a run that dies should not hang first.
             primer.release(primed)
 
+        assert result is not None and payload is not None
         self._assert_prefix(ctx, result, target)
         record = CallRecord(
             agent=ctx.spec.name, wave=ctx.spec.wave, target=target,
@@ -725,6 +748,9 @@ class WaveRunner:
             writes=len(record.cid_writes) + len(record.patch_writes),
             has_more=result.has_more, parsed=result.parsed,
             problems=len(result.problems),
+            in_flight=self._in_flight,
+            peak_in_flight=self._peak_in_flight,
+            max_concurrency=self.max_concurrency,
         )
         return result
 
@@ -1042,7 +1068,9 @@ class WaveRunner:
         """
         if spec.wave not in WORKING_SET_WAVES:
             return []
-        prefixes = working_set.prefixes_for(spec.load_bearing, exclude=PATCH_TARGETS)
+        prefixes = working_set.prefixes_for(
+            spec.load_bearing, exclude=patch_targets_for(self.policy)
+        )
         if not prefixes:
             return []
         found = working_set.resolve(
@@ -1130,37 +1158,41 @@ class WaveRunner:
         return lines
 
     def _chunk_frames(self, chunk: Any) -> list[Any]:
-        """This chunk's frames, in delivery order.
+        """This chunk's pictures (frames or panels), in delivery order.
 
-        The join is the frame's own unit id — the field `frame_agent`'s mandate
-        requires on every frame, carrying an `evt_` under film, a `panel_` under
-        comic, the shot under trailer. A chunk covers a unit when it names it, or
-        when a wave-5 container that names the chunk names it: `scene_agent`
-        lists `chr_` events and `beat_agent` expands each one into the `evt_` ids
-        a frame actually draws, so the two hops are one relation read through the
-        container that sits between them.
+        Film/trailer: `frame_` joined via `evt_id` (unit the frame draws).
+        Comic no-frame: `panel_` owned by the page chunk (`page_id` / owner id).
 
-        Read apart from the rendering because the frames are two things to this
-        call: what it patches, and the seeds of its working set. One lookup, so
-        the lens can never be shown one set of frames and joined against another.
+        One lookup for both patch subjects and working-set seeds.
         """
+        targets = patch_targets_for(self.policy)
+        scope = self.policy.scope.name
+
+        # Comic: panels are the pictures; each names its page.
+        if targets == ("panel_",):
+            pictures: list[Any] = []
+            for node in registry(self.store, "panel_", scope=scope):
+                page_id = str(node.fields.get("page_id") or "")
+                if page_id == chunk.cid or chunk.cid in _ids_in(node):
+                    pictures.append(node)
+                else:
+                    # Owner-scoped id embeds the page: panel_page_0001_0002
+                    parsed = canon.parse(node.cid)
+                    if parsed is not None and getattr(parsed, "owner_cid", None) == chunk.cid:
+                        pictures.append(node)
+            return pictures
+
         units = _ids_in(chunk)
         held = self.policy.scope.wave5_container
         if held:
-            for node in registry(self.store, f"{held}_", scope=self.policy.scope.name):
+            for node in registry(self.store, f"{held}_", scope=scope):
                 if chunk.cid in _ids_in(node):
                     units |= _ids_in(node)
 
         return [
             node
-            # `registry` orders an owned namespace by cid, and a frame's cid is
-            # its chunk's id followed by its zero-padded place inside that chunk
-            # — both zero-padded, both in delivery order — so this is already the
-            # order the viewer meets them in, which is the order
-            # state_tracker_agent is promised and the one the other three read
-            # continuity against.
-            for prefix in PATCH_TARGETS
-            for node in registry(self.store, prefix, scope=self.policy.scope.name)
+            for prefix in targets
+            for node in registry(self.store, prefix, scope=scope)
             if str(node.fields.get(FRAME_UNIT_FIELD, "")) in units
         ]
 
@@ -1179,22 +1211,25 @@ class WaveRunner:
         belongs, and segments 1..8 stop depending on what the fan-out has written
         so far.
         """
+        targets = patch_targets_for(self.policy)
+        kind = "panels" if targets == ("panel_",) else "frames"
+        author = "panel_agent" if kind == "panels" else "frame_agent"
         if not frames:
             # Said out loud for the same reason an empty registry is: a lens told
-            # to patch frames and shown nothing needs to know that wave 6 wrote
-            # none for this chunk, not conclude that its subject is the chunk.
+            # to patch pictures and shown nothing needs to know that the picture
+            # wave wrote none for this chunk, not conclude that its subject is
+            # the chunk.
             return [
-                "## THIS CHUNK'S FRAMES — none",
-                f"  (no {' or '.join(PATCH_TARGETS)} node names a unit this chunk "
-                f"covers. Wave 6 composed none for it, or composed them against "
-                f"ids this chunk does not name. Patch nothing.)",
+                f"## THIS CHUNK'S {kind.upper()} — none",
+                f"  (no {' or '.join(targets)} node for this chunk. "
+                f"{author} composed none, or none match this container. Patch nothing.)",
             ]
         lines = [
-            f"## THIS CHUNK'S FRAMES — {len(frames)}, in delivery order",
+            f"## THIS CHUNK'S {kind.upper()} — {len(frames)}, in delivery order",
             "These are what you patch, and the only nodes you may patch.",
-            f"  (Each one as frame_agent composed it. Every field the wave-7 lenses write — "
-            f"{', '.join(PATCH_FIELDS)} — is withheld: three sibling lenses are "
-            f"writing them right now, so which of them had landed when this call "
+            f"  (Each one as {author} composed it. Every field the wave-7 lenses write — "
+            f"{', '.join(PATCH_FIELDS)} — is withheld: sibling lenses are "
+            f"writing them right now, so which of their writes had landed when this call "
             f"was assembled would be an accident of scheduling rather than a fact "
             f"about the piece. You are blind to your siblings here as everywhere.)",
             "",

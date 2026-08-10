@@ -10,6 +10,8 @@ model: grok-4.3
 ---
 # synopsis_agent
 
+> **The prompt itself:** [[prompts/synopsis_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave 1. Grouped — the fifth lens, parallel with [[aesthetic_agent]], [[visuals_agent]], [[cultures_agent]] and [[species_agent]]. Says what the story **is**. 📖
 
 > [!abstract] Nothing in this system knew what the story was

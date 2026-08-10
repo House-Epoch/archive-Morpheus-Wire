@@ -48,7 +48,7 @@ NOTES_DIR = Path(__file__).resolve().parents[1] / "agent_prompts" / "notes"
 # the freedom tier can stop from being called at all.
 GATED_AGENT = "dlgx_agent"
 
-WAVE_7 = ("blocking_agent", "atmosphere_agent", "sfx_agent", "state_tracker_agent")
+WAVE_7 = ("blocking_agent", "atmosphere_agent", "sfx_agent")
 
 
 def _frontmatter(agent: str) -> dict[str, str]:
@@ -85,8 +85,10 @@ def _declared_namespaces(raw: str) -> tuple[str, ...]:
 
 
 class TableShapeTests(unittest.TestCase):
-    def test_the_roster_is_thirty_pipeline_agents(self) -> None:
-        self.assertEqual(len(AGENTS), 30)
+    def test_the_roster_is_twenty_nine_pipeline_agents(self) -> None:
+        # P10 removed state_tracker_agent (was 30).
+        self.assertEqual(len(AGENTS), 29)
+        self.assertNotIn("state_tracker_agent", AGENTS)
         self.assertEqual(len(AGENTS), len({spec.name for spec in AGENTS.values()}))
 
     def test_assistant_agent_is_not_in_the_table(self) -> None:
@@ -369,11 +371,11 @@ class WaveSevenTests(unittest.TestCase):
                 "light": "atmosphere_agent",
                 "weather": "atmosphere_agent",
                 "sound": "sfx_agent",
-                "state": "state_tracker_agent",
             },
         )
 
-    def test_wave_seven_is_exactly_those_four(self) -> None:
+    def test_wave_seven_is_exactly_those_three(self) -> None:
+        # P10 removed state_tracker_agent.
         self.assertEqual([s.name for s in agents_at("7")], list(WAVE_7))
 
     def test_wave_seven_mints_nothing_and_emits_patches(self) -> None:
@@ -394,26 +396,24 @@ class WaveSevenTests(unittest.TestCase):
                     self.assertEqual(spec.emits, NODES)
                     self.assertTrue(spec.namespaces)
 
-    def test_only_one_lens_is_chained_and_it_is_the_one_handed_an_answer(self) -> None:
-        """The second axis. Ownership says who may write; this says when they run.
+    def test_no_wave_seven_lens_is_chained_after_p10(self) -> None:
+        """P10 removed state_tracker — no exit_state handoff left at wave 7."""
+        chained = {name for name, s in AGENTS.items() if s.runs_chained}
+        self.assertEqual(chained, set())
+        self.assertFalse(AGENTS["blocking_agent"].runs_chained)
+        self.assertEqual(AGENTS["blocking_agent"].chunk_handoff, HANDOFF_BOUNDARY_FRAME)
 
-        Disjoint fields were read as though they settled both questions, and
-        three of these four role prompts then promised material from the chunk
-        before — which every one of them ran in parallel with. A handoff naming
-        a predecessor **call's** answer is the only one that can force a serial
-        fan-out, and exactly one lens carries it.
-        """
-        chained = {n for n, s in AGENTS.items() if s.runs_chained}
-        self.assertEqual(chained, {"state_tracker_agent"})
+    def test_wave_seven_handoffs_after_p10(self) -> None:
+        """Boundary-frame handoff stays (no chain); exit_state lens is gone."""
         self.assertEqual(
             {name: AGENTS[name].chunk_handoff for name in WAVE_7},
             {
                 "blocking_agent": HANDOFF_BOUNDARY_FRAME,
                 "atmosphere_agent": HANDOFF_NONE,
                 "sfx_agent": HANDOFF_NONE,
-                "state_tracker_agent": HANDOFF_EXIT_STATE,
             },
         )
+        self.assertNotIn("state_tracker_agent", AGENTS)
 
     def test_a_boundary_frame_handoff_serialises_nothing(self) -> None:
         # Wave 6 wrote every frame before wave 7 opened, so being handed one
@@ -537,14 +537,11 @@ class FanoutTests(unittest.TestCase):
                     self.assertIn(spec.fanout_over, NAMESPACES)
 
     def test_frame_fans_out_over_the_scopes_wave_four_container(self) -> None:
-        # Not the scope's `frame_unit`. A frame authored alone is composed blind
-        # to the frames either side of it, so frames are authored a chunk at a
-        # time — and the chunk is the wave-4 container, not evt_ or panel_.
+        # Film/trailer only — comic skips wave 6 (panel is the picture).
         expected = {
             "full-feature": "scene_",
             "feature-length": "scene_",
             "short-film": "scene_",
-            "comic": "page_",
             "trailer": "cut_",
         }
         for scope, prefix in expected.items():
@@ -555,12 +552,19 @@ class FanoutTests(unittest.TestCase):
                 self.assertEqual(frame.fanout, FANOUT_PER_CHUNK)
                 self.assertEqual(frame.fanout_over, prefix)
 
+    def test_comic_skips_wave_six_and_patches_panels(self) -> None:
+        from storyatom.waves.spec import patch_targets_for, picture_wave_for
+
+        policy = resolve_policy(None, "comic")
+        self.assertEqual(agents_for("6", policy), [])
+        self.assertEqual(picture_wave_for(policy), "5")
+        self.assertEqual(patch_targets_for(policy), ("panel_",))
+        self.assertEqual(
+            [s.name for s in agents_for("5", policy)], ["panel_agent"]
+        )
+
     def test_waves_five_six_and_seven_share_one_chunk(self) -> None:
-        # The point of the wave-6 change, asserted rather than described: the
-        # unit frames are authored over is the unit beats and panels are authored
-        # over and the unit the wave-7 lenses check over. A regression here is a
-        # scene checked for screen direction across a span nothing was composed
-        # across.
+        # The unit pictures are authored over is the unit wave 5 and wave 7 use.
         for scope in SCOPE_KEYS:
             with self.subTest(scope=scope):
                 policy = resolve_policy(None, scope)
@@ -669,7 +673,8 @@ class DispatchTests(unittest.TestCase):
                 self.assertEqual([s.name for s in dispatched], [agent])
 
     def test_the_shared_waves_are_the_same_roster_in_every_medium(self) -> None:
-        for wave in ("1", "2", "2.5", "3", "3.2", "3.5", "6", "7"):
+        # Wave 6 is not shared: comic skips frame_agent (comic no-frame).
+        for wave in ("1", "2", "2.5", "3", "3.2", "3.5", "7"):
             rosters = {
                 scope: tuple(s.name for s in agents_for(wave, resolve_policy(None, scope)))
                 for scope in SCOPE_KEYS
@@ -753,7 +758,11 @@ class NoteFrontmatterTests(unittest.TestCase):
 
     def test_the_notes_declare_no_agent_the_table_is_missing(self) -> None:
         noted = {p.stem for p in NOTES_DIR.glob("*_agent.md")}
-        self.assertEqual(noted - {"assistant_agent"}, set(AGENTS))
+        # assistant is off-roster; state_tracker retired (P10) — note kept as historical.
+        self.assertEqual(
+            noted - {"assistant_agent", "state_tracker_agent"},
+            set(AGENTS),
+        )
 
     def test_wave_kind_and_model_match_the_frontmatter(self) -> None:
         for name, spec in AGENTS.items():

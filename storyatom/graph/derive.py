@@ -155,9 +155,9 @@ POINTERS: tuple[Pointer, ...] = (
              "survives beside it, unedited, so the two can be read against each other",
     ),
     # ---- what a unit delivers -------------------------------------------
-    Pointer("scene_", "dialogue", "delivers", _LINE),
-    Pointer("page_", "dialogue", "delivers", _LINE),
-    Pointer("cut_", "dialogue", "delivers", _LINE),
+    # Wave-4 hubs (scene/page/cut) do **not** re-claim speech. Mode A: chrono
+    # lists dlg_ on chr_.dialogue[]; beat/evt/panel/frame place those claims.
+    # Legacy scene.dialogue fields on old sandboxes are ignored by derive.
     Pointer("beat_", "dialogue", "delivers", _LINE),
     Pointer("evt_", "dialogue", "delivers", _LINE),
     Pointer("panel_", "dialogue", "delivers", _LINE),
@@ -180,6 +180,12 @@ POINTERS: tuple[Pointer, ...] = (
     Pointer("scene_", "props_present", "appears_in", ("prop_",), reverse=True),
     Pointer("frame_", "props", "appears_in", ("prop_",), reverse=True),
     Pointer("state_", "carried", "appears_in", ("prop_",), reverse=True),
+    # P10: appearance applies over progress points named in cause / applies.
+    Pointer(
+        "state_", "cause", "applies_over", ("chr_",),
+        note="chr_ ids in cause cover the progress points this wardrobe applies over",
+    ),
+    Pointer("state_", "applies", "applies_over", ("chr_",)),
     Pointer("chr_", "participants", "participates_in", (*_CAST, *_PLACE, "prop_"), reverse=True),
     Pointer("mov_", "actors", "participates_in", _CAST, reverse=True),
     Pointer("mov_", "objects", "participates_in", ("prop_", *_PLACE), reverse=True),

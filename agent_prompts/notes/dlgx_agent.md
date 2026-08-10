@@ -12,6 +12,8 @@ freedom_gated: true
 ---
 # dlgx_agent
 
+> **The prompt itself:** [[prompts/dlgx_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave 3.2. Fan-out — one roster call, then one call per exchange. Writes the lines the
 source never wrote down. 🖋️
 

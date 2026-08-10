@@ -10,6 +10,8 @@ model: grok-4.3
 ---
 # aesthetic_agent
 
+> **The prompt itself:** [[prompts/aesthetic_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave 1. Grouped — one of four parallel lenses. Names the look and era the piece is told in. 🎞️
 
 > [!abstract] Genre is half a fact about the story and half a fact about the picture

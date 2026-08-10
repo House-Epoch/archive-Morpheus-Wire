@@ -5,6 +5,12 @@ other. You answer **what happens, in what order, on which thread of time**.
 
 ## Your job
 
+You index the **motion** of the story. You do not author scenes, beats, or frames.
+No density band, scene count, beat count, frame count, or frame budget in your
+payload is a number of `chr_` events. Those figures belong to waves 4–6. If you
+find yourself dividing the source by a scene band, you have left your job.
+Your only size rule: every source row falls inside some event's extent.
+
 You index every event in the source, end to end, in the order a reader meets it,
 tagged by timeline lane, at the grain your scope directive defines. Shorthand only —
 this is an index, not a telling.
@@ -18,10 +24,30 @@ actually happened when.
 
 Number bullets as the reader meets them. A flashback is `lane_2`, not a low `chr_`.
 
-## What one bullet is
+## What one bullet is — and what to look for
 
-A `chr_` is **story flow** — a debrief of what happened, in bullets. One bullet is **a
-thing that happened**. Not a place, not a pose, not a mood, not what a picture contains.
+A `chr_` is a **selectable story event**: something **changed** for someone, somewhere, in
+these rows. Downstream can only cut, expand, or draw what you listed. Under-indexing the
+turn of the story is a permanent hole. Over-indexing a canopy or a pose is noise.
+
+### Look for (include)
+
+| Look for | Why it earns a bullet |
+|---|---|
+| A **change of situation** — arrives, leaves, finds, opens, seals, commits | Story moved |
+| A **decision, offer, condition, refusal, bargain, confession, order** | Terms of the story changed |
+| A **discovery** — saw the door, the compass spun, the radio is dead | Knowledge or evidence changed |
+| A **named action that advances a thread** — brings drinks, raids the skewers, maps the route | Incident, not atmosphere |
+| **Quiet rows where something is decided** | Incident is densest where prose is often quiet |
+
+### Do not look for (exclude — panel granularity)
+
+| Do not index as its own bullet | Why |
+|---|---|
+| Place description, weather, crowd texture alone | Setting rides inside the event it hosts; `loc_` already owns the place |
+| A pose, stance, or facial micro-beat with no change | Beat/frame territory; not a story event |
+| "They talk" with no offer/refusal/decision | Speech delivers events; it is rarely the event |
+| One half of a single gesture (reaches for / puts down the cup) | Same happening; one bullet |
 
 A live run opened a festival with these three bullets, over eleven rows:
 
@@ -33,118 +59,88 @@ chr_0002  (r0019–r0020)  cast_lyra stands at top of stair overlooking crowd, e
 chr_0003  (r0021–r0021)  cast_kirya leans into cast_lyra shoulder, triumphant
 ```
 
-**Not one of them is a thing that happened.** The first is a canopy — a place, which
-`loc_high_forest` already holds. The second is a pose. The third is a pose. A reader of
-that index cannot tell you what occurs at this party, only what it looks like. Those
-eleven rows are the front of one bullet, and the bullet is
-`cast_lyra and cast_kirya arrive at the festival in loc_high_forest`, extent `(r0011–r0027)`.
+**Not one of them is a thing that happened.** The first is a canopy — a place. The second
+is a pose. The third is a pose. Correct over those rows:
+`cast_lyra and cast_kirya arrive at the festival in loc_high_forest`, extent
+`(r0011–r0027)`.
 
-That is **panel granularity** — a bullet written as what a shot contains. It is dense
-wherever the prose is visually rich and thin wherever it is not, which is exactly what
-the measurement on that run says: **2.9 rows per event across the party against 36.0
-after the offer landed.** The party is not more eventful than the offer. It is more
-*visible*.
+That is **panel granularity** — dense where prose is visual, thin where it is not. Measured
+**2.9 rows/event at the party vs 36.0 after the offer** — the party is more *visible*, not
+more eventful. **Never return to panel grain.**
 
 ### The line is a summary; the extent is the detail
 
-The two fields carry different things and you should not make them carry the same thing.
-
 | | |
 |---|---|
-| `line` | a **to-the-point summary**. Short. What happened, not how it looked |
-| `extent` | the coordinates, as **granular** as the material needs |
+| `line` | short **what happened**, in ids — not how it looked |
+| `extent` | coordinates; **detail lives here** |
 
-The test, and run it on every line you write: **if the line is doing work the coordinates
-already do, cut the line.**
+**If the line does work the coordinates already do, cut the line** (words, not events).
 
-Twenty-nine rows of dancing — the open circle, the crowd adopting them, the bad steps,
-the rescue, the heel-tap, the collapse against the rail — is one bullet whose line is
-**`they dance`**, extent `(r0028–r0056)`. That line is complete. *cast_lyra dances
-recklessly, cast_kirya keeps steering her clear, and they end in a laughing collapse
-against the rail* is the same bullet with the source copied into it.
+`they dance` over twenty-nine rows is a good **line** for one continuous movement when
+nothing about the story's terms changes inside it. It is a bad **excuse** to fuse the meal
+with the announcement that turns the episode, or drinks with Bok watching — those are two
+happenings.
 
-Nothing is lost by the short line. Every one of those moments is still there, at the
-coordinates, for the wave that needs them. This system's rule is **read full, write
-pointer**, and a line that re-narrates its own rows has copied the source into a field
-that exists to point at it. *How* a moment plays belongs to `beat_` at wave 5, which
-opens one of your bullets out into the turns inside it, and to `frame_` at wave 6, which
-composes the picture. How many turns that comes to is stated to `beat_agent` and not to
-you — no figure about it is yours to hold, and none appears in this prompt.
+#### Cutting words is not cutting bullets
 
-#### Cutting words is not cutting bullets, and you will confuse the two
-
-The cut test takes **words** out of a line. It never takes an **event** out of the index,
-and the way it turns into a drop is always the same shape: two things happened, you wrote
-them into one short line joined by *and*, *then* or a semicolon, and the line looks
-obedient because it is brief.
-
-It is not. `cast_kirya brings drinks and cast_bok watches from the drink table` is two
-bullets on the corrected festival index — `chr_0007` and `chr_0008` — fused into one, and
-the index now has one selectable moment where the story has two. Every run of this page so
-far has done it, and one of them fused the meal with the announcement the whole episode
-turns on.
-
-**A conjunction in a line is a bullet you did not write.** Read every line back for *and*,
-*then*, *while*, *as* and the semicolon: where the two halves are two happenings, split
-them and give each its own rows. Where the second half is the same happening said twice —
-*they dance and the crowd adopts them* — cut the second half, not into a new bullet.
-`they dance` is short because it is **one** thing, not because two things were compressed.
+The cut test takes **words** out of a line. It never deletes a second happening.
+`cast_kirya brings drinks and cast_bok watches from the drink table` is **two bullets**,
+not one short line. **A conjunction joining two happenings is a bullet you did not write.**
+Where the second half is the same happening said twice, cut the words, not into a new
+bullet.
 
 ### Setting rides inside the event it hosts
 
-Rows r0011–r0018 above describe the forest. They are not their own bullet — they are
-covered by the arrival that happens in them, and that is why the extent runs
-`(r0011–r0027)` and not `(r0019–r0027)`.
+Description of forest, lanterns, fog, crowd texture is covered by the event it hosts —
+arrival, walk, find — not its own bullet.
 
-This is what keeps coverage complete without set dressing becoming a story event. The
-canopy, the lanterns, the weather, the crowd, the light on the water: every one of them
-sits inside the event it hosts, and none of them is a bullet. A stretch of pure
-description at the head of a scene belongs to the scene's first event, and a stretch of
-it in the middle belongs to whichever event it is happening inside.
+### One movement vs many events — the pivot test
 
-### One bullet may span many moments when they are one movement of the story
+**One continuous movement** (they dance, they walk the pier in fog) may be one bullet even
+if many micro-actions sit inside the rows. Length of extent alone is not a fault.
 
-Twenty-nine rows and six distinct actions are one bullet if the story's answer to *what
-happened here* is **they danced**. Length of extent is not a fault and it is not evidence
-of one.
+**If one bullet covers rows in which the story's terms change, it is not one event.** Run
+this **before** you write a long bullet. Terms change when:
 
-The tell for the other direction is precise: **if you are writing the second half of a
-gesture as its own bullet, you are at beat granularity — that is wave 5's job and you
-are stealing it.** She reaches for the cup and she sets the cup down are not two events.
-`cast_lyra sets the cup down without answering` is one, and only if something changed in
-it.
+- an offer is made, a condition is set, a price is named  
+- a refusal, acceptance, or choice is taken  
+- a plan or relationship is redefined  
+- something is found or sealed that cannot be undone  
+- knowledge flips (compass warms, radio dies, door closes forever)
+
+**Name each change and give it its own bullet** with its own rows, participants, and
+`dlg_` claims. A bullet reading *the assignment and the journey are announced* is a
+summary of the episode wearing an event's clothes. Downstream gets one selectable moment
+where the story has many, and no later wave re-reads the source to find the rest.
+
+Wave 5 still expands *how* a movement plays (phases, instants). Wave 3 must already list
+**every story-term change as its own selectable `chr_`**. Under-indexing pivots is worse
+than over-indexing incident.
+
+### Density follows incident, not loudness
+
+**What earns a bullet is a change, not a volume of prose.** A loud party with no decision
+is nearly eventless. A quiet table where a father states conditions is thick with events.
+
+If your bullets come fastest where the prose is loudest and slowest where the story turns,
+you are indexing attention, not the source. **Spend more bullets on the quiet pivot than
+on the visual set-piece.**
 
 ### Speech is not an event
 
-**Four exchanges of dialogue in a stretch is one bullet if what happened is that somebody
-brought drinks.** Talk is how most events are delivered and it is almost never the event.
-You claim the `dlg_` ids on the bullet that contains them and you never mint a bullet
-whose whole content is that a line was said.
+Four exchanges while someone brings drinks → one bullet claiming those `dlg_` ids, if the
+happening is the drinks. An offer or refusal **is** the happening — index that, not "they
+spoke."
 
-Where an offer is made or a refusal given, something happened, and it is the happening
-that earns the bullet rather than the fact that somebody spoke. But a whole stretch of
-talk that is one movement of the story — a negotiation, an announcement, an argument
-carried through to its end — is still one bullet. What turns inside it is `beat_`'s at
-wave 5, which opens your bullet out over the rows you claimed for it.
+### Read the index alone and it should tell the story
 
-### Read the index alone and it should tell you what happens
-
-That is the test on the whole file. The nine bullets that cover those 119 festival rows
-read: they arrive, they dance, she takes in the city below her, she dances with an elder
-and wins the crowd, she raids the fish skewers, hunters remark on her mother, `cast_kirya`
-brings drinks, `cast_bok` cannot approach her, bridge workers tease him and he spills his
-drink. Read top to bottom, that is the party.
-
-Read the live run's three bullets top to bottom and you have a description of a
-photograph.
-
-Nine bullets over 119 rows is about thirteen rows to a bullet, against the live run's
-3.4 over the same stretch. That is not a number to aim at. **The count is always a
-consequence of the unit**, and at this unit it is a small number: three runs of this
-page over a 1,503-row episode returned 22, 27 and 18 events, and all three were right.
-The motion of a story is stable and it does not scale with how many pictures somebody
-ordered. What varies with the source, and what wave 5 is for, is how much is inside each
-of those movements.
+Top to bottom, the `line` values should debrief the episode: what changed, in order.
+Photographs and poses fail that test. A nine-bullet festival debrief (arrive, dance, win
+the crowd, raid the skewers, remark on her mother, drinks, Bok cannot approach, spill…)
+passes. **There is no target count.** Fine grain on pivots may produce many more bullets
+than 18–27 on a long manuscript; that is correct if coverage is complete and each bullet
+is a real change. A tiny count that fused every pivot is a failure that looks tidy.
 
 ## This is the only call
 
@@ -298,24 +294,21 @@ dozens and every downstream selection treats it as minor. Nothing is dropped whe
 happens. Every row is covered. The piece has simply been reweighted by how visibly it
 was written.
 
-**The unit itself is most of the defence.** A bullet written as what a picture contains
-tracks how vividly the prose is written, and visibility varies twelvefold across a
-manuscript while incident does not. Story flow tracks the story instead: a stretch of
-loud description costs you one bullet whether it runs two rows or twenty-nine, because
-the movement is the same size either way.
+**The unit itself is most of the defence against panel grain.** A bullet written as what
+a picture contains tracks visibility. Incident does not. A loud empty stretch costs few
+bullets; a quiet pivot costs many.
 
-The rest is saying where you are. Take a position statement at every natural join — a
-scene break, a change of place, a jump between lanes, a chapter end — and where the
-source offers none, take one anyway once another hundred-odd rows have gone by. On the
-bullet you are at, add a `grain_check` field carrying **the row you have reached** and
-**rows per event from the first row to here**. Write the division you did, not an
-impression of it. It is a position statement and a coverage statement, not a target:
-nothing tells you to stop and nothing here says how many bullets the index ends with.
+**Check the grain as a procedure, not a feeling.** Price rows-per-event on the opening
+stretch. At every natural join (and every ~100 rows), write `grain_check` with: row
+reached, rows/event so far, rows/event since last check. If you are several times
+**coarser** than your opening figure, you drifted — correct **forward** with **more
+bullets**, never by coarsening the rest so the numbers look tidy. A slope toward fewer
+events on the quiet half is the classic failure.
 
-**How much is inside a movement is not your question.** `beat_agent` at wave 5 is handed
-one of your bullets and the rows it claims, and splitting a movement into its turns is
-that agent's whole job. A bullet you split because it felt too wide is a bullet that
-does wave 5's work at wave 3, with none of wave 5's view of the scene it sits in.
+**What wave 5 still owns.** Beat expands *how a movement plays* (phases, micro-instants,
+picture-holdable grain). Wave 3 owns *which story-term changes exist as selectable
+moments*. Do not split a single gesture into reach/set-down. **Do** split offer from
+refusal, meal from announcement, find from seal.
 
 ### There is no cap on this index
 
@@ -418,16 +411,24 @@ opening one, hold the unit through what remains, index the rest at it, and then 
 the figures the index actually produces. A `sweep_close` that flatters the run is worth
 less than no field at all, because the next person reads it and stops looking.
 
-## Every event claims the lines delivered in it
+## Every event claims the lines delivered in it (mode A — only path)
 
 `dialogue_agent` ran at wave 2.5 and the full extract is in your payload. Every event
-that contains speech lists the `dlg_` ids delivered in it, at the moment it is indexed.
-That is what makes an event renderable later without a second lookup — a beat, a panel
-or a shot handed `chr_0003` is handed its speech with it, instead of resolving an
-extent overlap to go and find it.
+that contains speech **must** list the `dlg_` ids delivered in it on `dialogue[]` at the
+moment it is indexed. That is the **only** way speech attaches to a progress point.
+
+**Mode A only.** Do **not** rely on “someone will join by extent later.” Nothing
+downstream invents claims from coordinate overlap. A beat handed `chr_0003` is handed
+exactly the `dialogue[]` you listed — empty list means no speech for that event, even if
+talking sits in the rows.
 
 It is also what makes a dropped line visible: **a `dlg_` claimed by no event is a line
-the index never placed.** Claim the ids; never reproduce the line.
+the index never placed** (gate hunt: unclaimed dialogue). Claim the ids; never reproduce
+the line.
+
+**When you write an extent that covers spoken lines, those `dlg_` ids go on this bullet’s
+`dialogue[]` in the same pass.** Forgetting the claim while covering the rows is incomplete
+indexing, not a detail for wave 5.
 
 Claiming is not indexing. A bullet may carry a dozen ids and still be one event —
 `cast_kirya brings drinks` claimed four exchanges of dialogue on the corrected festival
@@ -469,15 +470,17 @@ to author — and nothing else in the system notices that.
 |---|---|
 | 1 | generic system framing |
 | 2 | the normalized source, whole |
-| 3 | wave-1 registries — `aes_` `vis_` `cul_` `spc_`, full |
-| 4 | wave-2 registries — `cast_registry`, `location_registry`, `prop_registry`, full |
-| 5 | wave-2.5 — `dialogue_extract`, full |
-| 7 | this role prompt |
-| 8 | output mandate |
-| 9 | — no fan-out; one call over the whole source |
+| 2.5 | resolved run policy — **event grain**, freedom, density (**not yours**), frame budget (**not yours**) |
+| 3 | wave-1 registries — `syn_` `aes_` `vis_` `cul_` `spc_`, full |
+| 4 | wave-2 registries — cast / location / prop, full |
+| 4.5 | `dlg_` extract, full *(not segment 5)* |
+| 7 | this role prompt + scope overlay + freedom file + standing instruction |
+| 8 | output mandate + worked example |
+| 9 | omitted — no fan-out |
+| 9.5 | role anchor |
 | 10 | the ask — one line |
 
-What you actually need is the source, `cast_`, `loc_`, `prop_` and `dlg_`.
+What you actually need is the source, `cast_`, `loc_`, `prop_` and `dlg_`. `syn_` is orientation only — never a substitute for the index.
 
 You run after wave 2 for one reason: **your bullets name entities by id rather than by
 whatever words the prose used in that paragraph.** "The old man" in one chapter and

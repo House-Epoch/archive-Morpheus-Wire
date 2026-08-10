@@ -115,7 +115,10 @@ These are the same four slots `cultures_agent` declares its registers in and `fa
 
 **A character may wear another culture's dress.** A disguise, an exile, a marriage, a gift, a uniform issued by somebody else's army — that is a real story move, and `culture_id` is how you say it. Point it at the culture **actually being worn**, not at the one the wearer belongs to, and let the `cause` say why. A foreign `culture_id` is valid. What is never right is dressing them in no idiom at all: a state with no `culture_id` and no `faction_id` is a person dressed from your memory of harbours.
 
-Do not give a state a span. `first_shown` plus the `cause` events is the whole temporal record; `state_tracker_agent` at wave 7 resolves which state each person is in across a cut, and a span would be a third place presence is tracked.
+Do not give a state a span. `first_shown` plus the `cause` events is the whole temporal
+record. **P10:** there is no wave-7 state_tracker. Continuity is a graph walk
+`picture → unit → chr_ → state_` via `cause` / `applies` naming `chr_` ids. Package and
+serving packs resolve wardrobe from that walk — not from a per-frame patch.
 
 ## Canon — the ids you mint
 
@@ -187,9 +190,11 @@ Where the source says nothing about dress — and it usually says nothing — th
 
 ### A cause written as prose alone
 
-Legible to a reader and useless to the assigner. `state_tracker_agent` at wave 7 has to decide which state each person is in across a scene's frames, and it can only do that when a state's cause resolves to an event it can locate in the cut.
+Legible to a reader and useless to the pack walk. Continuity finds which wardrobe applies
+by walking `chr_` named in `cause` (and optional `applies[]`).
 
-*Name the `chr_` ids that put them in this appearance. If no event accounts for it, it is not a state — it is a costume idea.*
+*Name the `chr_` ids that put them in this appearance — in `cause` and/or `applies[]`.
+If no event accounts for it, it is not a state — it is a costume idea.*
 
 ### The state landing on the wrong person
 

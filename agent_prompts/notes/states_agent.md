@@ -10,6 +10,8 @@ model: grok-4.3
 ---
 # states_agent
 
+> **The prompt itself:** [[prompts/states_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave 3.5. Grouped, parallel with arc, viewer and movement. Authors every appearance the story puts a person in. 🧥
 
 > [!abstract] Why it moved out of wave 3
