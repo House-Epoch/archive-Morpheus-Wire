@@ -110,7 +110,7 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Branch pin: **`morpheus`** @ `b54fd354ef1c76079d250c3ab57f7eb7a7310213`
+- Branch pin: **`morpheus`** @ `85ed5346121eef8cb2f83a54e52fcaefed8be7d9` (**v1.5 wave engine**)
   (*Merge main into morpheus* — the cut-agent release: the cut agent gets what
   the beat agent gets so it stops inventing, the beat-side output slots it
   could not reach are closed, and a state change now needs verified provenance
