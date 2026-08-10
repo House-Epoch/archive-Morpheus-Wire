@@ -53,7 +53,8 @@ logger = logging.getLogger(__name__)
 # Ordered story-atom **wave** plans for wire stage delegation (SA v1.5).
 # atom_outline / stage 1 = ground through wave-4 containers (scenes/pages/cuts).
 # stage 3 = post-reference atoms (beats / panels / cuts depending on scope).
-# stage 4 = frames + wave-7 lenses + package (8) + video_prompt (9).
+# stage 4 = frames + wave-7 lenses + package (8) — media *leaves*, not clips.
+# video clips phase (produce) = wave 9 (video_prompt) **only** — never earlier.
 #
 # Vendor CLI is wave-native: ``python -m storyatom run --waves … --gate none``.
 # MW product gates still sit between these stage bundles. SA in-wave gates are
@@ -67,7 +68,10 @@ logger = logging.getLogger(__name__)
 STAGE1_WAVES: tuple[str, ...] = ("1", "2", "2.5", "3", "3.2", "3.5", "4")
 ATOM_OUTLINE_WAVES: tuple[str, ...] = STAGE1_WAVES
 STAGE3_WAVES: tuple[str, ...] = ("5",)
-STAGE4_WAVES: tuple[str, ...] = ("6", "7", "8", "9")
+# Frame path: stills + package leaves. Wave 9 is **not** here.
+STAGE4_WAVES: tuple[str, ...] = ("6", "7", "8")
+# Produce / video_generation only — scene-level video_prompt on video_ leaves.
+STAGE_VIDEO_WAVES: tuple[str, ...] = ("9",)
 
 # Back-compat aliases — historical name was "phases"; values are now wave ids.
 STAGE1_PHASES = STAGE1_WAVES
@@ -81,13 +85,13 @@ _SCOPE_STAGE_WAVES: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str,
     "trailer": (
         ("1", "2", "2.5", "3", "3.2", "3.5"),
         ("4",),
-        ("6", "7", "8", "9"),
+        ("6", "7", "8"),
     ),
-    # Comic: pages@4 + panels@5 are the pictures; stage 4 packages media leaves.
+    # Comic: pages@4 + panels@5; stage 4 packages panel media leaves (no film frames).
     "comic": (
         ("1", "2", "2.5", "3", "3.2", "3.5"),
         ("4", "5"),
-        ("7", "8", "9"),
+        ("7", "8"),
     ),
 }
 _SCOPE_STAGE_PHASES = _SCOPE_STAGE_WAVES
@@ -104,6 +108,18 @@ def stage_phases(storyatom_scope: str) -> tuple[tuple[str, ...], tuple[str, ...]
 def stage_waves(storyatom_scope: str) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
     """Alias for :func:`stage_phases` — preferred name under v1.5."""
     return stage_phases(storyatom_scope)
+
+
+def stage_video_waves(storyatom_scope: str) -> tuple[str, ...]:
+    """Waves that run only in MW's video clips / produce phase.
+
+    Wave 9 (``video_prompt_agent``) authors motion prompts for clip render.
+    Comic primary scope does not run it (pages are the deliverable).
+    """
+    scope = str(storyatom_scope or "").strip().lower()
+    if scope == "comic":
+        return ()
+    return STAGE_VIDEO_WAVES
 
 
 def installed_story_atom_ref(app_dir: Path | None = None) -> str:
@@ -617,9 +633,10 @@ def run_stage4(
     project_dir: Path | str,
     engine: StoryAtomEngine | None = None,
 ) -> StoryAtomRunResult:
-    """Stage 4: frames (6) + lenses (7) + package (8) + video_prompt (9).
+    """Stage 4: frames (6) + lenses (7) + package (8).
 
     Comic stage 4 skips wave 6 (no film frames) and packages panel media.
+    Wave 9 is **not** here — see :func:`run_stage_video`.
     """
     root = Path(project_dir).resolve()
     engine = engine or SubprocessStoryAtomEngine()
@@ -648,6 +665,50 @@ def run_stage4(
             stdout_tail=(
                 f"scope {scope!r} has an empty stage-4 wave plan; nothing to run"
             ),
+        )
+    return engine.run_waves(
+        sandbox_root=sandbox, project_id=project_id, waves=waves
+    )
+
+
+def run_stage_video(
+    project_dir: Path | str,
+    engine: StoryAtomEngine | None = None,
+) -> StoryAtomRunResult:
+    """Produce / video clips phase: wave 9 (``video_prompt``) only.
+
+    Fires when MW runs clip generation — not during frame stage 4. Package
+    wave 8 must already have minted ``video_`` leaves.
+    """
+    root = Path(project_dir).resolve()
+    engine = engine or SubprocessStoryAtomEngine()
+    config = read_onboarding_config(root)
+    project_id = storyatom_project_id(root, config)
+    sandbox = sandbox_root(root)
+    sandbox_dir = sandbox / project_id
+    scope = project_scope(root, config)
+    waves = stage_video_waves(scope)
+    if not waves:
+        return StoryAtomRunResult(
+            ok=True,
+            returncode=0,
+            phases=(),
+            sandbox_dir=sandbox_dir,
+            project_id=project_id,
+            stdout_tail=(
+                f"scope {scope!r} has no video-prompt wave (comic package path); "
+                "skipping wave 9"
+            ),
+        )
+    if not intake_complete(sandbox_dir):
+        raise StoryAtomStageError(
+            f"video stage requires the intaken story-atom sandbox at {sandbox_dir}; "
+            "run stage 1 first"
+        )
+    if not stage1_complete(sandbox_dir):
+        raise StoryAtomStageError(
+            f"video stage requires prior package output at {sandbox_dir}; "
+            "run stage 4 (frames + package) first"
         )
     return engine.run_waves(
         sandbox_root=sandbox, project_id=project_id, waves=waves
@@ -712,9 +773,12 @@ __all__ = [
     "run_stage4",
     "STAGE4_PHASES",
     "STAGE4_WAVES",
+    "STAGE_VIDEO_WAVES",
     "sandbox_root",
     "select_intake_files",
     "stage1_authors_scenes",
+    "stage_video_waves",
+    "run_stage_video",
     "storyatom_authors_pages",
     "storyatom_project_id",
 ]

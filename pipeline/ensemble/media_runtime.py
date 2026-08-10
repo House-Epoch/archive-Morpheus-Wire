@@ -4784,6 +4784,39 @@ class EnsembleMediaRuntime:
             f"{outcome.segments} extension segment(s)"
         )
 
+    def _ensure_storyatom_video_prompts(self) -> None:
+        """Run SA wave 9 only when producing clips — never during frame stage 4.
+
+        Story Atom's ``video_prompt_agent`` patches ``video_`` leaves for the
+        clip renderer. Comic primary scope skips (empty wave list). Failures
+        raise so spend does not proceed without authored motion prompts when
+        the vendor was supposed to supply them.
+        """
+        from pipeline.project_runtime_config import story_engine_from_config
+        from pipeline.storyatom.adapter import (
+            StoryAtomStageError,
+            run_stage_video,
+            sandbox_root,
+            storyatom_project_id,
+        )
+
+        if story_engine_from_config(self.config) != "storyatom":
+            return
+        project_id = storyatom_project_id(self.project_dir, self.config)
+        sandbox_dir = sandbox_root(self.project_dir) / project_id
+        if not sandbox_dir.is_dir():
+            return
+        try:
+            result = run_stage_video(self.project_dir)
+        except StoryAtomStageError:
+            # No stage-4 sandbox yet — clip path may still use graph prompts.
+            return
+        if not result.ok:
+            raise MediaRuntimeError(
+                "Story Atom wave 9 (video_prompt) failed before clip render: "
+                f"{result.stderr_tail or result.stdout_tail or 'unknown error'}"
+            )
+
     async def render_clips(
         self,
         *,
@@ -4792,6 +4825,8 @@ class EnsembleMediaRuntime:
         only: Collection[str] | None = None,
     ) -> MediaRenderReport:
         report = MediaRenderReport(operation="video_generation")
+        # Wave 9 only fires on produce / video clips — not frame_generation.
+        self._ensure_storyatom_video_prompts()
         graph = self._graph()
         # A dirty hero frame also invalidates its beat's clip even before the
         # frame->clip downstream record lands (safety union per the edit tree).

@@ -72,25 +72,34 @@ def test_stage_wave_bundles_match_scope_exclusive_lanes() -> None:
             assert "4" not in stage1
             assert "4" in stage3
             assert "6" in stage4
-        # Package + video_prompt always at the end of a non-empty stage 4 for media scopes
+        # Package ends stage 4; wave 9 is produce-only (not stage 4).
         if stage4:
-            assert stage4[-2:] == ("8", "9") or "8" in stage4
+            assert stage4[-1] == "8"
+            assert "9" not in stage4
 
 
 @_SKIP
 def test_trailer_never_runs_film_scene_wave_in_stage1() -> None:
+    from pipeline.storyatom.adapter import stage_video_waves
+
     stage1, stage3, stage4 = stage_phases("trailer")
     assert "4" not in stage1
     assert stage3 == ("4",)
     assert "6" in stage4
+    assert "9" not in stage4
+    assert stage_video_waves("trailer") == ("9",)
 
 
 @_SKIP
 def test_comic_pages_in_stage3_and_no_film_frame_wave() -> None:
+    from pipeline.storyatom.adapter import stage_video_waves
+
     stage1, stage3, stage4 = stage_phases("comic")
     assert "4" not in stage1
     assert "4" in stage3 and "5" in stage3
     assert "6" not in stage4
+    assert "9" not in stage4
+    assert stage_video_waves("comic") == ()
 
 
 @_SKIP

@@ -14,6 +14,8 @@ from core.vendor_pins import STORY_SUBMODULE, vendors_root
 from pipeline.storyatom.adapter import (
     STAGE1_WAVES,
     STAGE3_WAVES,
+    STAGE4_WAVES,
+    STAGE_VIDEO_WAVES,
     StoryAtomStageError,
     StoryAtomUnavailableError,
     SubprocessStoryAtomEngine,
@@ -23,8 +25,10 @@ from pipeline.storyatom.adapter import (
     run_stage1,
     run_stage3,
     run_stage4,
+    run_stage_video,
     sandbox_root,
     select_intake_files,
+    stage_video_waves,
 )
 from pipeline.storyatom.testing import FixtureStoryAtomEngine
 
@@ -110,6 +114,15 @@ def test_scope_and_freedom_vocabulary_mapping() -> None:
     assert map_creative_freedom("balanced") == "balanced"
     assert map_creative_freedom("creative") == "creative"
     assert map_creative_freedom("") == "balanced"
+
+
+def test_wave_9_is_produce_only_not_stage4() -> None:
+    """MW video clips phase owns wave 9; frame stage 4 must not run it."""
+    assert "9" not in STAGE4_WAVES
+    assert STAGE_VIDEO_WAVES == ("9",)
+    assert stage_video_waves("feature-length") == ("9",)
+    assert stage_video_waves("trailer") == ("9",)
+    assert stage_video_waves("comic") == ()
 
 
 def test_run_stage1_subprocess_contract(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -198,6 +211,27 @@ def test_run_stage3_requires_stage1_sandbox(
     assert cmd[6] == "--waves"
     wave_end = cmd.index("--gate")
     assert cmd[7:wave_end] == list(STAGE3_WAVES)
+
+
+def test_run_stage_video_invokes_wave_9_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path)
+    sandbox = sandbox_root(project) / "blue_door_001"
+    (sandbox / "source").mkdir(parents=True)
+    (sandbox / "source" / "grid.json").write_text("{}", encoding="utf-8")
+    (sandbox / "graph").mkdir(parents=True)
+    (sandbox / "graph" / "scenes.json").write_text('{"scenes": []}', encoding="utf-8")
+    recorder = _RunRecorder()
+    monkeypatch.setattr(subprocess, "run", recorder)
+
+    result = run_stage_video(project, SubprocessStoryAtomEngine())
+    assert result.ok is True
+    assert result.phases == STAGE_VIDEO_WAVES
+    cmd = recorder.calls[-1]["command"]
+    assert cmd[6] == "--waves"
+    wave_end = cmd.index("--gate")
+    assert cmd[7:wave_end] == ["9"]
 
 
 def test_select_intake_files_declared_plus_pitch_and_exclusions(tmp_path: Path) -> None:
