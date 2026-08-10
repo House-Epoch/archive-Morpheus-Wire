@@ -150,10 +150,16 @@ export function projectTabsForScopes(scopes: readonly ProjectScope[] | null | un
 export function stage1AuthorsScenes(
   scopes: readonly ProjectScope[] | null | undefined,
 ): boolean {
+  // Mirrors pipeline/storyatom/adapter.stage1_authors_scenes: film/short-story
+  // run wave 4 (scenes) in stage 1. Trailer and comic author containers later
+  // (cut / pages), so Outline emptiness must not demand scenes for them.
   const active = (scopes || [])
     .map((scope) => String(scope || '').trim().toLowerCase())
     .filter(Boolean);
-  return active.length === 0 || active.some((scope) => scope !== 'trailer');
+  if (active.length === 0) {
+    return true; // unknown → film-shaped default
+  }
+  return active.some((scope) => scope === 'film' || scope === 'short_story');
 }
 
 export interface TabPopulationContext {

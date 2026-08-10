@@ -168,6 +168,7 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
         files: Sequence[Path],
         freedom: str = "",
         scope: str = "",
+        frame_budget: int | None = None,
     ) -> StoryAtomRunResult:
         sandbox_dir = Path(sandbox_root).resolve() / project_id
         self._copy(sandbox_dir, _INTAKE_ARTIFACTS)
@@ -189,6 +190,7 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
         sandbox_root: Path,
         project_id: str,
         waves: Sequence[str],
+        frame_budget: int | None = None,
     ) -> StoryAtomRunResult:
         sandbox_dir = Path(sandbox_root).resolve() / project_id
         if not intake_complete(sandbox_dir):

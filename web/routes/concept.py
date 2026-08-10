@@ -149,34 +149,50 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
                 onboarding["mediaStylePrefix"] = _STYLE_PREFIX_TABLE[style_slug]
             elif not onboarding.get("mediaStylePrefix"):
                 onboarding["mediaStylePrefix"] = _STYLE_PREFIX_TABLE.get("live_clear", "")
-        beat_count = payload.get("beatCount")
-        if beat_count is not None:
-            if beat_count in ("", None, "auto"):
-                onboarding["beatBudget"] = "auto"
-                onboarding["frameBudget"] = "auto"
-            else:
-                try:
-                    normalized_beats = max(1, int(beat_count))
-                except (TypeError, ValueError):
-                    normalized_beats = 1
-                onboarding["beatBudget"] = normalized_beats
-                onboarding["frameBudget"] = normalized_beats * 6
-            onboarding["framesPerBeat"] = 6
-        elif payload.get("frameCount") is not None:
-            # Compatibility for archived v1 clients: frameCount retains its
-            # original meaning while we expose a display-only derived beat cap.
-            frame_count = payload.get("frameCount")
-            if frame_count in ("", None, "auto"):
+        # Prefer explicit frameBudget (wizard produce target). beatCount /
+        # frameCount remain for older clients.
+        if payload.get("frameBudget") is not None:
+            frame_budget = payload.get("frameBudget")
+            if frame_budget in ("", None, "auto"):
                 onboarding["frameBudget"] = "auto"
                 onboarding["beatBudget"] = "auto"
             else:
                 try:
-                    normalized_frames = max(1, int(frame_count))
+                    normalized_frames = max(1, int(frame_budget))
                 except (TypeError, ValueError):
                     normalized_frames = 1
                 onboarding["frameBudget"] = normalized_frames
                 onboarding["beatBudget"] = (normalized_frames + 5) // 6
             onboarding["framesPerBeat"] = 6
+        else:
+            beat_count = payload.get("beatCount")
+            if beat_count is not None:
+                if beat_count in ("", None, "auto"):
+                    onboarding["beatBudget"] = "auto"
+                    onboarding["frameBudget"] = "auto"
+                else:
+                    try:
+                        normalized_beats = max(1, int(beat_count))
+                    except (TypeError, ValueError):
+                        normalized_beats = 1
+                    onboarding["beatBudget"] = normalized_beats
+                    onboarding["frameBudget"] = normalized_beats * 6
+                onboarding["framesPerBeat"] = 6
+            elif payload.get("frameCount") is not None:
+                # Compatibility for archived v1 clients: frameCount retains its
+                # original meaning while we expose a display-only derived beat cap.
+                frame_count = payload.get("frameCount")
+                if frame_count in ("", None, "auto"):
+                    onboarding["frameBudget"] = "auto"
+                    onboarding["beatBudget"] = "auto"
+                else:
+                    try:
+                        normalized_frames = max(1, int(frame_count))
+                    except (TypeError, ValueError):
+                        normalized_frames = 1
+                    onboarding["frameBudget"] = normalized_frames
+                    onboarding["beatBudget"] = (normalized_frames + 5) // 6
+                onboarding["framesPerBeat"] = 6
         if payload.get("projectScopes") is not None or payload.get("projectScope") is not None:
             raw_scopes = payload.get("projectScopes")
             requested = (

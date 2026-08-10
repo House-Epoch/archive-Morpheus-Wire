@@ -233,6 +233,26 @@ def map_creative_freedom(wire_freedom: str) -> str:
     )
 
 
+def project_frame_budget_int(
+    project_dir: Path | str, config: dict | None = None
+) -> int | None:
+    """Numeric frame budget from onboarding, or None when auto/unset.
+
+    Story Atom's ``--frame-budget`` is a positive integer; ``auto`` means omit.
+    """
+    resolved = Path(project_dir)
+    if config is None:
+        config = read_onboarding_config(resolved)
+    raw = config.get("frameBudget", config.get("frame_budget", "auto"))
+    if raw in (None, "", "auto"):
+        return None
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
+
+
 def sandbox_root(project_dir: Path | str) -> Path:
     """Absolute story-atom sandbox root for one wire project."""
     return (Path(project_dir) / "story_atom").resolve()
@@ -334,6 +354,7 @@ class StoryAtomEngine(ABC):
         files: Sequence[Path],
         freedom: str = "",
         scope: str = "",
+        frame_budget: int | None = None,
     ) -> StoryAtomRunResult:
         """Create the sandbox project and ingest source files."""
 
@@ -344,6 +365,7 @@ class StoryAtomEngine(ABC):
         sandbox_root: Path,
         project_id: str,
         waves: Sequence[str],
+        frame_budget: int | None = None,
     ) -> StoryAtomRunResult:
         """Run an ordered wave list against an existing sandbox (``--gate none``)."""
 
@@ -353,10 +375,14 @@ class StoryAtomEngine(ABC):
         sandbox_root: Path,
         project_id: str,
         phases: Sequence[str],
+        frame_budget: int | None = None,
     ) -> StoryAtomRunResult:
         """Back-compat alias — ``phases`` are wave ids under v1.5."""
         return self.run_waves(
-            sandbox_root=sandbox_root, project_id=project_id, waves=phases
+            sandbox_root=sandbox_root,
+            project_id=project_id,
+            waves=phases,
+            frame_budget=frame_budget,
         )
 
     @abstractmethod
@@ -456,6 +482,7 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
         files: Sequence[Path],
         freedom: str = "",
         scope: str = "",
+        frame_budget: int | None = None,
     ) -> StoryAtomRunResult:
         args: list[str] = ["intake", *[str(Path(item).resolve()) for item in files]]
         args += ["--name", name, "--project-id", project_id]
@@ -463,6 +490,8 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
             args += ["--freedom", freedom]
         if scope:
             args += ["--scope", scope]
+        if frame_budget is not None and int(frame_budget) > 0:
+            args += ["--frame-budget", str(int(frame_budget))]
         return self._invoke(args, sandbox_root=sandbox_root, project_id=project_id)
 
     def run_waves(
@@ -471,6 +500,7 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
         sandbox_root: Path,
         project_id: str,
         waves: Sequence[str],
+        frame_budget: int | None = None,
     ) -> StoryAtomRunResult:
         # --gate none: MW owns product stop/continue between stage bundles for now.
         args = [
@@ -482,6 +512,8 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
             "--gate",
             "none",
         ]
+        if frame_budget is not None and int(frame_budget) > 0:
+            args += ["--frame-budget", str(int(frame_budget))]
         return self._invoke(
             args, sandbox_root=sandbox_root, project_id=project_id, phases=waves
         )
@@ -566,6 +598,7 @@ def run_stage1(
     sandbox = sandbox_root(root)
     sandbox_dir = sandbox / project_id
     scope = project_scope(root, config)
+    budget = project_frame_budget_int(root, config)
     if not intake_complete(sandbox_dir):
         files = select_intake_files(root)
         if not files:
@@ -579,12 +612,16 @@ def run_stage1(
             files=files,
             freedom=map_creative_freedom(str(config.get("creativeFreedom") or "")),
             scope=scope,
+            frame_budget=budget,
         )
         if not intake_result.ok:
             return intake_result
     waves = stage_phases(scope)[0]
     return engine.run_waves(
-        sandbox_root=sandbox, project_id=project_id, waves=waves
+        sandbox_root=sandbox,
+        project_id=project_id,
+        waves=waves,
+        frame_budget=budget,
     )
 
 
@@ -625,7 +662,10 @@ def run_stage3(
             "run stage 1 first"
         )
     return engine.run_waves(
-        sandbox_root=sandbox, project_id=project_id, waves=waves
+        sandbox_root=sandbox,
+        project_id=project_id,
+        waves=waves,
+        frame_budget=project_frame_budget_int(root, config),
     )
 
 
@@ -667,7 +707,10 @@ def run_stage4(
             ),
         )
     return engine.run_waves(
-        sandbox_root=sandbox, project_id=project_id, waves=waves
+        sandbox_root=sandbox,
+        project_id=project_id,
+        waves=waves,
+        frame_budget=project_frame_budget_int(root, config),
     )
 
 
@@ -711,7 +754,10 @@ def run_stage_video(
             "run stage 4 (frames + package) first"
         )
     return engine.run_waves(
-        sandbox_root=sandbox, project_id=project_id, waves=waves
+        sandbox_root=sandbox,
+        project_id=project_id,
+        waves=waves,
+        frame_budget=project_frame_budget_int(root, config),
     )
 
 
@@ -763,6 +809,7 @@ __all__ = [
     "map_creative_freedom",
     "map_scope",
     "package_wiki",
+    "project_frame_budget_int",
     "project_scope",
     "project_wiki_slug",
     "stage_phases",
