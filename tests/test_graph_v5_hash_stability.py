@@ -70,6 +70,29 @@ guaranteed to come back, and an edit layer that loses edits is worse than none.
 computing it, because an override is not part of what Story Atom authored.
 Letting it count would mean every agent edit invalidated an approved spend
 plan and demanded re-approval for work the user had already authorized.
+
+Re-stamped since, deliberately:
+
+    frames[].sound_prompt
+    frames[].sound_ambience
+    frames[].motion_prompt
+
+    pre-drift content_hash:   6ebc937aa0b6fd44c0a71f8d82ccf1df3062c0b487d416aca4fe8fb1f3766b4d
+    pre-drift authoring_hash: 7c8c03f0ea20c2730917a50a83eaa4f81329b8cb3cb1384ce137feeeba64d469
+
+Story Atom's wave-8 package writes three leaves per picture -- image_, sound_
+and video_ -- and only image_ had somewhere to land. The other two were dropped
+at translate, so the sound bed SA wrote for each picture and its per-picture
+motion block never reached the graph at all.
+
+These two are carried, not spent: MW has no sound lane yet, and the clip path
+assembles timed prose from the wave-9 brief rather than sending SA's machine
+grammar. So they are excluded from the authoring hash in ``stamp_content_hash``
+-- folding them in would re-hash every graph already on disk and force
+re-approval of spend the user had already authorized, for output that cannot
+change. ``authoring_hash`` above is therefore UNCHANGED by this re-stamp; only
+``content_hash`` moved. ``image_prompt`` stays inside the hash, because it is
+what actually gets rendered.
 """
 from __future__ import annotations
 

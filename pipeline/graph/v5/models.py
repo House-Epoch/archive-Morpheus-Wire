@@ -599,6 +599,21 @@ class FrameNode(_Strict):
     act_frame_hash: str = Field(default="", pattern=r"^$|^[a-f0-9]{64}$")
     reference_artifact_ids: list[str] = Field(default_factory=list)
     image_prompt: str = ""
+    # Wave-8 package leaves for this picture, carried verbatim.
+    #
+    # `image_` already lands on image_prompt above. These two are the other
+    # halves of the same package and had nowhere to live, so the sound bed
+    # Story Atom wrote per picture -- ambience, effects, who speaks -- and the
+    # per-picture motion block were dropped at translate.
+    #
+    # sound_prompt is not yet spent by any handler (MW has no sound lane); it
+    # is mapped so the lane reads the package rather than re-authoring when it
+    # arrives. motion_prompt is SA machine grammar and is NOT the as-sent clip
+    # prompt -- the clip path assembles timed prose from the wave-9 brief (see
+    # VideoClipNode.video_prompt) -- it is the per-picture source for it.
+    sound_prompt: str = ""
+    sound_ambience: str = ""
+    motion_prompt: str = ""
     previs_artifact_id: str = ""
     image_artifact_id: str = ""
     revision_history: list[MediaRevision] = Field(default_factory=list, max_length=3)
@@ -979,6 +994,14 @@ def stamp_content_hash(graph: NarrativeGraphV5) -> NarrativeGraphV5:
         for key in (
             "act_frame", "act_frame_hash", "reference_artifact_ids",
             "previs_artifact_id", "image_artifact_id", "revision_history",
+            # Carried wave-8 package leaves. No handler spends them: MW has no
+            # sound lane, and the clip path assembles timed prose from the
+            # wave-9 brief rather than sending SA's machine grammar. Folding
+            # them into the authoring hash would re-hash every graph already on
+            # disk and demand re-approval of spend the user already authorized,
+            # for output that cannot change. image_prompt stays IN the hash --
+            # it IS what gets rendered.
+            "sound_prompt", "sound_ambience", "motion_prompt",
         ):
             frame.pop(key, None)
     for clip in authored.get("video_clips") or []:
