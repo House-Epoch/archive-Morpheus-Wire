@@ -230,6 +230,20 @@ class EnsembleMediaRuntime:
         # find an authorization someone else already wrote.
         self.spend_grant = spend_grant
         self.project_dir = Path(pipeline.project_dir)
+        # Onboarding / runtime config (story engine, scope). Required by
+        # Story Atom wave-9 + clip-pack helpers; always assigned so tests that
+        # construct the runtime via __new__ can set it, and the static self.*
+        # guard in test_cast_age_empty_output_degrade stays green.
+        try:
+            from pipeline.project_runtime_config import read_onboarding_config
+
+            self.config: dict[str, Any] = dict(
+                getattr(pipeline, "config", None)
+                or read_onboarding_config(self.project_dir)
+                or {}
+            )
+        except Exception:  # noqa: BLE001 - never block media on config read
+            self.config = dict(getattr(pipeline, "config", None) or {})
         self.replicate_token = (
             replicate_token
             if replicate_token is not None
@@ -4823,9 +4837,10 @@ class EnsembleMediaRuntime:
             storyatom_project_id,
         )
 
-        if story_engine_from_config(self.config) != "storyatom":
+        config = getattr(self, "config", None) or {}
+        if story_engine_from_config(config) != "storyatom":
             return
-        project_id = storyatom_project_id(self.project_dir, self.config)
+        project_id = storyatom_project_id(self.project_dir, config)
         sandbox_dir = sandbox_root(self.project_dir) / project_id
         if not sandbox_dir.is_dir():
             return
@@ -4849,9 +4864,10 @@ class EnsembleMediaRuntime:
             load_sa_video_prompt_export,
         )
 
-        if story_engine_from_config(self.config) != "storyatom":
+        config = getattr(self, "config", None) or {}
+        if story_engine_from_config(config) != "storyatom":
             return []
-        project_id = storyatom_project_id(self.project_dir, self.config)
+        project_id = storyatom_project_id(self.project_dir, config)
         sandbox_dir = sandbox_root(self.project_dir) / project_id
         if not sandbox_dir.is_dir():
             return []
@@ -4859,7 +4875,7 @@ class EnsembleMediaRuntime:
         try:
             from pipeline.storyatom.adapter import project_scope
 
-            scope = project_scope(self.project_dir, self.config)
+            scope = project_scope(self.project_dir, config)
         except Exception:  # noqa: BLE001
             scope = None
         export = load_sa_video_prompt_export(sandbox_dir, scope=scope)
@@ -4881,7 +4897,8 @@ class EnsembleMediaRuntime:
         from pipeline.project_runtime_config import story_engine_from_config
         from pipeline.video_clip_plan import pack_frames_into_clips
 
-        if story_engine_from_config(self.config) != "storyatom":
+        config = getattr(self, "config", None) or {}
+        if story_engine_from_config(config) != "storyatom":
             return None
         if not graph.frames:
             return None

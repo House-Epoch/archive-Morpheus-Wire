@@ -478,7 +478,19 @@ def _graph_facts(
         )
     except Exception:  # noqa: BLE001 - readiness must never crash a summary
         expects_scenes = True
-    containers_ready = bool(scenes) if expects_scenes else bool(cast and locations)
+    pages = [
+        item
+        for item in (graph.get("pages") or [])
+        if isinstance(item, dict) and str(item.get("page_id") or "").strip()
+    ]
+    if expects_scenes:
+        containers_ready = bool(scenes)
+    else:
+        # Trailer/comic stage 1 owes a world (cast+locations), not scenes.
+        # Once stage 3 has authored cuts/pages/scenes, those count as
+        # containers so the ladder can leave generating_assets for projects
+        # already past outline (comic pages without a re-authored world).
+        containers_ready = bool(cast and locations) or bool(scenes) or bool(pages)
 
     return {
         "has_scenes": bool(scenes),

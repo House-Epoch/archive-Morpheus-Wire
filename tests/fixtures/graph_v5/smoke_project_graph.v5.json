@@ -1,8 +1,8 @@
 {
   "schema_version": 5,
   "revision": 1,
-  "content_hash": "6a4d0d8f505bb8fe0e93e6cc780b041173a6f8b170d9de31a242477223709a8c",
-  "authoring_hash": "8bd5b321231ccfe945f56a7e8c6d0a7fd523d900259ffc62cb13199c2940187f",
+  "content_hash": "6ebc937aa0b6fd44c0a71f8d82ccf1df3062c0b487d416aca4fe8fb1f3766b4d",
+  "authoring_hash": "7c8c03f0ea20c2730917a50a83eaa4f81329b8cb3cb1384ce137feeeba64d469",
   "project": {
     "project_id": "testbed_hash-stability-fixture",
     "title": "Pipeline Testbed Smoke",
@@ -201,6 +201,8 @@
     {
       "cast_id": "cast_mara",
       "name": "Mara",
+      "role": "",
+      "description": "",
       "tier": "key",
       "species": "",
       "age": "adult",

@@ -35,6 +35,7 @@ ALLOWED_TRACKED_TOP_LEVEL = {
     "legal",
     "media",
     "observability",
+    "open",
     "persistence",
     "pipeline",
     "pytest.ini",

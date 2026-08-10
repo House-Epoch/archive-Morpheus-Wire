@@ -58,10 +58,14 @@ def _entity_story_summary(entity_type: str, graph_item: dict[str, Any], manifest
 
     manifest_item = manifest_item or {}
     if entity_type == "cast":
-        # Shell summary is Story Atom station (who they are in the story).
+        # Prefer authored story fields, then SA station, then description.
+        # Role + personality compose the classic ensemble cast blurb when no
+        # station/story_summary is present (Studio entity cards).
         return _sentence_limited_summary(
+            graph_item.get("arc_summary"),
+            graph_item.get("role"),
+            graph_item.get("personality"),
             graph_item.get("station"),
-            graph_item.get("story_summary"),
             graph_item.get("description"),
         )
     if entity_type == "location":
@@ -901,7 +905,13 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "station": cast_station,
                 "tier": cast_tier,
                 "description": cast_station,
-                "storySummary": cast_station or _entity_story_summary("cast", graph_item, item),
+                # Prefer explicit story_summary over station/description so
+                # Studio shows the authored blurb, not the identity station.
+                "storySummary": (
+                    str(graph_item.get("story_summary") or "").strip()
+                    or cast_station
+                    or _entity_story_summary("cast", graph_item, item)
+                ),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
                 "status": item.get("compositeStatus") or graph_item.get("composite_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
                 "stateVariants": (
@@ -965,7 +975,11 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 "station": cast_station,
                 "tier": cast_tier,
                 "description": cast_station,
-                "storySummary": cast_station or _entity_story_summary("cast", graph_item),
+                "storySummary": (
+                    str(graph_item.get("story_summary") or "").strip()
+                    or cast_station
+                    or _entity_story_summary("cast", graph_item)
+                ),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
                 "status": graph_item.get("composite_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
                 "stateVariants": (
