@@ -4284,6 +4284,29 @@ class EnsembleMediaRuntime:
             if not shot:
                 continue
             detail = f"Panel {position}: {shot}"
+            # Cast blocking on panels is the same source as film frames — who is
+            # in the drawing, pose/action, age-state plate.
+            block_bits: list[str] = []
+            for block in list(getattr(frame, "cast_blocking", None) or []):
+                name = next(
+                    (
+                        str(c.name or "").strip()
+                        for c in graph.cast
+                        if c.cast_id == block.cast_id and c.name
+                    ),
+                    block.cast_id,
+                )
+                action = str(getattr(block, "action", "") or "").strip()
+                pose = str(getattr(block, "pose", "") or "").strip()
+                facing = str(getattr(block, "facing", "") or "").strip()
+                note = str(getattr(block, "appearance_note", "") or "").strip()
+                bits = [b for b in (action, pose, facing, note) if b]
+                if bits:
+                    block_bits.append(f"{name}: {'; '.join(bits)}")
+                elif name:
+                    block_bits.append(name)
+            if block_bits:
+                detail += " Cast: " + "; ".join(block_bits)
             atmosphere = str(frame.atmosphere or "").strip()
             if atmosphere:
                 detail += f" ({atmosphere})"

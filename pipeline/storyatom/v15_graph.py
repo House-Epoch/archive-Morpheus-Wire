@@ -9,6 +9,7 @@ rebuilds those intermediate shapes so existing translate helpers keep working.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -728,6 +729,9 @@ def project_beats(graph: dict[str, Any]) -> dict[str, Any]:
             "description": item.get("intent") or item.get("description") or "",
             # String event ids from SA — expand later if only cids present.
             "source_events": item.get("source_events") or item.get("events") or [],
+            # Comic page_agent stamps page geometry on the beat; pages accumulate
+            # by layout.page in translate_stage3.
+            "layout": item.get("layout") if isinstance(item.get("layout"), dict) else {},
         }
         # v1 beats.json shape: by_scene[scene_id] = { beats: [...] }
         bucket = by_scene.setdefault(
@@ -833,19 +837,29 @@ def project_frames(graph: dict[str, Any]) -> list[dict[str, Any]]:
             }
         )
     # Comic panels are the picture unit (wave 5 panel_agent). Project them as
-    # frames so MW translate_stage4 + page render see one picture list.
+    # frames so MW translate + page render see one picture list with the same
+    # dialogue / cast blocking shape film frames use.
     if not frames:
         for item in _nodes_by_prefix(graph, "panel_"):
             parent_scene, parent_beat, parent_page, layout = _panel_parent_ids(item)
-            composition = str(item.get("composition") or "").strip()
+            composition = str(
+                item.get("composition") or item.get("description") or ""
+            ).strip()
             focus = str(item.get("focus") or "").strip()
             subjects = item.get("subjects") or []
-            cast_age_state: list[dict[str, Any]] = []
-            for sub in subjects:
-                if isinstance(sub, dict):
-                    cast_age_state.append(sub)
-                elif isinstance(sub, str) and sub.strip():
-                    cast_age_state.append({"cast_id": sub.strip()})
+            # Panel agent authors cast_age_state / prop_state (string tokens or
+            # objects). Fold into the film-frame ``visible`` bag so translate
+            # ``_frame_visibility`` builds FrameCastBlocking the same way.
+            cast_age_state = _normalize_cast_age_state_list(
+                item.get("cast_age_state") or subjects
+            )
+            prop_state = _normalize_prop_state_list(item.get("prop_state") or [])
+            dialogue = item.get("dialogue") if isinstance(item.get("dialogue"), list) else []
+            dialogue_block = (
+                item.get("dialogue_block")
+                if isinstance(item.get("dialogue_block"), list)
+                else []
+            )
             frames.append(
                 {
                     "id": item.get("cid") or item.get("id"),
@@ -861,14 +875,25 @@ def project_frames(graph: dict[str, Any]) -> list[dict[str, Any]]:
                     "angle": item.get("angle") or "",
                     "view": item.get("view") or "",
                     "composition": composition,
-                    "shot_description": composition or focus or str(
-                        item.get("description") or ""
-                    ).strip(),
+                    "description": str(item.get("description") or "").strip(),
+                    "size": str(item.get("size") or "").strip(),
+                    "shape": str(item.get("shape") or "").strip(),
+                    "shot_description": composition or focus,
                     "subjects": subjects,
+                    "cast_age_state": cast_age_state,
+                    "prop_state": prop_state,
                     "props": item.get("props") or [],
-                    "dialogue": item.get("dialogue") or [],
+                    # Comic panel speech: [{id, lettering}] and/or dialogue_block.
+                    "dialogue": dialogue,
+                    "dialogue_block": dialogue_block,
+                    "sfx_lettering": item.get("sfx_lettering") or [],
                     "focus": focus,
-                    "visible": {"cast_age_state": cast_age_state} if cast_age_state else {},
+                    "visible": {
+                        "cast_age_state": cast_age_state,
+                        "prop_state": prop_state,
+                    },
+                    "entities_visible": cast_age_state,
+                    "props_visible": prop_state,
                     "camera": {
                         "angle": item.get("angle") or "",
                         "focus": focus,
@@ -877,6 +902,89 @@ def project_frames(graph: dict[str, Any]) -> list[dict[str, Any]]:
                 }
             )
     return frames
+
+
+def _normalize_cast_age_state_list(raw: Any) -> list[dict[str, Any]]:
+    """Panel ``cast_age_state`` tokens → dicts for frame visibility / blocking."""
+    out: list[dict[str, Any]] = []
+    if not isinstance(raw, (list, tuple)):
+        return out
+    for entry in raw:
+        if isinstance(entry, dict):
+            cast_id = str(
+                entry.get("cast_id") or entry.get("id") or entry.get("cid") or ""
+            ).strip()
+            if not cast_id:
+                continue
+            out.append(
+                {
+                    "cast_id": cast_id,
+                    "age_id": str(entry.get("age_id") or "").strip(),
+                    "state_id": str(entry.get("state_id") or "state").strip() or "state",
+                    "action": str(entry.get("action") or "").strip(),
+                    "appearance_note": str(entry.get("appearance_note") or "").strip(),
+                    "position": entry.get("position")
+                    if isinstance(entry.get("position"), dict)
+                    else {},
+                }
+            )
+            continue
+        text = str(entry or "").strip()
+        if not text:
+            continue
+        # "cast_ren at age_ren_grown in state_ren_walked_the_sea_wall"
+        m = re.match(
+            r"(cast_[\w]+)\s+at\s+(age_[\w]+)\s+in\s+(state_[\w]+)",
+            text,
+            flags=re.IGNORECASE,
+        )
+        if m:
+            out.append(
+                {
+                    "cast_id": m.group(1),
+                    "age_id": m.group(2),
+                    "state_id": m.group(3),
+                }
+            )
+            continue
+        if text.startswith("cast_"):
+            out.append({"cast_id": text, "age_id": "", "state_id": "state"})
+    return out
+
+
+def _normalize_prop_state_list(raw: Any) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    if not isinstance(raw, (list, tuple)):
+        return out
+    for entry in raw:
+        if isinstance(entry, dict):
+            prop_id = str(
+                entry.get("prop_id") or entry.get("id") or entry.get("cid") or ""
+            ).strip()
+            if prop_id:
+                out.append(
+                    {
+                        "prop_id": prop_id,
+                        "state_id": str(entry.get("state_id") or "state").strip()
+                        or "state",
+                        "note": str(entry.get("note") or "").strip(),
+                    }
+                )
+            continue
+        text = str(entry or "").strip()
+        if not text:
+            continue
+        # "prop_ledger in mode_ledger_shut" or "prop_ledger"
+        m = re.match(r"(prop_[\w]+)(?:\s+in\s+(\w+))?", text, flags=re.IGNORECASE)
+        if m:
+            out.append(
+                {
+                    "prop_id": m.group(1),
+                    "state_id": m.group(2) or "state",
+                    "note": "",
+                }
+            )
+    return out
 
 
 def _panel_parent_ids(

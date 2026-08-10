@@ -1473,6 +1473,7 @@ def _panel_dialogue(
     cast_by_name: dict[str, str],
     grid: dict[int, str] | None,
     index: dict[str, str],
+    dialogue_by_id: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """One panel's or shot's lettering, resolved onto the beat's dialogue ids.
 
@@ -1483,6 +1484,14 @@ def _panel_dialogue(
     line placed on the container above its moment is not slightly wrong, it is
     unplaceable, and the renderer has to guess which panel speaks it.
 
+    Comic **panels** (wave 5) author speech as structured id refs::
+
+        "dialogue": [{"id": "dlg_0042", "lettering": "balloon"}]
+
+    Those must resolve the same way film frames' ``dialogue_block`` rows do —
+    panel placement + lettering style on the page map — with text filled from
+    the graph dialogue table (or grid) rather than re-minted.
+
     So this resolves rather than materializes. Rows are matched into ``index``
     by the same normalized key the beat pass wrote, and a row that matches
     nothing is reported by returning no ``dialogue_id`` for it — that is a line
@@ -1492,6 +1501,39 @@ def _panel_dialogue(
     if not isinstance(container, dict):
         return []
     rows: list[dict[str, Any]] = []
+    dialogue_by_id = dialogue_by_id or {}
+
+    def _append_row(
+        *,
+        dialogue_id: str,
+        speaker: str,
+        speaker_name: str,
+        text: str,
+        style: str,
+    ) -> None:
+        if not text and not dialogue_id:
+            return
+        # Prefer content-key match into the beat index when text is known.
+        resolved_id = dialogue_id
+        if text:
+            keyed = index.get(dialogue_line_key(speaker, speaker_name, text), "")
+            if keyed:
+                resolved_id = keyed
+        rows.append(
+            {
+                "dialogue_id": resolved_id,
+                "speaker": speaker,
+                "speaker_name": speaker_name,
+                "line": text,
+                # The lettering decision, not a stylistic note: `caption`,
+                # `off-panel` and `thought` say the speaker is not talking in
+                # this panel, and a page drawn without them puts a tail on a
+                # mouth that is not there.
+                "style": style.strip().lower() or "balloon",
+            }
+        )
+
+    # --- Film / event shape: dialogue_block with line text -------------------
     for raw in container.get("dialogue_block") or []:
         if not isinstance(raw, dict):
             continue
@@ -1527,21 +1569,61 @@ def _panel_dialogue(
         # minted for it, or the page loses the binding that lets the renderer
         # letter it in the right balloon.
         speaker_name = speaker_display_name(raw)
-        rows.append(
-            {
-                "dialogue_id": index.get(
-                    dialogue_line_key(speaker, speaker_name, text), ""
-                ),
-                "speaker": speaker,
-                "speaker_name": speaker_name,
-                "line": text,
-                # The lettering decision, not a stylistic note: `caption`,
-                # `off-panel` and `thought` say the speaker is not talking in
-                # this panel, and a page drawn without them puts a tail on a
-                # mouth that is not there.
-                "style": str(raw.get("style") or "").strip().lower() or "balloon",
-            }
+        style = str(
+            raw.get("style") or raw.get("lettering") or ""
+        ).strip().lower() or "balloon"
+        _append_row(
+            dialogue_id=str(raw.get("dialogue_id") or raw.get("id") or "").strip(),
+            speaker=speaker,
+            speaker_name=speaker_name,
+            text=text,
+            style=style,
         )
+
+    # --- Comic panel shape: dialogue: [{id, lettering}] ----------------------
+    for raw in container.get("dialogue") or []:
+        dialogue_id = ""
+        lettering = "balloon"
+        if isinstance(raw, str) and raw.strip().startswith(("dlg_", "dlgx_")):
+            dialogue_id = raw.strip()
+        elif isinstance(raw, dict):
+            dialogue_id = str(raw.get("id") or raw.get("dialogue_id") or "").strip()
+            lettering = str(
+                raw.get("lettering") or raw.get("style") or "balloon"
+            ).strip() or "balloon"
+        else:
+            continue
+        if not dialogue_id.startswith(("dlg_", "dlgx_")):
+            continue
+        # Skip if dialogue_block already claimed this id (avoid double balloons).
+        if any(r.get("dialogue_id") == dialogue_id for r in rows):
+            continue
+        record = dialogue_by_id.get(dialogue_id)
+        text = ""
+        speaker = ""
+        speaker_name = ""
+        if record is not None:
+            text = str(getattr(record, "text", None) or "").strip()
+            if not text and isinstance(record, dict):
+                text = str(record.get("text") or record.get("line") or "").strip()
+            speaker = str(
+                getattr(record, "speaker_id", None)
+                or (record.get("speaker_id") if isinstance(record, dict) else "")
+                or ""
+            ).strip()
+            speaker_name = str(
+                getattr(record, "speaker_name", None)
+                or (record.get("speaker_name") if isinstance(record, dict) else "")
+                or ""
+            ).strip()
+        _append_row(
+            dialogue_id=dialogue_id,
+            speaker=speaker,
+            speaker_name=speaker_name,
+            text=text,
+            style=lettering,
+        )
+
     return rows
 
 
@@ -1859,7 +1941,18 @@ def translate_stage3(
     """
     sandbox = Path(sandbox_dir)
     by_scene = load_beats(sandbox)
-    raw_frames = load_frames(sandbox) if include_frame_descriptions else []
+    # Film stage 4 and comic panels both project into load_frames(). Comic
+    # stage 3 already authors panels (wave 5) — treat them as frames so
+    # dialogue blocking lands on panels before stage 4 package.
+    if include_frame_descriptions:
+        raw_frames = load_frames(sandbox)
+    else:
+        all_pictures = load_frames(sandbox)
+        raw_frames = [
+            row
+            for row in all_pictures
+            if str(row.get("id") or "").startswith("panel_")
+        ]
     story = load_story(sandbox)
     # Needed here, not only at stage 1: under story-atom's dialogue contract a
     # supplied line is pointed at by coordinates instead of retyped, so a beat
@@ -2105,7 +2198,13 @@ def translate_stage3(
             # a comic's pages are translated at stage 3, before frames are read,
             # and its page still has to know which panel says what.
             panel_lettering: list[tuple[str, list[dict[str, Any]]]] = []
-            if include_frame_descriptions:
+            # Graph dialogue table for resolving panel {id, lettering} refs.
+            dialogue_by_id: dict[str, Any] = {
+                item.dialogue_id: item for item in graph.dialogue
+            }
+            for item_dlg in extra_dialogue:
+                dialogue_by_id[item_dlg.dialogue_id] = item_dlg
+            if shot_frames:
                 for frame_index, shot in enumerate(shot_frames, start=1):
                     raw_frame_id = str(
                         shot.get("id")
@@ -2113,7 +2212,13 @@ def translate_stage3(
                         or f"{raw_beat_id}_{frame_index:03d}"
                     )
                     raw_event_id = str(shot.get("event_id") or "")
-                    frame_id = _safe_id(f"frame_{beat_id}_{raw_frame_id}", "frame_")
+                    # Keep comic panel ids stable (panel_page_…) for page maps.
+                    if raw_frame_id.startswith("panel_"):
+                        frame_id = _safe_id(raw_frame_id, "panel_")
+                    else:
+                        frame_id = _safe_id(
+                            f"frame_{beat_id}_{raw_frame_id}", "frame_"
+                        )
 
                     cast_blocking, prop_blocking, bound_from_shot = _frame_visibility(
                         shot, cast_ids=cast_ids, prop_ids=prop_ids
@@ -2242,8 +2347,24 @@ def translate_stage3(
                         cast_by_name=cast_by_name,
                         grid=grid,
                         index=beat_line_index,
+                        dialogue_by_id=dialogue_by_id,
                     )
                     panel_lettering.append((frame_id, frame_lettering))
+                    # Panel size/shape are part of comic blocking prose.
+                    panel_size = str(shot.get("size") or "").strip()
+                    panel_shape = str(shot.get("shape") or "").strip()
+                    image_prompt = str(
+                        shot.get("shot_description")
+                        or shot.get("description")
+                        or shot.get("composition")
+                        or ""
+                    ).strip()
+                    if panel_size or panel_shape:
+                        geom = ", ".join(bit for bit in (panel_size, panel_shape) if bit)
+                        if image_prompt and geom:
+                            image_prompt = f"{image_prompt} [{geom}]"
+                        elif geom:
+                            image_prompt = geom
                     beat_frames.append(
                         FrameNode(
                             frame_id=frame_id,
@@ -2270,7 +2391,7 @@ def translate_stage3(
                                 shot.get("time_of_day") or item.get("time_of_day") or ""
                             ).strip(),
                             atmosphere=frame_atmosphere,
-                            image_prompt=str(shot.get("shot_description") or "").strip(),
+                            image_prompt=image_prompt,
                         )
                     )
             frames.extend(beat_frames)
@@ -2290,6 +2411,7 @@ def translate_stage3(
                             cast_by_name=cast_by_name,
                             grid=grid,
                             index=beat_line_index,
+                            dialogue_by_id=dialogue_by_id,
                         ),
                     )
                     for event in events
