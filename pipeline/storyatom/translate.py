@@ -1339,13 +1339,20 @@ def _prop_nodes(world: dict[str, Any], entities: dict[str, Any]) -> list[PropNod
             continue
         raw_id = str(item.get("id") or "")
         detail = enrichment.get(raw_id) or {}
-        raw_states = detail.get("states") or (item.get("appearance") or {}).get("states") or []
+        appearance_bag = item.get("appearance")
+        raw_states = (
+            detail.get("states")
+            # v1.5 projects the prop's modes onto the prop itself.
+            or item.get("states")
+            or (appearance_bag if isinstance(appearance_bag, dict) else {}).get("states")
+            or []
+        )
         states = [
             EntityState(
                 state_id=_state_machine_id(state, index=index),
                 label=_state_display_name(state) or _state_machine_id(state, index=index),
                 description=str(state.get("appearance") or ""),
-                trigger=str(state.get("operation") or ""),
+                trigger=str(state.get("operation") or state.get("cause") or ""),
             )
             for index, state in enumerate(raw_states)
             if isinstance(state, dict)

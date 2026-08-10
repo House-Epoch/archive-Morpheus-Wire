@@ -581,14 +581,48 @@ def project_world(graph: dict[str, Any]) -> dict[str, Any]:
             loc_payload["interior"] = {"sub_locations": interior_subs}
         locations.append(loc_payload)
 
+    # v1.5 calls a prop's states "modes": the prop lists mode_ ids and each
+    # mode_ node carries name / appearance / cause plus a belongs_to edge.
+    # Dropping them left every prop stateless, and a stateless prop renders
+    # NOTHING -- _render_prop_state_grid returns early because a prop's single
+    # image IS its all-states grid -- so the Props tab had no art to show and
+    # the references gate skipped the prop check vacuously.
+    mode_nodes = {str(m.get("cid") or ""): m for m in _nodes_by_prefix(graph, "mode_")}
+    modes_by_prop: dict[str, list[dict[str, Any]]] = {}
+    for mode in mode_nodes.values():
+        owner = str(mode.get("prop_id") or "").strip() or _parent_from_edges(mode, graph)
+        if owner:
+            modes_by_prop.setdefault(owner, []).append(mode)
+
+    def _project_mode(mode: dict[str, Any]) -> dict[str, Any]:
+        cid = str(mode.get("cid") or mode.get("id") or "").strip()
+        projected = dict(mode)
+        projected["id"] = cid or str(mode.get("name") or "")
+        projected["state_id"] = projected["id"]
+        # translate reads `operation` for the state trigger; v1.5 says `cause`.
+        if not projected.get("operation"):
+            projected["operation"] = mode.get("cause") or ""
+        return projected
+
     props = []
     for item in _nodes_by_prefix(graph, "prop_"):
+        prop_cid = str(item.get("cid") or item.get("id") or "")
+        declared = [
+            mode_nodes[str(ref)]
+            for ref in (item.get("modes") or [])
+            if not isinstance(ref, dict) and str(ref) in mode_nodes
+        ]
+        declared.extend(
+            ref for ref in (item.get("modes") or []) if isinstance(ref, dict)
+        )
+        resolved = declared or modes_by_prop.get(prop_cid) or []
         props.append(
             {
-                "id": item.get("cid") or item.get("id"),
+                "id": prop_cid,
                 "name": item.get("name") or "",
                 "description": item.get("description") or "",
                 "function": item.get("function") or "",
+                "states": [_project_mode(mode) for mode in resolved],
             }
         )
     principles = []
