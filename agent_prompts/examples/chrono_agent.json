@@ -1,0 +1,94 @@
+{
+  "nodes": [
+    {
+      "cid": "lane_1",
+      "tags": {
+        "wave": "3",
+        "kind": "index",
+        "scope": "feature-length",
+        "authored_by": "chrono_agent"
+      },
+      "name": "the harbour week",
+      "relation": "present"
+    },
+    {
+      "cid": "lane_2",
+      "tags": {
+        "wave": "3",
+        "kind": "index",
+        "scope": "feature-length",
+        "authored_by": "chrono_agent"
+      },
+      "name": "the harbour war, twenty years prior",
+      "relation": "prior"
+    },
+    {
+      "cid": "chr_0031",
+      "tags": {
+        "wave": "3",
+        "kind": "index",
+        "scope": "feature-length",
+        "authored_by": "chrono_agent"
+      },
+      "lane": "lane_1",
+      "line": "cast_ren and xtr_dock_crew unload through the night at subloc_harbour_countinghouse",
+      "grain": "a change that advances a thread or discloses something",
+      "extent": [389, 428],
+      "participants": ["cast_ren", "xtr_dock_crew", "prop_crates", "subloc_harbour_countinghouse"],
+      "dialogue": ["dlg_0038", "dlg_0039", "dlg_0040", "dlg_0041"],
+      "lane_seq": 18
+    },
+    {
+      "cid": "chr_0032",
+      "tags": {
+        "wave": "3",
+        "kind": "index",
+        "scope": "feature-length",
+        "authored_by": "chrono_agent"
+      },
+      "lane": "lane_1",
+      "line": "cast_ren puts prop_ledger in front of cast_sett",
+      "grain": "a change that advances a thread or discloses something",
+      "extent": [429, 437],
+      "participants": ["cast_ren", "cast_sett", "prop_ledger", "subloc_harbour_countinghouse"],
+      "dialogue": ["dlg_0042"],
+      "lane_seq": 19
+    },
+    {
+      "cid": "chr_0033",
+      "tags": {
+        "wave": "3",
+        "kind": "index",
+        "scope": "feature-length",
+        "authored_by": "chrono_agent"
+      },
+      "lane": "lane_1",
+      "line": "cast_sett refuses to open prop_ledger",
+      "grain": "a change that advances a thread or discloses something",
+      "extent": [438, 451],
+      "participants": ["cast_ren", "cast_sett", "prop_ledger", "subloc_harbour_countinghouse"],
+      "dialogue": ["dlg_0043", "dlg_0044"],
+      "lane_seq": 20,
+      "grain_check": "at r0451 — 32 events over r0001–r0451, 451 / 32 = 14.1 rows/event"
+    },
+    {
+      "cid": "chr_0034",
+      "tags": {
+        "wave": "3",
+        "kind": "index",
+        "scope": "feature-length",
+        "authored_by": "chrono_agent"
+      },
+      "lane": "lane_2",
+      "line": "the west wall of loc_harbour comes down in the night and is not rebuilt",
+      "grain": "a change that advances a thread or discloses something",
+      "extent": [1204, 1219],
+      "participants": ["loc_harbour"],
+      "dialogue": [],
+      "lane_seq": 4,
+      "sweep_close": "last row examined r1219, the last row of the source · 87 events, no cap submitted · 180 / 13 = 13.8 rows/event over r0001–r0180 against 119 / 8 = 14.9 over r1100–r1219 · 0 rows unclaimed, kept as the sweep ran — every extent begins where the last one ended, and no range was reconstructed at the close"
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}

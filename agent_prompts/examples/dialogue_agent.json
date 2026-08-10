@@ -1,0 +1,136 @@
+{
+  "nodes": [
+    {
+      "cid": "dlg_0041",
+      "tags": {
+        "wave": "2.5",
+        "kind": "extract",
+        "scope": "full-feature",
+        "authored_by": "dialogue_agent"
+      },
+      "speaker": "cast_ren",
+      "addressee": ["cast_sett"],
+      "line": "It has been on the counter since the tide turned. Nobody is asking you to read it.",
+      "extent": [421, 424],
+      "mode": "quoted",
+      "attribution": "tagged",
+      "tone": "level, and deliberately so",
+      "delivery": "slow, finished, pitched under the noise from the quay rather than over it",
+      "overlaps": []
+    },
+    {
+      "cid": "dlg_0042",
+      "tags": {
+        "wave": "2.5",
+        "kind": "extract",
+        "scope": "full-feature",
+        "authored_by": "dialogue_agent"
+      },
+      "speaker": "cast_sett",
+      "addressee": ["cast_ren"],
+      "line": "Then leave it there.",
+      "extent": [429, 429],
+      "mode": "quoted",
+      "attribution": "alternation",
+      "tone": "clipped, and the first time in the scene he is short",
+      "delivery": "quiet, cut off at the end, said while already turning for the door",
+      "overlaps": []
+    },
+    {
+      "cid": "dlg_0043",
+      "tags": {
+        "wave": "2.5",
+        "kind": "extract",
+        "scope": "full-feature",
+        "authored_by": "dialogue_agent"
+      },
+      "speaker": "cast_ren",
+      "addressee": [],
+      "line": "He had kept the book for eleven years and had never once opened it in front of the man it was about.",
+      "extent": [431, 433],
+      "mode": "narration",
+      "voice_source": "selected",
+      "distance": "close",
+      "tense": "past, and it holds throughout",
+      "access": "Enters cast_ren freely — thought, memory, the reasons behind a silence. Never enters cast_sett, including the two scenes at r0891-r0940 and r1204-r1219 where Sett is the only person present and the prose stays outside his head.",
+      "attribution": "context",
+      "tone": "the same flatness he speaks with, turned inward",
+      "delivery": "unhurried, one clause laid after another"
+    },
+    {
+      "cid": "dlg_0044",
+      "tags": {
+        "wave": "2.5",
+        "kind": "extract",
+        "scope": "full-feature",
+        "authored_by": "dialogue_agent"
+      },
+      "speaker": "cast_sett",
+      "addressee": ["cast_ren"],
+      "line": "He told her the crossing would be closed by dark and that she should not wait for him at the stair.",
+      "extent": [438, 439],
+      "mode": "indirect",
+      "attribution": "tagged",
+      "tone": "flat, giving an instruction as though it were weather",
+      "delivery": "reported by the narrator; the words are the narrator's, the saying is his"
+    },
+    {
+      "cid": "dlg_0045",
+      "tags": {
+        "wave": "2.5",
+        "kind": "extract",
+        "scope": "full-feature",
+        "authored_by": "dialogue_agent"
+      },
+      "speaker": "xtr_ferryman",
+      "addressee": ["cast_ren", "cast_sett"],
+      "line": "The ferryman argued with them about the fare for most of the crossing.",
+      "extent": [452, 452],
+      "mode": "implied",
+      "attribution": "tagged",
+      "tone": "worn, an argument he has clearly had before",
+      "delivery": "no words given; the source reports the exchange and withholds it"
+    },
+    {
+      "cid": "dlg_0046",
+      "tags": {
+        "wave": "2.5",
+        "kind": "extract",
+        "scope": "full-feature",
+        "authored_by": "dialogue_agent"
+      },
+      "speaker_gap": {"expression": "an old shopkeeper", "first_seen": "r0459"},
+      "addressee": ["crd_quay_morning"],
+      "line": "An old shopkeeper shouted that running would not make the tide turn twice.",
+      "extent": [459, 460],
+      "mode": "indirect",
+      "attribution": "tagged",
+      "tone": "dry, addressed to nobody in particular",
+      "delivery": "shouted down the length of the quay, over the crowd"
+    },
+    {
+      "cid": "dlg_0047",
+      "tags": {
+        "wave": "2.5",
+        "kind": "extract",
+        "scope": "full-feature",
+        "authored_by": "dialogue_agent"
+      },
+      "speaker_gap": {"expression": "someone at the back of the crowd", "first_seen": "r0463"},
+      "addressee": ["cast_ren"],
+      "line": "Someone at the back asked her to bring the ledger back whole.",
+      "extent": [463, 463],
+      "mode": "indirect",
+      "attribution": "unnamed",
+      "tone": "half a joke and half not",
+      "delivery": "called out from behind her, unlocated"
+    }
+  ],
+  "edges": [],
+  "coverage": {
+    "last_row_examined": "r1503",
+    "source_last_row": "r1503",
+    "silent": ["r0140-r0176", "r1276-r1312"]
+  },
+  "has_more": false
+}

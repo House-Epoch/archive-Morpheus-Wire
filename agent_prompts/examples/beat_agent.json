@@ -1,0 +1,164 @@
+{
+  "nodes": [
+    {
+      "cid": "beat_scene_0012_0002",
+      "tags": {
+        "wave": "5",
+        "kind": "compose",
+        "scope": "full-feature",
+        "authored_by": "beat_agent"
+      },
+      "scene_id": "scene_0012",
+      "delivery_order": 2,
+      "intent": "Ren crosses the yard to the counting house — transit, not a turn.",
+      "source_events": ["chr_0030"],
+      "events": ["evt_beat_scene_0012_0002_0001"],
+      "dialogue": [],
+      "cast_present": ["cast_ren"],
+      "movements": ["mov_chr_0030_0001"],
+      "turn": false,
+      "edges": [
+        {"to": "scene_0012", "type": "belongs_to"},
+        {"to": "chr_0030", "type": "cites", "evidence": "the walk across the yard", "span": [400, 411]}
+      ]
+    },
+    {
+      "cid": "evt_beat_scene_0012_0002_0001",
+      "tags": {
+        "wave": "5",
+        "kind": "compose",
+        "scope": "full-feature",
+        "authored_by": "beat_agent"
+      },
+      "delivery_order": 1,
+      "description": "Ren walks the yard with the ledger under his arm and reaches the counting-house steps.",
+      "cast_age_state": "cast_ren at age_ren_grown in state_ren_walked_the_sea_wall",
+      "prop_state": "prop_ledger in mode_ledger_shut",
+      "location": "loc_harbour_front",
+      "motion_phase": "mov_chr_0030_0001 execution",
+      "dialogue": [],
+      "disclosure": "nothing new; he is going in",
+      "edges": [{"to": "beat_scene_0012_0002", "type": "belongs_to"}]
+    },
+    {
+      "cid": "beat_scene_0012_0003",
+      "tags": {
+        "wave": "5",
+        "kind": "compose",
+        "scope": "full-feature",
+        "authored_by": "beat_agent"
+      },
+      "scene_id": "scene_0012",
+      "delivery_order": 3,
+      "intent": "Sett is given the chance to take the ledger back, and does not take it.",
+      "source_events": ["chr_0031", "chr_0032"],
+      "events": ["evt_beat_scene_0012_0003_0001", "evt_beat_scene_0012_0003_0002", "evt_beat_scene_0012_0003_0003", "evt_beat_scene_0012_0003_0004", "evt_beat_scene_0012_0003_0005"],
+      "dialogue": ["dlgx_chr_0031_0001", "dlg_0042"],
+      "cast_present": ["cast_ren", "cast_sett", "xtr_clerk_2"],
+      "movements": ["mov_chr_0031_0001"],
+      "turn": true,
+      "edges": [
+        {"to": "scene_0012", "type": "belongs_to"},
+        {
+          "to": "chr_0031",
+          "type": "cites",
+          "evidence": "the ledger is set down and the hand stays on it",
+          "span": [412, 428]
+        },
+        {"to": "chr_0032", "type": "cites", "evidence": "the refusal", "span": [429, 437]}
+      ]
+    },
+    {
+      "cid": "evt_beat_scene_0012_0003_0001",
+      "tags": {
+        "wave": "5",
+        "kind": "compose",
+        "scope": "full-feature",
+        "authored_by": "beat_agent"
+      },
+      "delivery_order": 1,
+      "description": "The ledger comes down on the counter and the hand does not leave it.",
+      "cast_age_state": "cast_ren at age_ren_grown in state_ren_walked_the_sea_wall",
+      "prop_state": "prop_ledger in mode_ledger_shut",
+      "location": "subloc_harbour_countinghouse",
+      "motion_phase": "mov_chr_0031_0001 anticipation",
+      "dialogue": ["dlgx_chr_0031_0001"],
+      "disclosure": "the debt is being called in tonight, not at the end of the season",
+      "edges": [{"to": "beat_scene_0012_0003", "type": "belongs_to"}]
+    },
+    {
+      "cid": "evt_beat_scene_0012_0003_0002",
+      "tags": {
+        "wave": "5",
+        "kind": "compose",
+        "scope": "full-feature",
+        "authored_by": "beat_agent"
+      },
+      "delivery_order": 2,
+      "description": "Sett looks at the ledger, then away, and puts both hands flat on the counter.",
+      "cast_age_state": "cast_sett at age_sett_grown in state_sett_good_coat",
+      "prop_state": "prop_ledger in mode_ledger_shut",
+      "location": "subloc_harbour_countinghouse",
+      "motion_phase": "mov_chr_0031_0001 aftermath",
+      "dialogue": ["dlg_0042"],
+      "disclosure": "nothing new; it lands what the instant before it set up",
+      "edges": [{"to": "beat_scene_0012_0003", "type": "belongs_to"}]
+    },
+    {
+      "cid": "evt_beat_scene_0012_0003_0003",
+      "tags": {
+        "wave": "5",
+        "kind": "compose",
+        "scope": "full-feature",
+        "authored_by": "beat_agent"
+      },
+      "delivery_order": 3,
+      "description": "Ren lifts his hand off the ledger and leaves it lying between them, still shut.",
+      "cast_age_state": "cast_ren at age_ren_grown in state_ren_walked_the_sea_wall",
+      "prop_state": "prop_ledger in mode_ledger_shut",
+      "location": "subloc_harbour_countinghouse",
+      "motion_phase": "mov_chr_0031_0001 aftermath",
+      "dialogue": [],
+      "disclosure": "the offer stays open and nobody takes it",
+      "edges": [{"to": "beat_scene_0012_0003", "type": "belongs_to"}]
+    },
+    {
+      "cid": "evt_beat_scene_0012_0003_0004",
+      "tags": {
+        "wave": "5",
+        "kind": "compose",
+        "scope": "full-feature",
+        "authored_by": "beat_agent"
+      },
+      "delivery_order": 4,
+      "description": "Sett straightens off the counter and steps back from the ledger without having touched it.",
+      "cast_age_state": "cast_sett at age_sett_grown in state_sett_good_coat",
+      "prop_state": "prop_ledger in mode_ledger_shut",
+      "location": "subloc_harbour_countinghouse",
+      "motion_phase": "mov_chr_0031_0001 aftermath",
+      "dialogue": [],
+      "disclosure": "the refusal is not a hesitation; he is not going to reach for it",
+      "edges": [{"to": "beat_scene_0012_0003", "type": "belongs_to"}]
+    },
+    {
+      "cid": "evt_beat_scene_0012_0003_0005",
+      "tags": {
+        "wave": "5",
+        "kind": "compose",
+        "scope": "full-feature",
+        "authored_by": "beat_agent"
+      },
+      "delivery_order": 5,
+      "description": "Sett turns for the door, leaving the ledger on the counter between them.",
+      "cast_age_state": "cast_sett at age_sett_grown in state_sett_good_coat",
+      "prop_state": "prop_ledger in mode_ledger_shut",
+      "location": "subloc_harbour_countinghouse",
+      "motion_phase": "mov_chr_0031_0001 aftermath",
+      "dialogue": [],
+      "disclosure": "nothing new; it is the refusal carried out of the room",
+      "edges": [{"to": "beat_scene_0012_0003", "type": "belongs_to"}]
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}

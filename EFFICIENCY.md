@@ -3,6 +3,78 @@
 Where this pipeline spends, what the spend buys, and which of it is recoverable without
 giving up a single field of the knowledge web.
 
+> [!important] v1.5 · the caching design was inert until 2026-08-08, and nothing said so
+> **Measured**, on wave 1 of a 1,503-row source, live against xAI. See
+> "The conversation id" below. Everything after §0 describes v1's phase pipeline and is
+> retained as the record of how these measurements are made; the pipeline it measures has
+> been replaced by waves.
+
+---
+
+## §0 · The conversation id — measured
+
+v1.5's entire cost argument is that a wave is one cached payload: segments 1–6 are
+byte-identical for every agent in the wave, so six lenses cost one cache write and five
+cheap reads instead of six full reads. Assembly delivered that correctly — the
+`shared_prefix_hash` over segments 1–6 was byte-identical across all four wave-1 agents on
+the first live run.
+
+The provider cached none of it.
+
+| wave 1 · 27k-token prefix | cached in | cached % | cost |
+|---|---|---|---|
+| `aesthetic_agent` (priming call) | 192 | 0.7% | $0.0353 |
+| `visuals_agent` | 192 | 0.7% | $0.0357 |
+| `cultures_agent` | 192 | 0.7% | $0.0359 |
+| `species_agent` | 192 | 0.7% | $0.0360 |
+
+192 tokens is the generic system message. xAI was caching that and nothing else, so every
+agent paid full price for the source — which is precisely the failure the payload order was
+designed to prevent, arriving through a door the design never looked at.
+
+`OpenAICompatClient` has always sent `x-grok-conv-id` when given a `conv_id`, and
+`ClientPool` accepted one. Nothing passed it. The single call site built `ClientPool(cfg)`,
+so the id was `None` and the header was never sent.
+
+Same four calls, same payloads, one line changed:
+
+| wave 1 · with `conv_id` | cached in | cached % | cost | change |
+|---|---|---|---|---|
+| `aesthetic_agent` (priming call) | 192 | 0.7% | $0.0356 | — |
+| `visuals_agent` | 22,144 | **81%** | **$0.0122** | **−66%** |
+| `species_agent` | 22,144 | **81%** | **$0.0124** | **−66%** |
+| `cultures_agent` | 16,576 | **61%** | **$0.0187** | −48% |
+
+The priming call is correctly uncached: it is the call that *writes* the cache. That is the
+whole reason the runner primes before opening a fan-out.
+
+**Why it survived six agents, a contract and 496 tests.** The failure is invisible
+everywhere except the invoice. The answers are identical, the artifacts are identical, the
+prefix hashes match and every assertion about them passes — the only difference is what it
+cost, and nothing was reading that. It is the exact shape this document was written to
+catch, which is why it is at the top of it.
+
+**Why `conv_id` is now a required argument.** A default of `None` made the most expensive
+mistake in the system the easiest one to make, and made it silently. `ClientPool` raises
+without one, and `tests/test_llm_client.py::ConvIdIsRequiredTests` holds the line. Making
+the failure inexpressible rather than discouraged is the same move as the comic's ten fixed
+tilings, one layer down.
+
+**The id is per project, not per run.** Every wave of every re-run shares one source
+segment, so a fresh id per run would discard the largest cached block in the system on the
+first call of every wave.
+
+### Still on the table
+
+61% on the third call versus 81% on the second is not yet explained — eviction, ordering, or
+a genuine payload difference. And 81% is not the ceiling: the theoretical maximum is
+everything above segment 7, which is ~95% of a wave-1 payload. v1 put run-stable text in the
+**system** message and only per-call directives in the user turn; v1.5 puts segment 1 in
+system and 2–10 in user. Moving segments 2–6 into the system message would keep the design's
+ordering intact while matching how the provider appears to key its cache. **Projected**, not
+measured — and worth measuring, because it is the difference between 81% and ~95% on every
+call in the system.
+
 Everything marked **measured** was produced by a script in this repo against files in this
 repo. Everything marked **projected** is a design argument that has not been run yet, and
 says so. The distinction is the point: a cost claim nobody can check is a cost claim

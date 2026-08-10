@@ -1,0 +1,27 @@
+{
+  "nodes": [
+    {
+      "cid": "lore_the_wall",
+      "tags": {
+        "wave": "3",
+        "kind": "interpret",
+        "scope": "full-feature",
+        "authored_by": "lore_agent"
+      },
+      "name": "the night the west wall came down",
+      "account": "Twenty years before the piece opens, forty feet of the west sea wall went in a single night tide. Nobody was on it. What the wall had done was keep the spring tides off the back of the quay, and once it was gone the water came over at the 300 bearing four or five times a year, which is why the channel behind the rings was cut and why every building in the row now has its green tide-line four feet up instead of two. The Company put the repair to the town and the town put it back to the Company, and between the two of them it has stood open for twenty years. That is the whole of it as fact. As account it is not settled: the Company holds that the wall was undermined by the channel dredging the town paid for, and the town holds that the Company let the wall go so that no vessel could ever be brought through without a pilot who knew where the new water ran. Both versions are in the source, spoken by people with reason to say them, and the piece never adjudicates. What everyone agrees on is that the Company's right over the channel has been worth more every year since.",
+      "touches": ["loc_harbour", "fac_pilots_company", "cast_sett", "cul_harbour_idiom"],
+      "residue": "The forty feet of rubble at the foot of the west wall, which is drawn in every exterior. The channel cut behind the quay rings. The green tide-line at four feet on every building in the row, and the second, older line at two feet still visible under it.",
+      "era": "twenty years back, in the source's own reckoning — always given as \"before the wall\" or \"since the wall\", never as a year",
+      "constraints": [
+        "no vessel comes through the channel without a Company pilot, and the source never shows one trying",
+        "the town cannot raise the money to rebuild and says so twice"
+      ],
+      "evidence": ["dlg_0088", "dlg_0089", "r1204-r1219", "r0891-r0902"],
+      "kind": "stated",
+      "contested": "Two accounts, both spoken by interested parties, and the piece refuses to say which. The audience holds a dispute rather than a fact, and that is the point of it."
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}

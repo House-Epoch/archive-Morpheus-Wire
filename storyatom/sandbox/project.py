@@ -10,8 +10,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from storyatom.policy import resolve_policy
 from storyatom.sandbox import paths as P
+from storyatom.waves.spec import WAVE_ORDER
 
 
 def _slug(name: str) -> str:
@@ -43,7 +43,13 @@ class SandboxProject:
         *,
         creative_freedom: str = "balanced",
         scope: str = "full-feature",
-        ordered_phases: list[str] | None = None,
+        # This project's DEFAULT frame budget, for the invocations that name
+        # none. Zero means no budget, which is what every project had before the
+        # knob existed. It is a default and not the answer: one project holds
+        # every medium over one shared spine, so the budget that governs a run is
+        # the one that run was invoked with — see `cli._resolve_policy`.
+        frame_budget: int = 0,
+        waves: list[str] | None = None,
         project_id: str | None = None,
     ) -> "SandboxProject":
         sandbox_root = sandbox_root.resolve()
@@ -60,15 +66,18 @@ class SandboxProject:
                 "project_id": pid,
                 "name": name,
                 "status": "created",
-                "phase": "intake",
+                "phase": "0",
                 "progress_pct": 0,
                 "creative_freedom": creative_freedom,
                 "scope": scope,
-                # Each scope declares the pipeline its form needs. Hardcoding the
-                # film plan here stamped every comic and trailer with
-                # `scenes>beats>frames` at intake, so status and the UI reported
-                # a pipeline the run would never execute.
-                "ordered_phases": ordered_phases or list(resolve_policy(creative_freedom, scope).scope.phase_plan),
+                "frame_budget": int(frame_budget or 0),
+                # The wave order, not a per-scope plan. Where a scope branches —
+                # the exclusive wave-4 agent, the wave 5 a trailer skips, the
+                # wave a STRICT tier does not call — the branch is resolved by
+                # `waves.spec.agents_for` at dispatch, so a plan written here
+                # would be a second answer that goes stale the moment the roster
+                # changes.
+                "waves": waves or list(WAVE_ORDER),
                 "created_at": _now(),
                 "updated_at": _now(),
                 "error": None,
@@ -152,27 +161,20 @@ class SandboxProject:
                     "creative_freedom": status.get("creative_freedom"),
                     "scope": status.get("scope"),
                     "updated_at": status.get("updated_at"),
-                    "has_graph": (path / "graph" / "project_graph.json").is_file()
-                    or (path / "graph" / "story_atom.json").is_file(),
-                    "has_wiki": (path / "wiki" / "project_wiki.pdf").is_file(),
+                    # One graph file under one name. v1 wrote it twice so the
+                    # plan's word and the code's word could both be right, and
+                    # two files that are supposed to be identical are two files
+                    # that can disagree.
+                    "has_graph": (path / P.PROJECT_GRAPH).is_file(),
+                    "has_map": (path / P.MAP_DIR).is_dir()
+                    and any((path / P.MAP_DIR).iterdir()),
+                    "has_wiki": (path / P.PROJECT_WIKI_PDF).is_file(),
                 }
             )
         return rows
 
     def _ensure_layout(self) -> None:
-        for rel in (
-            P.INTAKE_RAW,
-            P.SOURCE_ASSETS,
-            "agents",
-            "graph",
-            "wiki",
-            *P.PHASE_DIRS.values(),
-            f"{P.PHASE_DIRS['enrich']}/cast",
-            f"{P.PHASE_DIRS['enrich']}/locations",
-            f"{P.PHASE_DIRS['enrich']}/props",
-            f"{P.PHASE_DIRS['beats']}/by_scene",
-            f"{P.PHASE_DIRS['frames']}/by_event",
-        ):
+        for rel in P.SANDBOX_DIRS:
             (self.root / rel).mkdir(parents=True, exist_ok=True)
 
     def resolve(self, rel: str) -> Path:

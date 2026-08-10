@@ -381,5 +381,382 @@ class ReportTests(unittest.TestCase):
         self.assertTrue(any(r["sku"] == "tool.web_search" for r in snap["invoice_sku_totals"]))
 
 
+class WaveAgentRollupTests(unittest.TestCase):
+    """`by_wave`, `by_agent` and the nested `by_wave_agent` — the invoice read
+    the way the pipeline is run rather than the way the provider bills."""
+
+    @staticmethod
+    def _ledger_call(agent, wave, *, prompt=100_000, cached=40_000, completion=10_000):
+        """The shape `cli._record_usage` writes: agent in `role`, wave in meta."""
+        return {
+            "role": agent,
+            "provider": "xai",
+            "model": "grok-4.3",
+            "usage_raw": {
+                "prompt_tokens": prompt,
+                "completion_tokens": completion,
+                "prompt_tokens_details": {"cached_tokens": cached},
+            },
+            "request_meta": {"wave": wave},
+        }
+
+    @staticmethod
+    def _runner_call(agent, wave, *, prompt=1000, cached=800, completion=100):
+        """The shape `agents.runner` stamps: agent and wave on the record."""
+        return {
+            "agent": agent,
+            "wave": wave,
+            "role": agent,
+            "provider": "deepseek",
+            "model": "deepseek-v4-flash",
+            "usage_raw": {
+                "prompt_tokens": prompt,
+                "completion_tokens": completion,
+                "prompt_cache_hit_tokens": cached,
+                "prompt_cache_miss_tokens": prompt - cached,
+            },
+        }
+
+    def test_waves_sort_in_pipeline_order(self):
+        from storyatom.waves.spec import WAVE_ORDER
+
+        p = _table()
+        # Fed deliberately out of order.
+        calls = [
+            self._ledger_call("dlgx_agent", "3.2"),
+            self._ledger_call("chrono_agent", "3"),
+            self._ledger_call("dialogue_agent", "2.5"),
+            self._ledger_call("cast_agent", "2"),
+            self._ledger_call("aesthetic_agent", "1"),
+            self._ledger_call("frame_agent", "6"),
+        ]
+        report = build_usage_report(calls, pricing=p)
+        order = list(report["by_wave"])
+        self.assertEqual(order, ["1", "2", "2.5", "3", "3.2", "6"])
+        # 2.5 lands between 2 and 3, where the pipeline runs it.
+        self.assertLess(order.index("2"), order.index("2.5"))
+        self.assertLess(order.index("2.5"), order.index("3"))
+        self.assertEqual(list(report["by_wave_agent"]), order)
+        # The order is WAVE_ORDER's, not one this table reproduces by luck.
+        self.assertEqual(order, [w for w in WAVE_ORDER if w in set(order)])
+
+    def test_wave_order_comes_from_the_roster_not_from_the_text(self):
+        p = _table()
+        # "2.7" is not a wave. Sorted as text it belongs between 2.5 and 3;
+        # ordered by the pipeline it is unplaceable and goes last, which is how
+        # you can see that the column is not being sorted as strings.
+        calls = [
+            self._ledger_call("chrono_agent", "3"),
+            self._ledger_call("dialogue_agent", "2.5"),
+            {"role": "ghost_agent", "provider": "xai", "model": "grok-4.3",
+             "usage_raw": {"prompt_tokens": 10, "completion_tokens": 1},
+             "request_meta": {"wave": "2.7"}},
+        ]
+        order = list(build_usage_report(calls, pricing=p)["by_wave"])
+        self.assertEqual(order, ["2.5", "3", "2.7"])
+        self.assertNotEqual(order, sorted(order))
+
+    def test_unknown_wave_sorts_last_and_is_not_dropped(self):
+        p = _table()
+        calls = [
+            {"role": "mystery_agent", "provider": "xai", "model": "grok-4.3",
+             "usage_raw": {"prompt_tokens": 10, "completion_tokens": 1}},
+            self._ledger_call("aesthetic_agent", "1"),
+        ]
+        report = build_usage_report(calls, pricing=p)
+        self.assertEqual(list(report["by_wave"]), ["1", "unknown"])
+        self.assertEqual(report["by_wave"]["unknown"]["calls"], 1)
+
+    def test_wave_read_from_the_roster_when_the_record_has_none(self):
+        p = _table()
+        # No `wave` anywhere — the roster knows cast_agent runs at wave 2.
+        calls = [
+            {"role": "cast_agent", "provider": "xai", "model": "grok-4.3",
+             "usage_raw": {"prompt_tokens": 100, "completion_tokens": 10}}
+        ]
+        report = build_usage_report(calls, pricing=p)
+        self.assertEqual(list(report["by_wave"]), ["2"])
+        self.assertEqual(report["by_agent"]["cast_agent"]["wave"], "2")
+
+    def test_agents_inside_a_wave_are_in_roster_order(self):
+        p = _table()
+        calls = [
+            self._ledger_call("cultures_agent", "1"),
+            self._ledger_call("visuals_agent", "1"),
+            self._ledger_call("aesthetic_agent", "1"),
+        ]
+        report = build_usage_report(calls, pricing=p)
+        names = list(report["by_wave_agent"]["1"]["agents"])
+        # Roster order, not alphabetical (which would put cultures first).
+        self.assertEqual(names, ["aesthetic_agent", "visuals_agent", "cultures_agent"])
+
+    def test_fanout_agent_call_count(self):
+        p = _table()
+        # frame_agent is one call per chunk and there are hundreds of chunks;
+        # the count is what makes the cost beside it readable.
+        calls = [self._runner_call("frame_agent", "6") for _ in range(217)]
+        calls.append(self._ledger_call("blocking_agent", "7"))
+        report = build_usage_report(calls, pricing=p)
+
+        self.assertEqual(report["by_agent"]["frame_agent"]["calls"], 217)
+        self.assertEqual(report["by_agent"]["frame_agent"]["wave"], "6")
+        self.assertEqual(report["by_wave"]["6"]["calls"], 217)
+        self.assertEqual(
+            report["by_wave_agent"]["6"]["agents"]["frame_agent"]["calls"], 217
+        )
+        self.assertEqual(report["by_wave_agent"]["6"]["subtotal"]["calls"], 217)
+        self.assertEqual(report["totals"]["calls"], 218)
+        self.assertEqual(report["by_agent"]["frame_agent"]["input_tokens"], 217 * 1000)
+
+    def test_wave_subtotals_sum_to_the_grand_total(self):
+        p = _table()
+        calls = [
+            self._ledger_call("aesthetic_agent", "1"),
+            self._ledger_call("visuals_agent", "1"),
+            self._ledger_call("cast_agent", "2"),
+            self._ledger_call("dialogue_agent", "2.5"),
+            *[self._runner_call("frame_agent", "6") for _ in range(12)],
+            self._runner_call("sfx_agent", "7"),
+        ]
+        report = build_usage_report(calls, pricing=p)
+        grand = report["totals"]["total_cost_usd"]
+
+        wave_sum = sum(
+            float(s["subtotal"]["total_cost_usd"])
+            for s in report["by_wave_agent"].values()
+        )
+        self.assertAlmostEqual(wave_sum, grand, places=6)
+        self.assertAlmostEqual(
+            wave_sum, float(report["invoice"]["grand_total_usd"]), places=6
+        )
+
+        agent_sum = sum(float(b["total_cost_usd"]) for b in report["by_agent"].values())
+        self.assertAlmostEqual(agent_sum, grand, places=6)
+
+        # Each wave's own rows sum to its subtotal, and its calls to its count.
+        for wave, section in report["by_wave_agent"].items():
+            rows = section["agents"].values()
+            self.assertAlmostEqual(
+                sum(float(r["total_cost_usd"]) for r in rows),
+                float(section["subtotal"]["total_cost_usd"]),
+                places=6,
+            )
+            self.assertEqual(
+                sum(int(r["calls"]) for r in rows), int(section["subtotal"]["calls"])
+            )
+            self.assertEqual(section["subtotal"], report["by_wave"][wave])
+
+        self.assertEqual(
+            sum(int(b["calls"]) for b in report["by_wave"].values()),
+            report["totals"]["calls"],
+        )
+
+    def test_cached_share_is_computed_per_agent_and_per_wave(self):
+        p = _table()
+        calls = [
+            # 40k of 100k cached — the prefix mostly held.
+            self._ledger_call("aesthetic_agent", "1", prompt=100_000, cached=40_000),
+            # Nothing cached: this is the shape of a broken prefix.
+            self._ledger_call("visuals_agent", "1", prompt=100_000, cached=0),
+        ]
+        report = build_usage_report(calls, pricing=p)
+
+        self.assertEqual(report["by_agent"]["aesthetic_agent"]["cached_input_share"], 0.4)
+        self.assertEqual(report["by_agent"]["visuals_agent"]["cached_input_share"], 0.0)
+        # The wave pools both: 40k cached of 200k input.
+        self.assertEqual(report["by_wave"]["1"]["cached_input_share"], 0.2)
+        self.assertEqual(
+            report["by_wave_agent"]["1"]["subtotal"]["cached_input_share"], 0.2
+        )
+        self.assertEqual(report["totals"]["cached_input_share"], 0.2)
+
+        # Share is hit / input, and input carries the hit — not hit / miss.
+        agent = report["by_agent"]["aesthetic_agent"]
+        self.assertEqual(agent["cache_hit_tokens"], 40_000)
+        self.assertEqual(agent["input_tokens"], 100_000)
+
+    def test_cached_share_of_a_zero_token_call_is_zero_not_a_divide(self):
+        p = _table()
+        calls = [self._ledger_call("cast_agent", "2", prompt=0, cached=0, completion=0)]
+        report = build_usage_report(calls, pricing=p)
+        self.assertEqual(report["by_wave"]["2"]["cached_input_share"], 0.0)
+
+    def test_every_pre_existing_key_survives(self):
+        p = _table()
+        calls = [
+            self._ledger_call("aesthetic_agent", "1"),
+            self._runner_call("frame_agent", "6"),
+        ]
+        report = build_usage_report(calls, pricing=p)
+
+        for key in (
+            "format",
+            "updated_at",
+            "pricing",
+            "calls",
+            "totals",
+            "by_provider",
+            "by_model",
+            "by_role",
+            "invoice",
+        ):
+            self.assertIn(key, report)
+        self.assertEqual(report["format"], "storyatom.usage/v4")
+
+        for key in (
+            "calls",
+            "input_tokens",
+            "output_tokens",
+            "total_tokens",
+            "cache_hit_tokens",
+            "cache_miss_tokens",
+            "reasoning_tokens",
+            "image_tokens",
+            "input_cost_usd",
+            "output_cost_usd",
+            "reasoning_cost_usd",
+            "tool_cost_usd",
+            "total_cost_usd",
+            "currency",
+            "calls_with_cache_fields",
+            "calls_without_cache_fields",
+            "invoice_total_usd",
+            "invoice_line_count",
+            "invoice_sku_count",
+        ):
+            self.assertIn(key, report["totals"])
+
+        for store in ("by_provider", "by_model", "by_role"):
+            for bucketed in report[store].values():
+                for key in (
+                    "calls",
+                    "input_tokens",
+                    "output_tokens",
+                    "total_tokens",
+                    "cache_hit_tokens",
+                    "cache_miss_tokens",
+                    "reasoning_tokens",
+                    "input_cost_usd",
+                    "output_cost_usd",
+                    "tool_cost_usd",
+                    "total_cost_usd",
+                ):
+                    self.assertIn(key, bucketed)
+
+        # by_role still reads as by-agent, as the ledger comment says it does.
+        self.assertIn("aesthetic_agent", report["by_role"])
+        for key in ("currency", "line_count", "grand_total_usd", "lines", "by_sku",
+                    "sku_totals", "by_category"):
+            self.assertIn(key, report["invoice"])
+
+    def test_rollups_survive_a_rebuild_of_the_report(self):
+        p = _table()
+        calls = [
+            self._ledger_call("aesthetic_agent", "1"),
+            *[self._runner_call("frame_agent", "6") for _ in range(5)],
+        ]
+        first = build_usage_report(calls, pricing=p)
+        # usage.json stores the priced calls; --recompute reads those back.
+        second = build_usage_report(first["calls"], pricing=p)
+        self.assertEqual(list(second["by_wave"]), list(first["by_wave"]))
+        self.assertEqual(second["by_agent"]["frame_agent"]["calls"], 5)
+        self.assertEqual(second["by_agent"]["frame_agent"]["wave"], "6")
+        self.assertEqual(
+            second["totals"]["total_cost_usd"], first["totals"]["total_cost_usd"]
+        )
+
+    def test_table_prints_waves_in_order_with_counts_and_cached_share(self):
+        from storyatom.usage.calculator import format_wave_agent_table
+
+        p = _table()
+        calls = [
+            self._ledger_call("dialogue_agent", "2.5"),
+            self._ledger_call("cast_agent", "2"),
+            *[self._runner_call("frame_agent", "6") for _ in range(30)],
+        ]
+        report = build_usage_report(calls, pricing=p)
+        text = "\n".join(format_wave_agent_table(report))
+
+        self.assertIn("wave 2 subtotal", text)
+        self.assertIn("wave 2.5 subtotal", text)
+        self.assertIn("GRAND TOTAL", text)
+        self.assertIn("CACHED%", text)
+        self.assertLess(text.index("wave 2\n"), text.index("wave 2.5\n"))
+        self.assertLess(text.index("wave 2.5\n"), text.index("wave 6\n"))
+        # The fan-out count is on the agent's own row.
+        frame_row = next(ln for ln in text.splitlines() if "frame_agent" in ln)
+        self.assertIn("30", frame_row)
+        self.assertIn("80.0%", frame_row)
+
+    def test_table_says_so_when_there_is_nothing_to_show(self):
+        from storyatom.usage.calculator import format_wave_agent_table
+
+        text = "\n".join(format_wave_agent_table(build_usage_report([], pricing=_table())))
+        self.assertIn("no wave usage recorded", text)
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+class PublishedRatesTests(unittest.TestCase):
+    """The invoice is only worth reading if these numbers are the real ones.
+
+    Verified 2026-08-09 against docs.x.ai/docs/models and
+    api-docs.deepseek.com/quick_start/pricing. If a provider moves a price these
+    fail, which is the point — a stale rate produces an invoice that balances
+    against itself and is wrong, and nothing else in the system would notice.
+    """
+
+    def test_grok_4_3_matches_the_published_card(self) -> None:
+        from storyatom.usage.pricing import GrokRates
+
+        r = GrokRates.from_env("grok-4.3")
+        self.assertEqual(
+            (r.short_input_per_1m, r.short_cached_input_per_1m, r.short_output_per_1m),
+            (1.25, 0.20, 2.50),
+        )
+        self.assertEqual(
+            (r.long_input_per_1m, r.long_cached_input_per_1m, r.long_output_per_1m),
+            (2.50, 0.40, 5.00),
+        )
+        self.assertEqual(r.long_context_threshold, 200_000)
+
+    def test_grok_4_5_is_priced_as_itself(self) -> None:
+        # The regression this table exists for: 4.5 costs 60% more than 4.3 and
+        # a shared rate set would bill it as 4.3 with nothing to say so.
+        from storyatom.usage.pricing import GrokRates
+
+        r = GrokRates.from_env("grok-4.5")
+        self.assertEqual(
+            (r.short_input_per_1m, r.short_cached_input_per_1m, r.short_output_per_1m),
+            (2.00, 0.30, 6.00),
+        )
+        self.assertEqual(
+            (r.long_input_per_1m, r.long_cached_input_per_1m, r.long_output_per_1m),
+            (4.00, 0.60, 12.00),
+        )
+        self.assertNotEqual(r.short_input_per_1m, GrokRates.from_env("grok-4.3").short_input_per_1m)
+
+    def test_deepseek_models_are_priced_apart(self) -> None:
+        from storyatom.usage.pricing import DeepSeekRates
+
+        flash = DeepSeekRates.from_env("deepseek-v4-flash")
+        pro = DeepSeekRates.from_env("deepseek-v4-pro")
+        self.assertEqual(
+            (flash.cache_hit_input_per_1m, flash.cache_miss_input_per_1m, flash.output_per_1m),
+            (0.0028, 0.14, 0.28),
+        )
+        self.assertEqual(
+            (pro.cache_hit_input_per_1m, pro.cache_miss_input_per_1m, pro.output_per_1m),
+            (0.003625, 0.435, 0.87),
+        )
+
+    def test_an_unpriced_model_refuses_rather_than_borrowing(self) -> None:
+        from storyatom.usage.pricing import DeepSeekRates, GrokRates, UnknownModelPrice
+
+        for cls, bad in ((GrokRates, "grok-5"), (DeepSeekRates, "deepseek-v5")):
+            with self.subTest(model=bad):
+                with self.assertRaises(UnknownModelPrice) as caught:
+                    cls.from_env(bad)
+                self.assertIn(bad, str(caught.exception))

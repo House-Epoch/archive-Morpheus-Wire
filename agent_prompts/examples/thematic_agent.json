@@ -1,0 +1,35 @@
+{
+  "nodes": [
+    {
+      "cid": "thm_ledger_debt",
+      "tags": {
+        "wave": "3",
+        "kind": "interpret",
+        "scope": "full-feature",
+        "authored_by": "thematic_agent"
+      },
+      "name": "keeping count is not the same as collecting",
+      "statement": "The piece argues that an exact record is a kind of care and that acting on it is a kind of violence, and it refuses to say that either one is the honest thing. Ren's eleven years of accounts are the most attentive thing anyone in the story does for anyone else, and the moment he could act on them is the moment the attention turns into a weapon. The story does not resolve this. It ends with the book shut on the counter and both readings still live: that he spared the man, and that he wasted eleven years.",
+      "showcases": [
+        {
+          "extent": [412, 428],
+          "how": "States it. The book comes down on the counter and the hand stays on it — the record is present, exact and physically between them, and it is doing nothing except being present.",
+          "carriers": ["cast_ren", "cast_sett", "prop_ledger", "dlg_0041"]
+        },
+        {
+          "extent": [429, 437],
+          "how": "Tests it. Sett tells him to leave it there, which is the only moment anybody says out loud that the record could be acted on, and Ren does exactly that and it costs him the scene.",
+          "carriers": ["cast_sett", "prop_ledger", "dlg_0042"]
+        },
+        {
+          "extent": [1655, 1702],
+          "how": "Inverts it. Ren opens the book at last and finds his own hand has stopped being exact somewhere in the eighth year — the care he was so sure of was already gone, and he had been keeping the object rather than the count.",
+          "carriers": ["cast_ren", "prop_ledger"]
+        }
+      ],
+      "evidence": ["r0412-r0437", "r0891-r0940", "r1655-r1702"]
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}

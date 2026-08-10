@@ -1,0 +1,297 @@
+{
+  "nodes": [
+    {
+      "cid": "cast_ren",
+      "tags": {
+        "wave": "2",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "cast_agent"
+      },
+      "name": "Ren",
+      "aliases": [
+        {
+          "expression": "Ren",
+          "first_seen": "r0009"
+        },
+        {
+          "expression": "the harbourmaster",
+          "first_seen": "r0014"
+        },
+        {
+          "expression": "the man from the office",
+          "first_seen": "r0421"
+        },
+        {
+          "expression": "you",
+          "first_seen": "r0460"
+        }
+      ],
+      "first_seen": "r0009",
+      "branch": "person",
+      "genotype": "spc_human",
+      "gender": "male",
+      "color": {
+        "eyes": "pale grey, and the rims red more often than not",
+        "hair": "iron grey, gone white at the temples, and black when he was young by every account in the source",
+        "skin": "brick-weathered above the collar line and white below it, which is the only tan he has"
+      },
+      "station": "harbourmaster; keeps the quay accounts and the tide book",
+      "role": "protagonist",
+      "ages": [
+        "age_ren_adult"
+      ],
+      "pitch": "low, and it does not move much",
+      "timbre": "gravelled, with breath audible under it",
+      "tone": "flat when nothing is pressing on it — not cold, just level",
+      "delivery": "finishes every sentence, however long it takes, and does not raise his voice to be finished",
+      "disposition": "walks into a room and puts something down before he speaks",
+      "under_pressure": "gets slower and more precise; the flatness becomes deliberate",
+      "wants": "the accounts to come out, and to be the one who closed them",
+      "avoids": "being thanked; changes the subject to the weather or the tide",
+      "moral_line": "will not call a debt in front of a man's family, whatever it costs him to wait",
+      "humour": "dry, rare, and always at his own expense",
+      "tells": "sets both hands flat on a surface before he says the thing he came to say",
+      "contradiction": "keeps the most exact accounts on the quay and has never once collected on his own",
+      "edges": [
+        {
+          "to": "spc_human",
+          "type": "belongs_to"
+        },
+        {
+          "to": "cul_harbour_idiom",
+          "type": "belongs_to",
+          "evidence": "offers the left hand at r0417"
+        }
+      ]
+    },
+    {
+      "cid": "age_ren_adult",
+      "tags": {
+        "wave": "2",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "cast_agent"
+      },
+      "band": "adult",
+      "build": "Heavy through the shoulders and forearms from thirty years of warps and winch handles, gone a little thick at the waist. Stands square and does not shift his weight.",
+      "height": "A hand taller than most men on the quay, which he stoops slightly to undo.",
+      "face": "Long and deep-lined, with the weathering stopping dead at the collar line. Deep-set eyes under a heavy brow, a nose broken once and set badly, a jaw that reads set even at rest.",
+      "hair": "Cut short by somebody who was not a barber, receding at the temples, and it has been that length for as long as the source shows him.",
+      "marks": "A white rope scar across the back of the right hand, from the base of the little finger to the wrist. Two fingers of that hand do not straighten.",
+      "edges": [
+        {
+          "to": "cast_ren",
+          "type": "belongs_to"
+        },
+        {
+          "to": "spc_human",
+          "type": "cites",
+          "evidence": "the adult stage as species_agent declared it"
+        }
+      ]
+    },
+    {
+      "cid": "cast_bett",
+      "tags": {
+        "wave": "2",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "cast_agent"
+      },
+      "name": "Bett",
+      "aliases": [
+        {
+          "expression": "Bett",
+          "first_seen": "r0121"
+        },
+        {
+          "expression": "the girl on the wall head",
+          "first_seen": "r0121"
+        },
+        {
+          "expression": "Ren's daughter",
+          "first_seen": "r0304"
+        }
+      ],
+      "first_seen": "r0121",
+      "branch": "person",
+      "genotype": "spc_human",
+      "gender": "female",
+      "color": {
+        "eyes": "the same pale grey as her father's, which is how the quay knows whose she is",
+        "hair": "black, and nothing in the source suggests it has ever been anything else",
+        "skin": "fair and burns rather than tans, red across the nose by the second week of any summer"
+      },
+      "station": "keeps the tide book's fair copy; too young to be paid for it",
+      "role": "witness",
+      "ages": [
+        "age_bett_child",
+        "age_bett_adult"
+      ],
+      "pitch": "high and it moves a great deal",
+      "timbre": "clear, with no rasp in it at any age",
+      "tone": "quick and faintly amused, which does not leave her even at the guild",
+      "delivery": "starts sentences before she has finished the last one, and does not go back",
+      "disposition": "arrives already talking",
+      "under_pressure": "talks faster and says more than she meant to",
+      "wants": "to be trusted with the book before she is old enough to be given it",
+      "avoids": "being told to wait; changes the subject to the work",
+      "moral_line": "will not copy a figure she has not checked, even to be finished",
+      "humour": "constant, quick, and at everyone including herself",
+      "tells": "reads a line back aloud when she does not believe it",
+      "contradiction": "the fastest talker on the quay keeps the most patient hand in the book",
+      "edges": [
+        {
+          "to": "spc_human",
+          "type": "belongs_to"
+        },
+        {
+          "to": "cast_ren",
+          "type": "belongs_to",
+          "evidence": "named as his daughter at r0304"
+        }
+      ]
+    },
+    {
+      "cid": "age_bett_child",
+      "tags": {
+        "wave": "2",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "cast_agent"
+      },
+      "band": "child",
+      "build": "Thin and long in the arm, all elbow, and she has not grown into the reach yet — she knocks things off the counter turning round.",
+      "height": "Comes to the top of the counting-house counter, which is a shade under her father's hip.",
+      "face": "Round still, with the deep-set eyes she got from him sitting oddly in it. Nothing weathered on her anywhere.",
+      "hair": "Long, and kept back off the work in whatever is to hand.",
+      "marks": "None. The source shows her unmarked and there is nothing at eleven years' remove to say otherwise.",
+      "pitch": "high, and it breaks upward when she is excited",
+      "timbre": "clear and thin",
+      "tone": "delighted by almost everything",
+      "delivery": "runs sentences together with no pause between them at all",
+      "edges": [
+        {
+          "to": "cast_bett",
+          "type": "belongs_to"
+        }
+      ]
+    },
+    {
+      "cid": "age_bett_adult",
+      "tags": {
+        "wave": "2",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "cast_agent"
+      },
+      "band": "adult",
+      "build": "Grown into the reach and still thin with it. Holds herself square at a counter in a way that is unmistakably learned from Ren.",
+      "height": "Tall for a woman on the quay, a little short of her father.",
+      "face": "The roundness gone, leaving the deep-set eyes and the long jaw she was always going to have. Weathered across the nose and nowhere else, because eleven years of it were spent indoors over a book.",
+      "hair": "Long still, and pinned rather than tied now.",
+      "marks": "Ink worked permanently into the outside edge of the right hand, which does not come off and is not going to.",
+      "pitch": "high, and it has stopped breaking",
+      "timbre": "clear, with the thinness gone out of it",
+      "tone": "quick and amused, the same colour it always was",
+      "delivery": "still starts the next sentence early, but finishes the one before it now",
+      "edges": [
+        {
+          "to": "cast_bett",
+          "type": "belongs_to"
+        }
+      ]
+    },
+    {
+      "cid": "cast_soot",
+      "tags": {
+        "wave": "2",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "cast_agent"
+      },
+      "branch": "animal",
+      "name": "Soot",
+      "aliases": [
+        {
+          "expression": "Soot",
+          "first_seen": "r0088"
+        },
+        {
+          "expression": "the harbourmaster's dog",
+          "first_seen": "r0088"
+        },
+        {
+          "expression": "the black dog under the desk",
+          "first_seen": "r0220"
+        }
+      ],
+      "first_seen": "r0088",
+      "genotype": "spc_harbour_dog, short-coat working line",
+      "gender": "male",
+      "color": {
+        "eyes": "amber, clear",
+        "hair": "matte black coat, no white anywhere the source names",
+        "skin": "dark pads and nose; not shown elsewhere"
+      },
+      "station": "harbour office dog; sleeps under Ren's desk and walks the quay at his heel",
+      "role": "witness",
+      "ages": [
+        "age_soot_adult"
+      ],
+      "pitch": "low bark, short",
+      "timbre": "rough, chesty",
+      "tone": "quiet in the office, sharp on the quay",
+      "delivery": "one bark, then silence unless the door opens",
+      "disposition": "lies where he can see the door and Ren both",
+      "under_pressure": "stands and puts himself between Ren and the stranger",
+      "wants": "to stay in the room Ren is in",
+      "avoids": "being locked in the back store",
+      "moral_line": "will not leave the office empty if Ren is still on the quay",
+      "humour": "none the source records",
+      "tells": "thumps the floor once with his tail when Ren sits",
+      "contradiction": "will not take food from anyone but Ren, and still begs from Bett",
+      "edges": [
+        {
+          "to": "spc_harbour_dog",
+          "type": "belongs_to"
+        },
+        {
+          "to": "cast_ren",
+          "type": "belongs_to",
+          "evidence": "the harbourmaster's dog, r0088"
+        }
+      ]
+    },
+    {
+      "cid": "age_soot_adult",
+      "tags": {
+        "wave": "2",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "cast_agent"
+      },
+      "band": "adult",
+      "stage": "grown",
+      "build": "Medium working dog, deep chest, straight back, legs set for standing still on a wet deck rather than for speed. Not thin.",
+      "height": "Shoulder about at Ren's knee when Ren stands.",
+      "face": "Broad muzzle, ears folded forward, eyes set wide. Reads as watching rather than soft.",
+      "hair": "Short dense coat, slightly longer at the neck, no feathering the source mentions.",
+      "marks": "A pale scar through the left ear tip; pads worn smooth.",
+      "edges": [
+        {
+          "to": "cast_soot",
+          "type": "belongs_to"
+        },
+        {
+          "to": "spc_harbour_dog",
+          "type": "cites",
+          "evidence": "grown stage as species_agent declared it"
+        }
+      ]
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}

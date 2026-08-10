@@ -1,0 +1,78 @@
+{
+  "nodes": [
+    {
+      "cid": "vw_0031",
+      "tags": {
+        "wave": "3.5",
+        "kind": "interpret",
+        "scope": "full-feature",
+        "authored_by": "viewer_agent"
+      },
+      "chr_id": "chr_0031",
+      "holds": [
+        "there is a quay account and Ren keeps it",
+        "Sett has owed against it for a long time, length unstated",
+        "the west wall has been open for twenty years and the Company benefits"
+      ],
+      "disclosed": [
+        {"what": "the debt is exactly eleven years old", "how": "stated"},
+        {"what": "Ren has been keeping the record himself, by hand, the whole time", "how": "shown"}
+      ],
+      "withheld": [
+        "what the debt is actually for — the piece has raised it three times and answered none of them",
+        "which account of the wall is true; the audience holds both and neither"
+      ],
+      "asymmetry": [
+        "the audience has known since chr_0014 that Ren's own hand goes wrong in the eighth year. Ren does not, and will not until chr_0067. Every line he says about the exactness of the book is played across that gap."
+      ],
+      "tension": "The audience is waiting for the number to be answered rather than absorbed, and afraid that Ren is about to spend the one piece of leverage he has been saving on a room with a clerk in it.",
+      "delivery": "reveal"
+    },
+    {
+      "cid": "vw_0032",
+      "tags": {
+        "wave": "3.5",
+        "kind": "interpret",
+        "scope": "full-feature",
+        "authored_by": "viewer_agent"
+      },
+      "chr_id": "chr_0032",
+      "holds": [
+        "there is a quay account and Ren keeps it",
+        "Sett has owed against it for a long time, length unstated",
+        "the west wall has been open for twenty years and the Company benefits",
+        "the debt is exactly eleven years old",
+        "Ren has been keeping the record himself, by hand, the whole time"
+      ],
+      "disclosed": [],
+      "withheld": [
+        "what the debt is actually for — the piece has raised it three times and answered none of them",
+        "which account of the wall is true; the audience holds both and neither"
+      ],
+      "asymmetry": [
+        "the eighth-year error still stands between the audience and both men"
+      ],
+      "tension": "Nothing new is given and the withhold tightens: Sett refuses the book without being told what is in it, which tells the audience he already knows and tells them nothing about what he knows.",
+      "delivery": "restatement"
+    },
+    {
+      "cid": "vw_0148",
+      "tags": {
+        "wave": "3.5",
+        "kind": "interpret",
+        "scope": "full-feature",
+        "authored_by": "viewer_agent"
+      },
+      "chr_id": "chr_0031",
+      "retrace_of": "vw_0031",
+      "holds": [],
+      "disclosed": [],
+      "withheld": [],
+      "asymmetry": [],
+      "tension": "Read first in the cut, the number lands on an audience holding nothing at all — it is a man putting a book down and saying a number, and it means only that somebody has been counting. The eleven-event withhold that made it a reveal in story order is surrendered to buy the opening image, and the cut can see exactly what it spent.",
+      "delivery": "misdirection"
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}

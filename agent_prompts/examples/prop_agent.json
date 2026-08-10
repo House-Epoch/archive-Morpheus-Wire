@@ -1,0 +1,53 @@
+{
+  "nodes": [
+    {
+      "cid": "prop_ledger",
+      "tags": {
+        "wave": "2",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "prop_agent"
+      },
+      "name": "the ledger",
+      "aliases": [
+        {"expression": "the ledger", "first_seen": "r0412"},
+        {"expression": "the book", "first_seen": "r0458"},
+        {"expression": "it", "first_seen": "r0463"}
+      ],
+      "first_seen": "r0412",
+      "description": "A quarto account book, sealing-wax red under the dirt, bound in pasteboard with a half-leather spine gone black at the head and tail. Brass clasp, tarnished, with the tongue bent so it no longer seats without being pressed. Four fingers thick and heavier than it looks — laid on a counter it lands rather than settles. The fore-edge is grey with handling for the first two thirds and clean white for the last third, which is the part nobody has reached yet.",
+      "function": "the record of what the quay is owed and by whom",
+      "operation": "Opened flat on a counter with both hands, the clasp pressed down with a thumb before the cover will lift. Entries are made standing. The source shows it opened twice and refused once.",
+      "modes": ["mode_ledger_shut", "mode_ledger_open"],
+      "seen": true
+    },
+    {
+      "cid": "mode_ledger_shut",
+      "tags": {
+        "wave": "2",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "prop_agent"
+      },
+      "name": "shut",
+      "appearance": "The clasp seated, the red of the boards the only colour on the counter, the fore-edge showing its two colours as one hard line. It reads as an object rather than as a document.",
+      "cause": "its resting state, and the state it is deliberately left in at the counting house",
+      "edges": [{"to": "prop_ledger", "type": "belongs_to"}]
+    },
+    {
+      "cid": "mode_ledger_open",
+      "tags": {
+        "wave": "2",
+        "kind": "declare",
+        "scope": "full-feature",
+        "authored_by": "prop_agent"
+      },
+      "name": "open",
+      "appearance": "Flat and wider than the counter is deep, the spine cracked back on itself, two ruled columns of a small upright hand running down each page with the last four lines in different ink. The clasp hangs off the near edge and swings.",
+      "cause": "pressed open with a thumb and both hands, which is the only way it opens",
+      "edges": [{"to": "prop_ledger", "type": "belongs_to"}]
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Story Atom — {{ status.name or project_id }}</title>
   <link rel="stylesheet" href="/static/style.css" />
-  {% if status.status not in ['completed', 'failed'] %}
+  {% if running %}
   <meta http-equiv="refresh" content="5" />
   {% endif %}
 </head>
@@ -20,9 +20,9 @@
     </div>
     <nav class="topnav">
       <a href="/">Projects</a>
-      <a href="?tab=timeline" class="{% if tab == 'timeline' %}active{% endif %}">Timeline</a>
-      <a href="?tab=story_cells" class="{% if tab == 'story_cells' %}active{% endif %}">Story cells</a>
-      <a href="?tab=pipeline" class="{% if tab == 'pipeline' %}active{% endif %}">Pipeline</a>
+      <a href="?tab=map" class="{% if tab == 'map' %}active{% endif %}">Document map</a>
+      <a href="?tab=gates" class="{% if tab == 'gates' %}active{% endif %}">Gates</a>
+      <a href="?tab=waves" class="{% if tab == 'waves' %}active{% endif %}">Waves</a>
       <a href="?tab=wiki" class="{% if tab == 'wiki' %}active{% endif %}">Wiki</a>
     </nav>
   </header>
@@ -33,34 +33,16 @@
       <p class="mono">{{ project_id }}</p>
       <dl class="status">
         <dt>Status</dt><dd>{{ status.status }}</dd>
-        <dt>Phase</dt><dd>{{ status.phase }}</dd>
-        <dt>Progress</dt><dd>{{ status.progress_pct }}%</dd>
+        <dt>Wave reached</dt><dd>{{ status.phase or '—' }}</dd>
+        <dt>Progress</dt><dd>{{ status.progress_pct or 0 }}%</dd>
         <dt>Freedom</dt><dd>{{ status.creative_freedom }}</dd>
         <dt>Scope</dt><dd>{{ status.scope }}</dd>
-        {% if status.scope_adherence %}
-        <dt>Scope adherence</dt>
-        <dd>
-          <strong>{{ 'in band' if status.scope_adherence.in_scope else 'drift' }}</strong>
-          {% for m in status.scope_adherence.measures %}
-          <div class="muted small">
-            {{ m.measure }}: {{ m.value }} · band {{ m.floor }}–{{ m.ceiling }} · {{ m.state }}
-          </div>
-          {% endfor %}
-        </dd>
+        {% if status.stopped_at %}
+        <dt>Stopped at</dt>
+        <dd><strong>wave {{ status.stopped_at }}</strong> — a gate is open</dd>
         {% endif %}
-        {% if status.continuity %}
-        <dt>Visual continuity</dt>
-        <dd>
-          {% if status.continuity.total %}
-          <strong>{{ status.continuity.total }}</strong> flags across
-          {{ status.continuity.flagged_frames }} frames
-          {% for code, count in (status.continuity.by_code or {}).items() %}
-          <div class="muted small">{{ code }} × {{ count }}</div>
-          {% endfor %}
-          {% else %}
-          <strong>clean</strong>
-          {% endif %}
-        </dd>
+        {% if status.problems is defined %}
+        <dt>Problems recorded</dt><dd>{{ status.problems }}</dd>
         {% endif %}
         {% if status.usage_summary %}
         <dt>Tokens</dt>
@@ -110,126 +92,123 @@
         {% endif %}
         {% endif %}
       </dl>
-      {% if status.provider_note %}
-      <pre class="error" style="background:#2a2415;color:#ffd28a">{{ status.provider_note }}</pre>
-      {% endif %}
       {% if status.error %}
       <pre class="error">{{ status.error }}</pre>
       {% endif %}
       <div class="actions">
         {% if has_graph %}
         <a class="btn secondary small" href="/v1/projects/{{ project_id }}/graph">project_graph.json</a>
-        <a class="btn secondary small" href="/v1/projects/{{ project_id }}/story_atom">story_atom.json</a>
         {% endif %}
         {% if has_wiki %}
         <a class="btn secondary small" href="/v1/projects/{{ project_id }}/wiki.pdf">wiki PDF</a>
         {% endif %}
         <a class="btn secondary small" href="/v1/projects/{{ project_id }}">JSON status</a>
         <a class="btn secondary small" href="/v1/projects/{{ project_id }}/usage">Usage</a>
+        <a class="btn secondary small" href="/v1/projects/{{ project_id }}/report">REPORT.md</a>
       </div>
-      {% if status.status not in ['completed', 'failed'] %}
+      {% if running %}
       <p class="muted">Running… this page refreshes every 5s.</p>
       {% endif %}
     </aside>
 
     <section class="card wide surface">
-      {% if tab == 'timeline' %}
-      <h2>Timeline</h2>
-      <p class="lede">Scene → beat → frame timeline from the coalesced graph.</p>
-      {% if not graph %}
-      <p class="muted">Graph not ready yet. Wait for package or open after a successful run.</p>
+      {% if tab == 'map' %}
+      <h2>Document map</h2>
+      <p class="lede">
+        One page per node, projected from the store. Read-only — editing a page does not
+        flow back; <code>ask</code> and <code>apply</code> are the write path.
+      </p>
+      {% if not map_index %}
+      <p class="muted">
+        Nothing projected yet. <code>python -m storyatom map --project {{ project_id }}</code>
+        renders it from whatever the store already holds.
+      </p>
       {% else %}
-      <div class="timeline">
-        {% for sc in graph.scenes or [] %}
-        <article class="timeline-scene" id="{{ sc.id }}">
-          <header>
-            <span class="pill">Scene {{ sc.number or loop.index }}</span>
-            <strong>{{ sc.title or sc.id }}</strong>
-            <span class="muted tiny">{{ (sc.beats or [])|length }} beats</span>
-          </header>
-          <p class="summary">{{ sc.summary or '' }}</p>
-          <ol class="beat-rail">
-            {% for beat in sc.beats or [] %}
-            <li>
-              <div class="beat-head">
-                <code>{{ beat.id }}</code>
-                <span class="muted">{{ beat.time_of_day or '' }}</span>
-              </div>
-              <div class="frame-dots">
-                {% for fr in beat.frames or [] %}
-                <span class="frame-dot" title="{{ (fr.shot_description or '')[:120] }}">F</span>
-                {% else %}
-                <span class="muted tiny">no frames</span>
-                {% endfor %}
-              </div>
-            </li>
-            {% else %}
-            <li class="muted">No beats</li>
-            {% endfor %}
-          </ol>
-        </article>
-        {% else %}
-        <p class="muted">No scenes in graph.</p>
-        {% endfor %}
-      </div>
-      {% endif %}
-
-      {% elif tab == 'story_cells' %}
-      <h2>Story cells</h2>
-      <p class="lede">Expandable scene and beat cards with dialogue.</p>
-      {% if not graph %}
-      <p class="muted">Graph not ready yet.</p>
-      {% else %}
-      {% for sc in graph.scenes or [] %}
+      {% set grouped = map_index | groupby('type') %}
+      {% for type, pages in grouped %}
       <details class="block" open>
-        <summary>Scene {{ sc.number or loop.index }}: {{ sc.title or sc.id }}</summary>
-        <p>{{ sc.summary or '' }}</p>
-        {% for beat in sc.beats or [] %}
-        <details class="block nested">
-          <summary>Beat {{ beat.order or loop.index }} · {{ beat.id }}</summary>
-          <p class="muted">Tension: {{ (beat.tension or {}).emotional or '—' }} · {{ beat.time_of_day or '' }}</p>
-          {% if beat.dialogue_block %}
-          <pre class="dialogue">{% for line in beat.dialogue_block %}{{ (line.speaker_name or line.speaker_id or '?')|upper }}: {{ line.line }}
-{% endfor %}</pre>
-          {% endif %}
-          {% for fr in beat.frames or [] %}
-          <div class="frame-card">
-            <strong>Frame</strong> <code>{{ fr.event_id or fr.parent_beat_id }}</code>
-            <p>{{ fr.shot_description or '' }}</p>
-          </div>
+        <summary>{{ type }} <span class="muted tiny">{{ pages|length }}</span></summary>
+        <ul class="mono">
+          {% for page in pages %}
+          <li><a href="/v1/projects/{{ project_id }}/map/{{ page.type }}/{{ page.cid }}">{{ page.cid }}</a></li>
           {% endfor %}
-        </details>
-        {% endfor %}
+        </ul>
       </details>
-      {% else %}
-      <p class="muted">No scenes.</p>
       {% endfor %}
       {% endif %}
 
-      {% elif tab == 'pipeline' %}
-      <h2>Pipeline</h2>
-      <p class="lede">Pipeline status and deterministic package. Re-run phases via CLI or API.</p>
+      {% elif tab == 'gates' %}
+      <h2>Gates</h2>
+      <p class="lede">
+        Where the run stopped to be looked at. The one after 3.5 is the one that pays for
+        itself — roughly twenty calls above it, hundreds to thousands below, and the last
+        scope-independent point.
+      </p>
+      {% if not gates %}
+      <p class="muted">No gate has been written for this project.</p>
+      {% else %}
+      <table class="project-table">
+        <thead>
+          <tr><th>Wave</th><th>State</th><th>New nodes</th><th>Dangling</th><th>Unclaimed</th><th></th></tr>
+        </thead>
+        <tbody>
+          {% for g in gates %}
+          <tr>
+            <td class="mono">{{ g.wave }}</td>
+            {% if g.unreadable %}
+            <td colspan="4" class="muted">gate file could not be read</td>
+            {% else %}
+            <td><span class="pill">{{ 'released' if g.resumed else 'OPEN' }}</span></td>
+            <td>{{ g.new_nodes }}</td>
+            <td>{{ g.dangling }}</td>
+            <td>{{ g.unclaimed }}</td>
+            {% endif %}
+            <td><a class="btn secondary small" href="/v1/projects/{{ project_id }}/gates/{{ g.wave }}">JSON</a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <div class="agent-help">
+        <h3>Release one</h3>
+        <pre class="codeblock">python -m storyatom gate --project {{ project_id }} --wave 3.5
+python -m storyatom gate --project {{ project_id }} --wave 3.5 --resume</pre>
+      </div>
+      {% endif %}
+
+      {% elif tab == 'waves' %}
+      <h2>Waves</h2>
+      <p class="lede">
+        A wave is the cache unit: every agent in it shares segments 1–8 byte for byte, and
+        fan-out varies only the ask.
+      </p>
       <dl class="status">
-        <dt>Ordered phases</dt>
-        <dd class="mono">{{ (status.ordered_phases or [])|join(' → ') or 'full' }}</dd>
-        <dt>Current</dt>
-        <dd>{{ status.phase }} ({{ status.progress_pct }}%)</dd>
+        <dt>Requested</dt>
+        <dd class="mono">{{ (status.waves or [])|join(' → ') or 'all' }}</dd>
+        <dt>Reached</dt>
+        <dd>{{ status.phase or '—' }} ({{ status.progress_pct or 0 }}%)</dd>
+        <dt>Run id</dt>
+        <dd class="mono">{{ status.run or '—' }}</dd>
       </dl>
       <div class="agent-help">
         <h3>CLI</h3>
-        <pre class="codeblock">python -m storyatom status --project {{ project_id }}
-python -m storyatom package --project {{ project_id }}
-python -m storyatom run --project {{ project_id }} --from-phase beats</pre>
+        <pre class="codeblock">python -m storyatom status  --project {{ project_id }}
+python -m storyatom run     --project {{ project_id }} --waves 4 5 6 7
+python -m storyatom ask     --project {{ project_id }} "make cast_ren colder" --field tone --value cold
+python -m storyatom package --project {{ project_id }}</pre>
         <h3>API</h3>
         <pre class="codeblock">GET /v1/projects/{{ project_id }}
 GET /v1/projects/{{ project_id }}/graph
-GET /v1/projects/{{ project_id }}/story_atom
+GET /v1/projects/{{ project_id }}/map
+GET /v1/projects/{{ project_id }}/gates
 GET /v1/projects/{{ project_id }}/wiki.pdf</pre>
       </div>
 
       {% else %}
       <h2>Wiki</h2>
-      <p class="lede">In-browser dossier from <code>wiki_model.json</code> (dashboard · world dossier · story cells).</p>
+      <p class="lede">
+        One view of the document map, rendered from <code>wiki_model.json</code>. The PDF
+        is no longer the deliverable — the map is, and this is a reading of it.
+      </p>
       {% if has_wiki %}
       <p><a class="btn" href="/v1/projects/{{ project_id }}/wiki.pdf">Download project_wiki.pdf</a></p>
       {% endif %}
@@ -247,16 +226,26 @@ GET /v1/projects/{{ project_id }}/wiki.pdf</pre>
         {% for line in sec.body or [] %}
         <p>{{ line }}</p>
         {% endfor %}
-        {% for item in sec.items or [] %}
+        {# `sec.items` and `sec['items']` both fall through to dict.items when the
+           section carries no `items` key. `.get` is the only spelling that does not. #}
+        {% for item in sec.get('items') or [] %}
         <div class="wiki-item">
           <strong>{{ item.title }}</strong>
+          {% if item.dialogue_block %}
+          <pre class="dialogue">{% for row in item.dialogue_block %}{{ (row.speaker_name or row.speaker_id or '?')|upper }}{% if row.direction %} ({{ row.direction }}){% endif %}: {{ row.line }}
+{% endfor %}</pre>
+          {% else %}
           <p>{{ item.text }}</p>
+          {% endif %}
         </div>
         {% endfor %}
       </section>
       {% endfor %}
       {% else %}
-      <p class="muted">Wiki model not ready. Package the project after phases complete.</p>
+      <p class="muted">
+        No wiki model. <code>python -m storyatom package --project {{ project_id }}</code>
+        writes it, and makes no calls doing so.
+      </p>
       {% endif %}
       {% endif %}
     </section>

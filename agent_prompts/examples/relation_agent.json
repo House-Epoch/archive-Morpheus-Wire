@@ -1,0 +1,70 @@
+{
+  "nodes": [
+    {
+      "cid": "rel_0114",
+      "tags": {
+        "wave": "3",
+        "kind": "extract",
+        "scope": "full-feature",
+        "authored_by": "relation_agent"
+      },
+      "type": "obligation",
+      "from": "cast_sett",
+      "to": "cast_ren",
+      "statement": "Sett owes against the quay account and has owed for eleven years. The source treats the debt as a thing both men know the size of and neither has said aloud in company.",
+      "evidence": ["dlg_0041", "dlg_0042", "r0412-r0437"],
+      "span": [412, 1780],
+      "asymmetric": true,
+      "contested": false,
+      "edges": [
+        {"to": "cast_sett", "type": "participates_in"},
+        {"to": "cast_ren", "type": "participates_in"}
+      ]
+    },
+    {
+      "cid": "rel_0115",
+      "tags": {
+        "wave": "3",
+        "kind": "extract",
+        "scope": "full-feature",
+        "authored_by": "relation_agent"
+      },
+      "type": "address",
+      "from": "cast_ren",
+      "to": "cast_sett",
+      "statement": "Ren uses no name at all when they are alone and uses the full name in front of the clerks. The switch is the whole of the relation and the source never comments on it.",
+      "evidence": ["dlg_0041", "r0421-r0424"],
+      "span": [412, 437],
+      "asymmetric": true,
+      "contested": false
+    },
+    {
+      "cid": "rel_0116",
+      "tags": {
+        "wave": "3",
+        "kind": "extract",
+        "scope": "full-feature",
+        "authored_by": "relation_agent"
+      },
+      "type": "membership",
+      "from": "cast_ren",
+      "to": "cul_harbour_idiom",
+      "statement": "Offers the left hand and keeps his back to the room rather than to the water, without either being remarked on.",
+      "evidence": ["r0417", "r0433"],
+      "span": [1, 1780],
+      "asymmetric": false,
+      "contested": false
+    }
+  ],
+  "edges": [],
+  "dangling": [
+    {
+      "type": "kinship",
+      "from": "cast_sett",
+      "statement": "Sett is spoken of as somebody's son by the second clerk, and the source never names or shows the father — the endpoint was never declared upstream, so this is reported rather than drawn.",
+      "evidence": ["dlg_0044", "r0501-r0504"],
+      "missing_endpoint": "the father, referred to only as \"the old man at the yard\" and never given a scene"
+    }
+  ],
+  "has_more": false
+}
