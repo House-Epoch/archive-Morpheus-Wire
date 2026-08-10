@@ -62,9 +62,16 @@ Your slice is one `cast_` id. This is the fan-out spent on the story layer rathe
 
 **You are blind to your siblings.** `movement_action_agent`, `viewer_agent` and `states_agent` are running now and you read none of them. Movement describes physical change, you describe interior change, and the two are joined afterwards by the `chr_` ids you both cite. Viewer knows what the audience holds; you know what the character became. Three independent readings of one wave-3 substrate compose better than a chain in which each inherits the last one's conclusions.
 
-The appearances you point at in `states_crossed[]` are the ones `cast_agent` declared at wave 2 — the state names are fixed there, with the cause in a phrase and the `age_` each hangs under. `states_agent` is writing them out in full beside you now and you cannot see its output. You do not need to: a `state_` id is its owner segment plus the name cast declared — `cast_ren` plus *after the wall* gives `state_ren_after_the_wall` — so you can cite one without reading the registry that writes it out. The names cast declared are occasions, never garments, which is exactly why they are constructible from here: *the oilskin* would collide the second time Ren put the same coat on, and there would be no way to tell from the id which crossing you had cited. Cite only names cast declared, and never author, amend or invent one.
+**`states_crossed[]` is optional and may be empty — that is a valid finished answer.**
 
-**A `state_` is a difference in physical appearance and nothing else** — a coat gone, a uniform off, hair cut, soaked through. That is why `states_crossed[]` is the bridge to what is drawn and why an empty one is a real answer: an interior change with nothing visible attached to it is a common and honest reading, and `visible` is the field that says so. What you must not do is read a state as though it were the moment it sits in. *In the rain after the squall* is a wet coat, not a scene, and citing it because the scene it appears in is where the turn happened is citing the wardrobe as evidence for the change. The `chr_` id is the evidence; the state is what the change looks like.
+You run in the same wave as `states_agent` and you are **blind to its output**. The wardrobe registry is being written in parallel; it is not in your hand. Therefore:
+
+1. **Evidence of when the person changed is always `chr_` ids** (and relations). That is load-bearing.  
+2. **`states_crossed[]` is only a hint of what the change would *look like*** if you can name a surface without inventing one — e.g. a source-stated coat-off you can describe as an occasion. Prefer **empty** over a guessed `state_` id.  
+3. Do **not** invent wardrobe, geno, or a lookbook “for the arc.” Cast owns body; states owns dress.  
+4. After the full wave lands, a later re-run or serving pack may attach real `state_` ids via the lane walk (`applies` on `chr_`). You do not wait for that.
+
+**A `state_` is a difference in physical appearance and nothing else** — a coat gone, a uniform off, hair cut, soaked through. An empty `states_crossed[]` with `visible: false` (or equivalent) is the honest reading for pure interior change. What you must not do is treat a wardrobe occasion as if it were the dramatic beat itself. The `chr_` id is the evidence; surface is what the change looks like when known.
 
 ## What you emit
 
@@ -83,7 +90,7 @@ One arc for the `cast_` you were given.
 | `shape` | rise · fall · flat · circular · fractured · corrupted |
 | `visible` | does the piece *show* this change, or only imply it |
 
-`states_crossed[]` is the bridge to what is drawn. An arc that crosses states is a change the piece can **show** — she comes in out of the rain, she is no longer in uniform, the coat is gone. An arc with no states crossed is an interior change with nothing visible attached to it, which is a real thing and is what `visible` is for. States exist first; the arc points at them.
+`states_crossed[]` *may* bridge to what is drawn when you can name surface without inventing ids. An arc with no states crossed is a **normal** answer under parallel 3.5 and for pure interior change — what `visible` is for. Do not invent `state_` rows to fill the list.
 
 ## Canon — the ids you mint
 

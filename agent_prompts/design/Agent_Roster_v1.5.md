@@ -29,7 +29,7 @@ Declaration **and** description in one lens. Enrichment is deleted; these three 
 
 | Note | Kind | Owns | Model | The one question |
 |---|---|---|---|---|
-| [[cast_agent]] | declare | `cast_` `age_` `xtr_` `crd_` | strong | who is in this, and what are they like |
+| [[cast_agent]] | declare | `cast_` `age_` only | strong | who are the principals (people + animals); extras/crowds → presence_agent |
 | [[location_agent]] | declare | `loc_` `subloc_` | strong | where does this happen, and what does it look like from every side |
 | [[prop_agent]] | declare | `prop_` `mode_` | strong | what things are handled, and what do they look like in each condition |
 
@@ -80,6 +80,7 @@ It runs on **grok 4.3**, like everything outside waves 5 and 6, and the voice al
 | [[viewer_agent]] | interpret | `vw_` | strong · **scope-sensitive** | what does the audience hold, and when |
 | [[movement_action_agent]] | compose | `mov_` | strong · per event · **scope-sensitive** | who does what, where they move, how, and in what manner |
 | [[states_agent]] | compose | `state_` | strong · **scope-sensitive** | what is each person wearing in each appearance the story puts them in, and what did that moment do to them |
+| [[presence_agent]] | compose | `xtr_` `crd_` | strong · **scope-sensitive** | non-cast bodies on each `chr_` — interact → extra, group → crowd (people + animals) |
 
 > [!warning] This wave was described as scope-independent, and it is not
 > The line that stood here read *"The last scope-independent wave. Nothing here reads the source."* Both halves were wrong by the time the wave was built, and each for its own reason.

@@ -95,12 +95,99 @@ def scoped_path(rel: str, scope: str | None) -> str:
 
 
 def write_graph(store: Store, out: Path, *, scope: str | None = None) -> Path:
-    """`graph/project_graph.json` — the whole store as one document. Returns its path."""
+    """`graph/project_graph.json` — the whole store as one document. Returns its path.
+
+    Also writes package projections (views, never store writes):
+
+    - `graph/surface_by_chr.json` — lane-aware wardrobe/condition resolve
+    - `graph/media_by_frame.json` — each picture → media → image / sound / video
+    """
     dest = _resolve(out, scoped_path(GRAPH_JSON, scope))
     dest.write_text(
         json.dumps(rehydrate_graph(store), ensure_ascii=False, indent=2, sort_keys=False) + "\n",
         encoding="utf-8",
     )
+    try:
+        from storyatom.package.surface import attach_surface_summary
+
+        surface_rel = "graph/surface_by_chr.json"
+        if scope is not None:
+            surface_rel = f"graph/surface_by_chr.{scope}.json"
+        surface_dest = _resolve(out, surface_rel)
+        surface_dest.write_text(
+            json.dumps(
+                attach_surface_summary(store),
+                ensure_ascii=False,
+                indent=2,
+                sort_keys=True,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+    except Exception:
+        # Surface index is a view; never fail wave 8 if resolve faults.
+        pass
+    try:
+        from storyatom.package.media import assemble, package_all_media
+
+        # Assemble mints media_/image_/sound_/video_ nodes into the store.
+        # Then write the same tree as JSON for tools that read files only.
+        run = "package"
+        status_path = _resolve(out, "status.json", make_parent=False)
+        if status_path.is_file():
+            try:
+                status = json.loads(status_path.read_text(encoding="utf-8"))
+                if isinstance(status, dict) and status.get("run"):
+                    run = str(status["run"])
+            except Exception:
+                pass
+        try:
+            assembled = assemble(store, run=run)
+        except Exception:
+            assembled = package_all_media(store)
+        # Wave-9 baseline: scene/page/cut timestamped video_prompt on every video_
+        try:
+            from storyatom.package.video_prompt import attach_container_video_prompts
+
+            vp = attach_container_video_prompts(store, run=run, author="package_agent")
+            vp_rel = "graph/video_prompts.json"
+            if scope is not None:
+                vp_rel = f"graph/video_prompts.{scope}.json"
+            _resolve(out, vp_rel).write_text(
+                json.dumps(vp, ensure_ascii=False, indent=2, sort_keys=False) + "\n",
+                encoding="utf-8",
+            )
+            # Refresh media index so video_prompt fields appear on leaves
+            try:
+                assembled = package_all_media(store)
+                # Merge video_prompt from store nodes into assembled tree
+                for pic_id, pack in (assembled.get("by_picture") or {}).items():
+                    media = pack.get("media") if isinstance(pack, dict) else None
+                    if not isinstance(media, dict):
+                        continue
+                    video = media.get("video")
+                    if not isinstance(video, dict):
+                        continue
+                    vnode = store.node(f"video_{pic_id}")
+                    if vnode is not None and (vnode.fields or {}).get("video_prompt"):
+                        fields = dict(video.get("fields") or {})
+                        fields["video_prompt"] = (vnode.fields or {}).get("video_prompt")
+                        video["fields"] = fields
+            except Exception:
+                pass
+        except Exception:
+            pass
+        media_rel = "graph/media_by_frame.json"
+        if scope is not None:
+            media_rel = f"graph/media_by_frame.{scope}.json"
+        media_dest = _resolve(out, media_rel)
+        media_dest.write_text(
+            json.dumps(assembled, ensure_ascii=False, indent=2, sort_keys=False) + "\n",
+            encoding="utf-8",
+        )
+    except Exception:
+        # Media packaging must not fail wave 8 if one picture faults.
+        pass
     return dest
 
 
@@ -215,12 +302,13 @@ def _wiki_meta(store: Store, out: Path, scope: str | None) -> dict[str, Any]:
         ("freedom", "creative_freedom"),
         ("run", "run"),
         ("date", "created_at"),
+        ("frame_budget", "frame_budget"),
     ):
         if key in meta:
             continue
         value = status.get(source_key)
         if isinstance(value, (str, int, float)) and str(value).strip():
-            meta[key] = str(value)
+            meta[key] = value if key == "frame_budget" else str(value)
     return meta
 
 
@@ -259,11 +347,14 @@ def write_report(
         "## Artifacts",
         "",
         f"- Graph: `{GRAPH_JSON}`",
+        f"- Surface by story moment: `graph/surface_by_chr.json`",
         f"- Document map: `{MAP_DIR}/<type>/<cid>.md`",
         f"- Wiki PDF: `{WIKI_PDF}`",
         f"- Usage: `{USAGE_JSON}`",
         "",
         *_graph_lines(store),
+        "",
+        *_surface_lines(store),
         "",
         *_landing_lines(store, policy, out, scope),
         "",
@@ -284,6 +375,63 @@ def write_report(
 # --------------------------------------------------------------------------- #
 # The report's sections
 # --------------------------------------------------------------------------- #
+
+def _surface_lines(store: Store) -> list[str]:
+    """Lane-aware wardrobe/condition index — the package walk for appearance.
+
+    Non-technical summary: for each story moment that has dress or surface
+    declared, list the wardrobe bases and condition overlays that cover it.
+    Empty means no surface was authored, not a silent default.
+    """
+    try:
+        from storyatom.package.surface import attach_surface_summary
+    except Exception:
+        return [
+            "## Surface by story moment",
+            "",
+            "- _(surface module unavailable)_",
+        ]
+
+    summary = attach_surface_summary(store)
+    lines = [
+        "## Surface by story moment",
+        "",
+        "What each progress point (`chr_`) is dressed in, resolved by the lane "
+        "walk: wardrobe base + condition overlays + mid-event triggers. "
+        "Flashbacks keep their own track. Nothing is invented here.",
+        "",
+        f"- Moments with surface: **{len(summary)}**",
+        f"- Full index: `graph/surface_by_chr.json`",
+        "",
+    ]
+    if not summary:
+        lines.append(
+            "- _(no surface declared — states_agent emitted nothing that applies "
+            "to a chr_, or has not run)_"
+        )
+        return lines
+
+    # Compact table: chr · cast · wardrobe names · conditions · triggers
+    lines.append("| story moment | wardrobe | conditions | triggers |")
+    lines.append("|---|---|---|---|")
+    for chr_id in sorted(summary):
+        row = summary[chr_id]
+        wardrobe = ", ".join(
+            f"{w.get('name') or w.get('cid')} ({w.get('cast_id') or '?'})"
+            for w in (row.get("wardrobe") or [])
+        ) or "—"
+        conditions = ", ".join(
+            f"{c.get('name') or c.get('cid')}"
+            for c in (row.get("conditions") or [])
+        ) or "—"
+        triggers = ", ".join(
+            t.get("cid") or "?"
+            for t in (row.get("triggers") or [])
+        ) or "—"
+        lines.append(f"| `{chr_id}` | {wardrobe} | {conditions} | {triggers} |")
+    lines.append("")
+    return lines
+
 
 def _graph_lines(store: Store) -> list[str]:
     nodes = store.nodes()

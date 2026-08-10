@@ -663,15 +663,16 @@ def _write_patches(
         # Guarded on the tuple being non-empty, the same way `owned` is above:
         # `"x".startswith(())` is False, so an unguarded check would refuse every
         # patch in the system the day the roster's wave-6 row changed shape.
-        if PATCH_TARGETS and not cid.startswith(PATCH_TARGETS):
+        # Wave 7 patches picture nodes (frame_/panel_). Wave 9 video_prompt_agent
+        # patches video_ leaves assembled at wave 8 — allow that prefix only for it.
+        allowed_targets = PATCH_TARGETS
+        if spec.name == "video_prompt_agent":
+            allowed_targets = ("video_",)
+        if allowed_targets and not cid.startswith(allowed_targets):
             problems.append(
-                f"{spec.name}: {PATCHES_KEY}[{index}] patches {cid}.{name}, and a "
-                f"wave-7 lens patches {', '.join(PATCH_TARGETS)} nodes only. Refused "
-                f"— {cid} is read into the shared prefix every sibling chunk of this "
-                f"fan-out is assembled from, so writing it mid-wave moves segments "
-                f"1..8 under calls already in flight and stops the run. The frames "
-                f"you were handed are in your slice at segment 9. The value is kept "
-                f"in the recorded output."
+                f"{spec.name}: {PATCHES_KEY}[{index}] patches {cid}.{name}, and this "
+                f"lens patches {', '.join(allowed_targets)} nodes only. Refused. "
+                f"The value is kept in the recorded output."
             )
             continue
         if "value" not in item:

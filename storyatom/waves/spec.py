@@ -421,7 +421,8 @@ def _spec(
         freedom_gated=wave == GATED_WAVE,
         reads_images=wave in IMAGE_WAVES,
         patches_field=patches_field,
-        emits=PATCHES if wave == PATCH_WAVE else NODES,
+        # Wave 7 lenses and wave 9 video_prompt_agent emit patches, not nodes.
+        emits=PATCHES if (wave == PATCH_WAVE or patches_field is not None) else NODES,
         chunk_handoff=chunk_handoff,
     )
 
@@ -486,8 +487,13 @@ _TABLE: tuple[AgentSpec, ...] = (
     # The two reasons this lens is one call are both about seeing everything at
     # once: identity resolves whole, and voices are written against each other.
     # A per-cast fan-out would spend twelve calls to lose both.
+    # Featured principals only. Extras (`xtr_`) and crowds (`crd_`) are
+    # discovered after chrono by `presence_agent`, so they can map onto `chr_`
+    # the same way states map wardrobe onto events. A wave-2 roster cannot
+    # honestly answer "how many people are in this room" before the rooms of
+    # the story exist as events.
     _spec("cast_agent", "2", "declare",
-          ("cast_", "age_", "xtr_", "crd_"),
+          ("cast_", "age_"),
           (SOURCE, "cul_", "aes_", "spc_")),
     # The roster call comes first because containment and scale need the whole
     # set of places in view before any one of them can be wrapped. Same reason
@@ -607,9 +613,20 @@ _TABLE: tuple[AgentSpec, ...] = (
           ("mov_",),
           ("chr_", "loc_", "cast_", "rel_"),
           fanout=FANOUT_PER_ENTITY, fanout_over="chr_", scope_sensitive=True),
+    # Discoverer: wardrobe bases + condition overlays after chrono (lane-aware
+    # applies). Cast supplies body only — no states[] list to honour. Also mints
+    # optional state_trigger_ owned by a chr_ for mid-event flips.
     _spec("states_agent", "3.5", "compose",
-          ("state_",),
-          ("cast_", "cul_", "fac_", "chr_", "dlgx_", SOURCE),
+          ("state_", "state_trigger_"),
+          ("cast_", "age_", "cul_", "fac_", "lane_", "chr_", "prop_", "mov_", SOURCE),
+          scope_sensitive=True),
+    # Discoverer: extras and crowds after chrono. Cast already named principals;
+    # this lens fills every room that would otherwise render empty — patrons,
+    # street masses, interchangeable bodies — and routes each onto the `chr_`
+    # events they occupy (`applies[]`), with free-prose `how_many` headcounts.
+    _spec("presence_agent", "3.5", "compose",
+          ("xtr_", "crd_"),
+          ("chr_", "lane_", "cast_", "spc_", "loc_", "subloc_", "dlg_", SOURCE),
           scope_sensitive=True),
 
     # ---- Wave 4 · segmentation · exclusive, never siblings -----------------
@@ -749,26 +766,27 @@ _TABLE: tuple[AgentSpec, ...] = (
     _spec("sfx_agent", "7", "render", (),
           ("frame_", "panel_", "mov_", "dlg_", "dlgx_", "aes_"),
           fanout=FANOUT_PER_CHUNK, scope_sensitive=True, patches_field="sound"),
-    # The one chained lens in the system. What it is handed is the previous
-    # chunk's closing `state` — the `exit_states` the predecessor call wrote —
-    # and that is a call's answer, not an earlier wave's material, so chunk N+1
-    # is assembled only after chunk N has returned. The cost is a serial fan-out
-    # over the chunks; the thing bought is the only continuity in the piece that
-    # survives a cut. Without it every chunk resets to whatever `state_` looked
-    # most apt in isolation and the coat comes back because nothing said it had
-    # gone.
-    #
-    # It has to know the scope: a trailer that reorders shots may *want* an
-    # appearance inconsistency, and a lens that "fixes" a deliberate
-    # juxtaposition has broken the cut.
-    #
-    # `chr_` is on the list because the role prompt names it out loud — "`mov_`
-    # and `chr_` are the only two things that can license a change mid-chunk" —
-    # and the load-bearing column is what the working set at segment 9 joins on.
-    # It was the one input the prompt required and the table did not name.
     # state_tracker_agent REMOVED (P10 / Plan §6b). Appearance continuity is a
     # graph walk: frame/panel → unit → chr → state (states_agent edges cause→chr
     # at 3.5). No chained wave-7 wardrobe pass.
+    #
+    # ---- Wave 8 · package_agent · mechanical assemble, never LLM-dispatched
+    # Owns media_ / image_ / sound_ / video_. `agents_for("8")` returns [];
+    # `package.media.assemble` mints the tree from picture nodes at package time.
+    _spec("package_agent", "8", "render",
+          ("media_", "image_", "sound_", "video_"),
+          ("frame_", "panel_", "dlg_", "dlgx_", "mov_", "state_", "chr_")),
+    # ---- Wave 9 · video_prompt_agent · scene-level timestamped video prompts
+    # After media assemble: one call per wave-4 container. Patches `video_prompt`
+    # onto every video_{frame} under that scene/page/cut. Reads package leaves
+    # (not PDF). Input is the scene container of frames + mov_ (movement_action)
+    # + atmosphere (light/weather on frames) + sound_ node details.
+    # Fan-out unit is the scope's wave-4 container (scene/page/cut).
+    _spec("video_prompt_agent", "9", "render", (),
+          ("video_", "media_", "image_", "sound_", "frame_", "panel_",
+           "scene_", "page_", "cut_", "mov_", "dlg_", "dlgx_", "aes_", "cast_"),
+          fanout=FANOUT_PER_CHUNK, scope_sensitive=True,
+          patches_field="video_prompt"),
 )
 
 
@@ -795,7 +813,10 @@ PATCH_FIELDS: tuple[str, ...] = tuple(
 # Wave 0 (intake) and wave 8 (package) are mechanical and have no agents; they
 # are in the order because the runner walks it, and a wave with nothing to
 # dispatch is not the same thing as a wave that does not exist.
-WAVE_ORDER: tuple[str, ...] = ("1", "2", "2.5", "3", "3.2", "3.5", "4", "5", "6", "7", "8")
+# Wave 9 dispatches video_prompt_agent (after package has minted video_ leaves).
+WAVE_ORDER: tuple[str, ...] = (
+    "1", "2", "2.5", "3", "3.2", "3.5", "4", "5", "6", "7", "8", "9",
+)
 
 # The waves where the medium branches — the waves a per-scope run has to file its
 # artifacts under, because it makes a *different* call there for every scope.
@@ -863,7 +884,9 @@ def fanout_over_for(spec: AgentSpec, policy: "RunPolicy") -> str | None:
         return spec.fanout_over
     if spec.fanout == FANOUT_NONE:
         return None
-    if spec.wave in (FRAME_WAVE, PATCH_WAVE):
+    # Waves 6, 7, and 9 fan out over the medium's wave-4 container
+    # (scene_ / page_ / cut_). Wave 9 is video_prompt_agent after package.
+    if spec.wave in (FRAME_WAVE, PATCH_WAVE, "9"):
         return _chunk_prefix(policy)
     return None
 
@@ -958,6 +981,11 @@ def agents_for(wave: str, policy: "RunPolicy") -> list[AgentSpec]:
     if wave == FRAME_WAVE and picture_wave_for(policy) == "5":
         # Comic no-frame: panels already minted at wave 5.
         return []
+    if wave == "8":
+        # Mechanical package: assemble() mints media_/image_/sound_/video_
+        # without an LLM call. package_agent owns the namespaces only.
+        return []
+    # Wave 9: video_prompt_agent — LLM (or mechanical baseline at package time).
     return [_resolved(spec, policy) for spec in _TABLE if spec.wave == wave]
 
 

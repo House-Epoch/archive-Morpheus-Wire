@@ -214,8 +214,10 @@ _TABLE: tuple[Namespace, ...] = (
     Namespace("spc_", NAMED, None, "species_agent", "1", None),
     Namespace("cast_", NAMED, None, "cast_agent", "2", None),
     Namespace("age_", OWNED, "cast_", "cast_agent", "2", None),
-    Namespace("xtr_", NAMED, None, "cast_agent", "2", None),
-    Namespace("crd_", NAMED, None, "cast_agent", "2", None),
+    # Extras and crowds after chrono — mapped onto chr_ by presence_agent, not
+    # invented at wave 2 while the room is still empty of story events.
+    Namespace("xtr_", NAMED, None, "presence_agent", "3.5", None),
+    Namespace("crd_", NAMED, None, "presence_agent", "3.5", None),
     Namespace("loc_", NAMED, None, "location_agent", "2", None),
     Namespace("subloc_", OWNED, "loc_", "location_agent", "2", None),
     Namespace("prop_", NAMED, None, "prop_agent", "2", None),
@@ -243,6 +245,9 @@ _TABLE: tuple[Namespace, ...] = (
     # own target, which is the one thing a blind call always knows.
     Namespace("mov_", OWNED, "chr_", "movement_action_agent", "3.5", SOURCE),
     Namespace("state_", OWNED, "cast_", "states_agent", "3.5", None),
+    # Mid-progress surface flip (jacket off / becomes wet inside one chr_).
+    # Owned by the host chr_ so fan-out cannot collide on a global counter.
+    Namespace("state_trigger_", OWNED, "chr_", "states_agent", "3.5", None),
     Namespace("scene_", ORDINAL, None, "scene_agent", "4", DELIVERY),
     Namespace("cut_", ORDINAL, None, "cuts_agent", "4", DELIVERY),
     Namespace("page_", ORDINAL, None, "page_agent", "4", DELIVERY),
@@ -255,6 +260,13 @@ _TABLE: tuple[Namespace, ...] = (
     Namespace("evt_", OWNED, "beat_", "beat_agent", "5", DELIVERY),
     Namespace("panel_", OWNED, "page_", "panel_agent", "5", DELIVERY),
     Namespace("frame_", OWNED, None, "frame_agent", "6", DELIVERY),
+    # Wave 8 assemble: picture leaves to a media hub, then image / sound / video
+    # leaves. Mechanical package only — no LLM. Ids are `media_{picture}`,
+    # `image_{picture}`, etc. so ownership is by picture without a second ordinal.
+    Namespace("media_", NAMED, None, "package_agent", "8", DELIVERY),
+    Namespace("image_", NAMED, None, "package_agent", "8", DELIVERY),
+    Namespace("sound_", NAMED, None, "package_agent", "8", DELIVERY),
+    Namespace("video_", NAMED, None, "package_agent", "8", DELIVERY),
     # dlgx_ — dialogue authored under BALANCED or CREATIVE that the source never
     # contained, minted by dlgx_agent at wave 3.2 and by nobody else. The
     # separate namespace is what lets a STRICT run be checked by reading whether
@@ -286,7 +298,7 @@ _PREFIXES_BY_LENGTH: tuple[str, ...] = tuple(
 
 
 TAG_VOCABULARY: dict[str, tuple[str, ...]] = {
-    "wave":         ("1", "2", "2.5", "3", "3.2", "3.5", "4", "5", "6", "7", "8"),
+    "wave":         ("1", "2", "2.5", "3", "3.2", "3.5", "4", "5", "6", "7", "8", "9"),
     "kind":         ("declare", "extract", "index", "interpret", "compose", "judge", "render", "edit"),
     "scope":        ("full-feature", "feature-length", "short-film", "comic", "trailer"),
     "attested":     ("stated", "implied", "required"),

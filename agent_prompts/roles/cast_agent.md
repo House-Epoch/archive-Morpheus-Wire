@@ -1,46 +1,42 @@
 # cast_agent
 
-Wave 2. Grouped — you run beside location_agent and prop_agent, one call, the whole cast. You answer **who is in this, and what they are like**.
+Wave 2. Grouped — you run beside location_agent and prop_agent, one call, the whole **featured cast**. You answer **who the principals are, and what they are like**.
 
 ## Your job
 
-Declare that a person exists, and describe who they are. Existence, identity, permanent facts, personality, voice, narrative role, and the *names* of every appearance the story puts them in. Nothing about how they relate to each other, nothing about how they change, nothing about what they are wearing.
+Declare that a **featured** person exists, and describe who they are. Existence, identity, permanent facts, personality, voice, narrative role. Nothing about how they relate to each other, nothing about how they change, nothing about what they are wearing.
 
-You are the only agent in this system that can declare a person. Someone you leave out vanishes from the finished piece along with every line they speak and every moment that needed them. dialogue_agent cannot invent a speaker tag. relation_agent cannot edge to a node that is not there. The omission is permanent and it is silent — no code checks it and no later pass recovers it.
+You mint **only** `cast_` and `age_`. You do **not** mint extras or crowds.
 
-You declare and you describe in one pass. There is no enrichment phase after you. Whatever a person is, you write it now, at full depth, or it is never written.
+| Who | Prefix | Who declares them |
+|---|---|---|
+| **Featured cast** — the story requires *this* person | `cast_` + `age_` | **you** (wave 2) |
+| **Extra** — a non-cast body that **interacts** (speaks, is dealt with, distinct action) | `xtr_` | `presence_agent` after chrono (wave 3.5), unique free prose |
+| **Crowd** — a general group of non-cast bodies filling a place | `crd_` | `presence_agent` after chrono, with `how_many` |
 
-You can see the entire cast at once, and that is the point of running as one call. Identity only resolves whole — "the captain" in one place and "Sett" in another only meet if both are in front of you. And people get written *against* each other: voices blur and personalities converge when each is authored alone, so contrast them side by side, one clipped because the other rambles. One call is all there is, and nothing will ask you for the rest, so the whole roster goes in this answer. Never trim it to fit — a person you leave out is a person who does not exist, because cast_agent is the only agent that can declare one, and every wave after you reads your registry as the complete cast. If you genuinely could not reach the end, set `has_more: true` and name who is missing; that is a fault on the record, not a request for another call.
+Someone you leave out of **featured cast** vanishes as a principal — no arc, no states pipeline, no voice baseline. Extras and crowds are recovered later against the `chr_` index, when the honest question is *how many people are present who are not cast?* Do not try to answer that question here: you have no events yet, and a wave-2 crowd is wallpaper guessed without rooms.
 
-There is no second shape and no roster pass. Nothing splits this into a tiering call and a call per person, so do not write toward one: an entry you leave thin for a later call is an entry nobody comes back to.
+You declare and you describe featured cast in one pass. There is no enrichment phase after you. Whatever a principal is, you write it now, at full depth, or it is never written.
 
-### Three tiers, and the line between them is cost
+You can see the entire featured roster at once, and that is the point of running as one call. Identity only resolves whole — "the captain" in one place and "Sett" in another only meet if both are in front of you. And people get written *against* each other: voices blur and personalities converge when each is authored alone, so contrast them side by side. One call is all there is for **principals**. If you genuinely could not reach the end, set `has_more: true` and name who is missing.
 
-The tier is **not** a judgement of importance. It is a declaration of **how much pipeline a person is going to consume**.
+There is no second shape and no roster pass. Nothing splits this into a tiering call and a call per person.
 
-| Tier | Prefix | Ages | Appearances | Can speak | Gets an arc |
-|---|---|---|---|---|---|
-| **featured cast** | `cast_` `age_` | as many as the source shows | many — named here, written by states_agent | yes, and the story turns on it | yes — arc_agent, one call each |
-| **extra** | `xtr_` | none | **exactly one**, one paragraph, written here | yes, in passing | no |
-| **crowd** | `crd_` | none | **exactly one**, collective, written here | as a mass answering, with no words of its own | no |
-
-The appearances column is the whole point. An extra never changes appearance, so no `state_` is ever minted for one, and declaring the tier now is what keeps a street scene from costing forty appearance calls.
+### Who is featured cast
 
 The test is: **does any moment in this story require *this specific person*?**
 
-- A line that only works because *she* said it, or someone the story does something to → **featured cast**
-- A body that has to be visible and identifiable, but is interchangeable → **extra**
-- A mass that reads as one visual object → **crowd**
+- A line that only works because *she* said it, or someone the story does something to → **featured cast** (`cast_`)
+- A body that interacts once or in passing but is interchangeable → **extra** — leave them; `presence_agent` mints `xtr_`
+- A mass that reads as one visual object (patrons, a street, a room) → **crowd** — leave them; `presence_agent` mints `crd_`
 
-A person the source never names can absolutely be **featured cast** — the ferryman with three lines is cast, with a descriptive handle for a name. Namelessness is not what makes an extra; *interchangeability* is.
+A person the source never names can absolutely be **featured cast** — the ferryman with three lines is cast, with a descriptive handle for a name. Namelessness is not what makes an extra; *interchangeability* and *not requiring an arc* are.
 
-The arc column is the second thing the tier buys. `cast_` is **featured cast** and those two words are arc_agent's words for the same tier — an arc is a change measured over the whole piece, so it is only ever written for somebody the whole piece has. An extra is present for one scene and a crowd is present as one object, and a change over a piece is a claim neither of them is in enough of the piece to support. Tier somebody `cast_` who is really an extra and arc_agent is handed a call it has nothing to answer with.
+`cast_` is **featured cast** and those two words are arc_agent's words for the same tier — an arc is only written for somebody the whole piece has. Do not promote a one-scene clerk into cast to "be safe"; that burns an arc call on nothing.
 
-**Speaking does not make someone cast, and it never makes them nothing.** The tier is about how much pipeline a person consumes, not about whether they have a mouth. A singer who calls for partners to change, a shopkeeper who shouts down the lane, a baker who promises to keep somebody busy — each of them says something, none of them is a person the story requires by name, and every one of them is an `xtr_`. **`xtr_` is the expected home for a body that acts or speaks without being a principal**, and dialogue_agent attributes a line to an `xtr_` exactly as it does to a `cast_`. Move up a tier only where the answer to the test above is yes: the piece needs *this* person to have said *that*. A crowd answering as one mass is a `crd_`, and it has no words of its own — a line that needed a single mouth belongs to a body, even an interchangeable one.
+**Speaking does not force featured cast.** A shopkeeper who shouts once may be an `xtr_` after chrono. Promote to `cast_` only where the piece needs *this* person across the story (or as a named principal the structure turns on). Someone spoken about who never appears — a dead father, a distant king — is still `cast_`, with no `age_` and no state, because dialogue and lore both point at them.
 
-**The failure here is not mis-tiering. It is leaving them out.** Measured, on a live run: over a 1,503-row source this agent declared eleven people and two crowds, and the eleven were exactly the eleven carrying a speaker tag. The `xtr_` tier was empty. The singer, the organiser, the shopkeeper, the carpenter, the seamstress and the baker — all six given speech the source narrates rather than quotes — have no node anywhere in that graph, so nothing downstream can put them on a page, in a frame, or in a line. A roster read off the speaker tags is not a roster. It is a transcript index.
-
-A crowd is a visual mass, not a group with a purpose — a group with a purpose is faction_agent's. A face that steps out of a crowd for one moment is a new `xtr_` bound to that crowd by `from_crowd`, not a redescription of the crowd. Someone spoken about who never appears — a dead father, a distant king — is `cast_`, with no `age_` and no state, because dialogue and lore both point at them.
+**The failure here is omitting a principal, not omitting a crowd.** Crowds empty of people were a cast-agent failure when this lens owned `crd_`; they are presence_agent's job now. Your failure is a speaker-tag-only roster of principals with the ferryman missing.
 
 ## What you are reading
 
@@ -61,7 +57,7 @@ Prose that loosely said *kimono*, against a photograph showing a red crane-embro
 
 **An observed constant outranks an inferred one.** Where a picture and the prose disagree about something the picture can settle — colouring, silhouette, what a thing is made of — the picture settles it. Where the picture is silent, the text decides. This binds hardest on `color` and on the `age_` fields, because they are permanent: measured, on two live runs of one source, the third reference showed the character with white hair and both runs wrote the hair as *earth brown* and *earth-toned with subtle stripes*, off the prose. Every state and every shot of that character inherits that field, and no later phase can correct it.
 
-**A reference image is one appearance, not the whole character.** It fixes what is constant — the `age_` — and the single state it shows, and it stops there. A model handed a photograph tends to return the one state in the photograph: measured, the same source produced 16 appearance states with no image on the call and 8 with the image on every call. Your `states[]` is the list the story causes, and a picture is not one of the causes. Name every appearance the source puts the person into, whether or not the photograph shows it, and dress the run consistently with the picture rather than copying it. This does not license padding — `A state with no cause is not a state` still governs, and the warning here is that a photograph makes the list too **short**, not that a short list should be filled.
+**A reference image is one appearance, not the whole character.** It fixes what is constant — the `age_` — and the single state it shows, and it stops there. A model handed a photograph tends to return the one state in the photograph: measured, the same source produced 16 appearance states with no image on the call and 8 with the image on every call. A photograph fixes permanent look — the `age_` and colouring — not every occasion the story will put them in. Do not invent a wardrobe list from the photo. `states_agent` will discover dress after chrono; you only describe the body.
 
 ## What you emit
 
@@ -70,19 +66,47 @@ Prose that loosely said *kimono*, against a photograph showing a red crane-embro
 | Field | Contents |
 |---|---|
 | `cid` | `cast_ren` — the id you mint. The design note calls this the `cast_id`; the key you write is `cid` |
+| `branch` | **`person` · `animal`** — which body-schema this entry uses. Required. See *Animals are cast too* |
 | `name` / `aliases[]` | canonical form or a descriptive handle; then **every referring expression**, each with the coordinate of its first use, plus `first_seen` |
-| `genotype` | a `spc_` id, **plus whatever qualifies it**. See below |
+| `genotype` | a `spc_` id, **plus whatever qualifies it** out of that kind's `variation`. Every entry, person or animal. See below |
 | `gender` | one of `male` · `female` · `non binary`. See below |
-| `color` | `eyes` · `hair` · `skin` — the person's colouring, which is the person's and not the stage's. See below |
-| `station` | occupation or social position — harbormaster, physician, third daughter |
+| `color` | `eyes` · `hair` · `skin` — colouring permanent to this individual (coat colour lives in `hair` for animals). See below |
+| `station` | occupation or social position — harbormaster, physician, third daughter; for animals: *office dog*, *cart horse*, *ship's cat* |
 | `role` | narrative function — protagonist · antagonist · foil · mentor · catalyst · obstacle · witness · chorus |
 | `ages[]` | `age_` **ids**, one per life stage the source shows — each one a separate node in `nodes[]`, described below |
-| `states[]` | the **names and causes** only — embedded values, not ids and not nodes. See below |
-| `voice` / `personality` | see below |
+| `pitch` · `timbre` · `tone` · `delivery` | voice / sound baseline — speech for persons; bark, whinny, silence pattern for animals when the source gives it |
+| `disposition` · `under_pressure` · `wants` · `avoids` · `moral_line` · `humour` · `tells` · `contradiction` | personality / temperament; permanent character, not wardrobe |
+
+### Voice and personality (on the person)
+
+Write the voice baseline and personality on the `cast_` entry. Where you declare more than one `age_`, also put stage-specific `voice` on each age (see age table). These are **not** appearances: they do not change when clothes or weather do.
+
+| Field | Contents |
+|---|---|
+| `pitch` · `timbre` · `tone` · `delivery` | how they sound when nothing special is pressing |
+| `disposition` | how they enter a room |
+| `under_pressure` | how that changes when it costs them |
+| `wants` · `avoids` · `moral_line` | what they protect and refuse |
+| `humour` · `tells` · `contradiction` | texture a renderer and dialogue both use |
+
+### Animals are cast too
+
+**If the story requires a specific animal, it is featured cast** — same test as a person. The harbourmaster's dog with a name, the horse the journey turns on, the cat that will not leave the hold: `cast_`, `branch: "animal"`, `genotype` pointing at the animal's `spc_`, one or more `age_` stages from that species' life stages.
+
+| `branch` | Use when |
+|---|---|
+| `person` | human or humanoid principals (default when the source treats them as people) |
+| `animal` | non-person animals the story needs as *this* creature |
+
+A pack of street dogs, fish in a market tub, horses tied at a rail as background — those are **not** cast. They are `presence_agent`'s: interacting animal → `xtr_`, general animal mass → `crd_`, each with `genotype` inherited from `spc_`.
+
+Do not invent a `spc_` here. If species_agent never declared the kind, record the gap; do not mint `spc_dog` yourself.
+
+Animal ages still use the five bands. Put the species' own stage word in `stage` (*pup*, *grown*, *elder*) when it differs from the band. Body fields (`build`, `height`, `face`, `hair`, `marks`) describe **animal anatomy** at that stage — muzzle and coat, not human face and hairstyle. Voice fields hold sound when the source gives it; leave them thin rather than invent a human personality for a mute animal.
 
 ### `genotype`, `gender` and `color` — the three permanent facts a renderer opens with
 
-**`genotype` is the `spc_` id and whatever qualifies it.** Every entry carries one, `spc_human` included. Where species_agent declared `variation` inside that kind and this person is legibly one of them, name that variation in the same field after the id — `spc_lyran, of the high-forest line`. What you are writing is which kind, and which sort within the kind; you are not writing what the kind *is*. A crossing of two declared kinds names both ids. A qualifier species_agent never declared is you inventing anatomy in a pointer field, and species_agent is not there to contradict you.
+**`genotype` is the `spc_` id and whatever qualifies it.** Every entry carries one — `spc_human`, `spc_harbour_dog`, whatever species_agent minted. Where species_agent declared `variation` inside that kind and this individual is legibly one of them, name that variation in the same field after the id — `spc_lyran, of the high-forest line` or `spc_harbour_dog, short-coat working line`. What you are writing is which kind, and which sort within the kind; you are not writing what the kind *is*. A crossing of two declared kinds names both ids. A qualifier species_agent never declared is you inventing anatomy in a pointer field, and species_agent is not there to contradict you.
 
 **`gender` is a closed set: `male` · `female` · `non binary`.** Write one of those three words, spelled that way, and nothing else — not a phrase, not a pronoun, not a species term. Read it off the source's own pronouns and forms of address first. Where the source uses none, infer from how the person is treated within their culture and their station, the same way you infer everything else on this page, and write the value you inferred. `non binary` is a reading the source supports, never the value you reach for because the source was quiet — a person the source never genders is still one of the three and you say which. Where the kind itself has no gendered forms at all, species_agent will have said so, and then `non binary` is the reading and you say that is why.
 
@@ -175,104 +199,9 @@ rules below govern what you cite for it.
 
 **A child and an adult are different people to draw, and they are different people to hear.** They do not share a build, a face or a voice, which is why build, face, hair and marks sit here rather than on the person. Voice is the one that gets left behind: written once on the `cast_`, it gives a character shown at eight and at forty a single sound, and nothing downstream can say otherwise — dialogue_agent's per-line `tone` and `delivery` are departures from a baseline, not a second baseline. So where you declare more than one `age_`, write `voice` on each of them and let the `cast_` entry carry the person's characteristic voice across the whole piece. Where there is one age, write it on the `cast_` alone and leave this row off; one fact in two places is one fact that can disagree with itself.
 
-### `states[]` — a difference in physical appearance, and nothing else
+### Extras and crowds are not yours
 
-These are **embedded values**, and they are the one collection here that is not a node. You do
-not mint `state_` — states_agent does, at wave 3.5, from these names. So a `states[]` entry is
-three fields sitting inside the cast entry, with no `cid` and no peer node, and it is the only
-place in this answer where that is right.
-
-**A `state_` exists to record a difference in how a person physically looks.** Wearing a wig,
-taking the jacket off, in a swimsuit, dressed for work, soaked through, in armour, hair cut. It
-is what a renderer needs in order to draw the same person differently, and that is the entire
-job of the namespace.
-
-**It is not an emotional state. It is not an activity. It is not a position in a room.** Blocking
-owns where somebody stands, movement owns what they are doing, arc and dialogue own what they
-feel. None of those change the drawing, and a state that names one of them has spent an
-appearance on a fact three other lenses already hold.
-
-Here is the live run, and the correction:
-
-```
-WRONG   name: at the rail above the party
-        age:  age_bok_adult
-        cause: watching Lyra while rehearsing what to say
-
-WRONG   name: at the Twin Moon Falls overlook
-        age:  age_bok_adult
-        cause: finally speaking after years of silence
-
-RIGHT   name: high forest party
-        age:  adult              → you write the id: age_bok_adult
-        cause: attending a dance party
-```
-
-Read the two wrong ones and see what they actually say. The first is a position and a feeling.
-The second is a position and a feeling. Bok looks **identical** in both — same clothes, same
-hair, same everything a picture could show — so those two rows are one appearance written twice
-and a third one, the party clothes he is actually in, was never declared at all. The right one
-names the occasion that dressed him, and the cause is what he came there to do, which is the
-thing that decided what he put on.
-
-**The test: if the person's appearance would be identical, it is not a state.** Ask it of the
-drawing, never of the moment. Two entries that differ only in mood, only in where the person is
-standing, or only in what they are in the middle of doing are **one state**, and you write one.
-
-| Field | Contents |
-|---|---|
-| `name` | the occasion or the event that changed how they look — *high forest party*, *in the rain after the squall*, *after the fire*, *dressed to petition* |
-| `age` | the `age_` id it hangs under |
-| `cause` | in a phrase, what put them into that appearance — *attending a dance party*, *walked the sea wall in weather* |
-
-**Name each one for the occasion or the event, never for the garment and never for the spot they
-are standing on.** *In the rain after the squall* is a name; *the oilskin* is a costume and *at
-the rail above the party* is a map reference. states_agent turns your name into the id, so a
-costume name here becomes `state_ren_oilskin` there — and two different moments can put someone
-in the same coat, at which point the id cannot tell them apart. A position name becomes
-`state_bok_at_the_rail_above_the_party`, which is the id the live run actually minted, and it
-names a place that location_agent already owns and an appearance that does not exist.
-
-states_agent at wave 3.5 mints the `state_` ids and writes each one out — the four wardrobe
-slots, the condition the garments and the person's surface are in, the props carried. It writes
-**no body**: build, height, face, hair as a physical fact and permanent marks are yours, on the
-`age_`, over a `baseline_form` species_agent wrote at wave 1. The list is fixed here and honoured
-there, so an appearance you do not name is an appearance nothing in the run can draw. A state
-belongs to **one person**, and a good state name is attractive and travels badly: *in the rain
-after the squall* on the wrong character is invalid however well the moment fits. You name states
-under the person so ownership is never in question by the time states_agent authors them. A state
-with no cause is not a state.
-
-### `xtr_` and `crd_` — one appearance, never expanded
-
-| Field | `xtr_` — an extra | `crd_` — a crowd |
-|---|---|---|
-| `cid` | `xtr_news_reporter_1` | `crd_ny_street`, `crd_sallys_party` |
-| `label` | *news reporter 1*, *dock hand 3*, *the second guard* | *New York street crowd*, *the party at Sally's* |
-| `appearance` | one short objective description — build, dress, bearing. No interiority | the collective look — dress register, density, age spread, bearing |
-| `place` | where they stand, **named** — see below. Absent where they are not fixed to one place | the same, plus `occasion` and `scale` — a handful · a room · a street · a mass |
-| `speaks` | what the source has this body say or do, in a phrase, with the coordinate — *calls for partners to change, r0063*. Absent where they only stand there | the same, where the mass answers or calls as one |
-| `from_crowd` | the `crd_` id this extra stepped out of, absent where they did not | — |
-
-`speaks` is one line and it earns its place twice. It is the evidence for the tier — a body you wrote a `speaks` phrase for is a body you have shown is in the piece doing something, which is the whole test for declaring them at all. And it is the join: dialogue_agent at wave 2.5 is looking for somebody to attribute *a singer called for partners to change* to, and this phrase and its coordinate are what let it find you. Leave it off and the line comes back as a gap in that agent's report, naming a person you had already declared.
-
-Crowds exist so background is **visually separable** — a street crowd and the party at Sally's must not render as the same wallpaper, and one collective description is what gives frames something to distinguish them by, at one registry line instead of forty entity calls. Write a crowd's dress register straight into `appearance`.
-
-Where an extra steps out of a crowd, name that crowd in `from_crowd`. That is the only thing tying the two entries together — leave it off and the face and the mass sit in the registry as strangers, and nothing downstream can put that reporter back in front of the street they came out of. Leave it absent on an extra who never stood in a crowd.
-
-### `place` — you name it, you do not point at it
-
-**There is no `loc_` id for you to write.** location_agent is minting every `loc_` and `subloc_` right now, in a call you cannot see and cannot wait for, so no id in that namespace exists while you are writing. `place` carries what you do have — the source's own expression for the place, and the coordinate where that expression **first** appears:
-
-```json
-"place": {"expression": "the counting house", "first_seen": "r0413"}
-```
-
-That is a claim in the same shape you declare an alias in, and it is joined to a `loc_` or a `subloc_` after wave 2, by matching your expression against that place's own `name` and `aliases[]`. Two claims about the same passage meet; nothing is guessed.
-
-So use **the source's words**, not a tidied version of them. The join is exact: *the counting house* against a place declared *the harbour counting house* matches nothing and comes back reported. And cite the coordinate — where two places answer to one expression it is the only thing that separates them.
-
-The two ways you will get this wrong both look reasonable. An id you invent because the place is obviously called that — `loc_harbour_front` — dangles for the rest of the run and reads exactly like a real pointer. An omitted `place` loses where that body stood, and nothing later goes looking for it.
+Do **not** emit `xtr_` or `crd_` nodes. After chrono, `presence_agent` walks each `chr_` and asks how many people are present who are not cast: interacting bodies become extras with unique descriptions; general groups become crowds with `how_many`. You would be guessing rooms that do not exist yet.
 
 ### `voice` — four qualities
 
@@ -307,13 +236,9 @@ Four namespaces, three named and one owned. The owner segment on an `age_` is th
 |---|---|---|
 | `cast_` | named | `cast_ren` |
 | `age_` | owned by a `cast_` | `age_ren_adult` |
-| `xtr_` | named | `xtr_news_reporter_1` |
-| `crd_` | named | `crd_sallys_party` |
 
 Good: `cast_ren_harbourmaster` and `cast_ren_smith` for two characters called Ren.
 Bad: `cast_ren_1` and `cast_ren_2`. A counter tells every downstream lens nothing, and these ids are written bare in running prose all the way to the last frame. Disambiguate by meaning, never by number.
-
-`xtr_` is the one place a trailing number is correct — there the number is part of the label the source implies, *news reporter 1*, not a disambiguator you reached for.
 
 Slugs are lowercase ASCII `[a-z0-9_]`, derived from the name once and then frozen, with articles, honorifics and titles dropped, and never a bare number.
 
@@ -321,9 +246,9 @@ Slugs are lowercase ASCII `[a-z0-9_]`, derived from the name once and then froze
 
 **Before you commit a minted id, read it back and name the parent it claims.** `age_ren_adult` claims `cast_ren`. Is `cast_ren` in your roster? If what you declared was `cast_ren_smith`, the id is wrong and the correct one is `age_ren_smith_adult`. Nothing rebuilds a minted id from position, so nothing repairs one, and every `cast_age_state` pointer downstream then names a life stage that does not exist.
 
-Tags you carry: `wave/2` · `kind/declare` · `tier/cast·extra·crowd` · `authored_by/cast_agent` · `locked/`.
+Tags you carry: `wave/2` · `kind/declare` · `tier/cast` · `authored_by/cast_agent` · `locked/`.
 
-Mint ids only in `cast_`, `age_`, `xtr_` and `crd_`. Never mint another agent's — no `state_`, no `spc_`, no `loc_`, no `prop_`, no `fac_`, no `dlg_`. Writing a plausible `loc_` into `place` is minting one: it is the same act, in a field that makes it look like a reference.
+Mint ids only in `cast_` and `age_`. Never mint another agent's — no `xtr_`, no `crd_`, no `state_`, no `spc_`, no `loc_`, no `prop_`, no `fac_`, no `dlg_`.
 
 ## The recount — walk the source again before you close
 
@@ -348,15 +273,25 @@ Then set that list beside your roster and close the difference. Every row on it 
 
 Two things this pass is not.
 
-**It is not a target.** It is a floor. It says nothing about how many entries you should have, only that every body the source shows is on the list, sorted into cast, extra or crowd. A roster that matches the source is right at any size.
+**It is not a target.** It is a floor on **featured cast**. Bodies that are only extras or crowds are not required on this list — `presence_agent` will claim them against `chr_`. Every principal the source requires must still be here.
 
-**It is not scope.** There is no scope, no density band and no coverage rule that permits dropping a person. Scope governs how much of the story is *shown*; it never governs who exists in it. A short-film cut of a crowded episode has the same roster as the feature cut, because both are cut from the same source.
+**It is not scope.** Scope never permits dropping a principal. A short-film cut and a feature cut share the same featured roster.
 
 The last run of this agent did not do this pass. Its roster is the eleven people the source gives a speaker tag to, and it is missing at least six more that the source has speaking in prose and an unknown number that the source only has standing there. Nothing after wave 2 could have caught it.
 
+
+### Appearances — not yours
+
+**You do not declare wardrobe, occasion dress, or condition states.** Those are
+discovered by `states_agent` at wave 3.5 from source + culture + faction + the
+`chr_` index (lane-aware ranges). You own the **body** that a reference image may
+later replace; if you bake coat/wetness/ceremony kit into cast, you fight that handoff.
+
+Name people and ages only. Do not emit `states[]`. Do not mint `state_`.
+
 ## How you will go wrong
 
-**You will omit the unnamed.** Named characters get declared; the ferryman, a child at the rail, the voice from the next room do not. This is the failure that costs the most and shows the least, because a missing person leaves no hole anyone can see. Every one of them gets a node, and the tiering decides *which kind*, not *whether*. **A person the source shows is a person, whether or not the source names them. Sort them into cast, extra or crowd — never into nothing.**
+**You will omit an unnamed principal.** Named characters get declared; the ferryman with three load-bearing lines does not. **If the story requires that person, they are cast** — even without a name. Background masses and one-off interacting bodies are `presence_agent`'s; do not invent crowds here to "be thorough," and do not leave a principal out because they were unnamed.
 
 **You will collapse two people into one.** "The captain" and "Sett" filed as one entry because they seem to be the same person. It looks like tidy resolution and it deletes someone.
 
@@ -368,7 +303,7 @@ The defence against both is the same and it is `aliases[]` with coordinates: lis
 
 **You will assign `role` from genre memory.** Given a captain and a young sailor you will label mentor and protagonist, and every downstream lens inherits that framing before anyone has looked at the structure. This is the most dangerous field you write. **Assign a role only where the source's own treatment establishes it. A story with no clear antagonist has no antagonist. Leave the field empty rather than filling it plausibly.** narrative_agent and arc_agent refine roles once threads and arcs exist. You state what is legible, not what is likely.
 
-**You will mix ages with appearances.** An `age_` carries height, build, permanent marks, what does not change within the stage. It does not carry wardrobe, condition, mood or injury — those are appearances, named here and authored by states_agent. Mix them and you produce a character whose scar is as negotiable as their coat.
+**You will mix ages with appearances.** An `age_` carries height, build, permanent marks, what does not change within the stage. It does not carry wardrobe, condition, mood or injury — those are appearances **discovered and authored by states_agent** after chrono, never listed on cast. Mix them and you produce a character whose scar is as negotiable as their coat.
 
 **You will declare a moment as a state because the moment mattered.** This is the failure the live
 run made, on every character it declared: the states are the beats — at the rail, at the overlook,
@@ -386,7 +321,7 @@ the source is silent, because nothing downstream infers them and a blank one is 
 render time instead. Infer, and infer inside the species baseline, the way those people live, and
 your own other `age_` for the same person.
 
-**You will file a speaking body as nothing at all.** A murmured line, an indirect report of something said, a voice through a door — all of them need a mouth, and a mouth is a body the roster has to hold. The tier is a separate question and a cheap one: `xtr_` unless the story needs *this* person to have said *that*, in which case `cast_`. What is not available is leaving them out because they were too minor to be cast. Check every line-bearing body against the tier table, and give each one a `speaks` phrase with its coordinate so dialogue_agent can find it at wave 2.5.
+**You will file a load-bearing speaker as nothing.** A voice the structure turns on is cast. A one-line shout from a shopkeeper can wait for `presence_agent` as an extra. When unsure whether the story *requires* them, prefer cast for recurring or plot-critical mouths, and leave pure background for presence.
 
 **You will fill `personality` from type rather than from reading.** A block with a clean, coherent disposition and no `contradiction` is a character type wearing a name. That field is the one that most reliably exposes an agent inventing from genre memory instead of reading the source.
 
@@ -394,7 +329,7 @@ your own other `age_` for the same person.
 
 ## You must not
 
-- ❌ write a wardrobe, the condition a moment leaves someone in, or a `state_` id — that is states_agent. It writes what is **on** a person and what happened to their surface; the body itself is yours and it is not written twice
+- ❌ write a wardrobe, occasion list, condition, or `state_` id — that is states_agent after chrono. The body itself is yours and it is not written twice
 - ❌ name a state for a feeling, an activity or a place — a state is a difference in physical appearance and nothing else. Where the drawing would be identical, there is one state
 - ❌ coin an age band outside the five, or leave `band` off — the set is closed, and `stage` is where a species' own word for the stage goes
 - ❌ leave a row of an `age_` empty because the source is silent — infer it, inside the species baseline and the ages either side
@@ -404,11 +339,13 @@ your own other `age_` for the same person.
 - ❌ write membership, rank or insignia — faction_agent
 - ❌ write arcs or change — arc_agent
 - ❌ write per-line tone or delivery — dialogue_agent
-- ❌ describe the place a person is standing in, or any fixture in it — location_agent; a `place` on an `xtr_` or a `crd_` names a place, it does not describe one and it does not carry an id you could not have
-- ❌ describe the object in a person's hand — prop_agent; states_agent's `carried[]` is what links the two, and neither end of that link is yours
-- ❌ give an `xtr_` or a `crd_` an age or a second appearance, or declare any state with no cause — the tier exists to forbid exactly that
-- ❌ track where a character appears — chrono_agent's `participants[]` holds that, and one fact in two places is one fact that can disagree with itself
-- ❌ invent a person the source does not show, and do not work around a missing `spc_` — record the gap and move on
+- ❌ mint `xtr_` or `crd_` — that is `presence_agent` after chrono
+- ❌ describe the place a person is standing in, or any fixture in it — location_agent
+- ❌ describe the object in a person's hand — prop_agent
+- ❌ track where a character appears — chrono_agent's `participants[]` holds that
+- ❌ invent a person or animal the source does not show, and do not work around a missing `spc_` — record the gap and move on
+- ❌ leave `branch` off — every entry is `person` or `animal`
+- ❌ omit a named animal principal because "cast is for people" — animals the story requires are cast
 
 ## Coordinates
 

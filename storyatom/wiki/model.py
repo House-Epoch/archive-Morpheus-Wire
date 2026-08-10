@@ -276,6 +276,7 @@ PARTS: tuple[tuple[str, str], ...] = (
     ("dialogue", "Four · The dialogue"),
     ("index", "Five · The index behind it"),
     ("record", "Six · The record"),
+    ("packages", "Seven · The package bundles"),
 )
 
 #: The words a reader knows a namespace by. A prefix with no entry falls back to
@@ -283,7 +284,8 @@ PARTS: tuple[tuple[str, str], ...] = (
 TITLES: dict[str, str] = {
     "aes_": "Aesthetic", "vis_": "Visuals", "cul_": "Cultures", "spc_": "Species",
     "cast_": "Cast", "age_": "Ages", "xtr_": "Extras", "crd_": "Crowds",
-    "state_": "States", "loc_": "Locations", "subloc_": "Sub-locations",
+    "state_": "States", "state_trigger_": "State triggers",
+    "loc_": "Locations", "subloc_": "Sub-locations",
     "prop_": "Props", "mode_": "Prop modes", "dlg_": "Dialogue",
     "dlgx_": "Authored dialogue", "chr_": "Story index", "lane_": "Lanes",
     "rel_": "Relations", "fac_": "Factions", "nar_": "Narratives",
@@ -291,6 +293,8 @@ TITLES: dict[str, str] = {
     "arc_": "Arcs", "vw_": "Viewer disclosure", "mov_": "Movement",
     "scene_": "Scenes", "cut_": "Cuts", "page_": "Pages", "beat_": "Beats",
     "evt_": "Events", "panel_": "Panels", "frame_": "Frames",
+    "media_": "Media hubs", "image_": "Image packs", "sound_": "Sound packs",
+    "video_": "Video packs",
 }
 
 #: The medium a container namespace belongs to, in words, for the cover line.
@@ -403,6 +407,7 @@ def build_wiki_document(
 
     add(_where_this_run_stands(doc))
     add(_shape_of_the_cut(doc))
+    add(_story_events_first(doc))
     add(_the_cut(doc))
     add(_not_in_this_cut(doc))
     for section in _the_company(doc):
@@ -411,6 +416,8 @@ def build_wiki_document(
         add(section)
     add(_the_index(doc))
     for section in _the_record(doc, usage, total_rows):
+        add(section)
+    for section in _the_packages(doc):
         add(section)
 
     present = [part for part, _ in PARTS if any(s.part == part for s in sections)]
@@ -425,7 +432,7 @@ def build_wiki_document(
         title=_document_title(doc, meta),
         project_id=doc.project,
         scope=doc.scope,
-        cover=_cover(doc, meta),
+        cover=_cover(doc, meta, usage=usage),
         parts=tuple(present),
         sections=tuple(laid),
     )
@@ -1171,85 +1178,279 @@ def _level_counts(unit: Unit) -> dict[str, int]:
     return counts
 
 
-def _the_cut(doc: _Doc) -> Section | None:
-    """The piece. `spine()` walked, container by container, each opening a page.
+def _story_events_first(doc: _Doc) -> Section | None:
+    """`chr_` as their own containers, before any scene opens.
 
-    This is what somebody ran the job to get. Every container carries its own
-    findings inside its card — `Item.flags` is a field of the record, so a
-    renderer that omitted them would have to drop a field it was handed.
+    Story events are the spine the cut cites. They land here first as full cards
+    so a reader meets what happened before meeting how a scene stages it. Part
+    Five still holds the source-order / lane reading of the same ids.
     """
-    containers = doc.spine.containers
-    if not containers:
+    events = doc.nodes("chr_")
+    if not events:
         return None
+    lanes = doc.nodes("lane_")
+    lane_of = {node.cid: _lane_of(node, doc) for node in events}
+    doc.claim(*(node.cid for node in events), *(node.cid for node in lanes))
+
     entries: list[Item] = []
-    for unit in containers:
-        entries.append(_container_card(unit, doc))
-        shots = _shot_list(unit, doc)
-        if shots is not None:
-            entries.append(shots)
-        entries.extend(_children(unit, doc, opener=_first_frame(unit)))
+    number = 0
+    for node in events:
+        number += 1
+        lane = lane_of.get(node.cid)
+        blocks: list[Block] = []
+        line = _prose(
+            "line",
+            canon.rehydrate(str((node.fields or {}).get("line") or ""), doc.deliver),
+        )
+        if line is not None:
+            blocks.append(line)
+        head: list[dict[str, Any]] = [
+            {"label": "order", "value": str(number)},
+        ]
+        if lane:
+            head.append({"label": "lane", "value": doc.text(lane)})
+        reach = _reach(node)
+        if reach is not None:
+            head.append({"label": "source", "value": f"r{reach[0]:04d}–r{reach[1]:04d}"})
+        blocks.append(Block(FIELDS, rows=tuple(head)))
+        rest = _fields_block(node, doc, skip={"line"})
+        if rest is not None:
+            blocks.append(rest)
+        body = _prose("body", canon.rehydrate(node.body, doc.deliver))
+        if body is not None:
+            blocks.append(body)
+        title_line = _one_line(str((node.fields or {}).get("line") or "")) or node.cid
+        entries.append(
+            Item(
+                title=f"Story event {number} · {title_line}",
+                text=title_line,
+                kind="story_event",
+                cid=node.cid,
+                number=str(number),
+                margin=((doc.text(lane),) if lane else ()),
+                blocks=tuple(blocks),
+                flags=doc.flags(node.cid),
+            )
+        )
+
     return Section(
-        id="cut",
-        title="The cut",
+        id="events",
+        title=f"Story events ({len(events)})",
         part="piece",
         lead=(
-            "Containers in delivery order, their units and events beneath them. Every "
-            "frame in a container is a row of the shot list at the head of it — "
-            "position, unit, shot, angle, view, place, subjects, lines — so the whole "
-            "of one scene is scannable in one eyeline before a word of it is read. "
-            "Below that, a frame is expanded into a card when it earns one by a rule "
-            "about fields and never about quality: it delivers a line, or it is the "
-            "first frame of its unit, or it carries a finding — no blocking, a view "
-            "this layer cannot read, or a pointer at nothing. Every other frame is "
-            "the row and only the row.",
+            "Every `chr_` as its own card, in the order the index lists them, "
+            "before any scene container. These are what the cut cites; scenes "
+            "below stage them. The dual source-order / lane reading stays in "
+            "Part Five.",
         ),
         entries=tuple(entries),
     )
 
 
-def _shot_list(container: Unit, doc: _Doc) -> Item | None:
-    """Every frame in one container, as one table. The scene's shot list.
+@dataclass(frozen=True)
+class _CutForm:
+    """How Part Two's cut is named for this medium branch.
 
-    One table per container rather than one per event. With an emphasis rate of
-    zero every event holds exactly one frame, and a one-row table under each of
-    three hundred and seventy-five events is three hundred and seventy-five
-    tables saying nothing a card does not already say. The row still exists for
-    every frame — this is where the scan lives.
+    Film: scene → beat → evt → frame.
+    Comic: page → panel → frame.
+    Trailer: cut → frame (shots; no wave-5 unit).
+
+    Each container is **legend + graphic** only. A separate "shot list" table
+    was dropped: its columns (shot, angle, view, place, subjects) live on each
+    frame card in the graphic walk, where a non-technical reader can read them
+    next to composition and wave-7 detail.
     """
-    frames = [child for child in container.walk() if child.prefix == "frame_"]
-    if not frames:
+
+    form: str
+    container_noun: str
+    container_plural: str
+    walk_label: str
+    graphic_title: str
+    graphic_note: str
+    lead: str
+    # Owned mid-levels that may cite source_events / events for the legend.
+    mid_prefixes: tuple[str, ...]
+
+
+def _cut_form(doc: _Doc) -> _CutForm:
+    """Pick the cut form from containers present (and scope as a tie-break)."""
+    prefixes = {unit.prefix for unit in doc.spine.containers}
+    scope = (doc.scope or "").strip().lower()
+
+    if "page_" in prefixes or scope == "comic":
+        return _CutForm(
+            form="comic",
+            container_noun="page",
+            container_plural="pages",
+            walk_label="panels → frames",
+            graphic_title="In order · panels through wave 7",
+            graphic_note=(
+                "Walk in delivery order: each panel, then every frame under it. "
+                "Each frame card holds camera (shot / angle / view), place, "
+                "subjects, composition, and wave-7 detail (blocking, state, "
+                "light, sound)."
+            ),
+            lead=(
+                "Comic **pages** in delivery order. Each page has a **legend** of "
+                "the story events (`chr_`) it stages, then an **in-order walk** — "
+                "panel to frame — with camera, subjects, and wave-7 detail on "
+                "every frame card."
+            ),
+            mid_prefixes=("panel_",),
+        )
+    if "cut_" in prefixes or scope == "trailer":
+        return _CutForm(
+            form="trailer",
+            container_noun="trailer cut",
+            container_plural="trailer cuts",
+            walk_label="frames in order",
+            graphic_title="In order · frames through wave 7",
+            graphic_note=(
+                "Walk in delivery order: every frame under this trailer cut. "
+                "Each frame card holds camera (shot / angle / view), place, "
+                "subjects, composition, and wave-7 detail. Trailer has no "
+                "wave-5 beat layer — frames hang on the cut."
+            ),
+            lead=(
+                "Trailer **cuts** in delivery order. Each cut has a **legend** of "
+                "the story events (`chr_`) it selects, then every **frame** in "
+                "order with camera and wave-7 detail. No beat/evt layer."
+            ),
+            mid_prefixes=(),
+        )
+    # film: short-film, feature-length, full-feature, and bare "film" test scope
+    return _CutForm(
+        form="film",
+        container_noun="scene",
+        container_plural="scenes",
+        walk_label="beats → happenings → frames",
+        graphic_title="In order · beats through wave 7",
+        graphic_note=(
+            "Walk in delivery order: each beat, its happenings, then every "
+            "frame. Each frame card holds camera (shot / angle / view), place, "
+            "subjects, composition, and wave-7 detail (blocking, state, light, "
+            "sound)."
+        ),
+        lead=(
+            "Film **scenes** in delivery order. Each scene has a **legend** of "
+            "the story events (`chr_`) it stages, then an **in-order walk** — "
+            "beat, happening, frame — with camera and wave-7 detail on every "
+            "frame card."
+        ),
+        mid_prefixes=("beat_",),
+    )
+
+
+def _the_cut(doc: _Doc) -> Section | None:
+    """Containers for this medium: legend, then in-order graphic through wave 7.
+
+    Film / comic / trailer share the two-block shape; only the nouns and the
+    mid-levels differ. Each container opens a page. Frame camera fields live on
+    the frame cards — there is no separate shot-list table.
+    """
+    containers = doc.spine.containers
+    if not containers:
         return None
-    doc.claim(*(unit.cid for unit in frames))
+    form = _cut_form(doc)
+    entries: list[Item] = []
+    for unit in containers:
+        entries.append(_container_card(unit, doc))
+        legend = _container_chr_legend(unit, doc, form)
+        if legend is not None:
+            entries.append(legend)
+        graphic = _container_graphic(unit, doc, form)
+        entries.extend(graphic)
+    return Section(
+        id="cut",
+        title="The cut",
+        part="piece",
+        lead=(form.lead,),
+        entries=tuple(entries),
+    )
+
+
+def _container_chr_legend(
+    container: Unit, doc: _Doc, form: _CutForm
+) -> Item | None:
+    """Legend of `chr_` this container (and its mid-level units) cite."""
+    seen: list[str] = []
+
+    def take(value: Any) -> None:
+        for cid in _ids_in(value):
+            if cid.startswith("chr_") and cid not in seen:
+                seen.append(cid)
+
+    fields = container.node.fields or {}
+    take(fields.get("events"))
+    take(fields.get("source_events"))
+    # Film: beat_ source_events; comic: panel_ events/source_events; trailer: none.
+    if form.mid_prefixes:
+        for child in container.walk():
+            if child.prefix not in form.mid_prefixes:
+                continue
+            child_fields = child.node.fields or {}
+            take(child_fields.get("events"))
+            take(child_fields.get("source_events"))
+    if not seen:
+        return None
+
     rows: list[list[Any]] = []
-    for unit in frames:
-        node = unit.node
-        view, _ = _view_line(node, doc)
-        place = _first_id(node, ("loc_", "subloc_"))
+    for cid in seen:
+        node = doc.node(cid)
+        if node is None:
+            rows.append([cid, "not declared in this cut", "", "", ""])
+            continue
+        lane = _lane_of(node, doc)
+        reach = _reach(node)
+        extent = f"r{reach[0]:04d}–r{reach[1]:04d}" if reach else ""
+        line = _one_line(str((node.fields or {}).get("line") or ""))
         rows.append(
             [
-                unit.position if unit.position is not None else "—",
-                _owner_label(unit),
-                _one_line(_flatten((node.fields or {}).get("shot"), doc.deliver)),
-                _one_line(_flatten((node.fields or {}).get("angle"), doc.deliver)),
-                view,
-                doc.text(place) if place else "",
-                _one_line(_flatten((node.fields or {}).get("subjects"), doc.deliver)),
-                len(_ids_in((node.fields or {}).get("dialogue"))),
+                cid,
+                line or "—",
+                doc.text(lane) if lane else "",
+                extent,
+                _one_line(_flatten((node.fields or {}).get("participants"), doc.deliver)),
             ]
         )
     return Item(
-        title=f"Shot list ({len(frames)} frames)",
-        kind="table",
-        text=f"{len(frames)} frames in this container",
+        title=(
+            f"Legend · story events in this {form.container_noun} ({len(seen)})"
+        ),
+        kind="legend",
+        text=f"{len(seen)} chr_ cited",
         blocks=(
             _table(
-                ("#", "unit", "shot", "angle", "view", "place", "subjects", "lines"),
+                ("chr_", "line", "lane", "source", "participants"),
                 rows,
-                align=("r", "l", "l", "l", "l", "l", "l", "r"),
-                widths=(20, 84, 44, 44, 92, 66, 116, 24),
+                align=("l", "l", "l", "l", "l"),
+                widths=(88, 160, 70, 70, 112),
             ),
         ),
     )
+
+
+def _container_graphic(
+    container: Unit, doc: _Doc, form: _CutForm
+) -> list[Item]:
+    """Graphic block: form-specific walk with every frame expanded for wave 7."""
+    out: list[Item] = [
+        Item(
+            title=form.graphic_title,
+            kind="group",
+            text=form.walk_label,
+            blocks=(_note(form.graphic_note),),
+        )
+    ]
+    out.extend(
+        _children(
+            container,
+            doc,
+            opener=_first_frame(container),
+            expand_all_frames=True,
+        )
+    )
+    return out
 
 
 def _owner_label(unit: Unit) -> str:
@@ -1326,12 +1527,21 @@ def _container_heading(unit: Unit, title: str) -> str:
     return f"{noun.title()} {number} · {title}" if title else f"{noun.title()} {number}"
 
 
-def _children(unit: Unit, doc: _Doc, *, opener: str) -> list[Item]:
+def _children(
+    unit: Unit,
+    doc: _Doc,
+    *,
+    opener: str,
+    expand_all_frames: bool = False,
+) -> list[Item]:
     """Everything under one unit, at whatever levels this medium actually has.
 
     No tier is assumed. A trailer's `cut_` holds frames directly and the walk
     simply has one fewer level; a comic goes page -> panel -> frame with no `evt_`
     in between, and neither shape is written down here.
+
+    Under a scene **graphic** block, `expand_all_frames` is true so every frame
+    carries wave-7 detail rather than only the ones that earn a card.
     """
     out: list[Item] = []
     frames = [child for child in unit.children if child.prefix == "frame_"]
@@ -1341,13 +1551,34 @@ def _children(unit: Unit, doc: _Doc, *, opener: str) -> list[Item]:
             out.append(_event_item(child, doc))
             # An event's frames belong to the beat above it, so the opener does
             # not move: *the first frame of its beat* is one card per beat and
-            # not one per event.
-            out.extend(_children(child, doc, opener=opener))
+            # not one per event — unless the graphic expands every frame.
+            out.extend(
+                _children(
+                    child,
+                    doc,
+                    opener=opener,
+                    expand_all_frames=expand_all_frames,
+                )
+            )
             continue
         out.append(_unit_item(child, doc))
-        out.extend(_children(child, doc, opener=_first_frame(child)))
+        out.extend(
+            _children(
+                child,
+                doc,
+                opener=_first_frame(child),
+                expand_all_frames=expand_all_frames,
+            )
+        )
     if frames:
-        out.extend(_frames(frames, doc, opener=opener))
+        out.extend(
+            _frames(
+                frames,
+                doc,
+                opener=opener,
+                expand_all=expand_all_frames,
+            )
+        )
     return out
 
 
@@ -1421,13 +1652,24 @@ def _event_item(unit: Unit, doc: _Doc) -> Item:
     )
 
 
-def _frames(frames: Sequence[Unit], doc: _Doc, *, opener: str) -> list[Item]:
-    """A card for each frame that earns one. The rows are in the shot list above."""
-    return [
-        _frame_card(unit, doc)
-        for unit in frames
-        if _earns_a_card(unit, doc, opener=opener)
-    ]
+def _frames(
+    frames: Sequence[Unit],
+    doc: _Doc,
+    *,
+    opener: str,
+    expand_all: bool = False,
+) -> list[Item]:
+    """Frame cards for the graphic block.
+
+    When `expand_all` is false, only frames that earn a card expand (legacy
+    rule). Under a scene graphic walk, every frame expands with camera + wave-7
+    detail — that walk is the only place those fields are listed.
+    """
+    out: list[Item] = []
+    for unit in frames:
+        if expand_all or _earns_a_card(unit, doc, opener=opener):
+            out.append(_frame_card(unit, doc))
+    return out
 
 
 def _first_frame(unit: Unit) -> str:
@@ -1469,6 +1711,7 @@ def _frame_card(unit: Unit, doc: _Doc) -> Item:
     standing for the rest. An inherited value is by definition printed on the
     unit above, and this is the largest saving in the document.
     """
+    doc.claim(unit.cid)
     node = unit.node
     fields = node.fields or {}
     blocks: list[Block] = []
@@ -1476,24 +1719,34 @@ def _frame_card(unit: Unit, doc: _Doc) -> Item:
 
     view, readable = _view_line(node, doc)
     place = _first_id(node, ("loc_", "subloc_"))
-    head = [
-        {"label": "view", "value": view or "not declared"},
+    # Camera + subjects used to live only on a separate "shot list" table that
+    # readers could not decode. They print on the frame card now — the graphic
+    # walk is the one place every picture is fully described.
+    head: list[dict[str, Any]] = [
+        {
+            "label": "camera",
+            "value": _camera_line(fields, view, doc),
+        },
         {"label": "place", "value": doc.text(place) if place else "no place named"},
     ]
+    subjects = fields.get("subjects")
+    if subjects is not None and not (
+        isinstance(subjects, (str, list, dict)) and not subjects
+    ):
+        head.append({"label": "subjects", "value": _flatten(subjects, doc.deliver)})
+        folded.add("subjects")
     slice_text = _wrap_slice(place, fields.get("view"), doc)
     if slice_text:
         head.append({"label": "wrap slice", "value": slice_text})
-    # `shot` and `angle` are columns of the table this card hangs under, so they
-    # are folded rather than repeated a line lower.
-    doc.ledger.fold("frame_", ("shot", "angle"))
-    folded.update({"shot", "angle"})
+    folded.update({"shot", "angle", "view", "location"})
+    # Printed through the head fields block (camera / subjects), not the flat run.
+    doc.ledger.fold("frame_", ("shot", "angle", "view", "location", "subjects"))
     for key in ("focus", "motion_phase", "props", "palette_roles"):
         value = fields.get(key)
         if value is None or (isinstance(value, (str, list, dict)) and not value):
             continue
         folded.add(key)
         head.append({"label": key, "value": _flatten(value, doc.deliver)})
-    folded.update({"view", "location"})
     blocks.append(Block(FIELDS, rows=tuple(head)))
 
     composition = _prose("composition", canon.rehydrate(str(fields.get("composition") or ""), doc.deliver))
@@ -1679,6 +1932,20 @@ def _view_line(node: Node, doc: _Doc) -> tuple[str, bool]:
     if wrap is None:
         return (view, False)
     return (f"{wrap} {degrees}° ({WRAP_SENSE.get(wrap, '')})", True)
+
+
+def _camera_line(fields: dict[str, Any], view: str, doc: _Doc) -> str:
+    """One plain line: shot · angle · view — what the old shot-list columns meant."""
+    parts: list[str] = []
+    shot = _one_line(_flatten(fields.get("shot"), doc.deliver))
+    angle = _one_line(_flatten(fields.get("angle"), doc.deliver))
+    if shot:
+        parts.append(f"shot {shot}")
+    if angle:
+        parts.append(f"angle {angle}")
+    if view:
+        parts.append(f"view {view}")
+    return " · ".join(parts) if parts else "not declared"
 
 
 def _wrap_slice(place: str, view: Any, doc: _Doc) -> str:
@@ -2443,6 +2710,8 @@ def _line_row(node: Node, doc: _Doc, *, rewords: str = "", container: str = "") 
     speaker = str(fields.get("speaker") or "")
     mode = _mode_of(node)
     attribution = str(fields.get("attribution") or "")
+    tags = _tags_list(node, doc)
+    kind = _kind_from_cid(node.cid)
     row: dict[str, Any] = {
         "speaker_id": speaker,
         "speaker_name": (doc.reference(speaker) or speaker) if speaker else "",
@@ -2456,8 +2725,13 @@ def _line_row(node: Node, doc: _Doc, *, rewords: str = "", container: str = "") 
         "uncertain": attribution in UNCERTAIN_ATTRIBUTION,
         "line": display_text(node, mode=DELIVERY) or "",
         "cid": node.cid,
+        "kind": kind,
+        "origin": "authored" if node.cid.startswith(AUTHORED_PREFIXES) else "source",
+        "tags": tags,
         "authored": node.cid.startswith(AUTHORED_PREFIXES),
         "container": container,
+        # Coordinates the extract cites — first_seen / extent when present.
+        "coords": _extract_coords(fields),
     }
     gap = fields.get("speaker_gap")
     if gap:
@@ -2476,13 +2750,62 @@ def _line_rows(cids: Sequence[str], doc: _Doc) -> list[dict[str, Any]]:
                 {
                     "speaker_id": "", "speaker_name": "", "direction": "",
                     "mode": "", "reported": False, "attribution": "",
-                    "uncertain": False, "line": "", "cid": cid, "authored": False,
-                    "container": "", "missing": True,
+                    "uncertain": False, "line": "", "cid": cid,
+                    "kind": _kind_from_cid(cid), "origin": "missing",
+                    "tags": [], "authored": False, "container": "",
+                    "coords": "", "missing": True,
                 }
             )
             continue
         out.append(_line_row(node, doc))
     return out
+
+
+def _kind_from_cid(cid: str) -> str:
+    """Namespace tag for a pull — `dlg`, `dlgx`, `chr`, …"""
+    if not cid:
+        return "extract"
+    head, _, _ = cid.partition("_")
+    return head or "extract"
+
+
+def _tags_list(node: Node, doc: "_Doc | None" = None) -> list[str]:
+    """Stable tag strings for the PDF chip — wave/2.5 · kind/extract · …"""
+    raw: dict[str, Any] = {}
+    store = None
+    if doc is not None:
+        store = getattr(doc, "store", None) or getattr(doc, "view", None)
+    if store is not None and hasattr(store, "tags_for"):
+        try:
+            for namespace, value in store.tags_for(node.cid):
+                raw[str(namespace)] = value
+        except Exception:
+            pass
+    if not raw and isinstance((node.fields or {}).get("tags"), dict):
+        raw = dict(node.fields["tags"])  # type: ignore[index]
+    out: list[str] = []
+    for key in sorted(raw.keys(), key=str):
+        value = raw[key]
+        if value in (None, "", False):
+            continue
+        if value is True:
+            out.append(str(key))
+        else:
+            out.append(f"{key}/{value}")
+    return out
+
+
+def _extract_coords(fields: dict[str, Any]) -> str:
+    """Coordinate span an extract claims, for the tag line."""
+    for key in ("extent", "first_seen", "span", "evidence"):
+        value = fields.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+        if isinstance(value, (list, tuple)) and value:
+            parts = [str(v).strip() for v in value if str(v).strip()]
+            if parts:
+                return ", ".join(parts[:4])
+    return ""
 
 
 def _mode_of(node: Node) -> str:
@@ -2579,10 +2902,11 @@ def _the_index(doc: _Doc) -> Section:
         title=f"The index behind it ({len(events)})",
         part="index",
         lead=(
-            "Two orders, kept apart on purpose. The events run down this page in "
-            "source order — the order the source tells them in — while each lane "
-            "carries story order, the order they happened in. Where a lane runs "
-            "against the page, that is a flashback, and it is named below.",
+            "Two orders, kept apart on purpose. Full story-event cards already "
+            "open Part Two; this page is the dual reading. Events run down here "
+            "in source order — the order the source tells them in — while each "
+            "lane carries story order, the order they happened in. Where a lane "
+            "runs against the page, that is a flashback, and it is named below.",
         ),
         entries=tuple(entries),
     )
@@ -2700,6 +3024,399 @@ def _the_record(doc: _Doc, usage: dict[str, Any] | None, total_rows: int | None)
         _elsewhere(doc),
         _accounting(doc),
     ]
+
+
+# --------------------------------------------------------------------------- #
+# PART SEVEN · The package bundles (generation context)
+# --------------------------------------------------------------------------- #
+
+
+def _the_packages(doc: _Doc) -> list[Section]:
+    """Generation packages arranged in three passes (not interleaved per frame).
+
+    Order on the page matches generation workflows:
+
+    1. **IMAGE** — every still, picture by picture  
+    2. **VIDEO** — every motion leaf  
+    3. **DIALOGUE** — every sound leaf (speakers + lines)
+
+    Built from `package.media` (same tree as wave-8 assemble).
+    """
+    try:
+        from storyatom.package.media import package_all_media
+    except Exception:  # pragma: no cover - package always importable in-tree
+        return [
+            Section(
+                id="packages",
+                title="The package bundles",
+                part="packages",
+                lead=("Media packaging unavailable in this build.",),
+                entries=(
+                    Item(
+                        title="No packages",
+                        kind="empty",
+                        blocks=(_note("package.media could not be imported."),),
+                    ),
+                ),
+            )
+        ]
+
+    index = package_all_media(doc.view)
+    by_picture = index.get("by_picture") or {}
+    counts = index.get("counts") or {}
+    pictures = sorted(
+        by_picture.items(),
+        key=lambda pair: (
+            (pair[1] or {}).get("picture_kind") or "",
+            pair[0],
+        ),
+    )
+
+    if not pictures:
+        return [
+            Section(
+                id="packages",
+                title="The package bundles",
+                part="packages",
+                lead=(
+                    "Three generation passes — IMAGE, then VIDEO, then DIALOGUE. "
+                    "This cut has no frames or panels yet.",
+                ),
+                entries=(
+                    Item(
+                        title="No pictures to package",
+                        kind="empty",
+                        blocks=(
+                            _note(
+                                "Wave 6/5 pictures are absent. Re-run packaging after "
+                                "frames or panels exist."
+                            ),
+                        ),
+                    ),
+                ),
+            )
+        ]
+
+    # Index table — one row per picture for the glossary
+    index_rows: list[list[str]] = []
+    image_items: list[Item] = []
+    video_items: list[Item] = []
+    dialogue_items: list[Item] = []
+
+    for pic_id, pack in pictures:
+        pack = pack or {}
+        media = pack.get("media") or {}
+        image_f = ((media.get("image") or {}).get("fields") or {})
+        sound_f = ((media.get("sound") or {}).get("fields") or {})
+        video_f = ((media.get("video") or {}).get("fields") or {})
+        speakers = sound_f.get("speakers") if isinstance(sound_f.get("speakers"), list) else []
+        lines = sound_f.get("lines") if isinstance(sound_f.get("lines"), list) else []
+        missing_lines = sum(1 for line in lines if isinstance(line, dict) and line.get("missing"))
+        cast_tags = image_f.get("cast") if isinstance(image_f.get("cast"), list) else []
+        cast_line = ", ".join(str(t) for t in cast_tags[:3]) or "—"
+        motion = _one_line(str(video_f.get("motion") or "—"))
+        index_rows.append(
+            [
+                pic_id,
+                str(pack.get("picture_kind") or ""),
+                cast_line[:48],
+                str(len(speakers)),
+                str(len(lines)),
+                f"{missing_lines} missing" if missing_lines else "ok",
+                motion[:40],
+            ]
+        )
+        image_items.append(_package_leaf_item(pic_id, pack, doc, leaf="image"))
+        video_items.append(_package_leaf_item(pic_id, pack, doc, leaf="video"))
+        dialogue_items.append(_package_leaf_item(pic_id, pack, doc, leaf="sound"))
+
+    n = len(pictures)
+    glossary = Item(
+        title=f"Package glossary ({n} pictures)",
+        kind="package_index",
+        text=(
+            f"{counts.get('pictures', n)} pictures · "
+            f"{counts.get('frames', 0)} frames · {counts.get('panels', 0)} panels · "
+            "passes: IMAGE → VIDEO → DIALOGUE"
+        ),
+        cid="packages_glossary",
+        blocks=(
+            _note(
+                "Three generation passes — not interleaved per frame. "
+                "Pass 1 lists every IMAGE leaf, pass 2 every VIDEO leaf, "
+                "pass 3 every DIALOGUE (sound) leaf. Click a picture id to jump "
+                "to its IMAGE card; each pass has its own color."
+            ),
+            _table(
+                (
+                    "picture",
+                    "kind",
+                    "subjects",
+                    "speakers",
+                    "lines",
+                    "dlg",
+                    "motion",
+                ),
+                index_rows,
+                align=("l", "l", "l", "r", "r", "l", "l"),
+                widths=(118, 36, 100, 40, 32, 48, 90),
+            ),
+        ),
+    )
+
+    lead = (
+        "Generation context at wave 8 — arranged in line per pass so a stills "
+        "batch, a motion batch, and a dialogue batch can each be reviewed whole. "
+        "Tree: picture → media_ → image_ · sound_ · video_. "
+        "Nothing is invented — empty leaves mean authoring never wrote the field.",
+    )
+
+    # Three sections under the same part: outline + TOC get one entry per pass.
+    return [
+        Section(
+            id="packages",
+            title=f"The package bundles ({n})",
+            part="packages",
+            lead=lead,
+            entries=(glossary,),
+        ),
+        Section(
+            id="packages_image",
+            title=f"Pass · IMAGE ({n} stills)",
+            part="packages",
+            lead=(
+                "All still / vision leaves in picture order. No dialogue text, "
+                "no motion timing — image models only.",
+            ),
+            entries=(
+                Item(
+                    title="Pass · IMAGE",
+                    kind="package_pass",
+                    cid="packages_pass_image",
+                    text=f"{n} image leaves · still / vision",
+                    margin=("image",),
+                    blocks=(
+                        _note(
+                            "§IMAGE§ Batch pass — every picture's image_ leaf, "
+                            "one after another."
+                        ),
+                    ),
+                ),
+                *image_items,
+            ),
+        ),
+        Section(
+            id="packages_video",
+            title=f"Pass · VIDEO ({n} clips)",
+            part="packages",
+            lead=(
+                "Scene-level **video_prompt** (timestamped stitch of the container) "
+                "leads. Then each frame's video leaf. Machine-readable "
+                "`t=START-ENDs clip_s=… frame=… dlg=…` plus location/condition "
+                "transitions.",
+            ),
+            entries=(
+                Item(
+                    title="Pass · VIDEO",
+                    kind="package_pass",
+                    cid="packages_pass_video",
+                    text=f"{n} video leaves · scene video_prompt first",
+                    margin=("video",),
+                    blocks=(
+                        _note(
+                            "§VIDEO§ Scene video_prompt (wave 9) first, then each "
+                            "picture's video_ leaf."
+                        ),
+                    ),
+                ),
+                *_video_prompt_lead_items(doc),
+                *video_items,
+            ),
+        ),
+        Section(
+            id="packages_dialogue",
+            title=f"Pass · DIALOGUE ({n} sound packs)",
+            part="packages",
+            lead=(
+                "All sound leaves in picture order — speakers[] with cast voice "
+                "baseline + lines for TTS, plus ambience/effects.",
+            ),
+            entries=(
+                Item(
+                    title="Pass · DIALOGUE",
+                    kind="package_pass",
+                    cid="packages_pass_dialogue",
+                    text=f"{n} sound leaves · speakers + lines",
+                    margin=("sound",),
+                    blocks=(
+                        _note(
+                            "§SOUND§ Batch pass — every picture's sound_ leaf "
+                            "(dialogue + voice), one after another."
+                        ),
+                    ),
+                ),
+                *dialogue_items,
+            ),
+        ),
+    ]
+
+
+def _package_leaf_item(
+    pic_id: str,
+    pack: dict[str, Any],
+    doc: _Doc,
+    *,
+    leaf: str,
+) -> Item:
+    """One picture's single media leaf for a pass (image | video | sound)."""
+    media = pack.get("media") if isinstance(pack.get("media"), dict) else {}
+    if pack.get("missing") or not media:
+        return Item(
+            title=f"{pic_id} — missing picture",
+            kind="empty",
+            cid=pic_id,
+            blocks=(_note(f"No node for {pic_id}; package not assembled."),),
+        )
+
+    image = media.get("image") or {}
+    sound = media.get("sound") or {}
+    video = media.get("video") or {}
+    image_f = image.get("fields") if isinstance(image.get("fields"), dict) else {}
+    sound_f = sound.get("fields") if isinstance(sound.get("fields"), dict) else {}
+    video_f = video.get("fields") if isinstance(video.get("fields"), dict) else {}
+
+    media_cid = str(media.get("cid") or f"media_{pic_id}")
+    image_cid = str(image.get("cid") or f"image_{pic_id}")
+    sound_cid = str(sound.get("cid") or f"sound_{pic_id}")
+    video_cid = str(video.get("cid") or f"video_{pic_id}")
+
+    # Claim once when any leaf is built (idempotent set).
+    doc.claim(media_cid, image_cid, sound_cid, video_cid, pic_id)
+
+    if leaf == "image":
+        blocks = list(_image_leaf_blocks(image_f, doc))
+        leaf_cid = image_cid
+        cast_n = len(image_f.get("cast") or []) if isinstance(image_f.get("cast"), list) else 0
+        summary = f"{cast_n} cast · still"
+        title = f"{pic_id} · image"
+    elif leaf == "video":
+        blocks = list(_video_leaf_blocks(video_f, doc))
+        leaf_cid = video_cid
+        motion = _one_line(str(video_f.get("motion") or "—"))[:48]
+        summary = f"motion={motion}"
+        title = f"{pic_id} · video"
+    else:  # sound / dialogue
+        blocks = list(_sound_leaf_blocks(sound_f, doc))
+        leaf_cid = sound_cid
+        speakers = sound_f.get("speakers") if isinstance(sound_f.get("speakers"), list) else []
+        lines = sound_f.get("lines") if isinstance(sound_f.get("lines"), list) else []
+        summary = f"{len(speakers)} speaker(s) · {len(lines)} line(s)"
+        title = f"{pic_id} · dialogue"
+
+    blocks = [b for b in blocks if b is not None]
+
+    return Item(
+        title=title,
+        text=summary,
+        kind="package",
+        cid=leaf_cid,
+        # margin: picture_id, leaf kind (image|video|sound) for PDF color + glossary
+        margin=(pic_id, leaf),
+        blocks=tuple(blocks),
+    )
+
+
+def _image_leaf_blocks(fields: dict[str, Any], doc: _Doc) -> list[Block]:
+    """Still package — display the gen prompt, not metadata tables."""
+    out: list[Block] = []
+    out.append(_note("§IMAGE§ IMAGE · generation prompt"))
+    prompt = str(fields.get("prompt") or "").strip()
+    if prompt:
+        out.append(_prose("prompt", prompt) or _note(prompt[:500]))
+    else:
+        # Fallback if older package shape
+        bits = []
+        for tag in fields.get("cast") or []:
+            bits.append(f"[cast] {tag}")
+        for tag in fields.get("extras") or []:
+            bits.append(f"[extra] {tag}")
+        if fields.get("location"):
+            bits.append(f"[location] {fields.get('location')}")
+        if fields.get("view"):
+            bits.append(f"[view] {fields.get('view')}")
+        if fields.get("composition"):
+            bits.append(str(fields.get("composition")))
+        if fields.get("blocking"):
+            bits.append(f"Blocking: {fields.get('blocking')}")
+        if bits:
+            out.append(_prose("prompt", "\n".join(bits)) or _note("prompt empty"))
+        else:
+            out.append(_note("Image leaf empty (frame may be bare)."))
+    return out
+
+
+def _sound_leaf_blocks(fields: dict[str, Any], doc: _Doc) -> list[Block]:
+    """Audio package — full sound prompt (ambience, perspective, effects, dialogue)."""
+    out: list[Block] = []
+    out.append(_note("§SOUND§ SOUND · generation prompt"))
+    prompt = str(fields.get("prompt") or "").strip()
+    if prompt:
+        out.append(_prose("prompt", prompt) or _note(prompt[:500]))
+    else:
+        out.append(_note("Sound leaf empty."))
+    return out
+
+
+def _video_leaf_blocks(fields: dict[str, Any], doc: _Doc) -> list[Block]:
+    """Video package — scene video_prompt first when present, then per-frame leaf."""
+    out: list[Block] = []
+    out.append(_note("§VIDEO§ VIDEO · generation prompt"))
+    scene_vp = str(fields.get("video_prompt") or "").strip()
+    if scene_vp:
+        out.append(_prose("video_prompt (scene stitch)", scene_vp) or _note(scene_vp[:500]))
+    prompt = str(fields.get("prompt") or "").strip()
+    if prompt:
+        out.append(_prose("frame leaf", prompt) or _note(prompt[:500]))
+    if not scene_vp and not prompt:
+        out.append(_note("Video leaf empty."))
+    return out
+
+
+def _video_prompt_lead_items(doc: _Doc) -> list[Item]:
+    """Unique scene-level video_prompt strings from video_ nodes — lead the VIDEO pass."""
+    seen: set[str] = set()
+    items: list[Item] = []
+    for node in doc.view.nodes(prefix="video_"):
+        vp = (node.fields or {}).get("video_prompt")
+        if not isinstance(vp, str) or not vp.strip():
+            continue
+        # Dedupe by first header line (container id)
+        head = vp.strip().splitlines()[0] if vp.strip() else ""
+        key = head or vp[:120]
+        if key in seen:
+            continue
+        seen.add(key)
+        container = ""
+        if "container=" in head:
+            for part in head.split():
+                if part.startswith("container="):
+                    container = part.split("=", 1)[-1]
+                    break
+        title = f"video_prompt · {container}" if container else "video_prompt (scene)"
+        items.append(
+            Item(
+                title=title,
+                text=f"{len(vp)} chars · timestamped stitch",
+                kind="package",
+                cid=node.cid if not container else f"video_prompt_{container}",
+                margin=(container or node.cid, "video"),
+                blocks=(
+                    _note("§VIDEO§ SCENE video_prompt — wave 9 container stitch"),
+                    _prose("video_prompt", vp) or _note(vp[:800]),
+                ),
+            )
+        )
+    return items
 
 
 def _provenance(doc: _Doc) -> Section:
@@ -3241,34 +3958,222 @@ def _accounting(doc: _Doc) -> Section:
 # The cover
 # --------------------------------------------------------------------------- #
 
-def _cover(doc: _Doc, meta: dict[str, Any] | None) -> dict[str, Any]:
-    """Page one, and it has one job: two runs and two media must be tellable apart.
+def _cover(
+    doc: _Doc,
+    meta: dict[str, Any] | None,
+    *,
+    usage: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Page one — dash brief for a non-technical reader.
 
-    The medium is set large because one project now produces up to four of these
-    files with near-identical front matter. The sibling sentence is read off the
-    store rather than written, and it is the first move of the shared-spine
-    argument.
+    Title, options chosen for the run, tree of how much was built, and what the
+    models charged. Two runs and two media must still be tellable apart.
     """
     facts = dict(meta or {})
+    piece = str(facts.get("piece") or doc.project or "")
+    scope = doc.scope
+    freedom = facts.get("freedom")
+    if freedom is None and doc.policy is not None:
+        freedom = getattr(getattr(doc.policy, "freedom", None), "tier", None)
+    frame_budget = facts.get("frame_budget")
+    if frame_budget is None and doc.policy is not None:
+        frame_budget = getattr(doc.policy, "frame_budget", None) or 0
+
+    options = [
+        {"label": "Project title", "value": piece},
+        {"label": "Project id", "value": facts.get("project_id") or doc.project},
+        {"label": "Medium / scope", "value": scope or "all media in project"},
+        {"label": "Creative freedom", "value": freedom or "not recorded"},
+        {
+            "label": "Frame budget",
+            "value": (
+                "none (uncapped index)"
+                if not frame_budget
+                else f"{frame_budget} frames"
+            ),
+        },
+        {"label": "Run id", "value": facts.get("run") or "not recorded"},
+        {"label": "Started", "value": facts.get("date") or "not recorded"},
+        {
+            "label": "Source length",
+            "value": (
+                f"{doc.total_rows:,} rows"
+                if doc.total_rows
+                else "not recorded"
+            ),
+        },
+    ]
+
     return {
-        "piece": str(facts.get("piece") or doc.project or ""),
-        "medium": (doc.scope or "").upper() or "EVERY CUT",
+        "kind": "dash_brief",
+        "piece": piece,
+        "heading": "Dash brief",
+        "medium": (scope or "").upper() or "EVERY CUT",
         "medium_note": (
             ""
-            if doc.scope
-            else "No medium was named for this render, so every cut in the project is "
-                 "interleaved below. It is a reading of the whole graph and it is not "
-                 "a deliverable for any one medium."
+            if scope
+            else "No single medium was named for this book, so every cut in the "
+                 "project is shown together. It is a reading of the whole graph and "
+                 "it is not a deliverable for any one medium. For one medium only, "
+                 "re-package with that scope selected."
         ),
+        "options": options,
+        # legacy key still read by older tests / callers
         "rows": [
             {"label": "Project", "value": facts.get("project_id") or doc.project},
-            {"label": "Medium", "value": doc.scope},
-            {"label": "Freedom tier", "value": facts.get("freedom")},
+            {"label": "Medium", "value": scope},
+            {"label": "Freedom tier", "value": freedom},
             {"label": "Run", "value": facts.get("run")},
             {"label": "Started", "value": facts.get("date")},
             {"label": "Source rows", "value": doc.total_rows},
+            {"label": "Frame budget", "value": frame_budget or "none"},
         ],
+        "tree": _tree_skeleton(doc),
+        "cost": _cover_cost(usage),
         "siblings": _sibling_sentence(doc),
+    }
+
+
+def _tree_skeleton(doc: _Doc) -> list[dict[str, Any]]:
+    """Node-type amounts as a tree skeleton a non-technical reader can scan.
+
+    Cut spine first (story events → containers → beats/panels → happenings →
+    frames), with depth for the PDF's tree connectors; then world and register
+    counts that sit beside the cut.
+    """
+    def count(prefix: str) -> int:
+        return len(doc.nodes(prefix))
+
+    # Cut tree — depths follow the medium that is actually present. Sibling
+    # media (page_/cut_/panel_) hide when zero so a film brief does not list
+    # comic/trailer tiers, and vice versa.
+    cut: list[tuple[int, str, str]] = [
+        (0, "chr_", "Story events"),
+        (1, "scene_", "Scenes (film)"),
+        (1, "page_", "Pages (comic)"),
+        (1, "cut_", "Cuts (trailer)"),
+        (2, "beat_", "Beats (film)"),
+        (2, "panel_", "Panels (comic)"),
+        (3, "evt_", "Happenings (film)"),
+        (4, "frame_", "Frames / pictures"),
+    ]
+    rows: list[dict[str, Any]] = []
+    for depth, prefix, label in cut:
+        n = count(prefix)
+        if n == 0 and prefix in ("page_", "cut_", "panel_"):
+            continue
+        rows.append({
+            "depth": depth,
+            "label": label,
+            "prefix": prefix,
+            "count": n,
+        })
+
+    # Keep this list short — the dash brief is one cover page; cost must still
+    # fit under the tree. Full census lives later in the book.
+    world: list[tuple[str, str]] = [
+        ("cast_", "Cast"),
+        ("loc_", "Places"),
+        ("prop_", "Props"),
+        ("state_", "Appearance states"),
+        ("dlg_", "Source dialogue"),
+        ("dlgx_", "Authored dialogue"),
+        ("mov_", "Movements"),
+        ("nar_", "Narratives"),
+    ]
+    for prefix, label in world:
+        n = count(prefix)
+        if n == 0:
+            continue
+        rows.append({
+            "depth": 0,
+            "label": label,
+            "prefix": prefix,
+            "count": n,
+            "group": "world",
+        })
+    return rows
+
+
+def _cover_cost(usage: dict[str, Any] | None) -> dict[str, Any]:
+    """Total charge + per-model tokens and list prices for the dash brief."""
+    if not isinstance(usage, dict):
+        return {
+            "available": False,
+            "note": "No usage report was supplied — this book cannot show a bill.",
+            "total_cost_usd": None,
+            "currency": "USD",
+            "models": [],
+        }
+
+    totals = usage.get("totals") or {}
+    by_model = usage.get("by_model") or {}
+    currency = str(totals.get("currency") or "USD")
+    models: list[dict[str, Any]] = []
+
+    for model_id, bucket in sorted(by_model.items()):
+        if not isinstance(bucket, dict):
+            continue
+        rates = _list_prices_for_model(str(model_id))
+        models.append({
+            "model": str(model_id),
+            "calls": int(bucket.get("calls") or 0),
+            "input_tokens": int(bucket.get("input_tokens") or 0),
+            "output_tokens": int(bucket.get("output_tokens") or 0),
+            "cache_hit_tokens": int(bucket.get("cache_hit_tokens") or 0),
+            "total_cost_usd": bucket.get("total_cost_usd"),
+            "input_cost_usd": bucket.get("input_cost_usd"),
+            "output_cost_usd": bucket.get("output_cost_usd"),
+            **rates,
+        })
+
+    return {
+        "available": True,
+        "note": "",
+        "total_cost_usd": totals.get("total_cost_usd"),
+        "currency": currency,
+        "calls": int(totals.get("calls") or 0),
+        "input_tokens": int(totals.get("input_tokens") or 0),
+        "output_tokens": int(totals.get("output_tokens") or 0),
+        "cache_hit_tokens": int(totals.get("cache_hit_tokens") or 0),
+        "models": models,
+    }
+
+
+def _list_prices_for_model(model_id: str) -> dict[str, Any]:
+    """Published list prices ($/1M tokens) for the cover — not re-billing."""
+    key = (model_id or "").strip().lower()
+    try:
+        from storyatom.usage import pricing as P
+    except Exception:
+        return {
+            "price_input_per_1m": None,
+            "price_cached_per_1m": None,
+            "price_output_per_1m": None,
+            "price_note": "price table unavailable",
+        }
+
+    if key in getattr(P, "_GROK_TABLE", {}):
+        si, sc, so, _li, _lc, _lo = P._GROK_TABLE[key]
+        return {
+            "price_input_per_1m": si,
+            "price_cached_per_1m": sc,
+            "price_output_per_1m": so,
+            "price_note": "xAI short-context list $/1M tokens",
+        }
+    if key in getattr(P, "_DEEPSEEK_TABLE", {}):
+        hit, miss, out = P._DEEPSEEK_TABLE[key]
+        return {
+            "price_input_per_1m": miss,
+            "price_cached_per_1m": hit,
+            "price_output_per_1m": out,
+            "price_note": "DeepSeek list $/1M tokens (miss / hit / out)",
+        }
+    return {
+        "price_input_per_1m": None,
+        "price_cached_per_1m": None,
+        "price_output_per_1m": None,
+        "price_note": f"no published list price for {model_id}",
     }
 
 

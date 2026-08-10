@@ -70,8 +70,8 @@ SIX = {
     "spc_": (NAMED, "species_agent", "1"),
     "cast_": (NAMED, "cast_agent", "2"),
     "age_": (OWNED, "cast_agent", "2"),
-    "xtr_": (NAMED, "cast_agent", "2"),
-    "crd_": (NAMED, "cast_agent", "2"),
+    "xtr_": (NAMED, "presence_agent", "3.5"),
+    "crd_": (NAMED, "presence_agent", "3.5"),
     "loc_": (NAMED, "location_agent", "2"),
     "subloc_": (OWNED, "location_agent", "2"),
     "prop_": (NAMED, "prop_agent", "2"),
@@ -90,6 +90,7 @@ SIX = {
     "vw_": (ORDINAL, "viewer_agent", "3.5"),
     "mov_": (OWNED, "movement_action_agent", "3.5"),
     "state_": (OWNED, "states_agent", "3.5"),
+    "state_trigger_": (OWNED, "states_agent", "3.5"),
     "scene_": (ORDINAL, "scene_agent", "4"),
     "cut_": (ORDINAL, "cuts_agent", "4"),
     "page_": (ORDINAL, "page_agent", "4"),
@@ -97,6 +98,10 @@ SIX = {
     "evt_": (OWNED, "beat_agent", "5"),
     "panel_": (OWNED, "panel_agent", "5"),
     "frame_": (OWNED, "frame_agent", "6"),
+    "media_": (NAMED, "package_agent", "8"),
+    "image_": (NAMED, "package_agent", "8"),
+    "sound_": (NAMED, "package_agent", "8"),
+    "video_": (NAMED, "package_agent", "8"),
     "dlgx_": (OWNED, "dlgx_agent", "3.2"),
 }
 
@@ -106,6 +111,7 @@ SIX = {
 # trailer. Naming one of the three here would be a table right for one medium.
 OWNER_PREFIXES = {
     "age_": "cast_", "subloc_": "loc_", "mode_": "prop_", "state_": "cast_",
+    "state_trigger_": "chr_",
     "mov_": "chr_", "dlgx_": "chr_", "beat_": "scene_", "evt_": "beat_",
     "panel_": "page_", "frame_": None,
 }

@@ -10,12 +10,25 @@
       },
       "name": "Ren",
       "aliases": [
-        {"expression": "Ren", "first_seen": "r0009"},
-        {"expression": "the harbourmaster", "first_seen": "r0014"},
-        {"expression": "the man from the office", "first_seen": "r0421"},
-        {"expression": "you", "first_seen": "r0460"}
+        {
+          "expression": "Ren",
+          "first_seen": "r0009"
+        },
+        {
+          "expression": "the harbourmaster",
+          "first_seen": "r0014"
+        },
+        {
+          "expression": "the man from the office",
+          "first_seen": "r0421"
+        },
+        {
+          "expression": "you",
+          "first_seen": "r0460"
+        }
       ],
       "first_seen": "r0009",
+      "branch": "person",
       "genotype": "spc_human",
       "gender": "male",
       "color": {
@@ -25,18 +38,8 @@
       },
       "station": "harbourmaster; keeps the quay accounts and the tide book",
       "role": "protagonist",
-      "ages": ["age_ren_adult"],
-      "states": [
-        {
-          "name": "in the rain after the squall",
-          "age": "age_ren_adult",
-          "cause": "walked the length of the sea wall in weather to reach the counting house"
-        },
-        {
-          "name": "after the all-night count",
-          "age": "age_ren_adult",
-          "cause": "has not been to bed; the oilskin is over the stool and the boots are off"
-        }
+      "ages": [
+        "age_ren_adult"
       ],
       "pitch": "low, and it does not move much",
       "timbre": "gravelled, with breath audible under it",
@@ -51,8 +54,15 @@
       "tells": "sets both hands flat on a surface before he says the thing he came to say",
       "contradiction": "keeps the most exact accounts on the quay and has never once collected on his own",
       "edges": [
-        {"to": "spc_human", "type": "belongs_to"},
-        {"to": "cul_harbour_idiom", "type": "belongs_to", "evidence": "offers the left hand at r0417"}
+        {
+          "to": "spc_human",
+          "type": "belongs_to"
+        },
+        {
+          "to": "cul_harbour_idiom",
+          "type": "belongs_to",
+          "evidence": "offers the left hand at r0417"
+        }
       ]
     },
     {
@@ -70,8 +80,15 @@
       "hair": "Cut short by somebody who was not a barber, receding at the temples, and it has been that length for as long as the source shows him.",
       "marks": "A white rope scar across the back of the right hand, from the base of the little finger to the wrist. Two fingers of that hand do not straighten.",
       "edges": [
-        {"to": "cast_ren", "type": "belongs_to"},
-        {"to": "spc_human", "type": "cites", "evidence": "the adult stage as species_agent declared it"}
+        {
+          "to": "cast_ren",
+          "type": "belongs_to"
+        },
+        {
+          "to": "spc_human",
+          "type": "cites",
+          "evidence": "the adult stage as species_agent declared it"
+        }
       ]
     },
     {
@@ -84,11 +101,21 @@
       },
       "name": "Bett",
       "aliases": [
-        {"expression": "Bett", "first_seen": "r0121"},
-        {"expression": "the girl on the wall head", "first_seen": "r0121"},
-        {"expression": "Ren's daughter", "first_seen": "r0304"}
+        {
+          "expression": "Bett",
+          "first_seen": "r0121"
+        },
+        {
+          "expression": "the girl on the wall head",
+          "first_seen": "r0121"
+        },
+        {
+          "expression": "Ren's daughter",
+          "first_seen": "r0304"
+        }
       ],
       "first_seen": "r0121",
+      "branch": "person",
       "genotype": "spc_human",
       "gender": "female",
       "color": {
@@ -98,18 +125,9 @@
       },
       "station": "keeps the tide book's fair copy; too young to be paid for it",
       "role": "witness",
-      "ages": ["age_bett_child", "age_bett_adult"],
-      "states": [
-        {
-          "name": "in the rain after the squall",
-          "age": "age_bett_child",
-          "cause": "came down the wall head behind her father and got the same weather"
-        },
-        {
-          "name": "dressed to petition",
-          "age": "age_bett_adult",
-          "cause": "stands for the seat at the guild eleven years later, in the formal register"
-        }
+      "ages": [
+        "age_bett_child",
+        "age_bett_adult"
       ],
       "pitch": "high and it moves a great deal",
       "timbre": "clear, with no rasp in it at any age",
@@ -124,8 +142,15 @@
       "tells": "reads a line back aloud when she does not believe it",
       "contradiction": "the fastest talker on the quay keeps the most patient hand in the book",
       "edges": [
-        {"to": "spc_human", "type": "belongs_to"},
-        {"to": "cast_ren", "type": "belongs_to", "evidence": "named as his daughter at r0304"}
+        {
+          "to": "spc_human",
+          "type": "belongs_to"
+        },
+        {
+          "to": "cast_ren",
+          "type": "belongs_to",
+          "evidence": "named as his daughter at r0304"
+        }
       ]
     },
     {
@@ -146,7 +171,12 @@
       "timbre": "clear and thin",
       "tone": "delighted by almost everything",
       "delivery": "runs sentences together with no pause between them at all",
-      "edges": [{"to": "cast_bett", "type": "belongs_to"}]
+      "edges": [
+        {
+          "to": "cast_bett",
+          "type": "belongs_to"
+        }
+      ]
     },
     {
       "cid": "age_bett_adult",
@@ -166,48 +196,100 @@
       "timbre": "clear, with the thinness gone out of it",
       "tone": "quick and amused, the same colour it always was",
       "delivery": "still starts the next sentence early, but finishes the one before it now",
-      "edges": [{"to": "cast_bett", "type": "belongs_to"}]
+      "edges": [
+        {
+          "to": "cast_bett",
+          "type": "belongs_to"
+        }
+      ]
     },
     {
-      "cid": "xtr_clerk_2",
+      "cid": "cast_soot",
       "tags": {
         "wave": "2",
         "kind": "declare",
         "scope": "full-feature",
         "authored_by": "cast_agent"
       },
-      "label": "the second clerk",
-      "appearance": "Young, thin through the shoulders, ink to the second knuckle on both hands. Wears the good coat of the formal register badly, as though it were handed to him that morning.",
-      "place": {"expression": "the counting house", "first_seen": "r0413"},
-      "speaks": {"expression": "reads the tide figures back without being asked", "first_seen": "r0418"},
-      "from_crowd": "crd_quay_morning"
+      "branch": "animal",
+      "name": "Soot",
+      "aliases": [
+        {
+          "expression": "Soot",
+          "first_seen": "r0088"
+        },
+        {
+          "expression": "the harbourmaster's dog",
+          "first_seen": "r0088"
+        },
+        {
+          "expression": "the black dog under the desk",
+          "first_seen": "r0220"
+        }
+      ],
+      "first_seen": "r0088",
+      "genotype": "spc_harbour_dog, short-coat working line",
+      "gender": "male",
+      "color": {
+        "eyes": "amber, clear",
+        "hair": "matte black coat, no white anywhere the source names",
+        "skin": "dark pads and nose; not shown elsewhere"
+      },
+      "station": "harbour office dog; sleeps under Ren's desk and walks the quay at his heel",
+      "role": "witness",
+      "ages": [
+        "age_soot_adult"
+      ],
+      "pitch": "low bark, short",
+      "timbre": "rough, chesty",
+      "tone": "quiet in the office, sharp on the quay",
+      "delivery": "one bark, then silence unless the door opens",
+      "disposition": "lies where he can see the door and Ren both",
+      "under_pressure": "stands and puts himself between Ren and the stranger",
+      "wants": "to stay in the room Ren is in",
+      "avoids": "being locked in the back store",
+      "moral_line": "will not leave the office empty if Ren is still on the quay",
+      "humour": "none the source records",
+      "tells": "thumps the floor once with his tail when Ren sits",
+      "contradiction": "will not take food from anyone but Ren, and still begs from Bett",
+      "edges": [
+        {
+          "to": "spc_harbour_dog",
+          "type": "belongs_to"
+        },
+        {
+          "to": "cast_ren",
+          "type": "belongs_to",
+          "evidence": "the harbourmaster's dog, r0088"
+        }
+      ]
     },
     {
-      "cid": "xtr_shopkeeper_old",
+      "cid": "age_soot_adult",
       "tags": {
         "wave": "2",
         "kind": "declare",
         "scope": "full-feature",
         "authored_by": "cast_agent"
       },
-      "label": "the old shopkeeper",
-      "appearance": "Stooped, in a shopcoat gone shiny at the elbows, standing in a doorway with both hands on the frame. Does not come out into the street.",
-      "place": {"expression": "the shop at the head of the quay", "first_seen": "r0459"},
-      "speaks": {"expression": "shouts that running will not make the tide turn twice", "first_seen": "r0459"}
-    },
-    {
-      "cid": "crd_quay_morning",
-      "tags": {
-        "wave": "2",
-        "kind": "declare",
-        "scope": "full-feature",
-        "authored_by": "cast_agent"
-      },
-      "label": "the quay at the morning tide",
-      "appearance": "Working register throughout — tarred oilskins, sea boots turned down, caps pulled low. Overwhelmingly men between twenty and fifty with a scatter of children carrying. Everyone is moving toward the water and nobody is standing still.",
-      "place": {"expression": "the quay", "first_seen": "r0011"},
-      "occasion": "the morning tide, six days in seven",
-      "scale": "a street"
+      "band": "adult",
+      "stage": "grown",
+      "build": "Medium working dog, deep chest, straight back, legs set for standing still on a wet deck rather than for speed. Not thin.",
+      "height": "Shoulder about at Ren's knee when Ren stands.",
+      "face": "Broad muzzle, ears folded forward, eyes set wide. Reads as watching rather than soft.",
+      "hair": "Short dense coat, slightly longer at the neck, no feathering the source mentions.",
+      "marks": "A pale scar through the left ear tip; pads worn smooth.",
+      "edges": [
+        {
+          "to": "cast_soot",
+          "type": "belongs_to"
+        },
+        {
+          "to": "spc_harbour_dog",
+          "type": "cites",
+          "evidence": "grown stage as species_agent declared it"
+        }
+      ]
     }
   ],
   "edges": [],

@@ -174,6 +174,8 @@ FRAME_UNIT_FIELD = "evt_id"
 #: **container** and compose inside it, so their subject is a record full of ids
 #: that point at the objects the work is actually about — a `scene_` naming
 #: `chr_`, `dlg_`, `mov_` and `cast_` ids, none of which the slice resolved.
+#: Wave 9 (`video_prompt_agent`) fans out over the same container and needs
+#: frames + package leaves + `mov_` resolved beside the scene.
 #: Waves 2 through 3.5 fan out over an entity that *is* the subject, and their
 #: role prompts promise segment 9 exactly what it already holds: `arc_agent`'s
 #: says "one `cast_` id", and that is what arrives.
@@ -182,7 +184,7 @@ FRAME_UNIT_FIELD = "evt_id"
 #: agent's unit *is* and not how many calls it takes. Deriving it would put
 #: `location_agent`'s one place and `dlgx_agent`'s exchange roster in scope,
 #: neither of which promised anything more than they were given.
-WORKING_SET_WAVES: tuple[str, ...] = ("5", "6", "7")
+WORKING_SET_WAVES: tuple[str, ...] = ("5", "6", "7", "9")
 
 
 class PrefixMismatch(RuntimeError):
@@ -993,6 +995,18 @@ class WaveRunner:
             # to the chunk before this one, and resolving its ids would pull a
             # neighbouring chunk's working set in behind it.
             roots.extend(frames)
+        elif spec.name == "video_prompt_agent":
+            # Wave 9: scene container of frames + package leaves (image/sound/video)
+            # + mov_ via working set. Frames keep light/weather/sound (wave 7 done).
+            frames = self._chunk_frames(node)
+            lines.append("")
+            lines.extend(self._video_prompt_frame_lines(frames))
+            leaves = self._package_leaves_for_pictures(frames)
+            if leaves:
+                lines.append("")
+                lines.extend(self._package_leaf_lines(leaves))
+            roots.extend(frames)
+            roots.extend(leaves)
         allowance = self._beat_allowance_lines(spec)
         if allowance:
             lines.append("")
@@ -1068,8 +1082,15 @@ class WaveRunner:
         """
         if spec.wave not in WORKING_SET_WAVES:
             return []
+        # Wave 7 withholds sibling patch fields from the join. Wave 9 needs
+        # light/weather/sound on frames (atmosphere + sfx already landed).
+        exclude = patch_targets_for(self.policy)
+        withhold: tuple[str, ...] = PATCH_FIELDS
+        if spec.name == "video_prompt_agent":
+            exclude = ()  # frames already in roots; keep media prefixes
+            withhold = ()
         prefixes = working_set.prefixes_for(
-            spec.load_bearing, exclude=patch_targets_for(self.policy)
+            spec.load_bearing, exclude=exclude
         )
         if not prefixes:
             return []
@@ -1081,7 +1102,7 @@ class WaveRunner:
             # The same fields `_node_lines` withholds from a wave-7 frame. A join
             # that read them would seed itself from whichever sibling lens had
             # landed, and this call is told it cannot see its siblings.
-            withhold=PATCH_FIELDS,
+            withhold=withhold,
         )
         if not found.nodes and not found.unresolved:
             return []
@@ -1236,6 +1257,80 @@ class WaveRunner:
         ]
         for frame in frames:
             lines.extend(self._node_lines(frame, withhold=PATCH_FIELDS))
+            lines.append("")
+        return lines
+
+    def _video_prompt_frame_lines(self, frames: list[Any]) -> list[str]:
+        """Wave 9: container frames with atmosphere/sound still on them.
+
+        Unlike wave 7, light / weather / sound have already landed and are
+        required inputs for the scene video prompt — do not withhold them.
+        """
+        targets = patch_targets_for(self.policy)
+        kind = "panels" if targets == ("panel_",) else "frames"
+        if not frames:
+            return [
+                f"## THIS CHUNK'S {kind.upper()} — none",
+                "  (no pictures under this container. Patch nothing.)",
+            ]
+        lines = [
+            f"## THIS CHUNK'S {kind.upper()} — {len(frames)}, in delivery order",
+            "Scene container of frames. Read composition, camera, place, light, "
+            "weather, sound, motion_phase, dialogue ids. You do **not** patch "
+            "these nodes — you patch `video_prompt` on each matching `video_{picture}`.",
+            "",
+        ]
+        for frame in frames:
+            lines.extend(self._node_lines(frame, withhold=()))
+            lines.append("")
+        return lines
+
+    def _package_leaves_for_pictures(self, pictures: list[Any]) -> list[Any]:
+        """sound_ + video_ leaves per picture (image atmos already on the frame).
+
+        media_ hubs are omitted (pointers only). image_ omitted to save tokens —
+        light/weather live on the frame after wave 7.
+        """
+        scope = self.policy.scope.name
+        leaves: list[Any] = []
+        seen: set[str] = set()
+        for pic in pictures:
+            for prefix in ("video_", "sound_"):
+                cid = f"{prefix}{pic.cid}"
+                if cid in seen:
+                    continue
+                node = self.store.node(cid, scope=scope)
+                if node is None:
+                    node = self.store.node(cid)
+                if node is not None:
+                    seen.add(cid)
+                    leaves.append(node)
+        return leaves
+
+    def _package_leaf_lines(self, leaves: list[Any]) -> list[str]:
+        """Package media leaves for wave 9 — sound details, video motion, image atmos.
+
+        Withhold the scene-level `video_prompt` field itself: package already wrote
+        a full baseline onto every leaf, and re-injecting it (× frames) would blow
+        the payload. The agent authors a new one from frames + mov + sound + atmos.
+        """
+        lines = [
+            f"## PACKAGE LEAVES — {len(leaves)} video_/sound_ nodes",
+            "Assembled at wave 8. Use these for generation fields: "
+            "`video_.movements`, `video_.sound`, `sound_` ambience/effects/speakers. "
+            "Atmosphere (light/weather) is on the frames above. "
+            "Baseline `video_prompt` is withheld (rewrite from inputs).",
+            "Patch only `video_prompt` on each `video_*` under this container "
+            "(same full string on every leaf).",
+            "",
+        ]
+        for leaf in leaves:
+            # Drop huge baseline prompt + redundant mirror of the full scene string
+            withhold = ("video_prompt",) if leaf.cid.startswith("video_") else ()
+            # Also drop nested prompt blobs that duplicate structured fields
+            if leaf.cid.startswith(("video_", "sound_", "image_")):
+                withhold = withhold + ("prompt",)
+            lines.extend(self._node_lines(leaf, withhold=withhold))
             lines.append("")
         return lines
 

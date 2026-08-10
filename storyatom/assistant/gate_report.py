@@ -67,6 +67,8 @@ from storyatom.store.query import (
     dangling,
     gated_namespace_rows,
     orphan_parents,
+    state_applies_overlaps,
+    states_missing_applies,
     unclaimed_dialogue_ids,
     unclaimed_rows,
 )
@@ -84,6 +86,8 @@ __all__ = [
     "MIS_TIERED_CAST",
     "REGISTER_CONFLICT",
     "TIMELINE_DISAGREEMENT",
+    "STATE_APPLIES_MISSING",
+    "STATE_APPLIES_OVERLAP",
     "UNCLAIMED_DIALOGUE",
     "UNCLAIMED_SOURCE",
     "gate_report",
@@ -96,6 +100,8 @@ UNCLAIMED_DIALOGUE = "unclaimed_dialogue"
 TIMELINE_DISAGREEMENT = "timeline_disagreement"
 MIS_TIERED_CAST = "mis_tiered_cast"
 REGISTER_CONFLICT = "register_conflict"
+STATE_APPLIES_MISSING = "state_applies_missing"
+STATE_APPLIES_OVERLAP = "state_applies_overlap"
 # The seventh, and the only one that is not a cross-reading of two lenses. It is
 # a fact about the machinery: a namespace the run's freedom tier gated shut has
 # rows in it. Contract §9 names it, and `write_report` performs the same read on
@@ -112,6 +118,8 @@ HUNTS: tuple[str, ...] = (
     TIMELINE_DISAGREEMENT,
     MIS_TIERED_CAST,
     REGISTER_CONFLICT,
+    STATE_APPLIES_MISSING,
+    STATE_APPLIES_OVERLAP,
     GATED,
 )
 
@@ -136,6 +144,14 @@ DIRECTIVES: dict[str, str] = {
     UNCLAIMED_DIALOGUE: (
         "a spoken line chrono never listed on any chr_.dialogue[] has no delivery "
         "path — beats cannot place it by extent overlap (mode A only)"
+    ),
+    STATE_APPLIES_MISSING: (
+        "a state_ with no chr_ in applies (and none recoverable from cause) cannot "
+        "be routed onto pictures — the lane walk has nothing to cover"
+    ),
+    STATE_APPLIES_OVERLAP: (
+        "two states of the same person and layer claim the same chr_ — wardrobe "
+        "continuity along that lane is ambiguous"
     ),
     TIMELINE_DISAGREEMENT: (
         "two orderings of the same events inside one lane cut into two different "
@@ -278,6 +294,7 @@ def gate_report(store: Store, grid: Grid, *, policy: "RunPolicy") -> GateReport:
     findings.extend(_timeline(sdk, events, not_run))
     findings.extend(_mis_tiered(sdk, not_run))
     findings.extend(_register(sdk, not_run))
+    findings.extend(_state_applies(store, not_run))
     findings.extend(_gated(store, policy, not_run))
 
     order = {kind: index for index, kind in enumerate(HUNTS)}
@@ -465,6 +482,68 @@ def _unclaimed_dialogue(
             ),
         )
     ]
+
+
+# --------------------------------------------------------------------------- #
+# 3c · State applies coverage (lane routing)
+# --------------------------------------------------------------------------- #
+
+def _state_applies(store: Store, not_run: list[str]) -> list[Finding]:
+    """state_ must claim chr_ ranges; bases must not double-claim a chr_."""
+    states = list(store.nodes(prefix="state_"))
+    if not states:
+        # Empty registry is not itself a hunt — cast body-only means states
+        # discover from story; zero states can be honest for a short piece.
+        return []
+
+    findings: list[Finding] = []
+    missing = states_missing_applies(store)
+    if missing:
+        preview = ", ".join(missing[:12])
+        if len(missing) > 12:
+            preview += f", … (+{len(missing) - 12} more)"
+        findings.append(
+            Finding(
+                kind=STATE_APPLIES_MISSING,
+                summary=(
+                    f"{len(missing)} state_(s) have no chr_ in applies "
+                    f"(and none in cause)"
+                ),
+                directive=DIRECTIVES[STATE_APPLIES_MISSING],
+                cids=tuple(missing),
+                spans=(),
+                detail=(
+                    f"Each state must list applies on one lane. Missing: {preview}."
+                ),
+            )
+        )
+
+    overlaps = state_applies_overlaps(store)
+    if overlaps:
+        # Group by cast so the gate stays scannable.
+        detail_bits = [
+            f"{cast} · {layer} · {chr_id}: {pair}"
+            for cast, layer, chr_id, pair in overlaps[:20]
+        ]
+        if len(overlaps) > 20:
+            detail_bits.append(f"… (+{len(overlaps) - 20} more)")
+        all_cids: list[str] = []
+        for _, _, _, pair in overlaps:
+            all_cids.extend(pair.split("|"))
+        findings.append(
+            Finding(
+                kind=STATE_APPLIES_OVERLAP,
+                summary=(
+                    f"{len(overlaps)} person/layer/chr collision(s) in state "
+                    f"applies ranges"
+                ),
+                directive=DIRECTIVES[STATE_APPLIES_OVERLAP],
+                cids=tuple(sorted(set(all_cids))),
+                spans=(),
+                detail="; ".join(detail_bits),
+            )
+        )
+    return findings
 
 
 # --------------------------------------------------------------------------- #

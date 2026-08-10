@@ -119,6 +119,26 @@ POINTERS: tuple[Pointer, ...] = (
              "event under film, a panel under comic, a shot under trailer — and the "
              "field is the same field in all three",
     ),
+    # Wave 8 assemble: picture → media hub → image / sound / video leaves.
+    Pointer(
+        "media_", "of", "packages", ("frame_", "panel_"),
+        note="media hub points at the picture it was assembled from",
+    ),
+    Pointer("media_", "image", "owns", ("image_",)),
+    Pointer("media_", "sound", "owns", ("sound_",)),
+    Pointer("media_", "video", "owns", ("video_",)),
+    Pointer(
+        "image_", "of", "belongs_to", ("media_",),
+        note="composition / staging / blocking / surface package",
+    ),
+    Pointer(
+        "sound_", "of", "belongs_to", ("media_",),
+        note="dialogue + non-visual audio package",
+    ),
+    Pointer(
+        "video_", "of", "belongs_to", ("media_",),
+        note="motion + happening chain package",
+    ),
     # ---- ownership the canon already states, made findable both ways ------
     Pointer("dlgx_", "chr_id", "belongs_to", ("chr_",)),
     Pointer("vw_", "chr_id", "belongs_to", ("chr_",)),
@@ -180,12 +200,46 @@ POINTERS: tuple[Pointer, ...] = (
     Pointer("scene_", "props_present", "appears_in", ("prop_",), reverse=True),
     Pointer("frame_", "props", "appears_in", ("prop_",), reverse=True),
     Pointer("state_", "carried", "appears_in", ("prop_",), reverse=True),
-    # P10: appearance applies over progress points named in cause / applies.
+    # Appearance covers progress points. `applies` is the routing field; cause
+    # also contributes when it names chr_ ids. Continuity is per lane (lane_seq),
+    # not global source order — see Appearance States / states_agent role.
+    Pointer(
+        "state_", "applies", "applies_over", ("chr_",),
+        note="routing key: chr_ coverage on one timeline lane",
+    ),
     Pointer(
         "state_", "cause", "applies_over", ("chr_",),
-        note="chr_ ids in cause cover the progress points this wardrobe applies over",
+        note="chr_ ids named in cause also link; prefer explicit applies[]",
     ),
-    Pointer("state_", "applies", "applies_over", ("chr_",)),
+    Pointer("state_trigger_", "on", "cites", ("chr_",)),
+    Pointer("state_trigger_", "from", "cites", ("state_",)),
+    Pointer("state_trigger_", "to", "cites", ("state_",)),
+    # Presence after chrono: extras and crowds map onto story events the same
+    # way wardrobe does — `applies[]` is the routing key onto `chr_`.
+    Pointer(
+        "crd_", "applies", "applies_over", ("chr_",),
+        note="which story events this crowd fills; free-prose how_many is not an edge",
+    ),
+    Pointer(
+        "xtr_", "applies", "applies_over", ("chr_",),
+        note="which story events this extra is present in",
+    ),
+    Pointer(
+        "xtr_", "from_crowd", "belongs_to", ("crd_",),
+        note="face that stepped out of a mass; the crowd stays one object",
+    ),
+    Pointer(
+        "xtr_", "genotype", "belongs_to", ("spc_",),
+        note="species inheritance; value may carry a variation phrase after the id",
+    ),
+    Pointer(
+        "crd_", "genotype", "belongs_to", ("spc_",),
+        note="primary kind for the mass; mixed crowds still name one primary spc_",
+    ),
+    Pointer(
+        "cast_", "genotype", "belongs_to", ("spc_",),
+        note="person or animal principal; same pointer shape as extras",
+    ),
     Pointer("chr_", "participants", "participates_in", (*_CAST, *_PLACE, "prop_"), reverse=True),
     Pointer("mov_", "actors", "participates_in", _CAST, reverse=True),
     Pointer("mov_", "objects", "participates_in", ("prop_", *_PLACE), reverse=True),

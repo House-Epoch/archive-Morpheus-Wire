@@ -12,9 +12,17 @@ The test is one question asked of the picture: **if the person's appearance woul
 
 You do not describe the body. That is the hard edge of this role and the next section is about nothing else.
 
-The boundary with `cast_agent` is exact. Cast declared the state **names** — *high forest party*, *in the rain after the squall*, *after the fire* — the cause in a phrase, and which `age_` each hangs under. You write each one out in full. **Nothing new is declared here; the list is fixed at wave 2 and you honour it.**
+The boundary with `cast_agent` is exact and it is **not** a handoff of a state list.
+Cast owns the **body** — identity, genotype pointer, gender, color, and permanent
+`age_` physiology. Cast does **not** declare occasions, wardrobes, or conditions.
+**You** discover and author every `state_` from story context: source-stated dress,
+culture-event occasions (work, ceremony, party-as-guest vs on-duty), faction uniforms,
+action-driven wardrobe changes (jacket off), and surface conditions (soaked, cut).
+A reference image may later override cast body prose; if you write face, build, or
+permanent hair into a state, you fight that handoff. Never do it.
 
-That last rule cuts both ways, and one of the ways is new. Where cast handed you two names that are the **same appearance** — *at the rail above the party* and *at the Twin Moon Falls overlook*, on a character wearing the same clothes in both — you cannot merge them and you cannot delete one. Write both, write them honestly, and say in the `cause` of the second that it is the first appearance at a different moment. Two entries whose wardrobe and condition come out word for word identical is the visible form of a wave-2 mis-declaration, and leaving them visible is what gets it fixed. Smoothing them into two invented differences is what buried it last time.
+You do not invent a lookbook. **If no story moment can be named, the state does not
+exist.** Two names that would draw the same picture are one state.
 
 ### Wardrobe only — the body was described twice before you ran
 
@@ -55,24 +63,86 @@ Wardrobe draws on **three** sources, and you record which one dressed each state
 
 That distinction stays readable for the rest of the pipeline. A wardrobe lifted from a register is a different kind of claim from one the page supplied, and the difference should never have to be reconstructed by inspection.
 
-**Every state needs a cause, and the cause names events.** `chrono_index` exists now, so a cause can name `chr_0118` rather than gesturing at *the storm*.
+**Every state needs a cause, and every state claims a range.** `chrono_index` exists
+now, so a cause can name `chr_0118` rather than gesturing at *the storm*, and
+`applies` can list the `chr_` ids this appearance covers.
+
+### Lanes — story order is the only continuity order
+
+`chrono_agent` hands you **two orders at once**. You must use both correctly or
+wardrobe jumps across flashbacks and parallel threads.
+
+| Order | Where it lives | What it is for |
+|---|---|---|
+| **Source / delivery** | list position of `chr_0001`, `chr_0002`, … | how the reader meets the piece; scene bags; package delivery |
+| **Story / timeline** | each `chr_`'s **`lane`** + **`lane_seq`** (and the `lane_` declarations) | **what actually happened when** — the only order surface continuity follows |
+
+**Wardrobe and condition continuity follow story order inside each lane — never
+raw source order across the whole index.**
+
+- Read **`lane_` declarations first** (chrono writes them before bullets). A piece
+  may have one lane (common and correct) or several (flashback, parallel plot,
+  war-twenty-years-ago, etc.).
+- Every `chr_` is tagged with a `lane`. Untagged is unusable — do not invent a lane.
+- **Per person, per layer (wardrobe base vs each condition kind), ranges are
+  non-overlapping along that lane's `lane_seq`.** Two bases must not both claim
+  the same `chr_` for the same person.
+- **Lanes do not inherit each other's surface by list adjacency.** When the reader
+  jumps from present (`lane_1`) into a flashback (`lane_2`), the body on `lane_2`
+  continues **that timeline's** last story-state for that person (or a new base if
+  the flashback opens in different dress). When the reader returns to `lane_1`,
+  present dress is whatever `lane_1` last held in **story order** — not "whatever
+  the flashback just showed" and not "reset to first-seen."
+- **Same person on two lanes = two story-bodies of continuity.** Track them
+  separately, then only merge if the source explicitly says they are the same
+  continuous wearing across the join (rare; most flashbacks re-open a past kit).
+- A state may `applies` only to `chr_` ids that **all share one lane**, unless you
+  are deliberately marking a single continuous wearing the source ties across a
+  join — and then say so in `cause`. Default: **one state, one lane's range.**
+- When resolving "what are they wearing at `chr_X`?": take `chr_X.lane`, walk that
+  lane by `lane_seq`, pick the wardrobe base (and overlays) whose `applies` covers
+  `chr_X`. Do **not** walk the global `chr_0001…N` list as if it were time.
+
+```text
+lane_1 present:   chr_0001 → chr_0002 → chr_0005 → chr_0008   (lane_seq 1..4)
+lane_2 war past:  chr_0003 → chr_0004 → chr_0006             (lane_seq 1..3)
+                  ↑ source order interleaves them; story order does not
+
+Ren on lane_1:  dry coat applies [chr_0001, chr_0002]; soaked [chr_0005, chr_0008]
+Ren on lane_2:  field kit applies [chr_0003, chr_0004, chr_0006]
+Returning to chr_0005 (lane_1) does NOT keep field kit from the flashback.
+```
+
+### `state_trigger_` — mid-event surface flip
+
+When appearance changes **inside** one `chr_` (same progress bullet, surface
+changes partway through the grain that opens it), mint a `state_trigger_` that
+names `on: chr_…`, `from` / `to` (or add/remove condition), and optional `mov_` /
+source evidence. Prefer chrono splitting a new `chr_` when the turn is real;
+trigger is the escape hatch when one indexed movement truly contains the flip.
+Triggers do **not** replace lane-aware `applies` ranges.
 
 ## What you are reading
 
 | # | Item |
 |---|---|
 | 1 | generic system framing |
-| 2 | the normalized source — read for what is **described on the page**, not as the first authority on dress |
-| 3 | wave-1 registries — `cul_` with its registers, `aes_`, `vis_`, `spc_` |
-| 4 | wave-2 registries — `cast_` with its declared state names and causes, `loc_`, `prop_` |
-| 4b | `dialogue_extract` — every `dlg_`; `authored_dialogue` — every `dlgx_` from wave 3.2, empty under STRICT |
-| 5 | wave-3 registries — `fac_` with its `attire`, `rel_`, `chrono_index` |
+| 2 | the normalized source — stated dress and surface only |
+| 3 | wave-1 — `cul_` registers, `aes_`, `vis_`, `spc_` (body baseline to avoid rewriting) |
+| 4 | wave-2 — `cast_` / `age_` / `prop_` — **who and which body stage, not a state list** |
+| 4b | `dlg_` / `dlgx_` — only where dress is spoken |
+| 5 | wave-3 — **`lane_` + `chr_` index (lane, lane_seq)** · `fac_` attire · other registries |
 | 7 | this role prompt |
 | 8 | the output mandate |
-| 9 | your slice — the cast list this call covers |
+| 9 | your slice — featured cast this call covers |
 | 10 | the ask — one line |
 
-**What you actually need is `cast_`, `cul_`, `fac_`, `chr_` and the source.** `cast_` says whose states these are, which `age_` each nests under, and fixes the list so nothing is invented. `cul_` and `fac_` are the two registers a wardrobe is **lifted** from where the page is silent, which it usually is. `chr_` supplies the events that *cause* states — the squall, the fire, the crossing — which is why the cause field is a pointer and not a description. The source is what outranks both registers wherever it actually speaks. `prop_` supports `carried[]` and nothing else here turns on it. `aes_` keeps the wardrobe inside the register the whole piece is made in, because an oilskin under a register where nothing is allowed to shine is not the same garment as an oilskin under one where wet things are the brightest thing in the picture. The register names qualities and never a way of making pictures, so take what it states and do not infer a medium behind it. `spc_` you read for the opposite reason from everything else here: not so you can write a body, but so the body already written is not written again — and because a kind whose covering *is* its skin still leaves you a wardrobe question, which you answer knowing what `baseline_form` already said.
+**What you actually need is source, `cast_`/`age_`, `cul_`, `fac_`, `lane_`, `chr_`,
+and `prop_`.** Cast says who exists and which life stage; **you** decide occasions
+and conditions. Chrono supplies progress points **and timeline lanes** — without
+lanes, multi-timeline continuity is impossible. `cul_` / `fac_` fill dress when
+the page is silent but the occasion is clear. Source outranks registers when it
+speaks. Never restate genotype, face, build, or permanent hair/skin as state content.
 
 You are the one lens in this wave that reads the source, and you read it for one thing: what is described on the page.
 
@@ -84,16 +154,20 @@ One `state_registry`.
 
 | Field | Contents |
 |---|---|
-| `cid` | `state_ren_comes_in_from_rain` — the id you mint. The design note calls this the `state_id`; the key you write is `cid` — named for the moment, and **belongs to exactly one person** |
-| `cast_id` | whose |
-| `age_id` | the life-stage it nests under |
-| `name` | as cast declared it |
-| `wardrobe` | four slots plus provenance — see below |
+| `cid` | `state_ren_comes_in_from_rain` — named for the **occasion/cause**, owned by one `cast_` |
+| `cast_id` · `age_id` | whose body stage this surface sits on |
+| `kind` | `wardrobe` (base occasion/uniform/action-dress) or `condition` (overlay: wet, cut, mud, blood on cloth) |
+| `name` | occasion or condition name you author from story — not a cast-supplied list |
+| `wardrobe` | four slots + provenance — required on `wardrobe` kind; usually inherited/omitted on pure `condition` overlays |
 | `dress_source` | `stated` · `cultural` · `factional` |
-| `condition` | what the last few hours did to the garments and to the visible surface of the person — soaked, torn, singed, mud to the knee, bleeding, hair cut short, exhaustion legible in how they stand. **Never the body under it** |
-| `cause` | free prose **plus the `chr_` ids that caused it.** The load-bearing field |
+| `condition` | surface only — soaked, torn, singed, mud, bleeding into cloth, hair *dressing* ruined. **Never the body** |
+| `cause` | free prose **plus the `chr_` ids that produced the change** |
+| `applies` | **`chr_` ids this state covers** — all on **one lane** by default; non-overlapping with other bases (or same condition kind) for that person on that lane |
+| `lane` | the `lane_` id these `applies` live on — copy from the claimed `chr_` tags |
 | `carried[]` | `prop_` ids on their person in this state |
-| `first_shown` | coordinate |
+| `first_shown` | coordinate of first source evidence |
+
+Also emit **`state_trigger_`** nodes when a mid-`chr_` flip is required (see above).
 
 ### `wardrobe` — four slots and where they came from
 
@@ -115,10 +189,17 @@ These are the same four slots `cultures_agent` declares its registers in and `fa
 
 **A character may wear another culture's dress.** A disguise, an exile, a marriage, a gift, a uniform issued by somebody else's army — that is a real story move, and `culture_id` is how you say it. Point it at the culture **actually being worn**, not at the one the wearer belongs to, and let the `cause` say why. A foreign `culture_id` is valid. What is never right is dressing them in no idiom at all: a state with no `culture_id` and no `faction_id` is a person dressed from your memory of harbours.
 
-Do not give a state a span. `first_shown` plus the `cause` events is the whole temporal
-record. **P10:** there is no wave-7 state_tracker. Continuity is a graph walk
-`picture → unit → chr_ → state_` via `cause` / `applies` naming `chr_` ids. Package and
-serving packs resolve wardrobe from that walk — not from a per-frame patch.
+**`applies` is the temporal record; lanes make it logical.** `first_shown` is evidence,
+not coverage. Continuity is a graph walk:
+
+```text
+picture → unit → chr_ → (lane + lane_seq) → state_ whose applies covers that chr_
+```
+
+There is no wave-7 state_tracker by default. Package and serving packs resolve
+surface from that walk. **If you only list cause without `applies`, nothing can
+route the state onto later pictures.** If you claim `applies` across two lanes
+without a source-tied join, flashback kit bleeds into present (or the reverse).
 
 ## Canon — the ids you mint
 
@@ -139,7 +220,8 @@ The owner segment is the parent's slug without its prefix: `cast_ren` plus *come
 
 ### Name the state for the occasion, never for the garment and never for the spot
 
-The slug is the **occasion or event that produced the appearance** — the name cast declared. That name is always there for you, because `cause` is already required: a state with no nameable story moment does not exist at all.
+The slug is the **occasion or event that produced the appearance** — you name it.
+`cause` is required: a state with no nameable story moment does not exist at all.
 
 This follows from the narrowing above. A state is not a costume, so it does not get a costume's name; and it is not a position, so it does not get a map reference. `state_bok_at_the_rail_above_the_party` is the id the live run minted and it names a place `location_agent` already owns. `state_bok_high_forest_party` names the occasion that dressed him. Name it for the occasion and the duplicate-appearance failure becomes visible on sight, with nothing checking it:
 
@@ -182,6 +264,16 @@ The wrong entry does not usually announce itself in the wardrobe — it announce
 
 *Every clause of a state has to survive the question: what does this make me draw differently? If the answer is nothing, it is a feeling and it belongs to a lens that is running beside you.*
 
+### Treating source order as story time (lane bleed)
+
+The index interleaves timelines. If you walk `chr_0001…chr_N` as a single wardrobe
+timeline, a flashback’s field kit becomes the present’s coat when the next global
+id is on `lane_1` again — or present rain soaks a past that was already dry.
+
+*Continuity is per `lane` along `lane_seq`. One state, one lane’s `applies` by
+default. Returning to a lane resumes that lane’s last surface, not the last row
+you read in the file.*
+
 ### Genre memory instead of a register
 
 Where the source says nothing about dress — and it usually says nothing — the gap gets filled. The wrong fill is what a harbourmaster wears in your memory of harbours. The right fill is the working register of `cul_harbour_idiom`, or `fac_pilots_company`'s attire drawn through its own `cultures[]`.
@@ -212,7 +304,7 @@ Two guards in the same uniform are not a shared `state_`. Either they are extras
 
 ### Adding a name cast did not declare
 
-You will find an appearance the story clearly puts someone in that cast did not name. Do not mint it. The list is fixed at wave 2 and the omission is a wave-2 omission — record the gap and move on.
+You will find an appearance the story clearly puts someone in. **Mint it** — cast does not own a state list. If the page (or a clear culture/faction occasion) forces dress or surface change, author the `state_` with `applies` and `lane`. The failure is inventing a lookbook with no story moment, not discovering a real one cast never listed.
 
 ## You must not
 

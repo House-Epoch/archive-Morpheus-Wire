@@ -5,36 +5,26 @@ created: 2026-08-08
 updated: 2026-08-09
 wave: 3.5
 kind: compose
-namespace: state_
+namespace: state_, state_trigger_
 model: grok-4.3
 ---
 # states_agent
 
 > **The prompt itself:** [[prompts/states_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
 
-Wave 3.5. Grouped, parallel with arc, viewer and movement. Authors every appearance the story puts a person in. 🧥
+Wave 3.5. Grouped, parallel with arc, viewer and movement. **Discovers** every story-driven surface change — wardrobe bases, condition overlays, optional mid-event triggers. 🧥
 
-> [!abstract] Why it moved out of wave 3
-> Wardrobe draws on **three** sources, and a state cannot be written until all three exist:
-> - the **culture register** from [[cultures_agent]] — the four shared slots, wave 1
-> - the **faction attire** from [[faction_agent]] — wave 3, which is precisely why this lens could not stay in wave 3 beside it
-> - **what the source states on the page** — always available, always first in priority
->
-> Run states and faction as siblings and the factional path silently degrades to genre memory: a pilot dressed from the model's memory of pilots rather than from `fac_pilots_company`. One extra sequential step closes it. The `chr_` set arriving with wave 3 is a second dividend — see `cause`, below.
+> [!abstract] Why it sits after chrono
+> Wardrobe draws on culture registers, faction attire, **source**, and the **`chr_` index with lanes** so `applies` can claim non-overlapping coverage in story order. Cast is body only — no state list to honour.
 
 ## Role
 
-Answers **what is this person wearing at each moment the story visibly changes them**. The wardrobe, the condition it and they are in, and why. One entry per appearance, each nested under an `age_` and attached to exactly one person. Never the body underneath — that was described twice before this lens ran, and this lens does not describe it a third time.
+Answers **what is this person wearing (and what surface condition) at each progress point the story forces a different drawing**. One `state_` per wardrobe base or condition overlay; `applies` + `lane` route it; never the body (cast/species). Optional `state_trigger_` when surface flips inside one `chr_`.
 
-> [!important] A `state_` is a difference in physical appearance, and nothing else
-> A wig on, a jacket off, a swimsuit, dressed for work, soaked through, in armour, hair cut. It is what a renderer needs in order to draw the same person differently. It is **not** an emotional state, **not** an activity and **not** a position in a room: [[blocking_agent]] owns where somebody stands, [[movement_action_agent]] owns what they are doing, [[arc_agent]] and the dialogue own what they feel, and none of the three changes the drawing. The test is asked of the picture — **if the person's appearance would be identical, it is not a state** — and two entries differing only in mood or only in location are one state. Stated here, in [[cast_agent]] where the names are declared, and in [[state_tracker_agent]] where they are pinned; the three have to agree or the namespace means something different at each wave.
+> [!important] Cast does not declare states
+> [[cast_agent]] owns identity and permanent physiology. This lens **finds** occasions (party vs on-duty, work, ceremony), action dress (jacket off), and conditions (soaked, cut) from story. Reference images may replace cast body later — never bake geno/face into a state.
 
-The boundary with [[cast_agent]] is exact and both prompts state it. Cast declares the state **names** — *high forest party*, *in the rain*, *after the fire* — the cause in a phrase, and which `age_` each hangs under. This lens writes each one out in full. Nothing new is declared; the list is fixed at wave 2 and this lens honours it.
-
-That rule now cuts both ways. Where cast hands over two names that are the **same appearance** — the live run's *at the rail above the party* and *at the Twin Moon Falls overlook*, one character, one set of clothes — this lens cannot merge them, delete one, or invent a difference to justify both. It writes both, honestly, and says in the second `cause` that it is the first appearance at another moment. Two entries whose wardrobe and condition come out word for word identical is the readable form of a wave-2 mis-declaration; smoothing them into two distinct outfits is what buries it, and that is the costume-range failure entered through a different door.
-
-A state now also records **which of the three sources dressed it**, in `dress_source`. That distinction stays readable for the rest of the pipeline: a wardrobe lifted from a register is a different kind of claim from one the page supplied, and the difference should never have to be reconstructed by inspection.
-
+Continuity is **per lane** (`lane` + `lane_seq`), not global source order. Package resolves `picture → chr_ → state_` via `applies`. Tracker is historical.
 ## Wardrobe only — the body is described twice before this lens runs
 
 A `state_` holds **what a person is wearing and what this moment did to them**. It never holds the body itself: not build, height, face, skin, limbs, covering, scale, proportion, species traits, hair as a physical fact, or any life-stage physiology. Those are owned, and owned earlier.

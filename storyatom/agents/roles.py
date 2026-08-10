@@ -438,7 +438,14 @@ def _namespace_clause(agent: str) -> str:
         return ""
     if spec.emits == PATCHES:
         fields = ", ".join(f"`{name}`" for name in spec.patch_fields)
-        targets = ", ".join(f"`{prefix}`" for prefix in PATCH_TARGETS)
+        targets = _patch_target_labels(spec)
+        if spec.name == "video_prompt_agent":
+            return (
+                f"You mint nothing and you have no prefix. You patch {fields} on every "
+                f"`video_` leaf under your container (same full string on each), and no "
+                f"other field and no other node. Wave 7 is already closed — your inputs "
+                f"are the container's frames, `mov_`, atmosphere, and `sound_` leaves."
+            )
         return (
             f"You mint nothing and you have no prefix. You patch {fields} on the "
             f"{targets} nodes listed in your slice, and no other field and no other "
@@ -654,9 +661,71 @@ stored.** Every call after this one is about one {unit} and returns its lines in
 """
 
 
+def _patch_target_prefixes(spec: AgentSpec) -> tuple[str, ...]:
+    """Namespaces this patch lens may write to."""
+    if spec.name == "video_prompt_agent":
+        return ("video_",)
+    return PATCH_TARGETS
+
+
+def _patch_target_labels(spec: AgentSpec) -> str:
+    return ", ".join(f"`{prefix}`" for prefix in _patch_target_prefixes(spec)) or "a node"
+
+
 def _patch_mandate(spec: AgentSpec) -> str:
     fields = ", ".join(f"`{name}`" for name in spec.patch_fields) or "your own field"
-    targets = ", ".join(f"`{prefix}`" for prefix in PATCH_TARGETS) or "a node"
+    targets = _patch_target_labels(spec)
+    if spec.name == "video_prompt_agent":
+        return f"""# OUTPUT — the shape (binding)
+
+You patch fields on nodes that already exist. You mint nothing.
+
+Return **one** JSON object and nothing else: no markdown fence, no commentary, no
+prose outside the object.
+
+```json
+{{
+  "{PATCHES_KEY}": [
+    {{"{CID_KEY}": "video_frame_scene_0003_0001", "field": "video_prompt", "value": "<full multi-clip prompt string>"}}
+  ],
+  "{HAS_MORE_KEY}": false
+}}
+```
+
+{_VERBATIM}
+
+## The two keys that decide whether a patch lands
+
+**`{CID_KEY}` and `field`, spelled exactly that, on every patch.** A patch missing
+either one is **not written**: it is kept verbatim in the recorded output and the field
+it aimed at is untouched.
+
+**`field` is one of {fields} and nothing else.** One full scene-level prompt string
+in `value`. Patch **every** `video_*` under your container with the **same** `value`.
+
+## `{PATCHES_KEY}[]`
+
+| key | |
+|---|---|
+| `{CID_KEY}` | **required.** A {targets} leaf for a picture in your container (`video_{{frame}}`). Must already exist (wave-8 package). |
+| `field` | **required.** One of {fields}. |
+| `value` | **required.** The full timestamped scene video prompt string. |
+
+**Inputs in segment 9:** container frames (with light/weather/sound), package leaves
+(`video_`, `sound_`, `image_`), and working-set `mov_` / dialogue. Do not invent
+motions, weather, or lines missing from those.
+
+**A patch at anything but a {targets} node is refused**, including the `scene_` /
+`page_` / `cut_` itself and bare `frame_` nodes.
+
+## `{HAS_MORE_KEY}`
+
+**This is your only call for this container.** `false` means every `video_*` under
+it got the same prompt. `true` records that you did not finish — no second call.
+"""
+
+    example_cid = "frame_scene_0012_0003"
+    example_field = "position"
     return f"""# OUTPUT — the shape (binding)
 
 You patch fields on nodes that already exist. You mint nothing.
@@ -667,7 +736,7 @@ prose outside the object.
 ```json
 {{
   "{PATCHES_KEY}": [
-    {{"{CID_KEY}": "frame_scene_0012_0003", "field": "position", "value": …}}
+    {{"{CID_KEY}": "{example_cid}", "field": "{example_field}", "value": …}}
   ],
   "{HAS_MORE_KEY}": false
 }}

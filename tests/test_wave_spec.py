@@ -75,20 +75,50 @@ def _declared_namespaces(raw: str) -> tuple[str, ...]:
     """The prefixes a frontmatter `namespace:` line names, in order.
 
     Wave 7's notes spell theirs `none — patches \\`position\\` fields on \\`frame_\\``,
-    so a prefix is only taken from a token that is one: bare `[a-z]+_`. That
-    also stops `frame_` in the prose from being read as a namespace the lens
-    mints, which is the exact claim the line is denying.
+    so a prefix is only taken from a token that is one. Match against known
+    canon prefixes **longest first** so `state_trigger_` is not torn into
+    `trigger_` (or dropped) by a naive `[a-z]+_` scan.
     """
     if raw.lower().startswith("none"):
         return ()
-    return tuple(re.findall(r"\b([a-z]+_)(?![a-z`])", raw))
+    # NAMESPACES is keyed by prefix string in this repo.
+    if isinstance(NAMESPACES, dict):
+        known = sorted(NAMESPACES.keys(), key=len, reverse=True)
+    else:
+        known = sorted(
+            {getattr(ns, "prefix", ns) for ns in NAMESPACES},
+            key=len,
+            reverse=True,
+        )
+
+    found: list[str] = []
+    i = 0
+    text = raw
+    while i < len(text):
+        hit = None
+        for prefix in known:
+            if text.startswith(prefix, i):
+                # require token boundary after the prefix
+                end = i + len(prefix)
+                if end == len(text) or not text[end].isalnum():
+                    hit = prefix
+                    break
+        if hit is not None:
+            found.append(hit)
+            i += len(hit)
+        else:
+            i += 1
+    return tuple(found)
 
 
 class TableShapeTests(unittest.TestCase):
-    def test_the_roster_is_twenty_nine_pipeline_agents(self) -> None:
-        # P10 removed state_tracker_agent (was 30).
-        self.assertEqual(len(AGENTS), 29)
+    def test_the_roster_is_thirty_two_pipeline_agents(self) -> None:
+        # presence_agent (3.5) + package_agent (8, mechanical) + video_prompt_agent (9).
+        self.assertEqual(len(AGENTS), 32)
         self.assertNotIn("state_tracker_agent", AGENTS)
+        self.assertIn("presence_agent", AGENTS)
+        self.assertIn("package_agent", AGENTS)
+        self.assertIn("video_prompt_agent", AGENTS)
         self.assertEqual(len(AGENTS), len({spec.name for spec in AGENTS.values()}))
 
     def test_assistant_agent_is_not_in_the_table(self) -> None:
@@ -106,15 +136,13 @@ class TableShapeTests(unittest.TestCase):
                 self.assertIn(spec.emits, (NODES, PATCHES))
 
     def test_waves_eight_and_zero_dispatch_nobody(self) -> None:
-        # Intake and package are mechanical. A wave with no agents is not the
-        # same thing as a wave that does not exist.
-        self.assertEqual(agents_at("8"), [])
+        # Intake and package are mechanical. package_agent owns namespaces at
+        # wave 8 but is never LLM-dispatched (agents_for returns []).
+        self.assertEqual([s.name for s in agents_at("8")], ["package_agent"])
         self.assertEqual(agents_for("8", resolve_policy(None, "comic")), [])
 
     def test_every_wave_that_should_have_agents_has_them(self) -> None:
         for wave in WAVE_ORDER:
-            if wave == "8":
-                continue
             with self.subTest(wave=wave):
                 self.assertTrue(agents_at(wave))
 
@@ -386,11 +414,14 @@ class WaveSevenTests(unittest.TestCase):
                 self.assertEqual(spec.emits, PATCHES)
                 self.assertEqual(spec.fanout, FANOUT_PER_CHUNK)
 
-    def test_only_wave_seven_patches(self) -> None:
+    def test_only_wave_seven_and_nine_patch(self) -> None:
+        # Wave 7: frame/panel field lenses. Wave 9: video_prompt on video_ leaves.
         for name, spec in AGENTS.items():
             with self.subTest(agent=name):
-                if spec.wave == "7":
+                if spec.wave in ("7", "9"):
                     self.assertIsNotNone(spec.patches_field)
+                    self.assertEqual(spec.emits, PATCHES)
+                    self.assertEqual(spec.namespaces, ())
                 else:
                     self.assertIsNone(spec.patches_field)
                     self.assertEqual(spec.emits, NODES)
@@ -743,7 +774,9 @@ class DispatchTests(unittest.TestCase):
             policy = resolve_policy(None, scope)
             for wave in WAVE_ORDER:
                 reached.update(s.name for s in agents_for(wave, policy))
-        self.assertEqual(reached, set(AGENTS))
+        # package_agent owns wave-8 namespaces but is never LLM-dispatched.
+        self.assertEqual(reached, set(AGENTS) - {"package_agent"})
+        self.assertIn("video_prompt_agent", reached)
 
 
 class NoteFrontmatterTests(unittest.TestCase):

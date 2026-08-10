@@ -70,7 +70,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 from reportlab.platypus.doctemplate import IndexingFlowable
-from reportlab.platypus.flowables import HRFlowable
+from reportlab.platypus.flowables import Flowable, HRFlowable
 from reportlab.platypus.tableofcontents import TableOfContents
 
 from storyatom.intake.span import parse_spans, render_spans
@@ -108,6 +108,22 @@ AUTHORED_RULE = colors.HexColor("#B07908")
 # tint so the two never read as the same statement.
 FLAG_TINT = colors.HexColor("#F3F0E4")
 FLAG_RULE = colors.HexColor("#8A7A3D")
+
+# Media package leaf palette — distinct at a glance in Part Seven.
+MEDIA_HUB_TINT = colors.HexColor("#EEF2F7")
+MEDIA_HUB_RULE = colors.HexColor("#17324D")
+IMAGE_TINT = colors.HexColor("#E8F3EC")
+IMAGE_RULE = colors.HexColor("#2F6B45")
+IMAGE_HEAD = colors.HexColor("#1F4D32")
+SOUND_TINT = colors.HexColor("#F3ECF8")
+SOUND_RULE = colors.HexColor("#5B3D7A")
+SOUND_HEAD = colors.HexColor("#3F2A56")
+VIDEO_TINT = colors.HexColor("#EAF0F9")
+VIDEO_RULE = colors.HexColor("#2A4F7A")
+VIDEO_HEAD = colors.HexColor("#1C3555")
+GLOSSARY_TINT = colors.HexColor("#F7F4EC")
+GLOSSARY_RULE = colors.HexColor("#8A7040")
+LINK = colors.HexColor("#0B4F8A")
 
 PAGE = letter
 MARGIN = 0.75 * inch
@@ -301,6 +317,20 @@ class _Doc(BaseDocTemplate):
         cid = getattr(flowable, "_sa_cid", None)
         if cid:
             self.folios[str(cid)] = self.page
+        # PDF destinations + outline (sidebar click-through).
+        bookmark = getattr(flowable, "_sa_bookmark", None)
+        if bookmark:
+            try:
+                self.canv.bookmarkPage(str(bookmark), fit="FitH")
+            except Exception:
+                self.canv.bookmarkPage(str(bookmark))
+            outline = getattr(flowable, "_sa_outline", None)
+            if outline:
+                level = int(getattr(flowable, "_sa_outline_level", 0) or 0)
+                try:
+                    self.canv.addOutlineEntry(str(outline)[:90], str(bookmark), level, 0)
+                except Exception:
+                    pass
         text = getattr(flowable, "_sa_head", None)
         if text is None:
             return
@@ -378,6 +408,38 @@ class _Ref(Paragraph):
         return Paragraph.wrap(self, availWidth, availHeight)
 
 
+class _BookmarkAnchor(Flowable):
+    """Zero-size marker so destinations register even when the title sits in a Table.
+
+    Nested Paragraphs inside tables never hit `afterFlowable` with their own
+    attributes, so package/glossary destinations would never exist and internal
+    `<link href="#…">` would fail at save. This flowable sits *above* the box.
+    """
+
+    def __init__(
+        self,
+        name: str,
+        *,
+        outline: str | None = None,
+        level: int = 2,
+        cid: str | None = None,
+    ) -> None:
+        Flowable.__init__(self)
+        self._sa_bookmark = str(name)
+        self._sa_outline = outline
+        self._sa_outline_level = level
+        if cid:
+            self._sa_cid = str(cid)
+        self.width = 0
+        self.height = 0
+
+    def wrap(self, _availWidth: float, _availHeight: float) -> tuple[float, float]:
+        return (0, 0)
+
+    def draw(self) -> None:
+        return None
+
+
 # --------------------------------------------------------------------------- #
 # Type
 # --------------------------------------------------------------------------- #
@@ -399,15 +461,20 @@ def _styles() -> dict[str, ParagraphStyle]:
     def style(name: str, **kwargs: Any) -> None:
         out[name] = ParagraphStyle(f"sa_{name}", parent=base, **kwargs)
 
-    style("cover_title", fontName="Helvetica-Bold", fontSize=26, leading=30, spaceAfter=6, textColor=ACCENT)
-    style("cover_medium", fontName="Helvetica-Bold", fontSize=34, leading=38, spaceAfter=10, textColor=INK)
-    style("cover_sub", fontSize=11, leading=15, textColor=QUIET, spaceAfter=2)
+    style("cover_title", fontName="Helvetica-Bold", fontSize=22, leading=26, spaceAfter=4, textColor=ACCENT)
+    style("cover_medium", fontName="Helvetica-Bold", fontSize=16, leading=20, spaceAfter=6, textColor=INK)
+    style("cover_sub", fontSize=9, leading=12, textColor=QUIET, spaceAfter=2)
     style("cover_label", fontName="Helvetica-Bold", fontSize=7.5, leading=10, textColor=QUIET)
-    style("cover_value", fontSize=10, leading=13)
+    style("cover_value", fontSize=9.5, leading=12)
+    style("cover_section", fontName="Helvetica-Bold", fontSize=10, leading=13, spaceBefore=2, spaceAfter=4, textColor=ACCENT)
+    style("cover_tiny", fontSize=8, leading=10)
     style("part", fontName="Helvetica-Bold", fontSize=22, leading=26, textColor=ACCENT, spaceBefore=0, spaceAfter=8)
     style("h2", fontName="Helvetica-Bold", fontSize=13.5, leading=17, textColor=ACCENT, spaceBefore=14, spaceAfter=4, keepWithNext=1)
     style("h3", fontName="Helvetica-Bold", fontSize=10.5, leading=14, textColor=INK, spaceBefore=10, spaceAfter=2, keepWithNext=1)
     style("container", fontName="Helvetica-Bold", fontSize=15, leading=19, textColor=ACCENT, spaceBefore=0, spaceAfter=2, keepWithNext=1)
+    style("story_event", fontName="Helvetica-Bold", fontSize=12, leading=15, textColor=ACCENT, spaceBefore=8, spaceAfter=2, keepWithNext=1)
+    style("legend_title", fontName="Helvetica-Bold", fontSize=10.5, leading=13, textColor=ACCENT, spaceBefore=6, spaceAfter=2, keepWithNext=1)
+    style("block_label", fontName="Helvetica-Bold", fontSize=9, leading=12, textColor=QUIET, spaceBefore=4, spaceAfter=2)
     style("lead", fontName="Helvetica-Oblique", fontSize=9, leading=12.4, textColor=QUIET, spaceAfter=6)
     style("entry", fontName="Helvetica-Bold", fontSize=10, leading=13, spaceBefore=7, spaceAfter=1, keepWithNext=1)
     style("frame_title", fontName="Helvetica-Bold", fontSize=10, leading=13, textColor=ACCENT, spaceBefore=2, spaceAfter=1, keepWithNext=1)
@@ -423,9 +490,11 @@ def _styles() -> dict[str, ParagraphStyle]:
     style("note", fontName="Helvetica-Oblique", fontSize=9, leading=12.4, leftIndent=11, textColor=QUIET, spaceBefore=2, spaceAfter=3)
     style("flag_kind", fontName="Helvetica-Bold", fontSize=7.5, leading=10, textColor=FLAG_RULE, spaceAfter=0)
     style("flag", fontSize=8.5, leading=11.4, textColor=INK, spaceAfter=0)
-    style("speaker", fontName="Helvetica-Bold", fontSize=8, leading=11, leftIndent=40, textColor=QUIET, spaceBefore=5, spaceAfter=0)
-    style("line", fontSize=10, leading=13.4, leftIndent=40, rightIndent=24, spaceAfter=0)
-    style("line_cid", fontName="Courier", fontSize=6.5, leading=9, leftIndent=40, textColor=QUIET, spaceAfter=0)
+    style("speaker", fontName="Helvetica-Bold", fontSize=8, leading=11, leftIndent=8, textColor=QUIET, spaceBefore=2, spaceAfter=0)
+    style("line", fontName="Helvetica-Oblique", fontSize=10, leading=13.4, leftIndent=8, rightIndent=12, spaceAfter=2)
+    style("line_cid", fontName="Courier", fontSize=6.5, leading=9, leftIndent=8, textColor=QUIET, spaceAfter=0)
+    style("extract_tag", fontName="Courier", fontSize=7, leading=9.5, textColor=ACCENT, spaceBefore=0, spaceAfter=2)
+    style("extract_meta", fontName="Helvetica-Oblique", fontSize=7, leading=9, textColor=QUIET, spaceAfter=1)
     style("margin", fontName="Helvetica-Bold", fontSize=6.5, leading=8.5, alignment=TA_RIGHT, textColor=AUTHORED_RULE, spaceAfter=0)
     style("margin_num", fontName="Helvetica-Bold", fontSize=9, leading=12, alignment=TA_RIGHT, textColor=ACCENT, spaceAfter=0)
     style("margin_lane", fontSize=6.5, leading=8.5, alignment=TA_RIGHT, textColor=QUIET, spaceAfter=0)
@@ -437,6 +506,15 @@ def _styles() -> dict[str, ParagraphStyle]:
     style("band_value", fontName="Helvetica-Bold", fontSize=11, leading=13, alignment=TA_CENTER, textColor=ACCENT, spaceAfter=0)
     style("toc0", fontName="Helvetica-Bold", fontSize=10.5, leading=17, textColor=ACCENT)
     style("toc1", fontSize=9, leading=13, leftIndent=16, textColor=INK)
+    style("pkg_title", fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=MEDIA_HUB_RULE, spaceBefore=0, spaceAfter=2, keepWithNext=1)
+    style("pkg_sub", fontSize=8, leading=10.5, textColor=QUIET, spaceAfter=3)
+    style("pkg_leaf_image", fontName="Helvetica-Bold", fontSize=9, leading=12, textColor=IMAGE_HEAD, spaceBefore=0, spaceAfter=2)
+    style("pkg_leaf_sound", fontName="Helvetica-Bold", fontSize=9, leading=12, textColor=SOUND_HEAD, spaceBefore=0, spaceAfter=2)
+    style("pkg_leaf_video", fontName="Helvetica-Bold", fontSize=9, leading=12, textColor=VIDEO_HEAD, spaceBefore=0, spaceAfter=2)
+    style("pkg_gloss_head", fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=GLOSSARY_RULE, spaceBefore=0, spaceAfter=3, keepWithNext=1)
+    style("pkg_link", fontName="Helvetica-Bold", fontSize=8.5, leading=11, textColor=LINK, spaceAfter=0)
+    style("pkg_link_meta", fontSize=8, leading=10.5, textColor=QUIET, spaceAfter=0)
+    style("pkg_page", fontName="Helvetica-Bold", fontSize=8.5, leading=11, alignment=TA_RIGHT, textColor=ACCENT, spaceAfter=0)
     return out
 
 
@@ -450,60 +528,233 @@ def _cover(
     facts: dict[str, Any],
     st: dict[str, ParagraphStyle],
 ) -> list[Any]:
-    """Page one, and it has one job: two runs — and two media — tellable apart.
-
-    The medium is set large. One project now produces up to four of these files
-    with near-identical front matter, and a reader holding two of them has to
-    know which is which before reading a word of either.
-    """
-    out: list[Any] = [Spacer(1, 1.1 * inch)]
-    out.append(Paragraph(_esc(str(cover.get("piece") or model.get("project_id") or "")), st["cover_title"]))
+    """Page one — dash brief: title, options, tree of counts, model bill."""
+    out: list[Any] = [Spacer(1, 0.2 * inch)]
+    out.append(Paragraph("DASH BRIEF", st["cover_label"]))
+    out.append(Spacer(1, 2))
+    piece = str(cover.get("piece") or model.get("project_id") or "")
+    out.append(Paragraph(_esc(piece), st["cover_title"]))
     medium = str(cover.get("medium") or "")
     if medium:
         out.append(Paragraph(_esc(medium), st["cover_medium"]))
     note = str(cover.get("medium_note") or "")
     if note:
         out.append(Paragraph(_esc(note), st["cover_sub"]))
-    out.append(Spacer(1, 6))
-    out.append(HRFlowable(width="100%", thickness=1, color=ACCENT, spaceAfter=14))
+    out.append(Spacer(1, 2))
+    out.append(HRFlowable(width="100%", thickness=1.25, color=ACCENT, spaceAfter=8))
 
-    rows = list(cover.get("rows") or [])
-    if not rows:
-        rows = [{"label": "Project", "value": model.get("project_id")}]
-    cells = []
-    for row in rows:
+    # --- options selected -------------------------------------------------
+    out.append(Paragraph("Options selected", st["cover_section"]))
+    options = list(cover.get("options") or cover.get("rows") or [])
+    if not options:
+        options = [{"label": "Project", "value": model.get("project_id")}]
+    opt_cells = []
+    for row in options:
         label = str(row.get("label") or "")
         value = row.get("value")
-        if value in (None, "", 0) and not isinstance(value, int):
-            value = facts.get(label.lower())
-        cells.append(
+        if value in (None, "") and not isinstance(value, (int, float)):
+            value = facts.get(label.lower().replace(" ", "_"))
+        shown = (
+            "<i>not recorded</i>"
+            if value in (None, "")
+            else _coords(_esc(str(value)))
+        )
+        opt_cells.append(
             [
-                Paragraph(_esc(label.upper()), st["cover_label"]),
-                Paragraph(
-                    _coords(_esc(str(value))) if value not in (None, "") else "<i>not recorded</i>",
-                    st["cover_value"],
-                ),
+                Paragraph(_esc(label), st["cover_label"]),
+                Paragraph(shown, st["cover_value"]),
             ]
         )
-    table = Table(cells, colWidths=[1.5 * inch, CONTENT_WIDTH - 1.5 * inch], hAlign="LEFT")
-    table.setStyle(
+    opt = Table(opt_cells, colWidths=[1.7 * inch, CONTENT_WIDTH - 1.7 * inch], hAlign="LEFT")
+    opt.setStyle(
         TableStyle(
             [
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("TOPPADDING", (0, 0), (-1, -1), 3),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+                ("TOPPADDING", (0, 0), (-1, -1), 1),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
                 ("LEFTPADDING", (0, 0), (-1, -1), 0),
                 ("LINEBELOW", (0, 0), (-1, -2), 0.25, RULE),
             ]
         )
     )
-    out.append(table)
+    out.append(opt)
+
+    # --- tree skeleton: node type amounts ---------------------------------
+    tree = list(cover.get("tree") or [])
+    if tree:
+        out.append(Spacer(1, 8))
+        out.append(Paragraph("Node types (tree skeleton)", st["cover_section"]))
+        out.append(
+            Paragraph(
+                "Node-type amounts this run produced — cut spine first, then world.",
+                st["cover_sub"],
+            )
+        )
+        tree_cells = [
+            [
+                Paragraph("Node type", st["cover_label"]),
+                Paragraph("Unit", st["cover_label"]),
+                Paragraph("Count", st["cover_label"]),
+            ]
+        ]
+        # Split cut spine vs world so world rows stay flat while the cut indents.
+        cut_rows = [r for r in tree if r.get("group") != "world"]
+        world_rows = [r for r in tree if r.get("group") == "world"]
+        for index, row in enumerate(cut_rows):
+            depth = int(row.get("depth") or 0)
+            is_last = index == len(cut_rows) - 1
+            branch = _tree_branch(depth, is_last)
+            prefix = str(row.get("prefix") or "")
+            label = str(row.get("label") or "")
+            tree_cells.append(
+                [
+                    Paragraph(_esc(prefix), st["cover_value"]),
+                    Paragraph(_esc(f"{branch}{label}"), st["cover_value"]),
+                    Paragraph(_esc(str(row.get("count", 0))), st["cover_value"]),
+                ]
+            )
+        if world_rows:
+            tree_cells.append(
+                [
+                    Paragraph("", st["cover_tiny"]),
+                    Paragraph(_esc("— world / registers —"), st["cover_label"]),
+                    Paragraph("", st["cover_tiny"]),
+                ]
+            )
+            for row in world_rows:
+                tree_cells.append(
+                    [
+                        Paragraph(_esc(str(row.get("prefix") or "")), st["cover_value"]),
+                        Paragraph(_esc(str(row.get("label") or "")), st["cover_value"]),
+                        Paragraph(_esc(str(row.get("count", 0))), st["cover_value"]),
+                    ]
+                )
+        tree_t = Table(
+            tree_cells,
+            colWidths=[0.95 * inch, CONTENT_WIDTH - 0.95 * inch - 0.85 * inch, 0.85 * inch],
+            hAlign="LEFT",
+        )
+        tree_t.setStyle(
+            TableStyle(
+                [
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("TOPPADDING", (0, 0), (-1, -1), 1),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 1),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                    ("BACKGROUND", (0, 0), (-1, 0), FAINT),
+                    ("LINEBELOW", (0, 0), (-1, -2), 0.25, RULE),
+                    ("ALIGN", (2, 0), (2, -1), "RIGHT"),
+                ]
+            )
+        )
+        out.append(tree_t)
+
+    # --- cost / tokens / model prices -------------------------------------
+    cost = dict(cover.get("cost") or {})
+    out.append(Spacer(1, 8))
+    out.append(Paragraph("Cost charged · tokens · model price", st["cover_section"]))
+    if not cost.get("available"):
+        out.append(
+            Paragraph(
+                _esc(str(cost.get("note") or "No usage report — bill not shown.")),
+                st["cover_sub"],
+            )
+        )
+    else:
+        total = cost.get("total_cost_usd")
+        currency = str(cost.get("currency") or "USD")
+        out.append(
+            Paragraph(
+                _esc(
+                    f"Charged: {_money(total)} {currency}  ·  "
+                    f"{int(cost.get('calls') or 0)} calls  ·  "
+                    f"tokens in {int(cost.get('input_tokens') or 0):,}  ·  "
+                    f"tokens out {int(cost.get('output_tokens') or 0):,}"
+                ),
+                st["cover_value"],
+            )
+        )
+        models = list(cost.get("models") or [])
+        if models:
+            out.append(Spacer(1, 6))
+            m_cells = [
+                [
+                    Paragraph("Model", st["cover_label"]),
+                    Paragraph("Calls", st["cover_label"]),
+                    Paragraph("In tok", st["cover_label"]),
+                    Paragraph("Out tok", st["cover_label"]),
+                    Paragraph("In $/1M", st["cover_label"]),
+                    Paragraph("Out $/1M", st["cover_label"]),
+                    Paragraph("Cost", st["cover_label"]),
+                ]
+            ]
+            for m in models:
+                m_cells.append(
+                    [
+                        Paragraph(_esc(str(m.get("model") or "")), st["cover_tiny"]),
+                        Paragraph(_esc(str(m.get("calls") or 0)), st["cover_tiny"]),
+                        Paragraph(_esc(f"{int(m.get('input_tokens') or 0):,}"), st["cover_tiny"]),
+                        Paragraph(_esc(f"{int(m.get('output_tokens') or 0):,}"), st["cover_tiny"]),
+                        Paragraph(_esc(_rate(m.get("price_input_per_1m"))), st["cover_tiny"]),
+                        Paragraph(_esc(_rate(m.get("price_output_per_1m"))), st["cover_tiny"]),
+                        Paragraph(_esc(_money(m.get("total_cost_usd"))), st["cover_tiny"]),
+                    ]
+                )
+            widths = [1.35 * inch, 0.5 * inch, 0.7 * inch, 0.7 * inch, 0.7 * inch, 0.75 * inch, 0.7 * inch]
+            m_t = Table(m_cells, colWidths=widths, hAlign="LEFT")
+            m_t.setStyle(
+                TableStyle(
+                    [
+                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                        ("TOPPADDING", (0, 0), (-1, -1), 2),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 1),
+                        ("BACKGROUND", (0, 0), (-1, 0), FAINT),
+                        ("LINEBELOW", (0, 0), (-1, -2), 0.25, RULE),
+                        ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
+                        ("ALIGN", (0, 0), (0, -1), "LEFT"),
+                    ]
+                )
+            )
+            out.append(m_t)
+            # price note under table
+            notes = sorted({
+                str(m.get("price_note") or "")
+                for m in models
+                if m.get("price_note")
+            })
+            if notes:
+                out.append(Spacer(1, 4))
+                out.append(Paragraph(_esc(" · ".join(notes)), st["cover_sub"]))
 
     siblings = str(cover.get("siblings") or "")
     if siblings:
-        out.append(Spacer(1, 18))
+        out.append(Spacer(1, 10))
         out.append(Paragraph(_coords(_esc(siblings)), st["cover_sub"]))
     return out
+
+
+def _tree_branch(depth: int, is_last: bool) -> str:
+    """ASCII skeleton indent — Helvetica has no box-drawing glyphs."""
+    if depth <= 0:
+        return ""
+    pad = "  " * (depth - 1)
+    tip = "`- " if is_last else "|- "
+    return f"{pad}{tip}"
+
+
+def _money(value: Any) -> str:
+    try:
+        return f"${float(value):.4f}"
+    except (TypeError, ValueError):
+        return "—"
+
+
+def _rate(value: Any) -> str:
+    try:
+        return f"{float(value):g}"
+    except (TypeError, ValueError):
+        return "—"
 
 
 # --------------------------------------------------------------------------- #
@@ -525,9 +776,13 @@ def _contents(st: dict[str, ParagraphStyle]) -> list[Any]:
 
 def _part(section: dict[str, Any], st: dict[str, ParagraphStyle]) -> list[Any]:
     """A part divider. Each opens a page, so its contents entry means something."""
-    head = Paragraph(_esc(str(section.get("heading") or "")), st["part"])
+    title = str(section.get("heading") or "")
+    head = Paragraph(_esc(title), st["part"])
     head._sa_level = 0
-    head._sa_head = str(section.get("heading") or "")
+    head._sa_head = title
+    head._sa_bookmark = _bookmark_name(f"part_{title}")
+    head._sa_outline = title
+    head._sa_outline_level = 0
     return [
         PageBreak(),
         head,
@@ -543,19 +798,104 @@ def _section(
     legend: bool = False,
 ) -> list[Any]:
     heading = str(section.get("heading") or "Section")
+    section_id = str(section.get("id") or "")
     head = Paragraph(_esc(heading), st["h2"])
     head._sa_level = 1
     head._sa_head = heading
+    head._sa_bookmark = _bookmark_name(f"sec_{section_id or heading}")
+    head._sa_outline = heading
+    head._sa_outline_level = 1
     out: list[Any] = [head, HRFlowable(width="100%", thickness=0.5, color=RULE, spaceAfter=5)]
     for line in section.get("body") or []:
         if str(line).strip():
             out.append(Paragraph(_coords(_esc(str(line))), st["lead"]))
     if legend:
         out.extend(_legend(st))
-    for item in section.get("items") or []:
-        out.extend(_item(item, st, folios))
+
+    items = list(section.get("items") or [])
+    # Package part: glossary with page links, then color-coded frame containers.
+    if section_id == "packages" or any(
+        str(i.get("kind") or "") in ("package", "package_index") for i in items
+    ):
+        out.extend(_packages_section_body(items, st, folios))
+    else:
+        for item in items:
+            out.extend(_item(item, st, folios))
     out.append(Spacer(1, 6))
     return out
+
+
+def _bookmark_name(raw: str) -> str:
+    """Safe PDF destination name (ASCII, no spaces)."""
+    cleaned = re.sub(r"[^A-Za-z0-9_]+", "_", str(raw).strip())
+    return f"sa_{cleaned[:100]}" if cleaned else "sa_dest"
+
+
+def _packages_section_body(
+    items: list[dict[str, Any]],
+    st: dict[str, ParagraphStyle],
+    folios: dict[str, int],
+) -> list[Any]:
+    """Glossary, pass banners, then leaf containers in document order.
+
+    Model emits three passes (IMAGE → VIDEO → DIALOGUE); items already arrive
+    in that order within each section.
+    """
+    packages = [i for i in items if str(i.get("kind") or "") == "package"]
+    indexes = [i for i in items if str(i.get("kind") or "") == "package_index"]
+    passes = [i for i in items if str(i.get("kind") or "") == "package_pass"]
+    others = [
+        i
+        for i in items
+        if str(i.get("kind") or "")
+        not in ("package", "package_index", "package_pass")
+    ]
+    out: list[Any] = []
+    # Glossary jumps to IMAGE leaves (first pass) by picture id.
+    image_pkgs = [
+        i for i in packages if _package_leaf_kind(i) == "image"
+    ]
+    for index in indexes:
+        out.extend(_package_index(index, image_pkgs or packages, st, folios))
+    if not indexes and packages and not passes:
+        out.extend(
+            _package_index(
+                {
+                    "title": f"Package glossary ({len(packages)})",
+                    "text": "Jump to IMAGE pass by picture",
+                    "kind": "package_index",
+                    "cid": "packages_glossary",
+                    "blocks": [],
+                },
+                packages,
+                st,
+                folios,
+            )
+        )
+    # Preserve model order: pass banner then its leaves (items already ordered).
+    for item in items:
+        kind = str(item.get("kind") or "")
+        if kind == "package_index":
+            continue  # already drawn
+        if kind == "package_pass":
+            out.extend(_package_pass(item, st, folios))
+        elif kind == "package":
+            out.extend(_package(item, st, folios))
+        else:
+            out.extend(_item(item, st, folios))
+    return out
+
+
+def _package_leaf_kind(item: dict[str, Any]) -> str:
+    margin = item.get("margin") or []
+    if len(margin) > 1 and margin[1]:
+        return str(margin[1]).lower()
+    title = str(item.get("title") or "").lower()
+    if "· video" in title:
+        return "video"
+    if "· dialogue" in title or "· sound" in title:
+        return "sound"
+    return "image"
 
 
 
@@ -594,6 +934,12 @@ def _item(item: dict[str, Any], st: dict[str, ParagraphStyle], folios: dict[str,
     if kind == "container":
         return _container(item, st, folios)
 
+    if kind == "story_event":
+        return _story_event(item, st, folios)
+
+    if kind == "legend":
+        return _legend_block(item, st, folios)
+
     if kind == "indexed":
         return _indexed(item, st, folios)
 
@@ -602,6 +948,15 @@ def _item(item: dict[str, Any], st: dict[str, ParagraphStyle], folios: dict[str,
 
     if kind == "frame":
         return _frame(item, st, folios)
+
+    if kind == "package":
+        return _package(item, st, folios)
+
+    if kind == "package_pass":
+        return _package_pass(item, st, folios)
+
+    if kind == "package_index":
+        return _package_index(item, [], st, folios)
 
     if kind in ("unit", "event"):
         head = Paragraph(_coords(_esc(title)), st["entry"])
@@ -642,6 +997,55 @@ def _container(item: dict[str, Any], st: dict[str, ParagraphStyle], folios: dict
     return out
 
 
+def _story_event(item: dict[str, Any], st: dict[str, ParagraphStyle], folios: dict[str, int]) -> list[Any]:
+    """A `chr_` as its own inline container — full card, no forced page break."""
+    cid = str(item.get("cid") or "")
+    head = Paragraph(_coords(_esc(str(item.get("title") or ""))), st["story_event"])
+    if cid:
+        head._sa_cid = cid
+    out: list[Any] = [
+        HRFlowable(width="100%", thickness=0.7, color=ACCENT, spaceBefore=6, spaceAfter=4),
+        head,
+    ]
+    if cid:
+        out.append(Paragraph(_esc(cid), st["handle"]))
+    # Lane / order in the margin style when present
+    margin = [str(m) for m in item.get("margin") or [] if str(m).strip()]
+    if margin or item.get("number"):
+        bits = []
+        if item.get("number"):
+            bits.append(f"#{item.get('number')}")
+        bits.extend(margin)
+        out.append(Paragraph(_esc(" · ".join(bits)), st["block_label"]))
+    out.extend(_flags(item, st))
+    out.extend(_blocks(item, st, folios))
+    return out
+
+
+def _legend_block(item: dict[str, Any], st: dict[str, ParagraphStyle], folios: dict[str, int]) -> list[Any]:
+    """Scene-level legend of `chr_` details — tinted so it separates from table/graphic."""
+    title = str(item.get("title") or "Legend")
+    head = Paragraph(_coords(_esc(title)), st["legend_title"])
+    body: list[Any] = [head]
+    body.extend(_blocks(item, st, folios))
+    # Wrap in a single-cell table for the tint band
+    cell = Table([[body]], colWidths=[CONTENT_WIDTH])
+    cell.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), FAINT),
+                ("BOX", (0, 0), (-1, -1), 0.5, RULE),
+                ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                ("TOPPADDING", (0, 0), (-1, -1), 6),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]
+        )
+    )
+    return [Spacer(1, 6), cell, Spacer(1, 4)]
+
+
 def _frame(item: dict[str, Any], st: dict[str, ParagraphStyle], folios: dict[str, int]) -> list[Any]:
     """A frame card, ruled off from the one above it.
 
@@ -652,6 +1056,9 @@ def _frame(item: dict[str, Any], st: dict[str, ParagraphStyle], folios: dict[str
     head = Paragraph(_coords(_esc(str(item.get("title") or ""))), st["frame_title"])
     if cid:
         head._sa_cid = cid
+        head._sa_bookmark = _bookmark_name(cid)
+        head._sa_outline = str(item.get("title") or cid)[:80]
+        head._sa_outline_level = 2
     out: list[Any] = [
         HRFlowable(width="100%", thickness=0.4, color=RULE, spaceBefore=7, spaceAfter=3),
         head,
@@ -661,6 +1068,378 @@ def _frame(item: dict[str, Any], st: dict[str, ParagraphStyle], folios: dict[str
     if cid:
         out.append(Paragraph(_esc(f"[{cid}]"), st["handle"]))
     return out
+
+
+# --------------------------------------------------------------------------- #
+# Package bundles — color containers + glossary click-through
+# --------------------------------------------------------------------------- #
+
+_LEAF_MARKERS: tuple[tuple[str, str, Any, Any, str], ...] = (
+    # marker in note text, display title, fill, rule, style key
+    ("§IMAGE§", "IMAGE · still / vision", IMAGE_TINT, IMAGE_RULE, "pkg_leaf_image"),
+    ("§SOUND§", "SOUND · audio / speakers", SOUND_TINT, SOUND_RULE, "pkg_leaf_sound"),
+    ("§VIDEO§", "VIDEO · motion / chain", VIDEO_TINT, VIDEO_RULE, "pkg_leaf_video"),
+)
+
+
+def _package_index(
+    item: dict[str, Any],
+    packages: list[dict[str, Any]],
+    st: dict[str, ParagraphStyle],
+    folios: dict[str, int],
+) -> list[Any]:
+    """Clickable glossary: picture → package page. Settles across multiBuild passes."""
+    title = str(item.get("title") or "Package glossary")
+    gloss_cid = str(item.get("cid") or "packages_glossary")
+    gloss_bm = _bookmark_name("packages_glossary")
+    head = Paragraph(_esc(title), st["pkg_gloss_head"])
+    head._sa_head = title
+    head._sa_level = 1
+
+    # Header band only (must fit one page) — jump table flows freely below.
+    header_bits: list[Any] = [head]
+    summary = str(item.get("text") or "")
+    if summary:
+        header_bits.append(Paragraph(_esc(summary), st["pkg_sub"]))
+    for block in item.get("blocks") or []:
+        if isinstance(block, dict) and block.get("type") == "note":
+            header_bits.append(
+                Paragraph(_coords(_esc(str(block.get("text") or ""))), st["note"])
+            )
+    header_bits.append(Paragraph("Jump to IMAGE pass (by picture)", st["block_label"]))
+    header = Table([[header_bits]], colWidths=[CONTENT_WIDTH])
+    header.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), GLOSSARY_TINT),
+                ("BOX", (0, 0), (-1, -1), 1.2, GLOSSARY_RULE),
+                ("LINEBEFORE", (0, 0), (0, 0), 4, GLOSSARY_RULE),
+                ("LEFTPADDING", (0, 0), (-1, -1), 10),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+                ("TOPPADDING", (0, 0), (-1, -1), 8),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]
+        )
+    )
+
+    out: list[Any] = [
+        Spacer(1, 8),
+        _BookmarkAnchor(gloss_bm, outline="Package glossary", level=2, cid=gloss_cid),
+        header,
+        Spacer(1, 4),
+    ]
+
+    # Clickable jump list — splits across pages (repeat header row).
+    if packages:
+        rows: list[list[Any]] = [
+            [
+                Paragraph("Picture / media hub", st["cell_head"]),
+                Paragraph("Kind", st["cell_head"]),
+                Paragraph("Summary", st["cell_head"]),
+                Paragraph("Page", st["cell_head_r"]),
+            ]
+        ]
+        for pack in packages:
+            pic = ""
+            margin = pack.get("margin") or []
+            if margin:
+                pic = str(margin[0])
+            leaf_cid = str(pack.get("cid") or "")
+            if not pic and leaf_cid.startswith(("image_", "video_", "sound_", "media_")):
+                for prefix in ("image_", "video_", "sound_", "media_"):
+                    if leaf_cid.startswith(prefix):
+                        pic = leaf_cid[len(prefix) :]
+                        break
+            # Glossary destinations land on the IMAGE pass card for that picture.
+            dest = _bookmark_name(pic or leaf_cid or pack.get("title") or "pkg")
+            label = _esc(pic or leaf_cid or str(pack.get("title") or "package"))
+            link = f'<link href="#{dest}" color="#0B4F8A"><u>{label}</u></link>'
+            meta = _esc(str(pack.get("text") or "")[:70])
+            kind = "panel" if pic.startswith("panel_") else "frame"
+            folio_key = pic or leaf_cid
+            rows.append(
+                [
+                    Paragraph(link, st["pkg_link"]),
+                    Paragraph(_esc(kind), st["pkg_link_meta"]),
+                    Paragraph(meta, st["pkg_link_meta"]),
+                    _Ref(folio_key, folios, st["pkg_page"])
+                    if folio_key
+                    else Paragraph("—", st["pkg_page"]),
+                ]
+            )
+        jump = Table(
+            rows,
+            colWidths=[
+                CONTENT_WIDTH * 0.34,
+                CONTENT_WIDTH * 0.10,
+                CONTENT_WIDTH * 0.44,
+                CONTENT_WIDTH * 0.12,
+            ],
+            repeatRows=1,
+            hAlign="LEFT",
+        )
+        jump.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), GLOSSARY_TINT),
+                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, FAINT]),
+                    ("BOX", (0, 0), (-1, -1), 0.6, GLOSSARY_RULE),
+                    ("LINEBELOW", (0, 0), (-1, -2), 0.25, RULE),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+                    ("TOPPADDING", (0, 0), (-1, -1), 3),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+                ]
+            )
+        )
+        out.append(jump)
+        out.append(Spacer(1, 6))
+
+    # Dense audit table (also free-flowing so it can split).
+    for block in item.get("blocks") or []:
+        if isinstance(block, dict) and block.get("type") == "table":
+            out.append(Paragraph("Audit table", st["block_label"]))
+            out.extend(_table(block, st, folios))
+            out.append(Spacer(1, 6))
+
+    return out
+
+
+def _package_pass(
+    item: dict[str, Any],
+    st: dict[str, ParagraphStyle],
+    folios: dict[str, int],
+) -> list[Any]:
+    """Full-width pass banner (IMAGE / VIDEO / DIALOGUE) before its leaf row."""
+    title = str(item.get("title") or "Pass")
+    margin = item.get("margin") or []
+    leaf = str(margin[0]) if margin else "image"
+    tint, rule, style_key = _leaf_chrome(leaf)
+    cid = str(item.get("cid") or "")
+    summary = str(item.get("text") or "")
+
+    head = Paragraph(_esc(title), st[style_key])
+    body: list[Any] = [head]
+    if summary:
+        body.append(Paragraph(_esc(summary), st["pkg_sub"]))
+    for block in item.get("blocks") or []:
+        if isinstance(block, dict) and block.get("type") == "note":
+            text = str(block.get("text") or "")
+            for tag, *_ in _LEAF_MARKERS:
+                text = text.replace(tag, "").strip()
+            if text:
+                body.append(Paragraph(_coords(_esc(text)), st["note"]))
+
+    band = Table([[body]], colWidths=[CONTENT_WIDTH])
+    band.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), tint),
+                ("BOX", (0, 0), (-1, -1), 1.4, rule),
+                ("LINEBEFORE", (0, 0), (0, 0), 6, rule),
+                ("LEFTPADDING", (0, 0), (-1, -1), 12),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 12),
+                ("TOPPADDING", (0, 0), (-1, -1), 10),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]
+        )
+    )
+    out: list[Any] = [
+        Spacer(1, 12),
+        _BookmarkAnchor(
+            _bookmark_name(cid or f"pass_{leaf}"),
+            outline=title[:80],
+            level=2,
+            cid=cid or None,
+        ),
+        band,
+        Spacer(1, 6),
+    ]
+    return out
+
+
+def _leaf_chrome(leaf: str) -> tuple[Any, Any, str]:
+    """Fill, rule, and style key for a leaf kind (image | video | sound)."""
+    key = (leaf or "image").lower()
+    if key in ("sound", "dialogue", "audio"):
+        return SOUND_TINT, SOUND_RULE, "pkg_leaf_sound"
+    if key == "video":
+        return VIDEO_TINT, VIDEO_RULE, "pkg_leaf_video"
+    return IMAGE_TINT, IMAGE_RULE, "pkg_leaf_image"
+
+
+def _package(
+    item: dict[str, Any],
+    st: dict[str, ParagraphStyle],
+    folios: dict[str, int],
+) -> list[Any]:
+    """One picture's single leaf in a color container (pass-ordered, not interleaved)."""
+    title = str(item.get("title") or "package")
+    leaf_cid = str(item.get("cid") or "")
+    margin = item.get("margin") or []
+    picture_id = str(margin[0]) if margin else ""
+    leaf = str(margin[1]) if len(margin) > 1 else ""
+    if not leaf:
+        # Infer from title suffix · image|video|dialogue
+        low = title.lower()
+        if "· video" in low or low.endswith("video"):
+            leaf = "video"
+        elif "· dialogue" in low or "· sound" in low or low.endswith("dialogue"):
+            leaf = "sound"
+        else:
+            leaf = "image"
+    tint, rule, style_key = _leaf_chrome(leaf)
+
+    head = Paragraph(_coords(_esc(title)), st[style_key])
+    dest = _bookmark_name(leaf_cid or f"{picture_id}_{leaf}" or title)
+
+    sub_bits = []
+    if picture_id:
+        sub_bits.append(picture_id)
+    if leaf_cid:
+        sub_bits.append(leaf_cid)
+    if leaf:
+        sub_bits.append(leaf if leaf != "sound" else "dialogue")
+    summary = str(item.get("text") or "")
+    if summary:
+        sub_bits.append(summary)
+
+    body: list[Any] = [head]
+    if sub_bits:
+        body.append(Paragraph(_esc(" · ".join(sub_bits)), st["pkg_sub"]))
+    # Nav: glossary + sibling passes
+    gloss = _bookmark_name("packages_glossary")
+    pass_links = (
+        f'<link href="#{gloss}" color="#0B4F8A"><u>↑ glossary</u></link>'
+        f' · <link href="#{_bookmark_name("packages_pass_image")}" color="#0B4F8A"><u>IMAGE</u></link>'
+        f' · <link href="#{_bookmark_name("packages_pass_video")}" color="#0B4F8A"><u>VIDEO</u></link>'
+        f' · <link href="#{_bookmark_name("packages_pass_dialogue")}" color="#0B4F8A"><u>DIALOGUE</u></link>'
+    )
+    body.append(Paragraph(pass_links, st["pkg_link_meta"]))
+    body.extend(_flags(item, st))
+    body.extend(_package_blocks(item, st, folios))
+    if leaf_cid:
+        body.append(Paragraph(_esc(f"[{leaf_cid}]"), st["handle"]))
+
+    shell = Table([[body]], colWidths=[CONTENT_WIDTH], splitInRow=1)
+    shell.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), tint),
+                ("BOX", (0, 0), (-1, -1), 1.0, rule),
+                ("LINEBEFORE", (0, 0), (0, 0), 5, rule),
+                ("LEFTPADDING", (0, 0), (-1, -1), 10),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+                ("TOPPADDING", (0, 0), (-1, -1), 8),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]
+        )
+    )
+    anchors: list[Any] = [
+        Spacer(1, 6),
+        _BookmarkAnchor(dest, outline=title[:80], level=3, cid=leaf_cid or None),
+    ]
+    # Glossary jumps to IMAGE leaf by picture id — only stamp picture dest on image pass.
+    if picture_id and leaf == "image":
+        anchors.append(
+            _BookmarkAnchor(
+                _bookmark_name(picture_id),
+                outline=None,
+                level=3,
+                cid=picture_id,
+            )
+        )
+        # Also media hub for older links
+        anchors.append(
+            _BookmarkAnchor(
+                _bookmark_name(f"media_{picture_id}"),
+                outline=None,
+                level=3,
+                cid=f"media_{picture_id}",
+            )
+        )
+    anchors.append(shell)
+    return anchors
+
+
+def _package_blocks(
+    item: dict[str, Any],
+    st: dict[str, ParagraphStyle],
+    folios: dict[str, int],
+) -> list[Any]:
+    """Walk package blocks; wrap each IMAGE/SOUND/VIDEO run in a color band."""
+    blocks = [b for b in (item.get("blocks") or []) if isinstance(b, dict)]
+    if not blocks:
+        return []
+
+    out: list[Any] = []
+    # Split into prologue + leaf groups by §IMAGE§ / §SOUND§ / §VIDEO§ markers.
+    groups: list[tuple[str | None, list[dict[str, Any]]]] = [(None, [])]
+    for block in blocks:
+        leaf = _leaf_of_block(block)
+        if leaf is not None:
+            groups.append((leaf, [block]))
+        else:
+            groups[-1][1].append(block)
+
+    for leaf, group in groups:
+        if not group:
+            continue
+        if leaf is None:
+            for block in group:
+                out.extend(_block(block, st, folios))
+            continue
+        marker, title, tint, rule, style_key = next(
+            m for m in _LEAF_MARKERS if m[0] == leaf
+        )
+        leaf_body: list[Any] = []
+        # First block is the marker note — render as header strip.
+        first = group[0]
+        header_text = title
+        raw = str(first.get("text") or "")
+        if "—" in raw or "·" in raw:
+            # Use rest of note after marker tag as subtitle
+            rest = raw
+            for tag, *_ in _LEAF_MARKERS:
+                rest = rest.replace(tag, "").strip()
+            if rest:
+                header_text = rest[:120]
+        head_para = Paragraph(_esc(header_text), st[style_key])
+        leaf_body.append(head_para)
+        for block in group[1:]:
+            leaf_body.extend(_block(block, st, folios))
+        band = Table([[leaf_body]], colWidths=[CONTENT_WIDTH - 20], splitInRow=1)
+        band.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, -1), tint),
+                    ("BOX", (0, 0), (-1, -1), 0.7, rule),
+                    ("LINEBEFORE", (0, 0), (0, 0), 3.5, rule),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                    ("TOPPADDING", (0, 0), (-1, -1), 5),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ]
+            )
+        )
+        out.append(Spacer(1, 5))
+        out.append(band)
+    return out
+
+
+def _leaf_of_block(block: dict[str, Any]) -> str | None:
+    if str(block.get("type") or "") != "note":
+        return None
+    text = str(block.get("text") or "")
+    for marker, *_ in _LEAF_MARKERS:
+        if marker in text:
+            return marker
+    return None
 
 
 def _indexed(item: dict[str, Any], st: dict[str, ParagraphStyle], folios: dict[str, int]) -> list[Any]:
@@ -810,7 +1589,9 @@ def _prose(block: dict[str, Any], st: dict[str, ParagraphStyle]) -> list[Any]:
         out.append(Paragraph(_esc(str(block["label"])), st["run_label"]))
     text = str(block.get("text") or "")
     if text:
-        out.append(Paragraph(_coords(_esc(text)), st["prose"]))
+        # Preserve newlines in gen prompts (reportlab collapses bare \\n).
+        body = _coords(_esc(text)).replace("\n", "<br/>")
+        out.append(Paragraph(body, st["prose"]))
     return out
 
 
@@ -1043,106 +1824,105 @@ def _lines(block: dict[str, Any], st: dict[str, ParagraphStyle], folios: dict[st
 
 
 def _dialogue_rows(rows: list[dict[str, Any]], st: dict[str, ParagraphStyle]) -> list[Any]:
-    """A run of lines as a script.
-
-    A block that holds an authored line labels both sides of it, because that
-    block exists precisely so the two can be read against each other. A block
-    with nothing authored in it labels nothing: a column of SOURCE beside three
-    hundred source lines is a column telling the reader what the absence of a
-    tint already told them.
-    """
+    """A run of extracted lines as italic blocks, each tagged by kind · id · tags."""
     known = [row for row in rows if isinstance(row, dict)]
-    mixed = any(row.get("authored") for row in known)
     out: list[Any] = []
     for row in known:
-        out.extend(_dialogue_row(row, st, labelled=mixed))
+        out.extend(_dialogue_row(row, st))
+        out.append(Spacer(1, 4))
     return out
 
 
-def _dialogue_row(
-    row: dict[str, Any], st: dict[str, ParagraphStyle], *, labelled: bool
-) -> list[Any]:
-    """Speaker, then line, blocked and indented — marked where it was authored.
+def _dialogue_row(row: dict[str, Any], st: dict[str, ParagraphStyle]) -> list[Any]:
+    """One extract: tag chip (kind · id · origin · tags) + italic delivered text.
 
-    The mode and the attribution travel with the speaker rather than being
-    dropped. A `dlg_` whose mode is `indirect` is the source's sentence about a
-    saying and setting it as speech would put words in a mouth that never said
-    them; an attribution the agent reached by inference is the agent's reading
-    and says so, which is a label and never a doubt.
+    Dialogue and other coordinate-pulled materials share this shape so a reader
+    always sees *what was pulled* and *where it came from*, not a bare rehydrate.
     """
-    name = str(row.get("speaker_name") or row.get("speaker_id") or "UNKNOWN").upper()
+    name = str(row.get("speaker_name") or row.get("speaker_id") or "").strip()
     mode = str(row.get("direction") or row.get("mode") or "").strip()
     attribution = str(row.get("attribution") or "").strip()
     uncertain = bool(row.get("uncertain"))
     line = str(row.get("line") or "").strip()
     cid = str(row.get("cid") or "")
     authored = bool(row.get("authored"))
+    origin = str(row.get("origin") or ("authored" if authored else "source")).upper()
+    kind = str(row.get("kind") or _kind_tag_from_cid(cid)).upper()
     rewords = str(row.get("rewords") or "")
+    tags = [str(t) for t in (row.get("tags") or []) if str(t).strip()]
+    coords = str(row.get("coords") or "").strip()
 
-    slug = _esc(name)
-    if uncertain:
-        slug += '<super><font color="#8A7A3D">?</font></super>'
-    marks = [mode] if mode else []
+    # --- tag line: kind · id · SOURCE|AUTHORED · tags · coords ------------
+    tag_bits = [kind]
+    if cid:
+        tag_bits.append(cid)
+    if authored:
+        tag_bits.append(f"{AUTHORED_MARK} {AUTHORED_LABEL}")
+    else:
+        tag_bits.append(SOURCE_LABEL if origin != "MISSING" else "MISSING")
+    if tags:
+        tag_bits.append(" · ".join(tags))
+    if coords:
+        tag_bits.append(coords)
+    if rewords:
+        tag_bits.append(f"rewords {rewords}")
+    tag_line = " · ".join(tag_bits)
+
+    # --- speaker meta (optional) -----------------------------------------
+    meta_parts: list[str] = []
+    if name:
+        meta = name.upper()
+        if uncertain:
+            meta += "?"
+        meta_parts.append(meta)
+    if mode:
+        meta_parts.append(mode)
     if attribution:
-        marks.append(f"attribution {attribution}")
+        meta_parts.append(f"attribution {attribution}")
     if row.get("speaker_gap"):
-        marks.append(str(row["speaker_gap"]))
-    if marks:
-        slug += f' <font name="Helvetica-Oblique">({_esc(" · ".join(marks))})</font>'
+        meta_parts.append(str(row["speaker_gap"]))
 
     if row.get("missing"):
-        line = "no node declares this line"
-    reported = bool(row.get("reported"))
+        line = "no node declares this extract"
+
     body: list[Any] = [
-        Paragraph(slug, st["speaker"]),
+        Paragraph(_esc(tag_line), st["extract_tag"]),
+    ]
+    if meta_parts:
+        body.append(Paragraph(_esc(" · ".join(meta_parts)), st["extract_meta"]))
+    # Always italic — this is pulled material, not card prose.
+    body.append(
         Paragraph(
-            (f"<i>{_coords(_esc(line))}</i>" if reported else _coords(_esc(line)))
-            or "<i>no line recorded</i>",
+            f"<i>{_coords(_esc(line))}</i>" if line else "<i>no line recorded</i>",
             st["line"],
-        ),
-    ]
-    handle = cid
-    if rewords:
-        handle = f"{cid} rewords {rewords}"
-    if handle:
-        body.append(Paragraph(_esc(handle), st["line_cid"]))
-
-    if not authored and not labelled:
-        # Nothing to mark and nothing to mark it against: the plain setting is
-        # the statement, and a table around it would only cost a page.
-        return body
-
-    mark = f"{AUTHORED_MARK} {AUTHORED_LABEL}" if authored else SOURCE_LABEL
-    margin = Paragraph(
-        _esc(mark) if authored else f'<font color="#5C6873">{_esc(mark)}</font>',
-        st["margin"],
+        )
     )
-    table = Table(
-        [[margin, body]],
-        colWidths=[62, CONTENT_WIDTH - 62],
-        splitInRow=1,
-    )
-    style = [
-        ("VALIGN", (0, 0), (0, 0), "TOP"),
-        ("VALIGN", (1, 0), (1, 0), "TOP"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 0),
-        ("RIGHTPADDING", (0, 0), (0, 0), 8),
-        ("RIGHTPADDING", (1, 0), (1, 0), 0),
-        ("TOPPADDING", (0, 0), (-1, -1), 1),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-    ]
-    if authored:
-        style.extend(
+
+    tint = AUTHORED_TINT if authored else FAINT
+    rule = AUTHORED_RULE if authored else RULE
+    box = Table([[body]], colWidths=[CONTENT_WIDTH - 12])
+    box.setStyle(
+        TableStyle(
             [
-                ("BACKGROUND", (1, 0), (1, 0), AUTHORED_TINT),
-                ("LINEBEFORE", (1, 0), (1, 0), 2.5, AUTHORED_RULE),
-                ("LEFTPADDING", (1, 0), (1, 0), 6),
-                ("TOPPADDING", (0, 0), (-1, -1), 3),
+                ("BACKGROUND", (0, 0), (-1, -1), tint),
+                ("BOX", (0, 0), (-1, -1), 0.4, rule),
+                ("LINEBEFORE", (0, 0), (0, 0), 2.5 if authored else 1.25, rule),
+                ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
             ]
         )
-    table.setStyle(TableStyle(style))
-    return [table]
+    )
+    return [box]
+
+
+def _kind_tag_from_cid(cid: str) -> str:
+    if not cid:
+        return "extract"
+    head, _, _ = cid.partition("_")
+    return head or "extract"
 
 
 def _has_authored(sections: list[dict[str, Any]]) -> bool:

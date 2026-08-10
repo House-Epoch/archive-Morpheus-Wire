@@ -29,6 +29,21 @@ from storyatom.package.render import (
     write_report,
     write_wiki,
 )
+from storyatom.package.media import (
+    assemble,
+    assemble_picture,
+    attach_media_index,
+    package_all_media,
+    package_frame,
+    package_panel,
+    package_picture,
+)
+from storyatom.package.surface import (
+    attach_surface_summary,
+    surface_for_chr,
+    surface_for_frame,
+    surface_for_roots,
+)
 
 __all__ = [
     "DELIVERED_PREFIXES",
@@ -41,10 +56,21 @@ __all__ = [
     "REFERENCE",
     "REPORT_MD",
     "WIKI_PDF",
+    "assemble",
+    "assemble_picture",
+    "attach_media_index",
+    "attach_surface_summary",
     "build_resolver",
     "display_text",
+    "package_all_media",
+    "package_frame",
+    "package_panel",
+    "package_picture",
     "rehydrate_graph",
     "rehydrate_value",
+    "surface_for_chr",
+    "surface_for_frame",
+    "surface_for_roots",
     "write_graph",
     "write_map",
     "write_report",

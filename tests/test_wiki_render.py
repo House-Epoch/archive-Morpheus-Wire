@@ -195,7 +195,7 @@ class TheDocument(RenderCase):
         self.assertGreater(len(data), 2000)
 
     def test_it_runs_to_more_than_one_page(self) -> None:
-        """A cover, a contents and six parts cannot share a sheet."""
+        """A cover, a contents and seven parts cannot share a sheet."""
         self.assertGreater(page_count(self.render()), 1)
 
     def test_the_cover_names_the_medium_large_and_the_run_beneath_it(self) -> None:
@@ -209,11 +209,49 @@ class TheDocument(RenderCase):
                 "freedom": "balanced",
                 "run": RUN,
                 "date": "2026-08-08T22:33:40+00:00",
+                "frame_budget": 40,
+            },
+            usage={
+                "totals": {
+                    "calls": 10,
+                    "input_tokens": 1000,
+                    "output_tokens": 200,
+                    "total_cost_usd": 0.12,
+                    "currency": "USD",
+                },
+                "by_model": {
+                    "grok-4.3": {
+                        "calls": 8,
+                        "input_tokens": 800,
+                        "output_tokens": 150,
+                        "total_cost_usd": 0.10,
+                    },
+                    "deepseek-v4-flash": {
+                        "calls": 2,
+                        "input_tokens": 200,
+                        "output_tokens": 50,
+                        "total_cost_usd": 0.02,
+                    },
+                },
             },
         )
         dest = render_wiki_pdf(model, self.dir / "named.pdf")
         cover = pdf_pages(dest.read_bytes())[0]
-        for fact in ("Harbour", "FILM", "balanced", RUN, "2026-08-08"):
+        for fact in (
+            "Harbour",
+            "FILM",
+            "balanced",
+            RUN,
+            "2026-08-08",
+            "DASH BRIEF",
+            "Options selected",
+            "Node types",
+            "tree skeleton",
+            "Cost charged",
+            "grok-4.3",
+            "deepseek-v4-flash",
+            "$0.12",
+        ):
             self.assertIn(fact, cover, f"the cover never names {fact!r}")
 
     def test_the_cover_names_the_other_cuts_this_project_holds(self) -> None:
@@ -227,8 +265,32 @@ class TheDocument(RenderCase):
 
     def test_the_contents_lists_the_parts(self) -> None:
         text = pdf_text(self.render())
-        for part in ("Where this run stands", "The piece", "The record"):
+        for part in (
+            "Where this run stands",
+            "The piece",
+            "The record",
+            "The package bundles",
+        ):
             self.assertIn(part, text)
+
+    def test_package_bundles_have_glossary_and_leaf_headers(self) -> None:
+        """Part Seven: three passes (IMAGE → VIDEO → DIALOGUE) + click-through glossary."""
+        text = pdf_text(self.render())
+        self.assertIn("Package glossary", text)
+        self.assertIn("IMAGE", text)
+        self.assertIn("VIDEO", text)
+        self.assertTrue("DIALOGUE" in text or "SOUND" in text)
+        # Pass order: IMAGE batch appears before VIDEO before DIALOGUE/SOUND.
+        i_img = text.find("IMAGE")
+        i_vid = text.find("VIDEO")
+        i_dlg = text.find("DIALOGUE")
+        if i_dlg < 0:
+            i_dlg = text.find("SOUND")
+        self.assertGreater(i_img, 0)
+        self.assertGreater(i_vid, i_img)
+        self.assertGreater(i_dlg, i_vid)
+        data = self.render("packages.pdf")
+        self.assertIn(b"/Dest", data)
 
     def test_the_piece_comes_before_the_reference_behind_it(self) -> None:
         """The organising principle: the cut first, the registries after it."""
@@ -370,6 +432,32 @@ class OneMediumPerFile(RenderCase):
         text = pdf_text(self.render())
         self.assertIn("COMIC", text)
         self.assertIn("FILM", text)
+
+    def test_the_comic_pdf_uses_page_form_labels(self) -> None:
+        text = pdf_text(self.render())
+        self.assertIn("panels through wave 7", text)
+        self.assertIn("story events in this page", text)
+        self.assertNotIn("Shot list", text)
+        self.assertNotIn("Panel / frame list", text)
+
+
+class TrailerMediumFile(RenderCase):
+    """Trailer scope PDF is its own branch — cuts and frames, not scenes."""
+
+    scope = "trailer"
+
+    def test_the_trailer_file_holds_the_cut_not_the_film_scene(self) -> None:
+        text = pdf_text(self.render())
+        self.assertIn("cut_0001", text)
+        self.assertNotIn("beat_scene_0001_0001", text)
+        self.assertNotIn("page_0009", text)
+
+    def test_the_trailer_pdf_uses_cut_form_labels(self) -> None:
+        text = pdf_text(self.render())
+        self.assertIn("frames through wave 7", text)
+        self.assertIn("story events in this trailer cut", text)
+        self.assertIn("TRAILER", text)
+        self.assertNotIn("Shot list", text)
 
 
 @unittest.skipUnless(HAS_REPORTLAB, "reportlab is not installed")
@@ -573,9 +661,21 @@ def _populate(store: Store, *, authored: bool) -> None:
 
     write("page_0009", "4", "page_agent", scope="comic",
           fields={"turn_hook": "Ren reaches for the ledger.", "number": 9,
-                  "dialogue": ["dlg_0001"]})
+                  "dialogue": ["dlg_0001"], "events": ["chr_0001"]})
     write("panel_page_0009_0001", "5", "panel_agent", scope="comic",
           fields={"page_id": "page_0009", "size": "the top third", "shape": "wide",
+                  "source_events": ["chr_0001"], "delivery_order": 1})
+    write("frame_page_0009_0001", "6", "frame_agent", scope="comic",
+          fields={"evt_id": "panel_page_0009_0001", "view": "orb_000",
+                  "location": "loc_dock", "shot": "wide", "angle": "level",
+                  "composition": "Ren's hand on the ledger.", "delivery_order": 1})
+
+    write("cut_0001", "4", "cuts_agent", scope="trailer",
+          fields={"title": "the refusal", "events": ["chr_0001"],
+                  "delivery_order": 1})
+    write("frame_cut_0001_0001", "6", "frame_agent", scope="trailer",
+          fields={"view": "orb_120", "location": "loc_dock", "shot": "close",
+                  "angle": "low", "composition": "The ledger and the hand.",
                   "delivery_order": 1})
 
 

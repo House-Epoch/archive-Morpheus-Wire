@@ -1,21 +1,24 @@
 ---
-aliases: [cast agent, cast_agent, cast lens, extras, crowds]
+aliases: [cast agent, cast_agent, cast lens, featured cast, animals as cast]
 tags: [type/agent, project/story-atom, plan/v1.5, wave/2]
 created: 2026-08-08
-updated: 2026-08-09
+updated: 2026-08-10
 wave: 2
 kind: declare
-namespace: cast_, age_, xtr_, crd_
+namespace: cast_, age_
 model: grok-4.3
 ---
 # cast_agent
 
 > **The prompt itself:** [[prompts/cast_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
 
-Wave 2. Grouped — one call, the whole cast. Declares that a person exists, and describes who they are. 👤
+Wave 2. Grouped — one call, the whole **featured cast** (persons *and* animals the story requires). Declares who they are. 👤
 
-> [!important] This is the only agent that can declare a person
-> Someone left out here vanishes from the finished piece along with every line they speak and every moment that needed them. [[dialogue_agent]] cannot invent a speaker tag. [[relation_agent]] cannot edge to a node that isn't there. The omission is permanent and silent. See [[Cast is never omitted]].
+> [!important] Featured cast only — persons and animals
+> Mint `cast_` + `age_` with required `branch` (`person` · `animal`) and `genotype` → `spc_`. Extras and crowds (`xtr_`, `crd_`) are [[presence_agent]] after chrono: non-cast bodies mapped onto `chr_`. A named dog the story turns on is cast; a pack under the carts is presence.
+
+> [!important] Principals left out vanish
+> Someone left out of featured cast vanishes as a principal — no arc, no states pipeline. [[dialogue_agent]] cannot invent a speaker tag for a principal that was never minted. See [[Cast is never omitted]].
 
 ## Role
 

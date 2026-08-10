@@ -1204,9 +1204,19 @@ def cmd_package(cfg: Config, args: Any) -> int:
 def _package(
     project: SandboxProject, store: Any, policy: Any, grid: Any, *, scope: str | None = None
 ) -> None:
+    """Wave 8 writers for the requested scope **and** every medium branch present.
+
+    One project can hold film, comic and trailer containers together (waves 1–2.5
+    are shared). Packaging only the run's scope would leave sibling mediums
+    without a PDF. So each medium that has containers gets its own
+    `project_wiki.{scope}.pdf` with that form's cut layout (scenes / pages /
+    trailer cuts). An unscoped package still writes the combined book first.
+    """
+    from storyatom.graph.spine import scopes_with_containers
     from storyatom.package.render import (
         MAP_DIR,
         WikiPdfUnavailable,
+        scoped_path,
         write_graph,
         write_map,
         write_report,
@@ -1214,37 +1224,43 @@ def _package(
     )
     from storyatom.package.scoped import scoped
 
-    # One project holds every medium, because waves 1-2.5 are shared. So a
-    # package with no scope renders all of them into one document — right for
-    # reading the whole graph, wrong as a deliverable for any single medium.
-    view = scoped(store, scope)
-    graph = write_graph(view, project.root, scope=scope)
-    pages = write_map(view, project.root, scope=scope)
-    try:
-        wiki: str | None = str(write_wiki(view, project.root, scope=scope))
-    except WikiPdfUnavailable as exc:
-        # PDF is a view; graph/map/report still ship. Do not fail the run.
-        wiki = None
-        wiki_skip = str(exc)
+    targets: list[str | None] = []
+    if scope is None:
+        targets.append(None)
     else:
-        wiki_skip = ""
-    report = write_report(
-        view,
-        project.root,
-        gate=_report_for_package(view, grid, policy),
-        policy=policy,
-        scope=scope,
-    )
-    print(f"Packaged {project.project_id}" + (f" — {scope}" if scope else ""))
-    print(f"  graph:  {graph}")
-    from storyatom.package.render import scoped_path
+        targets.append(scope)
+    for medium in scopes_with_containers(store):
+        if medium and medium not in targets:
+            targets.append(medium)
 
-    print(f"  map:    {pages} pages under {project.resolve(scoped_path(MAP_DIR, scope))}")
-    if wiki is None:
-        print(f"  wiki:   skipped ({wiki_skip})")
-    else:
-        print(f"  wiki:   {wiki}")
-    print(f"  report: {report}")
+    for target in targets:
+        view = scoped(store, target)
+        graph = write_graph(view, project.root, scope=target)
+        pages = write_map(view, project.root, scope=target)
+        try:
+            wiki: str | None = str(write_wiki(view, project.root, scope=target))
+        except WikiPdfUnavailable as exc:
+            # PDF is a view; graph/map/report still ship. Do not fail the run.
+            wiki = None
+            wiki_skip = str(exc)
+        else:
+            wiki_skip = ""
+        report = write_report(
+            view,
+            project.root,
+            gate=_report_for_package(view, grid, policy),
+            policy=policy,
+            scope=target,
+        )
+        label = target if target else "all media"
+        print(f"Packaged {project.project_id} — {label}")
+        print(f"  graph:  {graph}")
+        print(f"  map:    {pages} pages under {project.resolve(scoped_path(MAP_DIR, target))}")
+        if wiki is None:
+            print(f"  wiki:   skipped ({wiki_skip})")
+        else:
+            print(f"  wiki:   {wiki}")
+        print(f"  report: {report}")
 
 
 def _report_for_package(store: Any, grid: Any, policy: Any) -> Any:

@@ -71,6 +71,10 @@ __all__ = [
     "unclaimed_rows",
     "dialogue_claimed_ids",
     "unclaimed_dialogue_ids",
+    "chr_ids_in_applies",
+    "states_for_chr",
+    "state_applies_overlaps",
+    "states_missing_applies",
 ]
 
 STALE = "stale"
@@ -325,6 +329,128 @@ def unclaimed_dialogue_ids(store: Store) -> list[str]:
         if node.cid not in claimed
     ]
     return sorted(missing)
+
+
+def chr_ids_in_applies(fields: dict) -> list[str]:
+    """Chr handles named in `applies` (list) or scanned from `cause` as fallback."""
+    out: list[str] = []
+    raw = fields.get("applies")
+    if isinstance(raw, (list, tuple)):
+        for item in raw:
+            if isinstance(item, str) and item.startswith("chr_"):
+                out.append(item)
+            elif isinstance(item, dict):
+                cid = item.get("cid") or item.get("id")
+                if isinstance(cid, str) and cid.startswith("chr_"):
+                    out.append(cid)
+    if out:
+        return out
+    # Fallback: cause prose may list chr_ ids when applies was omitted.
+    cause = fields.get("cause")
+    if isinstance(cause, str):
+        for _, _, cid in canon.find_cids(cause):
+            if cid.startswith("chr_"):
+                out.append(cid)
+    elif isinstance(cause, (list, tuple)):
+        for item in cause:
+            if isinstance(item, str) and item.startswith("chr_"):
+                out.append(item)
+    # de-dupe preserving order
+    seen: set[str] = set()
+    unique: list[str] = []
+    for cid in out:
+        if cid not in seen:
+            seen.add(cid)
+            unique.append(cid)
+    return unique
+
+
+def states_for_chr(
+    store: Store,
+    chr_id: str,
+    *,
+    cast_id: str | None = None,
+    kind: str | None = None,
+) -> list[Node]:
+    """`state_` nodes whose `applies` (or cause) covers this progress point.
+
+    Lane-aware filter: if the chr_ has a `lane` and the state names a `lane`,
+    they must match. Cast filter optional. `kind` filters wardrobe vs condition.
+    """
+    chr_node = store.node(chr_id)
+    chr_lane = ""
+    if chr_node is not None:
+        lane = chr_node.fields.get("lane")
+        if isinstance(lane, str):
+            chr_lane = lane
+
+    matches: list[Node] = []
+    for node in store.nodes(prefix="state_"):
+        fields = node.fields or {}
+        if cast_id is not None and fields.get("cast_id") != cast_id:
+            continue
+        if kind is not None:
+            node_kind = fields.get("kind") or "wardrobe"
+            if node_kind != kind:
+                continue
+        applies = chr_ids_in_applies(fields)
+        if chr_id not in applies:
+            continue
+        state_lane = fields.get("lane")
+        if (
+            chr_lane
+            and isinstance(state_lane, str)
+            and state_lane
+            and state_lane != chr_lane
+        ):
+            continue
+        matches.append(node)
+    return sorted(matches, key=lambda n: n.cid)
+
+
+def states_missing_applies(store: Store) -> list[str]:
+    """state_ nodes with no chr_ in applies and none recoverable from cause."""
+    missing: list[str] = []
+    for node in store.nodes(prefix="state_"):
+        if not chr_ids_in_applies(node.fields or {}):
+            missing.append(node.cid)
+    return sorted(missing)
+
+
+def state_applies_overlaps(store: Store) -> list[tuple[str, str, str, str]]:
+    """Pairs of states that both claim the same chr_ for the same person/layer.
+
+    Returns (cast_id, kind, chr_id, "state_a|state_b") rows for gate reporting.
+    Wardrobe bases compete with wardrobe; each condition kind competes with itself.
+    """
+    # index: (cast_id, layer_key, chr_id) -> [state_cid]
+    from collections import defaultdict
+
+    buckets: dict[tuple[str, str, str], list[str]] = defaultdict(list)
+    for node in store.nodes(prefix="state_"):
+        fields = node.fields or {}
+        cast_id = fields.get("cast_id")
+        if not isinstance(cast_id, str) or not cast_id:
+            continue
+        kind = fields.get("kind") or "wardrobe"
+        if kind == "condition":
+            # condition layer key includes name so soaked ≠ cut
+            name = fields.get("name") or "condition"
+            layer = f"condition:{name}"
+        else:
+            layer = "wardrobe"
+        for chr_id in chr_ids_in_applies(fields):
+            buckets[(cast_id, layer, chr_id)].append(node.cid)
+
+    rows: list[tuple[str, str, str, str]] = []
+    for (cast_id, layer, chr_id), cids in sorted(buckets.items()):
+        if len(cids) < 2:
+            continue
+        cids = sorted(set(cids))
+        if len(cids) < 2:
+            continue
+        rows.append((cast_id, layer, chr_id, "|".join(cids)))
+    return rows
 
 
 def unclaimed_rows(

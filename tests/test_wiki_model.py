@@ -110,9 +110,12 @@ class WikiCase(unittest.TestCase):
 
     def write(self, cid: str, wave: str, agent: str, **kwargs: Any) -> None:
         kwargs.setdefault("fields", {})
+        ns = canon.namespace_for(cid)
+        # Multi-underscore prefixes (state_trigger_) must not become type "state".
+        node_type = ns.prefix.rstrip("_") if ns is not None else cid.split("_")[0]
         self.store.write_node(
             cid=cid,
-            type=cid.split("_")[0],
+            type=node_type,
             wave=wave,
             authored_by=agent,
             run=RUN,
@@ -255,11 +258,30 @@ def _populate(case: WikiCase) -> None:
     # The comic cut, over the same cast and the same lines.
     case.write("page_0009", "4", "page_agent", scope="comic", fields={
         "turn_hook": "Ren reaches for the ledger.", "dialogue": ["dlg_0001"],
+        "events": ["chr_0001"],
         "number": 9,
     })
     case.write("panel_page_0009_0001", "5", "panel_agent", scope="comic", fields={
         "page_id": "page_0009", "size": "the top third", "shape": "wide",
-        "gutter_jump": "none", "delivery_order": 1,
+        "gutter_jump": "none", "source_events": ["chr_0001"], "delivery_order": 1,
+    })
+    case.write("frame_page_0009_0001", "6", "frame_agent", scope="comic", fields={
+        "evt_id": "panel_page_0009_0001", "view": "orb_000",
+        "location": "loc_harbour", "shot": "wide", "angle": "level",
+        "composition": "Ren's hand on the ledger, panel top third.",
+        "position": {"positions": ["cast_ren frame-left"]},
+        "delivery_order": 1,
+    })
+
+    # The trailer cut — no wave-5; frames hang on the cut.
+    case.write("cut_0001", "4", "cuts_agent", scope="trailer", fields={
+        "title": "the refusal", "events": ["chr_0001"],
+        "hook": "Ren will not close it", "delivery_order": 1,
+    })
+    case.write("frame_cut_0001_0001", "6", "frame_agent", scope="trailer", fields={
+        "view": "orb_120", "location": "loc_harbour", "shot": "close", "angle": "low",
+        "composition": "The ledger, and the hand that will not close it.",
+        "subjects": ["cast_ren"], "delivery_order": 1,
     })
 
 
@@ -277,6 +299,46 @@ class ThePieceIsTheDocument(WikiCase):
         cut = section(self.model(), "cut")
         containers = [i["cid"] for i in items(cut) if i.get("kind") == "container"]
         self.assertEqual(containers, ["scene_0001", "scene_0002"])
+
+    def test_story_events_come_before_scene_containers(self) -> None:
+        """`chr_` cards open the piece; scenes stage them after."""
+        model = self.model()
+        events = section(model, "events")
+        cut = section(model, "cut")
+        self.assertTrue(any(i.get("kind") == "story_event" for i in items(events)))
+        self.assertEqual(
+            [i["cid"] for i in items(events) if i.get("kind") == "story_event"],
+            ["chr_0001", "chr_0002"],
+        )
+        # Section order in the document: events before cut.
+        ids = [s["id"] for s in model["sections"] if s.get("id") in ("events", "cut")]
+        self.assertEqual(ids, ["events", "cut"])
+        # Scenes still exist as containers in the cut.
+        self.assertIn("scene_0001", [i.get("cid") for i in items(cut)])
+
+    def test_a_scene_has_legend_then_in_order_graphic(self) -> None:
+        """Legend (chr_), then in-order walk — no separate shot-list table."""
+        cut = section(self.model(), "cut")
+        order = [i.get("cid") or i.get("title") for i in items(cut)]
+        scene = order.index("scene_0001")
+        legend = next(
+            i for i, t in enumerate(order)
+            if isinstance(t, str) and t.startswith("Legend ·") and i > scene
+        )
+        graphic = next(
+            i for i, t in enumerate(order)
+            if isinstance(t, str) and t.startswith("In order ·") and i > scene
+        )
+        beat = order.index("beat_scene_0001_0001")
+        second = order.index("scene_0002")
+        self.assertLess(scene, legend)
+        self.assertLess(legend, graphic)
+        self.assertLess(graphic, beat)
+        self.assertLess(beat, second)
+        # The old shot-list table is gone — camera lives on frame cards.
+        self.assertFalse(
+            any(isinstance(t, str) and "Shot list" in t for t in order)
+        )
 
     def test_the_units_come_under_their_container(self) -> None:
         """A beat, its event and its frames follow the scene and precede the next."""
@@ -309,11 +371,17 @@ class ThePieceIsTheDocument(WikiCase):
         self.assertIn("turn_hook", rendered)
         self.assertIn("hook and not a title", rendered)
 
-    def test_the_shot_list_holds_every_frame(self) -> None:
+    def test_frame_cards_carry_camera_instead_of_a_shot_list(self) -> None:
+        """Shot / angle / view print on the frame, not in a separate table."""
         cut = section(self.model(), "cut")
-        [shots] = [i for i in items(cut) if str(i["title"]).startswith("Shot list")]
-        [table] = blocks(shots, "table")
-        self.assertEqual([row[0] for row in table["rows"]], ["1", "2"])
+        self.assertFalse(
+            any("Shot list" in str(i.get("title") or "") for i in items(cut))
+        )
+        [frame] = [i for i in items(cut) if i.get("cid") == "frame_scene_0001_0001"]
+        rendered = text_of(frame)
+        self.assertIn("camera", rendered)
+        self.assertIn("medium", rendered)  # shot
+        self.assertIn("level", rendered)   # angle
 
     def test_a_view_this_layer_cannot_read_is_printed_as_written(self) -> None:
         cut = section(self.model(), "cut")
@@ -469,6 +537,39 @@ class OneProjectFourCuts(WikiCase):
         self.assertIn("page_0009", rendered)
         self.assertNotIn("beat_scene_0001_0001", rendered)
 
+    def test_the_comic_cut_uses_page_form_not_scene_form(self) -> None:
+        """Comic PDF branch: legend/table/graphic speak in pages and panels."""
+        cut = section(
+            build_wiki_model(scoped(self.store, "comic"), scope="comic"), "cut"
+        )
+        lead = " ".join(cut.get("body") or [])
+        self.assertIn("pages", lead.lower())
+        self.assertNotIn("Film **scenes**", lead)
+        titles = [i.get("title") for i in items(cut)]
+        self.assertTrue(any(str(t).startswith("Legend · story events in this page") for t in titles))
+        self.assertTrue(any(str(t).startswith("In order · panels through wave 7") for t in titles))
+        self.assertFalse(any(isinstance(t, str) and "Shot list" in t for t in titles))
+        self.assertFalse(any(isinstance(t, str) and "Panel / frame list" in t for t in titles))
+        containers = [i["cid"] for i in items(cut) if i.get("kind") == "container"]
+        self.assertEqual(containers, ["page_0009"])
+
+    def test_the_trailer_cut_uses_cut_form_not_scene_form(self) -> None:
+        """Trailer PDF branch: cuts and frames; no beat layer in the lead."""
+        cut = section(
+            build_wiki_model(scoped(self.store, "trailer"), scope="trailer"), "cut"
+        )
+        lead = " ".join(cut.get("body") or [])
+        self.assertIn("trailer", lead.lower())
+        self.assertIn("no beat", lead.lower())
+        titles = [i.get("title") for i in items(cut)]
+        self.assertTrue(any(str(t).startswith("Legend · story events in this trailer cut") for t in titles))
+        self.assertTrue(any(str(t).startswith("In order · frames through wave 7") for t in titles))
+        self.assertFalse(any(isinstance(t, str) and "Shot list" in t for t in titles))
+        containers = [i["cid"] for i in items(cut) if i.get("kind") == "container"]
+        self.assertEqual(containers, ["cut_0001"])
+        # No film beats under a trailer cut.
+        self.assertFalse(any(str(i.get("cid") or "").startswith("beat_") for i in items(cut)))
+
     def test_both_documents_hold_the_shared_spine(self) -> None:
         for scope in ("film", "comic"):
             rendered = json.dumps(build_wiki_model(scoped(self.store, scope), scope=scope))
@@ -487,7 +588,7 @@ class OneProjectFourCuts(WikiCase):
         [ren] = [i for i in items(section(model, "cast")) if i["cid"] == "cast_ren"]
         [band] = blocks(ren, "band")
         media = {cell["label"] for cell in band["rows"]}
-        self.assertEqual(media, {"comic", "film"})
+        self.assertEqual(media, {"comic", "film", "trailer"})
 
     def test_a_pointer_into_another_medium_is_counted_and_named(self) -> None:
         """`scene_0001` cites `vw_0001`, which only the comic declares.
@@ -725,6 +826,56 @@ class TheRecord(WikiCase):
         held = {row[0]: row[4] for row in table["rows"]}
         self.assertIn("weather", held["frame_"])
         self.assertNotEqual(held["dlg_"], "—")
+
+
+class ThePackageBundles(WikiCase):
+    """Part Seven — generation packages at the end of the document."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        _populate(self)
+
+    def test_packages_part_is_last(self) -> None:
+        model = build_wiki_model(scoped(self.store, "film"), scope="film")
+        self.assertIn("packages", model["parts"])
+        self.assertEqual(model["parts"][-1], "packages")
+        self.assertTrue(has_section(model, "packages"))
+
+    def test_media_passes_are_image_then_video_then_dialogue(self) -> None:
+        """Three batch passes — not interleaved image/sound/video per frame."""
+        model = build_wiki_model(scoped(self.store, "film"), scope="film")
+        self.assertTrue(has_section(model, "packages"))
+        self.assertTrue(has_section(model, "packages_image"))
+        self.assertTrue(has_section(model, "packages_video"))
+        self.assertTrue(has_section(model, "packages_dialogue"))
+        # Document section order: glossary, then IMAGE, VIDEO, DIALOGUE.
+        ids = [
+            s["id"]
+            for s in model["sections"]
+            if str(s.get("id") or "").startswith("packages")
+        ]
+        self.assertEqual(
+            ids,
+            ["packages", "packages_image", "packages_video", "packages_dialogue"],
+        )
+
+        image = section(model, "packages_image")
+        video = section(model, "packages_video")
+        dialogue = section(model, "packages_dialogue")
+        image_titles = [i.get("title") or "" for i in items(image)]
+        video_titles = [i.get("title") or "" for i in items(video)]
+        dlg_titles = [i.get("title") or "" for i in items(dialogue)]
+        self.assertTrue(any("Pass · IMAGE" in t for t in image_titles))
+        self.assertTrue(any("frame_scene_0001_0001 · image" in t for t in image_titles))
+        self.assertTrue(any("frame_scene_0001_0001 · video" in t for t in video_titles))
+        self.assertTrue(any("frame_scene_0001_0001 · dialogue" in t for t in dlg_titles))
+        # No interleaved package cards that mix all three leaves.
+        self.assertFalse(any("· package" in t and "Pass" not in t for t in image_titles))
+        body = text_of(dialogue)
+        self.assertIn("Close the ledger", body)
+        self.assertIn("§SOUND§", text_of(dialogue))
+        self.assertIn("§IMAGE§", text_of(image))
+        self.assertIn("§VIDEO§", text_of(video))
 
 
 class APartialRun(WikiCase):
