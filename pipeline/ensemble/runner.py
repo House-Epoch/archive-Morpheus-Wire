@@ -1003,6 +1003,17 @@ class EnsemblePipeline:
         store_path = sandbox / "store.db"
         if graph_path.is_file() and graph_path.stat().st_size > 2:
             return
+        # Legacy / fixture sandboxes ship coalesced v1 JSON (world/entities/scenes)
+        # without project_graph.json or store.db. Translate still prefers those
+        # files, so do not force a package pass that the fixture cannot perform.
+        legacy_markers = (
+            sandbox / "graph" / "world.json",
+            sandbox / "graph" / "entities.json",
+            sandbox / "graph" / "scenes.json",
+            sandbox / "graph" / "story.json",
+        )
+        if any(path.is_file() for path in legacy_markers):
+            return
         if not store_path.is_file() and not graph_path.is_file():
             raise StoryAtomError(
                 f"story-atom stage 1 sandbox missing store.db and project_graph.json "

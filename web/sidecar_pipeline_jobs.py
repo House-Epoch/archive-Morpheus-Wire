@@ -27,15 +27,14 @@ def _is_atom_outline_job(job_name: str) -> bool:
 
 
 def atom_outline_phase_list(scopes: Sequence[str] | None) -> str:
-    """The stage-1 phases this scope actually runs, as display text.
+    """The stage-1 waves this scope actually runs, as display text.
 
-    Story Atom runs a different stage-1 plan per scope
-    (``pipeline.storyatom.adapter._SCOPE_STAGE_PHASES``): a trailer stops after
-    ``enrich``, because its containers are built by the stage-3 ``cut`` phase
-    and there is nothing to segment beforehand. The progress line named
-    ``scenes`` unconditionally, so a live trailer reported that it was running
-    a phase its plan excludes — which reads as "the scope was lost" during
-    exactly the checks meant to catch a lost scope.
+    Story Atom v1.5 runs a different stage-1 wave plan per scope
+    (``pipeline.storyatom.adapter._SCOPE_STAGE_WAVES``): trailer and comic stop
+    after wave 3.5 (containers land in stage 3 as cuts/pages); film includes
+    wave 4 (scenes). The progress line must not invent a film-shaped plan for
+    a non-film scope — that read as a lost scope during the checks meant to
+    catch one.
 
     Returns "" when the scope is unknown, so the caller can stay silent about
     the phase list rather than guess the film one.

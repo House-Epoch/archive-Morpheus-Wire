@@ -61,13 +61,18 @@ def _project_with(tmp_path: Path, graph: dict[str, Any]) -> Path:
 # --------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("scope", ["film", "short_story", "comic", "music_video"])
+@pytest.mark.parametrize("scope", ["film", "short_story", "music_video"])
 def test_every_scene_segmenting_scope_authors_scenes_at_stage_one(scope: str) -> None:
     assert stage1_authors_scenes(scope) is True
 
 
 def test_a_trailer_does_not_author_scenes_at_stage_one() -> None:
     assert stage1_authors_scenes("trailer") is False
+
+
+def test_a_comic_does_not_author_scenes_at_stage_one() -> None:
+    # Comic stage 1 stops after enrich; pages/panels land in stage 3 (waves 4–5).
+    assert stage1_authors_scenes("comic") is False
 
 
 def test_an_unknown_scope_keeps_the_scene_shaped_answer() -> None:

@@ -40,12 +40,11 @@ def test_pipeline_job_labels_and_statuses() -> None:
 def test_atom_outline_phase_list_follows_the_scope_plan() -> None:
     from web.sidecar_pipeline_jobs import atom_outline_phase_list
 
-    # A trailer's stage 1 stops after enrich -- its containers come from the
-    # stage-3 `cut` -- so naming `scenes` told a live trailer it was running a
-    # phase its plan excludes (adapter._SCOPE_STAGE_PHASES).
-    assert atom_outline_phase_list(["trailer"]) == "world → story → enrich"
-    assert atom_outline_phase_list(["comic"]) == "world → story → enrich → scenes"
-    assert atom_outline_phase_list(["film"]) == "world → story → enrich → scenes"
+    # SA v1.5 stage-1 plans are wave ids (adapter._SCOPE_STAGE_WAVES). Trailer
+    # and comic stop before wave 4 containers; film includes wave 4 (scenes).
+    assert atom_outline_phase_list(["trailer"]) == "1 → 2 → 2.5 → 3 → 3.2 → 3.5"
+    assert atom_outline_phase_list(["comic"]) == "1 → 2 → 2.5 → 3 → 3.2 → 3.5"
+    assert atom_outline_phase_list(["film"]) == "1 → 2 → 2.5 → 3 → 3.2 → 3.5 → 4"
 
 
 def test_atom_outline_message_stays_silent_when_the_scope_is_unknown() -> None:
@@ -59,7 +58,7 @@ def test_atom_outline_message_stays_silent_when_the_scope_is_unknown() -> None:
     assert default_job_running_message("atom_outline", 1, 1) == "Running Story Atom outline..."
     assert (
         default_job_running_message("atom_outline", 1, 1, ["trailer"])
-        == "Running Story Atom outline (world → story → enrich)..."
+        == "Running Story Atom outline (1 → 2 → 2.5 → 3 → 3.2 → 3.5)..."
     )
 
 

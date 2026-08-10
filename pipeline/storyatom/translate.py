@@ -2246,9 +2246,14 @@ def translate_stage3(
                     frame.get("layout") if isinstance(frame.get("layout"), dict) else {}
                 )
                 f_page_num = f_layout.get("page")
-                if f_scene == raw_scene_id and f_beat == raw_beat_id:
+                # Prefer scene+beat. Beat-only match is only safe when the frame
+                # has no scene (SA beat ids are often reused per scene, e.g.
+                # beat_1 on scene_1 and scene_2). Page matches are comic-only.
+                if f_scene and f_scene == raw_scene_id and f_beat == raw_beat_id:
                     shot_frames.append(frame)
-                elif f_beat and f_beat == raw_beat_id:
+                elif f_scene and f_scene == raw_scene_id and not f_beat:
+                    shot_frames.append(frame)
+                elif f_beat and f_beat == raw_beat_id and not f_scene:
                     shot_frames.append(frame)
                 elif (
                     beat_page_num is not None
@@ -2277,13 +2282,19 @@ def translate_stage3(
             }
             for item_dlg in extra_dialogue:
                 dialogue_by_id[item_dlg.dialogue_id] = item_dlg
+            used_frame_ids: set[str] = {frame.frame_id for frame in frames}
             if shot_frames:
                 for frame_index, shot in enumerate(shot_frames, start=1):
+                    # Stable unique id: prefer explicit id/frame_id. Never use
+                    # event_id alone — multiple shots share one event id.
                     raw_frame_id = str(
-                        shot.get("id")
-                        or shot.get("event_id")
-                        or f"{raw_beat_id}_{frame_index:03d}"
-                    )
+                        shot.get("id") or shot.get("frame_id") or ""
+                    ).strip()
+                    if not raw_frame_id:
+                        evt = str(shot.get("event_id") or "").strip()
+                        raw_frame_id = (
+                            f"{evt}_{frame_index:03d}" if evt else f"{frame_index:03d}"
+                        )
                     raw_event_id = str(shot.get("event_id") or "")
                     # Keep comic panel ids stable (panel_page_…) for page maps.
                     if raw_frame_id.startswith("panel_"):
@@ -2292,6 +2303,11 @@ def translate_stage3(
                         frame_id = _safe_id(
                             f"frame_{beat_id}_{raw_frame_id}", "frame_"
                         )
+                    if frame_id in used_frame_ids:
+                        frame_id = _safe_id(
+                            f"{frame_id}_{frame_index:03d}", "frame_"
+                        )
+                    used_frame_ids.add(frame_id)
 
                     cast_blocking, prop_blocking, bound_from_shot = _frame_visibility(
                         shot, cast_ids=cast_ids, prop_ids=prop_ids
