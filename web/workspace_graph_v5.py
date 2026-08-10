@@ -356,6 +356,17 @@ def project_graph_v5_for_workspace(
                 }
             if not age_variants:
                 age_variants = _age_variants_from_states(states)
+        if not reference:
+            # cast[].states is the optional denormalized mirror, and Story Atom
+            # v1.5 leaves it empty (its states hang off the age nodes), so
+            # _first_reference found nothing and every cast card rendered blank
+            # at "pending" while its own age card showed the very same picture.
+            # The age media was already resolved just above -- use it.
+            for age_raw in age_variants.values():
+                candidate = str(age_raw.get("media_path") or "").strip()
+                if candidate:
+                    reference = candidate
+                    break
         flat_states = _states_by_id(states) if tier != "crowd" else {}
         if age_variants:
             for age_id, age_raw in age_variants.items():
