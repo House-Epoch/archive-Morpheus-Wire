@@ -22,14 +22,29 @@ def is_v15_sandbox(sandbox_dir: Path | str) -> bool:
 
 
 def load_project_graph(sandbox_dir: Path | str) -> dict[str, Any] | None:
-    path = Path(sandbox_dir) / "graph" / "project_graph.json"
-    if not path.is_file():
-        return None
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        return None
-    return payload if isinstance(payload, dict) else None
+    """Load the sandbox package, falling back to a scope-suffixed export.
+
+    Story Atom writes ``project_graph.json`` and a scoped sibling
+    (``project_graph.short-film.json`` / ``.comic.json`` / ``.trailer.json``).
+    Both translate to the same graph -- the scoped file only adds the wave-8/9
+    media leaves (image_/media_/sound_/video_), which translate does not read --
+    so the base file is preferred and this is a fallback, not a preference. It
+    exists so a package that wrote only the scoped export still loads instead
+    of returning None and failing the scope outright.
+    """
+    graph_dir = Path(sandbox_dir) / "graph"
+    candidates = [graph_dir / "project_graph.json"]
+    candidates.extend(sorted(graph_dir.glob("project_graph.*.json")))
+    for path in candidates:
+        if not path.is_file():
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            continue
+        if isinstance(payload, dict) and payload.get("nodes"):
+            return payload
+    return None
 
 
 # Keys that carry machine ids / structural refs. Rehydration must NEVER overwrite
@@ -265,6 +280,64 @@ def _age_physiological(age: dict[str, Any]) -> dict[str, Any]:
         if val not in (None, "") and key not in phys:
             phys[key] = val
     return phys
+
+
+def _picture_light_and_atmosphere(item: dict[str, Any]) -> tuple[str, str]:
+    """``(time_of_day, atmosphere)`` from a picture unit's light/weather bags.
+
+    v1.5 resolves the world -> scene -> beat cascade onto the picture as
+    ``light`` {hour, light} and ``weather`` {weather}, where translate reads
+    ``time_of_day`` / ``atmosphere``. Shared by film frames and comic panels so
+    a panel is not left without an hour just because it is not a film frame.
+    """
+    light = item.get("light") if isinstance(item.get("light"), dict) else {}
+    weather = item.get("weather") if isinstance(item.get("weather"), dict) else {}
+    atmosphere = "; ".join(
+        bit
+        for bit in (
+            str(light.get("light") or "").strip(),
+            str(weather.get("weather") or "").strip(),
+        )
+        if bit
+    )
+    return str(light.get("hour") or "").strip(), atmosphere
+
+
+def _harvest_chronicle(
+    event_ids: list[str],
+    chr_by_id: dict[str, dict[str, Any]],
+    *,
+    cast_present: list[str],
+    props_present: list[str],
+    sublocations: list[str],
+    dialogue_ids: list[str],
+    location: Any,
+) -> Any:
+    """Fold chr_ participants/dialogue into a container's own contents.
+
+    A v1.5 scene (and a trailer cut) cites chronicle rows and states nothing
+    else itself, so its cast, props, sub-spaces and spoken lines all live on
+    the chr_ nodes. Returns the resolved location, mutating the lists in place.
+    """
+    for eid in event_ids:
+        chr_node = chr_by_id.get(str(eid))
+        if not chr_node:
+            continue
+        for part in chr_node.get("participants") or []:
+            pref = str(part)
+            if pref.startswith("cast_") and pref not in cast_present:
+                cast_present.append(pref)
+            elif pref.startswith("loc_") and not location:
+                location = pref
+            elif pref.startswith("prop_") and pref not in props_present:
+                props_present.append(pref)
+            elif pref.startswith("subloc_") and pref not in sublocations:
+                sublocations.append(pref)
+        for did in chr_node.get("dialogue") or []:
+            text = str(did)
+            if text.startswith(("dlg_", "dlgx_")) and text not in dialogue_ids:
+                dialogue_ids.append(text)
+    return location
 
 
 def _parent_from_edges(item: dict[str, Any], graph: dict[str, Any]) -> str:
@@ -804,24 +877,15 @@ def project_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
         props_present = list(item.get("props_present") or [])
         sublocations: list[str] = []
         dialogue_ids = list(item.get("dialogue") or [])
-        for eid in event_ids:
-            chr_node = chr_by_id.get(eid)
-            if not chr_node:
-                continue
-            for part in chr_node.get("participants") or []:
-                pref = str(part)
-                if pref.startswith("cast_") and pref not in cast_present:
-                    cast_present.append(pref)
-                elif pref.startswith("loc_") and not location:
-                    location = pref
-                elif pref.startswith("prop_") and pref not in props_present:
-                    props_present.append(pref)
-                elif pref.startswith("subloc_") and pref not in sublocations:
-                    sublocations.append(pref)
-            for did in chr_node.get("dialogue") or []:
-                text = str(did)
-                if text.startswith(("dlg_", "dlgx_")) and text not in dialogue_ids:
-                    dialogue_ids.append(text)
+        location = _harvest_chronicle(
+            event_ids,
+            chr_by_id,
+            cast_present=cast_present,
+            props_present=props_present,
+            sublocations=sublocations,
+            dialogue_ids=dialogue_ids,
+            location=location,
+        )
         summary = str(item.get("summary") or "").strip()
         act = str(item.get("act_position") or "").strip()
         if not summary and act:
@@ -849,24 +913,43 @@ def project_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
                 "narrative_edges": item.get("narratives") or [],
             }
         )
-    # Trailer cuts may stand in for scenes
+    # Trailer cuts may stand in for scenes. A cut cites chronicle rows exactly
+    # as a scene does, so it needs the same harvest -- without it a trailer's
+    # cuts carried no props, no sub-spaces and no dialogue.
     if not scenes:
         for item in _nodes_by_prefix(graph, "cut_"):
+            cut_event_ids = [str(e) for e in (item.get("events") or []) if e]
+            cast_present = list(item.get("cast_present") or [])
+            props_present = list(item.get("props_present") or [])
+            sublocations: list[str] = []
+            dialogue_ids = list(item.get("dialogue") or [])
+            location = _harvest_chronicle(
+                cut_event_ids,
+                chr_by_id,
+                cast_present=cast_present,
+                props_present=props_present,
+                sublocations=sublocations,
+                dialogue_ids=dialogue_ids,
+                location=item.get("location"),
+            )
             scenes.append(
                 {
                     "id": item.get("cid") or item.get("id"),
                     "number": item.get("delivery_order") or item.get("number"),
                     "title": item.get("title") or item.get("cid") or "",
                     "summary": item.get("summary") or item.get("description") or "",
-                    "events": item.get("events") or [],
-                    "location": item.get("location"),
-                    "cast_present": item.get("cast_present") or [],
-                    "props_present": item.get("props_present") or [],
-                    "dialogue": item.get("dialogue") or [],
+                    "events": cut_event_ids,
+                    "location": location,
+                    "cast_present": cast_present,
+                    "props_present": props_present,
+                    "sublocations": sublocations,
+                    "dialogue": dialogue_ids,
                     "narratives": item.get("narratives") or [],
                     "entities": {
-                        "cast": item.get("cast_present") or [],
-                        "locations": [item.get("location")] if item.get("location") else [],
+                        "cast": cast_present,
+                        "locations": [location] if location else [],
+                        "props": props_present,
+                        "sublocations": sublocations,
                     },
                     "narrative_edges": item.get("narratives") or [],
                 }
@@ -1035,17 +1118,7 @@ def project_frames(graph: dict[str, Any]) -> list[dict[str, Any]]:
         # `time_of_day` / `atmosphere`, which v1.5 never writes, so every frame
         # went to the renderer with no hour and no atmosphere at all -- 92/92
         # empty on the orchid-florist sandbox despite SA authoring all of them.
-        light = item.get("light") if isinstance(item.get("light"), dict) else {}
-        weather = item.get("weather") if isinstance(item.get("weather"), dict) else {}
-        time_of_day = str(light.get("hour") or "").strip()
-        atmosphere = "; ".join(
-            bit
-            for bit in (
-                str(light.get("light") or "").strip(),
-                str(weather.get("weather") or "").strip(),
-            )
-            if bit
-        )
+        time_of_day, atmosphere = _picture_light_and_atmosphere(item)
 
         frames.append(
             {
@@ -1113,12 +1186,15 @@ def project_frames(graph: dict[str, Any]) -> list[dict[str, Any]]:
                 if isinstance(item.get("dialogue_block"), list)
                 else []
             )
+            panel_time_of_day, panel_atmosphere = _picture_light_and_atmosphere(item)
             frames.append(
                 {
                     "id": item.get("cid") or item.get("id"),
                     "delivery_order": item.get("delivery_order") or item.get("order"),
                     "evt_id": item.get("evt_id") or item.get("event_id") or "",
                     "event_id": item.get("evt_id") or item.get("event_id") or "",
+                    "time_of_day": panel_time_of_day,
+                    "atmosphere": panel_atmosphere,
                     "parent_scene_id": parent_scene,
                     "parent_beat_id": parent_beat,
                     "parent_page_id": parent_page,

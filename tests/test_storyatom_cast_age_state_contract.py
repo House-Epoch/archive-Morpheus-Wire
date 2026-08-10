@@ -376,3 +376,70 @@ def test_frame_selects_the_degree_view_its_shot_faces() -> None:
     assert scene["sublocations"] == ["subloc_lu_xian_pavilion_mei_room"]
     assert scene["dialogue"] == ["dlg_0001"]
     assert scene["entities"]["props"] == ["prop_jade_pin"]
+
+
+def test_comic_panels_and_trailer_cuts_map_like_film() -> None:
+    """A comic panel and a trailer cut are the same shapes under other names.
+
+    project_frames falls back to panel_ nodes and project_scenes to cut_ nodes,
+    but the v1.5 field mappings had only been applied to the frame_ and scene_
+    branches: panels reached the renderer with no hour and no atmosphere, and
+    cuts carried no props, no sub-spaces and no dialogue.
+    """
+    from pipeline.storyatom.v15_graph import (
+        load_project_graph,
+        project_frames,
+        project_scenes,
+    )
+
+    comic = {"nodes": [
+        {"cid": "panel_p1_01", "type": "panel", "fields": {
+            "cid": "panel_p1_01", "parent_page_id": "page_001",
+            "composition": "Mei at the window", "location": "subloc_room",
+            "light": {"hour": "dawn", "light": "grey light"},
+            "weather": {"weather": "rain"},
+            "cast_age_state": "cast_mei at age_mei_adult in state_mei_rehearsal"}},
+    ], "edges": []}
+    panel = project_frames(comic)[0]
+    assert panel["time_of_day"] == "dawn"
+    assert panel["atmosphere"] == "grey light; rain"
+    assert panel["cast_age_state"][0]["cast_id"] == "cast_mei"
+
+    trailer = {"nodes": [
+        {"cid": "cut_0001", "type": "cut", "fields": {
+            "cid": "cut_0001", "title": "the wager", "events": ["chr_0001"]}},
+        {"cid": "chr_0001", "type": "index", "fields": {
+            "cid": "chr_0001", "line": "the bet is made",
+            "participants": ["loc_hall", "cast_mei", "prop_go_board", "subloc_booth"],
+            "dialogue": ["dlg_0001"]}},
+    ], "edges": []}
+    cut = project_scenes(trailer)[0]
+    assert cut["props_present"] == ["prop_go_board"]
+    assert cut["sublocations"] == ["subloc_booth"]
+    assert cut["dialogue"] == ["dlg_0001"]
+    assert cut["cast_present"] == ["cast_mei"]
+    assert cut["location"] == "loc_hall"
+
+
+def test_a_scope_only_package_still_loads(tmp_path) -> None:
+    """SA writes project_graph.json AND a scoped sibling; base stays preferred.
+
+    Both translate to the same graph -- the scoped file only adds the wave-8/9
+    media leaves translate does not read -- so this is a fallback so a package
+    that wrote only the scoped export does not return None and fail the scope.
+    """
+    from pipeline.storyatom.v15_graph import load_project_graph
+
+    graph_dir = tmp_path / "graph"
+    graph_dir.mkdir(parents=True)
+    (graph_dir / "project_graph.comic.json").write_text(
+        json.dumps({"nodes": [{"cid": "panel_p1_01", "type": "panel", "fields": {}}]}),
+        encoding="utf-8",
+    )
+    assert load_project_graph(tmp_path)["nodes"][0]["cid"] == "panel_p1_01"
+
+    (graph_dir / "project_graph.json").write_text(
+        json.dumps({"nodes": [{"cid": "frame_0001", "type": "frame", "fields": {}}]}),
+        encoding="utf-8",
+    )
+    assert load_project_graph(tmp_path)["nodes"][0]["cid"] == "frame_0001"
