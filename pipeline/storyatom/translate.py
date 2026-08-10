@@ -1616,6 +1616,11 @@ def _panel_dialogue(
                 or (record.get("speaker_name") if isinstance(record, dict) else "")
                 or ""
             ).strip()
+        # Only place a panel balloon when we can resolve the spoken line (or the
+        # id already exists on the graph). Unresolved dlgx_ ids must not land on
+        # FrameNode.dialogue_ids — graph validation refuses unknown dialogue refs.
+        if not text and dialogue_id not in dialogue_by_id:
+            continue
         _append_row(
             dialogue_id=dialogue_id,
             speaker=speaker,
