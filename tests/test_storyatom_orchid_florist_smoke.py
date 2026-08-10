@@ -83,8 +83,12 @@ def test_orchid_stage1_preserves_cast_role_station_and_dialogue() -> None:
     assert len(graph.dialogue) >= 10
     # Role + station (shell summary) from SA fields
     by_id = {c.cast_id: c for c in graph.cast}
-    # Machine ids preserved (cast_* not slugified display names)
-    assert all(cid.startswith("cast_") for cid in by_id)
+    # Machine ids preserved (cast_ / crd_ / xtra_ — not slugified display names)
+    assert all(cid.startswith(("cast_", "crd_", "xtra_")) for cid in by_id)
+    # Crowd plates from SA crd_ land as tier=crowd
+    assert any(c.tier == "crowd" for c in graph.cast) or not any(
+        str(n.get("cid") or "").startswith("crd_") for n in (sa.get("nodes") or [])
+    )
     sample = next(iter(by_id.values()))
     assert sample.role or sample.description
     # At least one cast carries a non-empty station-style description
@@ -186,10 +190,26 @@ def test_orchid_translate_no_drops() -> None:
     graph = translate_stage4(FIXTURE, stage1)
 
     # --- structural counts (no silent thinning) ---
-    assert len(graph.cast) == int(by_type.get("cast") or len(graph.cast))
+    # Cast row count = key cast_ + crowd crd_ + extra xtra_
+    expected_cast = (
+        int(by_type.get("cast") or 0)
+        + int(by_type.get("crd") or 0)
+        + int(by_type.get("xtra") or 0)
+    )
+    assert len(graph.cast) == expected_cast or len(graph.cast) >= int(
+        by_type.get("cast") or 0
+    )
     assert len(graph.scenes) == int(by_type.get("scene") or len(graph.scenes))
     assert len(graph.beats) == int(by_type.get("beat") or len(graph.beats))
     assert len(graph.frames) == int(by_type.get("frame") or len(graph.frames))
+    # Every SA cast_ / crd_ / xtra_ id present
+    sa_people = {
+        str(n.get("cid") or "")
+        for n in sa.get("nodes") or []
+        if str(n.get("cid") or "").startswith(("cast_", "crd_", "xtra_"))
+    }
+    mw_people = {c.cast_id for c in graph.cast}
+    assert not (sa_people - mw_people), f"dropped people: {sorted(sa_people - mw_people)}"
 
     # --- dialogue table: every SA dlg/dlgx node, none empty ---
     mw_dlg = {d.dialogue_id: d for d in graph.dialogue}

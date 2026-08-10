@@ -41,6 +41,7 @@ from pipeline.ensemble.spec import PIPELINE_ENGINE, PIPELINE_SPEC_VERSION
 from pipeline.graph.v5.models import (
     ActRef,
     BeatNode,
+    CameraPose,
     CastAgeNode,
     CastNode,
     DialogueLine,
@@ -51,6 +52,7 @@ from pipeline.graph.v5.models import (
     FrameCastBlocking,
     FrameNode,
     FramePropBlocking,
+    LocationCameraView,
     LocationNode,
     LocationSpatialSpec,
     NarrativeGraphV5,
@@ -798,8 +800,12 @@ def _cast_and_age_nodes(
     for item in world.get("cast") or []:
         if not isinstance(item, dict):
             continue
-        raw_id = str(item.get("id") or "")
-        cast_id = _safe_id(raw_id, "cast_")
+        raw_id = str(item.get("id") or "").strip()
+        # Keep SA machine ids for cast_ / crd_ / xtra_ — do not rewrite crd_→cast_crd_.
+        if raw_id.startswith(("cast_", "crd_", "xtra_")):
+            cast_id = re.sub(r"[^a-z0-9_]+", "_", raw_id.lower()).strip("_")
+        else:
+            cast_id = _safe_id(raw_id, "cast_")
         enr = enrichment.get(raw_id) if isinstance(enrichment, dict) else None
         if not isinstance(enr, dict) and isinstance(enrichment, dict):
             enr = enrichment.get(cast_id)
@@ -926,6 +932,15 @@ def _cast_and_age_nodes(
             name=str(item.get("name") or ""),
             explicit=str(item.get("tier") or ""),
         )
+        # SA crowd/extra prefixes are authoritative when present.
+        if cast_id.startswith("crd_"):
+            tier = "crowd"
+            if not role:
+                role = "crowd"
+        elif cast_id.startswith("xtra_"):
+            tier = "extra"
+            if not role:
+                role = "extra"
         # Crowds are group plates — do not invent per-age state trees.
         if tier == "crowd":
             age_nodes = [a for a in age_nodes if a.cast_id != cast_id]
@@ -1043,6 +1058,60 @@ def _scale_to_spatial(detail: dict[str, Any], item: dict[str, Any]) -> LocationS
     return LocationSpatialSpec(size=size) if size else LocationSpatialSpec()
 
 
+def _sa_direction_view_id(kind: str, key: Any) -> str:
+    """SA frame tokens are ``rad_240`` / ``orb_000`` — keep that id shape."""
+    prefix = "rad_" if kind == "radial" else "orb_" if kind == "orbital" else f"{kind}_"
+    token = str(key).strip()
+    if token.isdigit():
+        return f"{prefix}{int(token):03d}"
+    if token.startswith(("rad_", "orb_")):
+        return token
+    return f"{prefix}{token}"
+
+
+def _camera_views_from_sa_direction_bags(
+    *,
+    location_id: str,
+    item: dict[str, Any],
+    view_class: str = "environment",
+) -> list[LocationCameraView]:
+    """Map SA radial/orbital prose bags → LocationCameraView rows (direct).
+
+    No SpatialLang rebuild — view_id is the SA token frames already cite.
+    """
+    views: list[LocationCameraView] = []
+    seen: set[str] = set()
+    for kind in ("radial", "orbital"):
+        bag = item.get(kind)
+        if not isinstance(bag, dict):
+            continue
+        for key, prose in bag.items():
+            label = str(prose or "").strip()
+            if not label:
+                continue
+            view_id = _sa_direction_view_id(kind, key)
+            if view_id in seen:
+                continue
+            seen.add(view_id)
+            views.append(
+                LocationCameraView(
+                    view_id=view_id,
+                    location_id=location_id,
+                    view_class=(
+                        view_class
+                        if view_class in {"interior", "exterior", "environment"}
+                        else "environment"
+                    ),
+                    role=kind,
+                    # Pose is unknown until spatial solve; keep a neutral stub so
+                    # the SA label/token can still address the view.
+                    camera=CameraPose(eye=(0.0, 1.6, 0.0), target=(0.0, 1.6, -1.0)),
+                    label=label,
+                )
+            )
+    return views
+
+
 def _sublocations_from_zone(
     *,
     parent_id: str,
@@ -1072,55 +1141,28 @@ def _sublocations_from_zone(
             sub_id = f"{base}_{serial}"
             serial += 1
         seen.add(sub_id)
-        view_keys = (
-            "northwest_view",
-            "north_view",
-            "northeast_view",
-            "southeast_view",
-            "south_view",
-            "southwest_view",
-            "west_view",
-            "east_view",
-        )
-        view_bits = [
-            f"{key}={str(sub.get(key) or '').strip()}"
-            for key in view_keys
-            if str(sub.get(key) or "").strip()
-        ]
         base_desc = str(sub.get("description") or "").strip()
-        radial = sub.get("radial")
-        if isinstance(radial, dict):
-            for rkey, rtext in radial.items():
-                text = str(rtext or "").strip()
-                if text:
-                    view_bits.append(f"radial_{rkey}={text}")
-        elif isinstance(radial, str) and radial.strip():
-            view_bits.append(f"radial={radial.strip()}")
-        for extra_key in ("orbital", "entrance"):
-            extra = sub.get(extra_key)
-            if isinstance(extra, dict):
-                for ek, ev in extra.items():
-                    text = str(ev or "").strip()
-                    if text:
-                        view_bits.append(f"{extra_key}_{ek}={text}")
-            elif extra not in (None, "") and str(extra).strip():
-                view_bits.append(f"{extra_key}={str(extra).strip()}")
-        desc = "; ".join(view_bits)
-        if base_desc and desc:
-            desc = f"{base_desc}; {desc}"
-        elif base_desc:
-            desc = base_desc
-        if zone_kind and desc:
-            desc = f"[{zone_kind}] {desc}".strip()
-        elif zone_kind and not desc:
+        # Keep description clean; direction prose lives on camera_views.
+        if zone_kind and base_desc:
+            desc = f"[{zone_kind}] {base_desc}".strip()
+        elif zone_kind:
             desc = f"[{zone_kind}]"
+        else:
+            desc = base_desc
+        space = zone_kind if zone_kind in {"interior", "exterior"} else ""
+        camera_views = _camera_views_from_sa_direction_bags(
+            location_id=sub_id,
+            item=sub,
+            view_class=space or "environment",
+        )
         out.append(
             SubLocationNode(
                 location_id=sub_id,
                 parent_location_id=parent_id,
                 name=str(sub.get("name") or raw_sub),
                 description=desc,
-                space_kind=zone_kind if zone_kind in {"interior", "exterior"} else "",
+                space_kind=space,
+                camera_views=camera_views,
             )
         )
     return out
@@ -1159,6 +1201,23 @@ def _location_nodes(
         interior = detail.get("interior")
         if interior is None:
             interior = item.get("interior")
+        loc_camera_views = _camera_views_from_sa_direction_bags(
+            location_id=parent_id,
+            item=item if isinstance(item, dict) else {},
+            view_class="environment",
+        )
+        # Also pull radial/orbital from enrichment detail when present.
+        if isinstance(detail, dict):
+            for kind in ("radial", "orbital"):
+                if kind not in item and detail.get(kind) not in (None, "", {}):
+                    bag = {kind: detail.get(kind)}
+                    loc_camera_views.extend(
+                        _camera_views_from_sa_direction_bags(
+                            location_id=parent_id,
+                            item=bag,
+                            view_class="environment",
+                        )
+                    )
         nodes.append(
             LocationNode(
                 location_id=parent_id,
@@ -1166,6 +1225,7 @@ def _location_nodes(
                 description=main_description,
                 classification="named",
                 spatial=_scale_to_spatial(detail, item),
+                camera_views=loc_camera_views,
             )
         )
         sublocations.extend(
@@ -2300,38 +2360,57 @@ def translate_stage3(
                             "view": sub_view.get("field") or "",
                             "description": sub_view.get("description") or "",
                         }
+                    # SA frame view tokens (rad_240 / orb_000) — use as-is.
+                    sa_view = str(
+                        shot.get("view")
+                        or cam_raw.get("view")
+                        or cam_raw.get("facing_direction")
+                        or cfd.get("view")
+                        or cfd.get("direction")
+                        or ""
+                    ).strip()
                     facing_direction = str(
                         cfd.get("direction") or cam_raw.get("facing_direction") or ""
                     ).strip().lower()
                     facing_view = str(cfd.get("view") or "").strip().lower()
-                    if not facing_view and facing_direction:
-                        facing_view = f"{facing_direction}_view"
-                    if facing_view.endswith("_view") and not facing_direction:
-                        facing_direction = facing_view[: -len("_view")]
-                    # Normalize short compass tokens to six-dir names.
-                    _facing_aliases = {
-                        "nw": "northwest",
-                        "n": "north",
-                        "ne": "northeast",
-                        "se": "southeast",
-                        "s": "south",
-                        "sw": "southwest",
-                        "w": "northwest",
-                        "west": "northwest",
-                        "e": "northeast",
-                        "east": "northeast",
-                    }
-                    facing_direction = _facing_aliases.get(
-                        facing_direction, facing_direction
-                    )
-                    if facing_view in {"west_view", "east_view"}:
-                        facing_direction = (
-                            "northwest" if facing_view == "west_view" else "northeast"
-                        )
-                        facing_view = f"{facing_direction}_view"
+                    if sa_view.startswith(("rad_", "orb_")):
+                        # Direct map: do not rewrite to compass names or *_view.
+                        facing_direction = sa_view
+                        facing_view = sa_view
+                    else:
+                        if not facing_view and facing_direction:
+                            facing_view = f"{facing_direction}_view"
+                        if facing_view.endswith("_view") and not facing_direction:
+                            facing_direction = facing_view[: -len("_view")]
+                        # Only alias short compass tokens — never rad_/orb_.
+                        _facing_aliases = {
+                            "nw": "northwest",
+                            "n": "north",
+                            "ne": "northeast",
+                            "se": "southeast",
+                            "s": "south",
+                            "sw": "southwest",
+                            "w": "northwest",
+                            "west": "northwest",
+                            "e": "northeast",
+                            "east": "northeast",
+                        }
+                        if facing_direction in _facing_aliases:
+                            facing_direction = _facing_aliases[facing_direction]
+                        if facing_view in {"west_view", "east_view"}:
+                            facing_direction = (
+                                "northwest"
+                                if facing_view == "west_view"
+                                else "northeast"
+                            )
+                            facing_view = f"{facing_direction}_view"
                     authored_camera = FrameAuthoredCamera(
-                        angle=str(cam_raw.get("angle") or "").strip(),
-                        focus=str(cam_raw.get("focus") or "").strip(),
+                        angle=str(
+                            cam_raw.get("angle") or shot.get("angle") or ""
+                        ).strip(),
+                        focus=str(
+                            cam_raw.get("focus") or shot.get("focus") or ""
+                        ).strip(),
                         focal_length=str(cam_raw.get("focal_length") or "").strip(),
                         facing_direction=facing_direction,
                         facing_view=facing_view,

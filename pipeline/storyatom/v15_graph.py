@@ -399,6 +399,73 @@ def project_world(graph: dict[str, Any]) -> dict[str, Any]:
             }
         )
 
+    # Crowd plates (crd_) and walk-on extras (xtra_) — map 1:1 onto cast rows.
+    # SA already authored appearance / how_many / place; do not invent ages.
+    for item in _nodes_by_prefix(graph, "crd_"):
+        cid = str(item.get("cid") or item.get("id") or "").strip()
+        if not cid:
+            continue
+        appearance = str(item.get("appearance") or item.get("description") or "").strip()
+        label = str(item.get("label") or item.get("name") or cid).strip()
+        how_many = str(item.get("how_many") or "").strip()
+        station_bits = [bit for bit in (how_many, appearance) if bit]
+        genotype: dict[str, Any] = {}
+        graw = item.get("genotype")
+        if isinstance(graw, str) and graw.strip():
+            genotype = {"species": graw.strip()}
+        elif isinstance(graw, dict):
+            genotype = {str(k): v for k, v in graw.items() if v not in (None, "")}
+        for key in ("branch", "scale", "occasion"):
+            val = item.get(key)
+            if isinstance(val, str) and val.strip():
+                genotype[key] = val.strip()
+        place = item.get("place")
+        if isinstance(place, dict) and place.get("expression"):
+            genotype["place"] = str(place.get("expression")).strip()
+        elif isinstance(place, str) and place.strip():
+            genotype["place"] = place.strip()
+        cast_rows.append(
+            {
+                "id": cid,
+                "name": label,
+                "role": "crowd",
+                "station": " · ".join(station_bits) if station_bits else label,
+                "tier": "crowd",
+                "branch": str(item.get("branch") or "group"),
+                "species": str(genotype.get("species") or ""),
+                "genotype": genotype,
+                "phenotype": {},
+                "ages": [],
+                "description": appearance or label,
+            }
+        )
+    for item in _nodes_by_prefix(graph, "xtra_"):
+        cid = str(item.get("cid") or item.get("id") or "").strip()
+        if not cid:
+            continue
+        label = str(item.get("label") or item.get("name") or cid).strip()
+        appearance = str(item.get("appearance") or item.get("description") or "").strip()
+        role = str(item.get("role") or "extra").strip()
+        genotype = {}
+        graw = item.get("genotype")
+        if isinstance(graw, str) and graw.strip():
+            genotype = {"species": graw.strip()}
+        cast_rows.append(
+            {
+                "id": cid,
+                "name": label,
+                "role": role,
+                "station": appearance or label,
+                "tier": "extra",
+                "branch": str(item.get("branch") or "extra"),
+                "species": str(genotype.get("species") or ""),
+                "genotype": genotype,
+                "phenotype": {},
+                "ages": [],
+                "description": appearance or label,
+            }
+        )
+
     locations = []
     for item in _nodes_by_prefix(graph, "loc_"):
         loc_id = str(item.get("cid") or item.get("id") or "")
@@ -464,8 +531,13 @@ def project_world(graph: dict[str, Any]) -> dict[str, Any]:
             "name": item.get("name") or "",
             "description": item.get("description") or "",
             "scale": item.get("scale") or "",
+            "facing": item.get("facing") or "",
             "sub_locations": [str(s.get("cid") or s.get("id")) for s in interior_subs + exterior_subs],
         }
+        # SA direction views — pass through, do not invent compass renames.
+        for vk in ("radial", "orbital", "entrance", "has_interior", "has_exterior"):
+            if item.get(vk) not in (None, "", {}):
+                loc_payload[vk] = item.get(vk)
         if exterior_subs:
             loc_payload["exterior"] = {"sub_locations": exterior_subs}
         if interior_subs:
