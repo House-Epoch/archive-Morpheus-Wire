@@ -44,7 +44,8 @@ def fanout_cell(spec):
     return "`%s`" % spec.fanout
 
 def over_cell(spec):
-    if spec.wave in (S.FRAME_WAVE, S.PATCH_WAVE):
+    # Waves 6, 7, and 9 fan over the medium's wave-4 container.
+    if spec.wave in (S.FRAME_WAVE, S.PATCH_WAVE, "9"):
         return "the scope's wave-4 container — `scene_` / `page_` / `cut_`"
     if spec.fanout_over:
         return "`%s`" % spec.fanout_over
@@ -106,8 +107,10 @@ for wave in S.WAVE_ORDER:
 
 w("| `assistant_agent` | — | — | — | — | mints nothing | — | — | %s |" % note_link("assistant_agent"))
 
-w("""
-Thirty-one rows: the thirty the roster dispatches, plus `assistant_agent`.
+n_agents = len(S.AGENTS)
+w(f"""
+**{n_agents + 1} rows:** {n_agents} agents in `waves/spec.py` (including mechanical `package_agent` at wave 8), plus `assistant_agent`.
+**`package_agent` is in the table but `agents_for("8")` is empty** — it owns media namespaces; assemble is mechanical.
 **`assistant_agent` is deliberately absent from `waves/spec.py`** — it sits outside the wave
 model, mints nothing, and is invoked by a person rather than dispatched by a wave. It has a
 role file at `agent_prompts/roles/assistant_agent.md` and no spec row, no worked example, and

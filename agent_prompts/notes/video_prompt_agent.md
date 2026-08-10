@@ -10,6 +10,8 @@ model: grok-4.3
 ---
 # video_prompt_agent — design note
 
+> **The prompt itself:** [[prompts/video_prompt_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave **9**, model **grok-4.3**. After package media assemble. Scope-sensitive; fan-out per wave-4 container.
 
 ## Why

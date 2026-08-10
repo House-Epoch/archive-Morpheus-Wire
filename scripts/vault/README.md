@@ -22,6 +22,9 @@ python scripts/vault/build_notes.py
 python scripts/vault/build_notes_dlgx_35.py
 python scripts/vault/build_wave45_notes.py
 python scripts/vault/build_w7_notes.py
+python scripts/vault/build_wave89_notes.py   # package_agent, video_prompt_agent, presence_agent
+python scripts/vault/build_graph_note.py
+python scripts/vault/link_notes_to_prompts.py
 ```
 
 ## What each produces
@@ -29,12 +32,14 @@ python scripts/vault/build_w7_notes.py
 | script | writes |
 |---|---|
 | `build_payload_note.py` | `The Payload — What Every Agent Is Handed.md` — the shared half of every payload, verbatim: segments 1, 2.5, 7's common pieces, 8, 9.5, 10, and the prefix boundary |
-| `build_index.py` | `Prompts Index.md` — all 31 agents with wave, model tier, fan-out, what they mint or patch, scope sensitivity, overlays, and a link to each note |
+| `build_index.py` | `Prompts Index.md` — all **32** roster agents with wave, model tier, fan-out, what they mint or patch, scope sensitivity, overlays, and a link to each note |
 | `build_wave12_notes.py` | waves 1 and 2 — including `synopsis_agent` |
 | `build_notes.py` | waves 2.5 and 3 — including `chrono_agent` |
-| `build_notes_dlgx_35.py` | waves 3.2 and 3.5 |
+| `build_notes_dlgx_35.py` | waves 3.2 and 3.5 (arc / viewer / mov / states; not presence) |
 | `build_wave45_notes.py` | waves 4, 5 and 6 — the cut. Includes `beat_agent` and `frame_agent` |
 | `build_w7_notes.py` | wave 7 and `assistant_agent` |
+| `build_wave89_notes.py` | `package_agent` (8), `video_prompt_agent` (9), `presence_agent` (3.5) |
+| `build_graph_note.py` | `Graph.md` — namespaces, edges, agent ownership from code |
 
 `link_notes_to_prompts.py` is run **last** and separately: it is the only script here that
 writes outside the vault, adding the back-link to `agent_prompts/notes/<agent>.md` and its

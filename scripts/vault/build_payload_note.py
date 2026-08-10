@@ -36,7 +36,9 @@ NS_W35 = nslist(RG.WAVE_3_5_PREFIXES)
 # regenerations.
 N_SPEC = len(AGENTS)                       # agents with a row in waves/spec.py
 N_NOTES = N_SPEC + 1                       # + assistant_agent, which has no row
-_EXPECT = {"spec": 29, "notes": 30, "wave1": 5}
+# presence_agent (3.5) + package_agent (8) + video_prompt_agent (9) → 32 roster rows;
+# design notes also cover assistant_agent (off-roster) → 33 notes.
+_EXPECT = {"spec": 32, "notes": 33, "wave1": 5}
 _ACTUAL = {"spec": N_SPEC, "notes": N_NOTES, "wave1": len(RG.WAVE_1_PREFIXES)}
 if _ACTUAL != _EXPECT:
     raise SystemExit(
@@ -113,9 +115,9 @@ tags: [story-atom/v1.5, prompts, payload]
 Every call Story Atom v1.5 makes is thirteen numbered segments in one fixed order. Some of
 those segments were **written by a person** and are the same on every run; the rest are
 **artifacts** a run produced. This note carries the authored half **verbatim**, once, so the
-thirty per-agent prompt notes in this folder can link here instead of repeating it.
+thirty-two per-agent prompt notes in this folder can link here instead of repeating it.
 
-Start here, then go to the agent: [[Prompts Index]] is the table of all thirty.
+Start here, then go to the agent: [[Prompts Index]] is the table of all thirty-two.
 
 **What this note is not.** It reproduces nothing that changes per run. The source, the
 registries, the dialogue extract, the cut so far and the per-call slice are named below and
@@ -155,7 +157,7 @@ it is not a label, it is part of the identity of the segment.
 |---|---|---|---|---|---|
 | 1.0 | `SEG_SYSTEM` | generic system framing | The only thing in the **system** message. Says there is a pipeline, says the segment order, says nothing about this agent. | **Authored** — [[#2 · Segment 1 verbatim\\|§2]] | `never` |
 | 2.0 | `SEG_SOURCE` | normalized source | The whole coordinate-normalised grid, every row addressable as `r0412`, spans as `r0412c04-r0412c37`. Whole, at every wave, for every agent. | *Artifact* | `project` |
-| 2.5 | `SEG_POLICY` | resolved run policy | Freedom × scope × source size × frame budget, resolved. Byte-identical for all thirty agents. | **Authored** — [[#3 · Segment 2.5 verbatim — the resolved run policy\\|§3]] | `project` |
+| 2.5 | `SEG_POLICY` | resolved run policy | Freedom × scope × source size × frame budget, resolved. Byte-identical for all thirty-two agents. | **Authored** — [[#3 · Segment 2.5 verbatim — the resolved run policy\\|§3]] | `project` |
 | 3.0 | `SEG_WAVE1` | wave-1 registries | %s, complete. | *Artifact* | `wave` |
 | 4.0 | `SEG_WAVE2` | wave-2 registries | %s, complete. | *Artifact* | `wave` |
 | 4.5 | `SEG_DIALOGUE` | `dialogue_extract` | `dlg_`, and `dlgx_` from wave 3.5 on. Two registries, never merged. "4b" in [[Context Assembly v1.5]] §1. | *Artifact* | `wave` |
@@ -214,7 +216,7 @@ w("""
 ## 2 · Segment 1 verbatim
 
 `storyatom/context/standing.py` · `GENERIC_SYSTEM`. This is the **entire** system message,
-for every one of the thirty agents, on every call. Nothing agent-specific and nothing
+for every one of the thirty-two agents, on every call. Nothing agent-specific and nothing
 project-specific may ever be added to it — that is the moment the shared prefix dies.
 
 """ + fence(GENERIC_SYSTEM) + """
@@ -399,7 +401,7 @@ w("""
 ### 4.2 The standing instruction, verbatim
 
 `storyatom/context/standing.py` · `STANDING_INSTRUCTION`. [[Canon and Naming v1.5]] §5,
-transcribed — the `[[wikilink]]` brackets around the canon's title are dropped, because an
+transcribed — the wikilink brackets around the canon's title are dropped, because an
 agent has no vault to follow them into and a link it cannot open reads as a document it was
 supposed to be given.
 
@@ -515,7 +517,7 @@ now, so a write there moves that prefix underneath calls already in flight and s
 ### 5.4 The worked example, fenced on the end
 
 `_with_example` appends `agent_prompts/examples/<agent>.json` **verbatim, not re-serialised**,
-under a heading it composes. All thirty agents with a row in `waves/spec.py` have one;
+under a heading it composes. All thirty-two agents with a row in `waves/spec.py` have one;
 `assistant_agent` has no row and no example. What is checked is that it
 parses; a file that does not is a `MalformedExample` naming the path, raised before the call
 is billed rather than after a cheap model has been taught malformed JSON four hundred times.
@@ -566,7 +568,7 @@ Three pieces, and each degrades to nothing rather than guessing:
 | piece | source | how |
 |---|---|---|
 | **What you answer** | segment 7 | `_opening_line` — the first paragraph of prose past the `# <agent>` heading. Clipped at 480 chars, at a sentence end. |
-| **How this goes wrong** | segment 7 | `_first_failure` — the first failure named under `## How you will go wrong`, which all thirty role files carry. Clipped at 620 chars. |
+| **How this goes wrong** | segment 7 | `_first_failure` — the first failure named under `## How you will go wrong`, which all thirty-two role files carry. Clipped at 620 chars. |
 | **What is yours** | `AGENTS[agent]` | `_namespace_clause` — read off the **spec**, not the prose, because the prose is where an agent is most likely to be told it owns something the roster gave somebody else. |
 
 It arrives under a heading `assembly._titled` adds:
@@ -768,7 +770,7 @@ told it is blind to its siblings a partial, non-reproducible view of exactly the
 
 ## Related
 
-- [[Prompts Index]] — all thirty agents, and the link to each one's prompt note
+- [[Prompts Index]] — all thirty-two agents, and the link to each one's prompt note
 - [[Context Assembly v1.5]] — the design note this implements
 - [[Architecture v1.5]] — where the payload sits in the system
 - [[Agent Roster v1.5]] — who runs when, in prose

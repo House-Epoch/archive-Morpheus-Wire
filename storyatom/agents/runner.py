@@ -362,7 +362,13 @@ async def call_agent(
     if spec.emits == PATCHES:
         patch_writes.extend(
             _write_patches(
-                spec, raw, store=store, run=run, scope=scope, problems=problems
+                spec,
+                raw,
+                store=store,
+                run=run,
+                scope=scope,
+                problems=problems,
+                subject=subject,
             )
         )
     else:
@@ -587,8 +593,9 @@ def _write_patches(
     run: str,
     scope: str | None,
     problems: list[str],
+    subject: str | None = None,
 ) -> list[str]:
-    """Wave 7. One lens, one field, one node at a time.
+    """Wave 7 (and wave 9 video_prompt). One lens, one field, one node at a time.
 
     **`scope` is not optional here even though the store's default would accept
     its absence.** Wave 7 patches `frame_` nodes, every medium mints its frames
@@ -637,6 +644,10 @@ def _write_patches(
 
     owned = spec.patch_fields
     written: list[str] = []
+    # video_prompt_agent: one scene-level string must land on every video_ leaf.
+    # Collect the canonical value, then fan it out after the explicit patches.
+    video_prompt_value: str | None = None
+    video_prompt_container: str | None = None
     for index, item in enumerate(patches):
         if not isinstance(item, dict):
             problems.append(
@@ -699,6 +710,133 @@ def _write_patches(
             problems.append(f"{spec.name}: {cid}.{name} — {exc}")
             continue
         written.append(f"{cid}.{name}")
+        if (
+            spec.name == "video_prompt_agent"
+            and name == "video_prompt"
+            and isinstance(item["value"], str)
+            and item["value"].strip()
+        ):
+            # Prefer the longest prompt if the model emitted several variants.
+            if video_prompt_value is None or len(item["value"]) > len(video_prompt_value):
+                video_prompt_value = item["value"]
+            if video_prompt_container is None:
+                video_prompt_container = _container_from_video_cid(cid) or subject
+
+    if (
+        spec.name == "video_prompt_agent"
+        and video_prompt_value
+        and (video_prompt_container or subject)
+    ):
+        container = video_prompt_container or subject
+        assert container is not None
+        fan = _fan_video_prompt_to_container(
+            store,
+            container_id=container,
+            prompt=video_prompt_value,
+            author=spec.name,
+            run=run,
+            scope=scope,
+            problems=problems,
+        )
+        for token in fan:
+            if token not in written:
+                written.append(token)
+    return written
+
+
+def _container_from_video_cid(cid: str) -> str | None:
+    """video_frame_scene_0001_0003 → scene_0001; video_panel_page_0009_0001 → page_0009."""
+    if not cid.startswith("video_"):
+        return None
+    picture = cid[len("video_") :]
+    for prefix in ("frame_scene_", "frame_page_", "frame_cut_", "panel_page_"):
+        if picture.startswith(prefix):
+            rest = picture[len(prefix) :]
+            # scene_0001_0003 → keep scene ordinal only for frame_scene_
+            if prefix == "frame_scene_":
+                # picture is frame_scene_0001_0003 → container scene_0001
+                parts = rest.split("_")
+                if parts:
+                    return f"scene_{parts[0]}"
+            if prefix == "frame_page_":
+                parts = rest.split("_")
+                if parts:
+                    return f"page_{parts[0]}"
+            if prefix == "frame_cut_":
+                parts = rest.split("_")
+                if parts:
+                    return f"cut_{parts[0]}"
+            if prefix == "panel_page_":
+                parts = rest.split("_")
+                if parts:
+                    return f"page_{parts[0]}"
+    # Fallback: frame_scene_0001_0001 embedded
+    if "scene_" in picture:
+        i = picture.find("scene_")
+        token = picture[i:]
+        # scene_0001_0003 → scene_0001
+        bits = token.split("_")
+        if len(bits) >= 2:
+            return f"{bits[0]}_{bits[1]}"
+    if "page_" in picture:
+        i = picture.find("page_")
+        token = picture[i:]
+        bits = token.split("_")
+        if len(bits) >= 2:
+            return f"{bits[0]}_{bits[1]}"
+    if "cut_" in picture:
+        i = picture.find("cut_")
+        token = picture[i:]
+        bits = token.split("_")
+        if len(bits) >= 2:
+            return f"{bits[0]}_{bits[1]}"
+    return None
+
+
+def _fan_video_prompt_to_container(
+    store: Store,
+    *,
+    container_id: str,
+    prompt: str,
+    author: str,
+    run: str,
+    scope: str | None,
+    problems: list[str],
+) -> list[str]:
+    """Write the same video_prompt onto every video_{picture} under the container."""
+    from storyatom.package.video_prompt import frames_for_container
+
+    written: list[str] = []
+    try:
+        frames = frames_for_container(store, container_id)
+    except Exception as exc:  # noqa: BLE001 — report, do not crash the wave
+        problems.append(
+            f"video_prompt_agent: could not list frames under {container_id}: {exc}"
+        )
+        return written
+    for frame in frames:
+        video_cid = f"video_{frame.cid}"
+        if store.node(video_cid, scope=scope) is None and store.node(video_cid) is None:
+            continue
+        try:
+            store.patch_field(
+                video_cid,
+                "video_prompt",
+                prompt,
+                author=author,
+                run=run,
+                kind="write",
+                scope=scope,
+            )
+        except KeyError:
+            continue
+        except LockedFieldError as exc:
+            problems.append(f"video_prompt_agent: {exc}")
+            continue
+        except TypeError as exc:
+            problems.append(f"video_prompt_agent: {video_cid}.video_prompt — {exc}")
+            continue
+        written.append(f"{video_cid}.video_prompt")
     return written
 
 

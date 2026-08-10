@@ -10,6 +10,8 @@ model: grok-4.3
 ---
 # package_agent
 
+> **The prompt itself:** [[prompts/package_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
+
 Wave **8**, mechanical (never LLM-dispatched). Owns the media package tree minted by `package.media.assemble` after wave 7.
 
 ## Namespaces

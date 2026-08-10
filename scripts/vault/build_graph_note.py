@@ -248,7 +248,7 @@ def main() -> None:
         f"*Generated from the code by `scripts/vault/build_graph_note.py` at commit `{head()}`.*",
         "*Do not hand-edit — re-run the generator after namespace / POINTERS / roster changes.*",
         "",
-        "Related: [[Northstar Authority]] · [[Edge Catalog]] · [[Node Field Contract]] ·",
+        "Related: [[Start Here — Story Atom v1.5]] · [[Northstar Authority]] · [[Edge Catalog]] · [[Node Field Contract]] ·",
         "[[Load-Bearing Matrix]] · [[The Spine — Motion to Picture]] · [[The Graph Package]] ·",
         "[[Vault Alignment]] · [[Canon and Naming v1.5]] · [[Architecture v1.5]] ·",
         "[[Agent Roster v1.5]] · [[prompts/Prompts Index|Prompts Index]]",
