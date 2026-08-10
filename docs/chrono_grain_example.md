@@ -3,7 +3,7 @@
 The index drifted 12x inside one episode and nobody could say why from the
 prompt alone. This is why: **chrono has been writing at panel granularity.** A
 bullet describing what a picture contains gets dense wherever the prose is
-visually rich and thin wherever it is not — which is exactly the measured slope,
+visually rich and thin wherever it is not â€” which is exactly the measured slope,
 2.9 rows per event across the party against 36.0 after the offer lands. The
 party is not more eventful than the offer. It is more *visible*.
 
@@ -16,7 +16,7 @@ Two things carry the weight and they carry different things:
 | `line` | a **to-the-point summary**. Short. What happened, not how it looked |
 | `extent` | the coordinates, and they are as **granular** as the material needs |
 
-The detail is not lost when the line is short — it is at the coordinates, and
+The detail is not lost when the line is short â€” it is at the coordinates, and
 anyone can go and read it. That is this system's own rule, **read full, write
 pointer**, applied to the index. A line that re-narrates its own rows has
 duplicated the source into a field that exists to point at it.
@@ -29,9 +29,9 @@ composes the picture.
 
 ## The same rows, indexed both ways
 
-Source `r0011`–`r0129`, the opening of the festival. 119 rows.
+Source `r0011`â€“`r0129`, the opening of the festival. 119 rows.
 
-### What the live run produced — panel granularity, wrong
+### What the live run produced â€” panel granularity, wrong
 
 ```json
 {"cid": "chr_0001", "extent": [11, 18], "lane_seq": 1,
@@ -45,12 +45,12 @@ Source `r0011`–`r0129`, the opening of the festival. 119 rows.
 ```
 
 Three bullets over eleven rows, and **not one of them is a thing that
-happened.** `chr_0001` is set dressing — a place, which `loc_` already owns.
+happened.** `chr_0001` is set dressing â€” a place, which `loc_` already owns.
 `chr_0002` is a pose. `chr_0003` is a pose. A reader of this index cannot tell
 you what occurs at this party, only what it looks like. At this rate the 119
 rows above take roughly 35 bullets.
 
-### What it should be — story flow, summarised
+### What it should be â€” story flow, summarised
 
 ```json
 {"cid": "chr_0001", "lane": "lane_1", "lane_seq": 1, "extent": [11, 27],
@@ -92,11 +92,11 @@ rows above take roughly 35 bullets.
 
 **Nine bullets over 119 rows.** Read the `line` values top to bottom and you
 have the party: they arrive, they dance, she eats, Bok cannot ask. That is the
-test — **the index read alone should tell you what happens.**
+test â€” **the index read alone should tell you what happens.**
 
-Note `chr_0002`. Twenty-nine rows of dancing — the open circle, the crowd
+Note `chr_0002`. Twenty-nine rows of dancing â€” the open circle, the crowd
 adopting them, the bad steps, Kirya steering her clear, the heel-tap, the
-collapse against the rail — and the line is **"they dance"**. Every one of
+collapse against the rail â€” and the line is **"they dance"**. Every one of
 those moments is still there, at `[28, 56]`, for the wave that needs them.
 Wave 5 is what turns those rows into four beats; wave 3 is not.
 
@@ -114,8 +114,8 @@ is complete; *"cast_lyra dances recklessly, cast_kirya keeps steering her
 clear, and they end in a laughing collapse against the rail"* is the same
 bullet with the source copied into it.
 
-**Setting rides inside the event it hosts.** Rows 11–18 describe the forest.
-They are not their own bullet — they are covered by the arrival that happens in
+**Setting rides inside the event it hosts.** Rows 11â€“18 describe the forest.
+They are not their own bullet â€” they are covered by the arrival that happens in
 them. That is how coverage stays complete without set dressing becoming a story
 event, and it is why the extent runs `[11, 27]` and not `[19, 27]`.
 
@@ -126,11 +126,11 @@ a gesture as its own bullet, you are at beat granularity.
 
 **Speech is not an event.** `chr_0007` covers four exchanges of dialogue,
 because what happened is that Kirya brought drinks. The lines are `dlg_` nodes
-and they attach to this event by coordinate afterwards — chrono does not list
+and chrono claims them on `dialogue[]` at index time (mode A only — not by later extent overlap).
 them and never sees them.
 
 **Density follows incident, not visibility.** The party is loud, crowded,
-richly described, and almost nothing happens in it — nine bullets for 119 rows.
+richly described, and almost nothing happens in it â€” nine bullets for 119 rows.
 The offer that follows is quiet, plain, and changes everything the story is
 about; it earns *more* bullets per row, not fewer. The measured 12x slope runs
 the wrong way for exactly this reason.
@@ -139,19 +139,19 @@ the wrong way for exactly this reason.
 
 ## What this does to the arithmetic
 
-At panel granularity the index has no natural size — it tracks how vividly the
+At panel granularity the index has no natural size â€” it tracks how vividly the
 prose is written, which is why it drifted. At story-flow granularity it tracks
 the story, and a frame budget becomes meaningful:
 
 | | live run | this grain |
 |---|---|---|
-| `r0011`–`r0129` | ~35 bullets | 9 bullets |
+| `r0011`â€“`r0129` | ~35 bullets | 9 bullets |
 | rows per bullet | ~3.4 | ~13 |
-| whole episode (1,503 rows) | 80 (and drifting) | roughly 40–60 |
+| whole episode (1,503 rows) | 80 (and drifting) | roughly 40â€“60 |
 
-`budget.py` derives 38–50 story events from a 150-frame job and 100–133 from a
+`budget.py` derives 38â€“50 story events from a 150-frame job and 100â€“133 from a
 400-frame one. **The lower band matches this grain exactly.** The upper band
-asks for 11 rows per bullet, which is still this granularity — so the
+asks for 11 rows per bullet, which is still this granularity â€” so the
 arithmetic holds at both ends. What it will not survive is a return to
 panel-level bullets, which would blow through any cap by an order of magnitude
 and call it thoroughness.

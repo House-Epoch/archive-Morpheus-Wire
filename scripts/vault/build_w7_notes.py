@@ -13,7 +13,7 @@ VAULT = pathlib.Path(
 sys.path.insert(0, str(ROOT))
 
 from storyatom.waves.spec import AGENTS, PATCH_TARGETS, PATCH_FIELDS
-from storyatom.context import working_set
+from storyatom.context import registries, working_set
 from storyatom.agents import roles
 
 COMMIT = "8c30b5d"
@@ -56,12 +56,21 @@ SEG_ROWS_HEAD = (
     "|---|---|---|---|\n"
 )
 
-WAVE1 = "`aes_` · `vis_` · `cul_` · `spc_`"
-WAVE2 = "`cast_` · `age_` · `xtr_` · `crd_` · `loc_` · `subloc_` · `prop_` · `mode_`"
+def nslist(prefixes) -> str:
+    """A namespace list read off `context.registries`, never transcribed.
+
+    The wave-1 line used to be typed out and it said four namespaces from the day
+    `syn_` made it five. These are now the same tuples `wave_registries` iterates.
+    """
+    return " · ".join(f"`{p}`" for p in prefixes)
+
+
+WAVE1 = nslist(registries.WAVE_1_PREFIXES)
+WAVE2 = nslist(registries.WAVE_2_PREFIXES)
 DIALOGUE = "`dlg_` then `dlgx_`, as **two blocks, never one list**"
-LENSES = ("`chr_` · `lane_` · `rel_` · `fac_` · `nar_` · `ke_` · `cfl_` · `thm_` · `lore_`, "
-          "then wave 3.5's `arc_` · `vw_` · `mov_` · `state_`")
-CUT = "`scene_` · `cut_` · `page_` · `beat_` · `evt_` · `panel_`"
+LENSES = (f"{nslist(registries.WAVE_3_PREFIXES)}, "
+          f"then wave 3.5's {nslist(registries.WAVE_3_5_PREFIXES)}")
+CUT = nslist(registries.CUT_PREFIXES)
 
 # What each wave-7 role prompt does with the dialogue extract in its own table.
 DIALOGUE_NOTE = {
@@ -79,10 +88,6 @@ DIALOGUE_NOTE = {
         "so the material is described but the segment is not: it arrives **before** segment 5, "
         "at 4.5, as two blocks that are never merged. That matters for this lens more than for "
         "the others, because `dlg_` and `dlgx_` are two of its five load-bearing inputs.",
-    "state_tracker_agent":
-        "This prompt names it nowhere at all — its row 5 is *`state_` in full, `chrono_index`, "
-        "`mov_`*. `dlg_` and `dlgx_` arrive anyway, in their own segment, above the lens "
-        "registries; neither is load-bearing for this lens.",
 }
 
 
@@ -110,7 +115,7 @@ def segment_table(agent: str, seg9: str, ask_note: str) -> str:
     )
     rows = [
         ("1.0", "`SEG_SYSTEM` — the generic system framing", "**yes**, and it is the *system* turn — segments 2 onward are the user turn",
-         "`GENERIC_SYSTEM`, byte-identical for all twenty-nine agents. **Authored** — see [[The Payload — What Every Agent Is Handed]] §2."),
+         "`GENERIC_SYSTEM`, byte-identical for all thirty agents. **Authored** — see [[The Payload — What Every Agent Is Handed]] §2."),
         ("2.0", "`SEG_SOURCE` — the normalized source", "**yes**", source_cell),
         ("2.5", "`SEG_POLICY` — the resolved run policy", "**yes**",
          "`RunPolicy.directive_block(source_rows=…)` — scope, freedom tier, bands, grain, frame budget. Byte-identical for every agent in the run. **Authored** — [[The Payload — What Every Agent Is Handed]] §3."),
@@ -196,7 +201,7 @@ tags: [story-atom/v1.5, prompts, agent/{agent}, wave/7]
 > The **operational** note for `{agent}`: exactly what this agent is handed on a real call,
 > with every authored word of it reproduced verbatim. Why it is shaped this way is a
 > different document — [[Story Atom v1.5/{agent}|{agent} (design note)]].
-> Everything `{agent}` shares with the other twenty-eight agents is documented once, in
+> Everything `{agent}` shares with the other thirty agents is documented once, in
 > [[The Payload — What Every Agent Is Handed]]; this note carries only what is its own.
 > Read off `agent_prompts/roles/{agent}.md`, `agent_prompts/examples/{agent}.json`,
 > `storyatom/waves/spec.py` and a **real assembled payload**, at commit `{COMMIT}`.
@@ -329,7 +334,7 @@ NOTES = {}
 
 NOTES["atmosphere_agent"] = wave7_note(
     "atmosphere_agent",
-    blurb="""`atmosphere_agent` is one of the four wave-7 frame lenses. It runs once per chunk — one
+    blurb="""`atmosphere_agent` is one of the three wave-7 frame lenses. It runs once per chunk — one
 `scene_` under film, one `page_` under comic, one `cut_` under trailer — and it answers what
 physical condition that chunk is happening under and how the condition bends the look. It
 mints nothing: it patches `light` and `weather` onto the `frame_` nodes `frame_agent`
@@ -363,12 +368,12 @@ agent whose `namespaces` is empty, and this agent's is. **Artifact** (per-call).
 `scene_condition` and `progression` are keys **inside** `value` — a patch naming one of them
 as its `field` is refused and nothing is written. The chunk-level block rides under a `chunk`
 key inside the value, on the chunk's **first** frame.""",
-    upstream="""`frame_agent` (wave 6, `frame_` — the nodes this lens patches; *owed*,
-its note is being rewritten) · [[prompts/aesthetic_agent|aesthetic_agent]] (`aes_`, and its
+    upstream="""[[prompts/frame_agent|frame_agent]] (wave 6, `frame_` — the nodes this lens
+patches) · [[prompts/aesthetic_agent|aesthetic_agent]] (`aes_`, and its
 `restraint` field is the one this lens is warned it will drift from) ·
 [[prompts/visuals_agent|visuals_agent]] (`vis_` — the palette **roles** that make
-`palette_shift` writable at all) · `chrono_agent` (`chr_` — the only
-thing in the payload that says what hour it is; *owed*).""",
+`palette_shift` writable at all) · [[prompts/chrono_agent|chrono_agent]] (`chr_` — the only
+thing in the payload that says what hour it is).""",
     downstream="""**Nothing.** Wave 8 is the mechanical package and dispatches no agents, so a wave-7 patch is
 read by the renderer and the wiki and by no further lens.""",
     extra="""
@@ -385,7 +390,7 @@ read by the renderer and the wiki and by no further lens.""",
 
 NOTES["blocking_agent"] = wave7_note(
     "blocking_agent",
-    blurb="""`blocking_agent` is one of the four wave-7 frame lenses. It runs once per chunk — one
+    blurb="""`blocking_agent` is one of the three wave-7 frame lenses. It runs once per chunk — one
 `scene_` under film, one `page_` under comic, one `cut_` under trailer — and it says where
 every body and every object in that chunk's frames stands, how it is posed, and how it sits
 against the others and against the place. It mints nothing: it patches `position` (per frame)
@@ -420,7 +425,7 @@ id-space tail — `_id_space` returns `""` where `spec.namespaces` is empty. **A
 `staging`, `mark` and `bearings` are keys **inside** `value` — naming one of them as `field`
 is refused and nothing is written. The mandate at segment 8 states both facts independently
 of the role prompt, because it is composed from the spec row rather than read from a file.""",
-    upstream="""`frame_agent` (wave 6, `frame_` — the nodes it patches; *owed*) ·
+    upstream="""[[prompts/frame_agent|frame_agent]] (wave 6, `frame_` — the nodes it patches) ·
 [[prompts/movement_action_agent|movement_action_agent]] (`mov_` — the motion each instant is an
 instant *of*, and this lens's strongest evidence) · [[prompts/location_agent|location_agent]]
 (`loc_` **and `subloc_`**, and their wraps — the sub-location is what says a room contains
@@ -439,7 +444,7 @@ anything, and it was the one load-bearing input missing from the spec row until 
 
 NOTES["sfx_agent"] = wave7_note(
     "sfx_agent",
-    blurb="""`sfx_agent` is one of the four wave-7 frame lenses. It runs once per chunk — one `scene_`
+    blurb="""`sfx_agent` is one of the three wave-7 frame lenses. It runs once per chunk — one `scene_`
 under film, one `page_` under comic, one `cut_` under trailer — and it answers what that chunk
 is *heard* as: the bed under it, the effects in it, how the voices land, and where the sound
 stops. It mints nothing: it patches the single field `sound` onto `frame_` nodes.
@@ -468,7 +473,7 @@ id-space tail — `spec.namespaces` is empty. **Artifact** (per-call).""",
 `progression` and `signature` are keys **inside** `value` — naming one of them as `field` is
 refused. The chunk-level block rides under a `chunk` key inside the `sound` value, on the
 chunk's first frame.""",
-    upstream="""`frame_agent` (wave 6, `frame_` — the nodes it patches; *owed*) ·
+    upstream="""[[prompts/frame_agent|frame_agent]] (wave 6, `frame_` — the nodes it patches) ·
 [[prompts/movement_action_agent|movement_action_agent]] (`mov_` — where nearly every effect
 comes from) · [[prompts/dialogue_agent|dialogue_agent]] (`dlg_`, with `delivery`, which
 `voice_treatment` elaborates and never overrules) · [[prompts/dlgx_agent|dlgx_agent]] (`dlgx_`
@@ -477,55 +482,6 @@ comes from) · [[prompts/dialogue_agent|dialogue_agent]] (`dlg_`, with `delivery
     downstream="""**Nothing.** Wave 8 is the mechanical package and dispatches no agents.""",
 )
 
-NOTES["state_tracker_agent"] = wave7_note(
-    "state_tracker_agent",
-    blurb="""`state_tracker_agent` is one of the four wave-7 frame lenses, and the only one in the whole
-system whose calls do **not** run in parallel with each other. It runs once per chunk — one
-`scene_` under film, one `page_` under comic, one `cut_` under trailer — and it answers which
-`state_` every subject is in and which `mode_` every prop is in, across that chunk's frames in
-**delivery order**. It mints nothing: it patches the single field `state` onto `frame_` nodes.
-
-`states_agent` authored the appearances at 3.5 and `prop_agent` authored the modes at wave 2;
-this lens decides *which one is true where*. Its `chunk_handoff` is `exit_state` — the previous
-chunk's closing value of **its own field**, which is a predecessor *call's* answer rather than
-an earlier wave's material — so `runs_chained` is True and the runner sends its calls one at a
-time, in chunk order. That serialisation is the price of the only continuity in the piece that
-survives a cut.""",
-    seg9="""`# YOUR SLICE` carrying, in this order: the chunk node · `## THIS CHUNK'S FRAMES — N, in
-delivery order`, each **as `frame_agent` composed it** with all six wave-7 fields withheld ·
-`## YOUR WORKING SET`, the `state_`, `mode_`, `mov_` and `chr_` ids resolved · `## NAMED AND
-NOT DECLARED` where any resolve to nothing · **`## THE CHUNK BEFORE YOURS — <chunk>, its last
-frame`**, rendered last. On that boundary frame **five** fields are withheld and one is kept:
-*`Its \\`state\\` is the closing state you inherit — written by the call for <chunk>, which has
-already returned. Your calls run in chunk order, one after another, so this is the real handoff
-and not a placeholder.`* On the first chunk the block reads `## THE CHUNK BEFORE YOURS — none`.
-**Artifact**, per-call.""",
-    ask_note="""`# THE ASK` over one line: *Your subject for this call is `<chunk>`, in the slice above…* No
-id-space tail — `spec.namespaces` is empty. **Artifact** (per-call).""",
-    emits="""**Patches only. No nodes, no ids, no namespace.**
-
-| | |
-|---|---|
-| Field it owns | `state`, and nothing else — one patch per frame |
-| Legal patch target | a `frame_` node listed in its slice. Never the `scene_` / `page_` / `cut_` |
-| Ids it may mint | **none**. It has no prefix — every `cast_`, `age_`, `state_`, `prop_` and `mode_` id it writes was declared upstream, and it only says which of them hold in which frame |
-
-`subject_states`, `prop_states`, `carried`, `entry_states`, `changes`, `exit_states` and
-`continuity_from` are keys **inside** `value` — naming one of them as `field` is refused. The
-chunk-level block rides under a `chunk` key inside the value on the chunk's **first** frame,
-**except `exit_states`**, which goes on its **last** frame, because that is the frame the next
-chunk actually inherits from. A chunk that omits `exit_states` has cut the chain.""",
-    upstream="""`frame_agent` (wave 6, `frame_`, and their **delivery order**, which is
-the whole reason this wave exists; *owed*) · [[prompts/states_agent|states_agent]] (`state_`,
-with each state's `cause`) · [[prompts/prop_agent|prop_agent]] (`mode_`) ·
-[[prompts/movement_action_agent|movement_action_agent]] (`mov_`) ·
-`chrono_agent` (`chr_` — `mov_` and `chr_` are the only two things that
-can license a change mid-chunk, and `chr_` was the one input the role prompt required and the
-spec row did not name until it was added; *owed*) · **and itself, one chunk back.**""",
-    downstream="""**Itself, on the next chunk** — the `state` this call writes on its last frame is assembled into
-the next call's segment 9. Nothing else: wave 8 is the mechanical package and dispatches no
-agents.""",
-)
 
 # --------------------------------------------------------------------------- #
 # assistant_agent — the half-row

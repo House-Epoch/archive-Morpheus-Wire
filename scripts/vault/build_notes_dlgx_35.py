@@ -218,7 +218,7 @@ the motion covers.
 
 Downstream, `mov_` is the most widely read namespace this note-set covers: `scene_agent`,
 `cuts_agent` and `page_agent` at wave 4, `beat_agent` and `panel_agent` at 5, `frame_agent` at 6,
-and `blocking_agent`, `sfx_agent` and `state_tracker_agent` at 7.""",
+and `blocking_agent`, `sfx_agent` and the appearance walk (P10).""",
     "states_agent": """`states_agent` mints in **`state_` and nowhere else**. `state_` is owned by `cast_` and named
 for the **moment**, never the garment: `state_ren_comes_in_from_rain`, not `state_ren_oilskin` and
 never `state_ren_2`. The owner segment is copied off the parent's declared `cid` exactly as
@@ -234,7 +234,7 @@ are no parallel calls.
 — the list is fixed by `cast_agent` at wave 2 and an appearance cast did not name is a gap to
 report, not an id to mint.
 
-Downstream, `state_` is load-bearing for `frame_agent` at 6 and `state_tracker_agent` at 7.
+Downstream, `state_` is load-bearing for `frame_agent` at 6 and the appearance walk (P10).
 `arc_agent` points at `state_` ids in `states_crossed[]` from the call running beside this one,
 constructing them from the names `cast_agent` declared rather than reading this registry.""",
 }
@@ -629,7 +629,7 @@ aliases: ["{agent} prompt"]
 > exactly which run-produced registries arrive in which segment. It reproduces no artifact,
 > because an artifact changes every run.
 > The **design** note — why the agent is shaped this way — is {link_design(agent)}.
-> Everything shared with the other twenty-nine agents is
+> Everything shared with the other thirty agents is
 > [[The Payload — What Every Agent Is Handed]].
 
 > [!info] Provenance

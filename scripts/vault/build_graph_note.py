@@ -11,11 +11,17 @@ diagram that is wrong within a week.
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 
-from storyatom import canon
-from storyatom.graph import derive
-from storyatom.waves import spec as S
+# Run from anywhere. The other seven generators do this too; this one was written
+# against a shell that already had PYTHONPATH set, so it worked when I ran it and
+# died on `import storyatom` for anyone else.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from storyatom import canon  # noqa: E402
+from storyatom.graph import derive  # noqa: E402
+from storyatom.waves import spec as S  # noqa: E402
 
 VAULT = Path(
     r"C:\Users\thriv\Documents\Project Box\0.creation engine"
@@ -78,13 +84,13 @@ def section_tree() -> str:
         "",
         "```mermaid",
         "graph TD",
-        "  SRC[source · r0001..rNNNN] --> CHR[chr_ · the motion]",
-        "  CHR --> SCENE[scene_ · film]",
-        "  CHR --> PAGE[page_ · comic]",
-        "  CHR --> CUT[cut_ · trailer]",
-        "  SCENE --> BEAT[beat_ · the grain, per scene]",
-        "  BEAT --> EVT[evt_]",
-        "  EVT --> FRAME[frame_ · one picture per beat]",
+        "  SRC[source · r0001..rNNNN] --> CHR[chr_ · progress points]",
+        "  CHR --> SCENE[scene_ · film hub]",
+        "  CHR --> PAGE[page_ · comic hub]",
+        "  CHR --> CUT[cut_ · trailer hub]",
+        "  SCENE --> BEAT[beat_ · grain per scene]",
+        "  BEAT --> EVT[evt_ · happenings]",
+        "  EVT --> FRAME[frame_ · picture of evt]",
         "  PAGE --> PANEL[panel_ · the drawn picture]",
         "  CUT --> SHOT[shots]",
         "  FRAME --> W7{{wave 7 · position · light · sound}}",
@@ -92,10 +98,9 @@ def section_tree() -> str:
         "  SHOT --> W7",
         "```",
         "",
-        "**The comic has no `frame_`.** A `panel_` is the picture, and wave 7 lands on it. The",
-        "live run built both — 47 panels and 50 frames — and every wave-7 field went to the",
-        "frames, so the panels, which *are* the comic, carried none of it. See",
-        "[[Plan of Execution]] §1.",
+        "**Comic tree — DECIDED vs as-built.** **DECIDED:** no `frame_`; `panel_` is the",
+        "picture; wave 7 lands on panels ([[Plan of Execution]] §1). **As-built:** code may",
+        "still mint `frame_` under comic until that delta ships. See [[Vault Alignment]].",
         "",
     ]
     return "\n".join(out)
@@ -139,11 +144,19 @@ def section_edges() -> str:
         by_src.setdefault(p.prefix, []).append(p)
 
     out = [
-        "## 3 · Every edge",
+        "## 3 · Every edge (declared pointers only)",
         "",
-        f"{len(derive.POINTERS)} declared pointers. An agent writes a field naming another",
-        "node; `graph.derive` materialises that as an edge, marked derived, writing only what",
-        "is absent — **an agent's own edge always wins, and a second run writes nothing.**",
+        f"{len(derive.POINTERS)} declared pointers from `graph.derive.POINTERS`. An agent",
+        "writes a field naming another node; `graph.derive` materialises that as an edge,",
+        "marked derived, writing only what is absent — **an agent's own edge always wins,",
+        "and a second run writes nothing.**",
+        "",
+        "> [!important] Mode A dialogue",
+        "> The **authoritative** speech binding is `chr_.dialogue` → `delivers` → `dlg_`",
+        "> (chrono claims at wave 3). Scene/page/cut may still *declare* a `dialogue`",
+        "> pointer in this table for legacy derives, but the hub **must not re-claim**",
+        "> lines — beats place from `chr_.dialogue[]` only. See",
+        "> [[Ratified Decisions v1.5]] §17 · [[Vault Alignment]] §1b.",
         "",
         "`reverse` marks the pointers whose sentence runs the other way: `cast_present` on a",
         "scene means *`cast_lyra` appears_in `scene_0005`*, not the reverse. The declaring node",
@@ -233,10 +246,23 @@ def main() -> None:
         "The whole node graph: what exists, what points at what, and the shape it makes.",
         "",
         f"*Generated from the code by `scripts/vault/build_graph_note.py` at commit `{head()}`.*",
-        "*Do not hand-edit — re-run the generator.*",
+        "*Do not hand-edit — re-run the generator after namespace / POINTERS / roster changes.*",
         "",
-        "Related: [[Plan of Execution]] · [[Canon and Naming v1.5]] ·",
-        "[[Architecture v1.5]] · [[Agent Roster v1.5]] · [[prompts/Prompts Index|Prompts Index]]",
+        "Related: [[Northstar Authority]] · [[Edge Catalog]] · [[Node Field Contract]] ·",
+        "[[Load-Bearing Matrix]] · [[The Spine — Motion to Picture]] · [[The Graph Package]] ·",
+        "[[Vault Alignment]] · [[Canon and Naming v1.5]] · [[Architecture v1.5]] ·",
+        "[[Agent Roster v1.5]] · [[prompts/Prompts Index|Prompts Index]]",
+        "",
+        "> [!note] What this file is — and is not",
+        "> **This inventory is regenerated from code:** `canon.NAMESPACES` (every prefix),",
+        "> `graph.derive.POINTERS` (every declared field→edge), `waves.spec` + `policy.SCOPES`",
+        "> (tree). It is the **as-built pointer graph**.",
+        ">",
+        "> **Full node fields** (required vs optional prose keys like `line`, `extent`,",
+        "> `act_position`, `intent`) live in [[Node Field Contract]] — not here.",
+        "> **Edge *law* and pack walks** live in [[Edge Catalog]].",
+        "> **Dialogue mode A** (`chr_.dialogue[]` only claim path): [[Vault Alignment]] §1b ·",
+        "> [[Ratified Decisions v1.5]] §17.",
         "",
         "---",
         "",

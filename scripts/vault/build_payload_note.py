@@ -11,8 +11,39 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 from storyatom import policy as P
 from storyatom.context import assembly as A
+from storyatom.context import registries as RG
 from storyatom.context.standing import GENERIC_SYSTEM, STANDING_INSTRUCTION
 from storyatom.agents import roles
+from storyatom.waves.spec import AGENTS
+
+# The namespace lists in §1 used to be typed out, and they said four wave-1
+# namespaces from the day `syn_` made it five. They are now read off the same
+# tuples `registries.wave_registries` iterates, so a prefix added to
+# `canon._TABLE` reaches this note on the next regeneration.
+def nslist(prefixes, sep=" "):
+    return sep.join("`%s`" % p for p in prefixes)
+
+NS_W1 = nslist(RG.WAVE_1_PREFIXES)
+NS_W2 = nslist(RG.WAVE_2_PREFIXES)
+NS_W3 = nslist(RG.WAVE_3_PREFIXES)
+NS_W35 = nslist(RG.WAVE_3_5_PREFIXES)
+# The counts spelled out in the prose below. They are words rather than numbers
+# because this note is read, not queried — but a word cannot be derived, so the
+# figures it stands for are asserted here instead. A spec that grows past these
+# stops the build with the sentence to change, rather than shipping a note that
+# says twenty-six where thirty is true. That is exactly how "twenty-six
+# per-agent prompt notes" and "all four wave-1 namespaces" survived three
+# regenerations.
+N_SPEC = len(AGENTS)                       # agents with a row in waves/spec.py
+N_NOTES = N_SPEC + 1                       # + assistant_agent, which has no row
+_EXPECT = {"spec": 29, "notes": 30, "wave1": 5}
+_ACTUAL = {"spec": N_SPEC, "notes": N_NOTES, "wave1": len(RG.WAVE_1_PREFIXES)}
+if _ACTUAL != _EXPECT:
+    raise SystemExit(
+        f"build_payload_note.py spells its counts out in words and they are now "
+        f"wrong: expected {_EXPECT}, code says {_ACTUAL}. Update the spelled "
+        f"figures in sections 1, 3, 4, 5, 6 and Related, then update _EXPECT."
+    )
 
 ROWS = 1503
 OUTDIR = r"C:\Users\thriv\Documents\Project Box\0.creation engine\Creation Engine\06_planning\Story Atom v1.5\prompts"
@@ -82,7 +113,7 @@ tags: [story-atom/v1.5, prompts, payload]
 Every call Story Atom v1.5 makes is thirteen numbered segments in one fixed order. Some of
 those segments were **written by a person** and are the same on every run; the rest are
 **artifacts** a run produced. This note carries the authored half **verbatim**, once, so the
-twenty-six per-agent prompt notes in this folder can link here instead of repeating it.
+thirty per-agent prompt notes in this folder can link here instead of repeating it.
 
 Start here, then go to the agent: [[Prompts Index]] is the table of all thirty.
 
@@ -122,20 +153,20 @@ it is not a label, it is part of the identity of the segment.
 
 | # | Constant | `Segment.name` | What it is | Authored or artifact | `varies_by` |
 |---|---|---|---|---|---|
-| 1.0 | `SEG_SYSTEM` | generic system framing | The only thing in the **system** message. Says there is a pipeline, says the segment order, says nothing about this agent. | **Authored** — [[#2 · Segment 1 verbatim\|§2]] | `never` |
+| 1.0 | `SEG_SYSTEM` | generic system framing | The only thing in the **system** message. Says there is a pipeline, says the segment order, says nothing about this agent. | **Authored** — [[#2 · Segment 1 verbatim\\|§2]] | `never` |
 | 2.0 | `SEG_SOURCE` | normalized source | The whole coordinate-normalised grid, every row addressable as `r0412`, spans as `r0412c04-r0412c37`. Whole, at every wave, for every agent. | *Artifact* | `project` |
-| 2.5 | `SEG_POLICY` | resolved run policy | Freedom × scope × source size × frame budget, resolved. Byte-identical for all twenty-nine agents. | **Authored** — [[#3 · Segment 2.5 verbatim — the resolved run policy\|§3]] | `project` |
-| 3.0 | `SEG_WAVE1` | wave-1 registries | `aes_` `vis_` `cul_` `spc_`, complete. | *Artifact* | `wave` |
-| 4.0 | `SEG_WAVE2` | wave-2 registries | `cast_` `age_` `xtr_` `crd_` `loc_` `subloc_` `prop_` `mode_`, complete. | *Artifact* | `wave` |
+| 2.5 | `SEG_POLICY` | resolved run policy | Freedom × scope × source size × frame budget, resolved. Byte-identical for all thirty agents. | **Authored** — [[#3 · Segment 2.5 verbatim — the resolved run policy\\|§3]] | `project` |
+| 3.0 | `SEG_WAVE1` | wave-1 registries | %s, complete. | *Artifact* | `wave` |
+| 4.0 | `SEG_WAVE2` | wave-2 registries | %s, complete. | *Artifact* | `wave` |
 | 4.5 | `SEG_DIALOGUE` | `dialogue_extract` | `dlg_`, and `dlgx_` from wave 3.5 on. Two registries, never merged. "4b" in [[Context Assembly v1.5]] §1. | *Artifact* | `wave` |
-| 5.0 | `SEG_LENSES` | wave-3 registries | `chr_` `lane_` `rel_` `fac_` `nar_` `ke_` `cfl_` `thm_` `lore_`, and the 3.5 cross-reading. | *Artifact* | `wave` |
+| 5.0 | `SEG_LENSES` | wave-3 registries | %s, and the 3.5 cross-reading. | *Artifact* | `wave` |
 | 6.0 | `SEG_CUT` | the cut so far | The wave-4/5 containers already authored — `scene_`/`page_`/`cut_`, `beat_`/`panel_`, `evt_`. **Never `frame_`.** | *Artifact* | `wave` |
-| 7.0 | `SEG_ROLE` | role prompt | **In the user turn, never the system one.** Four pieces: the role file, the scope overlay, the freedom directive, the standing instruction. | **Authored** — [[#4 · Segment 7 — the two pieces every agent shares\|§4]] + per-agent note | `agent` |
-| 8.0 | `SEG_MANDATE` | output mandate | The JSON envelope, composed from the agent's own spec row, with its worked example fenced on the end. | **Authored** — [[#5 · Segment 8 verbatim — the output mandate\|§5]] | `agent` |
+| 7.0 | `SEG_ROLE` | role prompt | **In the user turn, never the system one.** Four pieces: the role file, the scope overlay, the freedom directive, the standing instruction. | **Authored** — [[#4 · Segment 7 — the two pieces every agent shares\\|§4]] + per-agent note | `agent` |
+| 8.0 | `SEG_MANDATE` | output mandate | The JSON envelope, composed from the agent's own spec row, with its worked example fenced on the end. | **Authored** — [[#5 · Segment 8 verbatim — the output mandate\\|§5]] | `agent` |
 | 9.0 | `SEG_SLICE` | the slice | What *this call* is about: one `loc_`, one exchange, one scene's frames. Omitted entirely when empty. | *Artifact* | `call` |
-| 9.5 | `SEG_ANCHOR` | role anchor | Segment 7 in three lines, in the recency slot. Derived from segment 7, never written. | **Authored (derived)** — [[#6 · Segments 9.5 and 10 verbatim\|§6]] | `agent` |
-| 10.0 | `SEG_ASK` | the ask | One line: what this call owns and that there is no second one. | **Authored** — [[#6 · Segments 9.5 and 10 verbatim\|§6]] | `call` |
-""")
+| 9.5 | `SEG_ANCHOR` | role anchor | Segment 7 in three lines, in the recency slot. Derived from segment 7, never written. | **Authored (derived)** — [[#6 · Segments 9.5 and 10 verbatim\\|§6]] | `agent` |
+| 10.0 | `SEG_ASK` | the ask | One line: what this call owns and that there is no second one. | **Authored** — [[#6 · Segments 9.5 and 10 verbatim\\|§6]] | `call` |
+""" % (NS_W1, NS_W2, NS_W3))
 
 w("""
 Three properties of this table are load-bearing and each of them is a thing somebody would
@@ -148,7 +179,7 @@ works while it stays byte-identical for every agent in the system.
 
 **The run policy is 2.5 and the anchor is 9.5, and both are about where a sentence lands.**
 The resolved policy is composed from the freedom tier, the scope and the source size and
-from nothing about the agent — so it used to be twenty-nine uncached copies of one string
+from nothing about the agent — so it used to be one uncached copy of one string per agent,
 appended to segment 7, sitting *after* the role prompt's failure-mode section, in the
 recency slot, where it contradicts about eleven role prompts outright. At 2.5 it is read
 once, as run framing, inside the shared region. Segment 9.5 is what fills the slot it left.
@@ -183,7 +214,7 @@ w("""
 ## 2 · Segment 1 verbatim
 
 `storyatom/context/standing.py` · `GENERIC_SYSTEM`. This is the **entire** system message,
-for every one of the twenty-nine agents, on every call. Nothing agent-specific and nothing
+for every one of the thirty agents, on every call. Nothing agent-specific and nothing
 project-specific may ever be added to it — that is the moment the shared prefix dies.
 
 """ + fence(GENERIC_SYSTEM) + """
@@ -344,7 +375,7 @@ this order:
    job at a different size. Verbatim in the agent's own note. [[Prompts Index]] has the
    column saying who has one.
 3. **`agent_prompts/creative/<tier>.md`** — the freedom tier's own directive text. Per tier,
-   **identical for every agent**, so it is below rather than repeated twenty-six times.
+   **identical for every agent**, so it is below rather than repeated thirty times.
    Omitted rather than replaced when the file is absent, because segment 2.5 already carries
    the tier's directive, failure mode, prevention and dialogue permissions.
 4. **The standing instruction** — identical for every agent in the system, and it closes the
@@ -465,7 +496,7 @@ The other three differ from that text in exactly the field names:
 
 | lens | `patches_field` | renders as |
 |---|---|---|""")
-for lens in ("blocking_agent", "atmosphere_agent", "sfx_agent", "state_tracker_agent"):
+for lens in ("blocking_agent", "atmosphere_agent", "sfx_agent"):
     from storyatom.waves.spec import AGENTS
     spec = AGENTS[lens]
     fields = ", ".join("`%s`" % f for f in spec.patch_fields)
@@ -484,7 +515,8 @@ now, so a write there moves that prefix underneath calls already in flight and s
 ### 5.4 The worked example, fenced on the end
 
 `_with_example` appends `agent_prompts/examples/<agent>.json` **verbatim, not re-serialised**,
-under a heading it composes. All twenty-nine agents have one. What is checked is that it
+under a heading it composes. All thirty agents with a row in `waves/spec.py` have one;
+`assistant_agent` has no row and no example. What is checked is that it
 parses; a file that does not is a `MalformedExample` naming the path, raised before the call
 is billed rather than after a cheap model has been taught malformed JSON four hundred times.
 
@@ -675,7 +707,7 @@ sibling chunk still in flight is about to hash — which is why the patch mandat
 name.
 """)
 
-w("""
+w(f"""
 ---
 
 ## 8 · The artifacts, named and not reproduced
@@ -694,10 +726,10 @@ see the arcs its own earlier calls just wrote.
 | # | segment | what arrives | segment appears |
 |---|---|---|---|
 | 2.0 | `SEG_SOURCE` | The whole normalised grid, under a header naming the row count and the addressing scheme. Whole for every agent at every wave — an agent with a trimmed source would be an agent with its own prefix, paying full price to see less. | always |
-| 3.0 | `SEG_WAVE1` | `aes_` `vis_` `cul_` `spc_` | past wave 1 |
-| 4.0 | `SEG_WAVE2` | `cast_` `age_` `xtr_` `crd_` `loc_` `subloc_` `prop_` `mode_` | past wave 2 |
+| 3.0 | `SEG_WAVE1` | {NS_W1} | past wave 1 |
+| 4.0 | `SEG_WAVE2` | {NS_W2} | past wave 2 |
 | 4.5 | `SEG_DIALOGUE` | **Two registries, never one list.** `dlg_` — what the source said — from wave 3 on; `dlgx_` — what wave 3.2 authored — from wave 3.5 on, so `dlgx_agent` does not read its own. Merging them is the one thing that would make the second namespace pointless: a coverage read over a merged list counts invented lines as source coverage, and a `STRICT` run could no longer be checked by reading whether a namespace that should be empty is empty. | past wave 2.5 |
-| 5.0 | `SEG_LENSES` | `chr_` `lane_` `rel_` `fac_` `nar_` `ke_` `cfl_` `thm_` `lore_`; then `arc_` `vw_` `mov_` `state_` from wave 4 on. §1 gives 3.5 no segment of its own and the index is unchanged, so nothing that reads a segment by number is affected. | past wave 3 |
+| 5.0 | `SEG_LENSES` | {NS_W3}; then {NS_W35} from wave 4 on. §1 gives 3.5 no segment of its own and the index is unchanged, so nothing that reads a segment by number is affected. | past wave 3 |
 | 6.0 | `SEG_CUT` | the authored containers so far — `scene_`/`page_`/`cut_` from wave 5 on, `beat_`/`panel_`/`evt_` from wave 6 on. **`frame_` is deliberately not among them**: a full frame registry in the shared prefix would be the largest object in the system repeated on every call, and wave 7 is asked for *the chunk's* frames, in the slice. | past wave 4 |
 | 9.0 | `SEG_SLICE` | Whatever the caller was told to carry, under `# YOUR SLICE`. Plus, for wave 5 on a budgeted film run, the beat allowance block. | fan-out calls |
 

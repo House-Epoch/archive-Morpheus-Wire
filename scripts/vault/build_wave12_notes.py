@@ -34,8 +34,8 @@ PROMPTS = roles.default_prompts()
 SCOPES = ["full-feature", "feature-length", "short-film", "comic", "trailer"]
 TIERS = ["strict", "balanced", "creative"]
 
-MINE = ["aesthetic_agent", "visuals_agent", "cultures_agent", "species_agent",
-        "cast_agent", "location_agent", "prop_agent"]
+MINE = ["synopsis_agent", "aesthetic_agent", "visuals_agent", "cultures_agent",
+        "species_agent", "cast_agent", "location_agent", "prop_agent"]
 
 
 def fence(text: str) -> str:
@@ -131,29 +131,50 @@ AUTHORED = {1.0, 2.5, 7.0, 8.0, 9.5, 10.0}
 # --------------------------------------------------------------------------- #
 
 PURPOSE = {
+    "synopsis_agent": (
+        "Wave 1, and the **fifth** of the five parallel lenses reading nothing but the source "
+        "— the only one of them that is not a world-register lens. The other four answer a "
+        "question about the WORLD: the register, the executable spec, the way of living, the "
+        "body. This one answers a question about the **story**. It says what the piece *is* — "
+        "who it is with, what it is weighing, what changes, what the change costs, and what it "
+        "settles in when it stops. One call, no fan-out, exactly one node, `syn_main`.\n\n"
+        "**Nothing in this system knew what the story was until this lens existed.** "
+        "`chrono_agent` indexed 1,503 rows of a live source having never been told what the "
+        "piece was about, and `scene_agent` grouped those events into scenes without knowing "
+        "the shape it was grouping toward. The three lenses that do produce a reading — "
+        "`narrative_agent`, `thematic_agent`, `arc_agent` — all run at wave 3 or later. This "
+        "file is orientation read before the reading starts, not material.\n\n"
+        "**Its boundary is structural rather than instructed, and that is why it sits here.** "
+        "It carries no coordinate, no extent, no evidence and no id — at wave 1 there is no "
+        "registry to name and no `chr_` in existence — so it cannot be resolved against, joined "
+        "to or cited, and it therefore **cannot become a second index competing with chrono's**. "
+        "The one wave where a whole-piece reading can be written is the one wave where writing "
+        "it is physically incapable of doing that damage. Wave 1 is what enforces the rule; the "
+        "prohibitions in the prompt are the same rule said out loud."
+    ),
     "aesthetic_agent": (
-        "Wave 1, one of four parallel lenses reading nothing but the source. It answers "
+        "Wave 1, one of five parallel lenses reading nothing but the source. It answers "
         "**what look this piece is made in** — the register: the works it stands beside, the "
         "period it borrows its surfaces from, what a viewer would recognise it as in three "
         "seconds with the sound off. It names; `visuals_agent` specifies. One call, no fan-out, "
         "and it owns the `aes_` namespace outright."
     ),
     "visuals_agent": (
-        "Wave 1, one of four parallel lenses reading nothing but the source. It answers **what "
+        "Wave 1, one of five parallel lenses reading nothing but the source. It answers **what "
         "this piece looks like, stated concretely enough to render** — five named palette roles, "
         "contrast, light behaviour, texture, depth, and the one composition the piece keeps "
         "making. It is the executable half of the look, and it is blind to `aesthetic_agent`, "
         "which is writing the register beside it. One call, no fan-out, and it owns `vis_`."
     ),
     "cultures_agent": (
-        "Wave 1, one of four parallel lenses reading nothing but the source. It answers **what "
+        "Wave 1, one of five parallel lenses reading nothing but the source. It answers **what "
         "ways of living are expressed here** — dress registers in four closed slots across four "
         "closed occasions, plus food, ritual, craft, deference and taboo in free prose. It "
         "declares that an idiom exists and what it looks like; it never says who belongs to it. "
         "One call, no fan-out, and it owns `cul_`."
     ),
     "species_agent": (
-        "Wave 1, one of four parallel lenses reading nothing but the source. It answers **what "
+        "Wave 1, one of five parallel lenses reading nothing but the source. It answers **what "
         "kinds of being exist here and what their bodies are** — form, scale, capability, limit, "
         "sense and life stage, one entry per kind, human included. It writes the first of the "
         "only two descriptions of a body this pipeline permits; `cast_agent`'s `age_` is the "
@@ -186,6 +207,37 @@ PURPOSE = {
 }
 
 EMITS = {
+    "synopsis_agent": """**Exactly one node, and its id is always `syn_main`.**
+
+| | |
+|---|---|
+| Namespace | `syn_` — **named** form, and the name is a constant. `syn_the_last_fall`, `syn_ep1` and `syn_0001` are all wrong: the id is not a title and not a counter |
+| Emits | `nodes[]` — no patches, no roster |
+| Owner | the only minter in `syn_` |
+| Count | one, always. A constant id makes *is there exactly one?* a one-line check |
+
+Seven fields — `premise`, `follows`, `turns_on`, `changes`, `costs`, `ends_on`, `not_this` —
+and **the field list is the boundary made structural: no field here has a sequence as its
+honest answer.** Each asks a question a *state* answers, and a state cannot be put in order.
+The role prompt's own test is mechanical — read the fields back in a different order, and if
+any of them stops being true, a sequence was written.
+
+**Four things it does not emit, and every absence is the design.** No `evidence[]`, no
+`extent`, no `edges`, no `kind`. Coordinates are the universal join key in this system: a
+claim with a range on it can be resolved onto chrono's index, joined to, cited and argued
+with. A node with no coordinates **cannot be resolved against**, and therefore cannot compete
+with the index — which is the only reason a whole-piece reading is safe to put upstream of
+four lenses whose territory it brushes.
+
+There is also deliberately **no `attested/` tag**, unlike the other four wave-1 lenses.
+`attested` is a per-claim value and this node is one claim about the whole piece: `stated`
+would assert the source contains a synopsis, and `implied` would read the same on every run of
+every project.
+
+It mints in `syn_` and nowhere else — not `aes_`, not `vis_`, not `cul_`, not `spc_`, and not
+any prefix that appears later in the run. At wave 1 there is no other prefix in existence to
+mint into.""",
+
     "aesthetic_agent": """One `aes_` node per register, and in the ordinary case exactly one per piece.
 
 | | |
@@ -332,6 +384,7 @@ STATED_INPUTS = {
 
 # What the role prompt's own "What you are reading" table says, against what arrives.
 PROMPT_TABLE_GAP = {
+    "synopsis_agent": "1, 2, 7, 8, 10",
     "aesthetic_agent": "1, 2, 7, 8, 10",
     "visuals_agent": "1, 2, 7, 8, 10",
     "cultures_agent": "1, 2, 7, 8, 10",
@@ -364,10 +417,14 @@ def segment_note(agent: str, index: float, segs: dict) -> tuple[str, str]:
                     "has not been reached rather than printing an empty one, because "
                     '"`cul_`: nothing declared" to an agent running before `cultures_agent` '
                     "would say the cultures are empty rather than unread.")
-        return ("**yes**", "`aes_`, `vis_`, `cul_`, `spc_` — **all four**, complete, in that "
-                "order. Segment 3 is supplied by wave, not by this agent's `load_bearing` "
-                "column, so it carries the wave-1 namespaces this agent's column does not name "
-                "as well as the ones it does.")
+        # Read off `registries.WAVE_1_PREFIXES` rather than transcribed. The
+        # hand-typed version said "all four" and went wrong the day `syn_` was
+        # added to wave 1 — this cell now cannot disagree with the payload.
+        names = ", ".join(f"`{p}`" for p in registries.WAVE_1_PREFIXES)
+        return ("**yes**", f"{names} — **all {len(registries.WAVE_1_PREFIXES)}**, complete, "
+                "in that order. Segment 3 is supplied by wave, not by this agent's "
+                "`load_bearing` column, so it carries the wave-1 namespaces this agent's "
+                "column does not name as well as the ones it does.")
     if index == 4.0:
         return ("no", "wave-2 registries appear from wave 2.5 on. A registry carries only "
                 "namespaces minted by waves **strictly earlier** than this one, which is what "
@@ -376,7 +433,9 @@ def segment_note(agent: str, index: float, segs: dict) -> tuple[str, str]:
     if index == 4.5:
         return ("no", "the `dlg_` / `dlgx_` extract appears from wave 3 on.")
     if index == 5.0:
-        return ("no", "wave-3 and wave-3.5 registries appear from wave 4 on.")
+        return ("no", "the lens registries appear from wave **3.2** on — `_SEGMENTS` gives "
+                "this one `after = \"3\"`, and 3.2 is the first wave past it. The wave-3.5 "
+                "cross-reading rides in the same segment from wave 4 on.")
     if index == 6.0:
         return ("no", "the cut does not exist yet; `scene_`/`page_`/`cut_` and the wave-5 atoms "
                 "appear from wave 5 on.")
@@ -535,7 +594,7 @@ def build_note(agent: str) -> str:
             a(f"| `{prefix}` | `{ns.agent}` | {mark} |")
         a("")
         a("Two different questions, and it is worth keeping them apart. **`assembly.build` "
-          "supplies registries by wave**, so all four wave-1 namespaces are in segment 3 whatever "
+          "supplies registries by wave**, so all five wave-1 namespaces are in segment 3 whatever "
           "the column says. **`load_bearing` bounds the working-set join at segment 9**, and "
           "that join runs at waves 5, 6 and 7 only — so on this call the column selects nothing "
           "at all. It is documentation of what this agent depends on, not a filter on what it "
@@ -737,7 +796,7 @@ def build_note(agent: str) -> str:
       f"the way it is; this note is only what it is sent.")
     a("- [[The Payload — What Every Agent Is Handed]] — segments 1, 2.5, the shared halves of 7 "
       "and 8, 9.5 and 10, verbatim, once.")
-    a("- [[prompts/Prompts Index|Prompts Index]] — all thirty agents, one row each.")
+    a("- [[prompts/Prompts Index|Prompts Index]] — all thirty-one agents, one row each.")
     a("- [[Agent Roster v1.5]] · [[Context Assembly v1.5]] · [[Canon and Naming v1.5]] · "
       "[[Architecture v1.5]]")
     a("")

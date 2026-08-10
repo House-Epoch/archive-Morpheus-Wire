@@ -36,8 +36,8 @@ COMMIT = subprocess.run(
     capture_output=True, text=True, check=True,
 ).stdout.strip()
 
-MINE = ["dialogue_agent", "faction_agent", "lore_agent", "narrative_agent",
-        "relation_agent", "thematic_agent"]
+MINE = ["dialogue_agent", "chrono_agent", "faction_agent", "lore_agent",
+        "narrative_agent", "relation_agent", "thematic_agent"]
 
 PROMPTS = default_prompts()
 
@@ -56,6 +56,29 @@ BLURB = {
         "reproduce a line. That is also why it sits where it sits — its call is the "
         "one that warms the shared prefix the six wave-3 lenses read immediately "
         "after it."
+    ),
+    "chrono_agent": (
+        "One of the six blind lenses at wave 3, in one call over the whole source, "
+        "and the **only scope-sensitive agent in the first half of the pipeline**. It "
+        "answers what happens, in what order, on which thread of time — and it is the "
+        "one artifact in the system that carries two orders at once: position in the "
+        "list is source order, the lane tag plus `lane_seq` is story order.\n\n"
+        "It owns `chr_` and `lane_`, and its unit is **a thing that happened**, written "
+        "as a debrief line and never as a description of a picture. Twenty-nine rows of "
+        "dancing — the open circle, the crowd adopting them, the bad steps, the rescue, "
+        "the heel-tap, the collapse against the rail — are **one** bullet whose whole "
+        "`line` is `they dance`, extent `(r0028–r0056)`. Nothing is lost writing it that "
+        "way: every one of those moments is still at the coordinates, and "
+        "[[prompts/beat_agent|beat_agent]] at wave 5 is the wave that opens them out. "
+        "That one bullet is the clearest single illustration of the division of labour "
+        "in this system, and it is stated from the other side in beat's note.\n\n"
+        "**It has no cap.** No heading in its payload states a number of `chr_`, nothing "
+        "hands it one, and there is no floor and no ceiling. The budget binds one wave "
+        "down, per scene, on the agent that can see the whole of a scene while it spends "
+        "it. Three live runs of this page over a 1,503-row episode returned **22, 27 and "
+        "18** events — against 6–288 across eight runs of the predecessor prompt, which "
+        "is the spread an uncapped agent produces when it goes looking for a cap and "
+        "finds one in somebody else's band."
     ),
     "faction_agent": (
         "One of the six blind lenses at wave 3, in one call over the whole source. "
@@ -125,6 +148,40 @@ NEIGHBOURS = {
         "[[Story Atom v1.5/dlgx_agent|dlgx_agent]] at 3.2, which authors the lines "
         "the source never wrote down against the `indirect` and `implied` entries "
         "this agent leaves it."
+    ),
+    "chrono_agent": (
+        "**Immediately upstream:** [[prompts/dialogue_agent|dialogue_agent]] at 2.5 — "
+        "load-bearing, and the reason chrono runs after it: an event that contains "
+        "speech claims the `dlg_` ids delivered in it *at the moment it is indexed*, "
+        "so a beat, a panel or a shot handed `chr_0003` is handed its speech with it. "
+        "Behind that, wave 2: [[prompts/cast_agent|cast_agent]] (`cast_`, `xtr_`, "
+        "`crd_` — the reason a bullet is written in ids and not in names), "
+        "[[prompts/location_agent|location_agent]] (`loc_`) and "
+        "[[prompts/prop_agent|prop_agent]] (`prop_`). The wave-1 registries arrive too "
+        "and the role prompt says outright they are there for cache reasons.\n\n"
+        "**Beside it, blind:** [[prompts/narrative_agent|narrative_agent]] (which is "
+        "why `nar_` carries coordinate **ranges** and not `chr_` ids), "
+        "[[prompts/thematic_agent|thematic_agent]], "
+        "[[prompts/relation_agent|relation_agent]], "
+        "[[prompts/faction_agent|faction_agent]], and "
+        "[[prompts/lore_agent|lore_agent]] — the last of which shares this agent's one "
+        "real boundary: **a flashback the source *shows*, with rows of its own, is a "
+        "`lane_` here; history the source only *refers to* is `lore_`'s and never "
+        "enters this index at all.**\n\n"
+        "**Immediately downstream — nearly everything.** `chr_` is named in the "
+        "`load_bearing` column of eight agents: "
+        "[[prompts/dlgx_agent|dlgx_agent]] at 3.2; "
+        "[[prompts/arc_agent|arc_agent]], [[prompts/viewer_agent|viewer_agent]], "
+        "[[prompts/movement_action_agent|movement_action_agent]] (whose `mov_` is "
+        "**owned by** a `chr_`) and [[prompts/states_agent|states_agent]] at 3.5; the "
+        "wave-4 branch — [[prompts/scene_agent|scene_agent]], "
+        "[[prompts/page_agent|page_agent]], [[prompts/cuts_agent|cuts_agent]] — which "
+        "groups these bullets into containers; "
+        "[[prompts/beat_agent|beat_agent]] and [[prompts/panel_agent|panel_agent]] at "
+        "wave 5, which open one of them out; and "
+        "[[prompts/atmosphere_agent|atmosphere_agent]] and "
+        "`state_tracker_agent` (retired P10) at wave 7. `lane_` is "
+        "named in nobody's column and rides in segment 5 of every payload from 3.2 on."
     ),
     "faction_agent": (
         "**Immediately upstream:** [[Story Atom v1.5/dialogue_agent|dialogue_agent]] "
@@ -236,6 +293,30 @@ PROMPT_TABLE_QUIRK = {
         "does name arrives, and it correctly shows no dialogue registry: this agent "
         "does not read its own namespace."
     ),
+    "chrono_agent": (
+        "The role prompt's own *What you are reading* table lists **1, 2, 3, 4, 5, 7, "
+        "8, 9, 10**, and three of those rows are wrong about the payload that "
+        "actually arrives.\n\n"
+        "- Its **row 5** is *wave-2.5 — `dialogue_extract`, full*. The extract is "
+        "**segment 4.5** — `SEG_DIALOGUE`, Context Assembly §1's \"4b\". Segment 5 in "
+        "this system is the wave-3 lens registries, which do not exist when this call "
+        "is made and are correctly absent from the assembled payload. Same block, "
+        "wrong number.\n"
+        "- Its **row 3** is *wave-1 registries — `aes_` `vis_` `cul_` `spc_`, full*. "
+        "There are **five** now: `syn_` leads the block. "
+        "[[prompts/synopsis_agent|synopsis_agent]] was added at wave 1 after this "
+        "table was written, and it is the one lens in the payload that says what the "
+        "story *is* — which is a thing this agent had never been told when it indexed "
+        "1,503 rows on the live run.\n"
+        "- Its **row 9** reads *— no fan-out; one call over the whole source*, which is "
+        "correct: `fanout: none`, so `_slice` returns `\"\"` and `assembly.build` omits "
+        "the segment rather than emitting a bare heading.\n\n"
+        "It omits **2.5** and **9.5**, both of which arrive on every call. 2.5 matters "
+        "here more than for any other agent in this wave, because it is where the "
+        "`event_grain_directive` rides — the one instruction about size this agent has "
+        "— and it is also where the density band and the frame budget ride, which are "
+        "the numbers the prompt spends four sections telling it not to take."
+    ),
     "faction_agent": (
         "The role prompt's own *What you are reading* table lists 1, 2, 3, 4, 7, 8 "
         "and 10. Two segments arrive that it does not name: **2.5**, the resolved "
@@ -345,6 +426,110 @@ SEG_META = [
 ]
 
 
+# Per-agent prose that does not fit any of the shared slots, rendered after the
+# `load_bearing` warning in §2. Empty for most agents; chrono needs it because the
+# two things that most define its payload are both **absences** — no cap and no
+# segment 9 — and a table of what arrives cannot show either.
+EXTRA = {
+    "chrono_agent": """### There is no cap in this payload, and the run artifacts say it is read as though there were
+
+**Nothing in the assembled payload states a number of `chr_`.** There is no band on
+this index, no allowance, no ceiling and no floor. The whole of the instruction about
+size is one sentence — *every row of the source falls inside some event's extent* —
+and the unit itself, which arrives at 2.5 as the `event_grain_directive`.
+
+That absence is deliberate and the role prompt argues for it: a cap on this index is a
+number nobody can spend honestly, because an agent sweeping a manuscript cannot see how
+much source is left when it writes its tenth bullet. **The budget binds one wave down**,
+per scene, on [[prompts/beat_agent|beat_agent]] — the call that can see the whole of the
+container it is spending inside. `RunPolicy.beat_allowance_block` renders that figure
+into segment 9 of the wave-5 call and into no other payload in the system, and this
+agent's slice does not exist at all.
+
+What arrives instead, at 2.5, is a **Density band** block counting *Scenes for the whole
+piece*, *Beats in one scene*, *Events on one beat* and *Frames on one event*, and on a
+budgeted run a `## THE FRAME BUDGET` section on top of it. Every figure in both is
+addressed to wave 4, 5 or 6.
+
+> [!warning] Three live runs took a number they were not given
+> All three were submitted with **no frame budget at all**. All three went to the
+> density band, took *Scenes for the whole piece: 24–70* as their own cap, divided
+> 1,503 rows by it, held the rate, and wrote **`inside the 24–70 the frame budget
+> capped`** into `sweep_close` — a cap nobody submitted, from a band about a different
+> container, reported as arithmetic that had been handed to them. Their bullets were
+> right and their bookkeeping was borrowed. One of the three also wrote `0 rows
+> unclaimed · every extent begins where the last one ended` over **110 unclaimed rows
+> and six extents that did not**.
+>
+> The role prompt below now names that failure twice — once under *No number in your
+> payload is yours*, once in the failure list — and `sweep_close` is required to read
+> **no cap submitted**, in those words. This note reports the payload as it is: the
+> number the agent found is genuinely in it, at segment 2.5, and it is genuinely not
+> addressed to this agent.
+
+### `they dance` — the one bullet that explains the whole back half
+
+The clearest single illustration in the system is one bullet from a corrected festival
+index:
+
+```
+chr_0002  [lane_1]  they dance · (r0028–r0056)
+```
+
+Twenty-nine rows. Six distinct actions inside them — the open circle, the crowd adopting
+them, the bad steps, the rescue, the heel-tap, the collapse against the rail. At this
+wave that is **one** bullet and `they dance` is the **complete** line, because the line
+is a summary and the extent is where the detail lives: *if the line is doing work the
+coordinates already do, cut the line.*
+
+Nothing is lost. Every one of those moments is still at the coordinates, unread by this
+wave, waiting for the wave that needs them — and that wave is
+[[prompts/beat_agent|beat_agent]] at 5, which is handed this bullet and the rows it
+claims and opens it into the open circle, the bad steps, the rescue and the collapse.
+Read [[prompts/beat_agent|beat_agent]]'s note for the same bullet from the other end;
+between them they are the whole division of labour. **Neither is a summary of the
+other** — this line says what the story did, the beats say what it was made of, and
+there is nothing in between.
+
+That is also why the count here is stable and small. **The count is always a consequence
+of the unit**, and the motion of a story does not scale with how many pictures somebody
+ordered: three live runs of this page over the same 1,503-row episode returned **22, 27
+and 18** events. Eight runs of the predecessor prompt, which indexed at panel
+granularity — a bullet written as what a shot contains — returned between **6 and 288**.
+
+### Two failures this note can state as facts about artifacts
+
+- **The picture instead of the event.** A live run opened a festival with three bullets
+  over eleven rows: a canopy, a character at the top of a stair with her ears raised, and
+  another leaning into her shoulder. Not one is a thing that happened — the first is a
+  place `loc_high_forest` already holds, and the other two are poses. Measured, that run
+  ran **2.9 rows per event across the party against 36.0 after the offer landed**: the
+  party is not more eventful, it is more *visible*.
+- **A truncated index looks exactly like a finished one.** One run produced a well-formed
+  file, `has_more: false`, no reported problem, and **135 rows inside no extent** — and
+  nothing in the system could see it from the artifact. `grain_check` and `sweep_close`
+  exist for that, and they are audit fields precisely so a figure stated in them costs
+  the run nothing: `canon.is_audit_field` holds both out of every downstream payload and
+  out of the segment-9 join.""",
+}
+
+
+def _overlay_scopes(name: str) -> list[tuple[str, "Path"]]:
+    """Every scope directory that actually holds an overlay for this agent.
+
+    Read off disk through `PromptSet.overlay_path` — the same lookup the runner
+    makes — rather than off a list, so a fourth overlay written tomorrow appears
+    in the note without anybody remembering this function exists.
+    """
+    found = []
+    for scope_name in SCOPES:
+        pol = resolve_policy("balanced", scope_name, project="p", run="r")
+        path = PROMPTS.overlay_path(name, pol)
+        if path.is_file():
+            found.append((scope_name, path))
+    return found
+
+
 def contents_cell(name: str, index: float) -> str:
     """What is in this segment, for THIS agent, off the assembled payload."""
     spec = AGENTS[name]
@@ -357,17 +542,31 @@ def contents_cell(name: str, index: float) -> str:
         return ("The whole grid, at full width, never trimmed. Header: "
                 "`# SOURCE — normalized, fixed-width, N rows`, then every row.")
     if index == 2.5:
-        return ("`RunPolicy.directive_block(source_rows=…)` — freedom tier × scope × "
+        base = ("`RunPolicy.directive_block(source_rows=…)` — freedom tier × scope × "
                 "source size. Composed from nothing about this agent, so it is "
                 "byte-identical for every agent in the run.")
+        if name == "chrono_agent":
+            return (base + " **This is where the `event_grain_directive` arrives** — "
+                    "the one instruction this agent has about size, and it defines a "
+                    "*unit* rather than a count. It is also where the density band and, "
+                    "on a budgeted run, `## THE FRAME BUDGET` arrive; every number in "
+                    "both is addressed to an agent at wave 4, 5 or 6, and the role "
+                    "prompt spends four sections saying so.")
+        return base
     if index in (3.0, 4.0, 4.5, 5.0, 6.0):
         if seg is None:
             return None  # caller writes the absence reason
         names = ", ".join(f"`{p}`" for p in seg_namespaces(payload, index))
         return f"{names} — complete, in `store.query.registry` order."
     if index == 7.0:
-        return ("The role file below, plus the scope overlay (none exists for this "
-                "agent), plus `agent_prompts/creative/balanced.md` (or `strict.md` / "
+        overlay = (
+            "plus the scope overlay — **three exist for this agent**, under `comic`, "
+            "`short-film` and `trailer`, appended BELOW the role file (§4) — "
+            if spec.scope_sensitive and _overlay_scopes(name) else
+            "plus the scope overlay (none exists for this agent), "
+        )
+        return ("The role file below, " + overlay +
+                "plus `agent_prompts/creative/balanced.md` (or `strict.md` / "
                 "`creative.md`), closing on the standing instruction. In the **user "
                 "turn**, never the system one.")
     if index == 8.0:
@@ -488,8 +687,14 @@ def build(name: str) -> str:
     A(f"| Fan-out | `{spec.fanout}` — one call, over the whole source |")
     A(f"| Emits | `{spec.emits}` |")
     A(f"| Mints | {', '.join(f'`{p}`' for p in spec.namespaces)} |")
-    A(f"| Scope-sensitive | {'yes' if spec.scope_sensitive else 'no'} — the payload "
-      f"is byte-identical across all five scopes |")
+    A("| Scope-sensitive | " + (
+        "**yes** — the only one in this wave and the only one in the first half of "
+        "the pipeline. The scope reaches it as the `event_grain_directive` at segment "
+        "2.5 and as a scope overlay inside segment 7, and its artifacts are filed per "
+        "medium because wave 3 is in `SCOPE_BRANCHING_WAVES` *on account of this "
+        "agent alone* |"
+        if spec.scope_sensitive else
+        "no — the payload is byte-identical across all five scopes |"))
     A(f"| Reads images | {'yes' if spec.reads_images else 'no'} — "
       + ("images ride at waves 1 and 2 only; passing one here **raises** in "
          "`assembly.build` rather than being dropped |"
@@ -549,11 +754,18 @@ def build(name: str) -> str:
       "came from.")
     A("")
     A(f"> [!warning] `load_bearing` is documentation here, not a filter")
+    dropped = [entry for entry in spec.load_bearing if entry not in lb_prefixes]
+    drop_note = {
+        "source": "`source` is segment 2, the whole grid",
+        "scope": "`scope` is the resolved `ScopePolicy`, and it reaches this agent as "
+                 "the `event_grain_directive` at 2.5 and as the overlay inside 7",
+    }
     A(f"> `spec.py` gives this agent `load_bearing = "
       f"{tuple(spec.load_bearing)!r}`, which "
       f"`working_set.prefixes_for` resolves to "
       f"{', '.join(f'`{p}`' for p in lb_prefixes) if lb_prefixes else '— nothing'} "
-      f"(`source` is dropped: it is segment 2, not a namespace).")
+      + ("(" + "; ".join(drop_note[d] for d in dropped if d in drop_note)
+         + " — neither is a namespace with nodes to join to)." if dropped else "."))
     A(f"> That column is what the **working set at segment 9** joins on — and "
       f"`runner._working_set_lines` runs only at waves "
       f"{', '.join(WORKING_SET_WAVES)}. This agent is at wave {spec.wave} with no "
@@ -561,6 +773,9 @@ def build(name: str) -> str:
       f"arrives. What arrives is decided by the **wave**, in "
       f"`registries.wave_registries`: every namespace minted strictly earlier, whole.")
     A("")
+    if name in EXTRA:
+        A(EXTRA[name])
+        A("")
     A("---")
     A("")
     A("## 3 · The role prompt — segment 7, verbatim and entire")
@@ -591,6 +806,15 @@ def build(name: str) -> str:
           "both, in that order, and where they disagree it has two documents and no "
           "adjudication. Worth knowing if one is ever written for this agent.")
     else:
+        have = [s for s, _ in overlays]
+        lack = [s for s in SCOPES if s not in have]
+        A(f"**{len(overlays)} of the five scopes have one** — "
+          + ", ".join(f"`{s}`" for s in have)
+          + ". Under " + " and ".join(f"`{s}`" for s in lack)
+          + " `PromptSet.overlay_path` finds nothing and segment 7 goes straight from "
+            "the role file to the freedom directive: the role prompt above is already "
+            "written for those media, and the overlays below are the deltas from it.")
+        A("")
         A("An overlay is **appended BELOW the role prompt**, not merged into it. The "
           "agent reads both, in that order, and where the overlay disagrees with the "
           "role prompt it has two documents and no adjudication — the later text is "
@@ -688,6 +912,30 @@ EMITS = {
         "It never mints `dlgx_`: authored dialogue belongs to `dlgx_agent` at wave "
         "3.2, and the two namespaces exist so an invented line can always be told "
         "from a real one."
+    ),
+    "chrono_agent": (
+        "One `chrono_index`: the lane declarations first, then the bullet index. Both "
+        "namespaces are ordinal, and they carry different orders — **position in the "
+        "`chr_` sequence is source order**, the order a reader meets the event; **the "
+        "`lane` tag plus `lane_seq` is story order**, the order it happened. A "
+        "flashback is `lane_2`, never a low `chr_`. Every other structure downstream "
+        "flattens one of those into the other, which is why this file holds both.\n\n"
+        "A bullet's `line` is a **to-the-point summary** and its `extent` is where the "
+        "detail lives. The test the prompt runs on every line — *if the line is doing "
+        "work the coordinates already do, cut the line* — is why `they dance` is the "
+        "complete line for twenty-nine rows, and it is the same rule as this system's "
+        "**read full, write pointer**.\n\n"
+        "Two fields are **audit fields** and behave unlike anything else this agent "
+        "writes: `grain_check` and `sweep_close` are stored exactly as written, "
+        "projected to the document map, printed in the wiki and read by `diagnose` — "
+        "and `canon.is_audit_field` holds them out of every other agent's payload and "
+        "out of the working-set join at segment 9. A figure stated there costs the run "
+        "nothing and hides nothing, which is the whole reason the prompt can ask for "
+        "four divisions rather than four impressions.\n\n"
+        "It never mints `mov_` (that is `movement_action_agent` at 3.5, and `mov_` is "
+        "**owned by** a `chr_`), never `scene_`/`page_`/`cut_` (wave 4), and never "
+        "`beat_` (wave 5). It never reproduces a line: it claims `dlg_` ids, and a "
+        "`dlg_` claimed by no event is how a dropped line becomes visible."
     ),
     "faction_agent": (
         "One `fac_` node per organised grouping with **membership and a purpose**. "

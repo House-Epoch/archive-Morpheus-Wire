@@ -10,7 +10,12 @@ from storyatom.waves import spec as S
 from storyatom.agents import roles
 
 OUTDIR = r"C:\Users\thriv\Documents\Project Box\0.creation engine\Creation Engine\06_planning\Story Atom v1.5\prompts"
-OFF_LIMITS = {"chrono_agent", "beat_agent", "frame_agent"}
+# Agents whose prompt note is still owed. Empty: `chrono_agent`, `beat_agent`,
+# `frame_agent` and `synopsis_agent` were the last four and all four now build —
+# chrono in `build_notes.py`, beat and frame in `build_wave45_notes.py`, synopsis
+# in `build_wave12_notes.py`. Kept as a hook rather than deleted, because a new
+# agent lands in `spec.py` before it lands in a generator.
+OFF_LIMITS: set[str] = set()
 
 head = subprocess.run(["git", "-C", REPO, "rev-parse", "--short", "HEAD"],
                       capture_output=True, text=True).stdout.strip()
@@ -102,7 +107,7 @@ for wave in S.WAVE_ORDER:
 w("| `assistant_agent` | — | — | — | — | mints nothing | — | — | %s |" % note_link("assistant_agent"))
 
 w("""
-Thirty rows: the twenty-nine the roster dispatches, plus `assistant_agent`.
+Thirty-one rows: the thirty the roster dispatches, plus `assistant_agent`.
 **`assistant_agent` is deliberately absent from `waves/spec.py`** — it sits outside the wave
 model, mints nothing, and is invoked by a person rather than dispatched by a wave. It has a
 role file at `agent_prompts/roles/assistant_agent.md` and no spec row, no worked example, and
@@ -201,13 +206,14 @@ nothing — the emptiness of `dlgx_` is the only way a `STRICT` run can be check
 that ran and chose to emit nothing is indistinguishable from one that ran and drifted.
 Everywhere else the tier is a directive in segment 2.5 and the agent decides.
 
-**One lens runs chained.** `runs_chained` is derived from `chunk_handoff`, never declared
-beside it, so a lens cannot be given a predecessor's answer and left running in parallel with
-the call that produces it.
+**P10:** no wave-7 lens is chained. `state_tracker_agent` was removed; appearance continuity
+is a graph walk (`applies_over` → `chr_`). `runs_chained` remains derived from `chunk_handoff`
+for any future handoff that needs it. Blocking still gets a boundary-frame handoff (already
+in the store from wave 6 / panel wave 5 — not a predecessor call).
 
 | lens | `chunk_handoff` | chained | what it is handed |
 |---|---|---|---|""")
-for name in ("blocking_agent", "atmosphere_agent", "sfx_agent", "state_tracker_agent"):
+for name in ("blocking_agent", "atmosphere_agent", "sfx_agent"):
     sp = S.AGENTS[name]
     hint = {
         "none": "nothing from the chunk before — fully parallel",
@@ -217,9 +223,8 @@ for name in ("blocking_agent", "atmosphere_agent", "sfx_agent", "state_tracker_a
     w("| `%s` | `%s` | %s | %s |" % (name, sp.chunk_handoff, "**yes**" if sp.runs_chained else "no", hint))
 
 w("""
-Field ownership answers **who may write**. The handoff answers **when they may run**. They are
-separate axes, and wave 7 was once written as though the first had settled the second — three
-of its four role prompts then promised material the runner could not hand them.
+Field ownership answers **who may write**. The handoff answers **when they may run**. Wave 7
+now has three parallel patch lenses only (blocking · atmosphere · sfx).
 
 ---
 
