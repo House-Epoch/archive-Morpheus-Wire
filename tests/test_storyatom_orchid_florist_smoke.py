@@ -29,9 +29,14 @@ FIXTURE = (
 )
 
 # External source of truth (optional — fixture is the CI copy).
+# Set MORPHEUSWIRE_SA_SOURCE_SANDBOX to compare fixture vs a live sandbox path.
+import os
+
 SOURCE_SANDBOX = Path(
-    r"C:\Users\thriv\Documents\Project Box\0.creation engine\story-atom"
-    r"\sandboxes\orchid-florist-short-test-aa113d1d51"
+    os.environ.get(
+        "MORPHEUSWIRE_SA_SOURCE_SANDBOX",
+        "",
+    )
 )
 
 
@@ -85,9 +90,11 @@ def test_orchid_stage1_preserves_cast_role_station_and_dialogue() -> None:
     # At least one cast carries a non-empty station-style description
     assert any((c.description or "").strip() for c in graph.cast)
 
-    # Dialogue text survives (not empty) and uses machine dlg_ ids
+    # Dialogue text survives (not empty) and uses machine dlg_ / dlgx_ ids
     assert any((d.text or "").strip() for d in graph.dialogue)
-    assert all(d.dialogue_id.startswith("dlg_") for d in graph.dialogue)
+    assert all(
+        d.dialogue_id.startswith(("dlg_", "dlgx_")) for d in graph.dialogue
+    )
 
     # Scene machine ids
     assert all(s.scene_id.startswith("scene_") for s in graph.scenes)
@@ -129,6 +136,104 @@ def test_orchid_stage4_beats_frames_and_clip_pack() -> None:
     assert any(c.continuous_pack for c in clips) or all(
         len(c.frame_ids) == 1 for c in clips
     )
+
+
+def test_orchid_translate_no_drops() -> None:
+    """SA inventory must survive stage-1 + stage-4 translate without silent loss.
+
+    Checks structural counts (cast/scenes/beats/frames), every ``dlg_``/``dlgx_``
+    node lands in ``graph.dialogue`` with non-empty text, every frame-referenced
+    dialogue id binds onto some frame, and cast_age_state subjects become
+    ``cast_blocking`` on frames.
+    """
+    from pipeline.storyatom.v15_graph import project_frames
+
+    sa = load_project_graph(FIXTURE)
+    assert sa is not None
+    by_type = sa.get("counts", {}).get("by_type") if isinstance(sa.get("counts"), dict) else {}
+    if not isinstance(by_type, dict):
+        by_type = {}
+        for node in sa.get("nodes") or []:
+            if isinstance(node, dict) and node.get("type"):
+                by_type[node["type"]] = by_type.get(node["type"], 0) + 1
+
+    sa_dlg_ids = {
+        str(n.get("cid") or "")
+        for n in sa.get("nodes") or []
+        if str(n.get("cid") or "").startswith(("dlg_", "dlgx_"))
+    }
+    assert sa_dlg_ids, "fixture must include dialogue nodes"
+
+    sa_frame_dlg_ids: set[str] = set()
+    for frame in project_frames(sa):
+        for raw in frame.get("dialogue") or []:
+            if isinstance(raw, str) and raw.startswith(("dlg_", "dlgx_")):
+                sa_frame_dlg_ids.add(raw)
+            elif isinstance(raw, dict):
+                did = str(raw.get("id") or raw.get("dialogue_id") or "").strip()
+                if did.startswith(("dlg_", "dlgx_")):
+                    sa_frame_dlg_ids.add(did)
+
+    stage1 = translate_stage1(
+        FIXTURE,
+        project_name="orchid florist short",
+        project_id="orchid_florist_smoke",
+        scope="short_story",
+        creative_freedom="creative",
+        media_style="live_clear",
+        media_style_prefix="cinematic live action",
+    )
+    graph = translate_stage4(FIXTURE, stage1)
+
+    # --- structural counts (no silent thinning) ---
+    assert len(graph.cast) == int(by_type.get("cast") or len(graph.cast))
+    assert len(graph.scenes) == int(by_type.get("scene") or len(graph.scenes))
+    assert len(graph.beats) == int(by_type.get("beat") or len(graph.beats))
+    assert len(graph.frames) == int(by_type.get("frame") or len(graph.frames))
+
+    # --- dialogue table: every SA dlg/dlgx node, none empty ---
+    mw_dlg = {d.dialogue_id: d for d in graph.dialogue}
+    missing_lines = sorted(sa_dlg_ids - set(mw_dlg))
+    assert not missing_lines, (
+        f"translate dropped {len(missing_lines)} dialogue node(s): "
+        f"{missing_lines[:12]}"
+    )
+    empty_text = sorted(
+        did for did, row in mw_dlg.items() if not str(row.text or "").strip()
+    )
+    assert not empty_text, f"dialogue rows with empty text: {empty_text[:12]}"
+    # Wave-3.2 authored lines must keep dlgx_ ids (not rewritten to dlg_)
+    assert any(did.startswith("dlgx_") for did in mw_dlg), "dlgx_ lines missing"
+
+    # --- frame lettering: every SA frame dialogue ref binds ---
+    mw_frame_dlg: set[str] = set()
+    for frame in graph.frames:
+        mw_frame_dlg.update(frame.dialogue_ids or [])
+    missing_on_frames = sorted(sa_frame_dlg_ids - mw_frame_dlg)
+    assert not missing_on_frames, (
+        f"frame-referenced dialogue not bound on any frame: {missing_on_frames[:12]}"
+    )
+    assert sa_frame_dlg_ids <= set(mw_dlg), (
+        "frame dialogue refs missing from dialogue table: "
+        f"{sorted(sa_frame_dlg_ids - set(mw_dlg))[:12]}"
+    )
+    framed = sum(1 for f in graph.frames if f.dialogue_ids)
+    assert framed >= 15, f"expected many lettered frames, got {framed}"
+
+    # --- cast blocking from subjects / cast_age_state ---
+    blocked = sum(1 for f in graph.frames if f.cast_blocking)
+    assert blocked >= 50, (
+        f"expected cast_blocking on most frames (subjects → blocking), got {blocked}"
+    )
+    # Machine cast ids only
+    assert all(
+        b.cast_id.startswith("cast_")
+        for f in graph.frames
+        for b in f.cast_blocking
+    )
+
+    # --- every frame still has shot prose ---
+    assert all((f.image_prompt or "").strip() for f in graph.frames)
 
 
 def test_orchid_outline_and_script_surfaces(tmp_path: Path) -> None:

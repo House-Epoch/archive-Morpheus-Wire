@@ -593,18 +593,30 @@ def project_story(graph: dict[str, Any]) -> dict[str, Any]:
                 "resolution": item.get("resolution") or "",
             }
         )
+    # Extracted lines (dlg_) and wave-3.2 authored lines (dlgx_) both ship as
+    # first-class dialogue. Frames/panels reference both by id; dropping dlgx_
+    # was a silent translate loss (balloons never lettered).
     dialogue = []
-    for item in dlg_rows:
-        speaker = str(item.get("speaker") or item.get("who") or item.get("cast_id") or "").strip()
+    seen_dlg: set[str] = set()
+    for item in [*dlg_rows, *_nodes_by_prefix(graph, "dlgx_")]:
+        cid = str(item.get("cid") or item.get("id") or "").strip()
+        if not cid or cid in seen_dlg:
+            continue
+        seen_dlg.add(cid)
+        speaker = str(
+            item.get("speaker") or item.get("who") or item.get("cast_id") or ""
+        ).strip()
         dialogue.append(
             {
-                "id": item.get("cid") or item.get("id"),
+                "id": cid,
                 "cast_id": speaker if speaker.startswith("cast_") else "",
                 "speaker": speaker,
                 "speaker_name": item.get("speaker_name") or "",
                 "text": item.get("text") or item.get("line") or "",
                 "line": item.get("line") or item.get("text") or "",
                 "excerpt": item.get("excerpt") or item.get("evidence"),
+                "delivery": item.get("delivery") or item.get("mode") or "",
+                "note": item.get("delivery") or item.get("note") or "",
             }
         )
 
@@ -798,14 +810,16 @@ def project_frames(graph: dict[str, Any]) -> list[dict[str, Any]]:
         elif shot_bits:
             shot_description = ", ".join(shot_bits)
 
-        # Subjects may be cast_age_state objects or bare cast ids.
+        # Subjects may be cast_age_state tokens ("cast_x at age_y [in state_z]"),
+        # objects, or bare cast ids. Normalize so translate builds cast_blocking.
         subjects = item.get("subjects") or []
-        cast_age_state: list[dict[str, Any]] = []
-        for sub in subjects:
-            if isinstance(sub, dict):
-                cast_age_state.append(sub)
-            elif isinstance(sub, str) and sub.strip():
-                cast_age_state.append({"cast_id": sub.strip()})
+        cast_age_state = _normalize_cast_age_state_list(
+            item.get("cast_age_state") or subjects
+        )
+        prop_state = _normalize_prop_state_list(
+            item.get("prop_state") or item.get("props") or []
+        )
+        position = item.get("position") if isinstance(item.get("position"), dict) else {}
 
         frames.append(
             {
@@ -822,13 +836,24 @@ def project_frames(graph: dict[str, Any]) -> list[dict[str, Any]]:
                 "composition": composition,
                 "shot_description": shot_description,
                 "subjects": subjects,
+                "cast_age_state": cast_age_state,
+                "prop_state": prop_state,
                 "props": item.get("props") or [],
                 "dialogue": item.get("dialogue") or [],
+                "dialogue_block": item.get("dialogue_block")
+                if isinstance(item.get("dialogue_block"), list)
+                else [],
                 "focus": focus,
                 "motion_phase": item.get("motion_phase"),
                 "light": item.get("light"),
                 "weather": item.get("weather"),
-                "visible": {"cast_age_state": cast_age_state} if cast_age_state else {},
+                "position": position,
+                "visible": {
+                    "cast_age_state": cast_age_state,
+                    "prop_state": prop_state,
+                },
+                "entities_visible": cast_age_state,
+                "props_visible": prop_state,
                 "camera": {
                     "angle": item.get("angle") or "",
                     "focus": focus,
@@ -933,22 +958,25 @@ def _normalize_cast_age_state_list(raw: Any) -> list[dict[str, Any]]:
         if not text:
             continue
         # "cast_ren at age_ren_grown in state_ren_walked_the_sea_wall"
+        # or film frames: "cast_mei at age_mei_adolescent" (state optional)
         m = re.match(
-            r"(cast_[\w]+)\s+at\s+(age_[\w]+)\s+in\s+(state_[\w]+)",
+            r"(cast_[\w]+)(?:\s+at\s+(age_[\w]+))?(?:\s+in\s+(state_[\w]+))?",
             text,
             flags=re.IGNORECASE,
         )
-        if m:
+        if m and m.group(1):
             out.append(
                 {
                     "cast_id": m.group(1),
-                    "age_id": m.group(2),
-                    "state_id": m.group(3),
+                    "age_id": m.group(2) or "",
+                    "state_id": m.group(3) or "state",
                 }
             )
             continue
         if text.startswith("cast_"):
-            out.append({"cast_id": text, "age_id": "", "state_id": "state"})
+            # Bare id with trailing junk stripped at first space
+            cast_id = text.split()[0]
+            out.append({"cast_id": cast_id, "age_id": "", "state_id": "state"})
     return out
 
 

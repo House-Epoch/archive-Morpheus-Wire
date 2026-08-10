@@ -548,13 +548,21 @@ def _time_of_day(value: Any) -> str:
 
 
 def _dialogue_ranges(story: dict[str, Any]) -> list[tuple[str, tuple[int, int] | None, dict[str, Any]]]:
-    """Deterministic ``(dialogue_id, line span, raw entry)`` rows in story order."""
+    """Deterministic ``(dialogue_id, line span, raw entry)`` rows in story order.
+
+    Preserves both ``dlg_`` (extracted) and ``dlgx_`` (authored at wave 3.2)
+    machine ids — ``_safe_id(..., "dlg_")`` keeps ``dlgx_*`` because they
+    already start with the ``dlg_`` prefix characters.
+    """
     rows: list[tuple[str, tuple[int, int] | None, dict[str, Any]]] = []
     for index, item in enumerate(story.get("dialogue") or []):
         if not isinstance(item, dict):
             continue
         raw_id = str(item.get("id") or item.get("cid") or item.get("dialogue_id") or "").strip()
-        if raw_id:
+        if raw_id.startswith(("dlg_", "dlgx_")):
+            # Keep SA machine ids verbatim (only normalize charset).
+            dialogue_id = re.sub(r"[^a-z0-9_]+", "_", raw_id.lower()).strip("_")
+        elif raw_id:
             dialogue_id = _safe_id(raw_id, "dlg_")
         else:
             dialogue_id = f"dlg_{index + 1:03d}"
