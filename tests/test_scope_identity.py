@@ -455,5 +455,90 @@ class TestTheCollisionReporter(ScopeCase):
         self.assertEqual(path.read_bytes(), before)
 
 
+SHORT = "short-film"
+
+
+class TestWaveSevenPatchesTheRightMedium(ScopeCase):
+    """The store learned to refuse and the caller never learned to answer.
+
+    A live three-scope run died here. Comic came through because its frames are
+    `frame_page_*`; short-film was the first to mint `frame_scene_*`; and
+    feature-length raised `AmbiguousScopeError` on its first wave-7 patch, having
+    already written 21 scenes, 689 beats and 497 frames. `_write_nodes` was
+    threaded a scope and `_write_patches` was not, so nothing in the suite ever
+    patched a frame in a project where two media held its cid.
+    """
+
+    def frames(self) -> None:
+        """One frame id, minted by two media off their own counters."""
+        for scope in (SHORT, FEATURE):
+            self.store.write_node(
+                cid="frame_scene_0001_0001",
+                type="frame",
+                wave="6",
+                authored_by="frame_agent",
+                run="run1",
+                fields={"shot": "wide", "scope_written": scope},
+                scope=scope,
+            )
+
+    def test_a_patch_naming_its_medium_lands_on_that_medium(self) -> None:
+        self.frames()
+        self.store.patch_field(
+            "frame_scene_0001_0001", "position", "at the rail",
+            author="blocking_agent", run="run1", kind="write", scope=FEATURE,
+        )
+        feature = self.store.node("frame_scene_0001_0001", scope=FEATURE)
+        short = self.store.node("frame_scene_0001_0001", scope=SHORT)
+        self.assertEqual(feature.fields["position"], "at the rail")
+        self.assertNotIn(
+            "position", short.fields,
+            "the short film's frame took a feature's blocking — the exact silent "
+            "wrong write the refusal exists to prevent",
+        )
+
+    def test_a_patch_that_does_not_say_still_refuses(self) -> None:
+        """The store's guard stays. The fix is the caller answering, not the
+        store guessing."""
+        self.frames()
+        with self.assertRaises(AmbiguousScopeError):
+            self.store.patch_field(
+                "frame_scene_0001_0001", "position", "at the rail",
+                author="blocking_agent", run="run1", kind="write",
+            )
+
+    def test_the_runner_threads_its_scope_into_the_patch(self) -> None:
+        """The regression proper: drive `_write_patches` the way `call_agent`
+        does and assert the medium reaches the store."""
+        from storyatom.agents.runner import _write_patches
+        from storyatom.waves.spec import AGENTS
+
+        self.frames()
+        problems: list[str] = []
+        written = _write_patches(
+            AGENTS["blocking_agent"],
+            {"patches": [{
+                "cid": "frame_scene_0001_0001",
+                "field": "position",
+                "value": "upstage of the door",
+            }]},
+            store=self.store,
+            run="run1",
+            scope=FEATURE,
+            problems=problems,
+        )
+        self.assertEqual(problems, [], "a well-formed patch reported a problem")
+        self.assertEqual(written, ["frame_scene_0001_0001.position"])
+        self.assertEqual(
+            self.store.node("frame_scene_0001_0001", scope=FEATURE)
+                .fields["position"],
+            "upstage of the door",
+        )
+        self.assertNotIn(
+            "position",
+            self.store.node("frame_scene_0001_0001", scope=SHORT).fields,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

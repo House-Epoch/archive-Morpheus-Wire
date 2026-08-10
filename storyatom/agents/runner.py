@@ -361,7 +361,9 @@ async def call_agent(
 
     if spec.emits == PATCHES:
         patch_writes.extend(
-            _write_patches(spec, raw, store=store, run=run, problems=problems)
+            _write_patches(
+                spec, raw, store=store, run=run, scope=scope, problems=problems
+            )
         )
     else:
         written, edges = _write_nodes(
@@ -578,9 +580,28 @@ def _write_edges(
 
 
 def _write_patches(
-    spec: AgentSpec, raw: dict, *, store: Store, run: str, problems: list[str]
+    spec: AgentSpec,
+    raw: dict,
+    *,
+    store: Store,
+    run: str,
+    scope: str | None,
+    problems: list[str],
 ) -> list[str]:
     """Wave 7. One lens, one field, one node at a time.
+
+    **`scope` is not optional here even though the store's default would accept
+    its absence.** Wave 7 patches `frame_` nodes, every medium mints its frames
+    off its own counter, and `frame_scene_0001_0001` is therefore a legitimate id
+    in the feature cut *and* the short film. A patch that does not say which one
+    it means is either a refusal or — before the store learned to refuse — a
+    feature's blocking written silently onto a short film's frame.
+
+    The refusal is what a live run hit: comic came through because its frames are
+    `frame_page_*`, short-film was the first to mint `frame_scene_*`, and
+    feature-length died on its first wave-7 patch having already written 21
+    scenes, 689 beats and 497 frames. `_write_nodes` was threaded this argument
+    and this function was not.
 
     Two checks, and neither is a judgment about content.
 
@@ -661,7 +682,8 @@ def _write_patches(
             continue
         try:
             store.patch_field(
-                cid, name, item["value"], author=spec.name, run=run, kind="write"
+                cid, name, item["value"], author=spec.name, run=run, kind="write",
+                scope=scope,
             )
         except KeyError:
             problems.append(
