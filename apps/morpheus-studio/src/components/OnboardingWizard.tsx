@@ -180,7 +180,6 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
       cancelled = true;
     };
   }, []);
-  const selectedStyle = MEDIA_STYLES.find((style) => style.id === selectedMediaStyle) ?? MEDIA_STYLES[0];
   const uploadedFilesRef = useRef<UploadedFile[]>([]);
 
   useEffect(() => {
