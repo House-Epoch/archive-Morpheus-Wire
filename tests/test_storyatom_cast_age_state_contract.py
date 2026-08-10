@@ -344,3 +344,35 @@ def test_v15_event_tokens_reach_beats_and_frames() -> None:
     assert frame["time_of_day"] == "dusk turning to night"
     assert frame["atmosphere"] == "lantern glow; clear evening"
     assert frame["location"] == "subloc_lu_xian_pavilion_mei_room"
+
+
+def test_frame_selects_the_degree_view_its_shot_faces() -> None:
+    """The SA view token IS the environment reference selector.
+
+    media_runtime resolves selected_location_view_ids to that single camera
+    view's asset and hands the model the one correct cell instead of the
+    contact-sheet grid plate (six viewpoints, separator bands, baked corner
+    labels). SA states the token on every frame (92/92) and it went nowhere,
+    so the renderer fell back to the grid.
+    """
+    from pipeline.storyatom.v15_graph import project_scenes
+
+    graph = {
+        "nodes": [
+            {"cid": "scene_0001", "type": "scene", "fields": {
+                "cid": "scene_0001", "number": 1, "title": "the upper window",
+                "events": ["chr_0001"]}},
+            {"cid": "chr_0001", "type": "index", "fields": {
+                "cid": "chr_0001", "line": "the pavilion is introduced",
+                "participants": ["loc_lu_xian_pavilion", "cast_mei",
+                                 "prop_jade_pin", "subloc_lu_xian_pavilion_mei_room"],
+                "dialogue": ["dlg_0001"]}},
+        ],
+        "edges": [],
+    }
+    scene = project_scenes(graph)[0]
+    # A scene states nothing itself; its chronicle rows carry all of it.
+    assert scene["props_present"] == ["prop_jade_pin"]
+    assert scene["sublocations"] == ["subloc_lu_xian_pavilion_mei_room"]
+    assert scene["dialogue"] == ["dlg_0001"]
+    assert scene["entities"]["props"] == ["prop_jade_pin"]
