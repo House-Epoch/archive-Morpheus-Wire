@@ -1,4 +1,4 @@
-"""Subprocess adapter for the vendored story-atom authoring pipeline.
+"""Subprocess adapter for the vendored story-atom authoring pipeline (v1.5 waves).
 
 Runtime code never imports from ``vendors/`` (the boundary codified in
 ``core/vendor_pins.py`` and ``docs/VENDORS.md``).  The vendored ``storyatom``
@@ -8,10 +8,13 @@ with ``cwd`` inside the submodule and an **absolute**
 sandboxes never pollute the vendored checkout (the vendor resolves relative
 sandbox roots against its own workspace).
 
+v1.5 surface: ``intake`` · ``run --waves … --gate none`` · ``package``. The
+legacy ``--phases`` cascade is gone. Stage bundles on the wire map onto wave
+lists (see :data:`STAGE1_WAVES`).
+
 Engine selection: the live :class:`SubprocessStoryAtomEngine` spawns the
 vendor. Unit tests inject the deterministic fixture engine in
-``pipeline/storyatom/testing.py`` (repository-owned sandbox JSON) so they
-never spawn the vendor.
+``pipeline/storyatom/testing.py`` so they never spawn the vendor.
 
 Provider credentials (``XAI_API_KEY``, ``DEEPSEEK_API``) are forwarded through
 the inherited parent environment; values are never logged or copied — only key
@@ -47,49 +50,60 @@ from pipeline.project_runtime_config import read_onboarding_config
 
 logger = logging.getLogger(__name__)
 
-# Ordered story-atom phase plans for the wire's stage delegation.
-# atom_outline / stage 1 = the container pass, before the reference gate.
-# stage 3 = post-reference script authoring.
-# stage 4 = post-script-approval frame authoring.
+# Ordered story-atom **wave** plans for wire stage delegation (SA v1.5).
+# atom_outline / stage 1 = ground through wave-4 containers (scenes/pages/cuts).
+# stage 3 = post-reference atoms (beats / panels / cuts depending on scope).
+# stage 4 = frames + wave-7 lenses + package (8) + video_prompt (9).
 #
-# Story Atom no longer runs one phase list for every scope: `PHASE_ORDER` is a
-# superset and each scope declares the plan its form needs
-# (``storyatom/policy.py`` ``SCOPES[<key>].phase_plan``). A trailer replaces
-# scenes+beats with `cut`; a comic replaces beats+frames with `pages`. The
-# vendor validates ``--phases`` for membership and DAG order but does **not**
-# filter it against the scope, so asking a trailer for `scenes` runs the film
-# cascade and silently returns a chronological synopsis instead of a cut. The
-# per-scope split therefore has to happen here.
+# Vendor CLI is wave-native: ``python -m storyatom run --waves … --gate none``.
+# MW product gates still sit between these stage bundles. SA in-wave gates are
+# suppressed for stage automation (``--gate none``) until the host surfaces them.
 #
-# The replacements still write the graph paths they replace — `cut` writes
-# ``graph/scenes.json`` and ``graph/beats.json``, `pages` writes those plus
-# ``graph/frames.json`` — so the file contract translate.py reads is unchanged
-# and only the stage boundaries move.
-STAGE1_PHASES: tuple[str, ...] = ("world", "story", "enrich", "scenes")
-ATOM_OUTLINE_PHASES: tuple[str, ...] = STAGE1_PHASES
-STAGE3_PHASES: tuple[str, ...] = ("beats",)
-STAGE4_PHASES: tuple[str, ...] = ("frames",)
+# Scope exclusive lanes (storyatom/waves/spec.py + policy.SCOPES):
+#   film/short/feature: wave4=scene, wave5=beat, wave6=frame
+#   comic: wave4=page, wave5=panel, wave6 empty
+#   trailer: wave4=cut, wave5 empty, wave6=frame
 
-# story-atom scope -> (stage 1, stage 3, stage 4) phase plans.
-#
-# trailer: `cut` selects and reorders shots from the whole graph, so it cannot
-#   run until the graph exists and there is nothing for stage 1 to segment. It
-#   sits at stage 3, where the film scope authors beats, and stage 1 stops
-#   after `enrich`.
-# comic: `pages` authors the whole issue in one pass — panels *are* the frames —
-#   so it stands in for stage 3 and leaves stage 4 with nothing to run.
-_SCOPE_STAGE_PHASES: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
-    "trailer": (("world", "story", "enrich"), ("cut",), ("frames",)),
-    "comic": (("world", "story", "enrich", "scenes"), ("pages",), ()),
+STAGE1_WAVES: tuple[str, ...] = ("1", "2", "2.5", "3", "3.2", "3.5", "4")
+ATOM_OUTLINE_WAVES: tuple[str, ...] = STAGE1_WAVES
+STAGE3_WAVES: tuple[str, ...] = ("5",)
+STAGE4_WAVES: tuple[str, ...] = ("6", "7", "8", "9")
+
+# Back-compat aliases — historical name was "phases"; values are now wave ids.
+STAGE1_PHASES = STAGE1_WAVES
+ATOM_OUTLINE_PHASES = ATOM_OUTLINE_WAVES
+STAGE3_PHASES = STAGE3_WAVES
+STAGE4_PHASES = STAGE4_WAVES
+
+# story-atom scope -> (stage 1, stage 3, stage 4) wave plans.
+_SCOPE_STAGE_WAVES: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
+    # Trailer: containers are cuts at wave 4 — stage 1 stops after 3.5.
+    "trailer": (
+        ("1", "2", "2.5", "3", "3.2", "3.5"),
+        ("4",),
+        ("6", "7", "8", "9"),
+    ),
+    # Comic: pages@4 + panels@5 are the pictures; stage 4 packages media leaves.
+    "comic": (
+        ("1", "2", "2.5", "3", "3.2", "3.5"),
+        ("4", "5"),
+        ("7", "8", "9"),
+    ),
 }
+_SCOPE_STAGE_PHASES = _SCOPE_STAGE_WAVES
 
 
 def stage_phases(storyatom_scope: str) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
-    """The (stage 1, stage 3, stage 4) plans for one story-atom scope."""
-    return _SCOPE_STAGE_PHASES.get(
+    """The (stage 1, stage 3, stage 4) **wave** plans for one story-atom scope."""
+    return _SCOPE_STAGE_WAVES.get(
         str(storyatom_scope or "").strip().lower(),
-        (STAGE1_PHASES, STAGE3_PHASES, STAGE4_PHASES),
+        (STAGE1_WAVES, STAGE3_WAVES, STAGE4_WAVES),
     )
+
+
+def stage_waves(storyatom_scope: str) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    """Alias for :func:`stage_phases` — preferred name under v1.5."""
+    return stage_phases(storyatom_scope)
 
 
 def installed_story_atom_ref(app_dir: Path | None = None) -> str:
@@ -108,17 +122,13 @@ def installed_story_atom_ref(app_dir: Path | None = None) -> str:
 def stage1_authors_scenes(wire_scope: str) -> bool:
     """Whether one wire scope's Story Atom stage 1 authors scene containers.
 
-    A trailer's stage 1 stops after ``enrich``: the ``cut`` phase builds its
-    containers at stage 3, selecting across the whole graph, so there is
-    nothing to segment beforehand (see :data:`_SCOPE_STAGE_PHASES`). Readers
-    that treat "no scenes yet" as "stage 1 has not finished" therefore wedge a
-    trailer permanently — the job contract fails it, and the status ladder can
-    never leave the phase-1 authoring window.
-
-    Derived from the stage plans rather than a scope name list so a scope that
-    later drops (or gains) ``scenes`` needs no second edit here.
+    Film scopes run wave 4 (scene) in stage 1. Trailer and comic leave wave 4
+    for stage 3 (cuts / pages). Readers that treat "no scenes yet" as "stage 1
+    unfinished" must not wedge trailer/comic — use this helper.
     """
-    return "scenes" in stage_phases(map_scope(wire_scope))[0]
+    # Wave "4" in stage 1 means the film scene container pass.
+    waves = stage_phases(map_scope(wire_scope))[0]
+    return "4" in waves and map_scope(wire_scope) not in {"trailer", "comic"}
 
 
 def project_scope(project_dir: Path | str, config: dict | None = None) -> str:
@@ -132,21 +142,11 @@ def project_scope(project_dir: Path | str, config: dict | None = None) -> str:
 def storyatom_authors_pages(project_dir: Path | str, config: dict | None = None) -> bool:
     """Whether Story Atom's stage 3 lays THIS project's issue out in pages.
 
-    Not the same question as "is comic an active scope". The vendor's phase
-    plan is chosen by :func:`project_scope`, which reads the PRIMARY
-    ``projectScope`` only — so a ``film``+``comic`` mix runs the film plan
-    (``beats``/``frames``) and never runs ``pages`` at all, even though the
-    wire counts comic among its active scopes and still owes a comic
-    deliverable. Its pages are laid out by the wire's own phase-5 pass, from
-    the beats and frames the film plan authored.
-
-    Callers that treat the graph's pages as the vendor's layout must ask this
-    first, or a multi-scope comic loses its layout entirely.
-
-    Derived from the stage plans rather than a scope name list, for the same
-    reason as :func:`stage1_authors_scenes`.
+    Primary ``projectScope`` only — a film+comic mix still runs the film wave
+    plan. Comic primary scope runs wave 4 (page) + wave 5 (panel) in stage 3.
     """
-    return "pages" in stage_phases(project_scope(project_dir, config))[1]
+    scope = project_scope(project_dir, config)
+    return scope == "comic" and "4" in stage_phases(scope)[1]
 
 
 # Wire onboarding vocabulary -> story-atom CLI vocabulary.  The wire's "film"
@@ -289,8 +289,24 @@ class StoryAtomRunResult:
     wiki_pdf: Path | None = None
 
 
+def intake_complete(sandbox_dir: Path | str) -> bool:
+    """Whether wave-0 intake has written a coordinate grid (v1.5 or legacy path)."""
+    root = Path(sandbox_dir)
+    return (root / "source" / "grid.json").is_file() or (
+        root / "source" / "source_grid.json"
+    ).is_file()
+
+
+def stage1_complete(sandbox_dir: Path | str) -> bool:
+    """Heuristic: stage 1 left a store or project graph projection."""
+    root = Path(sandbox_dir)
+    return (root / "store.db").is_file() or (
+        root / "graph" / "project_graph.json"
+    ).is_file() or (root / "graph" / "scenes.json").is_file()
+
+
 class StoryAtomEngine(ABC):
-    """Executable story-atom surface: intake, ordered phase runs, package."""
+    """Executable story-atom surface: intake, ordered wave runs, package."""
 
     @abstractmethod
     def intake(
@@ -306,6 +322,15 @@ class StoryAtomEngine(ABC):
         """Create the sandbox project and ingest source files."""
 
     @abstractmethod
+    def run_waves(
+        self,
+        *,
+        sandbox_root: Path,
+        project_id: str,
+        waves: Sequence[str],
+    ) -> StoryAtomRunResult:
+        """Run an ordered wave list against an existing sandbox (``--gate none``)."""
+
     def run_phases(
         self,
         *,
@@ -313,7 +338,10 @@ class StoryAtomEngine(ABC):
         project_id: str,
         phases: Sequence[str],
     ) -> StoryAtomRunResult:
-        """Run an ordered partial phase plan against an existing sandbox."""
+        """Back-compat alias — ``phases`` are wave ids under v1.5."""
+        return self.run_waves(
+            sandbox_root=sandbox_root, project_id=project_id, waves=phases
+        )
 
     @abstractmethod
     def package(self, *, sandbox_root: Path, project_id: str) -> StoryAtomRunResult:
@@ -421,16 +449,25 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
             args += ["--scope", scope]
         return self._invoke(args, sandbox_root=sandbox_root, project_id=project_id)
 
-    def run_phases(
+    def run_waves(
         self,
         *,
         sandbox_root: Path,
         project_id: str,
-        phases: Sequence[str],
+        waves: Sequence[str],
     ) -> StoryAtomRunResult:
-        args = ["run", "--project", project_id, "--phases", *phases]
+        # --gate none: MW owns product stop/continue between stage bundles for now.
+        args = [
+            "run",
+            "--project",
+            project_id,
+            "--waves",
+            *[str(w) for w in waves],
+            "--gate",
+            "none",
+        ]
         return self._invoke(
-            args, sandbox_root=sandbox_root, project_id=project_id, phases=phases
+            args, sandbox_root=sandbox_root, project_id=project_id, phases=waves
         )
 
     def package(self, *, sandbox_root: Path, project_id: str) -> StoryAtomRunResult:
@@ -498,17 +535,13 @@ def run_stage1(
     project_dir: Path | str,
     engine: StoryAtomEngine | None = None,
 ) -> StoryAtomRunResult:
-    """Atom outline / stage 1: intake (idempotent) + the scope's container pass.
+    """Atom outline / stage 1: intake (idempotent) + stage-1 wave plan.
 
-    Phases: ``world``, ``story``, ``enrich``, ``scenes``
-    (:data:`ATOM_OUTLINE_PHASES` / :data:`STAGE1_PHASES`) for film, short-film
-    and comic. A trailer stops after ``enrich`` — its containers come from the
-    ``cut`` phase at stage 3, which selects across the whole graph and so has
-    nothing to segment beforehand.
+    Default film plan: waves ``1 2 2.5 3 3.2 3.5 4`` (through scene containers).
+    Trailer/comic stop before wave 4 (containers land in stage 3).
 
-    Intake is skipped when the sandbox already holds
-    ``source/source_grid.json`` — the vendor's own once-per-project intake
-    contract.
+    Intake is skipped when the sandbox already holds ``source/grid.json``
+    (v1.5) or legacy ``source/source_grid.json``.
     """
     root = Path(project_dir).resolve()
     engine = engine or SubprocessStoryAtomEngine()
@@ -517,7 +550,7 @@ def run_stage1(
     sandbox = sandbox_root(root)
     sandbox_dir = sandbox / project_id
     scope = project_scope(root, config)
-    if not (sandbox_dir / "source" / "source_grid.json").is_file():
+    if not intake_complete(sandbox_dir):
         files = select_intake_files(root)
         if not files:
             raise StoryAtomStageError(
@@ -533,8 +566,9 @@ def run_stage1(
         )
         if not intake_result.ok:
             return intake_result
-    return engine.run_phases(
-        sandbox_root=sandbox, project_id=project_id, phases=stage_phases(scope)[0]
+    waves = stage_phases(scope)[0]
+    return engine.run_waves(
+        sandbox_root=sandbox, project_id=project_id, waves=waves
     )
 
 
@@ -552,10 +586,8 @@ def run_stage3(
 ) -> StoryAtomRunResult:
     """Stage 3 against an existing stage-1 sandbox.
 
-    ``beats`` for film and short-film, ``cut`` for a trailer, ``pages`` for a
-    comic. The required stage-1 artifact differs with the plan: `cut` builds
-    its own containers from the enriched graph, so it needs
-    ``graph/entities.json`` rather than the scenes a trailer never authors.
+    Film: wave ``5`` (beats). Trailer: wave ``4`` (cuts). Comic: waves ``4 5``
+    (pages + panels).
     """
     root = Path(project_dir).resolve()
     engine = engine or SubprocessStoryAtomEngine()
@@ -564,20 +596,20 @@ def run_stage3(
     sandbox = sandbox_root(root)
     sandbox_dir = sandbox / project_id
     scope = project_scope(root, config)
-    phases = stage_phases(scope)[1]
-    if not (sandbox_dir / "source" / "source_grid.json").is_file():
+    waves = stage_phases(scope)[1]
+    if not intake_complete(sandbox_dir):
         raise StoryAtomStageError(
             f"stage 3 requires the intaken story-atom sandbox at {sandbox_dir}; "
             "run stage 1 first"
         )
-    required = "graph/entities.json" if "cut" in phases else "graph/scenes.json"
-    if not (sandbox_dir / required).is_file():
+    if not stage1_complete(sandbox_dir):
         raise StoryAtomStageError(
-            f"stage 3 ({', '.join(phases)}) requires stage-1 output at "
-            f"{sandbox_dir / required}; run stage 1 first"
+            f"stage 3 ({', '.join(waves)}) requires stage-1 output "
+            f"(store.db or graph/project_graph.json) at {sandbox_dir}; "
+            "run stage 1 first"
         )
-    return engine.run_phases(
-        sandbox_root=sandbox, project_id=project_id, phases=phases
+    return engine.run_waves(
+        sandbox_root=sandbox, project_id=project_id, waves=waves
     )
 
 
@@ -585,12 +617,9 @@ def run_stage4(
     project_dir: Path | str,
     engine: StoryAtomEngine | None = None,
 ) -> StoryAtomRunResult:
-    """Stage 4: ``frames`` after the script/beat approval gate.
+    """Stage 4: frames (6) + lenses (7) + package (8) + video_prompt (9).
 
-    A comic has no stage 4 — its ``pages`` pass already authored the panels and
-    wrote ``graph/frames.json``, so re-running `frames` would overwrite the
-    issue with per-event shots. The call is a no-op that reports the frames
-    stage-3 produced.
+    Comic stage 4 skips wave 6 (no film frames) and packages panel media.
     """
     root = Path(project_dir).resolve()
     engine = engine or SubprocessStoryAtomEngine()
@@ -599,18 +628,17 @@ def run_stage4(
     sandbox = sandbox_root(root)
     sandbox_dir = sandbox / project_id
     scope = project_scope(root, config)
-    phases = stage_phases(scope)[2]
-    if not (sandbox_dir / "source" / "source_grid.json").is_file():
+    waves = stage_phases(scope)[2]
+    if not intake_complete(sandbox_dir):
         raise StoryAtomStageError(
             f"stage 4 requires the intaken story-atom sandbox at {sandbox_dir}; "
             "run stage 1 first"
         )
-    if not (sandbox_dir / "graph" / "beats.json").is_file():
+    if not stage1_complete(sandbox_dir):
         raise StoryAtomStageError(
-            f"stage 4 requires stage-3 beat output at {sandbox_dir / 'graph' / 'beats.json'}; "
-            "run stage 3 first"
+            f"stage 4 requires prior stage output at {sandbox_dir}; run stage 3 first"
         )
-    if not phases:
+    if not waves:
         return StoryAtomRunResult(
             ok=True,
             returncode=0,
@@ -618,12 +646,11 @@ def run_stage4(
             sandbox_dir=sandbox_dir,
             project_id=project_id,
             stdout_tail=(
-                f"scope {scope!r} authors frames in its stage-3 phase; "
-                "stage 4 has nothing to run"
+                f"scope {scope!r} has an empty stage-4 wave plan; nothing to run"
             ),
         )
-    return engine.run_phases(
-        sandbox_root=sandbox, project_id=project_id, phases=phases
+    return engine.run_waves(
+        sandbox_root=sandbox, project_id=project_id, waves=waves
     )
 
 
@@ -655,9 +682,12 @@ __all__ = [
     "DEFAULT_TIMEOUT_SECONDS",
     "INTERNAL_SOURCE_NAMES",
     "ATOM_OUTLINE_PHASES",
+    "ATOM_OUTLINE_WAVES",
     "STAGE1_PHASES",
+    "STAGE1_WAVES",
     "run_atom_outline",
     "STAGE3_PHASES",
+    "STAGE3_WAVES",
     "SUPPORTED_SOURCE_SUFFIXES",
     "StoryAtomEngine",
     "StoryAtomError",
@@ -668,16 +698,20 @@ __all__ = [
     "WIRE_FREEDOM_TO_STORYATOM",
     "WIRE_SCOPE_TO_STORYATOM",
     "installed_story_atom_ref",
+    "intake_complete",
     "map_creative_freedom",
     "map_scope",
     "package_wiki",
     "project_scope",
     "project_wiki_slug",
     "stage_phases",
+    "stage_waves",
+    "stage1_complete",
     "run_stage1",
     "run_stage3",
     "run_stage4",
     "STAGE4_PHASES",
+    "STAGE4_WAVES",
     "sandbox_root",
     "select_intake_files",
     "stage1_authors_scenes",

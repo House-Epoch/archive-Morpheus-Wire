@@ -15,10 +15,13 @@ from web.workspace_graph_v5 import direct_outline_scenes, is_atom_outline_graph
 from web.workspace_outline import _build_skeleton_plan
 
 
-def test_atom_outline_phases_are_story_atom_1_through_4() -> None:
-    assert ATOM_OUTLINE_PHASES == ("world", "story", "enrich", "scenes")
+def test_atom_outline_phases_are_story_atom_stage1_waves() -> None:
+    # v1.5: stage 1 is waves through container authoring, not v1 phase names.
     assert ATOM_OUTLINE_PHASES == STAGE1_PHASES
-    assert ATOM_OUTLINE_PHASE_NAMES == ATOM_OUTLINE_PHASES
+    assert ATOM_OUTLINE_PHASES[0] == "1"
+    assert "4" in ATOM_OUTLINE_PHASES
+    # Outline markdown labels stay human-readable product names.
+    assert ATOM_OUTLINE_PHASE_NAMES == ("world", "story", "enrich", "scenes")
 
 
 def test_materialize_and_outline_plan_from_graph_v5(tmp_path: Path) -> None:
@@ -91,7 +94,7 @@ def test_materialize_and_outline_plan_from_graph_v5(tmp_path: Path) -> None:
     plan = _build_skeleton_plan(tmp_path)
     assert plan["totalScenes"] == 1
     assert plan["source"] == "atom_outline"
-    assert plan["storyAtomPhases"] == list(ATOM_OUTLINE_PHASES)
+    assert plan["storyAtomPhases"] == list(ATOM_OUTLINE_PHASE_NAMES)
     assert plan["scenes"][0]["title"] == "Foggy Harbor Dusk" or plan["scenes"][0].get(
         "heading"
     )

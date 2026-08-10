@@ -186,5 +186,7 @@ def test_the_helper_tracks_the_vendor_phase_plan(tmp_path) -> None:
             encoding="utf-8",
         )
         assert storyatom_authors_pages(tmp_path) is expected, primary
-    assert "pages" in stage_phases("comic")[1]
-    assert "pages" not in stage_phases("feature-length")[1]
+    # Comic stage 3 runs wave 4 (page) + wave 5 (panel).
+    assert "4" in stage_phases("comic")[1]
+    assert "5" in stage_phases("comic")[1]
+    assert stage_phases("feature-length")[1] == ("5",)

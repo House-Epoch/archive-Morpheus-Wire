@@ -86,26 +86,26 @@ def _reload(project: Path) -> NarrativeGraphV5:
 
 
 class _Stage1FailingEngine(FixtureStoryAtomEngine):
-    def run_phases(self, *, sandbox_root, project_id, phases):
-        if set(phases) >= set(STAGE1_PHASES):
+    def run_waves(self, *, sandbox_root, project_id, waves):
+        if set(waves) >= set(STAGE1_PHASES):
             sandbox_dir = Path(sandbox_root).resolve() / project_id
             return self._result(
-                sandbox_dir, project_id, phases=tuple(phases), ok=False, stderr="world exploded"
+                sandbox_dir, project_id, phases=tuple(waves), ok=False, stderr="world exploded"
             )
-        return super().run_phases(
-            sandbox_root=sandbox_root, project_id=project_id, phases=phases
+        return super().run_waves(
+            sandbox_root=sandbox_root, project_id=project_id, waves=waves
         )
 
 
 class _Stage3FailingEngine(FixtureStoryAtomEngine):
-    def run_phases(self, *, sandbox_root, project_id, phases):
-        if set(phases) >= set(STAGE3_PHASES):
+    def run_waves(self, *, sandbox_root, project_id, waves):
+        if set(waves) >= set(STAGE3_PHASES):
             sandbox_dir = Path(sandbox_root).resolve() / project_id
             return self._result(
-                sandbox_dir, project_id, phases=tuple(phases), ok=False, stderr="beats exploded"
+                sandbox_dir, project_id, phases=tuple(waves), ok=False, stderr="beats exploded"
             )
-        return super().run_phases(
-            sandbox_root=sandbox_root, project_id=project_id, phases=phases
+        return super().run_waves(
+            sandbox_root=sandbox_root, project_id=project_id, waves=waves
         )
 
 

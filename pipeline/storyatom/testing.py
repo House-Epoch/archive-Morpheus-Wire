@@ -17,15 +17,19 @@ from typing import Sequence
 
 from pipeline.storyatom.adapter import (
     STAGE1_PHASES,
+    STAGE1_WAVES,
     STAGE3_PHASES,
+    STAGE3_WAVES,
     STAGE4_PHASES,
+    STAGE4_WAVES,
     StoryAtomEngine,
     StoryAtomRunResult,
+    intake_complete,
 )
 
 
-# Sandbox graph artifact copied per completed phase (mirrors the vendor's
-# phase -> graph/*.json ownership).
+# Fixture still ships v1-shaped graph JSON; wave ids map onto those files so
+# unit tests stay offline while the live vendor is wave-native.
 _PHASE_ARTIFACTS: dict[str, tuple[str, ...]] = {
     "world": ("graph/world.json",),
     "story": ("graph/story.json",),
@@ -33,12 +37,27 @@ _PHASE_ARTIFACTS: dict[str, tuple[str, ...]] = {
     "scenes": ("graph/scenes.json",),
     "beats": ("graph/beats.json",),
     "frames": ("graph/frames.json",),
+    # v1.5 wave ids → same fixture files
+    "1": ("graph/world.json", "graph/story.json"),
+    "2": ("graph/entities.json",),
+    "2.5": (),
+    "3": (),
+    "3.2": (),
+    "3.5": (),
+    "4": ("graph/scenes.json",),
+    "5": ("graph/beats.json",),
+    "6": ("graph/frames.json",),
+    "7": (),
+    "8": (),
+    "9": (),
 }
 
 _INTAKE_ARTIFACTS: tuple[str, ...] = (
     "intake/manifest.json",
     "source/source_grid.json",
     "source/source_grid.txt",
+    "source/grid.json",
+    "source/grid.txt",
 )
 
 # Minimal single-page PDF so wiki harvesting is exercised without shipping
@@ -164,6 +183,43 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
         )
         return self._result(sandbox_dir, project_id)
 
+    def run_waves(
+        self,
+        *,
+        sandbox_root: Path,
+        project_id: str,
+        waves: Sequence[str],
+    ) -> StoryAtomRunResult:
+        sandbox_dir = Path(sandbox_root).resolve() / project_id
+        if not intake_complete(sandbox_dir):
+            return self._result(
+                sandbox_dir,
+                project_id,
+                phases=tuple(waves),
+                ok=False,
+                stderr="intake has not happened for this project (source grid missing)",
+            )
+        for wave in waves:
+            self._copy(sandbox_dir, _PHASE_ARTIFACTS.get(str(wave), ()))
+        last = list(waves)[-1] if waves else "1"
+        complete = (
+            set(waves) >= set(STAGE1_WAVES)
+            or set(waves) >= set(STAGE3_WAVES)
+            or set(waves) >= set(STAGE4_WAVES)
+            or set(waves) >= set(STAGE1_PHASES)
+            or set(waves) >= set(STAGE3_PHASES)
+            or set(waves) >= set(STAGE4_PHASES)
+        )
+        self._write_status(
+            sandbox_dir,
+            project_id,
+            status="completed" if complete else "running",
+            phase=str(last),
+            progress_pct=90 if set(waves) >= set(STAGE3_WAVES) else 55,
+        )
+        self._write_fixture_usage(sandbox_dir, phases=tuple(str(w) for w in waves))
+        return self._result(sandbox_dir, project_id, phases=tuple(waves))
+
     def run_phases(
         self,
         *,
@@ -171,32 +227,9 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
         project_id: str,
         phases: Sequence[str],
     ) -> StoryAtomRunResult:
-        sandbox_dir = Path(sandbox_root).resolve() / project_id
-        if not (sandbox_dir / "source" / "source_grid.json").is_file():
-            return self._result(
-                sandbox_dir,
-                project_id,
-                phases=tuple(phases),
-                ok=False,
-                stderr="intake has not happened for this project (source/source_grid.json missing)",
-            )
-        for phase in phases:
-            self._copy(sandbox_dir, _PHASE_ARTIFACTS.get(phase, ()))
-        last = list(phases)[-1] if phases else "world"
-        complete = (
-            set(phases) >= set(STAGE1_PHASES)
-            or set(phases) >= set(STAGE3_PHASES)
-            or set(phases) >= set(STAGE4_PHASES)
+        return self.run_waves(
+            sandbox_root=sandbox_root, project_id=project_id, waves=phases
         )
-        self._write_status(
-            sandbox_dir,
-            project_id,
-            status="completed" if complete else "running",
-            phase=last,
-            progress_pct=90 if set(phases) >= set(STAGE3_PHASES) else 55,
-        )
-        self._write_fixture_usage(sandbox_dir, phases=tuple(phases))
-        return self._result(sandbox_dir, project_id, phases=tuple(phases))
 
     def _write_fixture_usage(self, sandbox_dir: Path, *, phases: tuple[str, ...]) -> None:
         """Deterministic usage.json so observability harvest is exercised in unit tests."""
@@ -208,6 +241,12 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
             "scenes": "SCENE:section_scenes",
             "beats": "BEAT:scene_1",
             "frames": "FRAME:beat_1",
+            # v1.5 wave ids — harvest filters look for beat/frame substrings
+            "1": "WORLD",
+            "2": "CAST_ENRICH:cast_fixture",
+            "4": "SCENE:section_scenes",
+            "5": "BEAT:scene_1",
+            "6": "FRAME:beat_1",
         }
         calls: list[dict] = []
         for index, phase in enumerate(phases):

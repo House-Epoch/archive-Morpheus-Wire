@@ -99,33 +99,69 @@ def load_status(sandbox_dir: Path | str) -> dict[str, Any]:
 
 
 def load_world(sandbox_dir: Path | str) -> dict[str, Any]:
-    return _load_json(sandbox_dir, "graph/world.json") or {}
+    from pipeline.storyatom.v15_graph import load_project_graph, project_world
+
+    legacy = _load_json(sandbox_dir, "graph/world.json")
+    if legacy:
+        return legacy
+    graph = load_project_graph(sandbox_dir)
+    return project_world(graph) if graph else {}
 
 
 def load_story(sandbox_dir: Path | str) -> dict[str, Any]:
-    return _load_json(sandbox_dir, "graph/story.json") or {}
+    from pipeline.storyatom.v15_graph import load_project_graph, project_story
+
+    legacy = _load_json(sandbox_dir, "graph/story.json")
+    if legacy:
+        return legacy
+    graph = load_project_graph(sandbox_dir)
+    return project_story(graph) if graph else {}
 
 
 def load_entities(sandbox_dir: Path | str) -> dict[str, Any]:
-    return _load_json(sandbox_dir, "graph/entities.json") or {}
+    from pipeline.storyatom.v15_graph import load_project_graph, project_entities
+
+    legacy = _load_json(sandbox_dir, "graph/entities.json")
+    if legacy:
+        return legacy
+    graph = load_project_graph(sandbox_dir)
+    return project_entities(graph) if graph else {}
 
 
 def load_scenes(sandbox_dir: Path | str) -> list[dict[str, Any]]:
+    from pipeline.storyatom.v15_graph import load_project_graph, project_scenes
+
     payload = _load_json(sandbox_dir, "graph/scenes.json") or {}
-    scenes = payload.get("scenes") if isinstance(payload, dict) else payload
-    return [item for item in scenes or [] if isinstance(item, dict)]
+    if payload:
+        scenes = payload.get("scenes") if isinstance(payload, dict) else payload
+        return [item for item in scenes or [] if isinstance(item, dict)]
+    graph = load_project_graph(sandbox_dir)
+    return project_scenes(graph) if graph else []
 
 
 def load_beats(sandbox_dir: Path | str) -> dict[str, Any]:
+    from pipeline.storyatom.v15_graph import load_project_graph, project_beats
+
     payload = _load_json(sandbox_dir, "graph/beats.json") or {}
     by_scene = payload.get("by_scene") if isinstance(payload, dict) else {}
+    if isinstance(by_scene, dict) and by_scene:
+        return by_scene
+    graph = load_project_graph(sandbox_dir)
+    if graph:
+        projected = project_beats(graph)
+        return projected.get("by_scene") or {}
     return by_scene if isinstance(by_scene, dict) else {}
 
 
 def load_frames(sandbox_dir: Path | str) -> list[dict[str, Any]]:
+    from pipeline.storyatom.v15_graph import load_project_graph, project_frames
+
     payload = _load_json(sandbox_dir, "graph/frames.json") or {}
-    frames = payload.get("frames") if isinstance(payload, dict) else payload
-    return [item for item in frames or [] if isinstance(item, dict)]
+    if payload:
+        frames = payload.get("frames") if isinstance(payload, dict) else payload
+        return [item for item in frames or [] if isinstance(item, dict)]
+    graph = load_project_graph(sandbox_dir)
+    return project_frames(graph) if graph else []
 
 
 def load_intake_manifest(sandbox_dir: Path | str) -> dict[str, Any]:
@@ -218,7 +254,9 @@ def dialogue_coverage_losses(coverage: dict[str, Any]) -> list[str]:
 
 
 def load_source_grid(sandbox_dir: Path | str) -> dict[int, str]:
-    """Line number -> text map from the sandbox source grid."""
+    """Line number -> text map from the sandbox source grid (v1 or v1.5)."""
+    from pipeline.storyatom.v15_graph import project_source_grid
+
     payload = _load_json(sandbox_dir, "source/source_grid.json") or {}
     lines: dict[int, str] = {}
     for row in payload.get("lines") or []:
@@ -229,7 +267,9 @@ def load_source_grid(sandbox_dir: Path | str) -> dict[int, str]:
         except (TypeError, ValueError):
             continue
         lines[number] = str(row.get("text") or "")
-    return lines
+    if lines:
+        return lines
+    return project_source_grid(sandbox_dir)
 
 
 # ---------------------------------------------------------------------------
