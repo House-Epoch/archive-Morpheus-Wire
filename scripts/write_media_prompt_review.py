@@ -27,6 +27,10 @@ def _load_env() -> None:
 
 
 def main() -> None:
+    import sys
+
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
     _load_env()
     from pipeline.storyatom.sa_video_prompt import docs_from_export, load_sa_video_prompt_export
     from pipeline.storyatom.translate import translate_stage1, translate_stage4
