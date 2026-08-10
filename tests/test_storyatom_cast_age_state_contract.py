@@ -443,3 +443,69 @@ def test_a_scope_only_package_still_loads(tmp_path) -> None:
         encoding="utf-8",
     )
     assert load_project_graph(tmp_path)["nodes"][0]["cid"] == "frame_0001"
+
+
+def test_package_agent_prompt_is_what_gets_rendered() -> None:
+    """Wave 8 assembles the prompt; Morpheus must feed it through.
+
+    package_agent writes the prompt Story Atom intends a picture to be drawn
+    from -- composition, focus, staging, the aesthetic register and its
+    restraint clauses -- onto an image_ leaf keyed by ``picture``. Morpheus
+    re-composed its own from shot/angle/view + composition, so the register and
+    the restraint never reached the renderer. Those leaves live only in the
+    scope-suffixed export, which is why the loader prefers it.
+    """
+    from pipeline.storyatom.v15_graph import _packaged_prompts, project_frames
+
+    graph = {"nodes": [
+        {"cid": "frame_scene_0001_0001", "type": "frame", "fields": {
+            "cid": "frame_scene_0001_0001", "composition": "the canal",
+            "shot": "wide", "angle": "level", "view": "rad_240"}},
+        {"cid": "image_frame_scene_0001_0001", "type": "image", "fields": {
+            "of": "media_frame_scene_0001_0001",
+            "picture": "frame_scene_0001_0001", "kind": "image",
+            "prompt": "composition\nthe canal\n\nregister (aes)\nlow warm light"}},
+    ], "edges": []}
+
+    assert _packaged_prompts(graph) == {
+        "frame_scene_0001_0001": "composition\nthe canal\n\nregister (aes)\nlow warm light"
+    }
+    frame = project_frames(graph)[0]
+    assert frame["packaged_prompt"].startswith("composition")
+    assert "register (aes)" in frame["packaged_prompt"]
+
+    # A package without wave-8 leaves leaves it empty, so translate falls back.
+    del graph["nodes"][1]
+    assert project_frames(graph)[0]["packaged_prompt"] == ""
+
+
+def test_comic_page_number_and_sfx_come_from_the_authored_nodes() -> None:
+    """SA authors the page (wave 4) and its panels' sfx; both were unread.
+
+    The page number was parsed out of the panel cid, which gives up on a
+    page_scene_0001_0002 style id, and sfx_lettering reached the panel row and
+    stopped there, so no page ever carried onomatopoeia.
+    """
+    from pipeline.storyatom.v15_graph import project_frames
+
+    graph = {"nodes": [
+        {"cid": "page_0021", "type": "page", "fields": {
+            "cid": "page_0021", "number": 21, "recto_verso": "recto",
+            "panel_budget": 2, "dialogue": ["dlgx_chr_0031_0001"]}},
+        {"cid": "panel_page_0021_0001", "type": "panel", "fields": {
+            "cid": "panel_page_0021_0001", "page_id": "page_0021",
+            "description": "the counting house", "location": "subloc_countinghouse",
+            "cast_age_state": ["cast_ren at age_ren_grown in state_ren_walked"],
+            "prop_state": ["prop_ledger in mode_ledger_shut"],
+            "dialogue": [{"id": "dlgx_chr_0031_0001", "lettering": "balloon"}],
+            "sfx_lettering": ["a low THUD against the counter"]}},
+    ], "edges": []}
+
+    panel = project_frames(graph)[0]
+    assert panel["layout"]["page"] == 21
+    assert panel["parent_page_id"] == "page_0021"
+    assert panel["sfx_lettering"] == ["a low THUD against the counter"]
+    # dlg_/dlgx_ ids survive with their lettering style.
+    assert panel["dialogue"] == [{"id": "dlgx_chr_0031_0001", "lettering": "balloon"}]
+    assert panel["cast_age_state"][0]["state_id"] == "state_ren_walked"
+    assert panel["prop_state"][0]["state_id"] == "mode_ledger_shut"

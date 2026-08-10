@@ -26,15 +26,20 @@ def load_project_graph(sandbox_dir: Path | str) -> dict[str, Any] | None:
 
     Story Atom writes ``project_graph.json`` and a scoped sibling
     (``project_graph.short-film.json`` / ``.comic.json`` / ``.trailer.json``).
-    Both translate to the same graph -- the scoped file only adds the wave-8/9
-    media leaves (image_/media_/sound_/video_), which translate does not read --
-    so the base file is preferred and this is a fallback, not a preference. It
-    exists so a package that wrote only the scoped export still loads instead
-    of returning None and failing the scope outright.
+    The scoped export is the completed package: it alone carries the wave-8
+    media leaves, and ``image_`` is where the assembled render prompt lives.
+    The base file stops at the authored nodes, so reading it meant every frame
+    was rendered from a prompt Morpheus re-composed rather than the one Story
+    Atom packaged.
+
+    Prefer whichever candidate carries those leaves; otherwise take the first
+    that parses, so a sandbox that has only ever written the base file (or only
+    the scoped one) still loads.
     """
     graph_dir = Path(sandbox_dir) / "graph"
     candidates = [graph_dir / "project_graph.json"]
     candidates.extend(sorted(graph_dir.glob("project_graph.*.json")))
+    fallback: dict[str, Any] | None = None
     for path in candidates:
         if not path.is_file():
             continue
@@ -42,9 +47,17 @@ def load_project_graph(sandbox_dir: Path | str) -> dict[str, Any] | None:
             payload = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, UnicodeError, json.JSONDecodeError):
             continue
-        if isinstance(payload, dict) and payload.get("nodes"):
+        if not isinstance(payload, dict) or not payload.get("nodes"):
+            continue
+        if any(
+            str(node.get("cid") or "").startswith("image_")
+            for node in payload["nodes"]
+            if isinstance(node, dict)
+        ):
             return payload
-    return None
+        if fallback is None:
+            fallback = payload
+    return fallback
 
 
 # Keys that carry machine ids / structural refs. Rehydration must NEVER overwrite
@@ -1081,7 +1094,26 @@ def _frame_parent_ids(item: dict[str, Any]) -> tuple[str, str]:
     return parent_scene, parent_beat
 
 
+def _packaged_prompts(graph: dict[str, Any]) -> dict[str, str]:
+    """``picture id -> assembled render prompt`` from the wave-8 image_ leaves.
+
+    package_agent assembles the prompt Story Atom intends a picture to be drawn
+    from -- composition, focus, staging, the aesthetic register and its
+    restraint clauses -- and keys it by ``picture`` (a frame_ or panel_ cid).
+    Morpheus re-composed its own from shot/angle/view + composition and this
+    was never read, so the register and restraint never reached the renderer.
+    """
+    prompts: dict[str, str] = {}
+    for node in _nodes_by_prefix(graph, "image_"):
+        picture = str(node.get("picture") or node.get("of") or "").strip()
+        text = str(node.get("prompt") or "").strip()
+        if picture and text:
+            prompts.setdefault(picture, text)
+    return prompts
+
+
 def project_frames(graph: dict[str, Any]) -> list[dict[str, Any]]:
+    packaged = _packaged_prompts(graph)
     frames = []
     for item in _nodes_by_prefix(graph, "frame_"):
         parent_scene, parent_beat = _frame_parent_ids(item)
@@ -1119,12 +1151,14 @@ def project_frames(graph: dict[str, Any]) -> list[dict[str, Any]]:
         # went to the renderer with no hour and no atmosphere at all -- 92/92
         # empty on the orchid-florist sandbox despite SA authoring all of them.
         time_of_day, atmosphere = _picture_light_and_atmosphere(item)
+        picture_id = str(item.get("cid") or item.get("id") or "")
 
         frames.append(
             {
                 "id": item.get("cid") or item.get("id"),
                 "time_of_day": time_of_day,
                 "atmosphere": atmosphere,
+                "packaged_prompt": packaged.get(picture_id, ""),
                 "delivery_order": item.get("delivery_order"),
                 "evt_id": item.get("evt_id") or item.get("event_id"),
                 "event_id": item.get("evt_id") or item.get("event_id"),
@@ -1166,8 +1200,22 @@ def project_frames(graph: dict[str, Any]) -> list[dict[str, Any]]:
     # frames so MW translate + page render see one picture list with the same
     # dialogue / cast blocking shape film frames use.
     if not frames:
+        # SA authors the page itself (wave 4) with its own number; the panel cid
+        # was being parsed for it instead, which silently gives up on a
+        # page_scene_0001_0002 style id. The authored number wins.
+        page_numbers: dict[str, int] = {}
+        for page in _nodes_by_prefix(graph, "page_"):
+            cid = str(page.get("cid") or page.get("id") or "")
+            try:
+                number = int(page.get("number"))
+            except (TypeError, ValueError):
+                continue
+            if cid and number > 0:
+                page_numbers[cid] = number
         for item in _nodes_by_prefix(graph, "panel_"):
             parent_scene, parent_beat, parent_page, layout = _panel_parent_ids(item)
+            if parent_page in page_numbers:
+                layout["page"] = page_numbers[parent_page]
             composition = str(
                 item.get("composition") or item.get("description") or ""
             ).strip()
@@ -1195,6 +1243,9 @@ def project_frames(graph: dict[str, Any]) -> list[dict[str, Any]]:
                     "event_id": item.get("evt_id") or item.get("event_id") or "",
                     "time_of_day": panel_time_of_day,
                     "atmosphere": panel_atmosphere,
+                    "packaged_prompt": packaged.get(
+                        str(item.get("cid") or item.get("id") or ""), ""
+                    ),
                     "parent_scene_id": parent_scene,
                     "parent_beat_id": parent_beat,
                     "parent_page_id": parent_page,
