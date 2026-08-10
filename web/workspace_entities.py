@@ -858,7 +858,31 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
     entities: list[dict[str, Any]] = []
 
     graph_cast = _graph_registry(graph, "cast")
+    graph_ages = _graph_registry(graph, "ages")
     seen_ids: set[tuple[str, str]] = set()
+
+    # A cast card's composite_path is derived from the cast[].states mirror, and
+    # Story Atom v1.5 leaves that mirror empty (its states hang off the age
+    # nodes). The identity art is rendered and served -- the age plate returns
+    # 200 image/png from /file -- but the cast row resolved nothing, so every
+    # card sat blank at "pending" while its own age card showed the picture.
+    #
+    # Fall back to the character's stamped age plate. Only paths the graph
+    # actually recorded are used, so this never points at art that was not
+    # rendered (the /file endpoint fails closed on a missing Storage row).
+    age_media_by_cast: dict[str, str] = {}
+    for _age_item in graph_ages.values():
+        parent = str(_age_item.get("cast_id") or _age_item.get("parent_cast_id") or "")
+        if not parent or parent in age_media_by_cast:
+            continue
+        media = str(
+            _age_item.get("media_path")
+            or _age_item.get("image_path")
+            or _age_item.get("storage_object_path")
+            or ""
+        ).strip()
+        if media:
+            age_media_by_cast[parent] = media
 
     for item in manifest.get("cast") or []:
         cast_id = item.get("castId")
@@ -879,6 +903,11 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
             item.get("compositePath"),
             storage_object_path=graph_item.get("storage_object_path"),
         )
+        age_fallback = age_media_by_cast.get(cast_id, "")
+        if not display_rel_path and age_fallback:
+            display_rel_path = age_fallback
+        if not ready_rel_path and age_fallback:
+            ready_rel_path = age_fallback
         cast_display_name = graph_item.get("display_name") or graph_item.get("name") or item.get("name") or cast_id
         cast_role = str(
             graph_item.get("role")
@@ -1003,7 +1032,6 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
         seen_ids.add(("cast", cast_id))
 
     # First-class cast ages (edged from cast; states hang on age).
-    graph_ages = _graph_registry(graph, "ages")
     for age_id, age_item in graph_ages.items():
         if ("cast_age", age_id) in seen_ids:
             continue
