@@ -272,3 +272,75 @@ def test_cast_card_resolves_identity_from_the_age_when_the_mirror_is_empty() -> 
         project_graph_v5_for_workspace(graph)["cast"]["cast_mei"]["composite_path"]
         == "cast/composites/cast_mei_ref.png"
     )
+
+
+def test_v15_event_tokens_reach_beats_and_frames() -> None:
+    """A v1.5 beat's events are cids, and its state tokens are bare strings.
+
+    translate keeps only dict events, so an unexpanded id list read as "this
+    beat has no events": no cast_states, no prop_states, no dialogue_ids, and
+    the beat action fell back to intent. The state token is a single string,
+    which the list-only normalizer dropped. Frames name a sublocation directly
+    (75 of 92 on the orchid-florist sandbox) and it was discarded, which is
+    what kept the sublocation's authored degree views out of the prompt.
+    """
+    from pipeline.storyatom.v15_graph import (
+        _normalize_cast_age_state_list,
+        _normalize_prop_state_list,
+        project_beats,
+        project_frames,
+    )
+
+    # A bare token must normalize, not vanish.
+    rows = _normalize_cast_age_state_list(
+        "cast_mei at age_mei_adolescent in state_mei_rehearsal"
+    )
+    assert rows == [
+        {
+            "cast_id": "cast_mei",
+            "age_id": "age_mei_adolescent",
+            "state_id": "state_mei_rehearsal",
+        }
+    ]
+    assert _normalize_prop_state_list("prop_letter in mode_letter_open")
+    assert _normalize_cast_age_state_list("") == []
+
+    graph = {
+        "nodes": [
+            {"cid": "beat_scene_0001_0001", "type": "beat", "fields": {
+                "cid": "beat_scene_0001_0001", "scene_id": "scene_0001",
+                "delivery_order": 1, "intent": "the intent",
+                "events": ["evt_beat_scene_0001_0001_0001"],
+                "dialogue": ["dlg_0001"]}},
+            {"cid": "evt_beat_scene_0001_0001_0001", "type": "event", "fields": {
+                "cid": "evt_beat_scene_0001_0001_0001",
+                "description": "Madame Chou taps Mei's wrist twice.",
+                "cast_age_state": "cast_mei at age_mei_adolescent in state_mei_rehearsal",
+                "prop_state": "prop_letter in mode_letter_open",
+                "location": "subloc_lu_xian_pavilion_mei_room",
+                "edges": [{"to": "beat_scene_0001_0001", "type": "belongs_to"}]}},
+            {"cid": "frame_scene_0001_0001", "type": "frame", "fields": {
+                "cid": "frame_scene_0001_0001",
+                "evt_id": "evt_beat_scene_0001_0001_0001",
+                "location": "subloc_lu_xian_pavilion_mei_room",
+                "composition": "the room", "shot": "wide", "angle": "level",
+                "view": "rad_240",
+                "light": {"hour": "dusk turning to night", "light": "lantern glow"},
+                "weather": {"weather": "clear evening"}}},
+        ],
+        "edges": [],
+    }
+
+    beat = project_beats(graph)["by_scene"]["scene_0001"]["beats"][0]
+    event = beat["events"][0]
+    assert isinstance(event, dict), "event cids must expand to their evt_ node"
+    assert event["description"] == "Madame Chou taps Mei's wrist twice."
+    assert event["entities"]["present"]["cast_age_state"][0]["cast_id"] == "cast_mei"
+    assert event["entities"]["present"]["prop_state"][0]["prop_id"] == "prop_letter"
+    # The belongs_to edge list must not shadow the legacy edges dict.
+    assert event["edges"] == {}
+
+    frame = project_frames(graph)[0]
+    assert frame["time_of_day"] == "dusk turning to night"
+    assert frame["atmosphere"] == "lantern glow; clear evening"
+    assert frame["location"] == "subloc_lu_xian_pavilion_mei_room"

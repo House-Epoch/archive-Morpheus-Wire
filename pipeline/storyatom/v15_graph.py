@@ -860,6 +860,49 @@ def project_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
 
 def project_beats(graph: dict[str, Any]) -> dict[str, Any]:
     by_scene: dict[str, list[dict[str, Any]]] = {}
+    # A v1.5 beat lists its events as cids; the prose, the cast/prop state
+    # bindings, the spoken lines and the space all live on the evt_ nodes.
+    # translate keeps only dict events, so an unexpanded id list read as "this
+    # beat has no events": no cast_states, no prop_states, no dialogue_ids, and
+    # initial/resolving_action fell back to the beat's intent.
+    event_nodes = {str(e.get("cid") or ""): e for e in _nodes_by_prefix(graph, "evt_")}
+
+    def _expand_event(ref: Any) -> dict[str, Any] | None:
+        if isinstance(ref, dict):
+            return ref
+        node = event_nodes.get(str(ref))
+        if node is None:
+            return None
+        cast_age_state = _normalize_cast_age_state_list(
+            node.get("cast_age_state") or node.get("subjects") or []
+        )
+        prop_state = _normalize_prop_state_list(
+            node.get("prop_state") or node.get("props") or []
+        )
+        return {
+            **node,
+            # v1.5 edges are a belongs_to list; the legacy event shape used
+            # `edges` as a dict bag (edges.dialogue). Keep the raw list under a
+            # distinct key so translate's dict access does not blow up.
+            "edges": {},
+            "node_edges": node.get("edges") or [],
+            "id": node.get("cid") or node.get("id"),
+            "cast_age_state": cast_age_state,
+            "prop_state": prop_state,
+            # The bag shape translate's _ingest_entity_bag walks to build the
+            # beat's cast_states / prop_states bindings.
+            "entities": {
+                "present": {
+                    "cast_age_state": cast_age_state,
+                    "prop_state": prop_state,
+                }
+            },
+            "visible": {"cast_age_state": cast_age_state, "prop_state": prop_state},
+            "entities_visible": cast_age_state,
+            "props_visible": prop_state,
+            "dialogue": node.get("dialogue") or [],
+        }
+
     for item in _nodes_by_prefix(graph, "beat_"):
         # Machine scene id only (rehydration may expand titles into scene_id).
         scene_id = str(item.get("scene_id") or item.get("of") or "").strip()
@@ -876,7 +919,14 @@ def project_beats(graph: dict[str, Any]) -> dict[str, Any]:
             "order": item.get("delivery_order") or item.get("order"),
             "delivery_order": item.get("delivery_order"),
             "intent": item.get("intent") or "",
-            "events": item.get("events") or item.get("source_events") or [],
+            "events": [
+                expanded
+                for expanded in (
+                    _expand_event(ref)
+                    for ref in (item.get("events") or item.get("source_events") or [])
+                )
+                if expanded is not None
+            ],
             "dialogue": item.get("dialogue") or [],
             "dialogue_block": item.get("dialogue_block") or [],
             "cast_present": item.get("cast_present") or [],
@@ -964,9 +1014,28 @@ def project_frames(graph: dict[str, Any]) -> list[dict[str, Any]]:
         )
         position = item.get("position") if isinstance(item.get("position"), dict) else {}
 
+        # v1.5 resolves the world -> scene -> beat cascade onto the frame as
+        # `light` {hour, light} and `weather` {weather}. Translate was reading
+        # `time_of_day` / `atmosphere`, which v1.5 never writes, so every frame
+        # went to the renderer with no hour and no atmosphere at all -- 92/92
+        # empty on the orchid-florist sandbox despite SA authoring all of them.
+        light = item.get("light") if isinstance(item.get("light"), dict) else {}
+        weather = item.get("weather") if isinstance(item.get("weather"), dict) else {}
+        time_of_day = str(light.get("hour") or "").strip()
+        atmosphere = "; ".join(
+            bit
+            for bit in (
+                str(light.get("light") or "").strip(),
+                str(weather.get("weather") or "").strip(),
+            )
+            if bit
+        )
+
         frames.append(
             {
                 "id": item.get("cid") or item.get("id"),
+                "time_of_day": time_of_day,
+                "atmosphere": atmosphere,
                 "delivery_order": item.get("delivery_order"),
                 "evt_id": item.get("evt_id") or item.get("event_id"),
                 "event_id": item.get("evt_id") or item.get("event_id"),
@@ -1073,7 +1142,14 @@ def project_frames(graph: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _normalize_cast_age_state_list(raw: Any) -> list[dict[str, Any]]:
-    """Panel ``cast_age_state`` tokens → dicts for frame visibility / blocking."""
+    """Panel ``cast_age_state`` tokens → dicts for frame visibility / blocking.
+
+    A v1.5 event carries ONE token as a bare string ("cast_mei at
+    age_mei_adolescent in state_mei_rehearsal"), not a list, and returning []
+    for it left every beat with no cast_states or prop_states at all.
+    """
+    if isinstance(raw, str):
+        raw = [raw] if raw.strip() else []
     out: list[dict[str, Any]] = []
     if not isinstance(raw, (list, tuple)):
         return out
@@ -1124,6 +1200,9 @@ def _normalize_cast_age_state_list(raw: Any) -> list[dict[str, Any]]:
 
 
 def _normalize_prop_state_list(raw: Any) -> list[dict[str, Any]]:
+    # As with cast_age_state, a v1.5 event states one prop token as a string.
+    if isinstance(raw, str):
+        raw = [raw] if raw.strip() else []
     out: list[dict[str, Any]] = []
     if not isinstance(raw, (list, tuple)):
         return out

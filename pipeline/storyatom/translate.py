@@ -2123,6 +2123,13 @@ def translate_stage3(
             cast_states: dict[str, EntityStateBinding] = {}
             prop_states: dict[str, EntityStateBinding] = {}
             beat_dialogue: list[str] = []
+            # v1.5 rolls a beat's spoken lines up onto the beat itself as dlg_
+            # ids; the events carry the prose but not the ids, so reading only
+            # the events left every beat with no dialogue_ids at all.
+            for raw_did in item.get("dialogue") or []:
+                did = str(raw_did or "").strip()
+                if did in dialogue_ids and did not in beat_dialogue:
+                    beat_dialogue.append(did)
 
             def _ingest_present(present: Any) -> None:
                 if not isinstance(present, dict):
@@ -2373,6 +2380,17 @@ def translate_stage3(
                         shot_location if shot_location in location_ids else location_id
                     )
                     frame_sublocation_id = sublocation_id
+                    # v1.5 frames name the space they play in directly, and it
+                    # is usually a sublocation (75 of 92 on the orchid-florist
+                    # sandbox). That id is not in location_ids, so it fell
+                    # through to the beat's root location and the frame carried
+                    # no sublocation at all -- which is what kept the
+                    # sublocation's authored degree views out of the prompt.
+                    shot_space = str(shot.get("location") or "").strip()
+                    if shot_space.startswith("subloc_"):
+                        frame_sublocation_id = shot_space
+                    elif shot_space in location_ids:
+                        frame_location_id = shot_space
                     if isinstance(assigned, dict):
                         for zone in ("interior", "exterior"):
                             zone_payload = assigned.get(zone)

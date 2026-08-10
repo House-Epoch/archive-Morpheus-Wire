@@ -325,8 +325,13 @@ def collect_clip_reference_ids(
                 continue
             for path in loc.spatial.grid_artifact_ids or []:
                 _add(str(path))
-            if loc.uploaded_base_identity:
-                _add(str(loc.uploaded_base_identity))
+            # Only a root LocationNode carries a base identity plate; a
+            # SubLocationNode has no such field and raises on attribute access.
+            # This never fired while frames carried no sublocation_id, so the
+            # loop only ever matched root locations.
+            base_identity = str(getattr(loc, "uploaded_base_identity", "") or "")
+            if base_identity:
+                _add(base_identity)
     return refs
 
 
