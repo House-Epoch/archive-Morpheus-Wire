@@ -1112,8 +1112,39 @@ def _packaged_prompts(graph: dict[str, Any]) -> dict[str, str]:
     return prompts
 
 
+def _packaged_media_leaves(graph: dict[str, Any]) -> dict[str, dict[str, str]]:
+    """``picture id -> {sound, ambience, motion}`` from the other wave-8 leaves.
+
+    ``sound_`` carries the bed Story Atom wrote for the picture (ambience,
+    effects, who speaks); ``video_`` carries a per-picture motion block. Both
+    were packaged and neither had anywhere to land.
+
+    ``video_.video_prompt`` is deliberately NOT read here: it is the wave-9
+    container brief fanned onto every leaf in the container -- identical across
+    them -- and the clip path already consumes that same brief through
+    ``load_sa_video_prompt_export`` to plan groups and durations.
+    """
+    out: dict[str, dict[str, str]] = {}
+    for node in _nodes_by_prefix(graph, "sound_"):
+        picture = str(node.get("picture") or node.get("of") or "").strip()
+        if not picture:
+            continue
+        row = out.setdefault(picture, {})
+        row.setdefault("sound", str(node.get("prompt") or "").strip())
+        row.setdefault("ambience", str(node.get("ambience") or "").strip())
+    for node in _nodes_by_prefix(graph, "video_"):
+        picture = str(node.get("picture") or node.get("of") or "").strip()
+        if not picture:
+            continue
+        out.setdefault(picture, {}).setdefault(
+            "motion", str(node.get("prompt") or "").strip()
+        )
+    return out
+
+
 def project_frames(graph: dict[str, Any]) -> list[dict[str, Any]]:
     packaged = _packaged_prompts(graph)
+    leaves = _packaged_media_leaves(graph)
     frames = []
     for item in _nodes_by_prefix(graph, "frame_"):
         parent_scene, parent_beat = _frame_parent_ids(item)
@@ -1159,6 +1190,9 @@ def project_frames(graph: dict[str, Any]) -> list[dict[str, Any]]:
                 "time_of_day": time_of_day,
                 "atmosphere": atmosphere,
                 "packaged_prompt": packaged.get(picture_id, ""),
+                "packaged_sound_prompt": leaves.get(picture_id, {}).get("sound", ""),
+                "packaged_sound_ambience": leaves.get(picture_id, {}).get("ambience", ""),
+                "packaged_motion_prompt": leaves.get(picture_id, {}).get("motion", ""),
                 "delivery_order": item.get("delivery_order"),
                 "evt_id": item.get("evt_id") or item.get("event_id"),
                 "event_id": item.get("evt_id") or item.get("event_id"),
@@ -1246,6 +1280,15 @@ def project_frames(graph: dict[str, Any]) -> list[dict[str, Any]]:
                     "packaged_prompt": packaged.get(
                         str(item.get("cid") or item.get("id") or ""), ""
                     ),
+                    "packaged_sound_prompt": leaves.get(
+                        str(item.get("cid") or item.get("id") or ""), {}
+                    ).get("sound", ""),
+                    "packaged_sound_ambience": leaves.get(
+                        str(item.get("cid") or item.get("id") or ""), {}
+                    ).get("ambience", ""),
+                    "packaged_motion_prompt": leaves.get(
+                        str(item.get("cid") or item.get("id") or ""), {}
+                    ).get("motion", ""),
                     "parent_scene_id": parent_scene,
                     "parent_beat_id": parent_beat,
                     "parent_page_id": parent_page,

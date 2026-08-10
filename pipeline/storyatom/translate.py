@@ -2612,6 +2612,17 @@ def translate_stage3(
                                 [sa_view] if sa_view.startswith(("rad_", "orb_")) else []
                             ),
                             image_prompt=image_prompt,
+                            # The other two wave-8 leaves for this picture. No
+                            # handler spends them yet -- MW has no sound lane,
+                            # and the clip path assembles timed prose from the
+                            # wave-9 brief rather than sending SA's machine
+                            # grammar -- but the package now reaches the graph
+                            # instead of being dropped at translate.
+                            sound_prompt=str(shot.get("packaged_sound_prompt") or "").strip(),
+                            sound_ambience=str(
+                                shot.get("packaged_sound_ambience") or ""
+                            ).strip(),
+                            motion_prompt=str(shot.get("packaged_motion_prompt") or "").strip(),
                         )
                     )
             frames.extend(beat_frames)
