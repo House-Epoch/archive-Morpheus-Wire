@@ -873,7 +873,13 @@ def _cast_and_age_nodes(
                     for pkey, value in physiological.items()
                     if _join_traits(value)
                 )
-                wardrobe = _str_map((state.get("wardrobe") or {}).get("custom"))
+                # Wardrobe is a flat channel bag on v1.5 state nodes
+                # (headware/top/bottoms/footware/register); the legacy shape
+                # nested the same channels under "custom".
+                wardrobe_raw = state.get("wardrobe")
+                wardrobe_raw = wardrobe_raw if isinstance(wardrobe_raw, dict) else {}
+                nested = wardrobe_raw.get("custom")
+                wardrobe = _str_map(nested if isinstance(nested, dict) else wardrobe_raw)
                 phys_map = {
                     str(pkey): _join_traits(value)
                     for pkey, value in physiological.items()
@@ -883,11 +889,18 @@ def _cast_and_age_nodes(
                     age_phys = {**phys_map, **age_phys} if age_phys else phys_map
                 if phys_map and not phenotype:
                     phenotype = dict(phys_map)
+                # v1.5 carries the wearer's physical condition as prose on the
+                # state ("slippers damp through with sweat"), with `cause` for
+                # what put them in it. Without this a v1.5 state translated to a
+                # label and nothing else.
+                if not description:
+                    description = str(state.get("condition") or "").strip()
                 entity_state = EntityState(
                     state_id=state_id,
                     age_id=source_age_id,
                     label=_state_display_name(state) or state_id,
                     description=description,
+                    trigger=str(state.get("cause") or "").strip(),
                     wardrobe=wardrobe,
                 )
                 age_states.append(entity_state)
@@ -2226,9 +2239,24 @@ def translate_stage3(
                 if sublocation_id:
                     break
 
+            # Blank event descriptions must not win the slot: initial_action
+            # takes descriptions[0] and resolving_action descriptions[-1], so an
+            # untitled first or last event handed the beat an empty action while
+            # its siblings carried the prose.
             descriptions = [
-                str(event.get("description") or "") for event in events
+                text
+                for event in events
+                for text in [str(event.get("description") or "").strip()]
+                if text
             ]
+            if not descriptions:
+                # A beat with no event prose still states its own intent; the
+                # script reads the beat description rather than nothing.
+                beat_prose = str(
+                    item.get("description") or item.get("intent") or ""
+                ).strip()
+                if beat_prose:
+                    descriptions = [beat_prose]
             entity_ids = [*cast_states, *prop_states]
             # Match film frames by scene+beat. Comic panels may only carry a
             # page id — also accept parent_beat_id alone, or page-number layout

@@ -298,6 +298,37 @@ def project_world(graph: dict[str, Any]) -> dict[str, Any]:
     state_nodes = {str(s.get("cid") or ""): s for s in _nodes_by_prefix(graph, "state_")}
     subloc_nodes = {str(s.get("cid") or ""): s for s in _nodes_by_prefix(graph, "subloc_")}
 
+    # v1.5 states are first-class ``state_`` nodes that point UP at their owner
+    # (``cast_id`` + ``age_id`` on the node, plus a belongs_to edge) rather than
+    # being listed DOWN on the age. Reading only ``age.states`` therefore dropped
+    # every wardrobe state Story Atom authored -- the studio showed empty cast
+    # cards, no state variants rendered, and cast[].states stayed empty, which
+    # is what left the phase-4 references gate unable to open.
+    #
+    # Index them by owner so each projected age carries its own states.
+    states_by_age: dict[str, list[dict[str, Any]]] = {}
+    states_by_cast: dict[str, list[dict[str, Any]]] = {}
+    for state in state_nodes.values():
+        owner_age = str(state.get("age_id") or "").strip()
+        owner_cast = str(state.get("cast_id") or "").strip() or _parent_from_edges(state, graph)
+        if owner_age:
+            states_by_age.setdefault(owner_age, []).append(state)
+        elif owner_cast:
+            states_by_cast.setdefault(owner_cast, []).append(state)
+
+    def _project_state(state: dict[str, Any]) -> dict[str, Any]:
+        """v1.5 state node -> the state shape ``translate`` consumes.
+
+        ``_state_machine_id`` reads ``id``/``state_id`` (the package carries the
+        machine id as ``cid``), and wardrobe is a flat channel bag here where the
+        legacy shape nested it under ``custom``.
+        """
+        cid = str(state.get("cid") or state.get("id") or "").strip()
+        projected = dict(state)
+        projected["id"] = cid or str(state.get("name") or "")
+        projected["state_id"] = projected["id"]
+        return projected
+
     cast_rows = []
     for item in _nodes_by_prefix(graph, "cast_"):
         ages = item.get("ages") if isinstance(item.get("ages"), list) else []
@@ -318,6 +349,12 @@ def project_world(graph: dict[str, Any]) -> dict[str, Any]:
                 else:
                     sid = str(st)
                     states.append(state_nodes.get(sid, {"id": sid, "name": sid}))
+            if not states:
+                # v1.5: the age lists nothing; its states point back at it.
+                owned = states_by_age.get(aid) or states_by_cast.get(
+                    str(item.get("cid") or item.get("id") or "")
+                ) or []
+                states = [_project_state(st) for st in owned]
             phys = _age_physiological(base)
             label = (
                 str(base.get("label") or base.get("name") or base.get("band") or aid).strip()

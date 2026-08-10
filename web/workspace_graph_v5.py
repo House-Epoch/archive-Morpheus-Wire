@@ -734,6 +734,12 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
         for item in graph.get("dialogue") or []
         if isinstance(item, dict) and item.get("dialogue_id")
     }
+    # Story Atom chronicle rows (chr_ -> evt_chr_), the outline's own prose.
+    story_events = {
+        str(item.get("event_id")): str(item.get("summary") or "")
+        for item in graph.get("events") or []
+        if isinstance(item, dict) and item.get("event_id")
+    }
     beats_by_scene: dict[str, list[dict[str, Any]]] = {}
     for beat in graph.get("beats") or []:
         if isinstance(beat, dict):
@@ -762,6 +768,21 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
             for text in [str(beat.get("initial_action") or "").strip()]
             if text
         ]
+        if not events:
+            # Outline runs before the script: atom_outline authors scenes and
+            # the chronicle, and beats only arrive at stage 3. Folding the flow
+            # out of beats alone therefore rendered every outline card empty on
+            # a freshly outlined project -- 6 scenes, 0 beats, and 18 chronicle
+            # rows sitting unread in graph.events.
+            #
+            # Story Atom's chr_ rows ARE the outline: scene.event_ids point at
+            # them (evt_chr_0001 ...) and each carries the scene's prose.
+            events = [
+                text
+                for event_id in scene.get("event_ids") or []
+                for text in [str(story_events.get(str(event_id), "")).strip()]
+                if text
+            ]
         beat_frames = []
         for beat in beats:
             beat_dialogue = [
