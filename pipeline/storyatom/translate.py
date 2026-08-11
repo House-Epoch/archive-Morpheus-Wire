@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import tempfile
@@ -73,6 +74,8 @@ from pipeline.graph.v5.models import (
 )
 from pipeline.spatial.location_views import build_descriptive_views
 
+
+LOGGER = logging.getLogger("pipeline.storyatom.translate")
 
 _TIME_OF_DAY = {"dawn", "day", "dusk", "night"}
 
@@ -1125,6 +1128,50 @@ def _camera_views_from_sa_direction_bags(
     return views
 
 
+def _zone_sub_rows(zone: Any) -> list[dict[str, Any]]:
+    """Every sub-location row in an SA interior/exterior zone, whatever its shape.
+
+    Story Atom writes this zone in more than one shape and the reader only
+    accepted one of them — a dict wrapping ``sub_locations``. A zone that
+    arrived as a bare list of subs, or as a single sub, or as prose returned
+    nothing and the whole interior (or exterior) of that location vanished with
+    no warning: no sublocation nodes, no grids, no tour.
+
+    Accepted, in order: {"sub_locations": [...]} / {"sub_location": {...}} /
+    a bare list of subs / a single sub dict / a string, which becomes one
+    unnamed zone row so the zone at least exists.
+    """
+    if zone in (None, "", {}, []):
+        return []
+    if isinstance(zone, str):
+        text = zone.strip()
+        return [{"name": text, "description": text}] if text else []
+    if isinstance(zone, list):
+        rows = zone
+    elif isinstance(zone, dict):
+        raw_subs = zone.get("sub_locations")
+        if raw_subs is None:
+            raw_subs = zone.get("sub_location")
+        if raw_subs is None:
+            # A dict that IS the sub, rather than a wrapper around subs.
+            rows = [zone] if (zone.get("id") or zone.get("name")) else []
+        elif isinstance(raw_subs, dict):
+            rows = [raw_subs]
+        elif isinstance(raw_subs, list):
+            rows = raw_subs
+        else:
+            rows = []
+    else:
+        return []
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        if isinstance(row, dict):
+            out.append(row)
+        elif isinstance(row, str) and row.strip():
+            out.append({"name": row.strip()})
+    return out
+
+
 def _sublocations_from_zone(
     *,
     parent_id: str,
@@ -1132,20 +1179,28 @@ def _sublocations_from_zone(
     zone_kind: str,
     seen: set[str],
 ) -> list[SubLocationNode]:
-    if not isinstance(zone, dict):
-        return []
+    rows = _zone_sub_rows(zone)
+    if zone not in (None, "", {}, []) and not rows:
+        LOGGER.warning(
+            "storyatom_translate_zone_dropped parent=%s kind=%s shape=%s",
+            parent_id,
+            zone_kind,
+            type(zone).__name__,
+        )
     out: list[SubLocationNode] = []
-    raw_subs = zone.get("sub_locations")
-    if raw_subs is None:
-        raw_subs = zone.get("sub_location")
-    if isinstance(raw_subs, dict):
-        raw_subs = [raw_subs]
-    for sub in raw_subs or []:
-        if not isinstance(sub, dict):
-            continue
+    for index, sub in enumerate(rows, start=1):
         raw_sub = str(sub.get("id") or sub.get("name") or "").strip()
         if not raw_sub:
-            continue
+            # An unnamed sub is still a real space the location has. Naming it
+            # by position keeps it (and its camera views) instead of dropping
+            # the room because the vendor left the label blank.
+            raw_sub = f"{zone_kind or 'zone'}_{index}"
+            LOGGER.warning(
+                "storyatom_translate_unnamed_sublocation parent=%s kind=%s index=%d",
+                parent_id,
+                zone_kind,
+                index,
+            )
         # Prefer SA id; fall back to stable slug under parent.
         sub_id = _safe_id(raw_sub if raw_sub.startswith("subloc") else f"subloc_{raw_sub}", "subloc_")
         serial = 2
@@ -1252,6 +1307,157 @@ def _location_nodes(
             )
         )
     return nodes, sublocations
+
+
+def _assign_frames_to_beats(
+    *,
+    by_scene: dict[str, Any],
+    scene_order: dict[str, int],
+    raw_frames: list[dict[str, Any]],
+) -> dict[tuple[str, int], list[dict[str, Any]]]:
+    """Place EVERY authored frame on a beat, keyed ``(raw_scene_id, position)``.
+
+    Story Atom frames name their parents in several ways and the translator
+    matched on four of them: scene+beat, scene-only, beat-only, and page. A
+    frame that matched none was dropped on the floor — no node, no card in the
+    Frames tab, no error. A sandbox whose frames name a parent this list does
+    not recognise (or name none at all) translated to a graph with zero frames
+    while the outline underneath it was complete.
+
+    Matching is unchanged and still preferred; what changes is the tail. Every
+    unmatched frame is now placed:
+
+    1. on the beat its ``parent_beat_id`` names, in whichever scene holds it;
+    2. else on the first beat of the scene its ``parent_scene_id`` names;
+    3. else on the first beat of the piece.
+
+    A frame placed by (2) or (3) is in the wrong beat until the vendor names
+    its parent properly — and it is IN the project, renderable and visible,
+    which is the whole point. Each fallback is logged with the frame id.
+
+    ``position`` is the beat's index inside its scene's ordered beat list, so
+    the key survives Story Atom reusing ``beat_1`` across scenes.
+    """
+    ordered_beats: list[tuple[str, int, dict[str, Any]]] = []
+    for raw_scene_id in sorted(
+        by_scene, key=lambda key: scene_order.get(_safe_id(key, "scene_"), 10**6)
+    ):
+        if _safe_id(raw_scene_id, "scene_") not in scene_order:
+            continue
+        doc = by_scene.get(raw_scene_id) or {}
+        raw_beats = [item for item in doc.get("beats") or [] if isinstance(item, dict)]
+        ordered = sorted(
+            enumerate(raw_beats),
+            key=lambda pair: (int(pair[1].get("order") or (pair[0] + 1)), pair[0]),
+        )
+        for position, (_, item) in enumerate(ordered):
+            ordered_beats.append((raw_scene_id, position, item))
+
+    assigned: dict[tuple[str, int], list[dict[str, Any]]] = {}
+    if not ordered_beats:
+        if raw_frames:
+            LOGGER.warning(
+                "storyatom_translate_frames_unplaceable count=%d reason=no_beats",
+                len(raw_frames),
+            )
+        return assigned
+
+    claimed: set[int] = set()
+    for raw_scene_id, position, item in ordered_beats:
+        # Mirror the main loop's default id exactly, so a frame naming the
+        # synthesized "beat_<order>" still matches the beat it means.
+        raw_beat_id = str(item.get("id") or f"beat_{int(item.get('order') or (position + 1))}")
+        beat_layout = item.get("layout") if isinstance(item.get("layout"), dict) else {}
+        beat_page_num = beat_layout.get("page")
+        bucket = assigned.setdefault((raw_scene_id, position), [])
+        for index, frame in enumerate(raw_frames):
+            if index in claimed:
+                continue
+            f_scene = str(frame.get("parent_scene_id") or "")
+            f_beat = str(frame.get("parent_beat_id") or "")
+            f_page = str(frame.get("parent_page_id") or "")
+            f_layout = frame.get("layout") if isinstance(frame.get("layout"), dict) else {}
+            f_page_num = f_layout.get("page")
+            # Prefer scene+beat. Beat-only match is only safe when the frame
+            # has no scene (SA beat ids are often reused per scene, e.g.
+            # beat_1 on scene_1 and scene_2). Page matches are comic-only.
+            matched = False
+            if f_scene and f_scene == raw_scene_id and f_beat == raw_beat_id:
+                matched = True
+            elif f_scene and f_scene == raw_scene_id and not f_beat:
+                matched = True
+            elif f_beat and f_beat == raw_beat_id and not f_scene:
+                matched = True
+            elif (
+                beat_page_num is not None
+                and f_page_num is not None
+                and int(beat_page_num) == int(f_page_num)
+            ):
+                matched = True
+            elif f_page and beat_page_num is not None:
+                # panel_page_0003_* vs layout.page=3
+                try:
+                    matched = (
+                        f_page.endswith(f"_{int(beat_page_num):04d}")
+                        or f_page.endswith(f"_{int(beat_page_num):03d}")
+                        or f_page == f"page_{int(beat_page_num):03d}"
+                        or f_page == f"page_{int(beat_page_num):04d}"
+                    )
+                except (TypeError, ValueError):
+                    matched = False
+            if matched:
+                bucket.append(frame)
+                claimed.add(index)
+
+    # The tail: everything the rules above did not claim.
+    beat_key_by_raw_beat: dict[str, tuple[str, int]] = {}
+    first_key_by_scene: dict[str, tuple[str, int]] = {}
+    for raw_scene_id, position, item in ordered_beats:
+        # Mirror the main loop's default id exactly, so a frame naming the
+        # synthesized "beat_<order>" still matches the beat it means.
+        raw_beat_id = str(item.get("id") or f"beat_{int(item.get('order') or (position + 1))}")
+        beat_key_by_raw_beat.setdefault(raw_beat_id, (raw_scene_id, position))
+        first_key_by_scene.setdefault(raw_scene_id, (raw_scene_id, position))
+    fallback_key = (ordered_beats[0][0], ordered_beats[0][1])
+
+    adopted = 0
+    for index, frame in enumerate(raw_frames):
+        if index in claimed:
+            continue
+        frame_id = str(frame.get("id") or f"frame_{index + 1}")
+        f_beat = str(frame.get("parent_beat_id") or "")
+        f_scene = str(frame.get("parent_scene_id") or "")
+        key = (
+            beat_key_by_raw_beat.get(f_beat)
+            or first_key_by_scene.get(f_scene)
+            or fallback_key
+        )
+        how = (
+            "parent_beat"
+            if f_beat in beat_key_by_raw_beat
+            else "scene_first_beat"
+            if f_scene in first_key_by_scene
+            else "first_beat"
+        )
+        assigned.setdefault(key, []).append(frame)
+        claimed.add(index)
+        adopted += 1
+        LOGGER.warning(
+            "storyatom_translate_frame_adopted frame=%s parent_scene=%s parent_beat=%s "
+            "placed_on=%s via=%s",
+            frame_id,
+            f_scene or "-",
+            f_beat or "-",
+            f"{key[0]}#{key[1]}",
+            how,
+        )
+    if adopted:
+        LOGGER.warning(
+            "storyatom_translate_frames_adopted count=%d of=%d",
+            adopted,
+            len(raw_frames),
+        )
+    return assigned
 
 
 def _event_space_sublocation(event: dict[str, Any]) -> str:
@@ -2118,6 +2324,11 @@ def translate_stage3(
             sublocation_ids=known_sublocation_ids,
         )
     scene_order = {item.scene_id: item.ordinal for item in scenes}
+    # Every authored frame gets a beat before the loop starts, so the loop can
+    # never leave one behind.
+    frames_by_beat_key = _assign_frames_to_beats(
+        by_scene=by_scene, scene_order=scene_order, raw_frames=raw_frames
+    )
     beats: list[BeatNode] = []
     frames: list[FrameNode] = []
     # Keyed by authored page number, because a page is what several beats share
@@ -2314,40 +2525,11 @@ def translate_stage3(
             beat_layout = (
                 item.get("layout") if isinstance(item.get("layout"), dict) else {}
             )
-            beat_page_num = beat_layout.get("page")
-            shot_frames = []
-            for frame in raw_frames:
-                f_scene = str(frame.get("parent_scene_id") or "")
-                f_beat = str(frame.get("parent_beat_id") or "")
-                f_page = str(frame.get("parent_page_id") or "")
-                f_layout = (
-                    frame.get("layout") if isinstance(frame.get("layout"), dict) else {}
-                )
-                f_page_num = f_layout.get("page")
-                # Prefer scene+beat. Beat-only match is only safe when the frame
-                # has no scene (SA beat ids are often reused per scene, e.g.
-                # beat_1 on scene_1 and scene_2). Page matches are comic-only.
-                if f_scene and f_scene == raw_scene_id and f_beat == raw_beat_id:
-                    shot_frames.append(frame)
-                elif f_scene and f_scene == raw_scene_id and not f_beat:
-                    shot_frames.append(frame)
-                elif f_beat and f_beat == raw_beat_id and not f_scene:
-                    shot_frames.append(frame)
-                elif (
-                    beat_page_num is not None
-                    and f_page_num is not None
-                    and int(beat_page_num) == int(f_page_num)
-                ):
-                    shot_frames.append(frame)
-                elif f_page and beat_page_num is not None:
-                    # panel_page_0003_* vs layout.page=3
-                    try:
-                        if f_page.endswith(f"_{int(beat_page_num):04d}") or f_page.endswith(
-                            f"_{int(beat_page_num):03d}"
-                        ) or f_page == f"page_{int(beat_page_num):03d}" or f_page == f"page_{int(beat_page_num):04d}":
-                            shot_frames.append(frame)
-                    except (TypeError, ValueError):
-                        pass
+            # Which authored pictures this beat draws. Assigned once, up front,
+            # for EVERY frame in the sandbox (see _assign_frames_to_beats), so
+            # a frame whose parent ids match no beat is placed rather than
+            # silently discarded.
+            shot_frames = frames_by_beat_key.get((raw_scene_id, position), [])
             beat_frames: list[FrameNode] = []
             # Panel/shot -> the lines it speaks, in reading order. Filled from
             # the frames when there are frames, and from the events otherwise —

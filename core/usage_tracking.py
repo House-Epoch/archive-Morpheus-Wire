@@ -193,6 +193,11 @@ FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     # ── Replicate flat-rate generation ─────────────────────────────────────
     ("replicate", "prunaai/p-image"):          PricingRow("replicate", "prunaai/p-image",          per_call_usd=0.005, unit="image"),
     ("replicate", "prunaai/p-image-upscale"):  PricingRow("replicate", "prunaai/p-image-upscale",  per_call_usd=0.005, unit="image"),
+    # Media-style restyle. Twice p-image's rate, per the model page's own
+    # "$0.01 per output image" — and note the restyle is billed to the user at
+    # 0.05 credits ($0.005), i.e. under cost by design (core.financials
+    # RESTYLE_CREDITS_PER_IMAGE). This row is what WE pay and must stay honest.
+    ("replicate", "prunaai/p-image-edit"):     PricingRow("replicate", "prunaai/p-image-edit",     per_call_usd=0.01,  unit="image"),
     ("replicate", "google/nano-banana-2"):     PricingRow("replicate", "google/nano-banana-2",     per_call_usd=0.039, unit="image"),
     ("replicate", "google/nano-banana-2-lite"): PricingRow("replicate", "google/nano-banana-2-lite", per_call_usd=0.034, unit="image"),
     # 1K/2K base; handlers double for 4K ($0.30).

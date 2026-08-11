@@ -2025,12 +2025,23 @@ _COMIC_GATE_FACT_FAILURE_TEXT = {
 }
 
 
+# Operations that own no gate fact. A restyle re-draws media the project
+# already had and re-renders the clips those frames feed; it advances nothing,
+# so grading it on `deliverable_lanes` (its target phase's fact) would fail a
+# successful restyle on a project whose video lane was already incomplete, and
+# pass one that converted nothing on a project whose lane was already closed.
+# Its own report is the contract.
+_GATELESS_OPERATIONS = frozenset({"media_restyle"})
+
+
 def _required_gate_fact(operation: str, target_phase: int) -> str | None:
     """Which fact to assert for this job, preferring the operation over the phase.
 
     An unrecognised or absent operation keeps the old target-phase behaviour, so
     legacy queue rows enqueued without one are graded exactly as before.
     """
+    if str(operation or "").strip() in _GATELESS_OPERATIONS:
+        return None
     required = _GATE_FACT_BY_OPERATION.get(str(operation or "").strip())
     if required is not None:
         return required

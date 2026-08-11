@@ -273,6 +273,37 @@ def dialogue_speaker_label(
     )
 
 
+def _is_cast_shaped_id(entity_id: str) -> bool:
+    """True when an id names a cast member by its namespace.
+
+    Story Atom mints principals as ``cast_``, walk-ons as ``xtra_`` and group
+    plates as ``crd_``; the graph keeps those prefixes verbatim (translate does
+    not rewrite ``crd_`` to ``cast_crd_``). Used where a mixed entity list has
+    to be split without consulting the cast registry — consulting it drops any
+    cast the registry is missing, which is a display bug dressed as a filter.
+    """
+    return str(entity_id or "").startswith(("cast_", "crd_", "xtra_"))
+
+
+def cast_projection_first_reference(item: dict[str, Any]) -> str:
+    """The image a cast card shows, from the graph's own record of it.
+
+    The tier-neutral ``base_reference_artifact_id`` comes first. Only it can
+    answer for a crowd: a crowd has no states and no ages, so the states scan
+    below (and the age fallback in ``cast_item``) found nothing, and the card
+    sat blank at "pending" no matter how many times the plate was rendered.
+    """
+    base = str(item.get("base_reference_artifact_id") or "").strip()
+    if base:
+        return base
+    for state in item.get("states") or []:
+        if isinstance(state, dict):
+            for artifact in state.get("reference_artifact_ids") or []:
+                if str(artifact).strip():
+                    return str(artifact)
+    return ""
+
+
 def project_graph_v5_for_workspace(
     graph: dict[str, Any],
     legacy: dict[str, Any] | None = None,
@@ -288,13 +319,7 @@ def project_graph_v5_for_workspace(
         if isinstance(item, dict) and item.get("cast_id")
     }
 
-    def _first_reference(item: dict[str, Any]) -> str:
-        for state in item.get("states") or []:
-            if isinstance(state, dict):
-                for artifact in state.get("reference_artifact_ids") or []:
-                    if str(artifact).strip():
-                        return str(artifact)
-        return ""
+    _first_reference = cast_projection_first_reference
 
     def cast_item(item: dict[str, Any]) -> dict[str, Any]:
         phenotype = item.get("phenotype") if isinstance(item.get("phenotype"), dict) else {}
@@ -553,7 +578,6 @@ def project_graph_v5_for_workspace(
                     "name": cast_names.get(str(entry.get("cast_id")), str(entry.get("cast_id"))),
                 }
                 for entry in cast_blocking
-                if str(entry.get("cast_id")) in cast_names
             ]
         else:
             cast_visible = [
@@ -565,7 +589,13 @@ def project_graph_v5_for_workspace(
                     "name": cast_names.get(entity_id, entity_id),
                 }
                 for entity_id in visible
-                if entity_id in cast_names
+                # visible_entity_ids is a mixed bag that also names props and
+                # locations, so it has to be filtered — but filtering on the
+                # cast REGISTRY dropped any cast the graph had not registered,
+                # silently emptying a frame's cast list. Filter on what the id
+                # says it is instead; an unregistered one still comes through,
+                # labelled with its own id.
+                if entity_id in cast_names or _is_cast_shaped_id(entity_id)
             ]
         if prop_blocking:
             prop_visible = [
@@ -583,7 +613,10 @@ def project_graph_v5_for_workspace(
                     "state_id": str((bound.get(entity_id) or {}).get("state_id") or ""),
                 }
                 for entity_id in visible
-                if entity_id not in cast_names
+                # Mirror of the cast filter above: an id that reads as cast is
+                # cast even when it is unregistered, and must not fall through
+                # to the prop list as well.
+                if entity_id not in cast_names and not _is_cast_shaped_id(entity_id)
             ]
         camera_angle = (
             authored.get("angle")

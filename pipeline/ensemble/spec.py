@@ -32,6 +32,9 @@ PIPELINE_OPERATIONS = frozenset(
         "frame_generation",
         "video_generation",
         "export",
+        # Not a phase: converts rendered media to a newly chosen media style,
+        # then re-renders the clips its converted frames feed.
+        "media_restyle",
     }
 )
 CANONICAL_PIPELINE_OPERATIONS = frozenset(

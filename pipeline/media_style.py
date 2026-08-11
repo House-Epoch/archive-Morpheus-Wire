@@ -135,6 +135,31 @@ def strip_leading_media_style_prefix(prompt: str, prefix: str) -> str:
     return body
 
 
+# Restyle instruction for an image that already exists (prunaai/p-image-edit).
+#
+# A restyle is the one image operation in the pipeline where the CONTENT is
+# already settled and only the medium is in question, so the prompt is almost
+# entirely a list of things not to touch. Left to a bare "make it anime" the
+# editor recomposes: it re-poses the subject, re-frames the shot, and invents
+# wardrobe — and every one of those breaks continuity against the frames and
+# plates around it that are being converted in the same pass.
+RESTYLE_PROMPT_TEMPLATE = (
+    "Convert image 1 to a different rendering medium. Target medium and finish: "
+    "{style}\n"
+    "Keep everything else identical: the composition, camera angle and framing, "
+    "the subject's identity, face, body and species, their pose and expression, "
+    "their wardrobe, every prop and background element, and the position of all "
+    "of them in the frame. Do not add or remove anything, do not re-pose, "
+    "re-frame, crop or zoom, and do not change the aspect ratio. Only the way "
+    "the picture is made changes."
+)
+
+
+def restyle_prompt(style_prefix: str) -> str:
+    """The p-image-edit instruction that converts one image to ``style_prefix``."""
+    return RESTYLE_PROMPT_TEMPLATE.format(style=str(style_prefix or "").strip())
+
+
 def lead_with_media_style_prefix(prompt: str, prefix: str) -> str:
     """Return ``prompt`` guaranteed to start with ``prefix``.
 

@@ -90,8 +90,9 @@ TIER_NAMES: dict[str, str] = {
 # ---------------------------------------------------------------------------
 
 MODEL_COSTS: dict[str, dict[str, Any]] = {
-    "prunaai/p-image":            {"unit": "image",  "usd": 0.005,  "use": "Cast reference image (= 1 credit floor)"},
+    "prunaai/p-image":            {"unit": "image",  "usd": 0.005,  "use": "Cast reference image / crowd group plate (= 1 credit floor)"},
     "prunaai/p-image-upscale":    {"unit": "image",  "usd": 0.005,  "use": "Live-action upscale (1-8MP)"},
+    "prunaai/p-image-edit":       {"unit": "image",  "usd": 0.01,   "use": "Media-style restyle of an existing image"},
     "google/nano-banana-2":       {"unit": "image",  "usd": 0.039,  "use": "Frame composition (1K)"},
     "google/nano-banana-2-lite":  {"unit": "image",  "usd": 0.034,  "use": "Primary image lane (cast/frame/grid, 1K)"},
     "google/nano-banana-pro":     {"unit": "image",  "usd": 0.15,   "use": "Location grid / frame (1K-2K)"},
@@ -238,6 +239,41 @@ def job_credits_billed(raw_usd: float, payg_price: float = USD_PER_CREDIT_PAYG,
     """Billed credit count: ceil of the exact count, with a 1-credit floor."""
     exact = job_credits_exact(raw_usd, payg_price, base_markup)
     return max(1, math.ceil(exact - 1e-9))
+
+
+# ---------------------------------------------------------------------------
+# Media-style restyle — priced OFF the standard ladder, by product decision.
+# ---------------------------------------------------------------------------
+#
+# 0.05 credits per image, i.e. one credit per twenty images.
+#
+# The arithmetic is written down here so the number is never read as an
+# oversight: prunaai/p-image-edit costs $0.010 per image, so twenty images cost
+# us $0.200 and bill $0.100 at USD_PER_CREDIT_PAYG. **The restyle therefore
+# sells at half of provider cost**, and the house formula above
+# (``job_credits_exact``, 65% markup) would price the same twenty images at 6
+# credits rather than 1.
+#
+# It is a deliberate loss-leader on the one flow that saves a user from
+# abandoning a project and paying to build it again. The expensive half of a
+# style change is not the stills: video cannot be restyled at all, so clips are
+# re-rendered from the restyled frames and billed at the normal video rate, and
+# that is where a real style change pays for itself.
+RESTYLE_CREDITS_PER_IMAGE = 0.05
+
+
+def restyle_credits(image_count: int) -> int:
+    """Billed credits to restyle ``image_count`` images.
+
+    One credit per twenty images, rounded up, with the usual one-credit floor
+    on any non-empty job. Nothing to restyle costs nothing — a style swap on a
+    project with no media is free, and must not be billed a floor credit for
+    the privilege.
+    """
+    count = max(0, int(image_count or 0))
+    if count == 0:
+        return 0
+    return max(1, math.ceil(count * RESTYLE_CREDITS_PER_IMAGE - 1e-9))
 
 
 MEDIA_REQUEST_KINDS = frozenset({"image", "video", "second", "frame", "upscale"})
@@ -612,6 +648,7 @@ __all__ = [
     "TRIAL_WEEK_FRACTION", "SUBSCRIBER_TIERS",
     "Assumptions", "credit_cost_basis", "tier_credit_price", "job_credits_exact",
     "job_credits_billed", "bundle_credits", "model_credit_cost", "credit_packs",
+    "RESTYLE_CREDITS_PER_IMAGE", "restyle_credits",
     "representative_job_cost", "job_margin", "per_user_economics",
     "utilization_sensitivity", "project_year", "model_summary",
     "infra_variable_per_user", "railway_compute_monthly", "llm_cost_per_job",

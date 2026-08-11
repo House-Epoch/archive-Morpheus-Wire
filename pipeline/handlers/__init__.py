@@ -41,12 +41,15 @@ from .models import (
     LocationGridOutput,
     ModelRoute,
     ResolutionSpec,
+    RestyleImageInput,
+    RestyleImageOutput,
     VideoClipInput,
     VideoClipOutput,
     XAIImageInput,
     XAIImageOutput,
     is_live_action,
 )
+from .restyle_image import RestyleImageHandler
 from .video_clip import VideoClipHandler
 from .xai_image import XAIImageHandler
 
@@ -58,6 +61,7 @@ HANDLER_REGISTRY: dict[str, type[BaseHandler]] = {
     "frame": FrameHandler,
     "video_clip": VideoClipHandler,
     "xai_image": XAIImageHandler,
+    "restyle_image": RestyleImageHandler,
 }
 
 
@@ -108,6 +112,7 @@ __all__ = [
     "FrameHandler",
     "VideoClipHandler",
     "XAIImageHandler",
+    "RestyleImageHandler",
     # I/O Models
     "BatchResult",
     "HandlerInput",
@@ -122,6 +127,8 @@ __all__ = [
     "VideoClipOutput",
     "XAIImageInput",
     "XAIImageOutput",
+    "RestyleImageInput",
+    "RestyleImageOutput",
     # Config
     "ModelRoute",
     "ResolutionSpec",

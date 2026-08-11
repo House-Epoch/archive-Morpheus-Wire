@@ -1118,6 +1118,17 @@ def _creative_concept_payload(project_id: str) -> dict[str, Any]:
             }
         )
 
+    # The rest of the onboarding form. The wizard collects these and nothing
+    # ever showed them again, so the Outline panel had no way to tell the user
+    # what their project was actually set to -- least of all the media style,
+    # which decides how every image in the project is drawn.
+    scopes = onboarding.get("projectScopes")
+    if not isinstance(scopes, list):
+        scopes = [scopes] if isinstance(scopes, str) and scopes.strip() else []
+    project_scopes = [str(item).strip() for item in scopes if str(item).strip()]
+    if not project_scopes and str(onboarding.get("projectScope") or "").strip():
+        project_scopes = [str(onboarding["projectScope"]).strip()]
+
     return {
         "title": project_name,
         "logline": first_line or f"{project_name} concept",
@@ -1127,6 +1138,12 @@ def _creative_concept_payload(project_id: str) -> dict[str, Any]:
         "sourceText": source_summary,
         "sourceDocuments": _build_source_documents(project_dir),
         "visualReferences": visual_references,
+        "mediaStyle": str(onboarding.get("mediaStyle") or ""),
+        "mediaStylePrefix": str(onboarding.get("mediaStylePrefix") or ""),
+        "projectScopes": project_scopes,
+        "frameBudget": onboarding.get("frameBudget") or "auto",
+        "creativityLevel": str(onboarding.get("creativeFreedom") or ""),
+        "conceptSubmittedAt": str(onboarding.get("conceptSubmittedAt") or ""),
     }
 
 
@@ -3831,6 +3848,7 @@ app.include_router(
             log_exception=log_exception_with_context,
             read_source_document_text=_read_source_document_text,
             project_file_url=_project_file_url,
+            spawn_pipeline_job=_spawn_pipeline_phase_job,
         )
     )
 )

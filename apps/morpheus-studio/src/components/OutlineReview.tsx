@@ -6,6 +6,7 @@ import {
   phasePanelState,
 } from '../lib/pipelineDisplay';
 import { stage1AuthorsScenes } from '../lib/projectTabs';
+import { OnboardingSummary } from './OnboardingSummary';
 import { SceneOutlineCard } from './SceneOutlineCard';
 
 function sectionCount(
@@ -161,6 +162,10 @@ export function OutlineReview() {
 
   return (
     <div className="outline-artifact-review" data-testid="outline-review">
+      {/* What the wizard was told, shown back — and the media style, which is
+          the one setting that stays changeable after submit. */}
+      {currentProject?.id ? <OnboardingSummary projectId={currentProject.id} /> : null}
+
       <section className="outline-artifact-summary">
         <div className="outline-summary-line">
           <span className="outline-summary-label">Story Synopsis:</span>

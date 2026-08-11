@@ -105,6 +105,23 @@ MODEL_ROUTES: dict[str, ModelRoute] = {
     "xai_image": ModelRoute(
         primary="grok-imagine-image-pro",
     ),
+    # A crowd is one group plate with no identity to preserve and nothing to
+    # condition on — no base composite, no age tree, no state variants (the
+    # graph strips all three from a crowd by contract). p-image's text-only
+    # schema is therefore not the liability it is on the state lanes, where it
+    # would silently drop the conditioning image; here there is no conditioning
+    # image, and the plate costs $0.005 instead of $0.034.
+    "cast_crowd": ModelRoute(
+        primary="prunaai/p-image",
+        fallback=["google/nano-banana-2-lite"],
+    ),
+    # Style conversion of an image that already exists. Deliberately no
+    # fallback: the nano-banana family would re-interpret the picture rather
+    # than restyle it, and a restyle that quietly redraws the content is worse
+    # than one that fails and refunds.
+    "restyle_image": ModelRoute(
+        primary="prunaai/p-image-edit",
+    ),
 }
 
 
@@ -165,6 +182,14 @@ RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
     # and it is the API's own default.
     "video_clip": ResolutionSpec(resolution="480p"),
     "xai_image": ResolutionSpec(aspect_ratio="16:9", resolution="1k"),
+    # "single 1:1 image of the group" — CastNode's own definition of the tier.
+    # Square rather than the cast lane's 9:16: a crowd is a mass across the
+    # frame, and the portrait canvas produced one representative figure with
+    # the rest of the group cropped away.
+    "cast_crowd": ResolutionSpec(aspect_ratio="1:1", target_megapixels=1.0),
+    # The source image sets the proportions of a restyle; asking for an aspect
+    # would letterbox or crop what the user already approved.
+    "restyle_image": ResolutionSpec(),
 }
 
 
@@ -277,6 +302,12 @@ class CastImageInput(HandlerInput):
     # active route (cast_image 9:16, cast_state_img2img 9:16 + 1K).
     aspect_ratio: str = ""
     resolution: str = ""
+    # Explicit route key, for lanes that share this handler but not its model
+    # chain — currently ``cast_crowd``. Empty → the handler picks as before
+    # (``cast_state_img2img`` when conditioned on a base, else ``cast_image``).
+    # An unknown key is ignored rather than raising: a payload built against a
+    # newer route table must still render, on the default chain.
+    route_key: str = ""
 
 
 class CastImageOutput(HandlerOutput):
@@ -443,6 +474,37 @@ class XAIImageOutput(HandlerOutput):
     reference_count: int = 0
     response_id: Optional[str] = None
     endpoint: str = ""
+
+
+class RestyleImageInput(HandlerInput):
+    """Convert one already-rendered image to a different media style.
+
+    Model: prunaai/p-image-edit, no fallback (see MODEL_ROUTES). The source
+    image is the edit target and the ONLY image sent — a restyle has no
+    conditioning references, because everything it must preserve is already in
+    the picture it is editing.
+
+    ``media_style_prefix`` is the resolved prefix TEXT, not a slug: the handler
+    builds the instruction from it via ``pipeline.media_style.restyle_prompt``
+    so every lane restyles with the identical wording.
+    """
+
+    source_path: Path
+    output_path: Path
+    media_style_prefix: str
+    media_style: str = ""
+    # What is being restyled ("frame", "cast", "prop", "location", "page") and
+    # its id — carried for cost attribution and progress, never for the prompt.
+    asset_kind: str = ""
+    asset_id: str = ""
+
+
+class RestyleImageOutput(HandlerOutput):
+    """Output from a media-style restyle."""
+
+    image_path: Optional[Path] = None
+    source_path: Optional[Path] = None
+    asset_id: str = ""
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
