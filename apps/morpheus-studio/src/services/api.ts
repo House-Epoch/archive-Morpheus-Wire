@@ -1556,6 +1556,64 @@ export const CreativeConceptAPI = {
   },
 };
 
+// ============================================================================
+// Media Style API — the onboarding style, changeable after the fact
+// ============================================================================
+
+/** What a style change would do, priced. Mirrors web.media_style_service. */
+export interface MediaStyleQuote {
+  mediaStyle: string;
+  mediaStylePrefix: string;
+  /** 'free' (nothing rendered) | 'restore' (branch exists) | 'restyle' (paid) */
+  mode: 'free' | 'restore' | 'restyle';
+  imageCount: number;
+  restyleCredits: number;
+  clipCount: number;
+  branchAvailable: boolean;
+  currentMediaStyle: string;
+  creditsPerImage: number;
+}
+
+export interface MediaStyleBranch {
+  mediaStyle: string;
+  createdAt: string;
+  stillCount: number;
+  clipCount: number;
+}
+
+export interface MediaStyleState {
+  mediaStyle: string;
+  mediaStylePrefix: string;
+  renderedStills: number;
+  renderedClips: number;
+  changeIsFree: boolean;
+  branches: MediaStyleBranch[];
+}
+
+export interface MediaStyleChangeResult extends MediaStyleQuote {
+  archivedBranch: string;
+  restoredBranch: string;
+  restoredCount: number;
+  missingCount: number;
+  needsRestyleJob: boolean;
+}
+
+export const MediaStyleAPI = {
+  get: (projectId: string): Promise<MediaStyleState> =>
+    fetchApi<MediaStyleState>(`/api/projects/${projectId}/media-style`),
+
+  quote: (projectId: string, style: string): Promise<MediaStyleQuote> =>
+    fetchApi<MediaStyleQuote>(
+      `/api/projects/${projectId}/media-style/quote?style=${encodeURIComponent(style)}`,
+    ),
+
+  set: (projectId: string, style: string): Promise<MediaStyleChangeResult> =>
+    fetchApi<MediaStyleChangeResult>(`/api/projects/${projectId}/media-style`, {
+      method: 'POST',
+      body: JSON.stringify({ mediaStyle: style }),
+    }),
+};
+
 export const ContextReviewAPI = {
   saveIdea: (projectId: string, sourceText: string, visualReferences?: VisualReferenceSeed[]): Promise<WorkspaceSnapshot> =>
     fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/context-review/idea`, {

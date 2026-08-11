@@ -111,7 +111,15 @@ class CastImageHandler(BaseHandler):
 
     async def generate(self, inp: CastImageInput) -> CastImageOutput:
         t0 = time.monotonic()
-        route_key = self.handler_name
+        # A caller-declared route (crowd plates) wins over the handler default,
+        # but never over the img2img switch below — a payload carrying a base
+        # image is conditioned on it whatever route it asked for.
+        requested_route = str(getattr(inp, "route_key", "") or "").strip()
+        route_key = (
+            requested_route
+            if requested_route in MODEL_ROUTES and requested_route in RESOLUTION_SPECS
+            else self.handler_name
+        )
         # Single choke point for the media-style lead: every lane into this
         # handler passes here, the ensemble's and the sidecar's alike.
         prompt = _media_style_led_prompt(inp)
@@ -135,7 +143,10 @@ class CastImageHandler(BaseHandler):
         # are not forced into 9:16.
         aspect_override = str(getattr(inp, "aspect_ratio", "") or "").strip()
         resolution_override = str(getattr(inp, "resolution", "") or "").strip()
-        default_spec = RESOLUTION_SPECS[self.handler_name]
+        # Keyed by the ACTIVE route, not the handler name: a crowd plate is
+        # square by its own spec, and reading the handler default here would
+        # have squeezed the group back into the cast lane's 9:16 portrait.
+        default_spec = RESOLUTION_SPECS[route_key]
         pred_input: dict = {
             "prompt": prompt,
             "aspect_ratio": aspect_override or default_spec.aspect_ratio,

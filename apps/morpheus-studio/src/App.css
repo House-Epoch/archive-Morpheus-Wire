@@ -8887,93 +8887,37 @@ button.nav-project-spend:hover {
   }
 }
 
-/* "Upload references (optional)" nudge — sits between the tab strip and
-   the content during the reference-upload checkpoint. Phase-scoped (clears
-   itself when the project advances) and dismissible for the session. */
+/* "Upload references (optional)" nudge — one thin line between the tab
+   strip and the content during the reference-upload checkpoint. It carries
+   no controls: the pulsing green tabs above are the affordance, so this is
+   a status strip, sized like one. Phase-scoped (clears when the project
+   advances). */
 .reference-upload-nudge {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  margin: 12px 14px 0;
-  padding: 12px 14px;
-  border: 1px solid rgba(59, 212, 160, 0.45);
-  border-radius: 12px;
-  background: linear-gradient(180deg, rgba(59, 212, 160, 0.12), rgba(59, 212, 160, 0.04));
-  box-shadow: 0 0 0 1px rgba(59, 212, 160, 0.08), 0 12px 28px rgba(0, 0, 0, 0.28);
-}
-.reference-upload-nudge-icon {
-  display: flex;
   align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  flex: 0 0 auto;
-  border-radius: 9px;
-  color: var(--success);
-  background: rgba(59, 212, 160, 0.16);
-}
-.reference-upload-nudge-copy {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.reference-upload-nudge-title {
-  display: block;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  color: var(--text-primary);
-}
-.reference-upload-nudge-copy p {
-  margin: 4px 0 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-secondary);
-}
-.reference-upload-nudge-actions {
-  display: flex;
-  flex-wrap: wrap;
   gap: 8px;
-  margin-top: 10px;
-}
-.reference-upload-nudge-target {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(59, 212, 160, 0.4);
-  background: rgba(59, 212, 160, 0.08);
-  color: var(--success);
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 11px;
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-.reference-upload-nudge-target:hover {
-  background: rgba(59, 212, 160, 0.18);
-  border-color: var(--success);
-}
-.reference-upload-nudge-target strong {
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.reference-upload-nudge-dismiss {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
+  margin: 8px 14px 0;
+  padding: 0 10px;
   height: 24px;
-  border: none;
+  border: 1px solid rgba(59, 212, 160, 0.3);
   border-radius: 6px;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  background: rgba(59, 212, 160, 0.08);
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
 }
-.reference-upload-nudge-dismiss:hover {
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--text-primary);
+.reference-upload-nudge svg {
+  flex: 0 0 auto;
+  color: var(--success);
+}
+/* Narrow panels clip the tail rather than wrapping to a second line — the
+   first clause carries the instruction. */
+.reference-upload-nudge span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Contextual launcher for the timeline media-tools tour, tinted so it
@@ -21945,6 +21889,247 @@ button.outline-section-item {
   border-radius: 20px;
   background: rgba(13, 19, 29, 0.94);
   border: 1px solid rgba(178, 193, 214, 0.28);
+}
+
+/* ── Project setup panel ──────────────────────────────────────────────────
+   The onboarding form, read back on the Outline tab. Reads as a settings
+   strip rather than a story card: the outline below is the content, this is
+   the configuration it was made under. */
+.outline-onboarding-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: rgba(13, 19, 29, 0.72);
+  border: 1px solid rgba(178, 193, 214, 0.18);
+}
+
+.outline-onboarding-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.outline-onboarding-kicker {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(238, 242, 249, 0.5);
+}
+
+.outline-onboarding-toggle {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(178, 193, 214, 0.28);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.outline-onboarding-toggle:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.outline-onboarding-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 28px;
+  margin: 0;
+}
+.outline-onboarding-fields > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.outline-onboarding-fields dt {
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(238, 242, 249, 0.45);
+}
+.outline-onboarding-fields dd {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.outline-style-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(178, 193, 214, 0.14);
+}
+.outline-style-picker-note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.outline-style-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+}
+
+.outline-style-card {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(178, 193, 214, 0.2);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+.outline-style-card:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+.outline-style-card.is-active {
+  border-color: var(--success);
+  background: rgba(59, 212, 160, 0.1);
+  color: var(--text-primary);
+  cursor: default;
+}
+.outline-style-card:disabled:not(.is-active) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.outline-style-card-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A style the project already rendered: switching back restores its branch
+   and costs nothing, which is worth saying on the card itself. */
+.outline-style-card-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+
+.outline-onboarding-notice,
+.outline-onboarding-error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.outline-onboarding-notice {
+  color: var(--success);
+}
+.outline-onboarding-error {
+  color: var(--danger, #ff6b6b);
+}
+
+/* ── Restyle confirmation ─────────────────────────────────────────────── */
+.outline-restyle-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(4, 7, 12, 0.66);
+  backdrop-filter: blur(2px);
+}
+
+.outline-restyle-dialog {
+  width: min(460px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 22px;
+  border-radius: 18px;
+  border: 1px solid rgba(178, 193, 214, 0.28);
+  background: rgba(13, 19, 29, 0.98);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+.outline-restyle-dialog h3 {
+  margin: 0;
+  font-size: 16px;
+  color: var(--text-primary);
+}
+.outline-restyle-dialog p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.outline-restyle-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px;
+  list-style: none;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.outline-restyle-lines li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.outline-restyle-lines strong {
+  flex: 0 0 auto;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.outline-restyle-short {
+  color: var(--danger, #ff6b6b) !important;
+}
+
+.outline-restyle-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.outline-restyle-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(178, 193, 214, 0.28);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+.outline-restyle-actions button.is-primary {
+  border-color: var(--accent);
+  background: rgba(101, 211, 255, 0.14);
+  color: var(--text-primary);
+}
+.outline-restyle-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .outline-summary-line,

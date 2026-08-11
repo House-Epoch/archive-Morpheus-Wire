@@ -114,6 +114,15 @@ export interface CreativeConcept {
   sourceText?: string;
   sourceDocuments?: SourceDocument[];
   visualReferences?: VisualReferenceSeed[];
+  // The rest of what the onboarding wizard collected. Read-back only — the
+  // wizard writes these through CreativeConceptAPI.set (and the media style
+  // through MediaStyleAPI once media exists, which is a priced change).
+  mediaStyle?: string;
+  mediaStylePrefix?: string;
+  projectScopes?: string[];
+  frameBudget?: number | string;
+  creativityLevel?: string;
+  conceptSubmittedAt?: string;
 }
 
 export interface SourceDocument {

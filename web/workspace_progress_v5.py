@@ -277,6 +277,31 @@ def _clip_selection_beat_ids(
     return selected or None
 
 
+def cast_reference_probe(
+    item: dict[str, Any],
+    *,
+    ages_by_cast: dict[str, list[dict[str, Any]]],
+) -> bool:
+    """True when this cast member's identity media is present.
+
+    Asks every place a rendered plate is legitimately stamped, tier-neutral
+    record first — that one is the only answer a crowd can give, and gating on
+    the others alone is what made a crowd unanswerable (see the note at the
+    call site).
+    """
+    if str(item.get("base_reference_artifact_id") or "").strip():
+        return True
+    states = item.get("states") or []
+    if states and (states[0] or {}).get("reference_artifact_ids"):
+        return True
+    if str(item.get("uploaded_base_identity") or "").strip():
+        return True
+    return any(
+        age.get("reference_artifact_ids")
+        for age in ages_by_cast.get(str(item.get("cast_id") or ""), [])
+    )
+
+
 def _graph_facts(
     graph: dict[str, Any],
     *,
@@ -336,29 +361,27 @@ def _graph_facts(
             ages_by_cast.setdefault(str(age.get("cast_id") or ""), []).append(age)
 
     def _cast_has_reference(item: dict[str, Any]) -> bool:
-        states = item.get("states") or []
-        if states and (states[0] or {}).get("reference_artifact_ids"):
-            return True
-        if str(item.get("uploaded_base_identity") or "").strip():
-            return True
-        return any(
-            age.get("reference_artifact_ids")
-            for age in ages_by_cast.get(str(item.get("cast_id") or ""), [])
-        )
+        return cast_reference_probe(item, ages_by_cast=ages_by_cast)
 
     # A crowd is a group plate by contract -- CastNode documents the tier as
     # "group plate only (single 1:1 image of the group, no per-member ages)" --
-    # so it carries neither ages nor states and can never answer the question.
-    # Gating on it is the same unreachable demand the prop check already avoids
-    # by skipping stateless props; crowds pass vacuously for the same reason.
+    # so it carries neither ages nor states. Crowds pass vacuously, the same way
+    # the prop check skips stateless props.
     #
-    # Known gap, deliberate: the crowd's rendered plate
-    # (cast/composites/{crd_id}_ref.png) is stamped nowhere in the graph, so an
-    # all-crowd cast opens this gate having verified nothing -- the same
-    # vacuous-truth the prop check already accepts. Closing it means giving
-    # CastNode somewhere render-inert to hold the plate; it must NOT be done by
-    # adding a mirror state, because _ages_for_cast synthesizes an age shell
-    # from cast.states and would bill a fresh age + variant render per crowd.
+    # The plate itself is no longer unrecorded: it is stamped on
+    # CastNode.base_reference_artifact_id (render-inert, so nothing synthesizes
+    # an age shell or a variant from it the way a mirror state would through
+    # _ages_for_cast, which would bill a fresh age + variant render per crowd),
+    # and `cast_reference_probe` reads it. So a crowd CAN answer this question
+    # now -- and is still not asked, deliberately.
+    #
+    # Asking would regress every project rendered before that field existed:
+    # their crowd plates are on disk and in Storage but stamped nowhere, so a
+    # gate that demanded the stamp would flip references_rendered false under a
+    # finished project and walk its status backwards to generating_references.
+    # The stamp is written going forward and healed opportunistically
+    # (MediaRuntime._heal_cast_reference_stamps); when no unstamped crowd is
+    # left in the wild this exclusion can go.
     cast_refs = bool(cast) and all(
         _cast_has_reference(item)
         for item in cast

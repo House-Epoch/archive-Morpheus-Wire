@@ -330,19 +330,13 @@ export function DetailPanel() {
   );
   // The script/entity-review checkpoint is the window where uploading your
   // own cast / location / prop references is the active, optional move
-  // (before the pipeline generates the missing ones). Drives the green tab
-  // highlight and the "Upload references (optional)" nudge below.
+  // (before the pipeline generates the missing ones). Drives the pulsing
+  // green tab highlight and the thin nudge bar below it.
   const referenceUploadWindow = !isObserver && isReferenceUploadCheckpoint(currentProject?.status);
-  const referenceUploadTargets: Array<{ tab: TabType; label: string; count: number; Icon: typeof Users }> = [
-    { tab: 'cast', label: 'Cast', count: cast.length, Icon: Users },
-    { tab: 'locations', label: 'Locations', count: locations.length, Icon: MapPin },
-    { tab: 'props', label: 'Props', count: props.length, Icon: Package },
-  ];
-  // Only surface categories that actually have cards to attach references to —
-  // an empty category has nothing to upload against, so it shouldn't be a CTA.
-  const populatedReferenceUploadTargets = referenceUploadTargets.filter((target) => target.count > 0);
+  // Only say it while there is something to attach references to — with no
+  // cast, locations or props on the board there is nothing to drop onto.
   const showReferenceUploadNudge =
-    referenceUploadWindow && populatedReferenceUploadTargets.length > 0;
+    referenceUploadWindow && cast.length + locations.length + props.length > 0;
 
   // A tab has to be both unlocked AND part of this project's strip. The scope
   // arrives after the tab does -- a summary served off the durable row opens
@@ -2765,32 +2759,14 @@ export function DetailPanel() {
 
       {showReferenceUploadNudge ? (
         <div className="reference-upload-nudge" data-testid="reference-upload-nudge" role="status">
-          <div className="reference-upload-nudge-icon" aria-hidden="true">
-            <Upload size={16} />
-          </div>
-          <div className="reference-upload-nudge-copy">
-            {/* Was five lines explaining base portraits, state thumbnails
-                and multi-drop. A banner gets one idea; the cards themselves
-                show where a drop lands. */}
-            <span className="reference-upload-nudge-title">Got your own images?</span>
-            <p>
-              Drop them onto any cast, location or prop card. Anything you skip, we make for you.
-            </p>
-            <div className="reference-upload-nudge-actions">
-              {populatedReferenceUploadTargets.map(({ tab, label, count, Icon }) => (
-                <button
-                  key={tab}
-                  type="button"
-                  className="reference-upload-nudge-target"
-                  onClick={() => setActiveTab(tab)}
-                >
-                  <Icon size={13} />
-                  <span>{label}</span>
-                  <strong>{count}</strong>
-                </button>
-              ))}
-            </div>
-          </div>
+          {/* One thin line, no controls. The quick-links that used to sit here
+              duplicated the tab strip directly above, which is already pulsing
+              green on exactly the tabs they pointed at. */}
+          <Upload size={12} aria-hidden="true" />
+          <span>
+            Got your own images? Drop them on any cast, location or prop card — anything you skip,
+            we make for you.
+          </span>
         </div>
       ) : null}
 

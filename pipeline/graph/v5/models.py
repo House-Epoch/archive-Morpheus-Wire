@@ -215,6 +215,16 @@ class CastNode(_Strict):
     states: list[EntityState] = Field(default_factory=list)
     age_ids: list[str] = Field(default_factory=list)
     uploaded_base_identity: str = ""
+    # Where the rendered base plate is recorded, for every tier. The stamp used
+    # to live only in ``states[0].reference_artifact_ids``, which a crowd does
+    # not have -- translate strips states and ages from crowds by contract -- so
+    # a crowd's plate was written to disk, recorded nowhere, and lost at
+    # unlink-after-sync: the card stayed blank and the next reference pass paid
+    # to render it again. This field is deliberately render-INERT (nothing
+    # synthesizes an age shell or a variant from it, the way a mirror state
+    # would through _ages_for_cast), so it can hold the plate without billing
+    # anything downstream.
+    base_reference_artifact_id: str = ""
     source_spans: list[SourceSpan] = Field(default_factory=list)
 
 

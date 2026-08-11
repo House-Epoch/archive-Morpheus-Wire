@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, File, UploadFile
+from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from core.visual_references import (
     IMAGE_SUFFIXES,
@@ -30,6 +30,11 @@ class ConceptRouteDependencies:
     log_exception: Callable[..., None]
     read_source_document_text: Callable[[Path], str]
     project_file_url: Callable[[str | Path | None], str | None]
+    # Starts a pipeline job (job_key, phase numbers). Used by the media-style
+    # route to run the restyle conversion as a worker job rather than holding
+    # the request open for minutes of provider calls. Optional so existing
+    # test harnesses that build these deps keep working.
+    spawn_pipeline_job: Callable[..., Awaitable[dict[str, Any]]] | None = None
 
 
 def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
@@ -38,6 +43,65 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
     @router.get("/api/projects/{project_id}/concept")
     async def get_project_concept(project_id: str) -> dict[str, Any]:
         return deps.creative_concept_payload(project_id)
+
+    @router.get("/api/projects/{project_id}/media-style")
+    async def get_project_media_style(project_id: str) -> dict[str, Any]:
+        """Current style, what a change would cost, and any branches held."""
+        from web.media_style_service import media_style_state
+
+        project_dir = deps.assert_project(project_id)
+        return media_style_state(project_dir)
+
+    @router.get("/api/projects/{project_id}/media-style/quote")
+    async def quote_project_media_style(project_id: str, style: str) -> dict[str, Any]:
+        from web.media_style_service import MediaStyleError, quote_style_change
+
+        project_dir = deps.assert_project(project_id)
+        try:
+            return quote_style_change(project_dir, style).to_json()
+        except MediaStyleError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/api/projects/{project_id}/media-style")
+    async def set_project_media_style(
+        project_id: str, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Apply a style change: archive, switch, and restore or restyle.
+
+        Returns the same shape as the quote plus what was done. When
+        ``needsRestyleJob`` comes back true the caller enqueues the
+        ``media_restyle`` operation — the conversion itself is a worker job, so
+        a long run is not held open on this request.
+        """
+        from web.media_style_service import MediaStyleError, apply_style_change
+
+        project_dir = deps.assert_project(project_id)
+        style = str(payload.get("mediaStyle") or payload.get("media_style") or "").strip()
+        try:
+            result = apply_style_change(project_dir, style)
+        except MediaStyleError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        rel_onboarding = Path("source_files/onboarding_config.json")
+        deps.mark_project_file_change(project_dir, rel_onboarding, source="ui_media_style")
+        await deps.sync_project_asset_if_needed(project_dir, rel_onboarding)
+
+        payload_out = result.to_json()
+        if result.needs_restyle_job and deps.spawn_pipeline_job is not None:
+            # Phase 6: the conversion ends in a clip re-render, and that is the
+            # phase clips belong to. The restyle itself asserts no gate fact
+            # (workers._GATELESS_OPERATIONS) precisely because it advances no
+            # phase — it re-draws what the project already had.
+            job = await deps.spawn_pipeline_job(
+                "media_restyle",
+                6,
+                display_name="Media Style Conversion",
+                running_message=(
+                    f"Converting {result.quote.image_count} image(s) to "
+                    f"{result.quote.media_style}, then re-rendering video"
+                ),
+            )
+            payload_out["job"] = job
+        return payload_out
 
     @router.post("/api/projects/{project_id}/concept/upload")
     async def upload_project_concept_file(

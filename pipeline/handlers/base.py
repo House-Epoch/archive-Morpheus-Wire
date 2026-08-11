@@ -527,6 +527,8 @@ def adapt_input_for_model(model: str, base_input: dict) -> dict:
     - nano-banana-pro: no google_search/image_search; adds safety + fallback
     - nano-banana (base): only prompt/image_input/aspect_ratio/output_format
     - p-image: prompt/aspect_ratio/seed/disable_safety_checker (no output_format)
+    - p-image-edit: prompt/images/aspect_ratio/seed/turbo/disable_safety_checker;
+      renames image_input->images (edit target first), forces turbo off
     - grok-imagine-video: prompt/image/duration/resolution/aspect_ratio/mode
     - grok-imagine-r2v: prompt/reference_images/duration/resolution/aspect_ratio
     - gpt-image-2: prompt/input_images/aspect_ratio(1:1|3:2|2:3)/quality/
@@ -585,6 +587,31 @@ def adapt_input_for_model(model: str, base_input: dict) -> dict:
             "seed",
             "width",
             "height",
+            "disable_safety_checker",
+        }
+        inp = {k: v for k, v in inp.items() if k in allowed}
+
+    elif model == "prunaai/p-image-edit":
+        # p-image-edit takes the picture to edit as the FIRST member of
+        # `images` (its own words), not `image` or `image_input`, and defaults
+        # aspect_ratio to "match_input_image" — which is exactly what a restyle
+        # wants, so the ratio is left unset rather than forced.
+        #
+        # `turbo` defaults ON and the model's own guidance is to turn it off for
+        # complicated tasks. Converting the rendering medium of a whole picture
+        # while holding its content fixed is the complicated case, so this lane
+        # opts out; a turbo restyle drifts the composition it exists to keep.
+        if "image_input" in inp and "images" not in inp:
+            inp["images"] = inp.pop("image_input")
+        if "image" in inp and "images" not in inp:
+            inp["images"] = [inp.pop("image")]
+        inp.setdefault("turbo", False)
+        allowed = {
+            "prompt",
+            "images",
+            "aspect_ratio",
+            "seed",
+            "turbo",
             "disable_safety_checker",
         }
         inp = {k: v for k, v in inp.items() if k in allowed}

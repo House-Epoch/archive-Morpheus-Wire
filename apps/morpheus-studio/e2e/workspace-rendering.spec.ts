@@ -584,21 +584,17 @@ test.describe('@smoke new project workspace rendering', () => {
 
     const nudge = page.getByTestId('reference-upload-nudge');
     await expect(nudge).toBeVisible();
-    await expect(nudge).toContainText('Upload references (optional)');
-    // One quick-link per populated upload category (cast + location + prop).
-    await expect(nudge.locator('.reference-upload-nudge-target')).toHaveCount(3);
+    await expect(nudge).toContainText('Got your own images?');
+    // A bar, not a control surface — the pulsing tabs are the affordance, so
+    // the nudge carries no buttons of its own and stays one line tall.
+    await expect(nudge.locator('button')).toHaveCount(0);
+    expect((await nudge.boundingBox())!.height).toBeLessThanOrEqual(28);
 
     // Exactly the Cast / Locations / Props tabs glow green in the DetailPanel
     // strip (LeftPanel uses .tabs-container, so this stays scoped to one strip).
     // Green only lands on populated, clickable tabs — never a disabled one.
     await expect(page.locator('.detail-tabs .tab.reference-upload-ready')).toHaveCount(3);
     await expect(page.locator('.detail-tabs .tab.reference-upload-ready:disabled')).toHaveCount(0);
-
-    // Dismiss clears the nudge for the session; the green tabs remain as the
-    // persistent phase indicator.
-    await nudge.getByRole('button', { name: 'Dismiss reference upload notice' }).click();
-    await expect(page.getByTestId('reference-upload-nudge')).toHaveCount(0);
-    await expect(page.locator('.detail-tabs .tab.reference-upload-ready')).toHaveCount(3);
   });
 });
 

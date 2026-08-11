@@ -15,6 +15,7 @@ import json
 import os
 import shutil
 from collections.abc import Callable, Collection
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,8 @@ from media.paths import (
     cast_age_identity_path,
     cast_composite_path,
     cast_state_variant_rel,
+    frame_composed_dir,
+    frame_image_path,
     is_cast_state_reference_path,
     is_prop_state_grid_path,
     location_primary_path,
@@ -1047,6 +1050,16 @@ class EnsembleMediaRuntime:
             changed = False
             base_rel = cast_composite_path(cast_id)
             if self._media_file_ready(base_rel):
+                # Tier-neutral record first: this is the ONLY stamp a crowd can
+                # take, and healing it is what lets a project whose crowds
+                # rendered before the field existed pass the phase-4 gate
+                # without paying to render those plates a second time.
+                if str(getattr(cast, "base_reference_artifact_id", "") or "") != base_rel:
+                    try:
+                        cast.base_reference_artifact_id = base_rel
+                        changed = True
+                    except Exception:  # noqa: BLE001 - healing is best-effort
+                        pass
                 for state in list(getattr(cast, "states", None) or [])[:1]:
                     if self._append_reference_artifact(state, base_rel):
                         changed = True
@@ -1705,6 +1718,56 @@ class EnsembleMediaRuntime:
         )
         return "\n".join(lines)
 
+    def _crowd_prompt(self, cast: Any) -> str:
+        """Group plate for a ``crowd`` tier cast — one image, no per-member identity.
+
+        A crowd carries no ages and no states (translate strips both), so there
+        is no cascade here and nothing to condition on: this is the only image
+        the crowd ever gets. Everything the graph knows about the group goes in
+        — station, species, genotype and phenotype prose, which is where Story
+        Atom puts size, dress and bearing — because there is no second pass to
+        add it later.
+
+        The counterpart of that is what the prompt must NOT ask for: a crowd is
+        a mass, and asking for full-body clarity per figure (as the cast lanes
+        do) produces a line-up of individuals instead of a group.
+        """
+        _, style = self._style()
+        world = self._graph().world
+        name = str(getattr(cast, "name", "") or cast.cast_id)
+        role = str(getattr(cast, "role", "") or "").strip()
+        description = str(getattr(cast, "description", "") or "").strip()
+        species = str(getattr(cast, "species", "") or "").strip()
+        identity = _fields_line(dict(getattr(cast, "genotype", None) or {}))
+        appearance = _fields_line(dict(getattr(cast, "phenotype", None) or {}))
+        species_line = self._species_anatomy_line(cast)
+
+        lines = [
+            f"{style} Group reference plate: a crowd, photographed as one mass.",
+            f"Group: {name}" + (f" — {role}." if role else "."),
+        ]
+        if description:
+            lines.append(f"Who they are: {description}.")
+        if species:
+            lines.append(f"Species: {species}.")
+        if species_line:
+            lines.append(species_line)
+        if identity:
+            lines.append(f"Group traits: {identity}.")
+        if appearance:
+            lines.append(f"Appearance: {appearance}.")
+        era = str(getattr(world, "era", "") or "").strip()
+        if era:
+            lines.append(f"Era: {era}.")
+        lines.append(
+            "Show the group together in one frame at the size the text implies "
+            "— overlapping, varied in height, posture and dress, faces mostly "
+            "partial or turned. No named individual, no hero figure, no "
+            "line-up, no portrait. Even lighting, plain neutral background, "
+            "no location. Must read as a crowd at small sizes."
+        )
+        return "\n".join(lines)
+
     def _user_reference_cast_prompt(
         self,
         cast: Any,
@@ -1944,6 +2007,7 @@ class EnsembleMediaRuntime:
         if cast is None:
             return False
         media_style, _ = self._style()
+        is_crowd = str(getattr(cast, "tier", "") or "").strip().lower() == "crowd"
         composite_rel = cast_composite_path(cast.cast_id)
         composite = self.project_dir / composite_rel
         user_base = self._cast_has_user_base_reference(cast)
@@ -1951,10 +2015,20 @@ class EnsembleMediaRuntime:
             progress.start(kind="cast", item_id=cast.cast_id, action="reference")
         if force and not user_base:
             self._version_aside(composite)
-        base_recorded = not force and any(
-            composite_rel
-            in list(getattr(state, "reference_artifact_ids", None) or [])
-            for state in list(getattr(cast, "states", None) or [])
+        # `base_reference_artifact_id` is the tier-neutral record; the states
+        # scan behind it is the pre-existing one, kept for graphs written before
+        # the field existed. A crowd has no states at all, so the states scan
+        # alone answered "not recorded" forever: the plate rendered, the graph
+        # forgot it, unlink-after-sync deleted the file, and the next pass paid
+        # to render it again.
+        base_recorded = not force and (
+            str(getattr(cast, "base_reference_artifact_id", "") or "").strip()
+            == composite_rel
+            or any(
+                composite_rel
+                in list(getattr(state, "reference_artifact_ids", None) or [])
+                for state in list(getattr(cast, "states", None) or [])
+            )
         )
         if user_base:
             report.skipped.append(composite_rel)
@@ -1963,9 +2037,17 @@ class EnsembleMediaRuntime:
                 "cast_image",
                 CastImageInput(
                     cast_id=cast.cast_id,
-                    prompt=self._cast_prompt(cast, kind="base"),
+                    prompt=(
+                        self._crowd_prompt(cast)
+                        if is_crowd
+                        else self._cast_prompt(cast, kind="base")
+                    ),
                     media_style=media_style,
                     output_dir=self.project_dir,
+                    # A crowd plate conditions on nothing and feeds nothing, so
+                    # it renders on p-image at a seventh of the cast lane's cost
+                    # (see MODEL_ROUTES["cast_crowd"]).
+                    route_key="cast_crowd" if is_crowd else "",
                 ),
                 lane="cast",
             )
@@ -1984,6 +2066,11 @@ class EnsembleMediaRuntime:
             report.rendered.append(composite_rel)
         else:
             report.skipped.append(composite_rel)
+        # Record the plate on the cast itself, for every tier. This is the only
+        # record a crowd can carry, and for keyed cast it is a second, simpler
+        # one alongside the states mirror below.
+        if getattr(cast, "base_reference_artifact_id", "") != composite_rel:
+            cast.base_reference_artifact_id = composite_rel
         if (
             cast.states
             and composite_rel not in cast.states[0].reference_artifact_ids
@@ -2004,8 +2091,7 @@ class EnsembleMediaRuntime:
                 path=composite_rel,
             )
         return composite.is_file() or base_recorded or bool(
-            cast.states
-            and composite_rel in cast.states[0].reference_artifact_ids
+            getattr(cast, "base_reference_artifact_id", "") == composite_rel
         )
 
     async def _render_cast_age_reference(
@@ -2464,12 +2550,19 @@ class EnsembleMediaRuntime:
             user_base = self._cast_has_user_base_reference(cast)
             if force and not user_base:
                 self._version_aside(composite)
-            # Graph record is idempotency authority after unlink-after-sync.
-            base_recorded = not force and any(
-                composite_rel in list(getattr(state, "reference_artifact_ids", None) or [])
-                for state in list(getattr(cast, "states", None) or [])
+            # Graph record is idempotency authority after unlink-after-sync —
+            # base_reference_artifact_id first, because a crowd has no states
+            # for the mirror scan behind it to look at.
+            is_crowd = str(getattr(cast, "tier", "") or "").strip().lower() == "crowd"
+            base_recorded = not force and (
+                str(getattr(cast, "base_reference_artifact_id", "") or "").strip()
+                == composite_rel
+                or any(
+                    composite_rel in list(getattr(state, "reference_artifact_ids", None) or [])
+                    for state in list(getattr(cast, "states", None) or [])
+                )
             )
-            # 1) Cast identity base (no wardrobe).
+            # 1) Cast identity base (no wardrobe), or the crowd's group plate.
             if user_base:
                 report.skipped.append(composite_rel)
             elif force or (not composite.exists() and not base_recorded):
@@ -2477,9 +2570,14 @@ class EnsembleMediaRuntime:
                     "cast_image",
                     CastImageInput(
                         cast_id=cast.cast_id,
-                        prompt=self._cast_prompt(cast, kind="base"),
+                        prompt=(
+                            self._crowd_prompt(cast)
+                            if is_crowd
+                            else self._cast_prompt(cast, kind="base")
+                        ),
                         media_style=media_style,
                         output_dir=self.project_dir,
+                        route_key="cast_crowd" if is_crowd else "",
                     ),
                     lane="cast",
                 )
@@ -2498,7 +2596,9 @@ class EnsembleMediaRuntime:
                 report.rendered.append(composite_rel)
             else:
                 report.skipped.append(composite_rel)
-            # Stamp base onto cast.states[0] mirror when present (compat).
+            # Tier-neutral record, then the cast.states[0] mirror when present.
+            if getattr(cast, "base_reference_artifact_id", "") != composite_rel:
+                cast.base_reference_artifact_id = composite_rel
             if cast.states and composite_rel not in cast.states[0].reference_artifact_ids:
                 cast.states[0].reference_artifact_ids.append(composite_rel)
             # Visible identity tag: cast.name on the base composite.
@@ -5433,7 +5533,134 @@ class EnsembleMediaRuntime:
         return True
 
 
-RENDER_OPERATIONS = ("references", "frames", "clips", "pages", "export")
+    # ── Media-style restyle ───────────────────────────────────────────────
+
+    async def restyle_media(self) -> MediaRenderReport:
+        """Convert every still to the project's CURRENT media style.
+
+        Runs after the style change has already been written to the graph, so
+        ``_style()`` is the target, not the source. Each still is converted in
+        place by prunaai/p-image-edit; nothing is re-generated, so composition,
+        blocking and identity survive and the graph's artifact pointers stay
+        valid without re-stamping.
+
+        Video is not convertible. Instead, every clip fed by a converted frame
+        is marked dirty here, and the clip re-render that follows rebuilds it
+        from the new frames at the normal video price — the DAG the clips were
+        built along (``clip.hero_frame_id``) is the DAG they are rebuilt along.
+
+        The caller is expected to have archived the outgoing media as a branch
+        first (``persistence.media_branches.archive_branch``): a failed
+        conversion leaves the ORIGINAL file in place, so a partial run is a
+        mixed-style project, and the branch is what makes that reversible.
+        """
+        from persistence.media_branches import (
+            classify_media_rel_path,
+            iter_media_rel_paths,
+        )
+        from pipeline.graph.v5.invalidation import plan_dirty
+        from pipeline.handlers.models import RestyleImageInput
+
+        report = MediaRenderReport(operation="restyle")
+        media_style, style_prefix = self._style()
+        if not style_prefix:
+            report.fail("restyle", "no resolved media style prefix on the project")
+            return report
+
+        stills = [
+            rel
+            for rel in iter_media_rel_paths(self.project_dir)
+            if classify_media_rel_path(rel) == "still"
+        ]
+        report.expected.extend(stills)
+        if not stills:
+            report.notes.append("no rendered stills to restyle")
+            return report
+
+        frame_dir = f"{frame_composed_dir()}/"
+        frame_ids_by_rel = {
+            f"{frame_dir}{Path(frame_image_path(frame.frame_id)).name}": frame.frame_id
+            for frame in self._graph().frames
+        }
+
+        async def _restyle_one(rel: str) -> None:
+            source = self.project_dir / rel
+            # Convert to a sibling first, then swap: an interrupted download
+            # over the head would destroy the approved picture and leave the
+            # branch as the only copy.
+            staged = source.with_name(f"{source.stem}.restyled{source.suffix}")
+            async with self._reference_lane_semaphore("restyle"):
+                async with self._reference_semaphore():
+                    handler = self._handler("restyle_image")
+                    async with handler:
+                        output = await handler.generate(
+                            RestyleImageInput(
+                                source_path=source,
+                                output_path=staged,
+                                media_style_prefix=style_prefix,
+                                media_style=media_style,
+                                asset_kind=classify_media_rel_path(rel),
+                                asset_id=rel,
+                            )
+                        )
+            if not output.success or not output.image_path:
+                report.fail(rel, output.error or "restyle failed")
+                with suppress(OSError):
+                    staged.unlink()
+                return
+            self._relocate(Path(output.image_path), source)
+            report.rendered.append(rel)
+            report.completed.append(rel)
+
+        await asyncio.gather(*(_restyle_one(rel) for rel in stills))
+
+        # Clips fed by a frame that actually converted. Frames that FAILED to
+        # convert are excluded on purpose: their clip still matches its frame,
+        # and marking it dirty would bill a video re-render to reproduce the
+        # clip the project already has.
+        converted_frame_ids = [
+            frame_ids_by_rel[rel] for rel in report.completed if rel in frame_ids_by_rel
+        ]
+        if converted_frame_ids:
+            graph = self._graph()
+            known_clip_ids = {clip.clip_id for clip in graph.video_clips}
+            clip_records = []
+            seen: set[str] = set()
+            for frame_id in converted_frame_ids:
+                for record in plan_dirty(
+                    graph,
+                    kind="frame",
+                    target_id=frame_id,
+                    reason=f"media style changed to {media_style}",
+                ):
+                    # ONLY clip records. The cascade also names the frame
+                    # itself and any page it sits on, and both of those were
+                    # just converted — carrying them would queue a full-price
+                    # re-render of the images this operation exists to avoid
+                    # re-rendering. And validate against the graph before
+                    # marking: an id no clip owns bills a render for nothing.
+                    if record.kind != "clip":
+                        continue
+                    if record.target_id not in known_clip_ids:
+                        continue
+                    if record.target_id in seen:
+                        continue
+                    seen.add(record.target_id)
+                    clip_records.append(record)
+            if clip_records:
+                merged = {(item.kind, item.target_id): item for item in graph.dirty}
+                merged.update({(item.kind, item.target_id): item for item in clip_records})
+                graph.dirty = list(merged.values())
+                report.notes.append(
+                    f"{len(clip_records)} clip(s) marked for re-render from the "
+                    "restyled frames"
+                )
+
+        self._publish_live_media(*report.rendered)
+        return report
+
+
+RENDER_OPERATIONS = ("references", "frames", "clips", "pages", "export", "restyle")
 
 
 def run_render_operation(pipeline: Any, operation: str, **kwargs: Any) -> MediaRenderReport:
@@ -5470,6 +5697,11 @@ def run_render_operation(pipeline: Any, operation: str, **kwargs: Any) -> MediaR
                 multi_frame_r2v_verified=bool(kwargs.get("multi_frame_r2v_verified", False))
             )
         )
+    if operation == "restyle":
+        # Not a render: converts media that already exists to the project's
+        # current media style, and marks the clips that must be re-rendered
+        # from the converted frames.
+        return asyncio.run(runtime.restyle_media())
     raise MediaRuntimeError(f"unknown render operation: {operation}")
 
 

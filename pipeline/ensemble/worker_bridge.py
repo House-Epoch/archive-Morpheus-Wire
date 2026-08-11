@@ -30,6 +30,9 @@ DIRECT_PHASE_BY_OPERATION = {
     # is no longer a human-gate continue_operation (entity park removed).
     "preproduction_build": 2,
     "reference_build": None,
+    # Media-style change on a project that has already rendered. Authoring is
+    # untouched — the story did not change, only how it is drawn.
+    "media_restyle": None,
     **{
         contract.continue_operation: contract.resume_phase
         for contract in GATE_CONTRACTS_BY_NAME.values()
@@ -45,6 +48,7 @@ RENDER_BY_OPERATION = {
     "frame_generation": "frames",
     "video_generation": "clips",
     "export": "export",
+    "media_restyle": "restyle",
 }
 # UI target-phase fallback (jobs enqueued without an explicit operation).
 OPERATION_BY_UI_TARGET = {
@@ -133,6 +137,17 @@ def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
         plan.append((f"Graph-v5_authoring_phase_{phase}", _phase_command(args, phase)))
     render = RENDER_BY_OPERATION[operation]
     if render is None:
+        return plan
+    if render == "restyle":
+        # Two stages, in this order and never merged. The restyle converts the
+        # stills; it cannot touch video, so it marks the clips its converted
+        # frames feed and the second stage re-renders exactly those, along the
+        # same clip↔frame DAG they were built on and at the normal video price.
+        # --dirty-only is what keeps the clip stage to that set instead of
+        # re-rendering the whole film.
+        plan.append(("Native_media_restyle", _render_command(args, "restyle")))
+        clip_command = [*_base_command(args), "--render", "clips", "--dirty-only"]
+        plan.append(("Native_media_render_clips", clip_command))
         return plan
     if render != "clips":
         plan.append((f"Native_media_render_{render}", _render_command(args, render)))
