@@ -438,12 +438,56 @@ async def _render_pages(
                     panel_ids=[panel.cid for panel in panels],
                 )
                 report.rendered.append(rel)
+                if not await _checkpoint_page(sa, page_id, rel, report):
+                    return
                 if publish is not None:
                     publish(rel)
             except Exception as exc:  # noqa: BLE001 - one page must not kill siblings
                 LOGGER.warning("media_workflow_page_failed cid=%s", page_id, exc_info=True)
                 report.fail(page_id, f"{type(exc).__name__}: {exc}")
     _record(sa, report)
+
+
+async def _checkpoint_page(
+    sa: StoryAtomGraph,
+    page_id: str,
+    rel: str,
+    report: WorkflowReport,
+) -> bool:
+    """Make one paid page durable before another provider call can begin."""
+    _record(sa, report)
+    try:
+        from persistence import get_assets_persistence
+
+        persistence = get_assets_persistence()
+        if persistence is None:
+            return True
+        page_path = sa.project_dir / rel
+        state_path = sa.project_dir / "graph" / "production_state.json"
+        # Publish media first, then the state that points at it. Both live in
+        # Supabase/Object Storage, so a whole worker redeploy can hydrate the
+        # exact checkpoint rather than buying the page again.
+        await persistence.ensure_asset_synced(
+            sa.project_dir,
+            rel,
+            local_path=page_path,
+        )
+        await persistence.ensure_asset_synced(
+            sa.project_dir,
+            "graph/production_state.json",
+            local_path=state_path,
+        )
+        return True
+    except Exception as exc:  # noqa: BLE001 - do not spend past a failed checkpoint
+        detail = f"durable page checkpoint failed: {type(exc).__name__}: {exc}"
+        LOGGER.error(
+            "media_workflow_page_checkpoint_failed cid=%s",
+            page_id,
+            exc_info=True,
+        )
+        report.fail(page_id, detail)
+        report.notes.append(detail)
+        return False
 
 
 async def _render_images(

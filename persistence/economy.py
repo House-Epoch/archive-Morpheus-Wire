@@ -681,8 +681,21 @@ class Economy(Usage):
             output_path = normalized(metadata.get("output_asset_path"))
             if not output_path:
                 continue
-            if output_path in durable_paths or any(
-                output_path.endswith(f"/{path}") or path.endswith(f"/{output_path}")
+            candidate_paths = {output_path}
+            # Page providers first write a handler scratch file named
+            # ``page_0001_page_gen.png``; the workflow then promotes it to the
+            # authored page CID at ``comic/pages/page_0001.png``. Preserve
+            # that exact CID mapping so cancel/failure settlement recognizes
+            # the durable final page without treating arbitrary images as
+            # billable output.
+            frame_id = normalized(metadata.get("frame_id"))
+            if unit.get("request_kind") == "image" and frame_id.endswith("_page"):
+                page_id = frame_id.removesuffix("_page")
+                if page_id.startswith("page_"):
+                    candidate_paths.add(f"comic/pages/{page_id}.png")
+            if candidate_paths & durable_paths or any(
+                candidate.endswith(f"/{path}") or path.endswith(f"/{candidate}")
+                for candidate in candidate_paths
                 for path in durable_paths
             ):
                 out.append(unit)

@@ -168,6 +168,166 @@ def test_comic_page_renders_from_story_atom_panels_and_records_page(tmp_path: Pa
     assert second.calls == []
 
 
+def test_each_paid_comic_page_is_checkpointed_before_the_next_provider_call(
+    tmp_path: Path,
+) -> None:
+    class SimulatedProcessExit(BaseException):
+        pass
+
+    class ExitOnSecondPage(RecordingHandler):
+        async def generate(self, payload: Any) -> Any:
+            if self.calls:
+                raise SimulatedProcessExit()
+            return await super().generate(payload)
+
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "page_0001", "fields": {"number": 1}},
+            {
+                "cid": "panel_page_0001_0001",
+                "fields": {
+                    "page_id": "page_0001",
+                    "delivery_order": 1,
+                    "description": "One",
+                },
+            },
+            {
+                "cid": "image_panel_page_0001_0001",
+                "fields": {"of": "panel_page_0001_0001", "prompt": "One"},
+            },
+            {"cid": "page_0002", "fields": {"number": 2}},
+            {
+                "cid": "panel_page_0002_0001",
+                "fields": {
+                    "page_id": "page_0002",
+                    "delivery_order": 1,
+                    "description": "Two",
+                },
+            },
+            {
+                "cid": "image_panel_page_0002_0001",
+                "fields": {"of": "panel_page_0002_0001", "prompt": "Two"},
+            },
+        ],
+    )
+
+    with pytest.raises(SimulatedProcessExit):
+        asyncio.run(
+            run_page_generation(
+                project,
+                handler=ExitOnSecondPage(),
+                require_spend=False,
+            )
+        )
+
+    state = json.loads(
+        (project / "graph/production_state.json").read_text(encoding="utf-8")
+    )
+    assert state["artifacts"]["page_0001"]["image_artifact_id"] == (
+        "comic/pages/page_0001.png"
+    )
+    assert "page_0002" not in state["artifacts"]
+
+
+def test_comic_page_and_production_state_are_durable_before_next_call(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class DurableAssets:
+        def __init__(self) -> None:
+            self.synced: list[str] = []
+
+        async def ensure_asset_synced(
+            self,
+            _project_dir: Path,
+            rel: str,
+            *,
+            local_path: Path,
+        ) -> dict[str, Any]:
+            assert local_path.is_file()
+            self.synced.append(rel)
+            return {"logical_path": rel}
+
+    import persistence
+
+    durable = DurableAssets()
+    monkeypatch.setattr(persistence, "get_assets_persistence", lambda: durable)
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "page_0001", "fields": {"number": 1}},
+            {
+                "cid": "panel_page_0001_0001",
+                "fields": {
+                    "page_id": "page_0001",
+                    "delivery_order": 1,
+                    "description": "One",
+                },
+            },
+            {
+                "cid": "image_panel_page_0001_0001",
+                "fields": {"of": "panel_page_0001_0001", "prompt": "One"},
+            },
+        ],
+    )
+
+    report = asyncio.run(
+        run_page_generation(project, handler=RecordingHandler(), require_spend=False)
+    )
+
+    assert not report.failed
+    assert durable.synced == [
+        "comic/pages/page_0001.png",
+        "graph/production_state.json",
+    ]
+
+
+def test_page_checkpoint_failure_stops_before_another_paid_call(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FailedAssets:
+        async def ensure_asset_synced(self, *_args: Any, **_kwargs: Any) -> None:
+            raise OSError("storage unavailable")
+
+    import persistence
+
+    monkeypatch.setattr(persistence, "get_assets_persistence", lambda: FailedAssets())
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "page_0001", "fields": {"number": 1}},
+            {
+                "cid": "panel_page_0001_a",
+                "fields": {"page_id": "page_0001", "description": "One"},
+            },
+            {
+                "cid": "image_panel_page_0001_a",
+                "fields": {"of": "panel_page_0001_a", "prompt": "One"},
+            },
+            {"cid": "page_0002", "fields": {"number": 2}},
+            {
+                "cid": "panel_page_0002_a",
+                "fields": {"page_id": "page_0002", "description": "Two"},
+            },
+            {
+                "cid": "image_panel_page_0002_a",
+                "fields": {"of": "panel_page_0002_a", "prompt": "Two"},
+            },
+        ],
+    )
+    handler = RecordingHandler()
+
+    report = asyncio.run(
+        run_page_generation(project, handler=handler, require_spend=False)
+    )
+
+    assert len(handler.calls) == 1
+    assert report.failed[0]["id"] == "page_0001"
+    assert "durable page checkpoint failed" in report.failed[0]["error"]
+
+
 def test_already_rendered_units_are_not_repriced(tmp_path: Path) -> None:
     """A second run with nothing dirty must plan nothing and call nothing."""
     project = _project(tmp_path, _frame_nodes())

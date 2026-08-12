@@ -3,12 +3,38 @@ from __future__ import annotations
 import builtins
 import json
 import sys
+from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
 from workers import supabase_pipeline_worker as worker
+
+
+@pytest.mark.asyncio
+async def test_cancelled_job_settles_durable_output_and_releases_unused_hold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, str, str | None]] = []
+
+    async def settle_failed_job(hold_id, pipeline_job_id, *, usage_job_id):
+        calls.append((hold_id, pipeline_job_id, usage_job_id))
+
+    from core import economy_settlement
+
+    monkeypatch.setattr(economy_settlement, "settle_failed_job", settle_failed_job)
+
+    await worker._settle_cancelled_job_hold(
+        "hold-1",
+        "project-a",
+        "video_generation",
+        SimpleNamespace(id="usage-1"),
+    )
+
+    assert calls == [
+        ("hold-1", "project-a:video_generation", "usage-1"),
+    ]
 
 
 @pytest.mark.asyncio
