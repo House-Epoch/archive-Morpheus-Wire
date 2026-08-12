@@ -948,6 +948,12 @@ class Assets(Economy):
                             "Tus-Resumable": _TUS_VERSION,
                             "Upload-Offset": str(offset),
                             "Content-Type": "application/offset+octet-stream",
+                            # Supabase's documented TUS client applies its
+                            # configured x-upsert header to every request. The
+                            # final PATCH performs the object write, so only
+                            # sending it on upload creation still 409s when an
+                            # export retry replaces an existing object.
+                            "x-upsert": "true",
                         }
                     ),
                     content=chunk,
@@ -958,7 +964,9 @@ class Assets(Economy):
                 head = await self._request(
                     "HEAD",
                     upload_path,
-                    headers=self._headers({"Tus-Resumable": _TUS_VERSION}),
+                    headers=self._headers(
+                        {"Tus-Resumable": _TUS_VERSION, "x-upsert": "true"}
+                    ),
                     suppress_error_log=True,
                 )
                 remote_offset_text = str(head.headers.get("upload-offset") or "").strip()
