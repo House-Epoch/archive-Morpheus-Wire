@@ -18,6 +18,7 @@ from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 import httpx
 
+from core.file_lock import advisory_path_lock
 from media.paths import (
     cast_composites_dir,
     entity_descriptor_from_relative_path,
@@ -440,61 +441,64 @@ def _stamp_local_production_storage_pointer(
     state_path = project_dir / "graph" / "production_state.json"
     if not state_path.is_file():
         return 0
-    try:
-        state = json.loads(state_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        return 0
-    artifacts = state.get("artifacts")
-    if not isinstance(artifacts, dict):
-        return 0
-    logical = _normalize_rel_path(logical_path)
-    bucket = str(asset_row.get("storage_bucket") or "").strip()
-    object_path = str(asset_row.get("storage_object_path") or "").strip()
-    if not logical or not bucket or not object_path:
-        return 0
+    with advisory_path_lock(state_path):
+        try:
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            return 0
+        artifacts = state.get("artifacts")
+        if not isinstance(artifacts, dict):
+            return 0
+        logical = _normalize_rel_path(logical_path)
+        bucket = str(asset_row.get("storage_bucket") or "").strip()
+        object_path = str(asset_row.get("storage_object_path") or "").strip()
+        if not logical or not bucket or not object_path:
+            return 0
 
-    changed = 0
-    for cid, original in list(artifacts.items()):
-        if not isinstance(original, dict):
-            continue
-        primary_match = any(
-            _normalize_rel_path(original.get(field) or "") == logical
-            for field in ("image_artifact_id", "video_artifact_id", "artifact_id")
-        )
-        existing_objects = original.get("storage_objects")
-        indexed_match = (
-            isinstance(existing_objects, dict) and logical in existing_objects
-        )
-        if not primary_match and not indexed_match:
-            continue
-        row = dict(original)
-        storage_objects = (
-            dict(existing_objects) if isinstance(existing_objects, dict) else {}
-        )
-        storage_objects[logical] = {
-            "storage_bucket": bucket,
-            "storage_object_path": object_path,
-        }
-        row["storage_objects"] = storage_objects
-        if primary_match or not str(row.get("storage_object_path") or "").strip():
-            row["storage_bucket"] = bucket
-            row["storage_object_path"] = object_path
-        if row != original:
-            artifacts[str(cid)] = row
-            changed += 1
+        changed = 0
+        for cid, original in list(artifacts.items()):
+            if not isinstance(original, dict):
+                continue
+            primary_match = any(
+                _normalize_rel_path(original.get(field) or "") == logical
+                for field in ("image_artifact_id", "video_artifact_id", "artifact_id")
+            )
+            existing_objects = original.get("storage_objects")
+            indexed_match = (
+                isinstance(existing_objects, dict) and logical in existing_objects
+            )
+            if not primary_match and not indexed_match:
+                continue
+            row = dict(original)
+            storage_objects = (
+                dict(existing_objects) if isinstance(existing_objects, dict) else {}
+            )
+            storage_objects[logical] = {
+                "storage_bucket": bucket,
+                "storage_object_path": object_path,
+            }
+            row["storage_objects"] = storage_objects
+            if primary_match or not str(row.get("storage_object_path") or "").strip():
+                row["storage_bucket"] = bucket
+                row["storage_object_path"] = object_path
+            if row != original:
+                artifacts[str(cid)] = row
+                changed += 1
 
-    if changed:
-        revision = state.get("revision")
-        state["revision"] = (
-            revision + 1
-            if isinstance(revision, int) and not isinstance(revision, bool)
-            else 1
-        )
-        _write_bytes_atomic(
-            state_path,
-            (json.dumps(state, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
-        )
-    return changed
+        if changed:
+            revision = state.get("revision")
+            state["revision"] = (
+                revision + 1
+                if isinstance(revision, int) and not isinstance(revision, bool)
+                else 1
+            )
+            _write_bytes_atomic(
+                state_path,
+                (json.dumps(state, ensure_ascii=False, indent=2) + "\n").encode(
+                    "utf-8"
+                ),
+            )
+        return changed
 
 
 _STORAGE_COMPONENT_UNICODE_ALIASES = {
@@ -2227,8 +2231,20 @@ class Assets(Economy):
                         # exactly this reason; a raw byte replacement bypasses
                         # it. Local rows win, remote fills in what local has
                         # never seen.
-                        merged = _merge_hydrated_production_state(target, content)
-                        _write_bytes_atomic(target, merged)
+                        if (
+                            target.name == "production_state.json"
+                            and target.parent.name == "graph"
+                        ):
+                            # Merge and replacement are one cross-process
+                            # transaction with render and tree-sync writers.
+                            with advisory_path_lock(target):
+                                merged = _merge_hydrated_production_state(
+                                    target, content
+                                )
+                                _write_bytes_atomic(target, merged)
+                        else:
+                            merged = content
+                            _write_bytes_atomic(target, merged)
                         # Stamp the local mtime to match the DB row so the
                         # next TTL tick can short-circuit via the mtime
                         # comparison above without re-reading the file.

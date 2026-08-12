@@ -98,6 +98,8 @@ restyle, generate references from, or project Studio media through
   directory at `generating_references`. The asset overlay now recognizes both
   native path classes; Story Atom tree sync stamps every returned Storage
   pointer before unlink and republishes the converged production state last.
+  Render saves, Storage stamping, and hydrate merge/write share an OS advisory
+  lock, so separate processes cannot replace newer CID rows while reconciling.
 - Completing the film or replacing its cut-off second clip remains separate
   work from this comic canary.
 

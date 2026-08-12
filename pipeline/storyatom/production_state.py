@@ -19,6 +19,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from core.file_lock import advisory_path_lock
+
 LOGGER = logging.getLogger(__name__)
 
 SCHEMA = "morpheus.production_state/v1"
@@ -567,46 +569,48 @@ def reconcile_dialogue_audits(project_dir: Path | str, state: dict[str, Any]) ->
 def save_production_state(project_dir: Path | str, state: dict[str, Any]) -> Path:
     path = production_state_path(project_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
-    incoming = _normalized_state(state)
-    disk = _load_state_file(path) or empty_state()
+    with advisory_path_lock(path):
+        incoming = _normalized_state(state)
+        disk = _load_state_file(path) or empty_state()
 
-    # A render worker and the asset-index overlay can both hold a stale copy
-    # for minutes. Re-read immediately before every checkpoint and union the
-    # durable rows with the live rows so the later writer cannot erase an
-    # artifact it never observed. Live fields win for the cid it is saving;
-    # disk-only cids and fields survive.
-    merged_artifacts = {
-        str(cid): dict(row)
-        for cid, row in (disk.get("artifacts") or {}).items()
-        if isinstance(row, dict)
-    }
-    for cid, row in (incoming.get("artifacts") or {}).items():
-        merged = dict(merged_artifacts.get(str(cid)) or {})
-        if isinstance(row, dict):
-            merged.update(row)
-        merged_artifacts[str(cid)] = merged
+        # A render worker and the asset-index overlay can both hold a stale copy
+        # for minutes. Re-read immediately before every checkpoint and union the
+        # durable rows with the live rows so the later writer cannot erase an
+        # artifact it never observed. Live fields win for the cid it is saving;
+        # disk-only cids and fields survive. The OS lock extends this guarantee
+        # across processes and separate sync invocations.
+        merged_artifacts = {
+            str(cid): dict(row)
+            for cid, row in (disk.get("artifacts") or {}).items()
+            if isinstance(row, dict)
+        }
+        for cid, row in (incoming.get("artifacts") or {}).items():
+            merged = dict(merged_artifacts.get(str(cid)) or {})
+            if isinstance(row, dict):
+                merged.update(row)
+            merged_artifacts[str(cid)] = merged
 
-    payload = dict(incoming)
-    payload["revision"] = max(
-        int(disk.get("revision") or 0),
-        int(incoming.get("revision") or 0),
-    ) + 1
-    payload["artifacts"] = merged_artifacts
-    descriptor, temporary = tempfile.mkstemp(
-        dir=str(path.parent),
-        prefix="production_state_",
-        suffix=".tmp",
-    )
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-            json.dump(payload, stream, indent=2, ensure_ascii=False)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-    except BaseException:
-        Path(temporary).unlink(missing_ok=True)
-        raise
+        payload = dict(incoming)
+        payload["revision"] = max(
+            int(disk.get("revision") or 0),
+            int(incoming.get("revision") or 0),
+        ) + 1
+        payload["artifacts"] = merged_artifacts
+        descriptor, temporary = tempfile.mkstemp(
+            dir=str(path.parent),
+            prefix="production_state_",
+            suffix=".tmp",
+        )
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+                json.dump(payload, stream, indent=2, ensure_ascii=False)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+        except BaseException:
+            Path(temporary).unlink(missing_ok=True)
+            raise
     state.clear()
     state.update(payload)
     return path
