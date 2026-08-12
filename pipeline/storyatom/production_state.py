@@ -19,6 +19,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from core.file_lock import advisory_path_lock
+
 LOGGER = logging.getLogger(__name__)
 
 SCHEMA = "morpheus.production_state/v1"
@@ -567,46 +569,48 @@ def reconcile_dialogue_audits(project_dir: Path | str, state: dict[str, Any]) ->
 def save_production_state(project_dir: Path | str, state: dict[str, Any]) -> Path:
     path = production_state_path(project_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
-    incoming = _normalized_state(state)
-    disk = _load_state_file(path) or empty_state()
+    with advisory_path_lock(path):
+        incoming = _normalized_state(state)
+        disk = _load_state_file(path) or empty_state()
 
-    # A render worker and the asset-index overlay can both hold a stale copy
-    # for minutes. Re-read immediately before every checkpoint and union the
-    # durable rows with the live rows so the later writer cannot erase an
-    # artifact it never observed. Live fields win for the cid it is saving;
-    # disk-only cids and fields survive.
-    merged_artifacts = {
-        str(cid): dict(row)
-        for cid, row in (disk.get("artifacts") or {}).items()
-        if isinstance(row, dict)
-    }
-    for cid, row in (incoming.get("artifacts") or {}).items():
-        merged = dict(merged_artifacts.get(str(cid)) or {})
-        if isinstance(row, dict):
-            merged.update(row)
-        merged_artifacts[str(cid)] = merged
+        # A render worker and the asset-index overlay can both hold a stale copy
+        # for minutes. Re-read immediately before every checkpoint and union the
+        # durable rows with the live rows so the later writer cannot erase an
+        # artifact it never observed. Live fields win for the cid it is saving;
+        # disk-only cids and fields survive. The OS lock extends this guarantee
+        # across processes and separate sync invocations.
+        merged_artifacts = {
+            str(cid): dict(row)
+            for cid, row in (disk.get("artifacts") or {}).items()
+            if isinstance(row, dict)
+        }
+        for cid, row in (incoming.get("artifacts") or {}).items():
+            merged = dict(merged_artifacts.get(str(cid)) or {})
+            if isinstance(row, dict):
+                merged.update(row)
+            merged_artifacts[str(cid)] = merged
 
-    payload = dict(incoming)
-    payload["revision"] = max(
-        int(disk.get("revision") or 0),
-        int(incoming.get("revision") or 0),
-    ) + 1
-    payload["artifacts"] = merged_artifacts
-    descriptor, temporary = tempfile.mkstemp(
-        dir=str(path.parent),
-        prefix="production_state_",
-        suffix=".tmp",
-    )
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-            json.dump(payload, stream, indent=2, ensure_ascii=False)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-    except BaseException:
-        Path(temporary).unlink(missing_ok=True)
-        raise
+        payload = dict(incoming)
+        payload["revision"] = max(
+            int(disk.get("revision") or 0),
+            int(incoming.get("revision") or 0),
+        ) + 1
+        payload["artifacts"] = merged_artifacts
+        descriptor, temporary = tempfile.mkstemp(
+            dir=str(path.parent),
+            prefix="production_state_",
+            suffix=".tmp",
+        )
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+                json.dump(payload, stream, indent=2, ensure_ascii=False)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+        except BaseException:
+            Path(temporary).unlink(missing_ok=True)
+            raise
     state.clear()
     state.update(payload)
     return path
@@ -894,8 +898,25 @@ def indexed_asset_cids(
 
         for age in _nodes_by_prefix(graph, "age_"):
             cid = str(age.get("cid") or "").strip()
-            cast_id = str(age.get("cast_id") or "").strip()
-            if cid and cast_id and logical == cast_age_identity_path(cast_id, cid):
+            cast_id = str(age.get("cast_id") or "").strip() or next(
+                (
+                    str(edge.get("to") or "").strip()
+                    for edge in age.get("edges") or []
+                    if isinstance(edge, dict)
+                    and str(edge.get("type") or "").strip() == "belongs_to"
+                    and str(edge.get("to") or "").strip().startswith("cast_")
+                ),
+                "",
+            )
+            # The Story-Atom-native reference workflow keeps age identities in
+            # cast/variants so a following state task can use the image as its
+            # base. It intentionally differs from the retained v5 composite
+            # path; both are durable reference identities for the age CID.
+            native_age_path = f"cast/variants/{cast_id}_{cid}_ref.png"
+            if cid and cast_id and logical in {
+                cast_age_identity_path(cast_id, cid),
+                native_age_path,
+            }:
                 matched.append(cid)
         for item in _nodes_by_prefix(graph, "state_"):
             cid = str(item.get("cid") or "").strip()
@@ -952,6 +973,12 @@ def indexed_asset_cids(
         }
         for prop in _nodes_by_prefix(graph, "prop_"):
             cid = str(prop.get("cid") or "").strip()
+            # Native reference generation authors one clear prop identity into
+            # props/grids/{cid}.png. The object is indexed independently from
+            # production_state, so a cold web replica must be able to recover
+            # that CID without narrative-v5 or a local worker snapshot.
+            if cid and logical == f"props/grids/{cid}.png":
+                matched.append(cid)
             mode_ids = [
                 str(item.get("cid") or item.get("id") or "")
                 if isinstance(item, dict)

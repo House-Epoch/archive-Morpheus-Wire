@@ -2,10 +2,14 @@ import asyncio
 import json
 import os
 import tempfile
+import threading
 from pathlib import Path
 
 import pytest
 
+from core.file_lock import advisory_path_lock
+from pipeline.storyatom.graph_handle import open_story_atom_graph
+from pipeline.storyatom.production_state import load_production_state, save_production_state
 from persistence.assets import (
     ASSET_SCAFFOLD_KINDS,
     MORPHEUSWIRE_PROJECT_ASSETS_TABLE,
@@ -17,6 +21,7 @@ from persistence.assets.core import (
     _is_story_atom_graph_asset_path,
     _merge_hydrated_production_state,
     _positive_int_env,
+    _stamp_local_production_storage_pointer,
     _write_bytes_atomic,
 )
 from persistence import SupabasePersistence, SupabaseSettings
@@ -275,6 +280,127 @@ def test_story_atom_tree_sync_skips_residual_narrative_graphs(tmp_path: Path) ->
     assert "graph/narrative_graph.v5.json" not in synced
     assert "graph/narrative_graph.json" not in synced
     assert result["skipped"] >= 2
+
+
+def test_story_atom_tree_sync_stamps_storage_before_unlink_and_resyncs_state(
+    tmp_path: Path,
+) -> None:
+    project_dir = tmp_path / "project_story_atom_media"
+    story_graph = project_dir / "story_atom" / "sa" / "graph" / "project_graph.json"
+    story_graph.parent.mkdir(parents=True)
+    story_graph.write_text(
+        json.dumps(
+            {
+                "nodes": [
+                    {"cid": "prop_key", "fields": {"name": "Key"}},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    prop = project_dir / "props" / "grids" / "prop_key.png"
+    prop.parent.mkdir(parents=True)
+    prop.write_bytes(b"prop")
+    state = {
+        "artifacts": {
+            "prop_key": {
+                "kind": "prop",
+                "status": "complete",
+                "image_artifact_id": "props/grids/prop_key.png",
+            }
+        }
+    }
+    save_production_state(project_dir, state)
+    client = _client()
+    synced: list[str] = []
+
+    async def fake_ensure_project(_path, *, include_graph_snapshot=False):
+        return {"id": project_dir.name}
+
+    async def fake_sync(_path, rel, **_kwargs):
+        logical = str(rel)
+        synced.append(logical)
+        return {
+            "logical_path": logical,
+            "asset_kind": guess_asset_kind(logical),
+            "storage_bucket": "assets",
+            "storage_object_path": f"{project_dir.name}/{logical}",
+        }
+
+    client.ensure_project = fake_ensure_project
+    client.ensure_asset_synced = fake_sync
+
+    asyncio.run(
+        client.sync_project_tree(
+            project_dir,
+            concurrency=2,
+            unlink_uploaded=True,
+        )
+    )
+
+    production = load_production_state(project_dir)
+    record = production["artifacts"]["prop_key"]
+    assert record["storage_bucket"] == "assets"
+    assert record["storage_object_path"] == (
+        f"{project_dir.name}/props/grids/prop_key.png"
+    )
+    assert not prop.exists()
+    assert synced.count("graph/production_state.json") == 2
+    assert open_story_atom_graph(project_dir).gate_facts()["references_complete"] is True
+
+
+def test_production_storage_stamp_waits_for_shared_lock_and_preserves_newer_rows(
+    tmp_path: Path,
+) -> None:
+    project_dir = tmp_path / "project_locked_state"
+    state_path = project_dir / "graph" / "production_state.json"
+    save_production_state(
+        project_dir,
+        {
+            "artifacts": {
+                "prop_key": {
+                    "image_artifact_id": "props/grids/prop_key.png",
+                    "status": "complete",
+                }
+            }
+        },
+    )
+    started = threading.Event()
+    completed = threading.Event()
+
+    def stamp_pointer() -> None:
+        started.set()
+        _stamp_local_production_storage_pointer(
+            project_dir,
+            "props/grids/prop_key.png",
+            {
+                "storage_bucket": "assets",
+                "storage_object_path": "project/props/grids/prop_key.png",
+            },
+        )
+        completed.set()
+
+    with advisory_path_lock(state_path):
+        thread = threading.Thread(target=stamp_pointer)
+        thread.start()
+        assert started.wait(1)
+        assert not completed.wait(0.1)
+        newer = json.loads(state_path.read_text(encoding="utf-8"))
+        newer["artifacts"]["loc_hall"] = {
+            "image_artifact_id": "locations/primary/loc_hall.png"
+        }
+        _write_bytes_atomic(
+            state_path,
+            (json.dumps(newer, indent=2) + "\n").encode("utf-8"),
+        )
+
+    thread.join(timeout=2)
+    assert completed.is_set()
+    final = json.loads(state_path.read_text(encoding="utf-8"))
+    assert "loc_hall" in final["artifacts"]
+    assert final["artifacts"]["prop_key"]["storage_object_path"] == (
+        "project/props/grids/prop_key.png"
+    )
 
 
 def test_story_atom_asset_path_detection_is_scoped_to_authored_package() -> None:

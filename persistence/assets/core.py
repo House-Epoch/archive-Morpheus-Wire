@@ -18,6 +18,7 @@ from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 import httpx
 
+from core.file_lock import advisory_path_lock
 from media.paths import (
     cast_composites_dir,
     entity_descriptor_from_relative_path,
@@ -424,6 +425,80 @@ def _parse_iso_timestamp_seconds(value: str) -> float | None:
 
 def _normalize_rel_path(value: str | Path) -> str:
     return Path(value).as_posix().lstrip("./")
+
+
+def _stamp_local_production_storage_pointer(
+    project_dir: Path,
+    logical_path: str,
+    asset_row: dict[str, Any],
+) -> int:
+    """Attach one uploaded object to matching local production artifact rows.
+
+    Persistence deliberately knows nothing about Story Atom node shapes. The
+    producer has already authored each CID row and its logical artifact path;
+    this boundary only records that those exact bytes reached durable Storage.
+    """
+    state_path = project_dir / "graph" / "production_state.json"
+    if not state_path.is_file():
+        return 0
+    with advisory_path_lock(state_path):
+        try:
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            return 0
+        artifacts = state.get("artifacts")
+        if not isinstance(artifacts, dict):
+            return 0
+        logical = _normalize_rel_path(logical_path)
+        bucket = str(asset_row.get("storage_bucket") or "").strip()
+        object_path = str(asset_row.get("storage_object_path") or "").strip()
+        if not logical or not bucket or not object_path:
+            return 0
+
+        changed = 0
+        for cid, original in list(artifacts.items()):
+            if not isinstance(original, dict):
+                continue
+            primary_match = any(
+                _normalize_rel_path(original.get(field) or "") == logical
+                for field in ("image_artifact_id", "video_artifact_id", "artifact_id")
+            )
+            existing_objects = original.get("storage_objects")
+            indexed_match = (
+                isinstance(existing_objects, dict) and logical in existing_objects
+            )
+            if not primary_match and not indexed_match:
+                continue
+            row = dict(original)
+            storage_objects = (
+                dict(existing_objects) if isinstance(existing_objects, dict) else {}
+            )
+            storage_objects[logical] = {
+                "storage_bucket": bucket,
+                "storage_object_path": object_path,
+            }
+            row["storage_objects"] = storage_objects
+            if primary_match or not str(row.get("storage_object_path") or "").strip():
+                row["storage_bucket"] = bucket
+                row["storage_object_path"] = object_path
+            if row != original:
+                artifacts[str(cid)] = row
+                changed += 1
+
+        if changed:
+            revision = state.get("revision")
+            state["revision"] = (
+                revision + 1
+                if isinstance(revision, int) and not isinstance(revision, bool)
+                else 1
+            )
+            _write_bytes_atomic(
+                state_path,
+                (json.dumps(state, ensure_ascii=False, indent=2) + "\n").encode(
+                    "utf-8"
+                ),
+            )
+        return changed
 
 
 _STORAGE_COMPONENT_UNICODE_ALIASES = {
@@ -1601,6 +1676,7 @@ class Assets(Economy):
             "failed_nonessential": 0,
         }
         stats_lock = asyncio.Lock()
+        production_state_lock = asyncio.Lock()
         semaphore = asyncio.Semaphore(concurrency)
 
         paths_to_sync: list[tuple[Path, str]] = []
@@ -1708,6 +1784,26 @@ class Assets(Economy):
                 asset_kind = guess_asset_kind(rel)
                 local_unlinked = 0
                 local_freed = 0
+                if story_atom_ready and asset_kind in {
+                    "frame_image",
+                    "video_clip",
+                    "cast_asset",
+                    "location_asset",
+                    "prop_asset",
+                }:
+                    # The media upload and production-state upload fan out in
+                    # parallel. Stamp the returned durable pointer before the
+                    # worker unlinks the local bytes; otherwise the completion
+                    # gate runs with neither a local file nor a Storage pointer
+                    # and leaves a successful project stuck in "generating".
+                    # Serialize the JSON updates inside this sync pass, then
+                    # re-upload the converged state after the fan-out below.
+                    async with production_state_lock:
+                        _stamp_local_production_storage_pointer(
+                            project_dir,
+                            rel,
+                            asset_row,
+                        )
                 # Patch storage pointers onto the local graph regardless of
                 # whether we're about to unlink the local file. Previously
                 # this ran only on the unlink path, which meant local-dev
@@ -1852,6 +1948,20 @@ class Assets(Economy):
                     )
                 except Exception:
                     pass
+
+        if story_atom_ready:
+            # graph/production_state.json may have been uploaded before some
+            # concurrent media tasks stamped their Storage pointers. Publish
+            # the converged CID map last so a cold web pod and the completion
+            # checkpoint both see the same durable production facts.
+            production_path = project_dir / "graph" / "production_state.json"
+            if production_path.is_file():
+                await self.ensure_asset_synced(
+                    project_dir,
+                    "graph/production_state.json",
+                    local_path=production_path,
+                    _skip_ensure_project=True,
+                )
 
         return dict(stats)
 
@@ -2121,8 +2231,20 @@ class Assets(Economy):
                         # exactly this reason; a raw byte replacement bypasses
                         # it. Local rows win, remote fills in what local has
                         # never seen.
-                        merged = _merge_hydrated_production_state(target, content)
-                        _write_bytes_atomic(target, merged)
+                        if (
+                            target.name == "production_state.json"
+                            and target.parent.name == "graph"
+                        ):
+                            # Merge and replacement are one cross-process
+                            # transaction with render and tree-sync writers.
+                            with advisory_path_lock(target):
+                                merged = _merge_hydrated_production_state(
+                                    target, content
+                                )
+                                _write_bytes_atomic(target, merged)
+                        else:
+                            merged = content
+                            _write_bytes_atomic(target, merged)
                         # Stamp the local mtime to match the DB row so the
                         # next TTL tick can short-circuit via the mtime
                         # comparison above without re-reading the file.
