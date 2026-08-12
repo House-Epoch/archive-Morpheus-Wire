@@ -52,6 +52,7 @@ from pipeline.ensemble.spend import (
     persist_spend_plan,
     require_spend_authorization,
     spend_authorization_required,
+    stage_spend_required,
 )
 from pipeline.agent.graph_sdk import resolve_injects
 from pipeline.storyatom.entity_hydrate import hydrate_entities_from_storyatom
@@ -490,6 +491,17 @@ class EnsembleMediaRuntime:
         scoped: dict[str, Any] = {"project_dir": self.project_dir}
         if stage in {"clips", "pages"}:
             scoped["scopes"] = self._active_scopes()
+        # A comic (or any scope that does not render this lane) has no payable
+        # items. build_spend_plan still raises for that empty set so the HTTP
+        # plan route can 409 a misconfigured film; the render job must skip
+        # instead of failing the pipeline row (live 2026-08-12 comic_test).
+        if not stage_spend_required(
+            graph,
+            stage,
+            multi_frame_r2v_verified=multi_frame_r2v_verified,
+            **scoped,
+        ):
+            return
         plan = build_spend_plan(
             graph,
             stage,

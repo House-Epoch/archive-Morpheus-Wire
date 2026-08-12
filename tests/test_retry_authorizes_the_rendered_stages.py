@@ -87,6 +87,20 @@ def test_a_comic_frame_job_renders_nothing(tmp_path) -> None:
     ) == ()
 
 
+def test_a_comic_with_no_scope_list_does_not_fail_open_to_film(tmp_path) -> None:
+    # Live 2026-08-12: empty scopes used to append frames + clips, so a comic
+    # was claimed as frame_generation and died on "no payable items".
+    (tmp_path / "source_files").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"projectScope": "comic"}),
+        encoding="utf-8",
+    )
+    from pipeline.media.items import paid_stages_for_job as sa_paid_stages_for_job
+
+    assert sa_paid_stages_for_job(tmp_path, "frame_generation") == ()
+    assert sa_paid_stages_for_job(tmp_path, "video_generation") == ("pages",)
+
+
 def test_reference_build_is_scope_independent(tmp_path) -> None:
     for scope in ("film", "comic", "trailer"):
         project_dir = _project(tmp_path / scope, scope)
