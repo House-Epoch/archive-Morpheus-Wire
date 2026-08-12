@@ -100,6 +100,14 @@ restyle, generate references from, or project Studio media through
   pointer before unlink and republishes the converged production state last.
   Render saves, Storage stamping, and hydrate merge/write share an OS advisory
   lock, so separate processes cannot replace newer CID rows while reconciling.
+- The deployed reconstruction fix recovered the canary to all 37 reference
+  CIDs from existing Object Storage without another provider call, advanced
+  the durable checkpoint to `reference_review` / 58, and left the wallet and
+  project ledger unchanged at 4,173 available / 35 net spent. The workspace
+  still received the older failed Phase-4 queue row as execution history; live
+  worker UI now applies the same authoritative-checkpoint rule as the project
+  directory, so a review or complete state suppresses that obsolete failure
+  while diagnostics retains it.
 - Completing the film or replacing its cut-off second clip remains separate
   work from this comic canary.
 

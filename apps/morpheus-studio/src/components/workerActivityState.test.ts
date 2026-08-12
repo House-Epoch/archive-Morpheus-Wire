@@ -80,6 +80,96 @@ describe('getWorkerDisplayState with an unavailable status poll', () => {
     expect(state.primaryWorker?.id).toBe('job-42');
   });
 
+  it('suppresses a stale reference failure after durable artifacts open review', () => {
+    const staleReferenceFailure: WorkerStatus = {
+      id: 'reference_build',
+      name: 'Entity Reference Rendering',
+      status: 'error',
+      progress: 100,
+      message: 'The old reference attempt failed.',
+      targetPhase: 4,
+      subProgress: {
+        kind: 'failure',
+        retryable: true,
+        lastFailureMessage: 'The old reference attempt failed.',
+      },
+    };
+    const completedOutline: WorkerStatus = {
+      id: 'atom_outline',
+      name: 'Atom Outline',
+      status: 'complete',
+      progress: 100,
+      message: 'Pipeline job completed',
+      targetPhase: 1,
+    };
+
+    const state = getWorkerDisplayState(
+      project('reference_review', 58),
+      [staleReferenceFailure, completedOutline],
+    );
+
+    expect(state.displayWorkers).toEqual([completedOutline]);
+    expect(state.errorWorkers).toHaveLength(0);
+    expect(state.showAsActive).toBe(false);
+  });
+
+  it('does not let a recovered lower-phase failure outrank current generation', () => {
+    const oldPreproductionFailure: WorkerStatus = {
+      id: 'preproduction_build',
+      name: 'Spatial Scene Plan',
+      status: 'error',
+      progress: 100,
+      message: 'An earlier spatial attempt failed.',
+      targetPhase: 3,
+    };
+    const currentReferenceRun: WorkerStatus = {
+      id: 'reference_build',
+      name: 'Entity Reference Rendering',
+      status: 'running',
+      progress: 40,
+      message: 'Rendering entity references...',
+      targetPhase: 4,
+    };
+
+    const state = getWorkerDisplayState(
+      project('generating_references', 50),
+      [oldPreproductionFailure, currentReferenceRun],
+    );
+
+    expect(state.displayWorkers).toEqual([currentReferenceRun]);
+    expect(state.errorWorkers).toHaveLength(0);
+    expect(state.primaryWorker?.id).toBe('reference_build');
+    expect(state.statusLabel).toBe('In progress');
+  });
+
+  it('prefers an in-flight worker over an older failure at the same phase', () => {
+    const oldScriptFailure: WorkerStatus = {
+      id: 'script_generation',
+      name: 'Script Authoring',
+      status: 'error',
+      progress: 100,
+      message: 'An earlier script attempt failed.',
+      targetPhase: 5,
+    };
+    const currentFrameRun: WorkerStatus = {
+      id: 'frame_generation',
+      name: 'Story Atom Frame Images',
+      status: 'queued',
+      progress: 0,
+      message: 'Waiting in queue',
+      targetPhase: 5,
+    };
+
+    const state = getWorkerDisplayState(
+      project('generating_frames', 68),
+      [oldScriptFailure, currentFrameRun],
+    );
+
+    expect(state.displayWorkers).toEqual([currentFrameRun]);
+    expect(state.errorWorkers).toHaveLength(0);
+    expect(state.primaryWorker?.id).toBe('frame_generation');
+  });
+
   it('still reports a blocked pipeline ledger as a failure', () => {
     const blocked: PipelineBlockedRecord = {
       phase: 5,

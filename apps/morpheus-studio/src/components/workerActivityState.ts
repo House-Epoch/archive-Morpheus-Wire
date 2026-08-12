@@ -1,5 +1,6 @@
 import type { PipelineBlockedRecord, Project, WorkerStatus } from '../types';
 import { GENERATING_PROJECT_STATUSES, PIPELINE_WORKER_NAMES } from '../lib/pipelineDisplay';
+import { isPipelineFailureActionable } from '../lib/projectPipelineState';
 
 function clampProgress(value: number): number {
   return Math.max(0, Math.min(100, value));
@@ -155,12 +156,11 @@ export function getWorkerDisplayState(
   workers: WorkerStatus[],
   pipelineBlocked: PipelineBlockedRecord | null = null,
 ) {
-  // Entity Approval is entered only after the preproduction transaction has
-  // committed. A durable queue row can still contain an earlier failed
-  // preproduction attempt (for example after deterministic recovery), but it
-  // must not keep the shell in a blocked state once the project has advanced
-  // past Phase 3. Keep that history in diagnostics; suppress it from the live
-  // operator strip so the active review gate remains actionable.
+  // Review/complete checkpoints are derived from durable Story Atom approvals
+  // and production artifacts. Queue rows remain useful execution history, but
+  // an older failed attempt must not keep the live operator strip red after
+  // those authoritative facts have opened a review gate. Keep the row in
+  // diagnostics while suppressing it from the live worker surface.
   const preproductionRecovered = new Set([
     'entity_review',
     'generating_references',
@@ -185,17 +185,42 @@ export function getWorkerDisplayState(
     'generating_export',
     'complete',
   ]).has(currentProject?.status ?? '');
-  // The status-unavailable placeholder carries status 'error' and no
-  // targetPhase, so it would otherwise be dropped as a stale Phase-<=3
-  // failure. It is a connectivity notice about the current poll, never
-  // pipeline history — keep it.
-  const liveWorkers = preproductionRecovered
-    ? workers.filter(
-        (worker) =>
-          isStatusUnavailableWorker(worker) ||
-          !(worker.status === 'error' && (worker.targetPhase ?? 0) <= 3),
-      )
-    : workers;
+  // The status-unavailable placeholder also carries status 'error'. It is a
+  // connectivity notice about the current poll, never pipeline history, so it
+  // stays visible even while the project is at a review gate.
+  const generatingPhaseFrontier: Record<string, number> = {
+    generating_assets: 1,
+    generating_references: 4,
+    generating_script: 5,
+    generating_frames: 5,
+    generating_video: 6,
+    generating_export: 7,
+  };
+  const statusPhaseFrontier = generatingPhaseFrontier[currentProject?.status ?? ''] ?? 0;
+  const inFlightWorkers = workers.filter(
+    (worker) =>
+      worker.status === 'running' || worker.status === 'queued' || worker.status === 'idle',
+  );
+  const failureIsSuperseded = (worker: WorkerStatus): boolean => {
+    const failedPhase = worker.targetPhase ?? 0;
+    if (failedPhase > 0 && failedPhase < statusPhaseFrontier) {
+      return true;
+    }
+    return inFlightWorkers.some((active) => {
+      if (active.id === worker.id) return false;
+      const activePhase = active.targetPhase ?? 0;
+      return failedPhase <= 0 || (activePhase > 0 && activePhase >= failedPhase);
+    });
+  };
+  const liveWorkers = workers.filter(
+    (worker) =>
+      isStatusUnavailableWorker(worker) ||
+      worker.status !== 'error' ||
+      (
+        isPipelineFailureActionable(currentProject?.status ?? 'draft', worker.status) &&
+        !failureIsSuperseded(worker)
+      ),
+  );
   const liveBlocked = (
     (preproductionRecovered && (pipelineBlocked?.phase ?? 0) <= 3)
     || (framesRecovered && (pipelineBlocked?.phase ?? 0) <= 5)
