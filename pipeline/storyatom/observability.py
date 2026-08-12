@@ -503,6 +503,7 @@ def _record_storyatom_billing_row(
     identity: str,
     stage: str,
     project_id: str | None = None,
+    output_asset_path: str | None = None,
 ) -> None:
     """Emit one morpheuswire_token_usage row for a harvested Story Atom call.
 
@@ -577,6 +578,12 @@ def _record_storyatom_billing_row(
                 "source": "storyatom_harvest",
                 "stage": stage,
                 "role": str(raw.get("role") or ""),
+                # Failed-attempt settlement charges only provider calls whose
+                # outputs survived in durable Storage.  Story Atom's harvested
+                # call produces this content-free metrics envelope; without the
+                # path the durable-output matcher cannot connect the call to
+                # the uploaded artifact and refunds real provider spend.
+                "output_asset_path": str(output_asset_path or "").strip(),
             },
         )
     except Exception:  # noqa: BLE001 - never fail the pipeline on cost tracking
@@ -650,6 +657,7 @@ def harvest_storyatom_usage(
             identity=identity,
             stage=stage,
             project_id=root.name,
+            output_asset_path=call.output_artifact_path,
         )
 
     # Copy usage snapshot into reports for testbed field inventory.
