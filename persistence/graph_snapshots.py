@@ -101,6 +101,9 @@ def graph_content_score(graph: Any) -> int:
 
 def write_local_graph_files(project_dir: Path, graph_payload: dict[str, Any]) -> Path:
     """Atomically write narrative graph mirrors for legacy projects only."""
+    from pipeline.storyatom.legacy_v5 import assert_v5_writable
+
+    assert_v5_writable(project_dir, graph_payload)
     graph_dir = Path(project_dir) / "graph"
     graph_dir.mkdir(parents=True, exist_ok=True)
     raw = json.dumps(graph_payload, indent=2, ensure_ascii=False) + "\n"

@@ -3309,211 +3309,228 @@ async def _spawn_pipeline_phase_job(
         log("TierGuard", f"quota_check_failed: {_tg_exc}", project_id=project_id)
 
     # Economy credit gate: estimate cost, check wallet, place hold.
+    # Legacy v5-only authoring (atom_outline/script_generation/sa_takeover) is
+    # unbilled so Story Atom can populate a real graph. Media jobs still pay.
     _economy_hold_id: str | None = None
     try:
-        from core.economy import (
-            economy_preflight_gate,
-            job_preflight_cost_for_phases,
+        from pipeline.storyatom.legacy_v5 import is_legacy_takeover_job
+        _legacy_takeover = is_legacy_takeover_job(project_dir, job_name)
+    except Exception:
+        _legacy_takeover = False
+    if _legacy_takeover:
+        log_event(
+            logging.getLogger('EconomyGate'),
+            logging.INFO,
+            'legacy_takeover_unbilled',
+            project_id=project_id,
+            job_key=job_name,
+            target_phase=target_phase,
         )
-        from pipeline.ensemble.spend import SpendAuthorizationError, job_spend_ceiling_usd
-        from pipeline.graph.v5.models import NarrativeGraphV5
-
-        if _owner_user_id:
-            _phase_estimate, _min_hold_credits = job_preflight_cost_for_phases(
-                job_name, phases
+    if not _legacy_takeover:
+        try:
+            from core.economy import (
+                economy_preflight_gate,
+                job_preflight_cost_for_phases,
             )
-            _media_estimate = 0.0
-            _graph_path = project_dir / "graph" / "narrative_graph.v5.json"
-            _priced_from_storyatom = False
-            _storyatom_active = False
-            if job_name in {"reference_build", "frame_generation", "video_generation"}:
-                # Price the job's ceiling off Story Atom, which authored the
-                # work. The v5 fallback below stays until v5 is deleted, but it
-                # is not a sound basis for money: on 2026-08-11 a comic whose
-                # Story Atom graph held 2 cast, 5 locations and 3 props had an
-                # empty v5 copy, so `job_spend_ceiling_usd` raised and the job
-                # could not be spawned at all — "Cannot price the complete
-                # reference_build plan: references plan has no payable items".
-                try:
-                    from pipeline.media.items import job_ceiling_usd
-                    from pipeline.storyatom.graph_handle import open_story_atom_graph
+            from pipeline.ensemble.spend import SpendAuthorizationError, job_spend_ceiling_usd
+            from pipeline.graph.v5.models import NarrativeGraphV5
 
-                    _sa = open_story_atom_graph(project_dir)
-                    if _sa.ready:
-                        _storyatom_active = True
-                        _ceiling = job_ceiling_usd(_sa, project_dir, job_name)
-                        if _ceiling is None:
-                            raise SpendAuthorizationError(
-                                f"{job_name} has no payable Story Atom items"
-                            )
-                        _media_estimate = _ceiling
-                        _priced_from_storyatom = True
-                except SpendAuthorizationError as exc:
-                    raise HTTPException(
-                        status_code=409,
-                        detail=f"Cannot price the complete {job_name} plan: {exc}",
-                    ) from exc
-                except Exception as exc:  # noqa: BLE001 - active projects fail closed
-                    logging.getLogger("SpendGate").warning(
-                        "storyatom_job_ceiling_failed project=%s job=%s",
-                        project_id,
-                        job_name,
-                        exc_info=True,
-                    )
-                    if _storyatom_active:
+            if _owner_user_id:
+                _phase_estimate, _min_hold_credits = job_preflight_cost_for_phases(
+                    job_name, phases
+                )
+                _media_estimate = 0.0
+                _graph_path = project_dir / "graph" / "narrative_graph.v5.json"
+                _priced_from_storyatom = False
+                _storyatom_active = False
+                if job_name in {"reference_build", "frame_generation", "video_generation"}:
+                    # Price the job's ceiling off Story Atom, which authored the
+                    # work. The v5 fallback below stays until v5 is deleted, but it
+                    # is not a sound basis for money: on 2026-08-11 a comic whose
+                    # Story Atom graph held 2 cast, 5 locations and 3 props had an
+                    # empty v5 copy, so `job_spend_ceiling_usd` raised and the job
+                    # could not be spawned at all — "Cannot price the complete
+                    # reference_build plan: references plan has no payable items".
+                    try:
+                        from pipeline.media.items import job_ceiling_usd
+                        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+                        _sa = open_story_atom_graph(project_dir)
+                        if _sa.ready:
+                            _storyatom_active = True
+                            _ceiling = job_ceiling_usd(_sa, project_dir, job_name)
+                            if _ceiling is None:
+                                raise SpendAuthorizationError(
+                                    f"{job_name} has no payable Story Atom items"
+                                )
+                            _media_estimate = _ceiling
+                            _priced_from_storyatom = True
+                    except SpendAuthorizationError as exc:
                         raise HTTPException(
                             status_code=409,
-                            detail=f"Cannot price the complete {job_name} plan from Story Atom",
+                            detail=f"Cannot price the complete {job_name} plan: {exc}",
                         ) from exc
-            if not _priced_from_storyatom and not _storyatom_active and _graph_path.is_file() and job_name in {
-                "reference_build",
-                "frame_generation",
-                "video_generation",
-            }:
-                try:
-                    _graph_payload = json.loads(_graph_path.read_text(encoding="utf-8"))
-                    for _frame in _graph_payload.get("frames") or []:
-                        if isinstance(_frame, dict):
-                            for _key in (
-                                "storage_object_path",
-                                "storage_bucket",
-                                "video_storage_object_path",
-                                "video_storage_bucket",
-                            ):
-                                _frame.pop(_key, None)
-                    _spend_graph = NarrativeGraphV5.model_validate(_graph_payload)
-                    _media_estimate = job_spend_ceiling_usd(
-                        _spend_graph,
-                        job_name,
-                        project_dir=project_dir,
-                    )
-                except SpendAuthorizationError as exc:
-                    raise HTTPException(
-                        status_code=409,
-                        detail=f"Cannot price the complete {job_name} plan: {exc}",
-                    ) from exc
-                except (OSError, ValueError) as exc:
-                    raise HTTPException(
-                        status_code=409,
-                        detail=f"Cannot read the complete {job_name} spend plan",
-                    ) from exc
-            _job_ceiling = max(_phase_estimate, _media_estimate)
-            _econ_result = await economy_preflight_gate(
-                _owner_user_id,
-                f"{project_id}:{job_name}",
-                estimated_base_cost_usd=_job_ceiling,
-                project_profile=None,
-                min_hold_credits=_min_hold_credits,
-            )
-            if not _econ_result.allowed:
-                _econ_detail = _econ_result.as_dict()
-                _econ_reason = str(_econ_result.reason or "").strip()
-                # Only a balance refusal is a credits problem. The preflight also
-                # denies with `hold_failed`, a persistence fault -- telling that
-                # user to top up sends them to buy credits they already have.
-                _is_credits = _econ_reason == "insufficient_credits"
-                if _is_credits:
-                    # Shortfall against what the gate ACTUALLY requires -- the
-                    # buffered, floored hold -- not the raw estimate. Quoting the
-                    # estimate told a blocked user to top up less than the gate
-                    # demands, so their next attempt blocked again at the step.
-                    _required = int(
-                        _econ_detail.get("required_hold_credits")
-                        or _econ_detail.get("estimated_cost_credits")
-                        or 0
-                    )
-                    _short_credits = max(
-                        0, _required - int(_econ_detail.get("balance_credits") or 0)
-                    )
-                    _error_key = "insufficient_credits"
-                    _event_name = "pipeline_job_blocked_insufficient_credits"
-                    _message = (
-                        f"{display_name or _default_job_name(job_name, target_phase)} needs "
-                        f"{_required} credits but the wallet holds "
-                        f"{_econ_detail.get('balance_credits')}. "
-                        f"Top up {_short_credits} more to continue."
-                    )
-                else:
-                    _required = 0
-                    _short_credits = 0
-                    _error_key = "economy_preflight_blocked"
-                    _event_name = "pipeline_job_blocked_economy_preflight"
-                    _message = (
-                        f"{display_name or _default_job_name(job_name, target_phase)} could not "
-                        f"start: the credit preflight failed ({_econ_reason or 'unknown'}). "
-                        "This is not a balance problem; retry shortly."
-                    )
-                # Persist the block BEFORE raising. The 402 below only reaches a
-                # user when a request is waiting on it; the automatic catch-up
-                # path (`_ensure_pipeline_catchup`) has no caller, and no job row
-                # is created either way -- so without this the project just stops
-                # advancing with nothing in the workers panel to explain why.
-                # ERROR so core.logging persists it to morpheuswire_pipeline_events,
-                # which the Studio already reads through /api/projects/{id}/events.
-                log_event(
-                    logging.getLogger("EconomyGate"),
-                    logging.ERROR,
-                    _event_name,
-                    project_id=project_id,
-                    job_key=requested_job_name,
-                    effective_job_key=job_name,
-                    target_phase=target_phase,
-                    reason=_econ_reason,
-                    balance_credits=int(_econ_detail.get("balance_credits") or 0),
-                    estimated_cost_credits=int(_econ_detail.get("estimated_cost_credits") or 0),
-                    required_hold_credits=_required,
-                    short_credits=_short_credits,
-                    message=_message,
+                    except Exception as exc:  # noqa: BLE001 - active projects fail closed
+                        logging.getLogger("SpendGate").warning(
+                            "storyatom_job_ceiling_failed project=%s job=%s",
+                            project_id,
+                            job_name,
+                            exc_info=True,
+                        )
+                        if _storyatom_active:
+                            raise HTTPException(
+                                status_code=409,
+                                detail=f"Cannot price the complete {job_name} plan from Story Atom",
+                            ) from exc
+                if not _priced_from_storyatom and not _storyatom_active and _graph_path.is_file() and job_name in {
+                    "reference_build",
+                    "frame_generation",
+                    "video_generation",
+                }:
+                    try:
+                        _graph_payload = json.loads(_graph_path.read_text(encoding="utf-8"))
+                        for _frame in _graph_payload.get("frames") or []:
+                            if isinstance(_frame, dict):
+                                for _key in (
+                                    "storage_object_path",
+                                    "storage_bucket",
+                                    "video_storage_object_path",
+                                    "video_storage_bucket",
+                                ):
+                                    _frame.pop(_key, None)
+                        _spend_graph = NarrativeGraphV5.model_validate(_graph_payload)
+                        _media_estimate = job_spend_ceiling_usd(
+                            _spend_graph,
+                            job_name,
+                            project_dir=project_dir,
+                        )
+                    except SpendAuthorizationError as exc:
+                        raise HTTPException(
+                            status_code=409,
+                            detail=f"Cannot price the complete {job_name} plan: {exc}",
+                        ) from exc
+                    except (OSError, ValueError) as exc:
+                        raise HTTPException(
+                            status_code=409,
+                            detail=f"Cannot read the complete {job_name} spend plan",
+                        ) from exc
+                _job_ceiling = max(_phase_estimate, _media_estimate)
+                _econ_result = await economy_preflight_gate(
+                    _owner_user_id,
+                    f"{project_id}:{job_name}",
+                    estimated_base_cost_usd=_job_ceiling,
+                    project_profile=None,
+                    min_hold_credits=_min_hold_credits,
                 )
-                raise HTTPException(
-                    status_code=402,
-                    detail={
-                        "error": _error_key,
-                        "reason": _econ_result.reason,
-                        "shortCredits": _short_credits,
-                        "economy": _econ_detail,
-                    },
-                )
-            _economy_hold_id = _econ_result.hold_id
-    except HTTPException:
-        raise
-    except Exception as _econ_exc:
-        # NOT best-effort. This gate is the only thing that debits the wallet:
-        # `settle_job` is driven entirely by the hold id on the job payload, so
-        # falling through here queues paid work with `economy_hold_id: None`,
-        # and the worker's settlement block skips it. A wallet read that raises
-        # (RLS denial or schema drift after a migration, neither of which is
-        # retried) therefore rendered every job free of charge, for any balance
-        # including zero, leaving one non-persisted log line behind.
-        #
-        # Refuse instead, and persist the refusal at ERROR so it reaches
-        # morpheuswire_pipeline_events and the Studio, the way every other
-        # block on this path does.
-        log_event(
-            logging.getLogger("EconomyGate"),
-            logging.ERROR,
-            "pipeline_job_blocked_economy_preflight_error",
-            project_id=project_id,
-            job_key=requested_job_name,
-            effective_job_key=job_name,
-            target_phase=target_phase,
-            error=f"{type(_econ_exc).__name__}: {_econ_exc}"[:300],
-            message=(
-                f"{display_name or _default_job_name(job_name, target_phase)} could not start: "
-                "the credit preflight could not be completed. No work was charged or queued."
-            ),
-        )
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "error": "economy_preflight_unavailable",
-                "job_key": job_name,
-                "project_id": project_id,
-                "message": (
-                    "Cannot verify credits right now, so nothing was started. Retry shortly."
+                if not _econ_result.allowed:
+                    _econ_detail = _econ_result.as_dict()
+                    _econ_reason = str(_econ_result.reason or "").strip()
+                    # Only a balance refusal is a credits problem. The preflight also
+                    # denies with `hold_failed`, a persistence fault -- telling that
+                    # user to top up sends them to buy credits they already have.
+                    _is_credits = _econ_reason == "insufficient_credits"
+                    if _is_credits:
+                        # Shortfall against what the gate ACTUALLY requires -- the
+                        # buffered, floored hold -- not the raw estimate. Quoting the
+                        # estimate told a blocked user to top up less than the gate
+                        # demands, so their next attempt blocked again at the step.
+                        _required = int(
+                            _econ_detail.get("required_hold_credits")
+                            or _econ_detail.get("estimated_cost_credits")
+                            or 0
+                        )
+                        _short_credits = max(
+                            0, _required - int(_econ_detail.get("balance_credits") or 0)
+                        )
+                        _error_key = "insufficient_credits"
+                        _event_name = "pipeline_job_blocked_insufficient_credits"
+                        _message = (
+                            f"{display_name or _default_job_name(job_name, target_phase)} needs "
+                            f"{_required} credits but the wallet holds "
+                            f"{_econ_detail.get('balance_credits')}. "
+                            f"Top up {_short_credits} more to continue."
+                        )
+                    else:
+                        _required = 0
+                        _short_credits = 0
+                        _error_key = "economy_preflight_blocked"
+                        _event_name = "pipeline_job_blocked_economy_preflight"
+                        _message = (
+                            f"{display_name or _default_job_name(job_name, target_phase)} could not "
+                            f"start: the credit preflight failed ({_econ_reason or 'unknown'}). "
+                            "This is not a balance problem; retry shortly."
+                        )
+                    # Persist the block BEFORE raising. The 402 below only reaches a
+                    # user when a request is waiting on it; the automatic catch-up
+                    # path (`_ensure_pipeline_catchup`) has no caller, and no job row
+                    # is created either way -- so without this the project just stops
+                    # advancing with nothing in the workers panel to explain why.
+                    # ERROR so core.logging persists it to morpheuswire_pipeline_events,
+                    # which the Studio already reads through /api/projects/{id}/events.
+                    log_event(
+                        logging.getLogger("EconomyGate"),
+                        logging.ERROR,
+                        _event_name,
+                        project_id=project_id,
+                        job_key=requested_job_name,
+                        effective_job_key=job_name,
+                        target_phase=target_phase,
+                        reason=_econ_reason,
+                        balance_credits=int(_econ_detail.get("balance_credits") or 0),
+                        estimated_cost_credits=int(_econ_detail.get("estimated_cost_credits") or 0),
+                        required_hold_credits=_required,
+                        short_credits=_short_credits,
+                        message=_message,
+                    )
+                    raise HTTPException(
+                        status_code=402,
+                        detail={
+                            "error": _error_key,
+                            "reason": _econ_result.reason,
+                            "shortCredits": _short_credits,
+                            "economy": _econ_detail,
+                        },
+                    )
+                _economy_hold_id = _econ_result.hold_id
+        except HTTPException:
+            raise
+        except Exception as _econ_exc:
+            # NOT best-effort. This gate is the only thing that debits the wallet:
+            # `settle_job` is driven entirely by the hold id on the job payload, so
+            # falling through here queues paid work with `economy_hold_id: None`,
+            # and the worker's settlement block skips it. A wallet read that raises
+            # (RLS denial or schema drift after a migration, neither of which is
+            # retried) therefore rendered every job free of charge, for any balance
+            # including zero, leaving one non-persisted log line behind.
+            #
+            # Refuse instead, and persist the refusal at ERROR so it reaches
+            # morpheuswire_pipeline_events and the Studio, the way every other
+            # block on this path does.
+            log_event(
+                logging.getLogger("EconomyGate"),
+                logging.ERROR,
+                "pipeline_job_blocked_economy_preflight_error",
+                project_id=project_id,
+                job_key=requested_job_name,
+                effective_job_key=job_name,
+                target_phase=target_phase,
+                error=f"{type(_econ_exc).__name__}: {_econ_exc}"[:300],
+                message=(
+                    f"{display_name or _default_job_name(job_name, target_phase)} could not start: "
+                    "the credit preflight could not be completed. No work was charged or queued."
                 ),
-            },
-        ) from _econ_exc
+            )
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "error": "economy_preflight_unavailable",
+                    "job_key": job_name,
+                    "project_id": project_id,
+                    "message": (
+                        "Cannot verify credits right now, so nothing was started. Retry shortly."
+                    ),
+                },
+            ) from _econ_exc
 
     if _queue_execution_enabled():
         persistence = get_pipeline_jobs_persistence(supabase_http_client)
@@ -3681,6 +3698,7 @@ async def _spawn_pipeline_phase_job(
                     "worker_origin": _resolve_worker_origin(),
                     "dispatch_revision": _service_build_revision(),
                     "economy_hold_id": _economy_hold_id,
+                    "legacy_takeover": bool(_legacy_takeover),
                 },
                 worker_name="",
                 owner_user_id=_owner_user_id,
@@ -3766,6 +3784,7 @@ async def _spawn_pipeline_phase_job(
                             "worker_origin": _resolve_worker_origin(),
                             "dispatch_revision": _service_build_revision(),
                             "economy_hold_id": _economy_hold_id,
+                    "legacy_takeover": bool(_legacy_takeover),
                         },
                         worker_name="",
                         owner_user_id=_owner_user_id,
@@ -3798,6 +3817,7 @@ async def _spawn_pipeline_phase_job(
                             "worker_origin": _resolve_worker_origin(),
                             "dispatch_revision": _service_build_revision(),
                             "economy_hold_id": _economy_hold_id,
+                    "legacy_takeover": bool(_legacy_takeover),
                         },
                         worker_name="",
                         owner_user_id=_owner_user_id,
@@ -3855,6 +3875,7 @@ async def _spawn_pipeline_phase_job(
                     "worker_origin": _resolve_worker_origin(),
                     "dispatch_revision": _service_build_revision(),
                     "economy_hold_id": _economy_hold_id,
+                    "legacy_takeover": bool(_legacy_takeover),
                 },
                 worker_name="",
                 attempt_count=0,
