@@ -42,6 +42,7 @@ LogEvent = Callable[..., None]
 ASSET_KINDS_FOR_GRAPH_OVERLAY: tuple[str, ...] = (
     "frame_image",
     "video_clip",
+    "comic_page",
     "cast_asset",
     "location_asset",
     "prop_asset",

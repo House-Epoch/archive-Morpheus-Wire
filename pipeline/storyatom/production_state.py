@@ -764,6 +764,32 @@ def indexed_asset_cids(
     # this before matching old production rows: those rows may already be
     # keyed by the translated name and would otherwise perpetuate the split.
     kind_norm = str(asset_kind or "").strip().lower()
+    if (
+        logical.startswith("comic/pages/")
+        and Path(logical).suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
+    ):
+        try:
+            from pipeline.storyatom.v15_graph import (
+                _nodes_by_prefix,
+                find_sandbox_dir,
+                load_project_graph,
+            )
+
+            sandbox = find_sandbox_dir(project_dir)
+            graph = load_project_graph(sandbox) if sandbox is not None else None
+            page_id = Path(logical).stem
+            if isinstance(graph, dict) and any(
+                str(page.get("cid") or page.get("id") or "").strip() == page_id
+                for page in _nodes_by_prefix(graph, "page_")
+            ):
+                return [page_id]
+        except Exception:  # noqa: BLE001 - fall through to other descriptors
+            LOGGER.warning(
+                "production_state_storyatom_page_resolution_failed path=%s kind=%s",
+                logical,
+                asset_kind,
+                exc_info=True,
+            )
     if kind_norm == "video_clip" and not _is_primary_video_path(logical):
         # A provider run can leave continuations, raw tails, replaced backups,
         # audio and transcript files beside the finished clip.  They are
@@ -1032,7 +1058,17 @@ def stamp_indexed_asset(
     )
     if not existing_artifact or selecting_primary_clip:
         row[artifact_field] = logical
-    row["kind"] = "video" if video else str(row.get("kind") or asset_kind or "image")
+    indexed_kind = (
+        "comic_page"
+        if logical.startswith("comic/pages/")
+        else str(asset_kind or "image")
+    )
+    if video:
+        row["kind"] = "video"
+    elif indexed_kind == "comic_page":
+        row["kind"] = indexed_kind
+    else:
+        row["kind"] = str(row.get("kind") or indexed_kind)
     current_status = str(row.get("status") or "").strip().lower()
     dialogue_status = str(row.get("dialogue_status") or "").strip().lower()
     if (

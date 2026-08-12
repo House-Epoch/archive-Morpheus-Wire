@@ -480,6 +480,12 @@ def stage_spend_required(
 
             if expected_items(sa, stage):
                 return True
+            if stage == "pages" and sa.pages():
+                # Authored pages with no pending items are a legitimate zero:
+                # the durable production overlay says the issue is already
+                # drawn. This is materially different from an active comic
+                # scope that authored no payable page units at all.
+                return False
             raise SpendAuthorizationError(f"{stage} plan has no payable items")
 
     if graph is None:
