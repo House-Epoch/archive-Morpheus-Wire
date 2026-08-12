@@ -350,7 +350,7 @@ def _row_checkpoint_progress_ceiling(row: dict[str, Any]) -> int:
         ("pre_assets_approved_at", 58),
         ("skeleton_approved_at", 42),
     )
-    ceiling = 30  # outline generation may be active before its approval
+    ceiling = 20  # authored outline may reach skeleton review before approval
     for column, candidate in approval_ceilings:
         if row.get(column):
             ceiling = candidate
@@ -363,6 +363,35 @@ def _row_checkpoint_progress_ceiling(row: dict[str, Any]) -> int:
 
 def _row_checkpoint_matches_approval_frontier(row: dict[str, Any]) -> bool:
     return _int_value(row.get("progress")) <= _row_checkpoint_progress_ceiling(row)
+
+
+_APPROVAL_FRONTIER_CHECKPOINTS = {
+    20: ("skeleton_review", "skeleton"),
+    42: ("entity_review", "entity_review"),
+    58: ("reference_review", "references"),
+    66: ("script_review", "script"),
+    75: ("timeline_review", "timeline"),
+    92: ("video_review", "video"),
+    100: ("complete", None),
+}
+
+
+def _clamp_summary_to_approval_frontier(
+    row: dict[str, Any], summary: dict[str, Any]
+) -> None:
+    """Keep surviving downstream artifacts behind a revoked durable gate.
+
+    Story Atom artifacts remain durable when request-changes revokes later
+    approvals. They may satisfy a gate again after the user re-approves the
+    prerequisites, but must not make the listing skip the newly active review.
+    """
+    ceiling = _row_checkpoint_progress_ceiling(row)
+    if _int_value(summary.get("progress")) <= ceiling:
+        return
+    status, current_gate = _APPROVAL_FRONTIER_CHECKPOINTS[ceiling]
+    summary["status"] = status
+    summary["progress"] = ceiling
+    summary["currentGate"] = current_gate
 
 
 def _active_story_atom_project(project_dir: Path) -> bool:
@@ -694,6 +723,8 @@ async def bridge_list_projects(
             _active_story_atom_project(project_dir)
             and not _row_checkpoint_matches_approval_frontier(row)
         )
+        if reconcile_revoked_storyatom_checkpoint:
+            _clamp_summary_to_approval_frontier(row, summary)
         if (
             _int_value(row.get("progress")) > _int_value(summary.get("progress"))
             and not reconcile_revoked_storyatom_checkpoint

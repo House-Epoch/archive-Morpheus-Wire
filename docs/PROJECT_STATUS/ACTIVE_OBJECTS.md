@@ -82,7 +82,9 @@ restyle, generate references from, or project Studio media through
   explicitly revoked higher rungs. Both paths now replace the local cache with
   the exact durable approval map, including an empty map after full revocation.
   The project directory additionally refuses a stale numeric high-water mark
-  that exceeds an active Story Atom project's durable approval frontier.
+  that exceeds an active Story Atom project's durable approval frontier and
+  clamps surviving downstream artifact summaries to the newly active review
+  gate before displaying or persisting the repaired checkpoint.
 - No provider/media generation was run for this checkpoint. Completing the film
   or replacing the cut-off second clip remains separately authorized paid work.
 
