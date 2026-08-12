@@ -604,16 +604,21 @@ def video_clip_entries(graph: NarrativeGraphV5) -> list[ArchiveEntry]:
 
 
 def comic_page_entries(pages: Sequence[PageNode]) -> list[ArchiveEntry]:
-    """Rendered comic pages in supplied (reading) order."""
+    """Rendered comic pages in supplied (reading) order.
+
+    The archive is a delivery artifact, so its members use JPEG names even
+    when the durable source pages are PNGs. ``assemble_comic_pages_zip`` does
+    the matching high-quality encode while leaving those source objects
+    untouched.
+    """
     entries: list[ArchiveEntry] = []
     for index, page in enumerate(pages, start=1):
         source_rel = page.media_artifact_id or None
-        ext = _entry_ext(source_rel, IMAGE_EXTENSIONS, ".png")
         entries.append(
             ArchiveEntry(
                 entry_name=(
                     f"pages/{index:03d}_"
-                    f"{zip_safe_name(page.page_id, f'page_{index:03d}')}{ext}"
+                    f"{zip_safe_name(page.page_id, f'page_{index:03d}')}.jpg"
                 ),
                 source_rel=source_rel,
                 row={
@@ -630,6 +635,47 @@ def comic_page_entries(pages: Sequence[PageNode]) -> list[ArchiveEntry]:
             )
         )
     return entries
+
+
+_COMIC_ARCHIVE_JPEG_QUALITY = 95
+_COMIC_ARCHIVE_JPEG_SUBSAMPLING = 0  # Pillow's 4:4:4 mode: preserve text edges.
+
+
+def _comic_archive_page_jpeg(data: bytes, source_rel: str) -> bytes:
+    """Encode one full-resolution source page for the downloadable ZIP.
+
+    Original rendered pages remain authoritative Storage objects. The ZIP is
+    a portable delivery derivative: visually lossless JPEG at full source
+    resolution, with 4:4:4 chroma so lettering and ink edges stay crisp. This
+    keeps a complete issue below hosted Storage's per-object ceiling without
+    splitting the user-facing archive.
+    """
+    from io import BytesIO
+
+    from PIL import Image, ImageOps, UnidentifiedImageError
+
+    try:
+        with Image.open(BytesIO(data)) as opened:
+            image = ImageOps.exif_transpose(opened)
+            if image.mode in {"RGBA", "LA", "P"}:
+                rgba = image.convert("RGBA")
+                encoded = Image.new("RGB", rgba.size, (255, 255, 255))
+                encoded.paste(rgba, mask=rgba.split()[-1])
+            else:
+                encoded = image.convert("RGB")
+            buffer = BytesIO()
+            encoded.save(
+                buffer,
+                format="JPEG",
+                quality=_COMIC_ARCHIVE_JPEG_QUALITY,
+                subsampling=_COMIC_ARCHIVE_JPEG_SUBSAMPLING,
+                optimize=True,
+            )
+            return buffer.getvalue()
+    except (OSError, UnidentifiedImageError) as exc:
+        raise ExportArchiveError(
+            f"comic page {source_rel or '<unknown>'} image is unreadable: {exc}"
+        ) from exc
 
 
 def _load_graph(project_dir: Path) -> NarrativeGraphV5:
@@ -716,9 +762,22 @@ async def assemble_comic_pages_zip(
     project_name: str = "",
     empty_page_ids: Sequence[str] = (),
 ) -> ArchiveAssembly:
-    """Strict comic pages zip; ``empty_page_ids`` are recorded (not silently lost)."""
+    """Strict, Storage-safe comic ZIP with full-resolution JPEG delivery pages.
+
+    ``empty_page_ids`` are recorded rather than silently lost. Source renders
+    are only read; their original encoding remains durable and individually
+    downloadable outside the archive.
+    """
     if not pages:
         raise ExportArchiveError("comic pages zip requires at least one rendered page")
+    source_reader = project_disk_reader(Path(project_dir))
+
+    async def read_delivery_page(rel_path: str | None) -> bytes | None:
+        data = await source_reader(rel_path)
+        if data is None:
+            return None
+        return _comic_archive_page_jpeg(data, str(rel_path or ""))
+
     return await assemble_export_archive(
         Path(archive_path),
         comic_page_entries(pages),
@@ -727,10 +786,14 @@ async def assemble_comic_pages_zip(
             "projectId": project_id,
             "projectName": project_name or project_id,
             "emptyPages": list(empty_page_ids),
+            "deliveryFormat": "JPEG",
+            "jpegQuality": _COMIC_ARCHIVE_JPEG_QUALITY,
+            "jpegChromaSubsampling": "4:4:4",
+            "sourcePagesPreserved": True,
         },
         count_key="pageCount",
         rows_key="pages",
-        read_asset=project_disk_reader(Path(project_dir)),
+        read_asset=read_delivery_page,
         strict=True,
     )
 

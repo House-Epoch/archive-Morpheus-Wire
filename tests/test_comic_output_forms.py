@@ -498,15 +498,32 @@ def test_render_export_comic_builds_pages_zip_and_pdf(tmp_path: Path) -> None:
     with zipfile.ZipFile(io.BytesIO(zip_path.read_bytes())) as archive:
         names = set(archive.namelist())
         index = json.loads(archive.read("page_index.json").decode("utf-8"))
+        delivered_pages = [archive.read(name) for name in sorted(names) if name.endswith(".jpg")]
     assert {
-        "pages/001_page_scene_zulu_opening_01.png",
-        "pages/002_page_scene_zulu_opening_02.png",
-        "pages/003_page_scene_alpha_finale_01.png",
+        "pages/001_page_scene_zulu_opening_01.jpg",
+        "pages/002_page_scene_zulu_opening_02.jpg",
+        "pages/003_page_scene_alpha_finale_01.jpg",
         "page_index.json",
     } == names
     assert index["pageCount"] == 3
     assert index["missingCount"] == 0
     assert index["emptyPages"] == ["page_scene_alpha_finale_02"]
+    assert index["deliveryFormat"] == "JPEG"
+    assert index["jpegQuality"] == 95
+    assert index["jpegChromaSubsampling"] == "4:4:4"
+    assert index["sourcePagesPreserved"] is True
+    assert all(payload.startswith(b"\xff\xd8\xff") for payload in delivered_pages)
+    assert [Image.open(io.BytesIO(payload)).size for payload in delivered_pages] == [
+        (64, 32),
+        (64, 32),
+        (64, 32),
+    ]
+    # The authoritative source pages remain the original PNG objects.
+    assert all(
+        (tmp_path / page.media_artifact_id).read_bytes().startswith(b"\x89PNG")
+        for page in graph.pages
+        if page.media_artifact_id
+    )
     exports = {node.export_id: node for node in graph.exports}
     assert set(exports) == {"export_comic"}
     assert exports["export_comic"].scope == "comic"
