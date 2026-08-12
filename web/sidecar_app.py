@@ -53,6 +53,7 @@ from web import sidecar_ui_jobs as _sidecar_ui_jobs
 from web import sidecar_video_preflight as _sidecar_video_preflight
 from web import sidecar_worker_runtime as _sidecar_worker_runtime
 from web import sidecar_worker_payloads as _sidecar_worker_payloads
+from web.sidecar_workspace_snapshot import WorkspaceSnapshotExecutor
 from pipeline.ensemble.spec import uses_ensemble_engine
 from pipeline.runtime.processes import isolated_process_kwargs
 from pipeline.kernel.workflow_ledger import (
@@ -324,6 +325,14 @@ LOCAL_PIPELINE_SYNC_TO_SUPABASE = str(
     os.getenv("MORPHEUSWIRE_LOCAL_PIPELINE_SYNC_TO_SUPABASE") or ""
 ).strip().lower() in {"1", "true", "yes", "on"}
 QUEUE_EXECUTION_MODE_LABEL = "local_subprocess" if LOCAL_PIPELINE_EXECUTION else "queue"
+_PROJECT_WORKERS_READ_TIMEOUT_SECONDS = max(
+    0.1,
+    float(os.getenv("MORPHEUSWIRE_PROJECT_WORKERS_READ_TIMEOUT_SECONDS", "10") or 10),
+)
+_PIPELINE_CATCHUP_READ_TIMEOUT_SECONDS = max(
+    0.1,
+    float(os.getenv("MORPHEUSWIRE_PIPELINE_CATCHUP_READ_TIMEOUT_SECONDS", "8") or 8),
+)
 
 # Two-tier safety hold for prelaunch jobs (frame_generation / video_generation).
 # These jobs run a background prelaunch coroutine (applying review edits, rebuilding
@@ -1147,6 +1156,9 @@ def _creative_concept_payload(project_id: str) -> dict[str, Any]:
     }
 
 
+_workspace_snapshot_executor = WorkspaceSnapshotExecutor()
+
+
 async def _workspace_snapshot_async(project_id: str) -> dict[str, Any]:
     # Pull the latest coordination files from Supabase Storage before
     # computing the snapshot so the WS loop + every workspace GET see
@@ -1155,7 +1167,21 @@ async def _workspace_snapshot_async(project_id: str) -> dict[str, Any]:
     # _refresh_project_scaffold docstring for the rationale.
     await _refresh_project_scaffold(project_id)
     workers = await _project_workers_payload_async(project_id)
-    return _workspace_snapshot(project_id, workers=workers)
+    return await _workspace_snapshot_executor.build(
+        _workspace_snapshot,
+        project_id,
+        workers=workers,
+    )
+
+
+async def _output_workspace_snapshot_async(project_id: str) -> dict[str, Any]:
+    """Refresh durable files and build Output without a redundant worker query."""
+    await _refresh_project_scaffold(project_id)
+    return await _workspace_snapshot_executor.build(
+        _workspace_snapshot,
+        project_id,
+        workers=[],
+    )
 
 
 _timeline_runtime = _sidecar_timeline_runtime.SidecarTimelineRuntime(
@@ -1557,10 +1583,27 @@ _schedule_job_sync = _worker_runtime.schedule_job_sync
 
 
 async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]]:
-    return await _worker_runtime.project_workers_payload_async(
-        project_id,
-        local_project_workers_payload=_local_project_workers_payload,
-    )
+    try:
+        return await asyncio.wait_for(
+            _worker_runtime.project_workers_payload_async(
+                project_id,
+                local_project_workers_payload=_local_project_workers_payload,
+            ),
+            timeout=_PROJECT_WORKERS_READ_TIMEOUT_SECONDS,
+        )
+    except asyncio.TimeoutError:
+        # Worker rows are status decoration on a workspace snapshot, not a
+        # reason to deny the project itself. The next WS/poll pass retries;
+        # meanwhile return any attached local workers and keep every control
+        # request within the Studio's finite startup budget.
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "project_workers_read_timeout",
+            project_id=project_id,
+            timeout_seconds=_PROJECT_WORKERS_READ_TIMEOUT_SECONDS,
+        )
+        return _local_project_workers_payload()
 
 
 def _video_generation_preflight_error() -> str | None:
@@ -2333,6 +2376,23 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
             project_id=project_id,
             job_name=job_name,
             target_phase=target_phase,
+        )
+
+
+async def _ensure_pipeline_catchup_bounded(project_id: str) -> None:
+    """Keep opportunistic continuation from blocking workspace control reads."""
+    try:
+        await asyncio.wait_for(
+            _ensure_pipeline_catchup(project_id),
+            timeout=_PIPELINE_CATCHUP_READ_TIMEOUT_SECONDS,
+        )
+    except asyncio.TimeoutError:
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "pipeline_catchup_timeout",
+            project_id=project_id,
+            timeout_seconds=_PIPELINE_CATCHUP_READ_TIMEOUT_SECONDS,
         )
 
 
@@ -4077,7 +4137,7 @@ async def _spawn_pipeline_phase_job(
 app.include_router(
     create_workspace_router(
         WorkspaceRouteDependencies(
-            ensure_pipeline_catchup=_ensure_pipeline_catchup,
+            ensure_pipeline_catchup=_ensure_pipeline_catchup_bounded,
             workspace_snapshot=_workspace_snapshot_async,
         )
     )
@@ -4305,7 +4365,7 @@ app.include_router(
     create_output_router(
         OutputRouteDependencies(
             assert_project=_assert_project,
-            workspace_snapshot=_workspace_snapshot,
+            workspace_snapshot=_output_workspace_snapshot_async,
         )
     )
 )
@@ -4351,7 +4411,7 @@ app.include_router(
     create_worker_router(
         WorkerRouteDependencies(
             assert_project=_assert_project,
-            ensure_pipeline_catchup=_ensure_pipeline_catchup,
+            ensure_pipeline_catchup=_ensure_pipeline_catchup_bounded,
             project_workers_payload=_project_workers_payload_async,
             get_pipeline_events_persistence=lambda: get_pipeline_events_persistence(supabase_http_client),
             get_pipeline_jobs_persistence=lambda: get_pipeline_jobs_persistence(supabase_http_client),

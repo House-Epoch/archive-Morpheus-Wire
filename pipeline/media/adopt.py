@@ -73,6 +73,31 @@ def _candidates(project_dir: Path) -> list[Path]:
     return found
 
 
+def has_legacy_media_candidates(project_dir: Path | str) -> bool:
+    """Return whether a local tree contains media that may need adoption.
+
+    This check deliberately does not open the Story Atom graph. Web workspace
+    refreshes run frequently, and parsing a mature graph merely to discover
+    that no migration-era files exist can block the sidecar event loop for
+    seconds on every poll.
+    """
+    root = Path(project_dir)
+    if _candidates(root):
+        return True
+    for folder in CLIP_DIRS:
+        directory = root / folder
+        if not directory.is_dir():
+            continue
+        if any(
+            path.is_file()
+            and path.suffix.lower() in _VIDEO_SUFFIXES
+            and not any(marker in path.stem for marker in _CLIP_WORKING_MARKERS)
+            for path in directory.iterdir()
+        ):
+            return True
+    return False
+
+
 def _names(cid: str, path: Path) -> bool:
     """Does this filename name this cid?
 
@@ -234,4 +259,5 @@ __all__ = [
     "adopt_rendered_clips",
     "adopt_rendered_pictures",
     "adopt_legacy_media_once",
+    "has_legacy_media_candidates",
 ]

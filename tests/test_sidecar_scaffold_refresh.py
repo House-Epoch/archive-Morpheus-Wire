@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -188,3 +189,55 @@ async def test_refresh_project_scaffold_overlays_after_hydrate_failure(tmp_path:
         "event": "scaffold_refresh_failed",
         "project_id": "project_1",
     }
+
+
+@pytest.mark.asyncio
+async def test_refresh_project_scaffold_bounds_asset_overlay(tmp_path: Path) -> None:
+    persistence = FakeAssetsPersistence()
+    logger = FakeLogger()
+
+    async def overlay(*_args: Any) -> None:
+        await asyncio.Event().wait()
+
+    await refresh_project_scaffold(
+        "project_1",
+        state=ScaffoldRefreshState(),
+        single_project_dir=None,
+        spawn_owner_user_id=None,
+        projects_root=tmp_path,
+        get_assets_persistence=lambda _client: persistence,
+        http_client=object(),
+        overlay_asset_index_onto_local_graph=overlay,
+        overlay_timeout_seconds=0.01,
+        logger=logger,
+    )
+
+    assert logger.warnings[-1]["kwargs"]["extra"] == {
+        "event": "asset_index_overlay_timeout",
+        "project_id": "project_1",
+        "timeout_seconds": 0.01,
+    }
+
+
+@pytest.mark.asyncio
+async def test_refresh_ttl_starts_when_refresh_finishes(tmp_path: Path) -> None:
+    persistence = FakeAssetsPersistence()
+    state = ScaffoldRefreshState()
+    clock = {"value": 10.0}
+
+    async def overlay(*_args: Any) -> None:
+        clock["value"] = 25.0
+
+    await refresh_project_scaffold(
+        "project_1",
+        state=state,
+        single_project_dir=None,
+        spawn_owner_user_id=None,
+        projects_root=tmp_path,
+        get_assets_persistence=lambda _client: persistence,
+        http_client=object(),
+        overlay_asset_index_onto_local_graph=overlay,
+        monotonic=lambda: clock["value"],
+    )
+
+    assert state.refreshed_at["project_1"] == 25.0

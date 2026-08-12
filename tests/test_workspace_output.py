@@ -343,6 +343,95 @@ def test_story_atom_output_counts_pages_and_entities_without_graph_v5(tmp_path: 
     assert items["entities-zip"]["available"] is True
 
 
+def test_story_atom_output_route_does_not_build_legacy_workspace_snapshot(tmp_path: Path) -> None:
+    project_dir = tmp_path / "proj_sa_comic"
+    _write_onboarding(project_dir, {"projectScope": "comic", "projectScopes": ["comic"]})
+    graph_dir = project_dir / "story_atom/sw/graph"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    (graph_dir / "project_graph.json").write_text(
+        json.dumps(
+            {
+                "schema": "storyatom.graph/v1.5",
+                "nodes": [
+                    {"cid": "page_0001", "fields": {"number": 1}},
+                    {"cid": "panel_page_0001_0001", "fields": {"page_id": "page_0001"}},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    state = empty_state()
+    state["artifacts"] = {
+        "page_0001": {
+            "kind": "comic_page",
+            "status": "complete",
+            "image_artifact_id": "comic/pages/page_0001.png",
+        }
+    }
+    save_production_state(project_dir, state)
+
+    async def legacy_snapshot(_project_id: str) -> dict[str, Any]:
+        raise AssertionError("native Output must not build the legacy workspace projection")
+
+    app = FastAPI()
+    app.include_router(
+        create_output_router(
+            OutputRouteDependencies(
+                assert_project=lambda _project_id: project_dir,
+                workspace_snapshot=legacy_snapshot,
+            )
+        )
+    )
+
+    response = TestClient(app).get("/api/projects/proj_sa_comic/output")
+    assert response.status_code == 200
+    assert _items(response.json())["comic-pages-zip"]["count"] == 1
+
+
+def test_story_atom_output_ignores_noncanonical_duplicate_media_rows(tmp_path: Path) -> None:
+    project_dir = tmp_path / "proj_sa_film"
+    _write_onboarding(project_dir, {"projectScope": "film", "projectScopes": ["film"]})
+    graph_dir = project_dir / "story_atom/sw/graph"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    (graph_dir / "project_graph.json").write_text(
+        json.dumps(
+            {
+                "schema": "storyatom.graph/v1.5",
+                "nodes": [
+                    {"cid": "frame_scene_0001_0001", "fields": {"delivery_order": 1}},
+                    {"cid": "frame_scene_0001_0002", "fields": {"delivery_order": 2}},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    state = empty_state()
+    state["artifacts"] = {
+        "frame_scene_0001_0001": {
+            "kind": "image",
+            "image_artifact_id": "frames/composed/frame_scene_0001_0001_gen.png",
+        },
+        "video_frame_scene_0001_0001": {
+            "kind": "video",
+            "video_artifact_id": "video/clips/frame_scene_0001_0001.mp4",
+        },
+        "video_frame_beat_scene_0001_01_frame_scene_0001_0001": {
+            "kind": "video",
+            "video_artifact_id": "video/clips/frame_beat_scene_0001_01_frame_scene_0001_0001.mp4",
+        },
+        "video_frame_scene_0001_0001_extended_tail": {
+            "kind": "video",
+            "video_artifact_id": "video/clips/frame_scene_0001_0001_extended_tail.mp4",
+        },
+    }
+    save_production_state(project_dir, state)
+
+    items = _items(build_workspace_output("proj_sa_film", project_dir, {}))
+
+    assert items["clips-zip"]["count"] == 1
+    assert items["images-zip"]["count"] == 1
+
+
 def test_reference_deliverables_are_listed_for_every_scope(tmp_path: Path) -> None:
     """Script, wiki and bible media are not the render stage's business.
 
@@ -434,12 +523,15 @@ def test_output_route_serves_read_model(tmp_path: Path) -> None:
     _write_graph(project_dir, graph)
     _write_onboarding(project_dir, {"projectScopes": ["film"]})
 
+    async def workspace_snapshot(_project_id: str) -> dict[str, Any]:
+        return _snapshot(clips=1)
+
     app = FastAPI()
     app.include_router(
         create_output_router(
             OutputRouteDependencies(
                 assert_project=lambda _project_id: project_dir,
-                workspace_snapshot=lambda _project_id: _snapshot(clips=1),
+                workspace_snapshot=workspace_snapshot,
             )
         )
     )

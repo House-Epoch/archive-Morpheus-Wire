@@ -22,7 +22,7 @@ from web.workspace_entities import _build_entities
 from web.workspace_graph_data import load_workspace_graph_data as _graph_data
 from web.workspace_media import _resolve_existing_rel_path
 from web.workspace_outline import _build_skeleton_plan
-from web.workspace_sockets import script_markdown_from_surface, surface_for_project
+from web.workspace_sockets import script_markdown_from_surface, surfaces_for_project
 from web.workspace_output import comic_export_rels
 from web.workspace_phase_status import (
     _manifest_export_path,
@@ -101,14 +101,18 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
         # what is there. This does NOT pass through graph-v5 — it reads the
         # vendor graph directly, so a field Story Atom writes can reach the
         # screen without a second schema having to model it first.
-        outline_sockets = surface_for_project(project_dir, "outline")
+        socket_surfaces = surfaces_for_project(
+            project_dir,
+            ("outline", "entities", "script", "media"),
+        )
+        outline_sockets = socket_surfaces["outline"]
         # Who each entity IS, straight off Story Atom. What we have RENDERED of
         # them still comes from `_build_entities` below: Story Atom mints media
         # per picture, never per cast member, age, state, prop or location, so
         # an entity card is half socket and half production state by nature.
-        entity_sockets = surface_for_project(project_dir, "entities")
-        script_sockets = surface_for_project(project_dir, "script")
-        media_sockets = surface_for_project(project_dir, "media")
+        entity_sockets = socket_surfaces["entities"]
+        script_sockets = socket_surfaces["script"]
+        media_sockets = socket_surfaces["media"]
         skeleton_plan = _build_skeleton_plan(
             project_dir,
             outline_surface=outline_sockets,

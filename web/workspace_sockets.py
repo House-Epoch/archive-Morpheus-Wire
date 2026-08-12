@@ -518,21 +518,55 @@ def storyatom_sandbox_dir(project_dir: Path) -> Path | None:
 
 def surface_for_project(project_dir: Path, surface: str) -> dict[str, Any]:
     """Resolve a surface against the project's Story Atom graph."""
+    return surfaces_for_project(project_dir, (surface,))[surface]
+
+
+def surfaces_for_project(
+    project_dir: Path,
+    surfaces: tuple[str, ...] | list[str],
+) -> dict[str, dict[str, Any]]:
+    """Resolve several UI surfaces from one Story Atom graph read.
+
+    Workspace assembly needs outline, entity, script and media sockets together.
+    Loading and JSON-decoding the authored graph once per surface made every
+    cold snapshot repeat the most expensive local read four times.
+    """
     from pipeline.storyatom.v15_graph import load_project_graph
 
     sandbox = storyatom_sandbox_dir(Path(project_dir))
     if sandbox is None:
-        LOGGER.info("socket_surface_no_sandbox surface=%s project=%s", surface, project_dir)
-        return {"surface": surface, "values": {}, "labels": {}, "unresolved": [], "ready": False}
+        LOGGER.info("socket_surfaces_no_sandbox surfaces=%s project=%s", surfaces, project_dir)
+        return {
+            surface: {
+                "surface": surface,
+                "values": {},
+                "labels": {},
+                "unresolved": [],
+                "ready": False,
+            }
+            for surface in surfaces
+        }
 
     graph = load_project_graph(sandbox)
     if not graph:
-        LOGGER.info("socket_surface_graph_unreadable surface=%s sandbox=%s", surface, sandbox)
-        return {"surface": surface, "values": {}, "labels": {}, "unresolved": [], "ready": False}
+        LOGGER.info("socket_surfaces_graph_unreadable surfaces=%s sandbox=%s", surfaces, sandbox)
+        return {
+            surface: {
+                "surface": surface,
+                "values": {},
+                "labels": {},
+                "unresolved": [],
+                "ready": False,
+            }
+            for surface in surfaces
+        }
 
-    resolved = resolve_surface(graph, surface)
-    resolved["ready"] = True
-    return resolved
+    resolved_surfaces: dict[str, dict[str, Any]] = {}
+    for surface in surfaces:
+        resolved = resolve_surface(graph, surface)
+        resolved["ready"] = True
+        resolved_surfaces[surface] = resolved
+    return resolved_surfaces
 
 
 def script_markdown_from_surface(surface: dict[str, Any]) -> str:
@@ -622,6 +656,7 @@ __all__ = [
     "resolve_socket",
     "resolve_surface",
     "surface_for_project",
+    "surfaces_for_project",
     "script_markdown_from_surface",
     "storyatom_sandbox_dir",
 ]

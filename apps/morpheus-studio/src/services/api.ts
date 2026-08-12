@@ -1481,8 +1481,8 @@ export const ProjectsAPI = {
 };
 
 export const WorkspaceAPI = {
-  get: async (projectId: string): Promise<WorkspaceSnapshot> =>
-    normalizeWorkspace(await fetchApi(`/api/projects/${projectId}/workspace`)),
+  get: async (projectId: string, signal?: AbortSignal): Promise<WorkspaceSnapshot> =>
+    normalizeWorkspace(await fetchApi(`/api/projects/${projectId}/workspace`, { signal })),
   diagnostics: (projectId: string): Promise<Record<string, unknown>> =>
     fetchApi(`/api/projects/${projectId}/diagnostics`),
   greenlight: (projectId: string): Promise<Record<string, unknown>> =>
@@ -2344,8 +2344,8 @@ export function isDeadLetteredJobError(err: unknown): boolean {
 
 export const WorkersAPI = {
   // GET /api/projects/:id/workers - Get worker statuses
-  getStatus: (projectId: string): Promise<WorkerStatus[]> =>
-    fetchApi(`/api/projects/${projectId}/workers`),
+  getStatus: (projectId: string, signal?: AbortSignal): Promise<WorkerStatus[]> =>
+    fetchApi(`/api/projects/${projectId}/workers`, { signal }),
 
   // GET /api/projects/:id/events - Recent structured pipeline events
   // (errors, warnings, checkpoints, substages) backed by the
