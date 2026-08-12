@@ -7,12 +7,15 @@ project actually has now.
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any
 
 from pipeline.project_runtime_config import project_scopes_from_config, read_onboarding_config
 from pipeline.storyatom.adapter import storyatom_authors_pages
 from pipeline.storyatom.graph_handle import StoryAtomGraph, open_story_atom_graph
+
+LOGGER = logging.getLogger(__name__)
 
 
 STATUS_PROGRESS = {
@@ -78,10 +81,17 @@ def derive_storyatom_status(
     # One primary Story Atom scope owns the authored wave plan even for
     # retained multi-scope selections. Secondary deliverables must not require
     # a second set of Stage-4 authored nodes that Story Atom never produces.
+    try:
+        primary_authors_pages = storyatom_authors_pages(root, config)
+    except Exception as exc:  # noqa: BLE001 - damaged scope config is unavailable
+        LOGGER.warning(
+            "Could not derive Story Atom primary scope for %s: %s",
+            root,
+            exc,
+        )
+        return None
     primary_package_ready = (
-        facts["stage4_packaged"]
-        if storyatom_authors_pages(root, config)
-        else facts["frames_rendered"]
+        facts["stage4_packaged"] if primary_authors_pages else facts["frames_rendered"]
     )
 
     if facts["exports_done"]:

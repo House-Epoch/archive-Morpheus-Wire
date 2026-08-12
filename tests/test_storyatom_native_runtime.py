@@ -251,6 +251,7 @@ def test_damaged_scope_config_fails_story_atom_authoring_facts_closed(
 
     assert graph.stage3_authored() is False
     assert graph.stage4_packaged() is False
+    assert derive_storyatom_status(project) is None
 
 
 def test_whisper_no_progress_audit_reconciles_complete_clip_to_incomplete(
