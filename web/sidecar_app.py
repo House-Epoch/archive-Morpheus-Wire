@@ -2401,6 +2401,7 @@ _approval_runtime = _sidecar_approval_runtime.SidecarApprovalRuntime(
 _approval_key = _approval_runtime.approval_key
 _current_gate_for_approval_gate = _approval_runtime.current_gate_for_approval_gate
 _implied_approval_keys = _approval_runtime.implied_approval_keys
+_missing_prior_approval_keys = _approval_runtime.missing_prior_approval_keys
 _approval_keys_to_revoke = _approval_runtime.approval_keys_to_revoke
 _target_phase_threshold_for_gate_revoke = _approval_runtime.target_phase_threshold_for_gate_revoke
 _apply_gate_approval = _approval_runtime.apply_gate_approval
@@ -2613,6 +2614,33 @@ async def _authorize_paid_stage_spend(
 async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
     project_dir = _assert_project(project_id)
     state = _workspace_state()
+
+    # Active projects have a real human approval ladder. Story Atom's early
+    # waves can contain facts (notably movement nodes) that a stale Studio or
+    # read model once mistook for a later stage. Fail closed before spend
+    # authorization or queue mutation if such a client asks to skip rungs.
+    # Retained projects keep the historical high-water/backfill behavior.
+    from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+    if open_story_atom_graph(project_dir).ready:
+        stored_approvals = state.get("approvals")
+        missing_prior = _missing_prior_approval_keys(
+            gate,
+            dict(stored_approvals) if isinstance(stored_approvals, dict) else None,
+        )
+        if missing_prior:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "error": "approval_gate_out_of_sequence",
+                    "gate": str(gate or "").strip().lower(),
+                    "missing_approval_keys": list(missing_prior),
+                    "message": (
+                        "This project changed while the gate was open. Refresh the "
+                        "workspace and approve each review step in order."
+                    ),
+                },
+            )
 
     async def authorize_media_spend_for_gate(stage: str, *, gate_name: str) -> None:
         await _authorize_paid_stage_spend(project_dir, stage, gate_name=gate_name)

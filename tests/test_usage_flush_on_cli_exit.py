@@ -109,6 +109,63 @@ def test_flush_sync_drains_the_installed_tracker(monkeypatch):
     assert len(persistence.written) == 1
 
 
+def test_sync_submission_is_written_before_throwaway_loop_closes(monkeypatch):
+    """Story Atom's sync harvest must outlive its short-lived event loop."""
+    tracker, persistence = _tracker()
+    monkeypatch.setattr(usage_tracking, "_TRACKER", tracker)
+
+    usage_tracking.record_token_usage_sync(
+        provider="xai",
+        model="grok-4.3",
+        project_id="project-a",
+        user_id="user-a",
+        team_id="team-a",
+        input_tokens=1_000,
+        output_tokens=500,
+    )
+
+    assert tracker._queue.qsize() == 0
+    assert len(persistence.written) == 1
+    path, row = persistence.written[0]
+    assert path.endswith("/morpheuswire_token_usage")
+    assert row["project_id"] == "project-a"
+    assert row["estimated_cost_usd"] > 0
+
+
+def test_sync_submission_failure_still_drains_rows_already_queued(monkeypatch):
+    tracker, persistence = _tracker()
+    tracker._queue.put_nowait(
+        ("morpheuswire_token_usage", {"provider": "xai", "request_id": "prior"})
+    )
+    monkeypatch.setattr(usage_tracking, "_TRACKER", tracker)
+
+    async def failing_submission():
+        raise RuntimeError("submission exploded")
+
+    usage_tracking._submit_coroutine(failing_submission())
+
+    assert tracker._queue.qsize() == 0
+    assert [row["request_id"] for _path, row in persistence.written] == ["prior"]
+
+
+def test_sync_drain_does_not_swallow_process_termination(monkeypatch):
+    tracker, _persistence = _tracker()
+    monkeypatch.setattr(usage_tracking, "_TRACKER", tracker)
+
+    async def failing_submission():
+        raise RuntimeError("submission exploded")
+
+    async def terminating_drain(*, max_rows=10_000):
+        raise SystemExit(17)
+
+    monkeypatch.setattr(tracker, "drain_pending", terminating_drain)
+
+    with pytest.raises(SystemExit) as caught:
+        usage_tracking._submit_coroutine(failing_submission())
+
+    assert caught.value.code == 17
+
+
 def test_cli_main_flushes_even_when_the_run_fails(monkeypatch):
     """The tokens a failed phase burned are real spend and must still land."""
     from pipeline.ensemble import cli

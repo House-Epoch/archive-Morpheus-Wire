@@ -56,6 +56,22 @@ restyle, generate references from, or project Studio media through
   attempt charges only calls whose outputs are present in Object Storage and
   releases the remainder. This prevents both free durable media and charges for
   discarded work on future runs.
+- Fresh comic canary `comic_test_1786534679061_01kztw7mgm6mkhb74z8psk3fr7`
+  exposed an outline-to-script gate skip: Story Atom Wave 3.5 movement nodes
+  were being treated as proof that the scope-specific Stage 3 pass had run.
+  Readiness now requires film beats, comic pages plus panels, or trailer cuts;
+  comic Timeline/Page Layout Review additionally waits for Wave-8 image leaves.
+  Active Story Atom approvals fail closed when a stale client attempts to skip
+  earlier human gates.
+- The same canary proved Story Atom usage rows could be dequeued by a temporary
+  event loop and cancelled before persistence, causing a successful outline to
+  settle at zero credits. Synchronous usage submissions now enqueue and drain
+  durably on one loop and stamp the Morpheus project id explicitly.
+- `20260812120000_project_accounting_integrity.sql` was applied to the shared
+  Supabase backend on 2026-08-12. The project-spend RPC reports this canary's
+  six historical hold/release transactions as 176 debited, 176 credited, and
+  zero net credits; both failed reference attempts produced no durable provider
+  artifact and were correctly released.
 - No provider/media generation was run for this checkpoint. Completing the film
   or replacing the cut-off second clip remains separately authorized paid work.
 
@@ -64,9 +80,9 @@ restyle, generate references from, or project Studio media through
 - Keep billing and economy policy changes separate from infrastructure cleanup.
 - Replace intentional fail-open operational paths with explicit maintenance
   mode before enabling production billing.
-- Deploy `20260812120000_project_accounting_integrity.sql` before relying on the
-  Postgres project-spend RPC. The rolling gateway fallback pages the full ledger
-  until then. The migration also repairs the pgcrypto function search path.
+- Keep the Postgres project-spend RPC and generated transaction attribution
+  covered by migration drift checks; the 2026-08-12 shared-backend rollout is
+  now complete.
 - Review and reconcile the 156 historical active/stale holds separately. This
   checkpoint exposes all of them in pending totals but does not mutate user
   balances or retroactively charge the film's previously released video hold.

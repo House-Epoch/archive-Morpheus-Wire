@@ -224,6 +224,62 @@ class StoryAtomGraph:
         )
         return rows
 
+    def stage3_authored(self) -> bool:
+        """Whether the scope-specific post-outline authoring pass landed.
+
+        Wave 3.5 authors ``mov_`` nodes for every scope, so movement presence
+        cannot prove that Morpheus' later Script/Layout step ran.  Treating it
+        as that proof made a fresh comic jump from Outline Review directly to
+        Script Review, where accepting the apparent gate backfilled every
+        intervening approval.
+
+        Story Atom's Stage 3 output is scope-specific: film-family projects
+        author beats, comics author pages *and* panels, and trailers author cut
+        containers.  Read those authored nodes directly instead of inferring a
+        later stage from an earlier wave's movement plan.
+        """
+        try:
+            from pipeline.storyatom.adapter import project_scope
+
+            scope = project_scope(self.project_dir)
+        except Exception as exc:  # noqa: BLE001 - damaged config must fail closed
+            LOGGER.warning(
+                "Could not resolve Story Atom project scope for %s: %s",
+                self.project_dir,
+                exc,
+            )
+            return False
+        if scope == "comic":
+            return bool(self.pages()) and bool(self.panels())
+        if scope == "trailer":
+            return bool(self.nodes("cut_"))
+        return bool(self.beats())
+
+    def stage4_packaged(self) -> bool:
+        """Whether every primary-scope picture has its Wave-8 image leaf.
+
+        Comic pages/panels are authored during Stage 3.  Their mere presence
+        therefore means "ready for Script/Layout Review", not "page assembly
+        may start".  Wave 8 packages the image leaves consumed by Morpheus'
+        page renderer, which is the real boundary that opens Timeline/Page
+        Layout Review for a comic. Retained multi-scope projects still run one
+        primary Story Atom wave plan, so stale secondary-lane pictures cannot
+        manufacture or block this fact.
+        """
+        try:
+            from pipeline.storyatom.adapter import project_scope
+
+            scope = project_scope(self.project_dir)
+        except Exception as exc:  # noqa: BLE001 - damaged config must fail closed
+            LOGGER.warning(
+                "Could not resolve Story Atom package scope for %s: %s",
+                self.project_dir,
+                exc,
+            )
+            return False
+        pictures = self.panels() if scope == "comic" else self.frames()
+        return bool(pictures) and all(bool(picture.image_cid) for picture in pictures)
+
     # ── picture units (frame_ / panel_) ─────────────────────────────────
 
     def pictures(self, *, kinds: Iterable[str] | None = None) -> list[PictureUnit]:
@@ -1257,6 +1313,8 @@ class StoryAtomGraph:
             "has_frames": bool(frames),
             "has_panels": bool(panels),
             "has_pages": bool(pages),
+            "stage3_authored": self.stage3_authored(),
+            "stage4_packaged": self.stage4_packaged(),
             "frames_rendered": frames_rendered if frames else False,
             "pages_rendered": pages_rendered if (pages or panels) else False,
             # ``clips_done`` remains the public boolean consumed by existing
@@ -1273,8 +1331,12 @@ class StoryAtomGraph:
             "expected_reference_count": len(reference_cids),
             "rendered_reference_count": len(rendered_reference_cids),
             "exports_done": exports_done,
-            "beats_authored": bool(self.beats()) or bool(self.movements()),
-            "beats_compiled": bool(self.beats()) or bool(self.movements()),
+            # Compatibility names retained for worker/read-model callers. The
+            # value is the scope-specific Stage-3 contract, not a literal
+            # "beat or movement exists" test (trailers/comics do not author
+            # film beats, and movements already exist in the outline pass).
+            "beats_authored": self.stage3_authored(),
+            "beats_compiled": self.stage3_authored(),
         }
 
 

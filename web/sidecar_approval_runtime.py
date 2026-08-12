@@ -29,6 +29,13 @@ class SidecarApprovalRuntime:
     def implied_approval_keys(self, gate: str) -> tuple[str, ...]:
         return _approval_gates.implied_approval_keys(gate)
 
+    def missing_prior_approval_keys(
+        self,
+        gate: str,
+        approvals: dict[str, Any] | None,
+    ) -> tuple[str, ...]:
+        return _approval_gates.missing_prior_approval_keys(gate, approvals)
+
     def approval_keys_to_revoke(self, gate: str) -> tuple[str, ...]:
         keys = _approval_gates.approval_keys_to_revoke(gate)
         if not keys:

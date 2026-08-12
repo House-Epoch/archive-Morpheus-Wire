@@ -323,6 +323,7 @@ def _record_storyatom_billing_row(
     *,
     identity: str,
     stage: str,
+    project_id: str | None = None,
 ) -> None:
     """Emit one morpheuswire_token_usage row for a harvested Story Atom call.
 
@@ -364,6 +365,7 @@ def _record_storyatom_billing_row(
             output_tokens=_int("output_tokens"),
             reasoning_tokens=_int("reasoning_tokens"),
             cached_input_tokens=_int("cache_hit_tokens", "cached_input_tokens"),
+            project_id=str(project_id or "").strip() or None,
             request_id=identity,
             metadata={
                 "source": "storyatom_harvest",
@@ -441,7 +443,12 @@ def harvest_storyatom_usage(
         )
         calls_out.append(call)
         summary["harvested"] += 1
-        _record_storyatom_billing_row(raw, identity=identity, stage=stage)
+        _record_storyatom_billing_row(
+            raw,
+            identity=identity,
+            stage=stage,
+            project_id=root.name,
+        )
 
     # Copy usage snapshot into reports for testbed field inventory.
     reports = root / "reports"

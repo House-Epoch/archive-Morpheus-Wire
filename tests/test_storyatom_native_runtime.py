@@ -103,6 +103,157 @@ def test_partial_canonical_clips_advance_to_video_generation_but_not_review(
     assert derive_storyatom_status(project) == ("video_review", 92)
 
 
+def test_outline_movements_do_not_impersonate_comic_layout_authoring(
+    tmp_path: Path,
+) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "cast_ada", "fields": {"name": "Ada"}},
+            {"cid": "loc_shop", "fields": {"name": "Shop"}},
+            {
+                "cid": "mov_chr_0001_0001",
+                "fields": {"action": "Ada turns toward the window."},
+            },
+        ],
+        scope="comic",
+    )
+
+    facts = open_story_atom_graph(project).gate_facts()
+
+    assert facts["stage3_authored"] is False
+    assert facts["beats_authored"] is False
+    assert facts["beats_compiled"] is False
+    assert derive_storyatom_status(project) == ("skeleton_review", 20)
+
+
+def test_trailer_stage3_requires_authored_cuts_not_outline_scenes(
+    tmp_path: Path,
+) -> None:
+    project = _project(
+        tmp_path,
+        [{"cid": "scene_0001", "fields": {"title": "Outline container"}}],
+        scope="trailer",
+    )
+    graph_path = project / "story_atom" / "sa_project" / "graph" / "project_graph.json"
+
+    assert open_story_atom_graph(project).stage3_authored() is False
+
+    payload = json.loads(graph_path.read_text(encoding="utf-8"))
+    payload["nodes"].append(
+        {"cid": "cut_0001", "fields": {"summary": "The authored trailer cut."}}
+    )
+    graph_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    assert open_story_atom_graph(project).stage3_authored() is True
+
+
+def test_comic_layout_and_package_open_their_review_gates_in_order(
+    tmp_path: Path,
+) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "page_0001", "fields": {"number": 1}},
+            {
+                "cid": "panel_0001",
+                "fields": {"page_id": "page_0001", "delivery_order": 1},
+            },
+        ],
+        scope="comic",
+    )
+    through_references = {
+        "skeletonApprovedAt": "one",
+        "preAssetsApprovedAt": "two",
+        "referencesApprovedAt": "three",
+    }
+
+    facts = open_story_atom_graph(project).gate_facts()
+    assert facts["stage3_authored"] is True
+    assert facts["stage4_packaged"] is False
+    assert derive_storyatom_status(project, through_references) == ("script_review", 66)
+
+    through_script = {**through_references, "scriptApprovedAt": "four"}
+    assert derive_storyatom_status(project, through_script) == ("generating_frames", 70)
+
+    graph_path = project / "story_atom" / "sa_project" / "graph" / "project_graph.json"
+    payload = json.loads(graph_path.read_text(encoding="utf-8"))
+    payload["nodes"].append(
+        {
+            "cid": "image_panel_0001",
+            "fields": {"of": "panel_0001", "prompt": "Draw the first panel."},
+        }
+    )
+    graph_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    assert open_story_atom_graph(project).gate_facts()["stage4_packaged"] is True
+    assert derive_storyatom_status(project, through_script) == ("timeline_review", 75)
+    assert derive_storyatom_status(
+        project,
+        {**through_script, "timelineApprovedAt": "five"},
+    ) == ("generating_video", 85)
+
+
+def test_comic_primary_mixed_scope_uses_the_comic_package_gate(
+    tmp_path: Path,
+) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "page_0001", "fields": {"number": 1}},
+            {
+                "cid": "panel_0001",
+                "fields": {"page_id": "page_0001", "delivery_order": 1},
+            },
+            {
+                "cid": "image_panel_0001",
+                "fields": {"of": "panel_0001", "prompt": "Draw it."},
+            },
+        ],
+        scope="comic",
+    )
+    config_path = project / "source_files" / "onboarding_config.json"
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    config["projectScopes"] = ["comic", "film"]
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+    approvals = {
+        "skeletonApprovedAt": "one",
+        "preAssetsApprovedAt": "two",
+        "referencesApprovedAt": "three",
+        "scriptApprovedAt": "four",
+    }
+
+    assert open_story_atom_graph(project).gate_facts()["stage4_packaged"] is True
+    assert derive_storyatom_status(project, approvals) == ("timeline_review", 75)
+
+
+def test_damaged_scope_config_fails_story_atom_authoring_facts_closed(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "beat_0001", "fields": {"summary": "A stale beat."}},
+            {"cid": "frame_0001", "fields": {"delivery_order": 1}},
+            {
+                "cid": "image_frame_0001",
+                "fields": {"of": "frame_0001", "prompt": "Draw it."},
+            },
+        ],
+    )
+
+    def _broken_scope(*_args, **_kwargs):
+        raise ValueError("damaged onboarding config")
+
+    monkeypatch.setattr("pipeline.storyatom.adapter.project_scope", _broken_scope)
+    graph = open_story_atom_graph(project)
+
+    assert graph.stage3_authored() is False
+    assert graph.stage4_packaged() is False
+    assert derive_storyatom_status(project) is None
+
+
 def test_whisper_no_progress_audit_reconciles_complete_clip_to_incomplete(
     tmp_path: Path,
 ) -> None:

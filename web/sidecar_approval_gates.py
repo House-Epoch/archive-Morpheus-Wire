@@ -90,6 +90,29 @@ def implied_approval_keys(gate: str) -> tuple[str, ...]:
     return tuple(IMPLIED_APPROVAL_KEYS_BY_GATE.get(normalize_gate(gate)) or ())
 
 
+def missing_prior_approval_keys(
+    gate: str,
+    approvals: dict[str, Any] | None,
+) -> tuple[str, ...]:
+    """Return earlier ladder rungs that an approval request would skip.
+
+    ``apply_gate_approval`` still backfills for retained projects whose old
+    state stores only a high-water approval.  Active Story Atom requests use
+    this check before reaching that compatibility behavior, so a stale client
+    cannot turn one later-gate click into several unobserved human approvals.
+    """
+    key = approval_key(gate)
+    if key is None:
+        return ()
+    present = approvals if isinstance(approvals, dict) else {}
+    index = APPROVAL_LADDER.index(key)
+    return tuple(
+        prior_key
+        for prior_key in APPROVAL_LADDER[:index]
+        if not present.get(prior_key)
+    )
+
+
 def approval_keys_to_revoke(gate: str) -> tuple[str, ...]:
     """Return the selected approval rung and every dependent rung above it."""
     key = approval_key(gate)
