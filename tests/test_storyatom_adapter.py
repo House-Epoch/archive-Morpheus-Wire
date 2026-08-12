@@ -261,6 +261,50 @@ def test_comic_stage3_requires_pages_and_panels_in_authored_package(
     assert stage3_complete(sandbox, "comic") is True
 
 
+@pytest.mark.parametrize(
+    ("scope", "empty_cid", "authored_cid"),
+    [
+        ("film", "scene_0001", "beat_0001"),
+        ("trailer", "scene_0001", "cut_0001"),
+    ],
+)
+def test_stage3_film_and_trailer_require_scope_authored_package_nodes(
+    tmp_path: Path,
+    scope: str,
+    empty_cid: str,
+    authored_cid: str,
+) -> None:
+    from pipeline.storyatom.adapter import stage3_complete
+
+    sandbox = tmp_path / "story_atom" / scope
+    graph = sandbox / "graph" / "project_graph.json"
+    graph.parent.mkdir(parents=True)
+    graph.write_text(
+        json.dumps({"nodes": [{"cid": empty_cid}]}),
+        encoding="utf-8",
+    )
+    assert stage3_complete(sandbox, scope) is False
+
+    graph.write_text(
+        json.dumps({"nodes": [{"cid": authored_cid}]}),
+        encoding="utf-8",
+    )
+    assert stage3_complete(sandbox, scope) is True
+
+
+def test_stage3_offline_fallback_rejects_empty_artifact_files(tmp_path: Path) -> None:
+    from pipeline.storyatom.adapter import stage3_complete
+
+    sandbox = tmp_path / "story_atom" / "film"
+    beats = sandbox / "graph" / "beats.json"
+    beats.parent.mkdir(parents=True)
+    beats.write_text('{"beats": []}', encoding="utf-8")
+    assert stage3_complete(sandbox, "film") is False
+
+    beats.write_text('{"beats": [{"cid": "beat_0001"}]}', encoding="utf-8")
+    assert stage3_complete(sandbox, "film") is True
+
+
 def test_run_stage_video_invokes_wave_9_only(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -11,6 +11,7 @@ from pipeline.storyatom.observability import (
     TICKS_PER_USD,
     _record_storyatom_billing_row,
     harvest_storyatom_usage,
+    load_usage,
     usage_call_identities,
 )
 from workers.supabase_pipeline_worker import (
@@ -63,6 +64,42 @@ def _write_usage(sandbox: Path, calls: list[dict]) -> None:
     )
 
 
+def _write_agent_usage(
+    sandbox: Path,
+    call: dict,
+    *,
+    name: str = "main",
+    ticks: int = 123_456_789,
+) -> None:
+    target = (
+        sandbox
+        / "agents"
+        / f"wave_{call['wave']}"
+        / call["role"].split(":", 1)[0]
+        / f"{name}.usage.json"
+    )
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        json.dumps(
+            {
+                "agent": call["role"],
+                "wave": call["wave"],
+                "provider": call["provider"],
+                "model": call["model"],
+                "input_tokens": call["input_tokens"],
+                "output_tokens": call["output_tokens"],
+                "raw": {
+                    "prompt_tokens": call["input_tokens"],
+                    "completion_tokens": call["output_tokens"],
+                    "total_tokens": call["total_tokens"],
+                    "cost_in_usd_ticks": ticks,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
 def test_cumulative_usage_harvest_bills_only_the_invocation_delta(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -87,6 +124,74 @@ def test_cumulative_usage_harvest_bills_only_the_invocation_delta(
     assert summary["harvested"] == 1
     assert summary["skipped"] == 2
     assert recorded == [next(iter(usage_call_identities(project) - baseline))]
+
+
+def test_stale_nonempty_aggregate_merges_new_agent_call_for_failure_harvest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, sandbox = _project(tmp_path)
+    prior = _call(0)
+    current = _call(1)
+    _write_usage(sandbox, [prior])
+    baseline = usage_call_identities(project)
+    _write_agent_usage(sandbox, current)
+    recorded: list[str] = []
+    monkeypatch.setattr(
+        "pipeline.storyatom.observability._record_storyatom_billing_row",
+        lambda _raw, *, identity, **_kwargs: recorded.append(identity),
+    )
+
+    _calls, summary = harvest_storyatom_usage(
+        project,
+        stage="stage3",
+        next_sequence=0,
+        already_response_ids=baseline,
+    )
+
+    assert summary["harvested"] == 1
+    assert len(recorded) == 1
+
+
+def test_agent_rollup_then_aggregate_representation_does_not_rebill(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, sandbox = _project(tmp_path)
+    prior = _call(0)
+    _write_usage(sandbox, [])
+    _write_agent_usage(sandbox, prior)
+    baseline = usage_call_identities(project)
+    _write_usage(sandbox, [prior])
+    recorded: list[str] = []
+    monkeypatch.setattr(
+        "pipeline.storyatom.observability._record_storyatom_billing_row",
+        lambda _raw, *, identity, **_kwargs: recorded.append(identity),
+    )
+
+    _calls, summary = harvest_storyatom_usage(
+        project,
+        stage="stage3",
+        next_sequence=0,
+        already_response_ids=baseline,
+    )
+
+    assert summary["harvested"] == 0
+    assert recorded == []
+
+
+def test_matching_agent_row_enriches_aggregate_without_duplicate_call(
+    tmp_path: Path,
+) -> None:
+    project, sandbox = _project(tmp_path)
+    prior = _call(0)
+    _write_usage(sandbox, [prior])
+    ticks = 222_333_444
+    _write_agent_usage(sandbox, prior, ticks=ticks)
+
+    usage = load_usage(project)
+
+    assert usage is not None
+    assert len(usage["calls"]) == 1
+    assert usage["calls"][0]["provider_cost_ticks"] == ticks
 
 
 def test_storyatom_billing_preserves_provider_reported_ticks(

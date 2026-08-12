@@ -404,6 +404,26 @@ def _packaged_node_cids(sandbox_dir: Path | str) -> set[str]:
     }
 
 
+def _json_has_nonempty_rows(path: Path, *keys: str) -> bool:
+    """Whether an offline/legacy fixture contains actual authored rows."""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return False
+    if isinstance(payload, list):
+        return bool(payload)
+    if not isinstance(payload, dict):
+        return False
+    if any(isinstance(payload.get(key), list) and bool(payload[key]) for key in keys):
+        return True
+    by_scene = payload.get("by_scene")
+    return isinstance(by_scene, dict) and any(
+        isinstance(group, dict)
+        and any(isinstance(group.get(key), list) and bool(group[key]) for key in keys)
+        for group in by_scene.values()
+    )
+
+
 def stage3_complete(sandbox_dir: Path | str, storyatom_scope: str = "") -> bool:
     """Whether stage 3 left scope-appropriate atoms (beats / pages / cuts).
 
@@ -431,29 +451,24 @@ def stage3_complete(sandbox_dir: Path | str, storyatom_scope: str = "") -> bool:
             root / "graph" / "panels.json"
         ).is_file()
     if scope == "trailer":
-        if (root / "graph" / "scenes.json").is_file() or (
-            root / "agents" / "phase_04_cut" / "output.json"
-        ).is_file():
-            return True
         if graph_path.is_file():
-            try:
-                text = graph_path.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                return False
-            return '"cut_' in text or '"scene_' in text
-        return False
+            return any(cid.startswith("cut_") for cid in _packaged_node_cids(root))
+        return _json_has_nonempty_rows(
+            root / "graph" / "scenes.json", "cuts", "scenes", "nodes"
+        ) or _json_has_nonempty_rows(
+            root / "agents" / "phase_04_cut" / "output.json",
+            "cuts",
+            "scenes",
+            "nodes",
+        )
     # Film family: beats
-    if (root / "graph" / "beats.json").is_file() or (
-        root / "agents" / "phase_05_beats" / "output.json"
-    ).is_file():
-        return True
     if graph_path.is_file():
-        try:
-            text = graph_path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            return False
-        return '"beat_' in text
-    return False
+        return any(cid.startswith("beat_") for cid in _packaged_node_cids(root))
+    return _json_has_nonempty_rows(
+        root / "graph" / "beats.json", "beats", "nodes"
+    ) or _json_has_nonempty_rows(
+        root / "agents" / "phase_05_beats" / "output.json", "beats", "nodes"
+    )
 
 
 def stage4_package_complete(sandbox_dir: Path | str) -> bool:

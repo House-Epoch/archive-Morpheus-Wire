@@ -303,6 +303,30 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
 
     def package(self, *, sandbox_root: Path, project_id: str) -> StoryAtomRunResult:
         sandbox_dir = Path(sandbox_root).resolve() / project_id
+        graph_dir = sandbox_dir / "graph"
+        nodes: list[dict[str, str]] = []
+        try:
+            scenes = json.loads((graph_dir / "scenes.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            scenes = {}
+        for scene in scenes.get("scenes", []) if isinstance(scenes, dict) else []:
+            if isinstance(scene, dict) and scene.get("id"):
+                nodes.append({"cid": str(scene["id"]), "type": "scene"})
+        try:
+            beats = json.loads((graph_dir / "beats.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            beats = {}
+        by_scene = beats.get("by_scene") if isinstance(beats, dict) else {}
+        for group in by_scene.values() if isinstance(by_scene, dict) else []:
+            for beat in group.get("beats", []) if isinstance(group, dict) else []:
+                if isinstance(beat, dict) and beat.get("id"):
+                    nodes.append({"cid": str(beat["id"]), "type": "beat"})
+        graph_dir.mkdir(parents=True, exist_ok=True)
+        (graph_dir / "project_graph.json").write_text(
+            json.dumps({"format": "storyatom.graph/v1.5", "nodes": nodes}, indent=2)
+            + "\n",
+            encoding="utf-8",
+        )
         wiki_path = sandbox_dir / "wiki" / "project_wiki.pdf"
         wiki_path.parent.mkdir(parents=True, exist_ok=True)
         if not wiki_path.is_file():

@@ -86,7 +86,14 @@ def _agent_usage_rows(sandbox_dir: Path) -> list[dict[str, Any]]:
                 if isinstance(prompt_details, dict)
                 else 0
             ),
+            "target": str(payload.get("target") or ""),
+            "prefix_hash": str(payload.get("prefix_hash") or ""),
         }
+
+        for key in ("response_id", "request_id", "id"):
+            value = payload.get(key) or raw.get(key)
+            if value:
+                row[key] = str(value)
 
         ticks = raw.get("cost_in_usd_ticks")
         if ticks is not None:
@@ -121,7 +128,84 @@ def _usage_from_agent_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def load_usage(project_dir: Path | str, *, project_id: str | None = None) -> dict[str, Any] | None:
+def _usage_call_fingerprint(raw: dict[str, Any]) -> str:
+    """Representation-independent fingerprint for one provider call.
+
+    Aggregate and per-agent records describe the same request with different
+    cost fields. Cost is excluded so provider ticks can enrich the rate-card
+    row without manufacturing a second billable call.
+    """
+    request_meta = (
+        raw.get("request_meta")
+        if isinstance(raw.get("request_meta"), dict)
+        else {}
+    )
+    provider = str(raw.get("provider") or "").strip().lower()
+    model = str(raw.get("model") or raw.get("tier") or "").strip().lower()
+    if "/" in model:
+        model_provider, _, model_name = model.partition("/")
+        provider = provider or model_provider.strip().lower()
+        model = model_name.strip().lower() or model
+    fields = {
+        "role": str(raw.get("role") or raw.get("agent") or "").strip().lower(),
+        "wave": str(raw.get("wave") or request_meta.get("wave") or "").strip(),
+        "provider": provider,
+        "model": model,
+        "input_tokens": int(
+            raw.get("input_tokens") or raw.get("prompt_tokens") or 0
+        ),
+        "output_tokens": int(
+            raw.get("output_tokens") or raw.get("completion_tokens") or 0
+        ),
+        "target": str(
+            raw.get("target") or request_meta.get("target") or ""
+        ).strip(),
+        "prefix_hash": str(
+            raw.get("prefix_hash") or request_meta.get("prefix_hash") or ""
+        ).strip(),
+    }
+    encoded = json.dumps(fields, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _reconcile_usage_calls(
+    aggregate_calls: list[dict[str, Any]],
+    agent_rows: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], int]:
+    """Merge exact agent charges into aggregate calls and append unrolled calls."""
+    available: dict[str, list[dict[str, Any]]] = {}
+    for row in agent_rows:
+        available.setdefault(_usage_call_fingerprint(row), []).append(row)
+
+    merged: list[dict[str, Any]] = []
+    for aggregate in aggregate_calls:
+        matches = available.get(_usage_call_fingerprint(aggregate)) or []
+        agent = matches.pop(0) if matches else None
+        if agent is None:
+            merged.append(dict(aggregate))
+            continue
+        combined = {**agent, **aggregate}
+        for key in (
+            "response_id",
+            "request_id",
+            "id",
+            "provider_cost_ticks",
+            "provider_reported_cost_usd",
+        ):
+            if agent.get(key) is not None:
+                combined[key] = agent[key]
+        merged.append(combined)
+
+    unrolled = [row for matches in available.values() for row in matches]
+    merged.extend(unrolled)
+    return merged, len(unrolled)
+
+
+def load_usage(
+    project_dir: Path | str,
+    *,
+    project_id: str | None = None,
+) -> dict[str, Any] | None:
     path = usage_path(project_dir, project_id=project_id)
     payload: dict[str, Any] | None = None
     if path.is_file():
@@ -131,25 +215,42 @@ def load_usage(project_dir: Path | str, *, project_id: str | None = None) -> dic
         except (OSError, UnicodeError, json.JSONDecodeError):
             payload = None
 
-    totals = (payload or {}).get("totals") if isinstance((payload or {}).get("totals"), dict) else {}
-    if int(totals.get("calls") or 0) > 0:
-        return payload
+    totals = (
+        (payload or {}).get("totals")
+        if isinstance((payload or {}).get("totals"), dict)
+        else {}
+    )
+    aggregate_calls = (
+        [dict(row) for row in (payload or {}).get("calls", []) if isinstance(row, dict)]
+        if isinstance((payload or {}).get("calls"), list)
+        else []
+    )
 
-    # Aggregate missing or un-rolled-up: rebuild from the per-call files rather
-    # than bill zero for work the provider charged for.
+    # Always reconcile the aggregate with per-call files. A failed wave can
+    # leave a valid older aggregate in place while its new provider call exists
+    # only under agents/**.usage.json.
     rows = _agent_usage_rows(path.parent)
     if not rows:
         return payload
 
-    rebuilt = _usage_from_agent_rows(rows)
-    logger.warning(
-        "storyatom_usage_rebuilt_from_agent_rows sandbox=%s calls=%d cost_usd=%.6f "
-        "(aggregate usage.json reported %d calls)",
-        path.parent,
-        len(rows),
-        float(rebuilt["totals"]["total_cost_usd"]),
-        int(totals.get("calls") or 0),
+    merged_calls, unrolled = _reconcile_usage_calls(aggregate_calls, rows)
+    rebuilt = _usage_from_agent_rows(merged_calls)
+    if payload:
+        rebuilt = {**payload, **rebuilt}
+        rebuilt["format"] = str(payload.get("format") or rebuilt["format"])
+    rebuilt["source"] = (
+        "aggregate_plus_agent_usage" if aggregate_calls else "agent_usage_rollup"
     )
+    if unrolled or not aggregate_calls:
+        logger.warning(
+            "storyatom_usage_reconciled_from_agent_rows sandbox=%s calls=%d "
+            "unrolled=%d cost_usd=%.6f (aggregate usage.json reported %d calls)",
+            path.parent,
+            len(merged_calls),
+            unrolled,
+            float(rebuilt["totals"]["total_cost_usd"]),
+            int(totals.get("calls") or 0),
+        )
     return rebuilt
 
 
@@ -321,16 +422,29 @@ def _split_provider_model(raw: dict[str, Any]) -> tuple[str, str]:
 
 
 def usage_call_identity(raw: dict[str, Any], index: int) -> str:
-    """Stable de-duplication key for one cumulative Story Atom usage call."""
-    return str(
-        raw.get("response_id")
-        or raw.get("request_id")
-        or raw.get("id")
-        or (
-            f"{raw.get('role')}|{raw.get('model')}|{raw.get('input_tokens')}|"
-            f"{raw.get('output_tokens')}|{raw.get('total_cost_usd')}|{index}"
-        )
-    )
+    """Stable key base for one call; ``index`` preserves the public API."""
+    external = raw.get("response_id") or raw.get("request_id") or raw.get("id")
+    if external:
+        return str(external)
+    return f"storyatom:{_usage_call_fingerprint(raw)}"
+
+
+def _usage_call_identities_for_calls(calls: list[Any]) -> list[str]:
+    """Identity list that preserves duplicate-call multiplicity across ordering."""
+    occurrences: dict[str, int] = {}
+    identities: list[str] = []
+    for index, raw in enumerate(calls):
+        if not isinstance(raw, dict):
+            identities.append("")
+            continue
+        base = usage_call_identity(raw, index)
+        external = raw.get("response_id") or raw.get("request_id") or raw.get("id")
+        if external:
+            identities.append(base)
+            continue
+        occurrences[base] = occurrences.get(base, 0) + 1
+        identities.append(f"{base}:occurrence:{occurrences[base]}")
+    return identities
 
 
 def usage_call_identities(
@@ -349,11 +463,7 @@ def usage_call_identities(
     calls = usage.get("calls") if isinstance(usage, dict) else None
     if not isinstance(calls, list):
         return set()
-    return {
-        usage_call_identity(raw, index)
-        for index, raw in enumerate(calls)
-        if isinstance(raw, dict)
-    }
+    return {identity for identity in _usage_call_identities_for_calls(calls) if identity}
 
 
 def _record_storyatom_billing_row(
@@ -482,13 +592,14 @@ def harvest_storyatom_usage(
     seen = set(already_response_ids or ())
     calls_out: list[Any] = []
     raw_calls = usage.get("calls") if isinstance(usage.get("calls"), list) else []
+    identities = _usage_call_identities_for_calls(raw_calls)
     sequence = int(next_sequence)
     for index, raw in enumerate(raw_calls):
         if not isinstance(raw, dict):
             summary["skipped"] += 1
             continue
         # Stable identity for de-dupe across repeated stage 1/3/4 harvests.
-        identity = usage_call_identity(raw, index)
+        identity = identities[index]
         if identity in seen:
             summary["skipped"] += 1
             continue
