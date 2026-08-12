@@ -176,6 +176,17 @@ def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
         plan.append(("Native_media_render_clips", clip_command))
         return plan
     if render != "clips":
+        if render == "frames":
+            # Stage 4 is still real authoring for a comic: Story Atom lays out
+            # its panels and pages here.  The paid Morpheus unit is the whole
+            # page, though, so a comic-only project has no frame render lane.
+            # The gate/spawn planners already use this same scope-aware answer;
+            # the child plan must agree or it authors the complete issue and
+            # then dies on ``frames plan has no payable items``.
+            from pipeline.media.items import paid_stages_for_job
+
+            if "frames" not in paid_stages_for_job(args.project_dir, operation):
+                return plan
         plan.append((f"Native_media_render_{render}", _render_command(args, render)))
         return plan
     # Phase-6 render ladder per active scope mix: video scopes render clips,

@@ -18,10 +18,11 @@ def _args(
     *,
     compat_export: bool = False,
     comic_pages: bool = False,
+    project_dir: Path | None = None,
 ):
     argv = [
         "--project-dir",
-        str(Path("/projects/project_1")),
+        str(project_dir or Path("/projects/project_1")),
         "--project-id",
         "project_1",
         "--target-phase",
@@ -104,6 +105,22 @@ def test_frame_operation_runs_mechanical_phase_four_then_native_render() -> None
     ]
     assert _flag_value(plan[0][1], "--stage") == "4"
     assert _flag_value(plan[1][1], "--render") == "frames"
+
+
+def test_comic_frame_operation_authors_panels_without_rendering_frames(
+    tmp_path: Path,
+) -> None:
+    config = tmp_path / "source_files" / "onboarding_config.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        '{"projectScope":"comic","projectScopes":["comic"]}',
+        encoding="utf-8",
+    )
+
+    plan = build_command_plan(_args("frame_generation", project_dir=tmp_path))
+
+    assert [label for label, _ in plan] == ["Story_Atom_authoring_stage_4"]
+    assert _flag_value(plan[0][1], "--stage") == "4"
 
 
 def test_video_operation_runs_phase_five_then_native_clips() -> None:

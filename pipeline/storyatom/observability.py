@@ -320,6 +320,7 @@ def call_to_agent_call(
     sequence: int,
     stage: str,
     index: int,
+    identity: str | None = None,
 ) -> Any:
     """Map one storyatom.usage/v3 call row to an ensemble :class:`AgentCall`."""
 
@@ -358,7 +359,19 @@ def call_to_agent_call(
         or raw.get("id")
         or f"storyatom-{stage}-{index:03d}"
     )
-    artifact = f"reports/agent_outputs/storyatom_{stage}_{sequence:03d}_{_safe_slug(raw_role)}.json"
+    # Native Story Atom stages run in short-lived processes whose local call
+    # sequence starts at one each time.  A sequence-only filename therefore
+    # lets a retry overwrite (or be mistaken for) an earlier attempt.  Bind
+    # the durable envelope to the provider-call identity so failed-attempt
+    # settlement can never match a new call to an old uploaded envelope.
+    artifact_identity = str(identity or response_id).strip()
+    identity_suffix = hashlib.sha256(artifact_identity.encode("utf-8")).hexdigest()[
+        :16
+    ]
+    artifact = (
+        f"reports/agent_outputs/storyatom_{stage}_{sequence:03d}_"
+        f"{_safe_slug(raw_role)}_{identity_suffix}.json"
+    )
     stack_material = {
         "engine": "storyatom",
         "stage": stage,
@@ -503,6 +516,7 @@ def _record_storyatom_billing_row(
     identity: str,
     stage: str,
     project_id: str | None = None,
+    output_asset_path: str | None = None,
 ) -> None:
     """Emit one morpheuswire_token_usage row for a harvested Story Atom call.
 
@@ -577,6 +591,12 @@ def _record_storyatom_billing_row(
                 "source": "storyatom_harvest",
                 "stage": stage,
                 "role": str(raw.get("role") or ""),
+                # Failed-attempt settlement charges only provider calls whose
+                # outputs survived in durable Storage.  Story Atom's harvested
+                # call produces this content-free metrics envelope; without the
+                # path the durable-output matcher cannot connect the call to
+                # the uploaded artifact and refunds real provider spend.
+                "output_asset_path": str(output_asset_path or "").strip(),
             },
         )
     except Exception:  # noqa: BLE001 - never fail the pipeline on cost tracking
@@ -636,7 +656,13 @@ def harvest_storyatom_usage(
             continue
         seen.add(identity)
         sequence += 1
-        call = call_to_agent_call(raw, sequence=sequence, stage=stage, index=index)
+        call = call_to_agent_call(
+            raw,
+            sequence=sequence,
+            stage=stage,
+            index=index,
+            identity=identity,
+        )
         # Force response_id to identity so resume de-dupe works even when vendor
         # omits ids.
         call = AgentCall(**{**asdict(call), "response_id": identity})
@@ -650,6 +676,7 @@ def harvest_storyatom_usage(
             identity=identity,
             stage=stage,
             project_id=root.name,
+            output_asset_path=call.output_artifact_path,
         )
 
     # Copy usage snapshot into reports for testbed field inventory.
