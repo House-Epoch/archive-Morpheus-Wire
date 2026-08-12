@@ -96,6 +96,20 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
         graph_for_artifacts = _graph_data(project_dir)
         artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph_for_artifacts)
         project = _build_project_summary(project_id, project_dir, manifest, onboarding, completion_state=completion_state)
+        try:
+            from pipeline.storyatom.legacy_v5 import (
+                SOURCE_LEGACY_V5,
+                classify_story_source,
+                ensure_legacy_v5_frozen,
+            )
+
+            ensure_legacy_v5_frozen(project_dir)
+            story_source = classify_story_source(project_dir)
+            project["storySource"] = story_source
+            project["legacyTakeoverAvailable"] = story_source == SOURCE_LEGACY_V5
+        except Exception:  # noqa: BLE001 - snapshot must still render
+            project.setdefault("storySource", "unknown")
+            project.setdefault("legacyTakeoverAvailable", False)
         creative_concept = _build_creative_concept(project_dir, manifest, onboarding)
         # Outline sockets: each element points at a Story Atom field and renders
         # what is there. This does NOT pass through graph-v5 — it reads the
