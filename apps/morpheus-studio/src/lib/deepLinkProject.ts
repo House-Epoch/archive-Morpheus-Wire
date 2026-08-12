@@ -1,0 +1,48 @@
+export interface DeepLinkProjectTarget {
+  id: string;
+}
+
+interface OpenDeepLinkedProjectOptions<T extends DeepLinkProjectTarget> {
+  target: T | null;
+  currentProjectId: string | null;
+  backendProjectId: string | null;
+  bindProject(projectId: string): Promise<unknown | null>;
+  selectProject(project: T): void;
+  openProjectView(): void;
+  isCancelled(): boolean;
+}
+
+/**
+ * Open an explicit project deep link without relying on persisted UI state.
+ *
+ * The backend binding and the Zustand selection are independent. In
+ * particular, Back-to-projects intentionally leaves the selected project in
+ * persisted state while changing the view to home. A deep link to that same
+ * project must still reopen the project view.
+ */
+export async function openDeepLinkedProject<T extends DeepLinkProjectTarget>({
+  target,
+  currentProjectId,
+  backendProjectId,
+  bindProject,
+  selectProject,
+  openProjectView,
+  isCancelled,
+}: OpenDeepLinkedProjectOptions<T>): Promise<boolean> {
+  if (!target) {
+    return false;
+  }
+
+  if (backendProjectId !== target.id) {
+    const bound = await bindProject(target.id);
+    if (isCancelled() || !bound) {
+      return false;
+    }
+  }
+
+  if (target.id !== currentProjectId) {
+    selectProject(target);
+  }
+  openProjectView();
+  return true;
+}

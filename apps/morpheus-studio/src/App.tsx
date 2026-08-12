@@ -81,7 +81,9 @@ import {
   registerAuthFailure,
 } from './lib/authSecurity';
 import { emitTabEvent, onTabEvent } from './lib/tabSync';
+import { openDeepLinkedProject } from './lib/deepLinkProject';
 import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, AuthViewerState, UserProfile } from './types/auth';
+import type { Project } from './types';
 import './App.css';
 import './components/Compliance.css';
 
@@ -481,15 +483,20 @@ function StudioRuntime({
               setProjects([target, ...reconciledProjects]);
             }
           }
-          if (target && target.id !== currentProjectId) {
-            const bound = await bridgeService.selectProject(target.id).catch(() => null);
-            if (cancelled) {
-              return;
-            }
-            if (bound) {
-              selectProject(target);
-              return;
-            }
+          const opened = await openDeepLinkedProject<Project>({
+            target,
+            currentProjectId,
+            backendProjectId: backendState?.currentProjectId || null,
+            bindProject: (projectId) => bridgeService.selectProject(projectId).catch(() => null),
+            selectProject,
+            openProjectView: () => setCurrentView('project'),
+            isCancelled: () => cancelled,
+          });
+          if (cancelled) {
+            return;
+          }
+          if (opened) {
+            return;
           }
           // Unknown id (deleted project, foreign link) or select failed —
           // fall through to the normal flow rather than dead-ending.
