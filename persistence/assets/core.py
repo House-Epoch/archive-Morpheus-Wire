@@ -588,6 +588,13 @@ def guess_asset_kind(rel_path: str | Path) -> str:
         return "location_asset"
     if rel.startswith("props/"):
         return "prop_asset"
+    if rel.startswith("comic/pages/") and Path(rel).suffix.lower() in {
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".webp",
+    }:
+        return "comic_page"
     if rel.startswith("storyboard/"):
         return "storyboard_asset"
     if rel.startswith(f"{frame_composed_dir()}/"):

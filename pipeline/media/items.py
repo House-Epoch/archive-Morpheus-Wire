@@ -149,9 +149,23 @@ def expected_items(
 
     if stage == "pages":
         pages = [_text(row.get("cid")) for row in sa.pages()]
-        page_items = tuple(f"page:{pid}" for pid in pages if pid and keep(pid))
-        if page_items:
-            return page_items
+        if pages:
+            # With no explicit scope, price what the normal page renderer will
+            # actually call next. A retry after a crash must not reserve or
+            # authorize already-durable pages again. An explicit ``only`` is
+            # the renderer's planned set (including an intentional force
+            # re-render), so preserve it byte-for-byte.
+            pending = [
+                pid
+                for pid in pages
+                if pid
+                and keep(pid)
+                and (
+                    wanted is not None
+                    or not (sa.page_available(pid) and sa.page_is_current(pid))
+                )
+            ]
+            return tuple(f"page:{pid}" for pid in pending)
         # A comic that has authored panels but not yet assembled pages still
         # owes a page render; price the panels so the gate can authorize it.
         return tuple(f"page:{unit.cid}" for unit in sa.panels() if keep(unit.cid))
@@ -218,9 +232,11 @@ def job_ceiling_usd(sa: StoryAtomGraph, project_dir: Any, job_name: str) -> floa
         return 0.0
     total = 0.0
     priced_any = False
+    known_complete = False
     for stage in stages:
         items = expected_items(sa, stage)
         if not items:
+            known_complete = known_complete or (stage == "pages" and bool(sa.pages()))
             continue
         plan = finalize_spend_plan(
             project_id=getattr(project_dir, "name", str(project_dir)),
@@ -230,7 +246,9 @@ def job_ceiling_usd(sa: StoryAtomGraph, project_dir: Any, job_name: str) -> floa
         )
         total += float(plan.estimated_max_usd or 0.0)
         priced_any = True
-    return round(total, 6) if priced_any else None
+    if priced_any:
+        return round(total, 6)
+    return 0.0 if known_complete else None
 
 
 __all__ = ["expected_items", "job_ceiling_usd", "paid_stages_for_job"]

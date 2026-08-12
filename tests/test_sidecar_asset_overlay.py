@@ -22,6 +22,7 @@ from pipeline.graph.v5.models import (
     VideoClipNode,
     stamp_content_hash,
 )
+from pipeline.ensemble.spend import build_spend_plan
 from pipeline.storyatom.production_state import load_production_state
 from pipeline.storyatom.production_state import empty_state, save_production_state
 from web.sidecar_asset_overlay import (
@@ -206,6 +207,47 @@ async def test_story_atom_overlay_maps_storage_only_legacy_names_to_native_cids(
     assert production["artifacts"][f"video_{native_cid}"]["storage_object_path"] == rows[3]["storage_object_path"]
     assert translated not in production["artifacts"]
     assert f"video_{translated}" not in production["artifacts"]
+
+
+@pytest.mark.asyncio
+async def test_story_atom_overlay_recovers_comic_pages_for_pending_spend(
+    tmp_path: Path,
+) -> None:
+    """A cold replica prices only comic pages absent from durable Storage."""
+    project_id = "project_sa_comic"
+    project_dir = tmp_path / project_id
+    _write_story_atom(
+        project_dir,
+        [
+            {"cid": "page_0001", "fields": {"number": 1}},
+            {"cid": "page_0002", "fields": {"number": 2}},
+        ],
+    )
+    config = project_dir / "source_files" / "onboarding_config.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({"projectScope": "comic"}), encoding="utf-8")
+    save_production_state(project_dir, empty_state())
+    durable_page = {
+        "asset_kind": "comic_page",
+        "logical_path": "comic/pages/page_0001.png",
+        "storage_bucket": "project-assets",
+        "storage_object_path": f"owner/{project_id}/comic/pages/page_0001.png",
+    }
+    persistence = FakeAssetPersistence([durable_page])
+
+    await overlay_asset_index_onto_local_graph(project_id, persistence, tmp_path)
+
+    production = load_production_state(project_dir)
+    page = production["artifacts"]["page_0001"]
+    assert page["kind"] == "comic_page"
+    assert page["image_artifact_id"] == durable_page["logical_path"]
+    assert page["storage_bucket"] == "project-assets"
+    assert page["storage_object_path"] == durable_page["storage_object_path"]
+    plan = build_spend_plan(None, "pages", project_dir=project_dir)
+    assert plan.expected_items == ("page:page_0002",)
+    assert persistence.list_calls == [
+        (project_id, list(ASSET_KINDS_FOR_GRAPH_OVERLAY))
+    ]
 
 
 @pytest.mark.asyncio

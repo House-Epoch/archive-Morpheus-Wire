@@ -44,6 +44,7 @@ def _client() -> SupabasePersistence:
 def test_asset_helpers_classify_and_filter_paths():
     assert guess_asset_kind("source_files/script.txt") == "source_file"
     assert guess_asset_kind("frames/composed/frame_001.png") == "frame_image"
+    assert guess_asset_kind("comic/pages/page_0001.png") == "comic_page"
     assert guess_asset_kind("video/export/final.mp4") == "video_export"
     assert should_persist_rel_path("graph/narrative_graph.json")
     assert not should_persist_rel_path("dispatch/manifest_queue/job.json")
