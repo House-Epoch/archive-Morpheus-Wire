@@ -308,6 +308,19 @@ def test_stage3_offline_fallback_rejects_empty_artifact_files(tmp_path: Path) ->
     beats.write_text('{"beats": [{"cid": "beat_0001"}]}', encoding="utf-8")
     assert stage3_complete(sandbox, "film") is True
 
+    comic = tmp_path / "story_atom" / "comic"
+    comic_graph = comic / "graph"
+    comic_graph.mkdir(parents=True)
+    pages = comic_graph / "pages.json"
+    panels = comic_graph / "panels.json"
+    pages.write_text('{"pages": []}', encoding="utf-8")
+    panels.write_text('{"panels": []}', encoding="utf-8")
+    assert stage3_complete(comic, "comic") is False
+
+    pages.write_text('{"pages": [{"cid": "page_0001"}]}', encoding="utf-8")
+    panels.write_text('{"panels": [{"cid": "panel_0001"}]}', encoding="utf-8")
+    assert stage3_complete(comic, "comic") is True
+
 
 def test_run_stage_video_invokes_wave_9_only(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -514,3 +527,33 @@ def test_fixture_engine_supports_both_stages_without_subprocess(
     assert packaged.ok is True
     assert packaged.wiki_pdf is not None and packaged.wiki_pdf.is_file()
     assert packaged.wiki_pdf.parent == project / "reports"
+
+
+@pytest.mark.parametrize(
+    ("scope", "required_cids"),
+    [
+        ("trailer", {"cut_0001"}),
+        ("comic", {"page_0001", "panel_0001"}),
+    ],
+)
+def test_fixture_engine_packages_scope_specific_stage3_nodes(
+    tmp_path: Path,
+    scope: str,
+    required_cids: set[str],
+) -> None:
+    from pipeline.storyatom.adapter import stage3_complete
+
+    project = _make_project(tmp_path, scope=scope)
+    engine = FixtureStoryAtomEngine()
+    stage1 = run_stage1(project, engine)
+    assert stage3_complete(stage1.sandbox_dir, scope) is False
+
+    stage3 = run_stage3(project, engine)
+    payload = json.loads(
+        (stage3.sandbox_dir / "graph" / "project_graph.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    cids = {node["cid"] for node in payload["nodes"]}
+    assert required_cids <= cids
+    assert stage3_complete(stage3.sandbox_dir, scope) is True

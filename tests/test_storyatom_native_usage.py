@@ -86,6 +86,7 @@ def _write_agent_usage(
                 "wave": call["wave"],
                 "provider": call["provider"],
                 "model": call["model"],
+                "response_id": call.get("response_id"),
                 "input_tokens": call["input_tokens"],
                 "output_tokens": call["output_tokens"],
                 "raw": {
@@ -135,6 +136,11 @@ def test_stale_nonempty_aggregate_merges_new_agent_call_for_failure_harvest(
     _write_usage(sandbox, [prior])
     baseline = usage_call_identities(project)
     _write_agent_usage(sandbox, current)
+    reconciled = load_usage(project)
+    assert reconciled is not None
+    assert reconciled["totals"]["total_cost_usd"] == pytest.approx(
+        prior["total_cost_usd"] + 123_456_789 / TICKS_PER_USD
+    )
     recorded: list[str] = []
     monkeypatch.setattr(
         "pipeline.storyatom.observability._record_storyatom_billing_row",
@@ -192,6 +198,49 @@ def test_matching_agent_row_enriches_aggregate_without_duplicate_call(
     assert usage is not None
     assert len(usage["calls"]) == 1
     assert usage["calls"][0]["provider_cost_ticks"] == ticks
+
+
+def test_fingerprint_matches_when_only_agent_row_has_external_id(
+    tmp_path: Path,
+) -> None:
+    project, sandbox = _project(tmp_path)
+    aggregate = _call(0)
+    agent = {**aggregate, "response_id": "agent-call"}
+    _write_usage(sandbox, [aggregate])
+    _write_agent_usage(sandbox, agent)
+
+    usage = load_usage(project)
+
+    assert usage is not None
+    assert len(usage["calls"]) == 1
+    assert usage["calls"][0]["response_id"] == "agent-call"
+
+
+def test_distinct_external_ids_never_merge_on_equal_fingerprints(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, sandbox = _project(tmp_path)
+    aggregate = {**_call(0), "response_id": "aggregate-call"}
+    agent = {**_call(0), "response_id": "agent-call"}
+    _write_usage(sandbox, [aggregate])
+    _write_agent_usage(sandbox, agent)
+    usage = load_usage(project)
+    assert usage is not None
+    assert len(usage["calls"]) == 2
+    recorded: list[str] = []
+    monkeypatch.setattr(
+        "pipeline.storyatom.observability._record_storyatom_billing_row",
+        lambda _raw, *, identity, **_kwargs: recorded.append(identity),
+    )
+
+    _calls, summary = harvest_storyatom_usage(
+        project,
+        stage="stage3",
+        next_sequence=0,
+    )
+
+    assert summary["harvested"] == 2
+    assert set(recorded) == {"aggregate-call", "agent-call"}
 
 
 def test_storyatom_billing_preserves_provider_reported_ticks(

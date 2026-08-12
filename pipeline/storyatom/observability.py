@@ -109,8 +109,16 @@ def _agent_usage_rows(sandbox_dir: Path) -> list[dict[str, Any]]:
 
 def _usage_from_agent_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Aggregate reconstructed rows into the storyatom.usage payload shape."""
-    charged = [row for row in rows if row.get("provider_reported_cost_usd") is not None]
-    total_usd = sum(float(row["provider_reported_cost_usd"]) for row in charged)
+    costs: list[float] = []
+    for row in rows:
+        value = row.get("provider_reported_cost_usd")
+        if value is None:
+            value = row.get("total_cost_usd")
+        try:
+            costs.append(max(0.0, float(value)))
+        except (TypeError, ValueError):
+            continue
+    total_usd = sum(costs)
     return {
         "format": "storyatom.usage/v4",
         "source": "agent_usage_rollup",
@@ -122,7 +130,7 @@ def _usage_from_agent_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
             "total_tokens": sum(int(row.get("total_tokens") or 0) for row in rows),
             "total_cost_usd": round(total_usd, 10),
             "invoice_total_usd": round(total_usd, 10),
-            "invoice_line_count": len(charged),
+            "invoice_line_count": len(costs),
             "currency": "USD",
         },
     }
@@ -173,14 +181,38 @@ def _reconcile_usage_calls(
     agent_rows: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], int]:
     """Merge exact agent charges into aggregate calls and append unrolled calls."""
-    available: dict[str, list[dict[str, Any]]] = {}
-    for row in agent_rows:
-        available.setdefault(_usage_call_fingerprint(row), []).append(row)
+    def _external_id(row: dict[str, Any]) -> str:
+        return str(
+            row.get("response_id") or row.get("request_id") or row.get("id") or ""
+        )
+
+    available = list(agent_rows)
 
     merged: list[dict[str, Any]] = []
     for aggregate in aggregate_calls:
-        matches = available.get(_usage_call_fingerprint(aggregate)) or []
-        agent = matches.pop(0) if matches else None
+        aggregate_external = _external_id(aggregate)
+        match_index: int | None = None
+        if aggregate_external:
+            match_index = next(
+                (
+                    index
+                    for index, row in enumerate(available)
+                    if _external_id(row) == aggregate_external
+                ),
+                None,
+            )
+        if match_index is None:
+            fingerprint = _usage_call_fingerprint(aggregate)
+            match_index = next(
+                (
+                    index
+                    for index, row in enumerate(available)
+                    if _usage_call_fingerprint(row) == fingerprint
+                    and not (aggregate_external and _external_id(row))
+                ),
+                None,
+            )
+        agent = available.pop(match_index) if match_index is not None else None
         if agent is None:
             merged.append(dict(aggregate))
             continue
@@ -196,9 +228,8 @@ def _reconcile_usage_calls(
                 combined[key] = agent[key]
         merged.append(combined)
 
-    unrolled = [row for matches in available.values() for row in matches]
-    merged.extend(unrolled)
-    return merged, len(unrolled)
+    merged.extend(available)
+    return merged, len(available)
 
 
 def load_usage(

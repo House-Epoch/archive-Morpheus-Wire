@@ -460,9 +460,11 @@ def stage3_complete(sandbox_dir: Path | str, storyatom_scope: str = "") -> bool:
         # Offline v1 fixtures predate the flat package and keep the two
         # deterministic intermediates. Production v1.5 always takes the graph
         # branch above.
-        return (root / "graph" / "pages.json").is_file() and (
-            root / "graph" / "panels.json"
-        ).is_file()
+        return _json_has_nonempty_rows(
+            root / "graph" / "pages.json", "pages", "nodes"
+        ) and _json_has_nonempty_rows(
+            root / "graph" / "panels.json", "panels", "nodes"
+        )
     if scope == "trailer":
         if graph_path.is_file():
             return any(cid.startswith("cut_") for cid in _packaged_node_cids(root))

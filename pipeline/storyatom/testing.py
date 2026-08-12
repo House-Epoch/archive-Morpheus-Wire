@@ -25,6 +25,7 @@ from pipeline.storyatom.adapter import (
     StoryAtomEngine,
     StoryAtomRunResult,
     intake_complete,
+    project_scope,
 )
 
 
@@ -306,6 +307,12 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
         graph_dir = sandbox_dir / "graph"
         nodes: list[dict[str, str]] = []
         try:
+            status = json.loads((sandbox_dir / "status.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            status = {}
+        scope = project_scope(sandbox_dir.parents[1])
+        phase = str(status.get("phase") or "") if isinstance(status, dict) else ""
+        try:
             scenes = json.loads((graph_dir / "scenes.json").read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             scenes = {}
@@ -321,6 +328,15 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
             for beat in group.get("beats", []) if isinstance(group, dict) else []:
                 if isinstance(beat, dict) and beat.get("id"):
                     nodes.append({"cid": str(beat["id"]), "type": "beat"})
+        if scope == "trailer" and phase == "4":
+            nodes.append({"cid": "cut_0001", "type": "cut"})
+        if scope == "comic" and phase == "5":
+            nodes.extend(
+                [
+                    {"cid": "page_0001", "type": "page"},
+                    {"cid": "panel_0001", "type": "panel"},
+                ]
+            )
         graph_dir.mkdir(parents=True, exist_ok=True)
         (graph_dir / "project_graph.json").write_text(
             json.dumps({"format": "storyatom.graph/v1.5", "nodes": nodes}, indent=2)
