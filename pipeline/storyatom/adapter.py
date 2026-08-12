@@ -424,6 +424,19 @@ def _json_has_nonempty_rows(path: Path, *keys: str) -> bool:
     )
 
 
+def _stage3_package_complete(sandbox_dir: Path | str, scope: str) -> bool:
+    """Whether the canonical package contains this scope's Stage-3 nodes."""
+    authored = _packaged_node_cids(sandbox_dir)
+    normalized = WIRE_SCOPE_TO_STORYATOM.get(str(scope or "").strip().lower(), scope)
+    if normalized == "comic":
+        return any(cid.startswith("page_") for cid in authored) and any(
+            cid.startswith("panel_") for cid in authored
+        )
+    if normalized == "trailer":
+        return any(cid.startswith("cut_") for cid in authored)
+    return any(cid.startswith("beat_") for cid in authored)
+
+
 def stage3_complete(sandbox_dir: Path | str, storyatom_scope: str = "") -> bool:
     """Whether stage 3 left scope-appropriate atoms (beats / pages / cuts).
 
@@ -842,14 +855,15 @@ def run_stage3(
         try:
             export = engine.package(sandbox_root=sandbox, project_id=project_id)
         except StoryAtomError as exc:
-            logger.warning("storyatom graph export after stage 3 raised: %s", exc)
-        else:
-            if not export.ok:
-                logger.warning(
-                    "storyatom graph export after stage 3 failed: %s",
-                    export.stderr_tail or export.stdout_tail,
-                )
-    if result.ok and not stage3_complete(sandbox_dir, scope):
+            raise StoryAtomStageError(
+                f"story-atom canonical package after stage 3 raised: {exc}"
+            ) from exc
+        if not export.ok:
+            raise StoryAtomStageError(
+                "story-atom canonical package after stage 3 failed: "
+                f"{export.stderr_tail or export.stdout_tail or 'no vendor detail'}"
+            )
+    if result.ok and not _stage3_package_complete(sandbox_dir, scope):
         raise StoryAtomStageError(
             f"story-atom stage 3 returned success without scope {scope!r} output "
             f"in the authored package at {sandbox_dir} (film: beats; comic: "

@@ -218,6 +218,36 @@ def test_storyatom_billing_preserves_provider_reported_ticks(
     assert captured[0]["estimated_cost_usd"] == pytest.approx(0.012)
 
 
+def test_storyatom_billing_uses_valid_fallback_after_malformed_cost_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[dict] = []
+    monkeypatch.setattr(
+        "core.usage_tracking.record_token_usage_sync",
+        lambda **kwargs: captured.append(kwargs),
+    )
+    raw = _call(0)
+    raw.update(
+        {
+            "provider_cost_ticks": "not-a-number",
+            "cost_in_usd_ticks": 456_789_123,
+            "provider_reported_cost_usd": "also-not-a-number",
+        }
+    )
+
+    _record_storyatom_billing_row(
+        raw,
+        identity="call-fallback",
+        stage="stage3",
+        project_id="project-a",
+    )
+
+    assert captured[0]["provider_cost_ticks"] == 456_789_123
+    assert captured[0]["provider_reported_cost_usd"] == pytest.approx(
+        456_789_123 / TICKS_PER_USD
+    )
+
+
 def test_native_storyatom_cli_harvests_usage_after_authoring(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -501,15 +501,15 @@ def _record_storyatom_billing_row(
         try:
             provider_ticks = max(0, int(raw[key]))
         except (TypeError, ValueError):
-            provider_ticks = None
+            continue
         break
     provider_reported: float | None = None
     if raw.get("provider_reported_cost_usd") is not None:
         try:
             provider_reported = max(0.0, float(raw["provider_reported_cost_usd"]))
         except (TypeError, ValueError):
-            provider_reported = None
-    elif provider_ticks is not None:
+            pass
+    if provider_reported is None and provider_ticks is not None:
         provider_reported = provider_ticks / TICKS_PER_USD
     estimated: float | None = None
     if raw.get("total_cost_usd") is not None:

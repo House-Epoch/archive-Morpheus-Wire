@@ -212,6 +212,10 @@ def test_run_stage3_requires_stage1_sandbox(
     scenes.parent.mkdir(parents=True)
     scenes.write_text('{"scenes": []}', encoding="utf-8")
     (scenes.parent / "beats.json").write_text('{"beats": [{"id": "beat_1"}]}', encoding="utf-8")
+    (scenes.parent / "project_graph.json").write_text(
+        '{"format": "storyatom.graph/v1.5", "nodes": [{"cid": "beat_1"}]}',
+        encoding="utf-8",
+    )
     result = run_stage3(project, engine)
     assert result.phases == STAGE3_WAVES
     run_calls = [c for c in recorder.calls if c["command"][3] == "run"]
