@@ -1619,9 +1619,13 @@ async def ensure_runtime_backend(
         project_dir=project_dir,
         projects_root=PROJECTS_ROOT,
     )
-    await _hydrate_project_assets_for_replica(
-        project_id, effective_owner, project_dir, force=force_hydrate
-    )
+    # A warm sidecar already has its tree. Hydrating on every /runtime proxy
+    # (chat/focus, workers polls) is what made the Studio feel "always busy"
+    # and turned cancelled focus posts into 5–8s 499s (live 2026-08-12).
+    if force_hydrate or not runtime_manager.is_running(project_id):
+        await _hydrate_project_assets_for_replica(
+            project_id, effective_owner, project_dir, force=force_hydrate
+        )
     try:
         return await runtime_manager.ensure_backend(
             project_id,
@@ -2866,6 +2870,7 @@ def _runtime_proxy_context() -> _gateway_proxy.RuntimeProxyContext:
         hop_by_hop_headers=HOP_BY_HOP_HEADERS,
         resolve_share_access=_resolve_share_access,
         stop_runtime_backend=runtime_manager.stop_project,
+        running_runtime_port=runtime_manager.port_for,
     )
 
 

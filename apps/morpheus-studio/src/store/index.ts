@@ -766,7 +766,22 @@ export const useMorpheusStore = create<MorpheusState>()(
           ),
         })),
       focusedItem: null,
-      setFocusedItem: (item) => set({ focusedItem: item }),
+      setFocusedItem: (item) =>
+        set((state) => {
+          const current = state.focusedItem;
+          if (current === item) {
+            return state;
+          }
+          if (
+            current
+            && item
+            && current.id === item.id
+            && current.type === item.type
+          ) {
+            return state;
+          }
+          return { focusedItem: item };
+        }),
 
       // Conversations
       conversations: [],

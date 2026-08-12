@@ -8,7 +8,7 @@ from typing import Any, Awaitable, Callable
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from starlette.requests import ClientDisconnect
 
 from web.project_share_links import observer_method_allowed
@@ -35,6 +35,7 @@ class RuntimeProxyContext:
     # to the owner's project without bearer auth. None disables observer access.
     resolve_share_access: Callable[[Request, str], Awaitable[Any | None]] | None = None
     stop_runtime_backend: Callable[[str], Awaitable[None]] | None = None
+    running_runtime_port: Callable[[str], int | None] | None = None
     control_read_timeout_seconds: float = 65.0
 
 
@@ -104,7 +105,25 @@ async def proxy_runtime_http(
             headers={"x-correlation-id": correlation_id} if correlation_id else None,
         )
 
-    port = await context.ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
+    is_chat_focus = target_path.rstrip("/").endswith("chat/focus")
+    if is_chat_focus and context.running_runtime_port is not None:
+        # Focus is also sent with the next chat POST. Spawning a sidecar just
+        # to write ui_chat_focus.json is what stalled The Table Century:
+        # hydrate + spawn (5–8s) then the browser aborted (HTTP 499).
+        warm_port = context.running_runtime_port(project_id)
+        if warm_port is None:
+            context.gateway_log(
+                logging.INFO,
+                "proxy_runtime_chat_focus_deferred",
+                project_id=project_id,
+                correlation_id=context.current_correlation_id(),
+            )
+            return JSONResponse({"ok": True, "deferred": True}, status_code=202)
+        port = warm_port
+    else:
+        port = await context.ensure_runtime_backend(
+            project_id, project_dir, owner_user_id=owner_user_id
+        )
     target_url = f"http://127.0.0.1:{port}/{target_path}"
     if request.url.query:
         target_url = f"{target_url}?{request.url.query}"
