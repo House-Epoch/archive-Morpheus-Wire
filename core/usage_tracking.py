@@ -531,6 +531,10 @@ class UsageTracker:
         self._task: asyncio.Task[None] | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._project_attribution_cache: dict[str, tuple[str | None, str | None]] = {}
+        # Sync wrappers use a throwaway event loop. Starting the background
+        # consumer there can dequeue a row and then be cancelled as the loop
+        # closes, losing the row before the CLI's final flush can see it.
+        self._sync_submission_depth = 0
 
     # ---- lifecycle ----
 
@@ -1006,7 +1010,8 @@ class UsageTracker:
     # ---- internal queue helper ----
 
     async def _enqueue(self, table: str, row: dict[str, Any]) -> None:
-        self.ensure_running()
+        if self._sync_submission_depth <= 0:
+            self.ensure_running()
         queue = self._queue
         try:
             queue.put_nowait((table, row))
@@ -1103,8 +1108,20 @@ def _submit_coroutine(coro: Any) -> None:
         return
     # No running loop anywhere: drain synchronously. Swallow errors — the data
     # is advisory, but losing it silently is what this branch exists to stop.
+    async def _submit_and_drain() -> None:
+        """Run one sync submission without a cancellable background drain."""
+        tracker._sync_submission_depth += 1  # noqa: SLF001
+        try:
+            await coro
+            await tracker.drain_pending()
+        finally:
+            tracker._sync_submission_depth = max(  # noqa: SLF001
+                0,
+                tracker._sync_submission_depth - 1,  # noqa: SLF001
+            )
+
     try:
-        asyncio.run(coro)
+        asyncio.run(_submit_and_drain())
     except Exception as _exc:
         logger.warning("Synchronous usage drain failed: %s", _exc, exc_info=True)
 

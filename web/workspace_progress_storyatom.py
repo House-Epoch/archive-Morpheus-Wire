@@ -86,13 +86,15 @@ def derive_storyatom_status(
         status = "generating_video"
     elif _approved(approvals, "timeline"):
         status = "generating_video"
-    elif (renders_video and facts["frames_rendered"]) or (
-        renders_comic and facts["has_pages"]
+    elif (renders_video or renders_comic) and (
+        not renders_video or facts["frames_rendered"]
+    ) and (
+        not renders_comic or facts["stage4_packaged"]
     ):
-        status = "timeline_review" if renders_video else "generating_video"
+        status = "timeline_review"
     elif _approved(approvals, "script"):
         status = "generating_frames"
-    elif facts["beats_authored"]:
+    elif facts["stage3_authored"]:
         status = "script_review"
     elif _approved(approvals, "references"):
         status = "generating_script"

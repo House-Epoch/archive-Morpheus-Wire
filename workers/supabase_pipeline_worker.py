@@ -2098,8 +2098,9 @@ _GATE_FACT_FAILURE_TEXT = {
         "missing), so the references gate can never open"
     ),
     "beats_compiled": (
-        "beats_compiled is still false after script_generation -- no beat "
-        "carries a compiled act, so the script gate can never open"
+        "beats_compiled is still false after script_generation -- the "
+        "scope-specific Story Atom Stage 3 output is missing (film beats, "
+        "comic pages/panels, or trailer cuts), so the script gate can never open"
     ),
     "frames_rendered": (
         "frames_rendered is still false after frame_generation -- one or more "

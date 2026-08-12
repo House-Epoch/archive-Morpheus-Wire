@@ -121,3 +121,53 @@ def test_an_unrecognised_operation_falls_back_to_the_target_phase(tmp_path: Path
     issues = _issues(project_dir, operation="some_future_job")
 
     assert issues and "frames_rendered" in issues[0]
+
+
+def test_comic_outline_movements_do_not_satisfy_script_generation_contract(
+    tmp_path: Path,
+) -> None:
+    project_dir = tmp_path / "comic"
+    graph_dir = project_dir / "story_atom" / "sa_comic" / "graph"
+    graph_dir.mkdir(parents=True)
+    source_dir = project_dir / "source_files"
+    source_dir.mkdir(parents=True)
+    (source_dir / "onboarding_config.json").write_text(
+        json.dumps({"projectScope": "comic", "projectScopes": ["comic"]}),
+        encoding="utf-8",
+    )
+    graph_path = graph_dir / "project_graph.json"
+    graph_path.write_text(
+        json.dumps(
+            {
+                "schema": "storyatom.graph/v1.5",
+                "nodes": [
+                    {
+                        "cid": "mov_chr_0001_0001",
+                        "fields": {"action": "A hand reaches for the flowers."},
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    issues = _issues(project_dir, operation="script_generation")
+    assert issues and "beats_compiled" in issues[0]
+
+    graph_path.write_text(
+        json.dumps(
+            {
+                "schema": "storyatom.graph/v1.5",
+                "nodes": [
+                    {"cid": "page_0001", "fields": {"number": 1}},
+                    {
+                        "cid": "panel_0001",
+                        "fields": {"page_id": "page_0001", "delivery_order": 1},
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert _issues(project_dir, operation="script_generation") == []

@@ -103,6 +103,76 @@ def test_partial_canonical_clips_advance_to_video_generation_but_not_review(
     assert derive_storyatom_status(project) == ("video_review", 92)
 
 
+def test_outline_movements_do_not_impersonate_comic_layout_authoring(
+    tmp_path: Path,
+) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "cast_ada", "fields": {"name": "Ada"}},
+            {"cid": "loc_shop", "fields": {"name": "Shop"}},
+            {
+                "cid": "mov_chr_0001_0001",
+                "fields": {"action": "Ada turns toward the window."},
+            },
+        ],
+        scope="comic",
+    )
+
+    facts = open_story_atom_graph(project).gate_facts()
+
+    assert facts["stage3_authored"] is False
+    assert facts["beats_authored"] is False
+    assert facts["beats_compiled"] is False
+    assert derive_storyatom_status(project) == ("skeleton_review", 20)
+
+
+def test_comic_layout_and_package_open_their_review_gates_in_order(
+    tmp_path: Path,
+) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "page_0001", "fields": {"number": 1}},
+            {
+                "cid": "panel_0001",
+                "fields": {"page_id": "page_0001", "delivery_order": 1},
+            },
+        ],
+        scope="comic",
+    )
+    through_references = {
+        "skeletonApprovedAt": "one",
+        "preAssetsApprovedAt": "two",
+        "referencesApprovedAt": "three",
+    }
+
+    facts = open_story_atom_graph(project).gate_facts()
+    assert facts["stage3_authored"] is True
+    assert facts["stage4_packaged"] is False
+    assert derive_storyatom_status(project, through_references) == ("script_review", 66)
+
+    through_script = {**through_references, "scriptApprovedAt": "four"}
+    assert derive_storyatom_status(project, through_script) == ("generating_frames", 70)
+
+    graph_path = project / "story_atom" / "sa_project" / "graph" / "project_graph.json"
+    payload = json.loads(graph_path.read_text(encoding="utf-8"))
+    payload["nodes"].append(
+        {
+            "cid": "image_panel_0001",
+            "fields": {"of": "panel_0001", "prompt": "Draw the first panel."},
+        }
+    )
+    graph_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    assert open_story_atom_graph(project).gate_facts()["stage4_packaged"] is True
+    assert derive_storyatom_status(project, through_script) == ("timeline_review", 75)
+    assert derive_storyatom_status(
+        project,
+        {**through_script, "timelineApprovedAt": "five"},
+    ) == ("generating_video", 85)
+
+
 def test_whisper_no_progress_audit_reconciles_complete_clip_to_incomplete(
     tmp_path: Path,
 ) -> None:
