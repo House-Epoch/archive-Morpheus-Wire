@@ -195,6 +195,92 @@ def _parse_iso(value: Any) -> datetime | None:
         return None
 
 
+def _attribute_holds_to_usage_jobs(
+    jobs: list[dict[str, Any]],
+    holds: list[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Match each wallet hold to the pipeline attempt that actually used it.
+
+    Retries reuse ``project_id:run_id``, so a key-only newest-wins join assigns
+    old charges to the wrong row. New jobs carry ``metadata.economy_hold_id``;
+    legacy rows are matched one-to-one by the hold's active time window.
+    """
+    holds_by_id = {
+        str(hold.get("id")): hold for hold in holds if hold.get("id")
+    }
+    holds_by_key: dict[str, list[dict[str, Any]]] = {}
+    for hold in holds:
+        key = str(hold.get("pipeline_job_id") or "")
+        if key:
+            holds_by_key.setdefault(key, []).append(hold)
+    for candidates in holds_by_key.values():
+        candidates.sort(
+            key=lambda hold: _parse_iso(hold.get("created_at"))
+            or datetime.min.replace(tzinfo=timezone.utc),
+            reverse=True,
+        )
+
+    used: set[str] = set()
+    matched: dict[str, dict[str, Any]] = {}
+    for job in jobs:  # API order is newest attempt first.
+        job_id = str(job.get("id") or "")
+        if not job_id:
+            continue
+        metadata = job.get("metadata") if isinstance(job.get("metadata"), dict) else {}
+        explicit_id = str(metadata.get("economy_hold_id") or "").strip()
+        explicit = holds_by_id.get(explicit_id)
+        if explicit is not None and explicit_id not in used:
+            matched[job_id] = explicit
+            used.add(explicit_id)
+            continue
+
+        key = f"{str(job.get('project_id') or '')}:{str(job.get('run_id') or '')}"
+        started = _parse_iso(job.get("started_at"))
+        candidates: list[dict[str, Any]] = []
+        for hold in holds_by_key.get(key, []):
+            hold_id = str(hold.get("id") or "")
+            if not hold_id or hold_id in used:
+                continue
+            created = _parse_iso(hold.get("created_at"))
+            settled = _parse_iso(hold.get("settled_at"))
+            if started and created and created > started:
+                continue
+            if started and settled and started > settled:
+                continue
+            candidates.append(hold)
+        if not candidates:
+            continue
+        # The nearest hold opened before this attempt is its reservation.
+        hold = candidates[0]
+        hold_id = str(hold.get("id") or "")
+        matched[job_id] = hold
+        used.add(hold_id)
+    return matched
+
+
+@router.get("/projects/{project_id}/spend")
+async def project_credit_spend(request: Request, project_id: str) -> JSONResponse:
+    """Net wallet transactions attributable to one project, without paging."""
+    user_id = await _require_user(request)
+    normalized_project_id = str(project_id or "").strip()
+    if not normalized_project_id:
+        raise HTTPException(status_code=400, detail="Project id is required")
+    persistence = get_economy_persistence()
+    if persistence is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Project credit accounting is temporarily unavailable",
+        )
+    result = await persistence.get_project_credit_spend(user_id, normalized_project_id)
+    return JSONResponse(content={
+        "project_id": normalized_project_id,
+        "net_credits": round(float(result.get("net_credits") or 0), 4),
+        "debited_credits": round(float(result.get("debited_credits") or 0), 4),
+        "credited_credits": round(float(result.get("credited_credits") or 0), 4),
+        "transaction_count": int(result.get("transaction_count") or 0),
+    })
+
+
 @router.get("/usage")
 async def usage_history(
     request: Request,
@@ -227,39 +313,28 @@ async def usage_history(
     jobs = await persistence.list_usage_jobs_for_user(user_id, limit=limit, offset=offset)
     job_ids = [str(job.get("id")) for job in jobs if job.get("id")]
     totals = await persistence.sum_token_usage_by_job(job_ids)
-    holds = await persistence.list_holds_for_user(user_id)
+    list_all_holds = getattr(persistence, "list_all_holds_for_user", None)
+    holds = (
+        await list_all_holds(user_id)
+        if callable(list_all_holds)
+        else await persistence.list_holds_for_user(user_id)
+    )
     project_names = await persistence.get_project_names(
         list({str(job.get("project_id")) for job in jobs if job.get("project_id")})
     )
 
-    # Newest hold wins per composite key (re-runs place a fresh hold).
-    holds_by_key: dict[str, dict[str, Any]] = {}
-    for hold in holds:
-        key = str(hold.get("pipeline_job_id") or "")
-        if key and key not in holds_by_key:
-            holds_by_key[key] = hold
+    holds_by_usage_job = _attribute_holds_to_usage_jobs(jobs, holds)
 
     entries: list[dict[str, Any]] = []
-    attributed_hold_keys: set[str] = set()
     for job in jobs:
         job_id = str(job.get("id"))
         project_id = str(job.get("project_id") or "")
         run_id = str(job.get("run_id") or "")
         agg = totals.get(job_id, {})
-        hold_key = f"{project_id}:{run_id}"
-        hold = holds_by_key.get(hold_key)
-        # Multiple usage_job attempts can share one project/job hold. Attribute
-        # that wallet movement to the newest attempt exactly once; attaching it
-        # to every row made project totals appear doubled.
-        duplicate_hold = bool(hold and hold_key in attributed_hold_keys)
-        if hold and not duplicate_hold:
-            attributed_hold_keys.add(hold_key)
+        hold = holds_by_usage_job.get(job_id)
         hold_status = str(hold.get("status")) if hold else None
         credits_charged: float | None = None
-        if duplicate_hold:
-            hold_status = None
-            credits_charged = 0.0
-        elif hold_status == "settled":
+        if hold_status == "settled":
             credits_charged = float(hold.get("settled_credits") or 0)
         elif hold_status == "held":
             credits_charged = float(hold.get("hold_credits") or 0)

@@ -20,6 +20,29 @@ xAI responses expose exact cost as `usage.cost_in_usd_ticks` where
 xAI invoices are fetched from its Management API using a separate management
 key.
 
+## Project wallet attribution
+
+The immutable credit-transaction ledger is the authority for the running
+credit total shown on a project. Sum every transaction attributed to the
+project: negative reservation/charge rows increase use, and positive release
+or refund rows decrease it. Do not reconstruct this value from usage jobs,
+provider manifests, a page-limited API response, or the newest hold sharing a
+`project_id:run_id` key; retries make all of those views incomplete.
+
+`morpheuswire_credit_transactions.project_id` is a generated attribution field
+derived from explicit metadata or the canonical project/pipeline reference.
+`morpheuswire_project_credit_spend` aggregates the complete ledger for one user
+and project. Gateways rolling ahead of that migration must page the ledger to
+exhaustion and return a recoverable error when no durable persistence is
+available; displaying a false zero is forbidden.
+
+Workers stamp the exact credit-hold ID into each usage attempt. A successful
+attempt settles canonical request costs through `core.cost_router`. A failed
+attempt may settle only provider calls whose declared output path exists as a
+durable project asset in Supabase Object Storage; all other spend is platform
+loss and the unused reservation is released. Historical balance correction is
+a separate, audited operation and must never be inferred from a UI rollout.
+
 ### xAI video has no rung-2 source (open vendor ask)
 
 The text and image endpoints carry `usage.cost_in_usd_ticks`; **the video

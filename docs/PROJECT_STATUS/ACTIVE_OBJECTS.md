@@ -46,6 +46,16 @@ restyle, generate references from, or project Studio media through
 - Studio bootstrap has bounded recovery UI, stable local-development auth, and
   stable chat-focus synchronization across workspace polling. Durable clips and
   comic pages/outputs are available on desktop, tablet, and mobile surfaces.
+- Project credit use is now read from the complete immutable wallet ledger,
+  including every reservation debit and refund/release transaction attributed
+  to the project. The current durable records total 35 net credits for the film
+  and 14 for the comic; the Usage view assigns retry holds to exact attempts
+  instead of attaching an older charge to the newest retry.
+- Worker settlement now carries the exact usage-attempt and hold identifiers.
+  Successful attempts settle their canonical provider costs, while a failed
+  attempt charges only calls whose outputs are present in Object Storage and
+  releases the remainder. This prevents both free durable media and charges for
+  discarded work on future runs.
 - No provider/media generation was run for this checkpoint. Completing the film
   or replacing the cut-off second clip remains separately authorized paid work.
 
@@ -54,4 +64,10 @@ restyle, generate references from, or project Studio media through
 - Keep billing and economy policy changes separate from infrastructure cleanup.
 - Replace intentional fail-open operational paths with explicit maintenance
   mode before enabling production billing.
+- Deploy `20260812120000_project_accounting_integrity.sql` before relying on the
+  Postgres project-spend RPC. The rolling gateway fallback pages the full ledger
+  until then. The migration also repairs the pgcrypto function search path.
+- Review and reconcile the 156 historical active/stale holds separately. This
+  checkpoint exposes all of them in pending totals but does not mutate user
+  balances or retroactively charge the film's previously released video hold.
 - Run credentialed live smoke and provider checks in a deployment canary.

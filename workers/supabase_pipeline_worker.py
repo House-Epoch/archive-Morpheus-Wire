@@ -4767,6 +4767,10 @@ async def _run_claimed_job_body(
         except Exception:  # noqa: bare-except-ok
             resolved_team_id = None
     usage_handle = None
+    _claimed_queue_data = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    _usage_economy_hold_id = str(
+        _claimed_queue_data.get("economy_hold_id") or ""
+    ).strip()
     if tracker is not None:
         try:
             usage_handle = await tracker.start_job(
@@ -4781,6 +4785,10 @@ async def _run_claimed_job_body(
                     "worker_name": WORKER_NAME,
                     "target_phase": target_phase,
                     "source": "supabase_pipeline_worker",
+                    # Exact retry-attempt attribution for the Usage UI and
+                    # wallet settlement. project_id:run_id is intentionally
+                    # reused across retries and cannot identify an attempt.
+                    "economy_hold_id": _usage_economy_hold_id or None,
                 },
             )
         except Exception as exc:  # pragma: no cover - best-effort
@@ -6268,7 +6276,11 @@ async def _run_claimed_job_body(
             if _econ_hold_id:
                 try:
                     from core.economy_settlement import settle_job as _economy_settle_job
-                    await _economy_settle_job(_econ_hold_id, f"{project_id}:{job_key}")
+                    await _economy_settle_job(
+                        _econ_hold_id,
+                        f"{project_id}:{job_key}",
+                        usage_job_id=(usage_handle.id if usage_handle is not None else None),
+                    )
                 except Exception as _econ_exc:
                     # WARNING, not debug: a settlement that never runs leaves the
                     # hold stuck at 'held' forever -- the user's credits are
@@ -6599,13 +6611,17 @@ async def _run_claimed_job_body(
             _econ_hold_id_fail = economy_hold_id
             if _econ_hold_id_fail:
                 try:
-                    from core.economy_settlement import release_hold as _economy_release_hold
-                    await _economy_release_hold(_econ_hold_id_fail, f"{project_id}:{job_key}")
+                    from core.economy_settlement import settle_failed_job as _economy_settle_failed_job
+                    await _economy_settle_failed_job(
+                        _econ_hold_id_fail,
+                        f"{project_id}:{job_key}",
+                        usage_job_id=(usage_handle.id if usage_handle is not None else None),
+                    )
                 except Exception as _econ_exc:
-                    # WARNING, not debug: this is the refund path. A silent
-                    # failure here means a user paid for a job that failed.
+                    # WARNING, not debug: durable outputs from a failed stage
+                    # must be charged and the unused hold returned atomically.
                     LOGGER.warning(
-                        "economy_release_hold_failed hold=%s project=%s job=%s err=%s",
+                        "economy_failed_job_settlement_failed hold=%s project=%s job=%s err=%s",
                         _econ_hold_id_fail, project_id, job_key, _econ_exc, exc_info=True,
                     )
             log_event(
