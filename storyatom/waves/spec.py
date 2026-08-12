@@ -776,17 +776,17 @@ _TABLE: tuple[AgentSpec, ...] = (
     _spec("package_agent", "8", "render",
           ("media_", "image_", "sound_", "video_"),
           ("frame_", "panel_", "dlg_", "dlgx_", "mov_", "state_", "chr_")),
-    # ---- Wave 9 · video_prompt_agent · scene-level timestamped video prompts
-    # After media assemble: one call per wave-4 container. Patches `video_prompt`
-    # onto every video_{frame} under that scene/page/cut. Reads package leaves
-    # (not PDF). Input is the scene container of frames + mov_ (movement_action)
-    # + atmosphere (light/weather on frames) + sound_ node details.
+    # ---- Wave 9 · video_prompt_agent · frame-local clip/extension plans
+    # After media assemble: one call per wave-4 container. Patches a distinct
+    # primary prompt, ordered continuation prompts, and timing plan onto every
+    # video_{frame}. Reads the full container + every picture/edge + complete
+    # image/video/sound leaves + mov_ movement/action/performance output.
     # Fan-out unit is the scope's wave-4 container (scene/page/cut).
     _spec("video_prompt_agent", "9", "render", (),
           ("video_", "media_", "image_", "sound_", "frame_", "panel_",
            "scene_", "page_", "cut_", "mov_", "dlg_", "dlgx_", "aes_", "cast_"),
           fanout=FANOUT_PER_CHUNK, scope_sensitive=True,
-          patches_field="video_prompt"),
+          patches_field="video_prompt,video_extension_prompts,video_prompt_plan"),
 )
 
 

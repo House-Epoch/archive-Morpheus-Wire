@@ -1,18 +1,23 @@
-"""Scene-level timestamped video prompts (wave 9).
+"""Clip-local, dialogue-safe video prompts (wave 9).
 
-After wave-8 media assemble, each picture has a `video_` leaf. Wave 9
-(`video_prompt_agent`, **grok-4.3**) — or mechanical
-`attach_container_video_prompts` — reads all frames in a container and writes
-one `video_prompt` onto every `video_{frame}` under it.
+After wave-8 media assemble, each picture has a ``video_`` leaf. Wave 9 reads
+the complete scene container, every ordered picture and edge, movement/action
+output, atmosphere, sound, cast, and dialogue. It then authors a distinct plan
+for each picture:
 
-**Continuous segments:** frames that can play as one **continuous camera shot**
-(same view / shot size / angle — not merely same location) are tagged and
-grouped; each group is at most **10.00 seconds**. Multiple events inside a
-group keep their own sub-stamps and `dlg=` ids.
+* ``video_prompt`` — the initial image-to-video clip, locally timed from 0.00;
+* ``video_extension_prompts`` — ordered, locally timed continuation clips; and
+* ``video_prompt_plan`` — the machine-readable durations and handoff contract.
+
+No generated clip exceeds ten seconds. Dialogue and action that need more time
+continue in a new prompt grounded on the preceding clip's tail frame; they are
+never hidden behind a scene-total timeline or a provider-unsupported duration.
 """
 
 from __future__ import annotations
 
+import math
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -23,13 +28,17 @@ __all__ = [
     "SECONDS_PER_FRAME",
     "VIDEO_PROMPT_FIELD",
     "attach_container_video_prompts",
+    "build_container_video_prompt_plans",
     "build_container_video_prompt",
+    "build_frame_video_prompt_plan",
     "frames_for_container",
     "group_continuous_segments",
     "write_video_prompt",
 ]
 
 VIDEO_PROMPT_FIELD = "video_prompt"
+VIDEO_EXTENSION_PROMPTS_FIELD = "video_extension_prompts"
+VIDEO_PROMPT_PLAN_FIELD = "video_prompt_plan"
 PACKAGE_AGENT = "package_agent"
 VIDEO_PROMPT_AGENT = "video_prompt_agent"
 VIDEO_PROMPT_WAVE = "9"
@@ -38,6 +47,24 @@ VIDEO_PROMPT_WAVE = "9"
 SECONDS_PER_FRAME = 2.0
 # Largest continuous stitch window the agent may hold as one generation unit.
 MAX_GROUP_SECONDS = 10.0
+
+# A generated clip must have enough clock time for the words Story Atom places
+# on it.  The old package writer applied ``SECONDS_PER_FRAME`` to every frame,
+# including dialogue frames; a four-word line and a paragraph both received
+# two seconds.  Morpheus then did exactly what the authored cut requested and
+# the provider stopped speaking at the cut.  These values mirror the native
+# video prompt timing policy: measured speech, punctuation/turn pauses, and a
+# short lead-in before the first word. Dialogue beyond the provider's ten-second
+# clip limit is split into authored continuation prompts; Whisper verifies which
+# one is needed after each rendered segment.
+_DIALOGUE_UNITS_PER_SECOND = 2.15
+_DIALOGUE_SENTENCE_PAUSE_SECONDS = 0.55
+_DIALOGUE_CLAUSE_PAUSE_SECONDS = 0.20
+_DIALOGUE_TURN_PAUSE_SECONDS = 0.75
+_DIALOGUE_LEAD_IN_SECONDS = 0.90
+_DIALOGUE_MULTI_TURN_LEAD_IN_SECONDS = 1.35
+_MAX_PRIMARY_CLIP_SECONDS = 10.0
+_DIALOGUE_TOKEN_RE = re.compile(r"[A-Za-z0-9']+|[\u3400-\u9fff]")
 
 
 def frames_for_container(store: Store, container_id: str) -> list[Node]:
@@ -143,6 +170,45 @@ class ContinuousGroup:
         return len(self.beats) > 1
 
 
+@dataclass(frozen=True)
+class DialogueCue:
+    """One authored line on the frame's full (pre-split) local timeline."""
+
+    start: float
+    end: float
+    text: str
+
+
+@dataclass(frozen=True)
+class FrameVideoPromptPlan:
+    """Primary + continuation prompts for exactly one picture."""
+
+    container_id: str
+    frame_id: str
+    total_duration_s: float
+    clip_durations: tuple[float, ...]
+    primary_prompt: str
+    extension_prompts: tuple[str, ...]
+
+    def as_field(self) -> dict[str, Any]:
+        return {
+            "format": "storyatom.video_prompt_plan.v2",
+            "container_id": self.container_id,
+            "frame_id": self.frame_id,
+            "max_clip_s": _MAX_PRIMARY_CLIP_SECONDS,
+            "total_duration_s": self.total_duration_s,
+            "clip_count": len(self.clip_durations),
+            "clips": [
+                {
+                    "index": index,
+                    "duration_s": duration,
+                    "source": "initial_frame" if index == 1 else "previous_clip_tail",
+                }
+                for index, duration in enumerate(self.clip_durations, start=1)
+            ],
+        }
+
+
 def group_continuous_segments(
     beats: list[FrameBeat],
     *,
@@ -231,17 +297,24 @@ def _collect_beats(
     prev_cond = ""
     prev_place_id = ""
     prev_camera = ""
-    clip_s = float(seconds_per_frame)
+    default_clip_s = float(seconds_per_frame)
+    cursor = 0.0
 
     for index, frame in enumerate(frames):
-        t0 = index * clip_s
-        t1 = t0 + clip_s
         kind = "panel" if frame.cid.startswith("panel_") else "frame"
         pack = package_picture(store, frame, picture_kind=kind)
         media = pack.get("media") or {}
         video = (media.get("video") or {}).get("fields") or {}
         sound_leaf = (media.get("sound") or {}).get("fields") or {}
         image = (media.get("image") or {}).get("fields") or {}
+        clip_s = _clip_seconds_for_dialogue(
+            video,
+            sound_leaf,
+            default_seconds=default_clip_s,
+        )
+        t0 = cursor
+        t1 = t0 + clip_s
+        cursor = t1
 
         order = (frame.fields or {}).get("delivery_order")
         if order is None:
@@ -302,7 +375,315 @@ def _collect_beats(
     return beats
 
 
-def build_container_video_prompt(
+def _dialogue_timeline(
+    video: dict[str, Any],
+    sound_leaf: dict[str, Any],
+    *,
+    default_seconds: float,
+) -> tuple[list[DialogueCue], float]:
+    """Place authored turns on one frame-local timeline without a 10s clamp."""
+    lines = _dialogue_lines(video, sound_leaf)
+    if not lines:
+        duration = max(1.0, float(default_seconds or SECONDS_PER_FRAME))
+        return [], min(_MAX_PRIMARY_CLIP_SECONDS, duration)
+
+    cursor = (
+        _DIALOGUE_MULTI_TURN_LEAD_IN_SECONDS
+        if len(lines) > 1
+        else _DIALOGUE_LEAD_IN_SECONDS
+    )
+    cues: list[DialogueCue] = []
+    for index, line in enumerate(lines):
+        units = max(len(_DIALOGUE_TOKEN_RE.findall(line)), 1)
+        sentence_breaks = len(re.findall(r"[.!?]+", line))
+        clause_breaks = len(re.findall(r"[,;:\u2014-]", line))
+        spoken = units / _DIALOGUE_UNITS_PER_SECOND
+        pauses = (
+            sentence_breaks * _DIALOGUE_SENTENCE_PAUSE_SECONDS
+            + clause_breaks * _DIALOGUE_CLAUSE_PAUSE_SECONDS
+        )
+        start = cursor
+        end = start + spoken + pauses
+        cues.append(DialogueCue(start=start, end=end, text=line))
+        cursor = end
+        if index < len(lines) - 1:
+            cursor += _DIALOGUE_TURN_PAUSE_SECONDS
+    return cues, max(float(default_seconds or SECONDS_PER_FRAME), float(math.ceil(cursor)))
+
+
+def _clip_durations(total_seconds: float) -> tuple[float, ...]:
+    """Split a frame's required time into ordered provider-safe clips."""
+    remaining = max(1.0, float(total_seconds))
+    durations: list[float] = []
+    while remaining > 1e-9:
+        duration = min(_MAX_PRIMARY_CLIP_SECONDS, remaining)
+        durations.append(round(duration, 2))
+        remaining = max(0.0, remaining - duration)
+    return tuple(durations)
+
+
+def _dialogue_cues_for_clip(
+    cues: list[DialogueCue],
+    *,
+    clip_start: float,
+    clip_end: float,
+) -> list[tuple[float, float, str]]:
+    """Slice dialogue at clip boundaries without repeating already scheduled words."""
+    out: list[tuple[float, float, str]] = []
+    for cue in cues:
+        overlap_start = max(cue.start, clip_start)
+        overlap_end = min(cue.end, clip_end)
+        if overlap_end <= overlap_start:
+            continue
+        speaker, separator, utterance = cue.text.partition(":")
+        body = utterance.strip() if separator else cue.text
+        words = body.split()
+        if not words:
+            continue
+        cue_duration = max(cue.end - cue.start, 1e-6)
+        word_duration = cue_duration / len(words)
+        assigned = [
+            index
+            for index in range(len(words))
+            if clip_start
+            <= cue.start + (index + 0.5) * word_duration
+            < clip_end
+        ]
+        if not assigned:
+            continue
+        start_word = assigned[0]
+        end_word = assigned[-1] + 1
+        chunk = " ".join(words[start_word:end_word]).strip()
+        if not chunk:
+            continue
+        rendered = f"{speaker.strip()}: {chunk}" if separator and speaker.strip() else chunk
+        scheduled_start = max(cue.start + start_word * word_duration, clip_start)
+        scheduled_end = min(cue.start + end_word * word_duration, clip_end)
+        out.append((scheduled_start - clip_start, scheduled_end - clip_start, rendered))
+    return out
+
+
+def _json_line(value: Any) -> str:
+    import json
+
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _frame_grounding_lines(
+    beat: FrameBeat,
+    *,
+    beats: list[FrameBeat],
+    container: Node | None,
+) -> list[str]:
+    """Full scene/frame context plus current-shot action and acting constraints."""
+    frame_fields = dict(beat.frame.fields or {})
+    lines = [
+        f"scene_container={_json_line(dict((container.fields or {}) if container else {}))}",
+        f"frame_fields={_json_line(frame_fields)}",
+        f"camera_shot={beat.camera_key or '—'}",
+        f"transition={beat.transition}",
+        f"location={_one_line(beat.loc) or '—'}",
+        f"condition={_one_line(beat.cond) or '—'}",
+    ]
+    # Delivery neighbours are continuity context, not extra shots to generate.
+    lines.append("scene_order_context")
+    for other in beats:
+        relation = "current"
+        if other.index < beat.index:
+            relation = "before"
+        elif other.index > beat.index:
+            relation = "after"
+        event = _one_line(other.video.get("event"))
+        edges = other.video.get("edges") or (other.frame.fields or {}).get("edges") or []
+        lines.append(
+            f"  {relation} delivery={other.order} frame={other.frame.cid} "
+            f"camera={other.camera_key or '—'} event={event or '—'} edges={_json_line(edges)}"
+        )
+
+    video = beat.video
+    image = beat.image
+    if video.get("evt_id"):
+        lines.append(f"evt_id={video['evt_id']}")
+    if video.get("event"):
+        lines.append(f"event={_one_line(video['event'])}")
+    if video.get("motion"):
+        lines.append(f"motion={_one_line(video['motion'])}")
+    movements = video.get("movements") or []
+    if movements:
+        lines.append("movement_action_grounding")
+        for movement in movements:
+            if isinstance(movement, dict):
+                lines.extend(_format_mov_lines(movement, indent="  "))
+            else:
+                lines.append(f"  {_one_line(movement)}")
+    for key in ("composition", "focus", "staging", "place"):
+        if video.get(key):
+            lines.append(f"{key}={_one_line(video[key])}")
+    camera = video.get("camera") if isinstance(video.get("camera"), dict) else {}
+    if camera:
+        lines.append(f"camera={_json_line(camera)}")
+    light = video.get("light") or image.get("light")
+    weather = video.get("weather") or image.get("weather")
+    if light:
+        lines.append(f"light={_one_line(light)}")
+    if weather:
+        lines.append(f"weather={_one_line(weather)}")
+    sound = video.get("sound") if isinstance(video.get("sound"), dict) else {}
+    if not sound:
+        sound = dict(beat.sound_leaf)
+    else:
+        sound = dict(sound)
+    # Exact words belong only in this clip's dialogue_timeline. Carrying the
+    # package's full line records in every extension prompt would ask the model
+    # to repeat already-spoken dialogue even though the local schedule is split.
+    sound.pop("dialogue", None)
+    sound.pop("lines", None)
+    speakers = sound.get("speakers")
+    if isinstance(speakers, list):
+        sound["speakers"] = [
+            {key: value for key, value in speaker.items() if key != "lines"}
+            if isinstance(speaker, dict)
+            else speaker
+            for speaker in speakers
+        ]
+    lines.append(f"sound_grounding={_json_line(sound)}")
+    cast = video.get("cast") or image.get("cast") or []
+    lines.append(f"cast_grounding={_json_line(cast)}")
+    edges = video.get("edges") or frame_fields.get("edges") or []
+    lines.append(f"frame_edges={_json_line(edges)}")
+    return lines
+
+
+def _render_clip_prompt(
+    *,
+    beat: FrameBeat,
+    beats: list[FrameBeat],
+    container_id: str,
+    container: Node | None,
+    clip_index: int,
+    clip_durations: tuple[float, ...],
+    cues: list[DialogueCue],
+) -> str:
+    duration = clip_durations[clip_index - 1]
+    clip_start = sum(clip_durations[: clip_index - 1])
+    clip_end = clip_start + duration
+    dialogue = _dialogue_cues_for_clip(cues, clip_start=clip_start, clip_end=clip_end)
+    dialogue_token = ",".join(beat.dlg_ids) if beat.dlg_ids else "—"
+    source = "initial_frame" if clip_index == 1 else "previous_clip_tail"
+    header = (
+        f"video_prompt format=storyatom.video_prompt.v2 container={container_id} "
+        f"frame={beat.frame.cid} delivery={beat.order} clip={clip_index}/{len(clip_durations)} "
+        f"duration_s={duration:.2f} total_duration_s={sum(clip_durations):.2f} "
+        f"clip_s={duration:.2f} max_clip_s={_MAX_PRIMARY_CLIP_SECONDS:.2f} source={source}"
+    )
+    lines = [
+        header,
+        f"t=0.00-{duration:.2f}s clip_s={duration:.2f} frame={beat.frame.cid} "
+        f"delivery={beat.order} dlg={dialogue_token}",
+        "generation_mode=image_to_video" if clip_index == 1 else "generation_mode=extend_video_from_tail",
+        (
+            "continuity_contract=animate the supplied Story Atom frame"
+            if clip_index == 1
+            else "continuity_contract=begin from the preceding clip tail; preserve identity, wardrobe, camera axis, light, weather, spatial edges, action momentum, and vocal performance"
+        ),
+        "scope_contract=generate only this frame/shot; scene-order rows are context and must not become extra cuts",
+        "grounding_contract=prefer authored event, movement action, performance, and phases over generic motion; invent no dialogue, action, cast, prop, camera, or weather",
+    ]
+    lines.extend(_frame_grounding_lines(beat, beats=beats, container=container))
+
+    # Convert anticipation/execution/aftermath into clip-local acting beats. The
+    # underlying prose remains verbatim in movement_action_grounding above.
+    phase_points = (0.0, duration * 0.25, duration * 0.75, duration)
+    lines.append("action_timeline")
+    phase_values: dict[str, list[str]] = {"anticipation": [], "execution": [], "aftermath": []}
+    for movement in beat.video.get("movements") or []:
+        phases = movement.get("phases") if isinstance(movement, dict) else None
+        if not isinstance(phases, dict):
+            continue
+        for phase in phase_values:
+            if phases.get(phase):
+                phase_values[phase].append(_one_line(phases[phase]))
+    for phase, start, end in zip(phase_values, phase_points, phase_points[1:]):
+        detail = "; ".join(phase_values[phase])
+        if detail:
+            lines.append(f"  action_t={start:.2f}-{end:.2f}s phase={phase} detail={detail}")
+    if not any(phase_values.values()):
+        action = _one_line(beat.video.get("event") or beat.video.get("motion"))
+        lines.append(f"  action_t=0.00-{duration:.2f}s detail={action or 'hold the authored pose and environment naturally'}")
+
+    lines.append("dialogue_timeline")
+    if dialogue:
+        for start, end, text in dialogue:
+            lines.append(f"  dialogue_t={start:.2f}-{end:.2f}s text={text}")
+    else:
+        lines.append("  dialogue=(none)")
+    if clip_index < len(clip_durations):
+        lines.append(
+            f"tail_handoff=at {duration:.2f}s leave a stable, extendable final frame with unresolved authored dialogue/action continuing into clip {clip_index + 1}"
+        )
+    else:
+        lines.append("tail_handoff=complete the authored dialogue/action and settle naturally; do not start a new event")
+    return "\n".join(lines).strip() + "\n"
+
+
+def build_container_video_prompt_plans(
+    store: Store,
+    container_id: str,
+    *,
+    seconds_per_frame: float = SECONDS_PER_FRAME,
+) -> dict[str, FrameVideoPromptPlan]:
+    """Author a distinct clip-local plan for every picture in one container."""
+    base = getattr(store, "base", store)
+    frames = frames_for_container(store, container_id)
+    beats = _collect_beats(store, frames, seconds_per_frame=seconds_per_frame)
+    container = base.node(container_id)
+    plans: dict[str, FrameVideoPromptPlan] = {}
+    for beat in beats:
+        cues, total_duration = _dialogue_timeline(
+            beat.video,
+            beat.sound_leaf,
+            default_seconds=seconds_per_frame,
+        )
+        durations = _clip_durations(total_duration)
+        prompts = tuple(
+            _render_clip_prompt(
+                beat=beat,
+                beats=beats,
+                container_id=container_id,
+                container=container,
+                clip_index=index,
+                clip_durations=durations,
+                cues=cues,
+            )
+            for index in range(1, len(durations) + 1)
+        )
+        plans[beat.frame.cid] = FrameVideoPromptPlan(
+            container_id=container_id,
+            frame_id=beat.frame.cid,
+            total_duration_s=round(sum(durations), 2),
+            clip_durations=durations,
+            primary_prompt=prompts[0],
+            extension_prompts=prompts[1:],
+        )
+    return plans
+
+
+def build_frame_video_prompt_plan(
+    store: Store,
+    container_id: str,
+    frame_id: str,
+    *,
+    seconds_per_frame: float = SECONDS_PER_FRAME,
+) -> FrameVideoPromptPlan | None:
+    """Return one picture's primary/extension contract."""
+    return build_container_video_prompt_plans(
+        store,
+        container_id,
+        seconds_per_frame=seconds_per_frame,
+    ).get(frame_id)
+
+
+def _build_scene_video_prompt_audit(
     store: Store,
     container_id: str,
     *,
@@ -344,7 +725,7 @@ def build_container_video_prompt(
 
     n = len(frames)
     clip_s = float(seconds_per_frame)
-    duration_s = n * clip_s
+    duration_s = sum(beat.clip_s for beat in beats)
     header = [
         f"video_prompt container={container_id}"
         + (f" title={_slug(title)}" if title else "")
@@ -560,11 +941,35 @@ def build_container_video_prompt(
     return "\n".join(header + body).strip() + "\n"
 
 
+def build_container_video_prompt(
+    store: Store,
+    container_id: str,
+    *,
+    seconds_per_frame: float = SECONDS_PER_FRAME,
+    max_group_seconds: float = MAX_GROUP_SECONDS,
+) -> str:
+    """Compatibility API returning the container's distinct primary prompts.
+
+    Active package/runtime code consumes :func:`build_container_video_prompt_plans`.
+    This text bundle deliberately contains no scene-total timing contract and is
+    never written onto a ``video_`` leaf.
+    """
+    del max_group_seconds
+    plans = build_container_video_prompt_plans(
+        store,
+        container_id,
+        seconds_per_frame=seconds_per_frame,
+    )
+    return "\n\n".join(plan.primary_prompt.strip() for plan in plans.values()).strip() + "\n"
+
+
 def write_video_prompt(
     store: Store,
     picture_id: str,
     prompt: str,
     *,
+    extension_prompts: tuple[str, ...] | list[str] = (),
+    prompt_plan: dict[str, Any] | None = None,
     run: str = "package",
     author: str = VIDEO_PROMPT_AGENT,
 ) -> str | None:
@@ -575,6 +980,9 @@ def write_video_prompt(
         return None
     fields = dict(node.fields or {})
     fields[VIDEO_PROMPT_FIELD] = prompt
+    fields[VIDEO_EXTENSION_PROMPTS_FIELD] = list(extension_prompts)
+    if prompt_plan is not None:
+        fields[VIDEO_PROMPT_PLAN_FIELD] = prompt_plan
     store.write_node(
         cid=video_cid,
         type=node.type or "video",
@@ -601,7 +1009,7 @@ def attach_container_video_prompts(
     max_group_seconds: float = MAX_GROUP_SECONDS,
     containers: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Mechanical wave-9 baseline: timestamped + continuous groups → video_ leaves."""
+    """Mechanical wave-9 baseline: one clip-local plan per ``video_`` leaf."""
     base = getattr(store, "base", store)
     if containers is None:
         containers = []
@@ -612,40 +1020,49 @@ def attach_container_video_prompts(
     written = 0
     by_container: dict[str, Any] = {}
     for cid in containers:
-        prompt = build_container_video_prompt(
+        plans = build_container_video_prompt_plans(
             store,
             cid,
             seconds_per_frame=seconds_per_frame,
-            max_group_seconds=max_group_seconds,
         )
         frames = frames_for_container(store, cid)
         targets: list[str] = []
         for frame in frames:
+            frame_plan = plans.get(frame.cid)
+            if frame_plan is None:
+                continue
             out = write_video_prompt(
-                store, frame.cid, prompt, run=run, author=author
+                store,
+                frame.cid,
+                frame_plan.primary_prompt,
+                extension_prompts=frame_plan.extension_prompts,
+                prompt_plan=frame_plan.as_field(),
+                run=run,
+                author=author,
             )
             if out:
                 written += 1
                 targets.append(out)
-        # group stats for tools
-        beats = _collect_beats(store, frames, seconds_per_frame=seconds_per_frame)
-        groups = group_continuous_segments(
-            beats, max_group_seconds=max_group_seconds
-        )
         by_container[cid] = {
-            "prompt_chars": len(prompt),
             "frames": len(frames),
-            "groups": len(groups),
-            "continuous_groups": sum(1 for g in groups if g.continuous),
             "video_nodes": targets,
-            "prompt": prompt,
+            "by_frame": {
+                frame_id: {
+                    "prompt_chars": len(frame_plan.primary_prompt),
+                    "total_duration_s": frame_plan.total_duration_s,
+                    "clip_durations": list(frame_plan.clip_durations),
+                    "primary_prompt": frame_plan.primary_prompt,
+                    "extension_prompts": list(frame_plan.extension_prompts),
+                }
+                for frame_id, frame_plan in plans.items()
+            },
         }
 
     return {
-        "format": "storyatom.video_prompt.v1",
+        "format": "storyatom.video_prompt.v2",
         "containers": len(by_container),
         "video_nodes_written": written,
-        "max_group_s": max_group_seconds,
+        "max_clip_s": min(float(max_group_seconds), _MAX_PRIMARY_CLIP_SECONDS),
         "by_container": by_container,
     }
 
@@ -678,6 +1095,69 @@ def _dialogue_ids(
             if token.startswith(("dlg_", "dlgx_")) and token not in ids:
                 ids.append(token)
     return ids
+
+
+def _dialogue_lines(
+    video: dict[str, Any], sound_leaf: dict[str, Any]
+) -> list[str]:
+    """Spoken lines on one picture, preserving authored turn boundaries."""
+    source = video.get("dialogue") or sound_leaf.get("dialogue") or []
+    if isinstance(source, str):
+        source = [source]
+    lines = [" ".join(str(item).split()) for item in source if str(item).strip()]
+    if lines:
+        return lines
+
+    # Wave-8 sound leaves also carry structured line records.  This fallback
+    # keeps timing correct if a package variant omitted the rendered dialogue
+    # strings from its video leaf.
+    records = sound_leaf.get("lines") or []
+    if not isinstance(records, list):
+        return []
+    for record in records:
+        if isinstance(record, dict):
+            text = record.get("text") or record.get("line") or ""
+            speaker = record.get("speaker_name") or record.get("speaker") or ""
+            rendered = f"{speaker}: {text}" if speaker and text else text
+        else:
+            rendered = record
+        cleaned = " ".join(str(rendered or "").split())
+        if cleaned:
+            lines.append(cleaned)
+    return lines
+
+
+def _clip_seconds_for_dialogue(
+    video: dict[str, Any],
+    sound_leaf: dict[str, Any],
+    *,
+    default_seconds: float,
+) -> float:
+    """Return a dialogue-safe authored duration for one primary clip."""
+    minimum = max(1.0, float(default_seconds or SECONDS_PER_FRAME))
+    lines = _dialogue_lines(video, sound_leaf)
+    if not lines:
+        return min(_MAX_PRIMARY_CLIP_SECONDS, minimum)
+
+    combined = " ".join(lines)
+    units = max(len(_DIALOGUE_TOKEN_RE.findall(combined)), 1)
+    sentence_breaks = len(re.findall(r"[.!?]+", combined))
+    clause_breaks = len(re.findall(r"[,;:\u2014-]", combined))
+    speaker_turns = max(len(lines) - 1, 0)
+    lead_in = (
+        _DIALOGUE_MULTI_TURN_LEAD_IN_SECONDS
+        if speaker_turns
+        else _DIALOGUE_LEAD_IN_SECONDS
+    )
+    speech_seconds = units / _DIALOGUE_UNITS_PER_SECOND
+    pause_seconds = (
+        sentence_breaks * _DIALOGUE_SENTENCE_PAUSE_SECONDS
+        + clause_breaks * _DIALOGUE_CLAUSE_PAUSE_SECONDS
+        + speaker_turns * _DIALOGUE_TURN_PAUSE_SECONDS
+        + lead_in
+    )
+    requested = max(minimum, float(math.ceil(speech_seconds + pause_seconds)))
+    return min(_MAX_PRIMARY_CLIP_SECONDS, requested)
 
 
 def _location_token(

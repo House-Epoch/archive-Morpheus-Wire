@@ -117,8 +117,8 @@ generated_from: {HEAD}
 # video_prompt_agent — the prompt
 
 Wave **9**, model **{spec.model}**. After package assemble. Scope-sensitive; fan-out
-per wave-4 container. Patches `video_prompt` on every `video_{{picture}}` under the
-container (runner fans one value to all leaves).
+per complete wave-4 container. Patches a distinct clip-local `video_prompt`, ordered
+`video_extension_prompts`, and `video_prompt_plan` on every `video_{{picture}}`.
 
 > Design: [[Story Atom v1.5/video_prompt_agent|video_prompt_agent]] ·
 > [[package_agent]] · [[movement_action_agent]] · [[atmosphere_agent]] · [[sfx_agent]] ·

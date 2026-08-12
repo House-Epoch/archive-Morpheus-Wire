@@ -3,12 +3,30 @@
     {
       "cid": "video_frame_scene_0001_0001",
       "field": "video_prompt",
-      "value": "video_prompt container=scene_0001 frames=2 duration_s=4.00 clip_s=2.00 max_group_s=10.00 groups=1\n\ngroup=1 continuous=true t=0.00-4.00s duration_s=4.00 frames=2\nframes=frame_scene_0001_0001,frame_scene_0001_0002 delivery=1-2\ndlg=dlg_0001\nlocation=loc_harbour\ncondition=—\ncamera_shot=medium|level|orb_060\ncontinuous_ok=true\nenter_transition=open\n\n  t=0.00-2.00s clip_s=2.00 frame=frame_scene_0001_0001 delivery=1 dlg=dlg_0001\n  continuous_with_prev=false\n  camera_shot=medium|level|orb_060\n  location_from=— location_to=loc_harbour\n  condition_from=— condition_to=—\n  transition=open\n  event=Ren sets a hand on the ledger.\n  motion=hand settles on the cover\n  movements\n    mov_chr_0001_0001 kind=action\n      actors=cast_ren\n      description=Ren sets a hand on the ledger cover.\n      performance=Slow, final, no flourish.\n      phases\n        anticipation=Hand lifts above the cover.\n        execution=Palm settles on the leather.\n        aftermath=Fingers still; weight on the book.\n  composition\n  Ren over the counter.\n  atmosphere\n    light=hour=late afternoon; light=grey window light\n    weather=weather=fine rain on the glass\n  sound\n    ambience=harbour rain\n    perspective=close on the ledger\n  dialogue\n    Ren: Close the ledger.\n"
+      "value": "video_prompt format=storyatom.video_prompt.v2 container=scene_0001 frame=frame_scene_0001_0001 delivery=1 clip=1/2 duration_s=10.00 total_duration_s=14.00 clip_s=10.00 max_clip_s=10.00 source=initial_frame\nt=0.00-10.00s clip_s=10.00 frame=frame_scene_0001_0001 delivery=1 dlg=dlg_0001\ngeneration_mode=image_to_video\ncontinuity_contract=animate the supplied Story Atom frame\nscope_contract=generate only this frame/shot; scene-order rows are context and must not become extra cuts\nevent=Ren sets a hand on the ledger.\nmovement_action_grounding\n  mov_chr_0001_0001 kind=action\n    actors=cast_ren\n    performance=Slow, final, no flourish.\naction_timeline\n  action_t=0.00-2.50s phase=anticipation detail=Hand lifts above the cover.\n  action_t=2.50-7.50s phase=execution detail=Palm settles on the leather.\ndialogue_timeline\n  dialogue_t=0.90-9.80s text=Ren: Close the ledger before the harbour master returns and finds what we changed.\ntail_handoff=leave a stable extendable final frame; the authored line and hand-settle continue into clip 2\n"
     },
     {
-      "cid": "video_frame_scene_0001_0002",
-      "field": "video_prompt",
-      "value": "video_prompt container=scene_0001 frames=2 duration_s=4.00 clip_s=2.00 max_group_s=10.00 groups=1\n\ngroup=1 continuous=true t=0.00-4.00s duration_s=4.00 frames=2\nframes=frame_scene_0001_0001,frame_scene_0001_0002 delivery=1-2\ndlg=dlg_0001\nlocation=loc_harbour\ncondition=—\ncamera_shot=medium|level|orb_060\ncontinuous_ok=true\nenter_transition=open\n\n  t=0.00-2.00s clip_s=2.00 frame=frame_scene_0001_0001 delivery=1 dlg=dlg_0001\n  continuous_with_prev=false\n  camera_shot=medium|level|orb_060\n  location_from=— location_to=loc_harbour\n  condition_from=— condition_to=—\n  transition=open\n  event=Ren sets a hand on the ledger.\n  motion=hand settles on the cover\n  movements\n    mov_chr_0001_0001 kind=action\n      actors=cast_ren\n      description=Ren sets a hand on the ledger cover.\n      performance=Slow, final, no flourish.\n      phases\n        anticipation=Hand lifts above the cover.\n        execution=Palm settles on the leather.\n        aftermath=Fingers still; weight on the book.\n  composition\n  Ren over the counter.\n  atmosphere\n    light=hour=late afternoon; light=grey window light\n    weather=weather=fine rain on the glass\n  sound\n    ambience=harbour rain\n    perspective=close on the ledger\n  dialogue\n    Ren: Close the ledger.\n"
+      "cid": "video_frame_scene_0001_0001",
+      "field": "video_extension_prompts",
+      "value": [
+        "video_prompt format=storyatom.video_prompt.v2 container=scene_0001 frame=frame_scene_0001_0001 delivery=1 clip=2/2 duration_s=4.00 total_duration_s=14.00 clip_s=4.00 max_clip_s=10.00 source=previous_clip_tail\nt=0.00-4.00s clip_s=4.00 frame=frame_scene_0001_0001 delivery=1 dlg=dlg_0001\ngeneration_mode=extend_video_from_tail\ncontinuity_contract=preserve identity, camera, light, action momentum, and vocal performance\naction_timeline\n  action_t=0.00-3.20s phase=aftermath detail=Fingers still; weight settles on the book.\ndialogue_timeline\n  dialogue_t=0.00-2.80s text=Ren: before anyone sees it.\ntail_handoff=complete the authored line and settle naturally\n"
+      ]
+    },
+    {
+      "cid": "video_frame_scene_0001_0001",
+      "field": "video_prompt_plan",
+      "value": {
+        "format": "storyatom.video_prompt_plan.v2",
+        "container_id": "scene_0001",
+        "frame_id": "frame_scene_0001_0001",
+        "max_clip_s": 10.0,
+        "total_duration_s": 14.0,
+        "clip_count": 2,
+        "clips": [
+          {"index": 1, "duration_s": 10.0, "source": "initial_frame"},
+          {"index": 2, "duration_s": 4.0, "source": "previous_clip_tail"}
+        ]
+      }
     }
   ],
   "has_more": false

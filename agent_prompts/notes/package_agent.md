@@ -21,7 +21,7 @@ Wave **8**, mechanical (never LLM-dispatched). Owns the media package tree minte
 | `media_` | hub per picture → image / sound / video cids |
 | `image_` | gen-ready still prompt (composition → focus → staging first) |
 | `sound_` | ambience, perspective, effects, silence, voice, dialogue, speakers |
-| `video_` | per-frame motion leaf; later holds scene `video_prompt` from wave 9 |
+| `video_` | per-frame motion leaf; wave 9 adds its clip-local primary prompt, ordered extension prompts, and timing plan |
 
 ## Links
 

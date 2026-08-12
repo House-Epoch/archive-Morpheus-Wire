@@ -174,7 +174,7 @@ FRAME_UNIT_FIELD = "evt_id"
 #: **container** and compose inside it, so their subject is a record full of ids
 #: that point at the objects the work is actually about — a `scene_` naming
 #: `chr_`, `dlg_`, `mov_` and `cast_` ids, none of which the slice resolved.
-#: Wave 9 (`video_prompt_agent`) fans out over the same container and needs
+#: Wave 9 (`video_prompt_agent`) fans out over each complete container and needs
 #: frames + package leaves + `mov_` resolved beside the scene.
 #: Waves 2 through 3.5 fan out over an entity that *is* the subject, and their
 #: role prompts promise segment 9 exactly what it already holds: `arc_agent`'s
@@ -1294,8 +1294,9 @@ class WaveRunner:
     def _video_prompt_frame_lines(self, frames: list[Any]) -> list[str]:
         """Wave 9: container frames with atmosphere/sound still on them.
 
-        Unlike wave 7, light / weather / sound have already landed and are
-        required inputs for the scene video prompt — do not withhold them.
+        Unlike wave 7, light / weather / sound have already landed. Wave 9 must
+        see every field and edge on every picture before it authors distinct
+        clip-local prompts — do not withhold or rank them.
         """
         targets = patch_targets_for(self.policy)
         kind = "panels" if targets == ("panel_",) else "frames"
@@ -1306,9 +1307,11 @@ class WaveRunner:
             ]
         lines = [
             f"## THIS CHUNK'S {kind.upper()} — {len(frames)}, in delivery order",
-            "Scene container of frames. Read composition, camera, place, light, "
-            "weather, sound, motion_phase, dialogue ids. You do **not** patch "
-            "these nodes — you patch `video_prompt` on each matching `video_{picture}`.",
+            "This is the complete ordered scene container, not a relevance sample. "
+            "Read every field and edge: composition, camera, place, light, weather, "
+            "sound, motion_phase, dialogue ids, and neighbour continuity. You do "
+            "**not** patch these nodes; author a distinct clip-local plan on each "
+            "matching `video_{picture}`.",
             "",
         ]
         for frame in frames:
@@ -1317,16 +1320,12 @@ class WaveRunner:
         return lines
 
     def _package_leaves_for_pictures(self, pictures: list[Any]) -> list[Any]:
-        """sound_ + video_ leaves per picture (image atmos already on the frame).
-
-        media_ hubs are omitted (pointers only). image_ omitted to save tokens —
-        light/weather live on the frame after wave 7.
-        """
+        """All authored media leaves per picture, including the full image leaf."""
         scope = self.policy.scope.name
         leaves: list[Any] = []
         seen: set[str] = set()
         for pic in pictures:
-            for prefix in ("video_", "sound_"):
+            for prefix in ("image_", "video_", "sound_"):
                 cid = f"{prefix}{pic.cid}"
                 if cid in seen:
                     continue
@@ -1339,28 +1338,26 @@ class WaveRunner:
         return leaves
 
     def _package_leaf_lines(self, leaves: list[Any]) -> list[str]:
-        """Package media leaves for wave 9 — sound details, video motion, image atmos.
-
-        Withhold the scene-level `video_prompt` field itself: package already wrote
-        a full baseline onto every leaf, and re-injecting it (× frames) would blow
-        the payload. The agent authors a new one from frames + mov + sound + atmos.
-        """
+        """Full package media leaves for wave 9, excluding prior prompt answers."""
         lines = [
-            f"## PACKAGE LEAVES — {len(leaves)} video_/sound_ nodes",
-            "Assembled at wave 8. Use these for generation fields: "
-            "`video_.movements`, `video_.sound`, `sound_` ambience/effects/speakers. "
-            "Atmosphere (light/weather) is on the frames above. "
-            "Baseline `video_prompt` is withheld (rewrite from inputs).",
-            "Patch only `video_prompt` on each `video_*` under this container "
-            "(same full string on every leaf).",
+            f"## PACKAGE LEAVES — {len(leaves)} image_/video_/sound_ nodes",
+            "Assembled at wave 8 and complete for this container. Read image prompt "
+            "grounding, `video_.movements`, `video_.sound`, and every `sound_` "
+            "ambience/effect/speaker/dialogue field. Prior Wave-9 answer fields are "
+            "withheld so you derive timing from authored inputs, not from a stale plan.",
+            "For every `video_*`, patch its own `video_prompt`, ordered "
+            "`video_extension_prompts`, and `video_prompt_plan`.",
             "",
         ]
         for leaf in leaves:
-            # Drop huge baseline prompt + redundant mirror of the full scene string
-            withhold = ("video_prompt",) if leaf.cid.startswith("video_") else ()
-            # Also drop nested prompt blobs that duplicate structured fields
-            if leaf.cid.startswith(("video_", "sound_", "image_")):
-                withhold = withhold + ("prompt",)
+            withhold = ()
+            if leaf.cid.startswith("video_"):
+                withhold = (
+                    "video_prompt",
+                    "video_extension_prompts",
+                    "video_prompt_plan",
+                    "prompt",
+                )
             lines.extend(self._node_lines(leaf, withhold=withhold))
             lines.append("")
         return lines

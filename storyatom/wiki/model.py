@@ -3210,21 +3210,21 @@ def _the_packages(doc: _Doc) -> list[Section]:
             title=f"Pass · VIDEO ({n} clips)",
             part="packages",
             lead=(
-                "Scene-level **video_prompt** (timestamped stitch of the container) "
-                "leads. Then each frame's video leaf. Machine-readable "
-                "`t=START-ENDs clip_s=… frame=… dlg=…` plus location/condition "
-                "transitions.",
+                "Each frame's clip-local **video_prompt** leads its video leaf, with "
+                "ordered continuation prompts when dialogue/action exceeds ten seconds. "
+                "Machine-readable `t=START-ENDs clip_s=… frame=… dlg=…` uses a "
+                "fresh local clock for every clip.",
             ),
             entries=(
                 Item(
                     title="Pass · VIDEO",
                     kind="package_pass",
                     cid="packages_pass_video",
-                    text=f"{n} video leaves · scene video_prompt first",
+                    text=f"{n} video leaves · frame-local clip plans",
                     margin=("video",),
                     blocks=(
                         _note(
-                            "§VIDEO§ Scene video_prompt (wave 9) first, then each "
+                            "§VIDEO§ Wave-9 primary/extension prompt plan for each "
                             "picture's video_ leaf."
                         ),
                     ),
@@ -3368,12 +3368,17 @@ def _sound_leaf_blocks(fields: dict[str, Any], doc: _Doc) -> list[Block]:
 
 
 def _video_leaf_blocks(fields: dict[str, Any], doc: _Doc) -> list[Block]:
-    """Video package — scene video_prompt first when present, then per-frame leaf."""
+    """Video package — frame-local primary and continuation prompt plan."""
     out: list[Block] = []
     out.append(_note("§VIDEO§ VIDEO · generation prompt"))
     scene_vp = str(fields.get("video_prompt") or "").strip()
     if scene_vp:
-        out.append(_prose("video_prompt (scene stitch)", scene_vp) or _note(scene_vp[:500]))
+        out.append(_prose("video_prompt (primary clip)", scene_vp) or _note(scene_vp[:500]))
+    extensions = fields.get("video_extension_prompts") or []
+    if isinstance(extensions, list):
+        for index, extension in enumerate(extensions, start=2):
+            if isinstance(extension, str) and extension.strip():
+                out.append(_prose(f"video_prompt (clip {index})", extension) or _note(extension[:500]))
     prompt = str(fields.get("prompt") or "").strip()
     if prompt:
         out.append(_prose("frame leaf", prompt) or _note(prompt[:500]))
@@ -3383,14 +3388,14 @@ def _video_leaf_blocks(fields: dict[str, Any], doc: _Doc) -> list[Block]:
 
 
 def _video_prompt_lead_items(doc: _Doc) -> list[Item]:
-    """Unique scene-level video_prompt strings from video_ nodes — lead the VIDEO pass."""
+    """Frame-local primary prompts from video_ nodes — lead the VIDEO pass."""
     seen: set[str] = set()
     items: list[Item] = []
     for node in doc.view.nodes(prefix="video_"):
         vp = (node.fields or {}).get("video_prompt")
         if not isinstance(vp, str) or not vp.strip():
             continue
-        # Dedupe by first header line (container id)
+        # V2 headers include frame + clip, so every picture remains distinct.
         head = vp.strip().splitlines()[0] if vp.strip() else ""
         key = head or vp[:120]
         if key in seen:
@@ -3402,16 +3407,16 @@ def _video_prompt_lead_items(doc: _Doc) -> list[Item]:
                 if part.startswith("container="):
                     container = part.split("=", 1)[-1]
                     break
-        title = f"video_prompt · {container}" if container else "video_prompt (scene)"
+        title = f"video_prompt · {node.cid}" if container else "video_prompt (frame)"
         items.append(
             Item(
                 title=title,
-                text=f"{len(vp)} chars · timestamped stitch",
+                text=f"{len(vp)} chars · clip-local timeline",
                 kind="package",
-                cid=node.cid if not container else f"video_prompt_{container}",
+                cid=node.cid,
                 margin=(container or node.cid, "video"),
                 blocks=(
-                    _note("§VIDEO§ SCENE video_prompt — wave 9 container stitch"),
+                    _note("§VIDEO§ FRAME video_prompt — wave 9 clip plan"),
                     _prose("video_prompt", vp) or _note(vp[:800]),
                 ),
             )

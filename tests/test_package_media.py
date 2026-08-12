@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -281,49 +282,216 @@ class VideoPromptTests(unittest.TestCase):
         self.addCleanup(self.store.close)
         MediaPackageTests._seed(self)  # type: ignore[arg-type]
 
-    def test_container_video_prompt_has_machine_stamps_and_dlg(self) -> None:
+    def test_frame_video_prompt_has_local_stamps_and_full_grounding(self) -> None:
         from storyatom.package.media import assemble
         from storyatom.package.video_prompt import (
             MAX_GROUP_SECONDS,
             attach_container_video_prompts,
-            build_container_video_prompt,
+            build_frame_video_prompt_plan,
             group_continuous_segments,
         )
 
         assemble(self.store, run=RUN)
-        prompt = build_container_video_prompt(self.store, "scene_0001")
-        self.assertIn("video_prompt container=scene_0001", prompt)
-        self.assertIn("max_group_s=10.00", prompt)
-        self.assertIn("group=", prompt)
-        self.assertIn("continuous=", prompt)
+        plan = build_frame_video_prompt_plan(
+            self.store, "scene_0001", "frame_scene_0001_0001"
+        )
+        self.assertIsNotNone(plan)
+        assert plan is not None
+        prompt = plan.primary_prompt
+        self.assertIn("format=storyatom.video_prompt.v2", prompt)
+        self.assertIn("container=scene_0001", prompt)
+        self.assertIn("frame=frame_scene_0001_0001", prompt)
+        self.assertIn("max_clip_s=10.00", prompt)
         self.assertIn("t=0.00-", prompt)
         self.assertIn("clip_s=", prompt)
-        self.assertIn("frame=frame_scene_0001_0001", prompt)
         self.assertIn("dlg=", prompt)
         self.assertIn("dlg_0001", prompt)
-        self.assertIn("location_from=", prompt)
-        self.assertIn("location_to=", prompt)
         self.assertIn("transition=", prompt)
-        self.assertIn("continuous_with_prev=", prompt)
-        # Scene inputs: frames + mov_ + atmosphere + sound details
-        self.assertIn("movements", prompt)
+        self.assertIn("scene_container=", prompt)
+        self.assertIn("frame_fields=", prompt)
+        self.assertIn("scene_order_context", prompt)
+        # Scene inputs: complete frame + mov_ + atmosphere + sound details
+        self.assertIn("movement_action_grounding", prompt)
         self.assertIn("mov_chr_0001_0001", prompt)
         self.assertIn("performance=", prompt)
         self.assertIn("phases", prompt)
-        self.assertIn("atmosphere", prompt)
         self.assertIn("light=", prompt)
         self.assertIn("weather=", prompt)
-        self.assertIn("sound", prompt)
-        self.assertIn("ambience=", prompt)
+        self.assertIn("sound_grounding=", prompt)
         self.assertIn("harbour rain", prompt.lower())
+        self.assertIn("action_t=", prompt)
+        self.assertIn("dialogue_t=", prompt)
         result = attach_container_video_prompts(self.store, run=RUN)
         self.assertGreater(result["video_nodes_written"], 0)
-        self.assertEqual(result.get("max_group_s"), MAX_GROUP_SECONDS)
+        self.assertEqual(result.get("max_clip_s"), MAX_GROUP_SECONDS)
+        self.assertEqual(result.get("format"), "storyatom.video_prompt.v2")
         node = self.store.node("video_frame_scene_0001_0001")
         self.assertIsNotNone(node)
         assert node is not None
         self.assertIn("video_prompt", node.fields or {})
-        self.assertIn("group=", (node.fields or {}).get("video_prompt") or "")
+        self.assertIn("video_extension_prompts", node.fields or {})
+        self.assertIn("video_prompt_plan", node.fields or {})
+        self.assertIn("clip=1/1", (node.fields or {}).get("video_prompt") or "")
+
+    def test_dialogue_clip_duration_covers_the_authored_line(self) -> None:
+        """Dialogue frames cannot inherit the two-second silent-shot default."""
+        from storyatom.package.video_prompt import build_frame_video_prompt_plan
+
+        assemble(self.store, run=RUN)
+        plan = build_frame_video_prompt_plan(
+            self.store, "scene_0001", "frame_scene_0001_0001"
+        )
+        assert plan is not None
+        prompt = plan.primary_prompt
+
+        # "Ren: Close the ledger." needs speech time, punctuation pause, and
+        # a lead-in. The old package always emitted clip_s=2.00 here.
+        self.assertIn(
+            "t=0.00-4.00s clip_s=4.00 frame=frame_scene_0001_0001",
+            prompt,
+        )
+        self.assertIn("duration_s=4.00", prompt.splitlines()[0])
+        self.assertIn("dialogue_t=", prompt)
+
+    def test_each_frame_gets_a_distinct_prompt_with_complete_scene_edges(self) -> None:
+        from storyatom.package.video_prompt import build_container_video_prompt_plans
+
+        first = self.store.node("frame_scene_0001_0001")
+        assert first is not None
+        first_fields = dict(first.fields or {})
+        first_fields["edges"] = [{"to": "loc_dock", "type": "views", "view": "orb_060"}]
+        self.store.write_node(
+            cid=first.cid,
+            type=first.type,
+            wave=first.wave,
+            authored_by=first.authored_by,
+            run=RUN,
+            fields=first_fields,
+            scope=first.scope,
+        )
+        second_fields = dict(first_fields)
+        second_fields.update(
+            {
+                "composition": "The closed ledger alone on the counter.",
+                "view": "orb_120",
+                "dialogue": [],
+                "delivery_order": 2,
+                "edges": [{"to": "loc_door", "type": "exits", "view": "orb_120"}],
+            }
+        )
+        self.store.write_node(
+            cid="frame_scene_0001_0002",
+            type="frame",
+            wave="6",
+            authored_by="frame_agent",
+            run=RUN,
+            fields=second_fields,
+            scope="film",
+        )
+        assemble(self.store, run=RUN)
+
+        plans = build_container_video_prompt_plans(self.store, "scene_0001")
+        first_prompt = plans["frame_scene_0001_0001"].primary_prompt
+        second_prompt = plans["frame_scene_0001_0002"].primary_prompt
+        self.assertNotEqual(first_prompt, second_prompt)
+        self.assertIn("frame=frame_scene_0001_0001", first_prompt.splitlines()[0])
+        self.assertIn("frame=frame_scene_0001_0002", second_prompt.splitlines()[0])
+        self.assertIn("to=loc_dock", first_prompt)
+        self.assertIn("to=loc_door", first_prompt)
+        self.assertIn("to=loc_dock", second_prompt)
+        self.assertIn("to=loc_door", second_prompt)
+
+    def test_long_dialogue_is_clamped_to_primary_provider_limit(self) -> None:
+        """Overflow becomes ordered, clip-local extension prompts."""
+        from storyatom.package.video_prompt import build_frame_video_prompt_plan
+
+        line = self.store.node("dlg_0001")
+        assert line is not None
+        fields = dict(line.fields or {})
+        fields["line"] = " ".join(f"word{i}" for i in range(1, 61)) + "."
+        self.store.write_node(
+            cid=line.cid,
+            type=line.type,
+            wave=line.wave,
+            authored_by=line.authored_by,
+            run=RUN,
+            fields=fields,
+            scope=line.scope,
+        )
+        assemble(self.store, run=RUN)
+
+        plan = build_frame_video_prompt_plan(
+            self.store, "scene_0001", "frame_scene_0001_0001"
+        )
+        assert plan is not None
+        prompt = plan.primary_prompt
+
+        self.assertIn(
+            "t=0.00-10.00s clip_s=10.00 frame=frame_scene_0001_0001",
+            prompt,
+        )
+        self.assertGreater(len(plan.extension_prompts), 0)
+        self.assertGreater(plan.total_duration_s, 10.0)
+        self.assertTrue(all(duration <= 10.0 for duration in plan.clip_durations))
+        self.assertTrue(
+            all("t=0.00-" in extension for extension in plan.extension_prompts)
+        )
+        self.assertIn("source=previous_clip_tail", plan.extension_prompts[0])
+        combined = "\n".join(
+            line
+            for prompt_text in (plan.primary_prompt, *plan.extension_prompts)
+            for line in prompt_text.splitlines()
+            if line.strip().startswith("dialogue_t=")
+        )
+        for number in range(1, 61):
+            self.assertEqual(len(re.findall(rf"\bword{number}\b", combined)), 1)
+
+    def test_agent_response_does_not_fan_one_prompt_across_scene(self) -> None:
+        from storyatom.agents.runner import _write_patches
+        from storyatom.package.video_prompt import attach_container_video_prompts
+        from storyatom.waves.spec import AGENTS
+
+        first = self.store.node("frame_scene_0001_0001")
+        assert first is not None
+        second_fields = dict(first.fields or {})
+        second_fields.update({"delivery_order": 2, "dialogue": [], "view": "orb_120"})
+        self.store.write_node(
+            cid="frame_scene_0001_0002",
+            type="frame",
+            wave="6",
+            authored_by="frame_agent",
+            run=RUN,
+            fields=second_fields,
+            scope="film",
+        )
+        assemble(self.store, run=RUN)
+        attach_container_video_prompts(self.store, run=RUN)
+        second_before = str(
+            (self.store.node("video_frame_scene_0001_0002").fields or {}).get("video_prompt")
+        )
+        first_only = (
+            "video_prompt format=storyatom.video_prompt.v2 container=scene_0001 "
+            "frame=frame_scene_0001_0001 delivery=1 clip=1/1 duration_s=2.00 "
+            "total_duration_s=2.00 clip_s=2.00 max_clip_s=10.00 source=initial_frame\n"
+            "t=0.00-2.00s clip_s=2.00 frame=frame_scene_0001_0001 delivery=1 dlg=dlg_0001\n"
+        )
+        problems: list[str] = []
+        written = _write_patches(
+            AGENTS["video_prompt_agent"],
+            {"patches": [{"cid": "video_frame_scene_0001_0001", "field": "video_prompt", "value": first_only}]},
+            store=self.store,
+            run=RUN,
+            scope="film",
+            subject="scene_0001",
+            problems=problems,
+        )
+        self.assertEqual(written, ["video_frame_scene_0001_0001.video_prompt"])
+        self.assertTrue(any("video_frame_scene_0001_0002" in problem for problem in problems))
+        second_after = str(
+            (self.store.node("video_frame_scene_0001_0002").fields or {}).get("video_prompt")
+        )
+        self.assertEqual(second_after, second_before)
+        self.assertNotEqual(second_after, first_only)
 
     def test_continuous_groups_respect_ten_second_cap(self) -> None:
         from storyatom.package.video_prompt import FrameBeat, group_continuous_segments

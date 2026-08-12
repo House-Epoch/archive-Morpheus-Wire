@@ -442,9 +442,10 @@ def _namespace_clause(agent: str) -> str:
         if spec.name == "video_prompt_agent":
             return (
                 f"You mint nothing and you have no prefix. You patch {fields} on every "
-                f"`video_` leaf under your container (same full string on each), and no "
-                f"other field and no other node. Wave 7 is already closed — your inputs "
-                f"are the container's frames, `mov_`, atmosphere, and `sound_` leaves."
+                f"`video_` leaf under your container, with a distinct frame-local plan "
+                f"on each, and no other field or node. Wave 7 is closed; your inputs are "
+                f"the complete container, every frame/edge, all media leaves, `mov_` "
+                f"movement/action/performance, atmosphere, sound, cast, and dialogue."
             )
         return (
             f"You mint nothing and you have no prefix. You patch {fields} on the "
@@ -686,7 +687,9 @@ prose outside the object.
 ```json
 {{
   "{PATCHES_KEY}": [
-    {{"{CID_KEY}": "video_frame_scene_0003_0001", "field": "video_prompt", "value": "<full multi-clip prompt string>"}}
+    {{"{CID_KEY}": "video_frame_scene_0003_0001", "field": "video_prompt", "value": "<clip 1, local 0-10s prompt>"}},
+    {{"{CID_KEY}": "video_frame_scene_0003_0001", "field": "video_extension_prompts", "value": ["<clip 2 local prompt>"]}},
+    {{"{CID_KEY}": "video_frame_scene_0003_0001", "field": "video_prompt_plan", "value": {{"format": "storyatom.video_prompt_plan.v2", "clip_count": 2, "clips": [{{"index": 1, "duration_s": 10.0}}, {{"index": 2, "duration_s": 4.0}}]}}}}
   ],
   "{HAS_MORE_KEY}": false
 }}
@@ -700,8 +703,8 @@ prose outside the object.
 either one is **not written**: it is kept verbatim in the recorded output and the field
 it aimed at is untouched.
 
-**`field` is one of {fields} and nothing else.** One full scene-level prompt string
-in `value`. Patch **every** `video_*` under your container with the **same** `value`.
+**`field` is one of {fields} and nothing else.** Patch all three fields on every
+`video_*`. Values are distinct per picture; never copy one frame's prompt to another.
 
 ## `{PATCHES_KEY}[]`
 
@@ -709,19 +712,24 @@ in `value`. Patch **every** `video_*` under your container with the **same** `va
 |---|---|
 | `{CID_KEY}` | **required.** A {targets} leaf for a picture in your container (`video_{{frame}}`). Must already exist (wave-8 package). |
 | `field` | **required.** One of {fields}. |
-| `value` | **required.** The full timestamped scene video prompt string. |
+| `value` | **required.** String for `video_prompt`; ordered string list for `video_extension_prompts`; timing object for `video_prompt_plan`. |
 
-**Inputs in segment 9:** container frames (with light/weather/sound), package leaves
-(`video_`, `sound_`, `image_`), and working-set `mov_` / dialogue. Do not invent
-motions, weather, or lines missing from those.
+**Inputs in segment 9:** the complete container, every ordered frame and edge, all
+package leaves (`video_`, `sound_`, `image_`), and resolved `mov_`, dialogue, cast,
+and atmosphere nodes. Do not shorten this to the apparent subject of one frame.
+
+Every prompt owns one clip and starts its timestamps at `0.00`. A clip is at most
+10 seconds. Put overflow dialogue/action into the next ordered extension prompt,
+grounded on the previous tail frame. Timestamp dialogue separately from action.
 
 **A patch at anything but a {targets} node is refused**, including the `scene_` /
 `page_` / `cut_` itself and bare `frame_` nodes.
 
 ## `{HAS_MORE_KEY}`
 
-**This is your only call for this container.** `false` means every `video_*` under
-it got the same prompt. `true` records that you did not finish — no second call.
+**This is your only call for this container.** `false` means every `video_*` got
+all three fields and every required continuation. `true` records that you did not
+finish — no second call.
 """
 
     example_cid = "frame_scene_0012_0003"
