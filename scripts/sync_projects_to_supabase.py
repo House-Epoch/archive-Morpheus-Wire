@@ -39,13 +39,15 @@ def _parse_args() -> argparse.Namespace:
 
 
 def _project_dirs(projects_root: Path, project_id: str | None) -> list[Path]:
-    wanted = str(project_id or "").strip()
     return [
         path
         for path in sorted(projects_root.iterdir())
         if path.is_dir()
         and path.name != "_template"
-        and (not wanted or path.name == wanted)
+        # Only an omitted filter retains the historical all-projects mode.
+        # Preserve supplied values exactly so an empty shell variable can
+        # never widen a recovery sync to every active project.
+        and (project_id is None or path.name == project_id)
     ]
 
 

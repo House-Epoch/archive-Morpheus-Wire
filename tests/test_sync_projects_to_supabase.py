@@ -29,6 +29,17 @@ def test_project_sync_without_filter_keeps_existing_all_projects_mode(
     assert _project_dirs(tmp_path, None) == [first, second]
 
 
+@pytest.mark.parametrize("project_id", ["", "   "])
+def test_blank_project_filter_never_expands_to_all_projects(
+    tmp_path: Path,
+    project_id: str,
+) -> None:
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+
+    assert _project_dirs(tmp_path, project_id) == []
+
+
 def test_terminal_recovery_sync_includes_only_the_requested_storyatom_store(
     tmp_path: Path,
     monkeypatch,
