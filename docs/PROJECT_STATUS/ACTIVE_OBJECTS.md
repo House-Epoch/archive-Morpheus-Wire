@@ -85,8 +85,21 @@ restyle, generate references from, or project Studio media through
   that exceeds an active Story Atom project's durable approval frontier and
   clamps surviving downstream artifact summaries to the newly active review
   gate before displaying or persisting the repaired checkpoint.
-- No provider/media generation was run for this checkpoint. Completing the film
-  or replacing the cut-off second clip remains separately authorized paid work.
+- After the approval-reconciliation deploy, the canary's Entity approval wrote
+  a durable reference authorization before the circuit-breaker retry. The run
+  produced all 37 expected references (19 cast/age/state, 12 prop, 6 location),
+  attributed 36 Replicate calls / $1.224 to the project, and settled the
+  87-credit hold at 35 credits. Wallet and immutable project-ledger totals agree.
+- That successful canary exposed a multi-pod Storage reconstruction gap: native
+  age paths under `cast/variants/` and prop paths under `props/grids/` were not
+  mapped back to their Story Atom CIDs, and the completion sync unlinked local
+  media before stamping Storage pointers into production state. Cold replicas
+  could therefore replace a 37-CID worker snapshot with 20 CIDs and keep the
+  directory at `generating_references`. The asset overlay now recognizes both
+  native path classes; Story Atom tree sync stamps every returned Storage
+  pointer before unlink and republishes the converged production state last.
+- Completing the film or replacing its cut-off second clip remains separate
+  work from this comic canary.
 
 ## Known follow-up
 

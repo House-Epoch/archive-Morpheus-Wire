@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from pipeline.storyatom.graph_handle import open_story_atom_graph
+from pipeline.storyatom.production_state import load_production_state, save_production_state
 from persistence.assets import (
     ASSET_SCAFFOLD_KINDS,
     MORPHEUSWIRE_PROJECT_ASSETS_TABLE,
@@ -275,6 +277,73 @@ def test_story_atom_tree_sync_skips_residual_narrative_graphs(tmp_path: Path) ->
     assert "graph/narrative_graph.v5.json" not in synced
     assert "graph/narrative_graph.json" not in synced
     assert result["skipped"] >= 2
+
+
+def test_story_atom_tree_sync_stamps_storage_before_unlink_and_resyncs_state(
+    tmp_path: Path,
+) -> None:
+    project_dir = tmp_path / "project_story_atom_media"
+    story_graph = project_dir / "story_atom" / "sa" / "graph" / "project_graph.json"
+    story_graph.parent.mkdir(parents=True)
+    story_graph.write_text(
+        json.dumps(
+            {
+                "nodes": [
+                    {"cid": "prop_key", "fields": {"name": "Key"}},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    prop = project_dir / "props" / "grids" / "prop_key.png"
+    prop.parent.mkdir(parents=True)
+    prop.write_bytes(b"prop")
+    state = {
+        "artifacts": {
+            "prop_key": {
+                "kind": "prop",
+                "status": "complete",
+                "image_artifact_id": "props/grids/prop_key.png",
+            }
+        }
+    }
+    save_production_state(project_dir, state)
+    client = _client()
+    synced: list[str] = []
+
+    async def fake_ensure_project(_path, *, include_graph_snapshot=False):
+        return {"id": project_dir.name}
+
+    async def fake_sync(_path, rel, **_kwargs):
+        logical = str(rel)
+        synced.append(logical)
+        return {
+            "logical_path": logical,
+            "asset_kind": guess_asset_kind(logical),
+            "storage_bucket": "assets",
+            "storage_object_path": f"{project_dir.name}/{logical}",
+        }
+
+    client.ensure_project = fake_ensure_project
+    client.ensure_asset_synced = fake_sync
+
+    asyncio.run(
+        client.sync_project_tree(
+            project_dir,
+            concurrency=2,
+            unlink_uploaded=True,
+        )
+    )
+
+    production = load_production_state(project_dir)
+    record = production["artifacts"]["prop_key"]
+    assert record["storage_bucket"] == "assets"
+    assert record["storage_object_path"] == (
+        f"{project_dir.name}/props/grids/prop_key.png"
+    )
+    assert not prop.exists()
+    assert synced.count("graph/production_state.json") == 2
+    assert open_story_atom_graph(project_dir).gate_facts()["references_complete"] is True
 
 
 def test_story_atom_asset_path_detection_is_scoped_to_authored_package() -> None:

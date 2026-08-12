@@ -895,7 +895,15 @@ def indexed_asset_cids(
         for age in _nodes_by_prefix(graph, "age_"):
             cid = str(age.get("cid") or "").strip()
             cast_id = str(age.get("cast_id") or "").strip()
-            if cid and cast_id and logical == cast_age_identity_path(cast_id, cid):
+            # The Story-Atom-native reference workflow keeps age identities in
+            # cast/variants so a following state task can use the image as its
+            # base. It intentionally differs from the retained v5 composite
+            # path; both are durable reference identities for the age CID.
+            native_age_path = f"cast/variants/{cast_id}_{cid}_ref.png"
+            if cid and cast_id and logical in {
+                cast_age_identity_path(cast_id, cid),
+                native_age_path,
+            }:
                 matched.append(cid)
         for item in _nodes_by_prefix(graph, "state_"):
             cid = str(item.get("cid") or "").strip()
@@ -952,6 +960,12 @@ def indexed_asset_cids(
         }
         for prop in _nodes_by_prefix(graph, "prop_"):
             cid = str(prop.get("cid") or "").strip()
+            # Native reference generation authors one clear prop identity into
+            # props/grids/{cid}.png. The object is indexed independently from
+            # production_state, so a cold web replica must be able to recover
+            # that CID without narrative-v5 or a local worker snapshot.
+            if cid and logical == f"props/grids/{cid}.png":
+                matched.append(cid)
             mode_ids = [
                 str(item.get("cid") or item.get("id") or "")
                 if isinstance(item, dict)

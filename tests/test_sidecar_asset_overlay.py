@@ -209,6 +209,67 @@ async def test_story_atom_overlay_maps_storage_only_legacy_names_to_native_cids(
 
 
 @pytest.mark.asyncio
+async def test_story_atom_overlay_recovers_native_age_and_prop_reference_cids(
+    tmp_path: Path,
+) -> None:
+    """A cold replica rebuilds every native reference class from Storage."""
+    project_id = "project_sa_references"
+    project_dir = tmp_path / project_id
+    _write_story_atom(
+        project_dir,
+        [
+            {"cid": "cast_ada", "fields": {"name": "Ada"}},
+            {
+                "cid": "age_ada_adult",
+                "fields": {"cast_id": "cast_ada", "name": "Adult"},
+            },
+            {
+                "cid": "prop_key",
+                "fields": {"name": "Key", "modes": ["mode_key_closed"]},
+            },
+            {
+                "cid": "mode_key_closed",
+                "fields": {
+                    "name": "Closed",
+                    "edges": [{"type": "belongs_to", "to": "prop_key"}],
+                },
+            },
+        ],
+    )
+    rows = [
+        {
+            "asset_kind": "cast_asset",
+            "logical_path": "cast/variants/cast_ada_age_ada_adult_ref.png",
+            "storage_bucket": "project-assets",
+            "storage_object_path": (
+                f"{project_id}/cast/variants/cast_ada_age_ada_adult_ref.png"
+            ),
+        },
+        {
+            "asset_kind": "prop_asset",
+            "logical_path": "props/grids/prop_key.png",
+            "storage_bucket": "project-assets",
+            "storage_object_path": f"{project_id}/props/grids/prop_key.png",
+        },
+    ]
+
+    await overlay_asset_index_onto_local_graph(
+        project_id,
+        FakeAssetPersistence(rows),
+        tmp_path,
+    )
+
+    production = load_production_state(project_dir)
+    assert production["artifacts"]["age_ada_adult"]["image_artifact_id"] == (
+        rows[0]["logical_path"]
+    )
+    assert production["artifacts"]["prop_key"]["image_artifact_id"] == (
+        rows[1]["logical_path"]
+    )
+    assert set(production["artifacts"]) == {"age_ada_adult", "prop_key"}
+
+
+@pytest.mark.asyncio
 async def test_overlay_asset_index_patches_graph_storage_fields(tmp_path: Path) -> None:
     project_id = "project_1"
     project_dir = tmp_path / project_id
