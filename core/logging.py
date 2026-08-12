@@ -305,9 +305,18 @@ class StructuredFormatter(logging.Formatter):
         return line
 
 
+def _quiet_http_client_loggers() -> None:
+    # httpx INFO is one line per Supabase poll (~2s). On Railway that flood
+    # hits the log rate limit and drops the pipeline errors we need
+    # (live 2026-08-12 worker: 65–68 messages dropped per burst).
+    for noisy in ("httpx", "httpcore", "httpcore.http11", "httpcore.connection"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
+
 def configure_logging(service_name: str) -> logging.Logger:
     global _ROOT_CONFIGURED
     root = logging.getLogger()
+    _quiet_http_client_loggers()
     if service_name in _CONFIGURED:
         return logging.getLogger(service_name)
 

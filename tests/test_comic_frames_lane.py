@@ -205,6 +205,26 @@ def test_a_comic_frame_generation_job_prices_nothing(tmp_path) -> None:
     assert job_spend_plans(_graph("comic"), "frame_generation", project_dir=project_dir) == ()
 
 
+def test_a_comic_frame_render_skips_spend_instead_of_failing_the_job(tmp_path) -> None:
+    # The HTTP plan route already skipped; the worker called build_spend_plan
+    # directly and wrote an error row (live 2026-08-12 comic_test).
+    from types import SimpleNamespace
+
+    from pipeline.ensemble.media_runtime import EnsembleMediaRuntime
+
+    project_dir = _project(tmp_path, "comic")
+    graph = _graph("comic")
+    runtime = EnsembleMediaRuntime(
+        SimpleNamespace(
+            project_dir=project_dir,
+            config={"projectScope": "comic", "projectScopes": ["comic"]},
+            _graph=lambda: graph,
+        ),
+        require_spend=True,
+    )
+    runtime._check_spend("frames")
+
+
 def test_a_film_frame_generation_job_is_still_priced(tmp_path) -> None:
     project_dir = _project(tmp_path, "film")
     plans = job_spend_plans(_graph("film"), "frame_generation", project_dir=project_dir)

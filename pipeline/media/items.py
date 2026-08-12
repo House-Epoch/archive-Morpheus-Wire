@@ -203,14 +203,19 @@ def paid_stages_for_job(project_dir: Any, job_name: str) -> tuple[str, ...]:
         for s in (active_project_scopes(config, primary) or [])
         if s
     }
+    # An unreadable scope list used to fail *open* to the film lanes, so a
+    # comic whose onboarding had not hydrated yet was priced and claimed as
+    # frame_generation + video_generation (live 2026-08-12 comic_test).
+    if not scopes:
+        scopes = {primary}
     stages: list[str] = []
     if normalized == "reference_build":
         stages.append("references")
     elif normalized == "frame_generation":
-        if not scopes or (set(FRAME_RENDER_SCOPES) & scopes):
+        if set(FRAME_RENDER_SCOPES) & scopes:
             stages.append("frames")
     elif normalized == "video_generation":
-        if not scopes or (set(VIDEO_RENDER_SCOPES) & scopes):
+        if set(VIDEO_RENDER_SCOPES) & scopes:
             stages.append("clips")
         if "comic" in scopes:
             stages.append("pages")

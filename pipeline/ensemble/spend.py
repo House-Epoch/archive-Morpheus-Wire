@@ -486,6 +486,12 @@ def stage_spend_required(
                 # drawn. This is materially different from an active comic
                 # scope that authored no payable page units at all.
                 return False
+            if stage in {"frames", "clips"}:
+                # Docstring above: an empty frames/clips plan is a skip.
+                # Raising here turns a comic frame_generation row into
+                # `SpendAuthorizationError: frames plan has no payable items`
+                # (live 2026-08-12, comic_test on Railway).
+                return False
             raise SpendAuthorizationError(f"{stage} plan has no payable items")
 
     if graph is None:

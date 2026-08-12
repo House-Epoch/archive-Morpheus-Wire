@@ -68,3 +68,14 @@ def test_structured_formatter_serializes_json_safe_fields() -> None:
     assert payload["fields"] == {"path": "project/file.txt"}
     assert payload["request_id"] == "request-a"
     assert payload["project_id"] == "project-a"
+
+
+def test_configure_logging_quiets_httpx_poll_flood() -> None:
+    httpx_logger = std_logging.getLogger("httpx")
+    previous = httpx_logger.level
+    try:
+        httpx_logger.setLevel(std_logging.INFO)
+        core_logging.configure_logging("morpheuswire-test-httpx")
+        assert httpx_logger.level >= std_logging.WARNING
+    finally:
+        httpx_logger.setLevel(previous)
