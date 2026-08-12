@@ -1111,14 +1111,31 @@ def _submit_coroutine(coro: Any) -> None:
     async def _submit_and_drain() -> None:
         """Run one sync submission without a cancellable background drain."""
         tracker._sync_submission_depth += 1  # noqa: SLF001
+        submission_error: BaseException | None = None
+        submission_traceback = None
         try:
-            await coro
-            await tracker.drain_pending()
+            try:
+                await coro
+            except BaseException as exc:  # noqa: bare-except-ok - re-raised after drain
+                submission_error = exc
+                submission_traceback = exc.__traceback__
+            try:
+                await tracker.drain_pending()
+            except BaseException as drain_exc:
+                if submission_error is None:
+                    raise
+                logger.warning(
+                    "Synchronous usage drain also failed after submission error: %s",
+                    drain_exc,
+                    exc_info=True,
+                )
         finally:
             tracker._sync_submission_depth = max(  # noqa: SLF001
                 0,
                 tracker._sync_submission_depth - 1,  # noqa: SLF001
             )
+        if submission_error is not None:
+            raise submission_error.with_traceback(submission_traceback)
 
     try:
         asyncio.run(_submit_and_drain())

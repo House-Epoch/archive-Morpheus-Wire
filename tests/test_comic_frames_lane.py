@@ -310,6 +310,25 @@ def test_active_story_atom_rejects_a_stale_script_gate_skip(
     assert authorized == []
 
 
+def test_active_story_atom_treats_corrupt_approval_state_as_unapproved(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    project_dir, _empty_v5 = _story_atom_comic_with_empty_v5(tmp_path)
+    monkeypatch.setattr(server, "_assert_project", lambda _pid: project_dir)
+    monkeypatch.setattr(
+        server,
+        "_workspace_state",
+        lambda: {"approvals": "corrupt-persisted-value"},
+    )
+
+    with pytest.raises(server.HTTPException) as caught:
+        asyncio.run(server._continue_workflow_gate(project_dir.name, "script"))
+
+    assert caught.value.status_code == 409
+    assert caught.value.detail["error"] == "approval_gate_out_of_sequence"
+
+
 def test_active_story_atom_lane_without_items_is_not_free(tmp_path: Path) -> None:
     project_dir, empty_v5 = _story_atom_comic_with_empty_v5(tmp_path)
     onboarding_path = project_dir / "source_files" / "onboarding_config.json"

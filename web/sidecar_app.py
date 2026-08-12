@@ -2623,9 +2623,10 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
     from pipeline.storyatom.graph_handle import open_story_atom_graph
 
     if open_story_atom_graph(project_dir).ready:
+        stored_approvals = state.get("approvals")
         missing_prior = _missing_prior_approval_keys(
             gate,
-            dict(state.get("approvals") or {}),
+            dict(stored_approvals) if isinstance(stored_approvals, dict) else None,
         )
         if missing_prior:
             raise HTTPException(

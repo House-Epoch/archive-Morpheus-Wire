@@ -132,6 +132,22 @@ def test_sync_submission_is_written_before_throwaway_loop_closes(monkeypatch):
     assert row["estimated_cost_usd"] > 0
 
 
+def test_sync_submission_failure_still_drains_rows_already_queued(monkeypatch):
+    tracker, persistence = _tracker()
+    tracker._queue.put_nowait(
+        ("morpheuswire_token_usage", {"provider": "xai", "request_id": "prior"})
+    )
+    monkeypatch.setattr(usage_tracking, "_TRACKER", tracker)
+
+    async def failing_submission():
+        raise RuntimeError("submission exploded")
+
+    usage_tracking._submit_coroutine(failing_submission())
+
+    assert tracker._queue.qsize() == 0
+    assert [row["request_id"] for _path, row in persistence.written] == ["prior"]
+
+
 def test_cli_main_flushes_even_when_the_run_fails(monkeypatch):
     """The tokens a failed phase burned are real spend and must still land."""
     from pipeline.ensemble import cli

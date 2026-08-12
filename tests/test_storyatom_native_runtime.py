@@ -127,6 +127,27 @@ def test_outline_movements_do_not_impersonate_comic_layout_authoring(
     assert derive_storyatom_status(project) == ("skeleton_review", 20)
 
 
+def test_trailer_stage3_requires_authored_cuts_not_outline_scenes(
+    tmp_path: Path,
+) -> None:
+    project = _project(
+        tmp_path,
+        [{"cid": "scene_0001", "fields": {"title": "Outline container"}}],
+        scope="trailer",
+    )
+    graph_path = project / "story_atom" / "sa_project" / "graph" / "project_graph.json"
+
+    assert open_story_atom_graph(project).stage3_authored() is False
+
+    payload = json.loads(graph_path.read_text(encoding="utf-8"))
+    payload["nodes"].append(
+        {"cid": "cut_0001", "fields": {"summary": "The authored trailer cut."}}
+    )
+    graph_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    assert open_story_atom_graph(project).stage3_authored() is True
+
+
 def test_comic_layout_and_package_open_their_review_gates_in_order(
     tmp_path: Path,
 ) -> None:

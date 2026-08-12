@@ -252,7 +252,7 @@ class StoryAtomGraph:
         if scope == "comic":
             return bool(self.pages()) and bool(self.panels())
         if scope == "trailer":
-            return bool(self.nodes("cut_")) or bool(self.scenes())
+            return bool(self.nodes("cut_"))
         return bool(self.beats())
 
     def stage4_packaged(self) -> bool:
