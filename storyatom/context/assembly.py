@@ -204,6 +204,7 @@ def build(
     role_prompt: str | None = None,
     output_mandate: str | None = None,
     role_anchor: str | None = None,
+    registries: list[Segment] | None = None,
 ) -> Payload:
     """Assemble one call.
 
@@ -218,6 +219,22 @@ def build(
     named failure, so deriving it from the same string that is about to be sent is
     the only arrangement in which it cannot describe a prompt this call is not
     carrying. Pass `""` to omit segment 9.5 entirely.
+
+    `registries` hands in segments 3..6 already assembled, so one fan-out can
+    build them **once** and give every call in it the same bytes. Default None
+    keeps the old behaviour of reading them from the store here.
+
+    That option exists because reading them per call is not safe for any agent
+    that writes into its own registries. Segments 1..8 are hashed as the shared
+    prefix and the wave runner stops the run when two calls of one fan-out
+    disagree — but `the cut so far` (segment 6) serializes `_minted_at("4") +
+    _minted_at("5")`, and `blocking_agent` at wave 7 fans out per chunk while
+    patching `position,bearing` onto the very `frame_`/`panel_` nodes that
+    registry prints. So its first call changed the prefix its second call
+    assembled, and the run stopped on a comic that had authored everything it
+    owed (live 2026-08-11: `page_0002` assembled `237ffd95`, the priming call
+    `36a2a853`). The mismatch was real; what was wrong was rebuilding the
+    frozen part of the payload from a store the fan-out is still writing to.
     """
     wave = str(agent.wave).strip()
     now = wave_number(wave)
@@ -239,7 +256,11 @@ def build(
         Segment(SEG_SOURCE, "normalized source", _source_text(grid), "project"),
         Segment(SEG_POLICY, "resolved run policy", _policy_text(policy, grid), "project"),
     ]
-    segments.extend(_wave_registries(store, wave, scope=_scope_of(policy)))
+    segments.extend(
+        list(registries)
+        if registries is not None
+        else _wave_registries(store, wave, scope=_scope_of(policy))
+    )
     segments.append(Segment(SEG_ROLE, "role prompt", role, "agent"))
     segments.append(Segment(SEG_MANDATE, "output mandate", mandate, "agent"))
     # 9, 9.5 and 10 are omitted when they are empty rather than emitted as a bare
@@ -349,6 +370,19 @@ def _wave_registries(store: "Store", wave: str, *, scope: str | None) -> list[Se
     from storyatom.context import registries
 
     return registries.wave_registries(store, wave, scope=scope)
+
+
+def registry_segments(
+    store: "Store", wave: str, *, policy: "RunPolicy"
+) -> list[Segment]:
+    """Segments 3..6 for one wave, assembled once so a fan-out can share them.
+
+    A fan-out's calls must hash identically through segment 8. Any agent that
+    writes into a namespace its own registries print will otherwise move that
+    prefix under itself — build these once, before the first call, and hand the
+    same list to every call of that fan-out via `build(registries=...)`.
+    """
+    return _wave_registries(store, str(wave).strip(), scope=_scope_of(policy))
 
 
 def _role_and_mandate(

@@ -116,7 +116,7 @@ from storyatom import canon
 from storyatom.agents.runner import AgentResult, MintLedger, call_agent
 from storyatom.config import DEFAULT_GATE_WAVES
 from storyatom.context import assembly, working_set
-from storyatom.context.assembly import Payload
+from storyatom.context.assembly import Payload, Segment
 from storyatom.context.working_set import ids_in as _ids_in
 from storyatom.intake.span import find_spans, format_row
 from storyatom.llm.client import DEFAULT_RETRY
@@ -376,6 +376,13 @@ class WaveRunner:
         # behaviour 2 exists to catch.
         self._role: dict[str, str] = {}
         self._mandate: dict[str, str] = {}
+        # Segments 3..6 for the same reason, and it is the stronger case: the
+        # prompt set only moves if someone edits it mid-run, whereas the
+        # registries move because the fan-out itself is writing into them.
+        # `blocking_agent` patches `position,bearing` onto `frame_`/`panel_`
+        # nodes that `the cut so far` prints, so reading them per call made its
+        # own first call invalidate the prefix for its second.
+        self._registries: dict[str, list[Segment]] = {}
         # Segment 9 for a fan-out unit that has no node — one rendered roster row
         # per target, keyed by (agent, label). Everything else in the system
         # reads its slice back out of the store; a plan roster is never stored,
@@ -909,7 +916,31 @@ class WaveRunner:
             images=self._image_parts() if spec.reads_images else None,
             role_prompt=self._role_prompt(spec),
             output_mandate=self._output_mandate(spec),
+            registries=self._registry_segments(spec),
         )
+
+    def _registry_segments(self, spec: AgentSpec) -> list[Segment]:
+        """Segments 3..6, assembled once and shared by the whole fan-out.
+
+        Read per call, these move under any agent that writes into a namespace
+        its own registries print — and 1..8 is the shared prefix this runner
+        stops the run over. `blocking_agent` is exactly that agent: it fans out
+        per chunk while patching `position,bearing` onto the `frame_`/`panel_`
+        nodes that `the cut so far` serializes, so its first call changed the
+        prefix its second call assembled and `_assert_prefix` fired on a comic
+        that had authored every page it owed.
+
+        Cached per agent, not per wave: a later agent in the same wave *should*
+        see what an earlier one wrote. Only within one fan-out is the prefix
+        required to stand still.
+        """
+        cached = self._registries.get(spec.name)
+        if cached is None:
+            cached = assembly.registry_segments(
+                self.store, str(spec.wave).strip(), policy=self.policy
+            )
+            self._registries[spec.name] = cached
+        return cached
 
     def _role_prompt(self, spec: AgentSpec) -> str:
         """Segment 7, once per agent.
