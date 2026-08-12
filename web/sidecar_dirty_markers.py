@@ -18,6 +18,12 @@ def _record_direct_graph_dirty(
     if not target_id:
         return
     try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        if open_story_atom_graph(project_dir).ready:
+            # Native invalidation is the per-unit input-hash comparison. There
+            # is no mutable dirty ledger to synchronize.
+            return
         from pipeline.graph.v5.invalidation import record_graph_dirty
 
         record_graph_dirty(
@@ -36,6 +42,13 @@ def _clip_target_for_subject(project_dir: Path, subject_id: str) -> str:
     if not subject_id:
         return ""
     try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        story_atom = open_story_atom_graph(project_dir)
+        if story_atom.ready:
+            if any(picture.cid == subject_id for picture in story_atom.frames()):
+                return f"video_{subject_id}"
+            return ""
         from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
 
         payload = load_graph_v5(project_dir)

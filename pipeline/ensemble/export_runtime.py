@@ -157,7 +157,15 @@ def export_ordered_clips(
         target = work_dir / f"normalized_{index:04d}.mp4"
         command = [ffmpeg, "-y", "-i", str(source)]
         if not has_audio:
-            command.extend(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"])
+            # Bound the silence generator to the clip. `anullsrc` is infinite,
+            # and `-shortest` only approximates the cut against an unbounded
+            # input -- the AAC encoder overruns, so a silent clip normalized to
+            # roughly double its video length and the export carried that
+            # padding into every downstream offset. `-t` before `-i` makes it an
+            # input option, which ends the generator exactly.
+            command.extend(
+                ["-f", "lavfi", "-t", f"{source_duration:.6f}", "-i", "anullsrc=r=48000:cl=stereo"]
+            )
         command.extend(
             [
                 "-map", "0:v:0",
@@ -181,7 +189,11 @@ def export_ordered_clips(
         normalized_duration = _duration(normalized_probe)
         if normalized_duration <= 0 or _stream(normalized_probe, "audio") is None:
             raise ExportRuntimeError(f"normalized clip {index} failed stream validation")
-        expected_duration += normalized_duration
+        # Measure the contract against the SOURCE, not against our own
+        # intermediate. Summing normalized durations made the guard below
+        # compare an inflated total to itself, so it validated the very
+        # padding it exists to catch.
+        expected_duration += source_duration
         normalized.append(target)
 
     concat_path = work_dir / "concat.txt"

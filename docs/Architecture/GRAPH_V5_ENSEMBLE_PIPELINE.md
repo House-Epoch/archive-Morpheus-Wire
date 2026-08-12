@@ -1,10 +1,14 @@
-# Graph-v5 Named-Agent Pipeline
+# Graph-v5 Named-Agent Compatibility Pipeline
 
-This is the implementation guide for the active `ensemble_v0_2_1` execution
-engine. The controlling product document is `docs/morpheus_wire_v0.2.1.md`.
+This is the implementation guide for the retained `ensemble_v0_2_1`
+compatibility engine. Active projects with a Story Atom graph package do not
+enter this runtime and do not translate to or depend on
+`graph/narrative_graph.v5.json`; they use `pipeline/storyatom/` plus CID-keyed
+Morpheus production state. The controlling product document is
+`docs/morpheus_wire_v0.2.1.md`.
 The retired `ensemble_v3_1` marker remains accepted as a migration alias.
 Historical maps and prior architecture drafts are context only; where they
-conflict with this guide or v0.2.1, the active graph-v5 contract wins.
+conflict with this guide or v0.2.1, the current product contract wins.
 
 ## Runtime entrypoints
 

@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from pipeline.graph.v5.models import ExportNode, stamp_content_hash
+from pipeline.storyatom.production_state import empty_state, save_production_state
 from web.routes.output import OutputRouteDependencies, create_output_router
 from web.workspace_output import build_workspace_output, comic_export_rels
 
@@ -276,6 +277,66 @@ def test_the_pages_zip_is_served_per_request_once_pages_are_drawn(tmp_path: Path
     assert item["count"] == 1
     assert item["available"] is True
     assert item["url"] == "/api/projects/proj_comic/comic/pages.zip"
+
+
+def test_story_atom_output_counts_pages_and_entities_without_graph_v5(tmp_path: Path) -> None:
+    project_dir = tmp_path / "proj_sa_comic"
+    _write_onboarding(project_dir, {"projectScope": "comic", "projectScopes": ["comic"]})
+    graph_dir = project_dir / "story_atom/sw/graph"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    (graph_dir / "project_graph.json").write_text(
+        json.dumps(
+            {
+                "schema": "storyatom.graph/v1.5",
+                "nodes": [
+                    {"cid": "page_0001", "fields": {"number": 1}},
+                    {
+                        "cid": "panel_page_0001_0001",
+                        "fields": {"page_id": "page_0001", "delivery_order": 1},
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    state = empty_state()
+    state["artifacts"] = {
+        "page_0001": {
+            "kind": "comic_page",
+            "status": "complete",
+            "image_artifact_id": "comic/pages/page_0001.png",
+        },
+        "cast_wren": {
+            "kind": "cast_asset",
+            "status": "complete",
+            "image_artifact_id": "cast/composites/cast_wren_ref.png",
+        },
+        "export_comic": {
+            "kind": "export",
+            "scope": "comic",
+            "status": "complete",
+            "artifact_id": "comic/export/native_comic.pdf",
+        },
+    }
+    save_production_state(project_dir, state)
+    snapshot = {
+        **_snapshot(),
+        "comicPages": [
+            {
+                "id": "page_0001",
+                "imageUrl": "/api/projects/proj_sa_comic/file/comic/pages/page_0001.png",
+            }
+        ],
+    }
+
+    items = _items(build_workspace_output("proj_sa_comic", project_dir, snapshot))
+
+    assert items["comic-pages-zip"]["count"] == 1
+    assert items["comic-pages-zip"]["available"] is True
+    assert items["comic-pdf"]["available"] is True
+    assert items["comic-pdf"]["url"].endswith("comic/export/native_comic.pdf")
+    assert items["entities-zip"]["count"] == 1
+    assert items["entities-zip"]["available"] is True
 
 
 def test_reference_deliverables_are_listed_for_every_scope(tmp_path: Path) -> None:

@@ -1,0 +1,134 @@
+"""Command-line entry point for Story-Atom-native Morpheus media operations."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import sys
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+
+APP_DIR = Path(os.getenv("MORPHEUSWIRE_APP_ROOT", Path(__file__).resolve().parents[2])).resolve()
+if str(APP_DIR) not in sys.path:
+    sys.path.insert(0, str(APP_DIR))
+if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
+    load_dotenv(APP_DIR / ".env")
+    load_dotenv(APP_DIR / ".env.local", override=True)
+    os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Run Morpheus media handlers from the authoritative Story Atom graph"
+    )
+    parser.add_argument("--project-dir", required=True, type=Path)
+    parser.add_argument(
+        "--render",
+        required=True,
+        choices=("references", "frames", "clips", "pages", "export", "restyle"),
+    )
+    parser.add_argument("--only", action="append", default=[])
+    parser.add_argument("--force", action="store_true")
+    return parser.parse_args(argv)
+
+
+async def _run(args: argparse.Namespace) -> dict[str, object]:
+    # Web/worker project hydration deliberately keeps large media in Storage.
+    # A provider operation needs its exact visual inputs locally, so hydrate
+    # only those asset kinds here instead of depending on a retired runtime's
+    # broad project download side effect.
+    input_kinds = {
+        "references": ["cast_asset", "location_asset", "prop_asset"],
+        "frames": ["cast_asset", "location_asset", "prop_asset"],
+        "pages": ["cast_asset", "location_asset", "prop_asset"],
+        "clips": ["cast_asset", "location_asset", "prop_asset", "frame_image"],
+        "restyle": ["cast_asset", "location_asset", "prop_asset", "frame_image", "comic_page"],
+    }.get(args.render)
+    if input_kinds:
+        try:
+            from persistence import get_assets_persistence
+
+            persistence = get_assets_persistence()
+            if persistence is not None:
+                await persistence.hydrate_project_tree(
+                    args.project_dir.name,
+                    args.project_dir.parent,
+                    scaffold_only=False,
+                    asset_kinds=input_kinds,
+                )
+        except Exception as exc:  # noqa: BLE001 - workflow reports named missing inputs
+            print(f"[media] targeted input hydration failed: {type(exc).__name__}: {exc}", flush=True)
+
+    if args.render == "export":
+        from pipeline.media.export import run_native_export
+
+        return (await run_native_export(args.project_dir)).to_dict()
+
+    from pipeline.handlers import get_handler
+    from pipeline.media.workflow import (
+        run_clip_generation,
+        run_image_generation,
+        run_page_generation,
+    )
+
+    handler_name = {
+        "references": "cast_image",
+        "clips": "video_clip",
+        "restyle": "restyle_image",
+    }.get(args.render, "frame")
+    handler = get_handler(
+        handler_name,
+        replicate_token=str(os.getenv("REPLICATE_API_TOKEN") or ""),
+        xai_key=str(os.getenv("XAI_API_KEY") or ""),
+    )
+    if args.render == "references":
+        from pipeline.media.reference_workflow import run_reference_generation
+
+        operation = run_reference_generation
+    elif args.render == "restyle":
+        from pipeline.media.restyle import run_media_restyle
+
+        report = await run_media_restyle(
+            args.project_dir,
+            handler=handler,
+            only=args.only or None,
+        )
+        return report.to_dict()
+    else:
+        operation = {
+        "frames": run_image_generation,
+        "clips": run_clip_generation,
+        "pages": run_page_generation,
+        }[args.render]
+    report = await operation(
+        args.project_dir,
+        handler=handler,
+        only=args.only or None,
+        force=bool(args.force),
+    )
+    return report.to_dict()
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    try:
+        report = asyncio.run(_run(args))
+        print(json.dumps(report, indent=2, ensure_ascii=False), flush=True)
+        return 0 if not report.get("failed") else 1
+    finally:
+        try:
+            from core.usage_tracking import flush_usage_tracker_sync
+
+            flushed = flush_usage_tracker_sync()
+            if flushed:
+                print(f"[usage] flushed {flushed} pending cost row(s)", flush=True)
+        except Exception:  # noqa: BLE001 - usage flushing must not mask the operation
+            pass
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

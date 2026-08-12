@@ -302,6 +302,45 @@ def cast_reference_probe(
     )
 
 
+def _storyatom_containers_ready(
+    project_dir: Path | None,
+    *,
+    expects_scenes: bool,
+) -> bool | None:
+    """Did Story Atom author the containers stage 1 owes this scope?
+
+    Returns ``None`` when there is no readable Story Atom graph, so the caller
+    can fall back to the translated copy rather than treat "cannot tell" as
+    "not authored" -- the whole failure this replaces was a false negative
+    reported as fact.
+
+    The question per scope is the same one the v5 branch asked; only the source
+    changes. Film wants scenes. Comic and trailer owe a world at stage 1 --
+    cast and locations -- and count scenes or pages once a later stage has
+    authored them.
+    """
+    if project_dir is None:
+        return None
+    try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        sa = open_story_atom_graph(project_dir)
+        if not sa.ready:
+            return None
+        counts = sa.counts()
+        sa_pages = sa.pages()
+    except Exception:  # noqa: BLE001 - readiness must never crash a summary
+        return None
+
+    if expects_scenes:
+        return bool(counts.get("scenes"))
+    return (
+        bool(counts.get("cast") and counts.get("locations"))
+        or bool(counts.get("scenes"))
+        or bool(sa_pages)
+    )
+
+
 def _graph_facts(
     graph: dict[str, Any],
     *,
@@ -549,7 +588,23 @@ def _graph_facts(
         for item in (graph.get("pages") or [])
         if isinstance(item, dict) and str(item.get("page_id") or "").strip()
     ]
-    if expects_scenes:
+    # Measure the containers on the Story Atom graph, which is the thing that
+    # authored them. The translated copy is only consulted when there is no
+    # Story Atom graph to read.
+    #
+    # Story Atom authors this consistently; the translate does not. On
+    # `Story-Atom-Graph-Comic` (2026-08-11) Story Atom wrote cast 2,
+    # locations 5, props 3 across 48 nodes and the v5 copy came out entirely
+    # empty -- so this fact was false, `ensemble_next_operation` kept naming
+    # `atom_outline`, the queue row said complete, and catch-up flipped the
+    # job to error: "reported complete but the gate it owes is still closed."
+    # The comic could not leave phase 1 while its whole world sat in the graph
+    # beside it. The film project translated fine and passed, which is what
+    # made a structural fault look intermittent.
+    sa_containers = _storyatom_containers_ready(project_dir, expects_scenes=expects_scenes)
+    if sa_containers is not None:
+        containers_ready = sa_containers
+    elif expects_scenes:
         containers_ready = bool(scenes)
     else:
         # Trailer/comic stage 1 owes a world (cast+locations), not scenes.
@@ -558,7 +613,7 @@ def _graph_facts(
         # already past outline (comic pages without a re-authored world).
         containers_ready = bool(cast and locations) or bool(scenes) or bool(pages)
 
-    return {
+    facts = {
         "has_scenes": bool(scenes),
         "containers_ready": containers_ready,
         "spatial_built": spatial_built,
@@ -571,6 +626,64 @@ def _graph_facts(
         "pages_done": pages_done,
         "exports_done": exports_done,
     }
+    _overlay_storyatom_facts(facts, project_dir)
+    return facts
+
+
+#: Facts Story Atom (plus Morpheus production state) can answer directly. Each
+#: is OR-merged over the graph-v5 answer, never replacing it, so a project the
+#: translated copy already reports as done cannot regress to "not done".
+_SA_ANSWERABLE_FACTS = ("beats_compiled", "frames_rendered", "pages_done", "clips_done")
+
+
+def _overlay_storyatom_facts(facts: dict[str, Any], project_dir: Path | None) -> None:
+    """Let the graph that authored the work answer for it.
+
+    Measured on 2026-08-11: after `script_generation`, Story Atom had written
+    the comic's **12 panels and 3 pages** while its v5 copy carried 0 beats, 0
+    frames and 0 pages. `beats_compiled` read the copy, so the phase-5 contract
+    failed with "beats_compiled is still false after script_generation" and the
+    job errored — on a project that had just authored everything it owed. The
+    film was one step behind the same wall with 12 movements and 0 v5 beats.
+
+    OR-merged rather than substituted: Story Atom cannot see a legacy project's
+    rendered history, and a fact that is already true must not become false.
+    """
+    if project_dir is None:
+        return
+    try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        sa = open_story_atom_graph(project_dir)
+        if not sa.ready:
+            return
+        sa_facts = sa.gate_facts()
+    except Exception:  # noqa: BLE001 - readiness must never crash a summary
+        return
+    for key in _SA_ANSWERABLE_FACTS:
+        if bool(sa_facts.get(key)):
+            facts[key] = True
+
+    # A comic's phase 5 lays out pages; it renders no frame images at all, so
+    # `frames_rendered` means "every authored page resolves to panels" (see the
+    # page-shaped branch above). That question was asked of the v5 copy, which
+    # carried 0 pages while Story Atom had authored 3 pages and 12 panels — so
+    # `frame_generation` failed its own contract with "one or more authored
+    # pages resolve to no panel" on a comic whose pages were all panelled.
+    #
+    # Applied only to the page-shaped project (pages authored, no frames): a
+    # film has no pages and never reaches this.
+    try:
+        sa_pages = [str(row.get("cid") or "").strip() for row in sa.pages()]
+        sa_pages = [cid for cid in sa_pages if cid]
+        if sa_pages and not sa.frames():
+            panel_cids = [unit.cid for unit in sa.panels()]
+            facts["frames_rendered"] = facts.get("frames_rendered") or all(
+                any(page_cid in panel_cid for panel_cid in panel_cids)
+                for page_cid in sa_pages
+            )
+    except Exception:  # noqa: BLE001 - readiness must never crash a summary
+        return
 
 
 # Where each in-flight lane finishes. Progress inside a lane interpolates from

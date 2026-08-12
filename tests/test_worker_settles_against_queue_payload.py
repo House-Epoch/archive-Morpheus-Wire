@@ -86,3 +86,4 @@ def test_settlement_failures_are_not_swallowed_at_debug():
     visible at the deployed log level."""
     assert "economy_settle_job_failed" in SOURCE
     assert "economy_release_hold_failed" in SOURCE
+    assert "economy_failed_job_settlement_failed" in SOURCE

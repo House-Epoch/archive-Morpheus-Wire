@@ -32,6 +32,7 @@ import {
   type WorkflowGate,
 } from '../lib/pipelineDisplay';
 import { pendingUploadsForProject, referenceUploadLockTitle } from '../lib/referenceUploads';
+import { isPipelineFailureActionable } from '../lib/projectPipelineState';
 
 function getContinueGate(status?: string | null): Extract<WorkflowGate, 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video'> | null {
   if (status === 'skeleton_review') {
@@ -116,6 +117,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     currentProject,
     selectProject,
     hydrateWorkspace,
+    addMessage,
     setIsExportWizardOpen,
     activeTab,
     timelineFrames,
@@ -158,12 +160,19 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     const status = String(w?.status || '').toLowerCase();
     return status === 'running' || status === 'queued' || status === 'idle';
   });
+  const projectStatus = String(currentProject?.status || '').toLowerCase();
+  const hasAuthoritativeStageArtifacts =
+    projectStatus === 'generating_video' && timelineFrames.some((frame) => Boolean(frame.videoUrl));
   // A failed `/workers` poll is a connectivity blip, not a failed pipeline
   // job: its synthetic id is not queueable, so RETRY could never succeed.
   // Skip it here so a transient 503 cannot turn the button red.
   const failedWorker =
     (workers || []).find(
-      (w) => String(w?.status || '').toLowerCase() === 'error' && !isStatusUnavailableWorker(w),
+      (w) =>
+        isPipelineFailureActionable(currentProject?.status || 'draft', w?.status, {
+          hasAuthoritativeStageArtifacts,
+        }) &&
+        !isStatusUnavailableWorker(w),
     ) || null;
   // Prefer recovery UI only when nothing is in flight (avoid flashing RETRY
   // during healthy auto-heal). Pipeline should rarely land here.
@@ -185,7 +194,6 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
       : null);
   const retryWorkerId = failedWorker?.id || null;
   // Frame stills + film render: ProgressButton play/pause transport.
-  const projectStatus = String(currentProject?.status || '').toLowerCase();
   const isFrameOrVideoStage =
     projectStatus === 'generating_frames' || projectStatus === 'generating_video';
   const pausedWorker =
@@ -343,6 +351,25 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     try {
       const snapshot = await API.workflow.approve(currentProject.id, continueGate);
       hydrateWorkspace(snapshot);
+      if (continueGate === 'skeleton') {
+        // Approving the outline opens the reference-upload window, and that
+        // window is easy to walk straight past — the next gate looks like more
+        // waiting rather than the one moment your own images can still lead the
+        // render. Say so in chat, where the user is already looking.
+        //
+        // Tagged to `entity_review` because that is the gate the project just
+        // moved to, which is what keeps the note on screen: `setMessages`
+        // preserves system checkpoints only while their gate is the active one.
+        addMessage({
+          role: 'system',
+          content: 'Now is the time to upload references if you have them.',
+          checkpoint: {
+            gate: 'entity_review',
+            actions: [],
+            projectId: currentProject.id,
+          },
+        });
+      }
     } catch (error) {
       console.error(`Failed to continue ${continueGate}:`, error);
       const message = errorMessageFromUnknown(error, 'Failed to continue the pipeline.');

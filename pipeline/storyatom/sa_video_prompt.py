@@ -177,6 +177,13 @@ def parse_sa_video_prompt(text: str) -> SaVideoPromptDoc | None:
                 max_group_s = float(val)
             except ValueError:
                 pass
+        elif key == "max_clip_s":
+            try:
+                max_group_s = float(val)
+            except ValueError:
+                pass
+        elif key == "frame" and val:
+            frames_n = max(frames_n, 1)
 
     if not container_id:
         # Fall back: first group frames= line may still be useful
@@ -184,6 +191,13 @@ def parse_sa_video_prompt(text: str) -> SaVideoPromptDoc | None:
 
     groups: list[SaContinuousGroup] = []
     current: SaContinuousGroup | None = None
+    if "format=storyatom.video_prompt.v2" in header:
+        current = SaContinuousGroup(
+            group_id=1,
+            continuous=False,
+            t0=0.0,
+            t1=duration_s,
+        )
     beat: SaFrameBeat | None = None
     beat_lines: list[str] = []
     in_phases = False
@@ -236,7 +250,11 @@ def parse_sa_video_prompt(text: str) -> SaVideoPromptDoc | None:
             continue
 
         # Group-level metadata (unindented key=value)
-        if not line.startswith(" ") and not line.startswith("\t"):
+        if (
+            not line.startswith(" ")
+            and not line.startswith("\t")
+            and not stripped.startswith("t=")
+        ):
             if stripped.startswith("frames=") and "frame_" in stripped:
                 ids = stripped.split("=", 1)[1].split()
                 # frames=a,b,c delivery=…
@@ -249,6 +267,7 @@ def parse_sa_video_prompt(text: str) -> SaVideoPromptDoc | None:
             kv = _KV.match(stripped)
             if kv:
                 key, val = kv.group("key"), kv.group("val").strip()
+                group_field = True
                 if key == "dlg":
                     current.dlg_ids = _parse_dlg_token(val)
                 elif key == "location":
@@ -257,7 +276,10 @@ def parse_sa_video_prompt(text: str) -> SaVideoPromptDoc | None:
                     current.camera_shot = val
                 elif key == "continuous":
                     current.continuous = val == "true"
-                continue
+                else:
+                    group_field = False
+                if group_field:
+                    continue
 
         t_match = _T_LINE.match(line)
         if t_match and t_match.group("frame"):
@@ -441,6 +463,18 @@ def docs_from_export(export: dict[str, Any] | None) -> list[SaVideoPromptDoc]:
     docs: list[SaVideoPromptDoc] = []
     for cid, meta in by_container.items():
         if not isinstance(meta, dict):
+            continue
+        by_frame = meta.get("by_frame") or {}
+        if isinstance(by_frame, dict) and by_frame:
+            for frame_meta in by_frame.values():
+                if not isinstance(frame_meta, dict):
+                    continue
+                prompt = str(frame_meta.get("primary_prompt") or "").strip()
+                doc = parse_sa_video_prompt(prompt) if prompt else None
+                if doc is not None:
+                    if not doc.container_id or doc.container_id == "container_unknown":
+                        doc.container_id = str(cid)
+                    docs.append(doc)
             continue
         prompt = str(meta.get("prompt") or "").strip()
         if not prompt:

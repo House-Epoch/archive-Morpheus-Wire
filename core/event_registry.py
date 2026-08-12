@@ -14,6 +14,10 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "account_delete_step_failed",
     "account_export_table_failed",
     "active_queue_job_lookup_failed",
+    # Same contract as active_queue_job_lookup_failed: fails closed to None so a
+    # Supabase blip cannot permanently freeze catch-up for a project. The pair
+    # was split across modules and only one half was ever registered.
+    "paused_queue_job_lookup_failed",
     "artifact_complete_manifest_heal_check_failed",
     "artifact_complete_manifest_heal_sync_failed",
     "approval_ladder_revoked",
@@ -38,6 +42,9 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "asset_index_overlay_self_heal_check",
     "asset_index_overlay_self_heal_completed",
     "asset_index_overlay_self_heal_no_persistence",
+    # NarrativeGraphV5 re-validation after the overlay stamps storage paths.
+    # Failing it aborts the write, so the graph keeps the stale stamps.
+    "asset_index_overlay_direct_graph_validation_failed",
     "asset_sync_failed",
     "assets_hydrate_on_spawn_failed",
     "auth_bootstrap_profile_fetch_failed",
@@ -74,6 +81,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "bridge_cover_upload_project_row_patch_failed",
     "bridge_cover_uploaded",
     "bridge_list_projects_cloud_lookup_failed",
+    "bridge_list_projects_pipeline_jobs_lookup_failed",
     "bridge_project_update_failed",
     "bridge_project_updated",
     "bridge_return_cloud_lookup_failed",
@@ -93,8 +101,8 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "contact_request_persist_failed",
     # Emitted by web/routes/gateway_auth.py for the combined signup-bonus +
     # trial-credit grant. The code was renamed from trial_credit_grant_failed
-    # (still listed below) without the registry following, so a failed credit
-    # grant at sign-in reached no dashboard.
+    # (now in RETIRED_EVENT_NAMES) without the registry following, so a failed
+    # credit grant at sign-in reached no dashboard.
     "credit_grant_failed",
     "delete_project_backend_stop_failed",
     # Cross-tenant delete guard: the probe failing is why a delete was refused,
@@ -120,6 +128,11 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "gateway_startup",
     "gateway_unhandled_exception",
     "graph_persistence_failed",
+    # Scope restore from the durable project row. The lookup failing leaves
+    # onboarding_config.json on disk as-is; the restore firing means the local
+    # scaffold had drifted from the row and was rewritten.
+    "onboarding_selection_restore_lookup_failed",
+    "onboarding_selection_restored_from_row",
     # A paid job could not be queued because the wallet balance is short. The
     # preflight raises 402 and creates NO job row, so without this event the
     # Studio has nothing to show -- and on the automatic catch-up path there is
@@ -133,6 +146,11 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     # balance -- `hold_failed` is a persistence fault. Reporting that as
     # "insufficient credits" sends a user with a healthy wallet to top it up.
     "pipeline_job_blocked_economy_preflight",
+    # The preflight itself could not complete (wallet read denied by RLS,
+    # schema drift after a migration). Distinct from the refusal above, which
+    # is a decision; this is the absence of one. Previously swallowed, which
+    # queued the paid job with no hold and rendered it free of charge.
+    "pipeline_job_blocked_economy_preflight_error",
     # `next_pipeline_target` only names a job whose gate fact is still false, so
     # a `complete` queue row for that same job is a contradiction: the job
     # claimed success without delivering what it exists to deliver. Catch-up
@@ -150,8 +168,6 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "handler_replicate_prediction_safety_retry",
     "handler_replicate_prediction_status",
     "http_request_failed",
-    "hosted_stage2_transaction_committed",
-    "hosted_stage2_transaction_failed",
     "hydrate_asset_failed",
     "hydrate_partial_success",
     "hydrate_mkdir_failed",
@@ -294,7 +310,6 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "admin_console_team_lookup_failed",
     "touch_user_project_row_failed",
     "tree_sync_graph_object_resync_failed",
-    "trial_credit_grant_failed",
     "trial_invite_redeem_email_mismatch",
     "trial_invite_redeem_missing",
     "trial_invite_redeemed",
@@ -390,9 +405,6 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "worker_sidecar_ready",
     "worker_sidecar_unreachable",
     "worker_claim_released_stale_revision",
-    "worker_stage2_reference_auto_chain_failed",
-    "worker_stage2_reference_auto_chained",
-    "worker_stage2_soft_entity_stamp_failed",
     "worker_stale_revision_claim_released",
     "worker_stale_revision_release_failed",
     "worker_start",
@@ -429,3 +441,17 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
 )
 
 KNOWN_EVENT_NAMES = frozenset(KNOWN_EVENT_NAMES_LIST)
+
+# Emitters removed by earlier refactors; the names are kept so historical
+# morpheuswire_pipeline_events rows stay decodable. Deliberately NOT in
+# KNOWN_EVENT_NAMES -- anything that wants to emit one of these again has to
+# re-register it above, which is how the catalog stays honest about what the
+# product actually emits today.
+RETIRED_EVENT_NAMES: tuple[str, ...] = (
+    "hosted_stage2_transaction_committed",
+    "hosted_stage2_transaction_failed",
+    "trial_credit_grant_failed",
+    "worker_stage2_reference_auto_chain_failed",
+    "worker_stage2_reference_auto_chained",
+    "worker_stage2_soft_entity_stamp_failed",
+)

@@ -22,6 +22,8 @@ from pipeline.graph.v5.models import (
     VideoClipNode,
     stamp_content_hash,
 )
+from pipeline.storyatom.production_state import load_production_state
+from pipeline.storyatom.production_state import empty_state, save_production_state
 from web.sidecar_asset_overlay import (
     ASSET_KINDS_FOR_GRAPH_OVERLAY,
     overlay_asset_index_onto_local_graph,
@@ -70,6 +72,15 @@ def _write_graph_v5(project_dir: Path, graph: NarrativeGraphV5) -> Path:
     return graph_path
 
 
+def _write_story_atom(project_dir: Path, nodes: list[dict[str, Any]]) -> None:
+    graph_dir = project_dir / "story_atom" / "sw_test" / "graph"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    (graph_dir / "project_graph.json").write_text(
+        json.dumps({"schema": "storyatom.graph/v1.5", "nodes": nodes}),
+        encoding="utf-8",
+    )
+
+
 def _log_recorder(events: list[tuple[int, str, dict[str, Any]]]):
     def _record(_logger: logging.Logger, level: int, event: str, **fields: Any) -> None:
         events.append((level, event, fields))
@@ -84,6 +95,117 @@ def test_parse_logical_path_for_overlay_maps_canonical_media_paths() -> None:
     assert parse_logical_path_for_overlay("locations/primary/loc_roof.png") == ("locations", "loc_roof")
     assert parse_logical_path_for_overlay("props/generated/prop_radio.png") == ("props", "prop_radio")
     assert parse_logical_path_for_overlay("video/export/final.mp4") is None
+
+
+@pytest.mark.asyncio
+async def test_story_atom_overlay_adopts_legacy_media_without_wiping_other_rows(
+    tmp_path: Path,
+) -> None:
+    project_id = "project_sa"
+    project_dir = tmp_path / project_id
+    _write_story_atom(
+        project_dir,
+        [
+            {"cid": "frame_scene_0001_0001", "fields": {"composition": "shore"}},
+            {
+                "cid": "image_frame_scene_0001_0001",
+                "fields": {"of": "frame_scene_0001_0001", "prompt": "shore at dawn"},
+            },
+            {
+                "cid": "video_frame_scene_0001_0001",
+                "fields": {"of": "frame_scene_0001_0001", "prompt": "slow push"},
+            },
+        ],
+    )
+    image = project_dir / "frames/composed/frame_beat_01_frame_scene_0001_0001_gen.png"
+    clip = project_dir / "video/clips/frame_beat_01_frame_scene_0001_0001.mp4"
+    image.parent.mkdir(parents=True, exist_ok=True)
+    clip.parent.mkdir(parents=True, exist_ok=True)
+    image.write_bytes(b"image")
+    clip.write_bytes(b"video")
+    state = empty_state()
+    state["artifacts"]["cast_keeper"] = {
+        "kind": "cast",
+        "image_artifact_id": "cast/composites/cast_keeper_ref.png",
+    }
+    save_production_state(project_dir, state)
+    persistence = FakeAssetPersistence([])
+
+    await overlay_asset_index_onto_local_graph(project_id, persistence, tmp_path)
+
+    production = load_production_state(project_dir)
+    assert "cast_keeper" in production["artifacts"]
+    assert production["artifacts"]["frame_scene_0001_0001"]["image_artifact_id"].endswith(
+        "frame_beat_01_frame_scene_0001_0001_gen.png"
+    )
+    assert production["artifacts"]["video_frame_scene_0001_0001"]["video_artifact_id"].endswith(
+        "frame_beat_01_frame_scene_0001_0001.mp4"
+    )
+    assert production["meta"]["legacy_media_adoption_v1"] == {
+        "pictures": 1,
+        "clips": 1,
+    }
+
+
+@pytest.mark.asyncio
+async def test_story_atom_overlay_maps_storage_only_legacy_names_to_native_cids(
+    tmp_path: Path,
+) -> None:
+    """A web pod must surface paid media without hydrating the large files."""
+    project_id = "project_sa_storage"
+    project_dir = tmp_path / project_id
+    native_cid = "frame_scene_0001_0001"
+    _write_story_atom(
+        project_dir,
+        [
+            {"cid": native_cid, "fields": {"composition": "shore"}},
+            {"cid": f"image_{native_cid}", "fields": {"of": native_cid, "prompt": "shore"}},
+            {"cid": f"video_{native_cid}", "fields": {"of": native_cid, "prompt": "push"}},
+        ],
+    )
+    translated = "frame_beat_scene_0001_01_frame_scene_0001_0001"
+    rows = [
+        {
+            "asset_kind": "frame_image",
+            "logical_path": f"frames/composed/{translated}_gen.png",
+            "storage_bucket": "project-assets",
+            "storage_object_path": f"{project_id}/frames/composed/{translated}_gen.png",
+        },
+        # The DB's collation can return working files before the final clip.
+        # Neither may become the timeline artifact.
+        {
+            "asset_kind": "video_clip",
+            "logical_path": f"video/clips/{translated}_extended_continuation_only.mp4",
+            "storage_bucket": "project-assets",
+            "storage_object_path": f"{project_id}/video/clips/{translated}_extended_continuation_only.mp4",
+        },
+        {
+            "asset_kind": "video_clip",
+            "logical_path": f"video/clips/{translated}_extended.concat.txt",
+            "storage_bucket": "project-assets",
+            "storage_object_path": f"{project_id}/video/clips/{translated}_extended.concat.txt",
+        },
+        {
+            "asset_kind": "video_clip",
+            "logical_path": f"video/clips/{translated}.mp4",
+            "storage_bucket": "project-assets",
+            "storage_object_path": f"{project_id}/video/clips/{translated}.mp4",
+        },
+    ]
+
+    await overlay_asset_index_onto_local_graph(
+        project_id,
+        FakeAssetPersistence(rows),
+        tmp_path,
+    )
+
+    production = load_production_state(project_dir)
+    assert production["artifacts"][native_cid]["image_artifact_id"] == rows[0]["logical_path"]
+    assert production["artifacts"][native_cid]["storage_object_path"] == rows[0]["storage_object_path"]
+    assert production["artifacts"][f"video_{native_cid}"]["video_artifact_id"] == rows[3]["logical_path"]
+    assert production["artifacts"][f"video_{native_cid}"]["storage_object_path"] == rows[3]["storage_object_path"]
+    assert translated not in production["artifacts"]
+    assert f"video_{translated}" not in production["artifacts"]
 
 
 @pytest.mark.asyncio
@@ -148,7 +270,16 @@ async def test_overlay_asset_index_patches_graph_storage_fields(tmp_path: Path) 
     assert graph["props"]["prop_radio"]["storage_object_path"] == "objects/prop_radio.png"
     assert persistence.list_calls == [(project_id, list(ASSET_KINDS_FOR_GRAPH_OVERLAY))]
     assert persistence.upserted == [(project_dir, "asset_index_overlay")]
-    assert persistence.synced == [(project_dir, "graph/narrative_graph.json", graph_path)]
+    production_path = project_dir / "graph" / "production_state.json"
+    production = load_production_state(project_dir)
+    assert production["artifacts"]["f_001"]["storage_object_path"] == "objects/f_001.png"
+    assert production["artifacts"]["video_f_001"]["video_artifact_id"] == (
+        "video/clips/f_001.mp4"
+    )
+    assert persistence.synced == [
+        (project_dir, "graph/production_state.json", production_path),
+        (project_dir, "graph/narrative_graph.json", graph_path),
+    ]
     assert any(event == "asset_index_overlay_iteration_summary" and fields["changed"] for _, event, fields in events)
 
 
@@ -285,7 +416,25 @@ async def test_overlay_asset_index_restores_direct_graph_v5_artifact_stamps(
         NarrativeGraphV5.model_validate(graph)
     ).content_hash == graph["content_hash"]
     assert persistence.upserted == [(project_dir, "asset_index_overlay")]
+    production_path = project_dir / "graph" / "production_state.json"
+    production = load_production_state(project_dir)
+    assert production["artifacts"]["cast_ava"]["storage_object_path"].endswith(
+        "cast_ava_ref.png"
+    )
+    assert production["artifacts"]["adult"]["storage_object_path"].endswith(
+        "cast_ava_adult_ref.png"
+    )
+    assert production["artifacts"]["state_ready"]["storage_object_path"].endswith(
+        "cast_ava_adult_state_ready.png"
+    )
+    assert production["artifacts"]["f_001"]["storage_object_path"].endswith(
+        "f_001_gen.png"
+    )
+    assert production["artifacts"]["video_f_001"]["video_artifact_id"] == (
+        "video/clips/f_001.mp4"
+    )
     assert persistence.synced == [
+        (project_dir, "graph/production_state.json", production_path),
         (project_dir, "graph/narrative_graph.v5.json", graph_path)
     ]
     assert any(

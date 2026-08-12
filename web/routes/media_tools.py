@@ -95,6 +95,9 @@ from pipeline.agent.skills.media_tools.reframe_media import (
     run_reframe_media,
 )
 from pipeline.ensemble.edit_presets import preset_catalogue, preset_template, render_preset
+from pipeline.storyatom.agent_edit import is_story_atom_project
+from pipeline.storyatom.graph_handle import open_story_atom_graph
+from pipeline.storyatom.production_state import artifact_rel
 from web.media_tools_service import (
     get_assets_persistence,
     list_revision_events,
@@ -361,22 +364,46 @@ async def _active_reference_rel_paths(project_dir: Path, frame_id: str) -> list[
     else:
         rels.append(head_rel)
 
-    try:
-        raw_graph = load_graph(project_dir)
-        if not raw_graph:
-            paths: list[Path] = []
-        else:
-            graph = NarrativeGraph.model_validate(raw_graph)
-            refs = ReferenceImageCollector(graph, project_dir).get_frame_references(frame_id)
-            paths = []
-            if refs.previous_frame:
-                paths.append(refs.previous_frame)
-            paths.extend(refs.cast_composites)
-            if refs.location_primary:
-                paths.append(refs.location_primary)
-            paths.extend(refs.props)
-    except Exception:  # noqa: bare-except-ok
+    story_atom = open_story_atom_graph(project_dir)
+    if story_atom.ready:
+        picture = next(
+            (item for item in story_atom.pictures() if item.cid == frame_id),
+            None,
+        )
         paths = []
+        if picture is not None:
+            refs = story_atom.frame_reference_ids(picture)
+            cids: list[str] = []
+            for cast in refs.get("cast") or []:
+                if isinstance(cast, dict):
+                    cids.extend(
+                        str(cast.get(key) or "").strip()
+                        for key in ("state_id", "age_id", "cast_id")
+                    )
+            cids.extend(str(item or "").strip() for item in refs.get("props") or [])
+            cids.extend(str(item or "").strip() for item in refs.get("prop_modes") or [])
+            cids.append(str(refs.get("location") or "").strip())
+            for cid in dict.fromkeys(item for item in cids if item):
+                rel = artifact_rel(story_atom.production, cid, "image")
+                if rel:
+                    paths.append(project_dir / rel)
+    else:
+        try:
+            raw_graph = load_graph(project_dir)
+            if not raw_graph:
+                paths = []
+            else:
+                graph = NarrativeGraph.model_validate(raw_graph)
+                refs = ReferenceImageCollector(graph, project_dir).get_frame_references(frame_id)
+                paths = []
+                if refs.previous_frame:
+                    paths.append(refs.previous_frame)
+                paths.extend(refs.cast_composites)
+                if refs.location_primary:
+                    paths.append(refs.location_primary)
+                paths.extend(refs.props)
+        except Exception:  # noqa: bare-except-ok
+            paths = []
 
     for path in paths:
         try:
@@ -730,6 +757,8 @@ class ReframeMediaRequest(BaseModel):
 
 def _direct_graph_model(project_dir: Path):
     """Validated NarrativeGraphV5 for direct projects, else None."""
+    if is_story_atom_project(project_dir):
+        return None
     payload = load_graph_v5(project_dir)
     if not is_direct_graph(payload):
         return None
@@ -748,9 +777,33 @@ def _edit_preset_payloads(project_dir: Path, frame_id: str | None) -> list[dict[
     the requested frame; text-difference/outpaint presets ship the template
     for the client to prefill. Chips are prefills — free text stays primary.
     """
-    graph = _direct_graph_model(project_dir)
     entities: list[dict[str, str]] = []
-    if graph is not None and frame_id:
+    story_atom = open_story_atom_graph(project_dir)
+    if story_atom.ready and frame_id:
+        picture = next((item for item in story_atom.pictures() if item.cid == frame_id), None)
+        if picture is not None:
+            refs = story_atom.frame_reference_ids(picture)
+            entity_ids: list[str] = []
+            for cast in refs.get("cast") or []:
+                if isinstance(cast, dict):
+                    entity_ids.append(str(cast.get("cast_id") or ""))
+            entity_ids.extend(str(item or "") for item in refs.get("props") or [])
+            entity_ids.append(str(refs.get("location") or ""))
+            for entity_id in dict.fromkeys(item for item in entity_ids if item):
+                node = story_atom.node(entity_id) or {}
+                name = str(node.get("name") or node.get("title") or entity_id)
+                prior = str(
+                    node.get("description")
+                    or node.get("appearance")
+                    or node.get("station")
+                    or name
+                )
+                entities.append(
+                    {"entity_id": entity_id, "entity_name": name, "prior_description": prior}
+                )
+    else:
+        graph = _direct_graph_model(project_dir)
+    if not story_atom.ready and graph is not None and frame_id:
         frame = next((item for item in graph.frames if item.frame_id == frame_id), None)
         if frame is not None:
             by_id: dict[str, tuple[str, str]] = {}

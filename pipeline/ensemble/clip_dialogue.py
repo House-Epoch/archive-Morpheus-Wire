@@ -14,7 +14,7 @@ dependency contexts those helpers take: ``phase_6_video`` builds them from its
 module-global run config, which the ensemble never initializes. So this module
 builds the same contexts from a project directory, and adds the one policy the
 runtime needs on top — a clip that cannot be verified is left exactly as it
-rendered.
+rendered and is explicitly reported as unverified, never as dialogue-complete.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 from media.ffmpeg_runner import run_ffmpeg, run_ffprobe
 from pipeline import (
@@ -195,6 +195,8 @@ def complete_clip_dialogue(
     *,
     project_dir: Path,
     motion_prompt: str = "",
+    extension_prompts: Sequence[str] = (),
+    extension_durations: Sequence[float] = (),
     clip_seconds: float | None = None,
     context: DialogueExtensionContext | None = None,
     log: Callable[..., None] = _default_log,
@@ -202,16 +204,17 @@ def complete_clip_dialogue(
 ) -> ClipDialogueOutcome:
     """Check a rendered clip's spoken dialogue and extend it when it fell short.
 
-    Advisory by contract: this never raises and never reports the render as
-    failed. Transcription is the only evidence of what was actually spoken, so
-    without it the pass stands down rather than re-prompting dialogue that may
-    already be in the clip (duplicated audio is worse than a short take).
+    This never raises. Transcription is the only evidence of what was actually
+    spoken, so without it the pass stands down rather than re-prompting
+    dialogue that may already be in the clip (duplicated audio is worse than a
+    short take). The outcome remains ``unverified``/``incomplete`` so callers
+    cannot mistake a usable video file for a completed spoken performance.
     """
     if not whisper_check.clean_dialogue_for_tracking(dialogue_text):
         return ClipDialogueOutcome("skipped:no_dialogue", clip_path)
     if not whisper_check.dialogue_transcription_can_track(dry_run=dry_run):
         log(f"  {frame_id}: dialogue check skipped — transcription unavailable")
-        return ClipDialogueOutcome("skipped:transcription_unavailable", clip_path)
+        return ClipDialogueOutcome("unverified", clip_path, detail="transcription unavailable")
     if not clip_path.exists():
         return ClipDialogueOutcome("skipped:missing_clip", clip_path)
 
@@ -224,6 +227,23 @@ def complete_clip_dialogue(
         )
         if not plan:
             return ClipDialogueOutcome("skipped:no_dialogue", clip_path)
+        authored_extensions = [
+            str(prompt).strip()
+            for prompt in extension_prompts
+            if str(prompt).strip()
+        ]
+        if authored_extensions:
+            plan["extension_prompts"] = authored_extensions
+        authored_durations: list[float] = []
+        for duration in extension_durations:
+            try:
+                seconds = float(duration)
+            except (TypeError, ValueError):
+                continue
+            if seconds > 0:
+                authored_durations.append(min(10.0, seconds))
+        if authored_durations:
+            plan["extension_durations"] = authored_durations
 
         base = context or build_dialogue_extension_context(project_dir, log=log)
         out_path = clip_path.with_name(f"{clip_path.stem}_extended{clip_path.suffix}")
@@ -276,6 +296,21 @@ def complete_clip_dialogue(
             clip_path,
             segments=segments,
             detail=str(getattr(result, "stderr", "") or "").strip()[:300],
+        )
+    if result is not None and getattr(result, "dialogue_complete", None) is False:
+        stop_reason = str(getattr(result, "dialogue_stop_reason", "") or "").strip()
+        completion = getattr(result, "dialogue_completion", None)
+        status = str(completion.get("status") or "") if isinstance(completion, dict) else ""
+        detail = ": ".join(part for part in (stop_reason, status) if part)
+        log(
+            f"  {frame_id}: dialogue remains incomplete after {segments} extension "
+            f"segment(s) — keeping the rendered clip"
+        )
+        return ClipDialogueOutcome(
+            "incomplete",
+            clip_path,
+            segments=segments,
+            detail=detail or "final transcript did not cover authored dialogue",
         )
     if not segments:
         return ClipDialogueOutcome("complete", clip_path)

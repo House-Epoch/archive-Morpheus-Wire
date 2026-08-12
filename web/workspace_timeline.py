@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from pipeline.storyatom.production_state import get_artifact, load_production_state
 from web.workspace_assets import project_file_url as _project_file_url
 from web.workspace_assets import project_thumbnail_url as _project_thumbnail_url
 from web.workspace_media import (
@@ -17,6 +18,177 @@ from web.workspace_media import (
 from web.workspace_graph_data import load_workspace_graph_data as _load_graph_data
 from web.workspace_state import load_json, load_timeline_overrides
 from web.workspace_utils import _graph_registry, _safe_float
+
+
+def _surface_rows(
+    surface: dict[str, Any] | None,
+    socket_id: str,
+) -> list[dict[str, Any]]:
+    value = ((surface or {}).get("values") or {}).get(socket_id)
+    return [
+        item
+        for item in value or []
+        if isinstance(item, dict)
+    ] if isinstance(value, list) else []
+
+
+def _socket_ids(value: Any, *keys: str) -> list[str]:
+    values = value if isinstance(value, list) else ([value] if value not in (None, "") else [])
+    out: list[str] = []
+    for item in values:
+        if isinstance(item, dict):
+            text = next(
+                (
+                    str(item.get(key) or "").strip()
+                    for key in keys
+                    if str(item.get(key) or "").strip()
+                ),
+                "",
+            )
+        else:
+            text = str(item or "").strip()
+        if text and text not in out:
+            out.append(text)
+    return out
+
+
+def _materialized_socket_frames(
+    project_dir: Path,
+    media_surface: dict[str, Any],
+    script_surface: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Story Atom picture sockets + Morpheus production rows for Studio."""
+    production = load_production_state(project_dir)
+    images: dict[str, dict[str, Any]] = {}
+    for item in _surface_rows(media_surface, "media.images"):
+        cid = str(item.get("id") or "").strip()
+        picture = str(item.get("of") or "").strip()
+        if not picture and cid.startswith("image_"):
+            picture = cid[len("image_") :]
+        if picture:
+            images[picture] = item
+    videos: dict[str, dict[str, Any]] = {}
+    for item in _surface_rows(media_surface, "media.videos"):
+        cid = str(item.get("id") or "").strip()
+        picture = str(item.get("of") or "").strip()
+        if not picture and cid.startswith("video_"):
+            picture = cid[len("video_") :]
+        if picture:
+            videos[picture] = item
+
+    scenes = {
+        str(item.get("id") or ""): item
+        for item in _surface_rows(script_surface, "script.scenes")
+    }
+    beats = {
+        str(item.get("id") or ""): item
+        for item in _surface_rows(script_surface, "script.beats")
+    }
+
+    materialized: list[dict[str, Any]] = []
+    pictures = [
+        *_surface_rows(media_surface, "media.frames"),
+        *_surface_rows(media_surface, "media.panels"),
+    ]
+    for index, item in enumerate(pictures, start=1):
+        frame_id = str(item.get("id") or "").strip()
+        if not frame_id:
+            continue
+        image_row = get_artifact(production, frame_id)
+        video_row = get_artifact(production, f"video_{frame_id}")
+        if not video_row.get("video_artifact_id"):
+            candidate = get_artifact(production, frame_id)
+            if candidate.get("video_artifact_id"):
+                video_row = candidate
+        image_leaf = images.get(frame_id) or {}
+        video_leaf = videos.get(frame_id) or {}
+        beat_id = str(
+            item.get("beat_id")
+            or (
+                item.get("evt_id")
+                if str(item.get("evt_id") or "").startswith("beat_")
+                else ""
+            )
+            or ""
+        ).strip()
+        beat = beats.get(beat_id) or {}
+        scene_id = str(
+            item.get("scene_id")
+            or beat.get("scene_id")
+            or (
+                item.get("of")
+                if str(item.get("of") or "").startswith("scene_")
+                else ""
+            )
+            or ""
+        ).strip()
+        scene = scenes.get(scene_id) or {}
+        camera = item.get("camera") if isinstance(item.get("camera"), dict) else {}
+        subjects = _socket_ids(item.get("subjects"), "cast_id", "prop_id", "id", "cid")
+        dialogue_ids = _socket_ids(item.get("dialogue"), "dialogue_id", "id", "cid")
+        location_ids = _socket_ids(item.get("location"), "location_id", "id", "cid")
+        sequence = item.get("delivery_order")
+        try:
+            sequence_index = int(sequence) if sequence is not None else index
+        except (TypeError, ValueError):
+            sequence_index = index
+        materialized.append(
+            {
+                "frameId": frame_id,
+                "sceneId": scene_id,
+                "beatId": beat_id,
+                "sceneOrdinal": scene.get("number") or scene.get("ordinal") or 0,
+                "beatOrdinal": beat.get("ordinal") or beat.get("number") or 0,
+                "cameraOrdinal": index,
+                "cameraRole": item.get("camera_role") or camera.get("role") or "",
+                "cameraAngle": item.get("camera_angle") or camera.get("angle") or "",
+                "cameraFocus": item.get("camera_focus") or camera.get("focus") or "",
+                "sequenceIndex": sequence_index,
+                "castIds": [
+                    value
+                    for value in subjects
+                    if value.startswith(("cast_", "crd_", "xtra_"))
+                ],
+                "propIds": [
+                    value
+                    for value in subjects
+                    if value.startswith("prop_")
+                ],
+                "locationId": next(
+                    (value for value in location_ids if value.startswith("loc_")),
+                    "",
+                ),
+                "sublocationId": next(
+                    (value for value in location_ids if value.startswith("subloc_")),
+                    "",
+                ),
+                "narrativeBeat": item.get("composition") or "",
+                "suggestedDuration": item.get("suggested_duration") or 5,
+                "dialogueIds": dialogue_ids,
+                "dialogueRef": dialogue_ids[0] if dialogue_ids else None,
+                "shotDescription": (
+                    image_leaf.get("prompt")
+                    or item.get("shot_description")
+                    or item.get("composition")
+                    or ""
+                ),
+                "generatedImagePath": image_row.get("image_artifact_id") or "",
+                "videoPath": video_row.get("video_artifact_id") or "",
+                "storage_object_path": image_row.get("storage_object_path") or "",
+                "storage_bucket": image_row.get("storage_bucket") or "",
+                "video_storage_object_path": video_row.get("storage_object_path") or "",
+                "video_storage_bucket": video_row.get("storage_bucket") or "",
+                "castBlocking": item.get("cast_blocking") or [],
+                "propBlocking": item.get("prop_blocking") or [],
+                "timeOfDay": item.get("time_of_day") or "",
+                "videoPrompt": (
+                    video_leaf.get("video_prompt")
+                    or video_leaf.get("prompt")
+                    or ""
+                ),
+            }
+        )
+    return materialized
 
 
 def _sequence_for_frame(frame: dict[str, Any], fallback: int) -> int:
@@ -220,15 +392,85 @@ def _frame_qc_summary(frame: Any) -> dict[str, Any]:
     }
 
 
-def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
-    graph = _load_graph_data(project_dir)
+#: Authored frame fields that are structure rather than content — already
+#: carried as their own keys on the card, or meaningless to a reader.
+_STORY_ATOM_FRAME_SKIP = frozenset({"cid", "id", "tags"})
+
+
+def _story_atom_frame_details(project_dir: Path) -> dict[str, dict[str, Any]]:
+    """Every authored field of every frame/panel, keyed by its Story Atom cid.
+
+    The card used to show the composition and nothing else: `cameraAngle`,
+    `cameraFocus`, `castBlocking`, `propBlocking` and `timeOfDay` all read the
+    translated record and all came back empty, while Story Atom held `shot`,
+    `view`, `focus`, `subjects`, `props`, `position` (the staging), `bearing`
+    (which way the camera faces and why), `light`, `weather`, `sound`,
+    `palette_roles` and `motion_phase`.
+
+    Everything that goes into the picture should be visible beside it, so this
+    hands the whole authored node over rather than a chosen subset — a field
+    Story Atom adds later reaches the card without anyone re-listing it here.
+    The rehydrated `*_display` companions are dropped: they repeat ids that are
+    already present, in human words, and showing both reads as two facts.
+    """
+    try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        sa = open_story_atom_graph(project_dir)
+        if not sa.ready:
+            return {}
+        details: dict[str, dict[str, Any]] = {}
+        for unit in sa.pictures():
+            fields = {
+                key: value
+                for key, value in (unit.fields or {}).items()
+                if not str(key).endswith("_display") and key not in _STORY_ATOM_FRAME_SKIP
+            }
+            if not fields:
+                continue
+            # The authored node states its cast as one phrase ("cast_keeper at
+            # age_keeper_adult") and a comic states it in a different field
+            # again. Resolving it here means the card shows who is in the shot
+            # and which state they are in -- the thing that actually picks the
+            # reference image -- instead of a string the reader has to parse.
+            fields["references"] = sa.frame_reference_ids(unit)
+            # What the renderer is actually sent. Everything above is why this
+            # says what it says, so showing the reasons without the result
+            # leaves the one line that matters off the card.
+            if unit.image_prompt:
+                fields["image_prompt"] = unit.image_prompt
+            if unit.video_prompt:
+                fields["video_prompt"] = unit.video_prompt
+            details[unit.cid] = fields
+        return details
+    except Exception:  # noqa: BLE001 - a card detail must never blank the tab
+        logger.warning("story_atom_frame_details_failed dir=%s", project_dir, exc_info=True)
+        return {}
+
+
+def _build_timeline_frames(
+    project_dir: Path,
+    manifest: dict[str, Any],
+    *,
+    media_surface: dict[str, Any] | None = None,
+    script_surface: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    sockets_ready = bool((media_surface or {}).get("ready"))
+    graph = {} if sockets_ready else _load_graph_data(project_dir)
     overrides = load_timeline_overrides(project_dir)
     hidden_ids = set(str(item) for item in overrides.get("hiddenFrameIds") or [])
     frame_overrides = overrides.get("frameOverrides") or {}
+    source_frames = (
+        _materialized_socket_frames(project_dir, media_surface or {}, script_surface)
+        if sockets_ready
+        else _materialized_manifest_frames(manifest, graph)
+    )
     frames = sorted(
-        _materialized_manifest_frames(manifest, graph),
+        source_frames,
         key=lambda item: _sequence_for_frame(item, 10**9),
     )
+
+    story_atom_by_cid = _story_atom_frame_details(project_dir)
 
     timeline: list[dict[str, Any]] = []
     base_by_id: dict[str, dict[str, Any]] = {}
@@ -265,6 +507,12 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
             declared_from_graph or canonical_image,
             storage_object_path=storage_hint,
         )
+        if image_ready_rel:
+            # The production overlay is authoritative when a retired renderer
+            # named the file with its translated id. Keep the inspect/download
+            # path aligned with the URL instead of exposing a nonexistent
+            # canonical guess beside a working image.
+            image_display_rel = image_ready_rel
         # Local worker cache or freshly hydrated PNG: treat as ready even when
         # the graph stamp has not yet been re-hydrated onto this web pod.
         if not image_ready_rel and image_display_rel:
@@ -314,9 +562,35 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
             ),
             "cameraAngle": frame.get("cameraAngle") or frame.get("camera_angle") or frame.get("cameraRole") or "",
             "cameraFocus": frame.get("cameraFocus") or frame.get("camera_focus") or "",
-            "castBlocking": frame.get("castBlocking") or frame.get("cast_blocking") or frame.get("cast_visible") or [],
-            "propBlocking": frame.get("propBlocking") or frame.get("prop_blocking") or frame.get("prop_visible") or [],
-            "timeOfDay": frame.get("timeOfDay") or frame.get("time_of_day") or frame.get("time_of_day_note") or "",
+            "castBlocking": (
+                frame.get("castBlocking")
+                or frame.get("cast_blocking")
+                or frame.get("cast_visible")
+                # Story Atom names who is in the shot AND the age band they are
+                # in there ("cast_keeper at age_keeper_adult"), which is the tag
+                # the card is meant to show. The translated record carried none
+                # of it, so every frame reported an empty cast.
+                or (story_atom_by_cid.get(str(frame_id)) or {}).get("subjects")
+                or []
+            ),
+            "propBlocking": (
+                frame.get("propBlocking")
+                or frame.get("prop_blocking")
+                or frame.get("prop_visible")
+                or (story_atom_by_cid.get(str(frame_id)) or {}).get("props")
+                or []
+            ),
+            "timeOfDay": (
+                frame.get("timeOfDay")
+                or frame.get("time_of_day")
+                or frame.get("time_of_day_note")
+                or str(((story_atom_by_cid.get(str(frame_id)) or {}).get("light") or {}).get("hour") or "")
+            ),
+            # Everything else the shot was written from, verbatim: shot, view,
+            # angle, focus, staging, bearing, light, weather, sound, palette and
+            # motion phase. The card renders the prompt's whole provenance
+            # rather than the one line that happened to be mapped.
+            "storyAtom": story_atom_by_cid.get(str(frame_id)) or {},
             "status": "complete" if image_ready_rel else "pending",
             "duration": max(2, min(10, base_duration)),
             "dialogueId": dialogue_id,
@@ -361,11 +635,21 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
     for frame in timeline:
         beat_id = str(frame.get("beatId") or "").strip()
         if not beat_id:
+            # Story Atom names the beat on the frame's event: an `evt_id` of
+            # `evt_beat_scene_0001_0001_0001` is event 1 of `beat_scene_0001_0001`.
+            # Without reading it, every frame fell to a synthetic
+            # `legacy_beat_<scene>_NN` of its own — so a 34-frame film reported
+            # 34 beats of one frame each, hero selection had nothing to choose
+            # between, and beat-ordered display numbering could not group.
+            beat_id = _beat_id_from_event(
+                (frame.get("storyAtom") or {}).get("evt_id")
+            )
+        if not beat_id:
             scene_key = str(frame.get("sceneId") or "unknown").strip() or "unknown"
             scene_index = legacy_counts.get(scene_key, 0)
             legacy_counts[scene_key] = scene_index + 1
             beat_id = f"legacy_beat_{scene_key}_{scene_index + 1:02d}"
-            frame["beatId"] = beat_id
+        frame["beatId"] = beat_id
         grouped.setdefault(beat_id, []).append(frame)
     for beat_id, beat_frames in grouped.items():
         beat_frames.sort(key=lambda item: int(item.get("sequence") or 0))
@@ -377,9 +661,77 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
         for item in beat_frames:
             item["isHero"] = item.get("id") == selected_id
 
+    _assign_display_numbers(timeline, grouped)
+
     _annotate_timeline_video_pushes(timeline)
 
     return timeline
+
+
+def _beat_id_from_event(evt_id: Any) -> str:
+    """The beat an event belongs to: `evt_beat_scene_0001_0001_0001` → `beat_scene_0001_0001`.
+
+    Story Atom hangs a frame off its event, and the event id carries its beat as
+    a prefix with the event's own ordinal on the end. Returns "" for anything
+    that is not shaped like an event id rather than guessing, so the caller can
+    fall back rather than group frames under a beat that does not exist.
+    """
+    text = str(evt_id or "").strip()
+    if not text.startswith("evt_beat_"):
+        return ""
+    parts = text[len("evt_") :].rsplit("_", 1)
+    return parts[0] if len(parts) == 2 and parts[1].isdigit() else ""
+
+
+def _assign_display_numbers(
+    timeline: list[dict[str, Any]], grouped: dict[str, list[dict[str, Any]]]
+) -> None:
+    """Friendly, linear frame numbers — a display translation, nothing more.
+
+    A reader should be able to say "frame 7" and be understood. What they have
+    instead is ``frame_beat_scene_0001_01_frame_scene_0001_0003``, which is
+    precise, load-bearing for editing, and unusable in a sentence.
+
+    So: number the frames 1..N in beat order — beat 1's frames first, then beat
+    2's continuing from where those left off — and hand back the beat number and
+    the position within it alongside. Nothing here renames or reorders anything.
+    The cid stays the id, ``sequence`` stays the timeline position, ``beatId``
+    stays the container, and every edit, hero choice and render still keys on
+    those. Only the labels are new, which is why a project can gain a frame in
+    the middle and renumber the display without a single stored reference
+    moving.
+    """
+    # Beats in story order, not first-appearance order. The authored sequence
+    # walked ACROSS scenes -- scene 1 frame 1, scene 2 frame 1, scene 3 frame 1,
+    # then back to scene 1 frame 2 -- so a viewer scrubbing the timeline moved
+    # between four places and back rather than through one. `beat_scene_0001_0002`
+    # sorts after `beat_scene_0001_0001` and before `beat_scene_0002_0001`, which
+    # is the order the story is read in.
+    seen_beats = sorted({str(frame.get("beatId") or "") for frame in timeline if frame.get("beatId")})
+
+    ordered: list[dict[str, Any]] = []
+    number = 0
+    for beat_number, beat_id in enumerate(seen_beats, start=1):
+        for position, frame in enumerate(grouped.get(beat_id) or [], start=1):
+            number += 1
+            ordered.append(frame)
+            frame["displayNumber"] = number
+            frame["displayLabel"] = f"Frame {number}"
+            frame["beatNumber"] = beat_number
+            frame["beatLabel"] = f"Beat {beat_number}"
+            frame["frameInBeat"] = position
+            frame["frameInBeatLabel"] = f"Beat {beat_number} · Frame {position}"
+
+    # Reorder the timeline itself to match, and renumber `sequence` with it, so
+    # the list a reader scrolls is the order the story plays. Frames the beat
+    # pass could not place (no beat id at all) keep their original position at
+    # the end rather than being dropped.
+    if ordered:
+        placed = {id(frame) for frame in ordered}
+        ordered.extend(frame for frame in timeline if id(frame) not in placed)
+        timeline[:] = ordered
+        for index, frame in enumerate(timeline, start=1):
+            frame["sequence"] = index
 
 
 def _build_beat_frame_sets(timeline: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -426,13 +778,30 @@ def _build_beat_frame_sets(timeline: list[dict[str, Any]]) -> list[dict[str, Any
     return result
 
 
-def _build_storyboard_frames(project_dir: Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
-    graph = _load_graph_data(project_dir)
-    frames = _build_timeline_frames(project_dir, manifest)
+def _build_storyboard_frames(
+    project_dir: Path,
+    manifest: dict[str, Any],
+    *,
+    media_surface: dict[str, Any] | None = None,
+    script_surface: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    sockets_ready = bool((media_surface or {}).get("ready"))
+    graph = {} if sockets_ready else _load_graph_data(project_dir)
+    frames = _build_timeline_frames(
+        project_dir,
+        manifest,
+        media_surface=media_surface,
+        script_surface=script_surface,
+    )
+    source_frames = (
+        _materialized_socket_frames(project_dir, media_surface or {}, script_surface)
+        if sockets_ready
+        else _materialized_manifest_frames(manifest, graph)
+    )
     storyboard: list[dict[str, Any]] = []
     manifest_frames = {
         frame.get("frameId"): frame
-        for frame in _materialized_manifest_frames(manifest, graph)
+        for frame in source_frames
         if isinstance(frame, dict) and frame.get("frameId")
     }
     for frame in frames:
@@ -462,6 +831,12 @@ def _build_storyboard_frames(project_dir: Path, manifest: dict[str, Any]) -> lis
                 # surface. Keep the card label semantic and leave shot detail
                 # in the prompt text for the prompt/image toggle.
                 "shotType": ("expanded" if frame.get("isExpanded") else "frame").title(),
+                # The Frames tab renders these records, not the timeline ones,
+                # so the authored detail has to travel with them too. It was
+                # only ever attached to the timeline frame, which is why the
+                # frame card kept showing one composition line while the whole
+                # node sat in a payload the card never read.
+                "storyAtom": frame.get("storyAtom") or {},
                 "imageUrl": frame["imageUrl"],
                 "thumbnailUrl": frame.get("thumbnailUrl"),
                 "status": "approved" if frame.get("status") == "complete" else "pending",
@@ -470,7 +845,11 @@ def _build_storyboard_frames(project_dir: Path, manifest: dict[str, Any]) -> lis
     return storyboard
 
 
-def _build_comic_pages(project_dir: Path) -> list[dict[str, Any]]:
+def _build_comic_pages(
+    project_dir: Path,
+    *,
+    media_surface: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     """Rendered comic pages in reading order, for the studio Pages tab.
 
     Comic is a first-class scope end to end -- comic_page_render_set plans the
@@ -481,6 +860,78 @@ def _build_comic_pages(project_dir: Path) -> list[dict[str, Any]]:
     reads timelineFrames[].videoUrl, which a comic-only project never
     populates because it renders no clips.
     """
+    if (media_surface or {}).get("ready"):
+        production = load_production_state(project_dir)
+        pages = _surface_rows(media_surface, "media.pages")
+        try:
+            from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+            story_atom = open_story_atom_graph(project_dir)
+            if not story_atom.ready:
+                story_atom = None
+        except Exception:  # noqa: BLE001 - socket rows still render without enrichment
+            story_atom = None
+        built: list[dict[str, Any]] = []
+        for index, page in enumerate(
+            sorted(
+                pages,
+                key=lambda item: (
+                    str(item.get("scene_id") or ""),
+                    int(item.get("number") or item.get("ordinal") or 0),
+                    str(item.get("id") or ""),
+                ),
+            ),
+            start=1,
+        ):
+            page_id = str(page.get("id") or f"page_{index:03d}")
+            production_row = get_artifact(production, page_id)
+            rel = str(production_row.get("image_artifact_id") or "").strip()
+            frame_ids = _socket_ids(
+                page.get("panel_ids")
+                or page.get("panels")
+                or page.get("frame_ids")
+                or page.get("frames"),
+                "panel_id",
+                "frame_id",
+                "id",
+                "cid",
+            )
+            panels = story_atom.panels_for_page(page_id) if story_atom is not None else []
+            if not frame_ids:
+                frame_ids = [panel.cid for panel in panels]
+            beat_ids = _socket_ids(
+                page.get("beat_ids") or page.get("beats"),
+                "beat_id",
+                "id",
+                "cid",
+            )
+            if not beat_ids:
+                beat_ids = list(dict.fromkeys(panel.beat_id for panel in panels if panel.beat_id))
+            built.append(
+                {
+                    "id": page_id,
+                    "sceneId": str(page.get("scene_id") or ""),
+                    "number": int(page.get("number") or page.get("ordinal") or index),
+                    "sequence": index,
+                    "frameIds": frame_ids,
+                    "beatIds": beat_ids,
+                    "imageUrl": _project_file_url(project_dir, rel) if rel else None,
+                    "thumbnailUrl": (
+                        _project_thumbnail_url(
+                            project_dir,
+                            rel,
+                            width=240,
+                            height=320,
+                        )
+                        if rel
+                        else None
+                    ),
+                    "imagePath": rel,
+                    "status": str(production_row.get("status") or "pending"),
+                }
+            )
+        return built
+
     from web.workspace_progress_v5 import _page_panel_ids
 
     graph = _load_graph_data(project_dir)

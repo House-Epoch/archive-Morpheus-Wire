@@ -24,7 +24,14 @@ class VideoPreflightRepairJobDependencies:
 
 
 def _is_direct_v5_project(project_dir: Path) -> bool:
-    """True for direct v0.2.1 ensemble projects (graph-v5 is canonical)."""
+    """True when native/compat media planning owns video preflight."""
+    try:
+        from pipeline.storyatom.agent_edit import is_story_atom_project
+
+        if is_story_atom_project(project_dir):
+            return True
+    except Exception:  # noqa: BLE001 - preserve the legacy compatibility check
+        pass
     from web.workspace_graph_v5 import project_is_direct_graph
 
     return project_is_direct_graph(project_dir)

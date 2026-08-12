@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API, { preloadMediaWindow } from '../services/api';
+import { FrameAtomDetails } from './FrameAtomDetails';
 import { MediaImage } from './MediaImage';
 import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 import { OutlineReview } from './OutlineReview';
@@ -39,12 +40,11 @@ import type {
   LocationCardinalDirection,
   LocationDirectionalCell,
   SelectedItem,
-  TabType,
 } from '../types';
 import {
   projectTabsForScopes,
+  isTabInteractive,
   isTabPopulated,
-  isTabUnlocked,
   isReferenceGenerationComplete,
   tabUnlockHint,
   isReferenceUploadCheckpoint,
@@ -346,13 +346,38 @@ export function DetailPanel() {
   // the strip with nothing lit.
   useEffect(() => {
     const available = projectTabsForScopes(currentProject?.projectScopes);
+    const populated = isTabPopulated(activeTab, {
+      projectStatus: currentProject?.status,
+      scopes: currentProject?.projectScopes,
+      skeletonPlan,
+      scriptText,
+      cast: entities.filter((e) => e.type === 'cast' || e.type === 'cast_variant'),
+      locations: entities.filter((e) => e.type === 'location'),
+      props: entities.filter((e) => e.type === 'prop'),
+      storyboardFrames,
+      timelineFrames,
+      comicPages,
+      finalExport: reports?.finalExport ?? null,
+    });
     if (
-      !isTabUnlocked(activeTab, currentProject?.status)
+      !isTabInteractive(activeTab, currentProject?.status, populated)
       || !available.some((tab) => tab.id === activeTab)
     ) {
       setActiveTab('outline');
     }
-  }, [activeTab, currentProject?.projectScopes, currentProject?.status, setActiveTab]);
+  }, [
+    activeTab,
+    comicPages,
+    currentProject?.projectScopes,
+    currentProject?.status,
+    entities,
+    reports?.finalExport,
+    scriptText,
+    setActiveTab,
+    skeletonPlan,
+    storyboardFrames,
+    timelineFrames,
+  ]);
   const selectedTimelineFrame = selectedFrameId
     ? timelineFrames.find((frame) => frame.id === selectedFrameId) ?? null
     : null;
@@ -2467,8 +2492,18 @@ export function DetailPanel() {
                           <span className="storyboard-panel-sequence">#{frame.sequence}</span>
                           <span className="storyboard-panel-shot">{shotLabel}</span>
                         </div>
-                        <p className="storyboard-panel-copy">{promptView ? promptText : frame.description}</p>
-                        {promptView && frame.locationId ? <span className="storyboard-panel-context">{frame.locationId}</span> : null}
+                        {promptView ? (
+                          // The whole authored node, not the one line that used
+                          // to be here. When a frame comes back wrong, the
+                          // reason is in these fields.
+                          <FrameAtomDetails
+                            atom={frame.storyAtom}
+                            fallbackText={promptText}
+                            label={`frame ${frame.sequence} details`}
+                          />
+                        ) : (
+                          <p className="storyboard-panel-copy">{frame.description}</p>
+                        )}
                       </div>
                     )}
                     {frameImageUrl && !promptView && (
@@ -2723,7 +2758,7 @@ export function DetailPanel() {
             finalExport: reports?.finalExport ?? null,
           });
           const isActive = activeTab === tab.id;
-          const interactive = isTabUnlocked(tab.id, currentProject?.status);
+          const interactive = isTabInteractive(tab.id, currentProject?.status, populated);
           // During the reference-upload checkpoint, green-highlight the
           // upload tabs (Cast / Locations / Props) so the "optional, do it
           // now" window is unmissable — but only when the tab is actually

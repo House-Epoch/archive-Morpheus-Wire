@@ -157,6 +157,97 @@ _UNTEAMED_JOBS_LIMIT = _env_limit_int("MORPHEUSWIRE_UNTEAMED_JOBS_LIMIT", 100)
 _UNTEAMED_TOKENS_LIMIT = _env_limit_int("MORPHEUSWIRE_UNTEAMED_TOKENS_LIMIT", None)
 
 
+QUOTA_MAINTENANCE_MODE_ENV = "MORPHEUSWIRE_QUOTA_MAINTENANCE_MODE"
+
+
+def quota_maintenance_mode() -> str:
+    """The operator's answer to "the quota backend cannot be consulted".
+
+    ``allow`` keeps serving with quota unenforced. That is a deliberate,
+    alerting maintenance decision an operator makes on purpose -- not a silent
+    default. Anything else (including unset) denies once the economy is live,
+    because a ceiling nobody can read is not a ceiling.
+    """
+    return (os.getenv(QUOTA_MAINTENANCE_MODE_ENV) or "").strip().lower()
+
+
+def _unmetered(reason: str, *, tier: str) -> QuotaDecision:
+    """An allow decision carrying no limits, for genuinely unbilled contexts."""
+    return QuotaDecision(
+        allowed=True,
+        reason=reason,
+        tier=tier,
+        jobs_used=0, jobs_limit=None,
+        tokens_used=0, tokens_limit=None,
+        cost_used_usd=0.0, cost_limit_usd=None,
+        utilization_percent_jobs=None,
+        utilization_percent_tokens=None,
+        utilization_percent_cost=None,
+        alert_threshold_percent=80,
+        feature_flags={},
+    )
+
+
+async def _backend_unavailable(
+    reason: str,
+    *,
+    team_id: str | None,
+    tier: str = "unknown",
+) -> QuotaDecision:
+    """Decide what to do when the quota backend could not answer.
+
+    Every ceiling here is enforced against numbers fetched from Supabase. When
+    that fetch failed, the previous code carried on with each limit read as
+    ``None`` -- unlimited -- so one transient database error silently handed out
+    unmetered spend on the paid path, logged at WARNING and reported to the
+    caller as ``within_quota``. That is the intentional fail-open
+    ``docs/PROJECT_STATUS/ACTIVE_OBJECTS.md`` requires be replaced with an
+    explicit maintenance mode before production billing is enabled.
+
+    Order matters: no economy means nothing is being billed and there is
+    nothing to protect, so local dev is unaffected.
+    """
+    from core.economy import economy_enabled
+
+    if not economy_enabled():
+        return _unmetered(f"{reason}_economy_disabled", tier=tier)
+
+    serving = quota_maintenance_mode() == "allow"
+    logger.error(
+        "quota_backend_unavailable team=%s reason=%s action=%s",
+        team_id,
+        reason,
+        "serving_unmetered" if serving else "denied",
+    )
+    try:
+        await dispatch_alert(
+            "ERROR",
+            "quota_backend_unavailable",
+            service_origin="web",
+            team_id=team_id,
+            reason=reason,
+            maintenance_mode="allow" if serving else "deny",
+        )
+    except Exception:  # pragma: no cover - alerting is fail-open by contract
+        pass
+
+    if serving:
+        return _unmetered(f"{reason}_maintenance_allow", tier=tier)
+    return QuotaDecision(
+        allowed=False,
+        reason=reason,
+        tier=tier,
+        jobs_used=0, jobs_limit=None,
+        tokens_used=0, tokens_limit=None,
+        cost_used_usd=0.0, cost_limit_usd=None,
+        utilization_percent_jobs=None,
+        utilization_percent_tokens=None,
+        utilization_percent_cost=None,
+        alert_threshold_percent=80,
+        feature_flags={},
+    )
+
+
 async def check_team_quota(
     team_id: str | None,
     *,
@@ -172,20 +263,13 @@ async def check_team_quota(
     """
     persistence = get_usage_persistence()
     if persistence is None:
-        # No backing persistence: assume unlimited in local dev.
-        return QuotaDecision(
-            allowed=True,
-            reason="persistence_disabled",
-            tier="free",
-            jobs_used=0, jobs_limit=None,
-            tokens_used=0, tokens_limit=None,
-            cost_used_usd=0.0, cost_limit_usd=None,
-            utilization_percent_jobs=None,
-            utilization_percent_tokens=None,
-            utilization_percent_cost=None,
-            alert_threshold_percent=80,
-            feature_flags={},
-        )
+        # No Supabase at all. Nothing can be billed in this state -- the
+        # economy gate degrades the same way for the same condition
+        # (core/economy.py) -- so there is no spend for a ceiling to protect
+        # and serving is correct. This is NOT the dangerous case; that one is
+        # persistence being *configured* and its lookups failing, handled
+        # below, where real money is at stake.
+        return _unmetered("persistence_disabled", tier="free")
 
     if not team_id:
         # No team → apply the un-teamed default ceiling. Personal/trial
@@ -215,6 +299,11 @@ async def check_team_quota(
         except Exception:
             lookup_failed = True
             rows = []
+        if lookup_failed:
+            # Without the defaults row there is no ceiling to measure against.
+            return await _backend_unavailable(
+                "unteamed_quota_lookup_failed", team_id=None, tier=_fallback_tier
+            )
         defaults = rows[0] if rows else {}
 
         jobs_limit = _tighter_limit(defaults.get("jobs_limit_monthly"), _UNTEAMED_JOBS_LIMIT)
@@ -233,21 +322,19 @@ async def check_team_quota(
         tokens_used = 0
         cost_used = max(0.0, float(expected_additional_cost_usd or 0.0))
 
+        # A failed defaults lookup already returned above, so from here the
+        # ceilings are real numbers and the decision is a measurement.
         allowed = True
-        if lookup_failed:
-            # Fail-open on lookup error only.
-            reason = "unteamed_quota_lookup_failed"
-        else:
-            reason = "unteamed_within_default_ceiling"
-            if jobs_limit is not None and jobs_used > int(jobs_limit):
-                allowed = False
-                reason = "jobs_quota_exceeded"
-            elif tokens_limit is not None and tokens_used > int(tokens_limit):
-                allowed = False
-                reason = "tokens_quota_exceeded"
-            elif cost_limit is not None and cost_used > float(cost_limit):
-                allowed = False
-                reason = "cost_quota_exceeded"
+        reason = "unteamed_within_default_ceiling"
+        if jobs_limit is not None and jobs_used > int(jobs_limit):
+            allowed = False
+            reason = "jobs_quota_exceeded"
+        elif tokens_limit is not None and tokens_used > int(tokens_limit):
+            allowed = False
+            reason = "tokens_quota_exceeded"
+        elif cost_limit is not None and cost_used > float(cost_limit):
+            allowed = False
+            reason = "cost_quota_exceeded"
 
         return QuotaDecision(
             allowed=allowed,
@@ -266,18 +353,24 @@ async def check_team_quota(
             feature_flags=defaults.get("feature_flags") or {},
         )
 
+    # Both lookups are load-bearing and neither may degrade quietly. A failed
+    # quota lookup leaves every limit None, and a failed usage lookup resets
+    # month-to-date to zero -- either one reads as "within_quota" and lets a
+    # team spend without a ceiling until the database recovers.
     try:
         quota_rows = await persistence.rpc("resolve_morpheuswire_team_quota", payload={"target_team_id": team_id})
     except Exception as exc:
         logger.warning("resolve_team_quota_failed team=%s err=%s", team_id, exc)
-        quota_rows = []
+        return await _backend_unavailable("team_quota_lookup_failed", team_id=team_id)
     quota = quota_rows[0] if isinstance(quota_rows, list) and quota_rows else (quota_rows or {})
 
     try:
         usage_rows = await persistence.rpc("morpheuswire_team_usage_mtd", payload={"target_team_id": team_id})
     except Exception as exc:
         logger.warning("resolve_team_usage_mtd_failed team=%s err=%s", team_id, exc)
-        usage_rows = []
+        return await _backend_unavailable(
+            "team_usage_lookup_failed", team_id=team_id, tier=str(quota.get("tier") or "unknown")
+        )
     usage = usage_rows[0] if isinstance(usage_rows, list) and usage_rows else (usage_rows or {})
 
     tier = str(quota.get("tier") or "free")

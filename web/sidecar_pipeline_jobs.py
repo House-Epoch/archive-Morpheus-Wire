@@ -225,6 +225,14 @@ def _video_render_scope_active(project_dir: Path, config: dict[str, Any]) -> boo
     list. A missing/unreadable graph defaults the primary to film, keeping the
     export step for legacy-shaped projects.
     """
+    from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+    if open_story_atom_graph(project_dir).ready:
+        from pipeline.project_runtime_config import project_scopes_from_config
+
+        return bool(
+            set(project_scopes_from_config(config)) & {"film", "short_story", "trailer"}
+        )
     from web.workspace_progress_v5 import ensemble_renders_video
 
     return ensemble_renders_video(_graph_dict(project_dir), config)
@@ -237,6 +245,12 @@ def _comic_render_scope_active(project_dir: Path, config: dict[str, Any]) -> boo
     graph defaults the primary to film, so legacy-shaped projects never
     schedule the pages render.
     """
+    from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+    if open_story_atom_graph(project_dir).ready:
+        from pipeline.project_runtime_config import project_scopes_from_config
+
+        return "comic" in project_scopes_from_config(config)
     from pipeline.project_runtime_config import active_project_scopes
 
     graph = _graph_dict(project_dir)

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 from dataclasses import asdict
 from pathlib import Path
@@ -21,6 +22,8 @@ from typing import Any
 from pipeline.project_runtime_config import read_onboarding_config
 from pipeline.storyatom.adapter import storyatom_project_id
 
+logger = logging.getLogger(__name__)
+
 
 def usage_path(project_dir: Path | str, *, project_id: str | None = None) -> Path:
     root = Path(project_dir).resolve()
@@ -28,15 +31,124 @@ def usage_path(project_dir: Path | str, *, project_id: str | None = None) -> Pat
     return root / "story_atom" / pid / "usage.json"
 
 
+# xAI's authoritative per-request charge is denominated in USD ticks:
+# 10,000,000,000 ticks = $1.00. It already accounts for discounts, cached
+# tokens and server-side tools, which is why it beats any rate-card estimate.
+TICKS_PER_USD = 10_000_000_000.0
+
+
+def _agent_usage_rows(sandbox_dir: Path) -> list[dict[str, Any]]:
+    """Per-agent usage rows, mapped onto the aggregate's call shape.
+
+    Story Atom writes one ``agents/<wave>/<agent>/main.usage.json`` per call
+    carrying the provider's exact charge, and separately writes an aggregate
+    ``usage.json``. When a run ends without that aggregate being rolled up, the
+    aggregate is present but empty -- and because billing reads the aggregate,
+    a run with real provider charges settles at zero and the spend is absorbed.
+    Observed live: 36 calls, 676,600 tokens, $0.53 of xAI charges, 0 credits
+    billed. These files are the same data before the rollup, so they are the
+    honest fallback.
+    """
+    agents_root = sandbox_dir / "agents"
+    if not agents_root.is_dir():
+        return []
+
+    rows: list[dict[str, Any]] = []
+    for path in sorted(agents_root.rglob("*.usage.json")):
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        raw = payload.get("raw") if isinstance(payload.get("raw"), dict) else {}
+        prompt_details = raw.get("prompt_tokens_details") or {}
+        completion_details = raw.get("completion_tokens_details") or {}
+
+        input_tokens = int(payload.get("input_tokens") or raw.get("prompt_tokens") or 0)
+        output_tokens = int(payload.get("output_tokens") or raw.get("completion_tokens") or 0)
+
+        row: dict[str, Any] = {
+            "role": str(payload.get("agent") or path.parent.name),
+            "wave": str(payload.get("wave") or ""),
+            "provider": str(payload.get("provider") or ""),
+            "model": str(payload.get("model") or payload.get("tier") or ""),
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "total_tokens": int(raw.get("total_tokens") or (input_tokens + output_tokens)),
+            "reasoning_tokens": int(
+                completion_details.get("reasoning_tokens") or 0
+                if isinstance(completion_details, dict)
+                else 0
+            ),
+            "cached_input_tokens": int(
+                prompt_details.get("cached_tokens") or 0
+                if isinstance(prompt_details, dict)
+                else 0
+            ),
+        }
+
+        ticks = raw.get("cost_in_usd_ticks")
+        if ticks is not None:
+            try:
+                row["provider_reported_cost_usd"] = max(0, int(ticks)) / TICKS_PER_USD
+            except (TypeError, ValueError):
+                pass
+        rows.append(row)
+    return rows
+
+
+def _usage_from_agent_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Aggregate reconstructed rows into the storyatom.usage payload shape."""
+    charged = [row for row in rows if row.get("provider_reported_cost_usd") is not None]
+    total_usd = sum(float(row["provider_reported_cost_usd"]) for row in charged)
+    return {
+        "format": "storyatom.usage/v4",
+        "source": "agent_usage_rollup",
+        "calls": rows,
+        "totals": {
+            "calls": len(rows),
+            "input_tokens": sum(int(row.get("input_tokens") or 0) for row in rows),
+            "output_tokens": sum(int(row.get("output_tokens") or 0) for row in rows),
+            "total_tokens": sum(int(row.get("total_tokens") or 0) for row in rows),
+            "total_cost_usd": round(total_usd, 10),
+            "invoice_total_usd": round(total_usd, 10),
+            "invoice_line_count": len(charged),
+            "currency": "USD",
+        },
+    }
+
+
 def load_usage(project_dir: Path | str, *, project_id: str | None = None) -> dict[str, Any] | None:
     path = usage_path(project_dir, project_id=project_id)
-    if not path.is_file():
-        return None
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        return None
-    return payload if isinstance(payload, dict) else None
+    payload: dict[str, Any] | None = None
+    if path.is_file():
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            payload = loaded if isinstance(loaded, dict) else None
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            payload = None
+
+    totals = (payload or {}).get("totals") if isinstance((payload or {}).get("totals"), dict) else {}
+    if int(totals.get("calls") or 0) > 0:
+        return payload
+
+    # Aggregate missing or un-rolled-up: rebuild from the per-call files rather
+    # than bill zero for work the provider charged for.
+    rows = _agent_usage_rows(path.parent)
+    if not rows:
+        return payload
+
+    rebuilt = _usage_from_agent_rows(rows)
+    logger.warning(
+        "storyatom_usage_rebuilt_from_agent_rows sandbox=%s calls=%d cost_usd=%.6f "
+        "(aggregate usage.json reported %d calls)",
+        path.parent,
+        len(rows),
+        float(rebuilt["totals"]["total_cost_usd"]),
+        int(totals.get("calls") or 0),
+    )
+    return rebuilt
 
 
 def _safe_slug(value: str) -> str:

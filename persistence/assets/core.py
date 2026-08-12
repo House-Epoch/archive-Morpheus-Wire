@@ -63,6 +63,125 @@ ASSET_SCAFFOLD_KINDS = (
     "log_artifact",
     "project_file",
 )
+
+# Story Atom writes its whole reasoning trail next to its output: one
+# prompt/output/usage/problems/prefix file per agent per wave under
+# `agents/`, and one markdown page per node under `map/`. None of it is
+# read by the workspace snapshot — the snapshot opens
+# `story_atom/<slug>/graph/project_graph.json` and reads nodes from there.
+#
+# `guess_asset_kind` has no prefix for these paths, so they all fall back to
+# `project_file`, which IS in ASSET_SCAFFOLD_KINDS. The result measured on
+# `short_film_orcids`: 2,203 assets in the scaffold set, of which 2,161 are
+# Story Atom scratch — re-downloaded on every refresh tick at concurrency 4,
+# which put the workspace fetch past the Studio's 75s deadline and made the
+# project impossible to open at all. The snapshot itself builds in 1.58s.
+#
+# Skip the two heavy subtrees and keep everything else Story Atom writes
+# (`graph/`, `wiki/`, `intake/`, `status.json`, `usage.json`, the reports),
+# so the sockets still have the graph they read from.
+_SCAFFOLD_SKIP_STORY_ATOM_SEGMENTS = ("map", "agents")
+_LEGACY_NARRATIVE_GRAPH_PATHS = frozenset(
+    {"graph/narrative_graph.v5.json", "graph/narrative_graph.json"}
+)
+
+
+def _is_story_atom_graph_asset_path(rel_path: str | Path) -> bool:
+    """Whether an asset row is an authored Story Atom graph package."""
+    rel = _normalize_rel_path(rel_path)
+    parts = rel.split("/")
+    return (
+        len(parts) >= 4
+        and parts[0] == "story_atom"
+        and parts[-2] == "graph"
+        and parts[-1].startswith("project_graph")
+        and parts[-1].endswith(".json")
+    )
+
+
+def _local_story_atom_ready(project_dir: Path) -> bool:
+    try:
+        from pipeline.storyatom.v15_graph import find_sandbox_dir
+
+        return find_sandbox_dir(project_dir) is not None
+    except Exception:  # noqa: BLE001 - callers safely retain legacy behavior
+        return False
+
+
+def _merge_hydrated_production_state(target: Path, remote: bytes) -> bytes:
+    """Union a downloaded production state with the local one, local winning.
+
+    Returns ``remote`` unchanged for every other file, and for anything that
+    does not parse as a state — a hydrate that cannot merge must still deliver
+    the file rather than fail.
+
+    Local rows win because they are the newer statement of fact: a render or an
+    adoption stamped them on this machine since the last sync. Remote rows fill
+    in cids the local copy has never seen, which is what makes this a refresh
+    rather than a no-op.
+    """
+    if target.name != "production_state.json" or target.parent.name != "graph":
+        return remote
+    try:
+        remote_state = json.loads(remote.decode("utf-8"))
+        local_state = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return remote
+    if not isinstance(remote_state, dict) or not isinstance(local_state, dict):
+        return remote
+
+    artifacts = {
+        str(cid): dict(row)
+        for cid, row in (remote_state.get("artifacts") or {}).items()
+        if isinstance(row, dict)
+    }
+    for cid, row in (local_state.get("artifacts") or {}).items():
+        if isinstance(row, dict) and str(cid).strip():
+            merged_row = {**artifacts.get(str(cid), {}), **row}
+            dialogue_status = str(merged_row.get("dialogue_status") or "").strip().lower()
+            if (
+                dialogue_status
+                in {
+                    "dialogue_incomplete",
+                    "dialogue_unverified",
+                    "dialogue_check_failed",
+                }
+                and merged_row.get("dialogue_verified") is not True
+            ):
+                # A local web replica may still say ``status=complete`` solely
+                # because the MP4 exists, while the durable row already carries
+                # the newer Whisper verdict. Preserve local media pointers, but
+                # never let that stale availability bit erase an authoritative
+                # dialogue-review gate and then get uploaded back to Storage.
+                merged_row["status"] = dialogue_status
+            artifacts[str(cid)] = merged_row
+
+    merged = {**remote_state, **local_state, "artifacts": artifacts}
+    logging.getLogger(__name__).info(
+        "production_state_hydrate_merged path=%s remote_rows=%d local_rows=%d merged_rows=%d",
+        target,
+        len(remote_state.get("artifacts") or {}),
+        len(local_state.get("artifacts") or {}),
+        len(artifacts),
+    )
+    return json.dumps(merged, ensure_ascii=False, indent=2).encode("utf-8")
+
+
+def is_scaffold_hydrate_path(rel: str) -> bool:
+    """Should `rel` be pulled down on a scaffold-only (web read path) hydrate?
+
+    Only excludes Story Atom's per-agent and per-node scratch. Everything
+    else stays in scope: a coordination file that silently stopped arriving
+    is a blank tab with nothing logged, which is the failure this whole
+    surface already exists to avoid.
+    """
+    if not rel:
+        return False
+    parts = rel.split("/")
+    # story_atom/<sandbox_slug>/<segment>/...
+    if len(parts) > 3 and parts[0] == "story_atom":
+        return parts[2] not in _SCAFFOLD_SKIP_STORY_ATOM_SEGMENTS
+    return True
 _TRANSFORMABLE_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 _TRANSFORM_RESIZE_MODES = {"cover", "contain", "fill"}
 
@@ -1455,7 +1574,11 @@ class Assets(Economy):
         use this to bump `morpheuswire_pipeline_jobs.updated_at` so the
         reclaim window can't fire while the tree is draining.
         """
-        await self.ensure_project(project_dir, include_graph_snapshot=True)
+        story_atom_ready = _local_story_atom_ready(project_dir)
+        await self.ensure_project(
+            project_dir,
+            include_graph_snapshot=not story_atom_ready,
+        )
 
         if concurrency is None:
             # Default 8 (was 16): Supabase shared-pooler tiers (free,
@@ -1485,6 +1608,9 @@ class Assets(Economy):
             if not path.is_file():
                 continue
             rel = path.relative_to(project_dir).as_posix()
+            if story_atom_ready and rel in _LEGACY_NARRATIVE_GRAPH_PATHS:
+                stats["skipped"] += 1
+                continue
             if not should_persist_rel_path(rel):
                 stats["skipped"] += 1
                 continue
@@ -1494,10 +1620,11 @@ class Assets(Economy):
         # the web pod reads it eagerly, and we don't want the heavy file
         # uploads to delay it by the life of the fan-out. Prefer v5 when
         # present (ensemble / Story Atom); fall back to legacy path.
-        for _path, rel in paths_to_sync:
-            if rel in ("graph/narrative_graph.v5.json", "graph/narrative_graph.json"):
-                await self.upsert_graph_snapshot(project_dir, reason="tree_sync")
-                break
+        if not story_atom_ready:
+            for _path, rel in paths_to_sync:
+                if rel in _LEGACY_NARRATIVE_GRAPH_PATHS:
+                    await self.upsert_graph_snapshot(project_dir, reason="tree_sync")
+                    break
 
         async def upload_one(path: Path, rel: str) -> None:
             async with semaphore:
@@ -1677,10 +1804,11 @@ class Assets(Economy):
         # cloud snapshot that disagreed with the on-disk graph — the root
         # cause behind locations/props losing their `storage_object_path`
         # while cast composites kept theirs.
-        await self.upsert_graph_snapshot(
-            project_dir,
-            reason="tree_sync_storage_pointers",
-        )
+        if not story_atom_ready:
+            await self.upsert_graph_snapshot(
+                project_dir,
+                reason="tree_sync_storage_pointers",
+            )
 
         # Re-upload graph storage objects so morpheuswire_project_assets matches
         # the snapshot table we just pushed. Fan-out upload order is
@@ -1690,7 +1818,7 @@ class Assets(Economy):
         # consistent (atom_outline writes v5 first).
         from persistence.graph_snapshots import resolve_local_graph_path
 
-        for rel in ("graph/narrative_graph.v5.json", "graph/narrative_graph.json"):
+        for rel in (() if story_atom_ready else _LEGACY_NARRATIVE_GRAPH_PATHS):
             graph_path = project_dir / rel
             if not (graph_path.exists() and graph_path.is_file()):
                 continue
@@ -1801,6 +1929,11 @@ class Assets(Economy):
             else:
                 kinds = None
             assets = await self.list_project_assets(project_id, asset_kinds=kinds)
+            story_atom_ready = _local_story_atom_ready(project_dir) or any(
+                _is_story_atom_graph_asset_path(asset.get("logical_path") or "")
+                for asset in assets
+                if isinstance(asset, dict)
+            )
 
             # Parallelize the downloads. Scaffold hydrate for an in-flight
             # project touches 60-80 small JSON coordination files; doing
@@ -1808,11 +1941,30 @@ class Assets(Economy):
             # Bounded by a small semaphore to stay polite to Supabase's
             # Storage tier and avoid exhausting the httpx connection pool.
             pending: list[tuple[Path, str, str, str]] = []
+            skipped_scratch = 0
             for asset in assets:
                 rel = str(asset.get("logical_path") or "").strip()
                 bucket = str(asset.get("storage_bucket") or "").strip()
                 object_path = str(asset.get("storage_object_path") or "").strip()
                 if not rel or not bucket or not object_path:
+                    continue
+                if story_atom_ready and rel in _LEGACY_NARRATIVE_GRAPH_PATHS:
+                    continue
+                # Every narrowed (web-side) hydrate, whether it narrowed by
+                # `scaffold_only` or by an explicit `asset_kinds` list — the
+                # gateway's replica pull passes the latter, so keying this on
+                # `scaffold_only` alone left the slower of the two paths
+                # downloading all 2,161 scratch files anyway.
+                #
+                # The worker's full hydrate (`scaffold_only=False` and no
+                # `asset_kinds`) still takes everything: it is what rebuilds
+                # the per-agent usage rollup that turns provider spend into
+                # credits, and that genuinely reads `agents/*/main.usage.json`.
+                if (
+                    (scaffold_only or asset_kinds is not None)
+                    and not is_scaffold_hydrate_path(rel)
+                ):
+                    skipped_scratch += 1
                     continue
                 # Versioned artifacts (graph/cast_bible/versions/*.json,
                 # storyboard version snapshots, etc.) are immutable by name
@@ -1901,6 +2053,19 @@ class Assets(Economy):
                     continue
                 pending.append((target, bucket, object_path, updated_at_raw))
 
+            if skipped_scratch:
+                # Say what was left behind. A bounded download that reports
+                # nothing reads as "everything is here" the day someone needs
+                # one of these files.
+                log_event(
+                    LOGGER,
+                    logging.INFO,
+                    "hydrate_skipped_story_atom_scratch",
+                    project_id=project_id,
+                    skipped=skipped_scratch,
+                    fetching=len(pending),
+                )
+
             if pending:
                 hydrate_env_names = (
                     ("SUPABASE_SCAFFOLD_HYDRATE_CONCURRENCY", "SUPABASE_HYDRATE_CONCURRENCY")
@@ -1936,11 +2101,35 @@ class Assets(Economy):
                         # a truncated project_manifest.json would pass the
                         # exists() fast path forever. Mirrors the atomic
                         # pattern in handlers/base.py:download_output.
-                        _write_bytes_atomic(target, content)
+                        # Morpheus's production state is the one hydrated file
+                        # that is written locally between syncs, so replacing it
+                        # wholesale destroys work rather than refreshing it.
+                        #
+                        # Every render stamps it (which artifact belongs to
+                        # which Story Atom cid, and the input fingerprint that
+                        # says whether it is current). Scaffold refresh
+                        # force-hydrates before the overlay runs, and a sidecar
+                        # restart resets the refresh TTL — so the first
+                        # workspace read after any restart pulled an older copy
+                        # over the local one and silently discarded every stamp
+                        # written since the last sync. Observed live: 34 adopted
+                        # frames and 2 clips vanished between one verification
+                        # and the next, and the overlay then synced the emptied
+                        # file back up, making the loss durable.
+                        #
+                        # `save_production_state` already unions on write for
+                        # exactly this reason; a raw byte replacement bypasses
+                        # it. Local rows win, remote fills in what local has
+                        # never seen.
+                        merged = _merge_hydrated_production_state(target, content)
+                        _write_bytes_atomic(target, merged)
                         # Stamp the local mtime to match the DB row so the
                         # next TTL tick can short-circuit via the mtime
                         # comparison above without re-reading the file.
-                        if updated_at_raw:
+                        # Skipped when the content was merged: the file on disk
+                        # is then newer than the row it came from, and claiming
+                        # otherwise would let the next tick pull over it again.
+                        if updated_at_raw and merged == content:
                             remote_ts = _parse_iso_timestamp_seconds(updated_at_raw)
                             if remote_ts is not None:
                                 try:

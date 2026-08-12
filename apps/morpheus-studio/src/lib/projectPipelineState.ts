@@ -10,6 +10,27 @@ export interface ProjectPipelineAttention {
 }
 
 /**
+ * A durable review/complete status outranks an old queue failure.
+ *
+ * Queue rows are an execution log, not the workflow authority. They are only
+ * actionable while the reconciled project status says that stage is still
+ * generating; otherwise the Story Atom approval/artifact state has already
+ * moved the project beyond that attempt.
+ */
+export function isPipelineFailureActionable(
+  status: Project['status'],
+  workerStatus?: string | null,
+  options: { hasAuthoritativeStageArtifacts?: boolean } = {},
+): boolean {
+  const failed = String(workerStatus || '').trim().toLowerCase();
+  return (
+    (failed === 'error' || failed === 'failed') &&
+    GENERATING_PROJECT_STATUSES.includes(status) &&
+    !options.hasAuthoritativeStageArtifacts
+  );
+}
+
+/**
  * Compact dashboard health derived from the latest durable queue row.
  * Creative status alone cannot distinguish active generation from a failed
  * or cancelled worker, which previously left stale cards looking healthy.

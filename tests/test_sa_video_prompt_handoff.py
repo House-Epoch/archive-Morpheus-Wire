@@ -102,6 +102,61 @@ def test_parse_sa_video_prompt_events_and_motion() -> None:
     assert "180-degree" in b.motion
 
 
+def test_parse_v2_frame_local_prompt_as_one_local_group() -> None:
+    prompt = """video_prompt format=storyatom.video_prompt.v2 container=scene_0007 frame=frame_scene_0007_0003 delivery=3 clip=1/2 duration_s=10.00 total_duration_s=14.00 clip_s=10.00 max_clip_s=10.00 source=initial_frame
+t=0.00-10.00s clip_s=10.00 frame=frame_scene_0007_0003 delivery=3 dlg=dlg_0042
+event=Mara crosses to the radio.
+movement_action_grounding
+  mov_chr_0007_0001 kind=action
+    performance=Urgent but controlled.
+    phases
+      anticipation=Her focus snaps to the radio.
+      execution=She crosses and reaches.
+      aftermath=Her fingers close around it.
+"""
+
+    doc = parse_sa_video_prompt(prompt)
+
+    assert doc is not None
+    assert doc.container_id == "scene_0007"
+    assert doc.frames == 1
+    beat = doc.beat_by_frame()["frame_scene_0007_0003"]
+    assert beat.t0 == 0.0
+    assert beat.t1 == 10.0
+    assert beat.dlg_ids == ["dlg_0042"]
+    assert beat.event == "Mara crosses to the radio."
+    assert beat.phases["execution"] == "She crosses and reaches."
+
+
+def test_v2_export_reads_each_frame_primary_prompt() -> None:
+    primary_a = (
+        "video_prompt format=storyatom.video_prompt.v2 container=scene_0007 "
+        "frame=frame_a duration_s=2.00 clip_s=2.00 max_clip_s=10.00\n"
+        "t=0.00-2.00s clip_s=2.00 frame=frame_a delivery=1 dlg=—\n"
+    )
+    primary_b = (
+        "video_prompt format=storyatom.video_prompt.v2 container=scene_0007 "
+        "frame=frame_b duration_s=4.00 clip_s=4.00 max_clip_s=10.00\n"
+        "t=0.00-4.00s clip_s=4.00 frame=frame_b delivery=2 dlg=dlg_2\n"
+    )
+    export = {
+        "format": "storyatom.video_prompt.v2",
+        "by_container": {
+            "scene_0007": {
+                "by_frame": {
+                    "frame_a": {"primary_prompt": primary_a},
+                    "frame_b": {"primary_prompt": primary_b},
+                }
+            }
+        },
+    }
+
+    docs = docs_from_export(export)
+
+    assert len(docs) == 2
+    assert set(index_beats_by_frame(docs)) == {"frame_a", "frame_b"}
+
+
 def test_granular_phases_subdivide_frame_window() -> None:
     doc = parse_sa_video_prompt(SAMPLE_PROMPT)
     assert doc is not None

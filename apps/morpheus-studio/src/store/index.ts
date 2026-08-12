@@ -9,6 +9,8 @@ import type {
   ProjectStatus,
   CreativeConcept,
   SkeletonPlan,
+  OutlineSockets,
+  SocketSurface,
   Entity,
   ComicPage,
   StoryboardFrame,
@@ -171,6 +173,18 @@ interface MorpheusState {
   generationMode: GenerationMode;
   setGenerationMode: (mode: GenerationMode) => void;
 
+  // Outline sockets — each element points at a Story Atom field and renders
+  // what is there. Values are keyed by socket id ("outline.synopsis.premise").
+  outlineSockets: OutlineSockets | null;
+
+  // Who each entity IS, from Story Atom. Rendered media and status stay on
+  // `entities` — Story Atom authors no per-entity image.
+  entitySockets: SocketSurface | null;
+
+  // Script + media sockets from Story Atom (no narrative-v5 in the middle).
+  scriptSockets: SocketSurface | null;
+  mediaSockets: SocketSurface | null;
+
   // Skeleton Plan
   skeletonPlan: SkeletonPlan | null;
   setSkeletonPlan: (plan: SkeletonPlan) => void;
@@ -271,6 +285,10 @@ interface MorpheusState {
     project: Project;
     creativeConcept: CreativeConcept;
     skeletonPlan: SkeletonPlan;
+    outlineSockets?: OutlineSockets | null;
+    entitySockets?: SocketSurface | null;
+    scriptSockets?: SocketSurface | null;
+    mediaSockets?: SocketSurface | null;
     scriptText: string;
     entities: Entity[];
     storyboardFrames: StoryboardFrame[];
@@ -530,6 +548,11 @@ export const useMorpheusStore = create<MorpheusState>()(
       // Generation Mode
       generationMode: 'assisted',
       setGenerationMode: (mode) => set({ generationMode: mode }),
+
+      outlineSockets: null,
+      entitySockets: null,
+      scriptSockets: null,
+      mediaSockets: null,
 
       // Skeleton Plan
       skeletonPlan: null,
@@ -829,6 +852,10 @@ export const useMorpheusStore = create<MorpheusState>()(
             projects,
             creativeConcept: snapshot.creativeConcept,
             skeletonPlan: snapshot.skeletonPlan,
+            outlineSockets: snapshot.outlineSockets ?? null,
+            entitySockets: snapshot.entitySockets ?? null,
+            scriptSockets: snapshot.scriptSockets ?? null,
+            mediaSockets: snapshot.mediaSockets ?? null,
             scriptText: snapshot.scriptText,
             entities: snapshot.entities,
             storyboardFrames: snapshot.storyboardFrames,

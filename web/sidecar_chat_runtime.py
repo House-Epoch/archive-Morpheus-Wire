@@ -48,7 +48,7 @@ _LEGACY_GATE_SCOPE_HINTS = (
 # manifest blocks, or frames were updated" — it had been told to reach for
 # artifacts this project does not have, so it found the targets and stopped.
 _DIRECT_GRAPH_GATE_SCOPE_HINTS = (
-    "This project is direct-graph-v5: the graph IS the source of truth. There "
+    "This project is Story Atom native: the Story Atom graph IS the source of truth. There "
     "is no outline_skeleton.md and no creative_output/manifest.md, so "
     "edit_skeleton_section and update_manifest_frame_blocks do not apply here "
     "— do not reach for them, and never report a change as blocked on them. "
@@ -67,6 +67,10 @@ _DIRECT_GRAPH_GATE_SCOPE_HINTS = (
 def _gate_scope_hints(project_root: Path) -> str:
     """Which tool family this project's gate edits actually go through."""
     try:
+        from pipeline.storyatom.agent_edit import is_story_atom_project
+
+        if is_story_atom_project(project_root):
+            return _DIRECT_GRAPH_GATE_SCOPE_HINTS
         from web.workspace_graph_v5 import project_is_direct_graph
 
         if project_is_direct_graph(project_root):

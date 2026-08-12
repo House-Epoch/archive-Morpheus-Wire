@@ -1,0 +1,192 @@
+"""Put Story Atom's people, places and things where the render path looks.
+
+``media_runtime.render_references`` iterates ``graph.cast``, ``graph.ages``,
+``graph.locations`` and ``graph.props``. Those lists used to be filled by
+translating Story Atom into ``narrative_graph.v5.json`` — so when the translate
+produced nothing, the renderer had nothing to draw, and a project whose cast
+Story Atom had fully written rendered zero images with no error anywhere.
+
+This fills the same lists straight from the Story Atom graph. It is NOT a
+translate: nothing is re-authored, reshaped into a second schema, or validated
+against one. Each node carries across the fields the renderer actually reads,
+and anything Story Atom did not write stays empty rather than being invented.
+
+Only identity is bridged. Generated media — ``reference_artifact_ids``,
+``base_reference_artifact_id`` — is deliberately left untouched, because that
+is production state the renderer owns and a hydrate must never overwrite it.
+An existing node keeps its artifacts and gains any authored fields it lacked.
+"""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Any
+
+logger = logging.getLogger(__name__)
+
+
+def _text(value: Any) -> str:
+    if isinstance(value, str):
+        return value.strip()
+    return "" if value in (None, [], {}) else str(value).strip()
+
+
+def _str_map(value: Any) -> dict[str, str]:
+    if not isinstance(value, dict):
+        return {}
+    return {str(k): _text(v) for k, v in value.items() if _text(v)}
+
+
+def _states_for(rows: list[dict[str, Any]], *, age_id: str = "") -> list[Any]:
+    from pipeline.graph.v5.models import EntityState
+
+    states: list[EntityState] = []
+    for row in rows:
+        state_id = _text(row.get("cid"))
+        if not state_id:
+            continue
+        states.append(
+            EntityState(
+                state_id=state_id,
+                age_id=age_id,
+                label=_text(row.get("name")) or state_id,
+                description=_text(row.get("condition")) or _text(row.get("name")),
+                trigger=_text(row.get("cause")),
+                wardrobe=_str_map(row.get("wardrobe")),
+            )
+        )
+    return states
+
+
+def hydrate_entities_from_storyatom(graph: Any, project_dir: Path | str) -> dict[str, int]:
+    """Fill the runtime graph's entity lists from Story Atom. Returns counts.
+
+    Existing nodes are preserved: only entities Story Atom knows about and the
+    graph does not are added, so re-running is safe and never discards media
+    already rendered against an id.
+    """
+    from pipeline.graph.v5.models import CastAgeNode, CastNode, LocationNode, PropNode
+    from pipeline.storyatom.v15_graph import (
+        _nodes_by_prefix,
+        find_sandbox_dir,
+        load_project_graph,
+    )
+
+    added = {"cast": 0, "ages": 0, "locations": 0, "props": 0}
+
+    # `_graph()` is called many times per render, so the quiet paths log at
+    # DEBUG. Only an actual hydration is worth a line at INFO.
+    sandbox = find_sandbox_dir(Path(project_dir))
+    if sandbox is None:
+        logger.debug("entity_hydrate_no_sandbox project_dir=%s", project_dir)
+        return added
+    sa = load_project_graph(sandbox)
+    if not sa:
+        logger.debug("entity_hydrate_graph_unreadable sandbox=%s", sandbox)
+        return added
+
+    have_cast = {node.cast_id for node in graph.cast}
+    have_ages = {node.age_id for node in (getattr(graph, "ages", None) or [])}
+    have_locations = {node.location_id for node in graph.locations}
+    have_props = {node.prop_id for node in graph.props}
+
+    # Ages, grouped by the cast member they belong to. The edge carries machine
+    # ids — the rehydrated copy substitutes names and would bind to nothing.
+    ages_by_cast: dict[str, list[dict[str, Any]]] = {}
+    for row in _nodes_by_prefix(sa, "age_"):
+        edges = row.get("edges")
+        parent = ""
+        if isinstance(edges, list):
+            for edge in edges:
+                if isinstance(edge, dict) and edge.get("type") == "belongs_to":
+                    parent = _text(edge.get("to"))
+                    break
+        if parent:
+            ages_by_cast.setdefault(parent, []).append(row)
+
+    states_by_age: dict[str, list[dict[str, Any]]] = {}
+    for row in _nodes_by_prefix(sa, "state_"):
+        age_id = _text(row.get("age_id"))
+        if age_id:
+            states_by_age.setdefault(age_id, []).append(row)
+
+    for row in _nodes_by_prefix(sa, "cast_"):
+        cast_id = _text(row.get("cid"))
+        if not cast_id or cast_id in have_cast:
+            continue
+        age_rows = ages_by_cast.get(cast_id, [])
+        graph.cast.append(
+            CastNode(
+                cast_id=cast_id,
+                name=_text(row.get("name")) or cast_id,
+                role=_text(row.get("role")),
+                description=_text(row.get("station")),
+                genotype=_str_map(row.get("genotype")),
+                phenotype=_str_map(row.get("color")),
+                age_ids=[_text(a.get("cid")) for a in age_rows if _text(a.get("cid"))],
+            )
+        )
+        added["cast"] += 1
+
+        for age_row in age_rows:
+            age_id = _text(age_row.get("cid"))
+            if not age_id or age_id in have_ages:
+                continue
+            graph.ages.append(
+                CastAgeNode(
+                    age_id=age_id,
+                    cast_id=cast_id,
+                    source_age_id=age_id,
+                    label=_text(age_row.get("band")) or age_id,
+                    physiological=_str_map(
+                        {
+                            key: age_row.get(key)
+                            for key in ("build", "height", "face", "hair", "marks")
+                        }
+                    ),
+                    states=_states_for(states_by_age.get(age_id, []), age_id=age_id),
+                )
+            )
+            added["ages"] += 1
+
+    for row in _nodes_by_prefix(sa, "loc_"):
+        location_id = _text(row.get("cid"))
+        if not location_id or location_id in have_locations:
+            continue
+        graph.locations.append(
+            LocationNode(
+                location_id=location_id,
+                name=_text(row.get("name")) or location_id,
+                description=_text(row.get("description")),
+            )
+        )
+        added["locations"] += 1
+
+    for row in _nodes_by_prefix(sa, "prop_"):
+        prop_id = _text(row.get("cid"))
+        if not prop_id or prop_id in have_props:
+            continue
+        graph.props.append(
+            PropNode(
+                prop_id=prop_id,
+                name=_text(row.get("name")) or prop_id,
+                appearance=_text(row.get("description")),
+                function=_text(row.get("function")),
+            )
+        )
+        added["props"] += 1
+
+    if any(added.values()):
+        logger.info(
+            "entity_hydrate_from_storyatom sandbox=%s cast=%d ages=%d locations=%d props=%d",
+            sandbox,
+            added["cast"],
+            added["ages"],
+            added["locations"],
+            added["props"],
+        )
+    return added
+
+
+__all__ = ["hydrate_entities_from_storyatom"]

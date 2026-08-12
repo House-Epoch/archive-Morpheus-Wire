@@ -125,6 +125,21 @@ def test_create_project_short_story_scope_round_trips(tmp_path: Path, monkeypatc
     assert onboarding["projectScopes"] == ["short_story"]
 
 
+def test_create_project_initializes_empty_production_state(tmp_path: Path, monkeypatch) -> None:
+    module = _create_project_module()
+    monkeypatch.setattr(module, "PROJECTS_DIR", tmp_path / "projects")
+    monkeypatch.setattr(module, "TEMPLATE_DIR", REPO_ROOT / "pipeline" / "project_template")
+
+    project_dir = module.create_project("production_state_001", "Production State")
+
+    state_path = project_dir / "graph" / "production_state.json"
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    assert state["schema"] == "morpheus.production_state/v1"
+    assert state["revision"] == 1
+    assert state["artifacts"] == {}
+    assert "gates" not in state
+
+
 def test_create_project_rejects_unknown_scope_in_list(tmp_path: Path, monkeypatch) -> None:
     module = _create_project_module()
     monkeypatch.setattr(module, "PROJECTS_DIR", tmp_path / "projects")

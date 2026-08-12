@@ -20,9 +20,9 @@ from web.workspace_cover import (
 from web.workspace_dialogue import _build_dialogue_blocks
 from web.workspace_entities import _build_entities
 from web.workspace_graph_data import load_workspace_graph_data as _graph_data
-from web.workspace_graph_v5 import is_direct_graph, load_graph_v5, render_script_markdown
 from web.workspace_media import _resolve_existing_rel_path
 from web.workspace_outline import _build_skeleton_plan
+from web.workspace_sockets import script_markdown_from_surface, surface_for_project
 from web.workspace_output import comic_export_rels
 from web.workspace_phase_status import (
     _manifest_export_path,
@@ -97,11 +97,42 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
         artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph_for_artifacts)
         project = _build_project_summary(project_id, project_dir, manifest, onboarding, completion_state=completion_state)
         creative_concept = _build_creative_concept(project_dir, manifest, onboarding)
-        skeleton_plan = _build_skeleton_plan(project_dir)
-        entities = _build_entities(project_dir, manifest)
-        timeline_frames = _build_timeline_frames(project_dir, manifest)
+        # Outline sockets: each element points at a Story Atom field and renders
+        # what is there. This does NOT pass through graph-v5 — it reads the
+        # vendor graph directly, so a field Story Atom writes can reach the
+        # screen without a second schema having to model it first.
+        outline_sockets = surface_for_project(project_dir, "outline")
+        # Who each entity IS, straight off Story Atom. What we have RENDERED of
+        # them still comes from `_build_entities` below: Story Atom mints media
+        # per picture, never per cast member, age, state, prop or location, so
+        # an entity card is half socket and half production state by nature.
+        entity_sockets = surface_for_project(project_dir, "entities")
+        script_sockets = surface_for_project(project_dir, "script")
+        media_sockets = surface_for_project(project_dir, "media")
+        skeleton_plan = _build_skeleton_plan(
+            project_dir,
+            outline_surface=outline_sockets,
+            entity_surface=entity_sockets,
+            script_surface=script_sockets,
+        )
+        entities = _build_entities(
+            project_dir,
+            manifest,
+            entity_surface=entity_sockets,
+        )
+        timeline_frames = _build_timeline_frames(
+            project_dir,
+            manifest,
+            media_surface=media_sockets,
+            script_surface=script_sockets,
+        )
         beat_frame_sets = _build_beat_frame_sets(timeline_frames)
-        storyboard_frames = _build_storyboard_frames(project_dir, manifest)
+        storyboard_frames = _build_storyboard_frames(
+            project_dir,
+            manifest,
+            media_surface=media_sockets,
+            script_surface=script_sockets,
+        )
         # Both frame surfaces, because dialogue is linked to frames and a comic
         # has no timeline ones: it renders no clips, so the index was empty and
         # every line was dropped for want of a frame to hang on. Live on
@@ -110,12 +141,49 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
         # storyboard frames (dialogueDisplay.frameForOutlineItem), so only the
         # read model was missing them.
         dialogue_blocks = _build_dialogue_blocks(
-            project_dir, timeline_frames, storyboard_frames
+            project_dir,
+            timeline_frames,
+            storyboard_frames,
+            script_surface=script_sockets,
         )
-        comic_pages = _build_comic_pages(project_dir)
+        comic_pages = _build_comic_pages(
+            project_dir,
+            media_surface=media_sockets,
+        )
         creative_output = read_text(project_dir / "creative_output" / "creative_output.md")
-        graph_v5 = load_graph_v5(project_dir)
-        script_text = render_script_markdown(graph_v5) if is_direct_graph(graph_v5) else creative_output
+        # Script + media sockets: Story Atom graph is the authoring source.
+        # narrative_graph.v5 is no longer required for the shell to show a script.
+        script_text = script_markdown_from_surface(script_sockets)
+        # The Story Atom graph is the authoring source, so it writes the script
+        # when it can. The socket walk above builds from `script.scenes` and
+        # `script.beats`, and a comic has neither — its structure is pages and
+        # panels — so a twelve-panel issue came out as a heading and a few
+        # lines of movement prose while the graph held the whole issue.
+        story_atom_ready = False
+        try:
+            from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+            story_atom = open_story_atom_graph(project_dir)
+            if story_atom.ready:
+                story_atom_ready = True
+                authored = story_atom.script_markdown()
+                if len(authored.strip()) > len("# Script"):
+                    script_text = authored
+        except Exception:  # noqa: BLE001 - a script must never blank the workspace
+            logger.warning("story_atom_script_failed dir=%s", project_dir, exc_info=True)
+        if not story_atom_ready and not script_sockets.get("ready") and not script_text.strip():
+            from web.workspace_graph_v5 import (
+                is_direct_graph,
+                load_graph_v5,
+                render_script_markdown,
+            )
+
+            graph_v5 = load_graph_v5(project_dir)
+            script_text = (
+                render_script_markdown(graph_v5)
+                if is_direct_graph(graph_v5)
+                else creative_output
+            )
         report_path = project_dir / "reports" / "project_report.md"
         video_projection = project_dir / "reports" / "video_prompt_projection.md"
         final_export = _resolve_existing_rel_path(
@@ -146,6 +214,10 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             "project": project,
             "creativeConcept": creative_concept,
             "skeletonPlan": skeleton_plan,
+            "outlineSockets": outline_sockets,
+            "entitySockets": entity_sockets,
+            "scriptSockets": script_sockets,
+            "mediaSockets": media_sockets,
             "scriptText": script_text,
             "entities": entities,
             "storyboardFrames": storyboard_frames,
@@ -204,6 +276,10 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             "project": {"id": project_id, "title": "", "status": "initializing"},
             "creativeConcept": None,
             "skeletonPlan": None,
+            "outlineSockets": {"surface": "outline", "values": {}, "labels": {}, "unresolved": [], "ready": False},
+            "entitySockets": {"surface": "entities", "values": {}, "labels": {}, "unresolved": [], "ready": False},
+            "scriptSockets": {"surface": "script", "values": {}, "labels": {}, "unresolved": [], "ready": False},
+            "mediaSockets": {"surface": "media", "values": {}, "labels": {}, "unresolved": [], "ready": False},
             "scriptText": None,
             "entities": {"cast": [], "locations": [], "props": []},
             "storyboardFrames": [],

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { isTabPopulated, projectTabsForScopes, stage1AuthorsScenes } from './projectTabs';
+import {
+  isTabInteractive,
+  isTabPopulated,
+  projectTabsForScopes,
+  stage1AuthorsScenes,
+} from './projectTabs';
 import type { ProjectScope } from '../types';
 
 // A comic-only project renders no clips: stage 6 produces pages, and the Video
@@ -11,6 +16,10 @@ import type { ProjectScope } from '../types';
 const ids = (scopes: ProjectScope[] | null) => projectTabsForScopes(scopes).map((tab) => tab.id);
 
 describe('projectTabsForScopes', () => {
+  it('keeps Storage-backed video reachable through a stale earlier gate', () => {
+    expect(isTabInteractive('video', 'timeline_review', true)).toBe(true);
+    expect(isTabInteractive('video', 'timeline_review', false)).toBe(false);
+  });
   it('gives a comic-only project a Pages tab and no Video tab', () => {
     const tabs = ids(['comic']);
     expect(tabs).toContain('pages');

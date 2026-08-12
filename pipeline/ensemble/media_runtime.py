@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import shutil
 from collections.abc import Callable, Collection
@@ -53,6 +54,9 @@ from pipeline.ensemble.spend import (
     spend_authorization_required,
 )
 from pipeline.agent.graph_sdk import resolve_injects
+from pipeline.storyatom.entity_hydrate import hydrate_entities_from_storyatom
+
+LOGGER = logging.getLogger(__name__)
 from pipeline.graph.progress_markers import (
     emit_activity,
     emit_checkpoint,
@@ -265,6 +269,10 @@ class EnsembleMediaRuntime:
         self._reference_lane_semaphores: dict[str, asyncio.Semaphore] = {}
         self._page_generate_semaphore: asyncio.Semaphore | None = None
         self._page_publish_lock: asyncio.Lock | None = None
+        # (kind, target_id) pairs this run has already re-rendered. Subtracted
+        # by _merge_disk_dirty so a mid-render checkpoint cannot resurrect a
+        # record the run just resolved.
+        self._resolved_records: set[tuple[str, str]] = set()
 
     # ── shared helpers ──────────────────────────────────────────────────
 
@@ -283,8 +291,48 @@ class EnsembleMediaRuntime:
         resolves. Without this an inject would show in the Studio and never
         reach the picture, which is worse than not applying it at all — the
         text and the image would disagree with nothing saying why.
+
+        Entities are expected to be ON the checkpoint already: stage 1 writes
+        Story Atom's cast, ages, states, props and locations into the graph
+        before saving it. :meth:`_backfill_entities_once` covers projects
+        authored before that existed — it runs at most once per runtime, and
+        persists, so nothing here reconstructs the same entities on every read.
         """
+        self._backfill_entities_once()
         return resolve_injects(self.pipeline._graph())
+
+    def _backfill_entities_once(self) -> None:
+        """One-time repair for a checkpoint saved without its entities.
+
+        A render reads the graph many times, so this must not be a per-read
+        rebuild: it hydrates the AUTHORED graph, saves it, and never runs
+        again for this runtime. The authored graph is the right target because
+        the render-side copy has injects resolved, and writing that back would
+        bake an agent's override into the authored base.
+        """
+        if getattr(self, "_entities_backfilled", False):
+            return
+        self._entities_backfilled = True
+
+        authored = self.pipeline._graph()
+        if authored.cast or authored.props or authored.locations:
+            return
+        try:
+            added = hydrate_entities_from_storyatom(authored, self.project_dir)
+            if not any(added.values()):
+                return
+            self.pipeline._save_graph()
+            LOGGER.info(
+                "entities_backfilled_onto_checkpoint cast=%d ages=%d locations=%d props=%d",
+                added["cast"],
+                added["ages"],
+                added["locations"],
+                added["props"],
+            )
+        except Exception:  # noqa: BLE001 - a render must not die on a repair
+            LOGGER.warning(
+                "entity_backfill_failed project_dir=%s", self.project_dir, exc_info=True
+            )
 
     def _handler(self, name: str) -> Any:
         return self.handler_factory(
@@ -436,11 +484,12 @@ class EnsembleMediaRuntime:
         so reservations reflect actual scope.
         """
         graph = self._graph()
-        scoped: dict[str, Any] = (
-            {"scopes": self._active_scopes(), "project_dir": self.project_dir}
-            if stage in {"clips", "pages"}
-            else {}
-        )
+        # The project directory is load-bearing for spend: it selects the
+        # Story Atom authoring graph first. Scope is still supplied explicitly
+        # for the retiring v5 fallback so its render set matches this runtime.
+        scoped: dict[str, Any] = {"project_dir": self.project_dir}
+        if stage in {"clips", "pages"}:
+            scoped["scopes"] = self._active_scopes()
         plan = build_spend_plan(
             graph,
             stage,
@@ -488,6 +537,8 @@ class EnsembleMediaRuntime:
                         stage,
                         multi_frame_r2v_verified=multi_frame_r2v_verified,
                         scopes=self._active_scopes(),
+                        project_dir=self.project_dir,
+                        _v5_full_stage_fallback=True,
                     )
                 )
             for fallback in fallbacks:
@@ -560,6 +611,7 @@ class EnsembleMediaRuntime:
         fire-and-forget graph uploads can leave Studio on a mid-job snapshot
         (observed: graph stuck after first location base while grids uploaded).
         """
+        self._merge_disk_dirty()
         self.pipeline._save_graph()
         try:
             from persistence.runtime import (
@@ -608,6 +660,7 @@ class EnsembleMediaRuntime:
         Awaits Storage sync so Studio cannot stay on a mid-job graph while
         later media already exists in the bucket.
         """
+        self._merge_disk_dirty()
         self.pipeline._save_graph()
         try:
             from persistence.runtime import get_persistence_client
@@ -774,22 +827,22 @@ class EnsembleMediaRuntime:
         report.notes.append(f"dirty_only: no dirty {kind} records; nothing to render")
         return {}, False
 
-    def _finalize_dirty_ledger(
-        self,
-        report: MediaRenderReport,
-        graph: NarrativeGraphV5,
-        resolved: list[tuple[str, str]],
-    ) -> None:
-        """union(disk dirty, memory dirty) - resolved, before the closing save.
+    def _merge_disk_dirty(self, drop: Collection[tuple[str, str]] = ()) -> None:
+        """union(disk dirty, live dirty) - resolved, onto the LIVE graph.
 
-        A render runs for minutes while concurrent producers mark_dirty
-        against the on-disk graph; the closing ``pipeline._save_graph()``
-        writes the in-memory graph blind, so the on-disk ledger is re-merged
-        here (semantics matching ``invalidation.clear_resolved_records``:
-        subtract exactly the resolved pairs, never wholesale). This shrinks
-        the lost-update window from render-duration to the moment between
-        this read and the atomic write.
+        Every save this runtime makes goes through here first, and it has to.
+        ``_save_graph`` serializes ``pipeline.graph`` verbatim, and
+        ``_publish_live_media`` calls it after EVERY rendered item -- so
+        without this, a producer that marks something dirty while a
+        multi-minute render is in flight has its record overwritten by the
+        next item's checkpoint. The edit is lost and the stale picture is
+        never re-rendered.
+
+        Merging at the end was not enough: by then the record had already been
+        erased from disk by an earlier checkpoint, so there was nothing left to
+        re-merge.
         """
+        graph = self.pipeline._graph()
         disk: list[DirtyRecord] = []
         graph_path = getattr(self.pipeline, "graph_path", None)
         try:
@@ -802,12 +855,31 @@ class EnsembleMediaRuntime:
                 ]
         except (OSError, ValueError):
             disk = []
-        drop = set(resolved)
+        self._resolved_records |= {(str(kind), str(target)) for kind, target in drop}
         merged = {(item.kind, item.target_id): item for item in disk}
         merged.update({(item.kind, item.target_id): item for item in graph.dirty})
         graph.dirty = [
-            item for item in merged.values() if (item.kind, item.target_id) not in drop
+            item
+            for item in merged.values()
+            if (item.kind, item.target_id) not in self._resolved_records
         ]
+
+    def _finalize_dirty_ledger(
+        self,
+        report: MediaRenderReport,
+        graph: NarrativeGraphV5,
+        resolved: list[tuple[str, str]],
+    ) -> None:
+        """Record what this run resolved and re-merge anything concurrent.
+
+        ``graph`` is intentionally unused: callers obtain it from
+        ``self._graph()``, which is ``resolve_injects(pipeline._graph())`` -- a
+        model_copy whenever the project has active injects, so mutating it
+        never reached disk on exactly those projects. ``_merge_disk_dirty``
+        writes to the live graph instead.
+        """
+        drop = set(resolved)
+        self._merge_disk_dirty(drop)
         if drop:
             report.resolved_dirty.extend(
                 sorted(f"{kind}:{target}" for kind, target in drop)
@@ -2920,6 +2992,45 @@ class EnsembleMediaRuntime:
                 report, progress, prop_id=prop_id, force=force
             )
 
+    def _storyatom_prop_states(self, prop_id: str) -> list[Any]:
+        """A prop's states as the grid prompt expects them, from Story Atom.
+
+        `mode_` nodes carry the same three things the prompt reads off a state —
+        an id, a label and the visual delta — under Story Atom's names:
+        ``cid`` / ``name`` / ``appearance``. Shimmed rather than translated,
+        because a second model of a prop state is what lost these in the first
+        place.
+        """
+        try:
+            from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+            sa = open_story_atom_graph(self.project_dir)
+            if not sa.ready:
+                return []
+            shims: list[Any] = []
+            for mode in sa.prop_modes(prop_id):
+                cid = str(mode.get("cid") or "").strip()
+                if not cid:
+                    continue
+                shims.append(
+                    type(
+                        "SAPropState",
+                        (),
+                        {
+                            "state_id": cid,
+                            "label": str(mode.get("name") or "").strip(),
+                            "description": str(mode.get("appearance") or "").strip(),
+                            "appearance_delta": str(mode.get("appearance") or "").strip(),
+                        },
+                    )()
+                )
+            return shims
+        except Exception:  # noqa: BLE001 - a reference must not die on the lookup
+            LOGGER.warning(
+                "storyatom_prop_states_failed prop=%s", prop_id, exc_info=True
+            )
+            return []
+
     async def _render_prop_state_grid(
         self,
         report: MediaRenderReport,
@@ -2948,11 +3059,24 @@ class EnsembleMediaRuntime:
         if prop is None:
             return
         states = list(getattr(prop, "states", None) or [])
+        if not any(
+            str(getattr(item, "state_id", "") or "").strip() for item in states
+        ):
+            # Story Atom is the authority on what states a prop is seen in. The
+            # translated copy dropped them wholesale on a comic whose graph held
+            # `mode_ledger_closed`, `mode_envelope_returned` and
+            # `mode_brass_route_key_carried` -- so this returned here, drew
+            # nothing, said nothing, and three prop cards read "pending"
+            # permanently while the reference pass reported success.
+            states = self._storyatom_prop_states(prop_id)
         # A blank state_id is skipped by the path digest, so a prop with no
         # identified state at all has nothing to draw.
         if not any(
             str(getattr(item, "state_id", "") or "").strip() for item in states
         ):
+            LOGGER.info(
+                "prop_state_grid_skipped prop=%s reason=no_authored_states", prop_id
+            )
             return
         media_style, style = self._style()
         # Only an operator upload conditions the grid; nothing else writes to
@@ -3593,6 +3717,58 @@ class EnsembleMediaRuntime:
 
     # ── frames (mechanical 2x4 solve -> timeline-selected renders) ──────
 
+    def _storyatom_cast_reference_paths(self, frame: Any) -> list[tuple[str, Path]]:
+        """The state plate for each cast member in this shot, from Story Atom.
+
+        Returns ``(cast_id, path)`` so the caller knows which entities it no
+        longer needs to resolve from the translated binding.
+
+        The frame ids differ between the two sources: graph-v5 writes
+        ``frame_beat_scene_0001_01_frame_scene_0001_0001`` while Story Atom's
+        picture is ``frame_scene_0001_0001``. The v5 id ends with the SA cid, so
+        match on that rather than requiring equality -- an exact-match lookup
+        finds nothing and looks exactly like "this frame has no cast".
+
+        State only, deliberately: the age and base plates are the same person in
+        different clothes, and the prompt this reference accompanies names the
+        state. A missing plate contributes nothing and is logged.
+        """
+        frame_id = str(getattr(frame, "frame_id", "") or "").strip()
+        if not frame_id:
+            return []
+        try:
+            from pipeline.media.references import cast_reference_index, frame_reference_paths
+            from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+            sa = open_story_atom_graph(self.project_dir)
+            if not sa.ready:
+                return []
+            picture = next(
+                (
+                    unit
+                    for unit in sa.pictures()
+                    if unit.cid == frame_id or frame_id.endswith(unit.cid)
+                ),
+                None,
+            )
+            if picture is None:
+                return []
+            reference_ids = sa.frame_reference_ids(picture)
+            index = cast_reference_index(self.project_dir)
+            resolved: list[tuple[str, Path]] = []
+            for entry in reference_ids.get("cast") or []:
+                paths = frame_reference_paths(
+                    self.project_dir, {"cast": [entry]}, index=index
+                )
+                for path in paths:
+                    resolved.append((str(entry.get("cast_id") or ""), path))
+            return resolved
+        except Exception:  # noqa: BLE001 - never fail a render on the reference lookup
+            LOGGER.warning(
+                "storyatom_cast_reference_lookup_failed frame=%s", frame_id, exc_info=True
+            )
+            return []
+
     def _frame_reference_images(self, graph: NarrativeGraphV5, frame: Any) -> list[Path]:
         """Collect refs for one SA frame; pack layer owns final send order.
 
@@ -3858,9 +4034,24 @@ class EnsembleMediaRuntime:
         if not visible:
             visible = list(binding_by_entity)
 
-        # 3–4. Cast cascade: state plate (from age) → age plate → cast base.
+        # 3. Cast, from Story Atom, which is the only place the STATE survives.
+        #
+        # The v5 binding below carries `state_id: "state"` -- the literal type
+        # name, not the state -- so `_match_cast_state` can never match and the
+        # cascade produced no candidates. Live 2026-08-11: all 34 frames of a
+        # film packed a location reference, a prop reference and NO cast
+        # reference, so every character was drawn from prose alone with nothing
+        # holding a likeness between shots.
+        sa_cast_paths = self._storyatom_cast_reference_paths(frame)
+        covered_cast: set[str] = set()
+        for cast_id, path in sa_cast_paths:
+            if path not in refs:
+                refs.append(path)
+            covered_cast.add(cast_id)
+
+        # 3b–4. Cast cascade: state plate (from age) → age plate → cast base.
         for entity_id in visible:
-            if entity_id in cast_ids:
+            if entity_id in cast_ids and entity_id not in covered_cast:
                 binding = binding_by_entity.get(entity_id)
                 cast = next(item for item in graph.cast if item.cast_id == entity_id)
                 age_id = (
@@ -4151,6 +4342,13 @@ class EnsembleMediaRuntime:
                         ]
                         # Always attach structured frame packet as prompt_sheet nodes
                         # so overflow / blocking / camera survive nano-banana packing.
+                        # No style lead here on purpose. `assemble_storyatom_shot_prompt`
+                        # already places the style — second, directly after the
+                        # still instruction that has to open a frame prompt.
+                        # `_with_media_style_lead` only checks whether a prompt
+                        # STARTS with the prefix, so applying it here would not
+                        # be a no-op: it would prepend a second copy and render
+                        # the style envelope twice.
                         output = await handler.generate(
                             FrameInput(
                                 frame_id=frame.frame_id,
@@ -4207,7 +4405,6 @@ class EnsembleMediaRuntime:
         self, *, dirty_only: bool = False, only: Collection[str] | None = None
     ) -> MediaRenderReport:
         report = MediaRenderReport(operation="frame_generation")
-        graph = self._graph()
         scopes = self._active_scopes()
         if not (FRAME_RENDER_SCOPES & set(scopes)):
             # Comic-only: the page is the render unit. The frame records still
@@ -4217,6 +4414,20 @@ class EnsembleMediaRuntime:
                 f"scopes {list(scopes)!r} draw pages whole; no frame images to render"
             )
             return report
+
+        # There is no "Story Atom media path". Story Atom is a text-only story
+        # grapher; it authors prompts and picture nodes and renders nothing.
+        # Media generation, pricing and artifact state are Morpheus's, entirely.
+        #
+        # A branch here used to call the provider straight off the SA picture
+        # list and `return` before reaching `_render_storyatom_frames_direct`,
+        # which is where `_check_spend` lives — so it built no spend plan, took
+        # no authorization and placed no hold. It had never billed only because
+        # no project yet carried wave-8 leaves for it to find. Removed rather
+        # than patched: the priced path below is the one that should run, and a
+        # second renderer on the wrong side of the boundary is what let it drift
+        # out of the money path in the first place.
+        graph = self._graph()
         dirty_frames, degrade = self._resolve_dirty_scope(
             report,
             graph,
@@ -4735,6 +4946,11 @@ class EnsembleMediaRuntime:
                 handler = self._handler("frame")
                 try:
                     async with handler:
+                        # No style lead here on purpose: `_page_prompt` already
+                        # carries it, placed directly after COMIC_PAGE_LEAD so
+                        # the two read as one directive. A page must open by
+                        # asking for a finished comic page — leading with the
+                        # style instead displaces that instruction.
                         output = await handler.generate(
                             FrameInput(
                                 frame_id=f"{page.page_id}_page",
@@ -4877,19 +5093,18 @@ class EnsembleMediaRuntime:
         hero_frame_id: str,
         clip_path: Path,
         dialogue_text: str,
-    ) -> None:
+    ) -> Any | None:
         """Run the northstar "whisper check dialogue" pass over a fresh clip.
 
-        Advisory: a beat whose dialogue cannot be verified (no whisper
-        provider, no ffmpeg, extension transport down) still completes on the
-        clip that already rendered — this pass has no authority to fail one.
-        The merged take replaces the short clip at its canonical path so every
-        downstream reader (export order, content hash, Studio) needs no new
-        path rule; the pre-splice render survives as a versioned sibling.
+        A video file may remain reviewable when dialogue verification is down,
+        but it cannot be called complete. The merged take replaces a verified
+        short clip at its canonical path so every downstream reader (export
+        order, content hash, Studio) needs no new path rule; the pre-splice
+        render survives as a versioned sibling.
         """
         if not dialogue_text.strip():
-            return
-        from pipeline.ensemble.clip_dialogue import complete_clip_dialogue
+            return None
+        from pipeline.ensemble.clip_dialogue import ClipDialogueOutcome, complete_clip_dialogue
 
         try:
             # Blocking work (ffmpeg, whisper, video extend) off the event loop.
@@ -4902,24 +5117,34 @@ class EnsembleMediaRuntime:
                 motion_prompt=clip_plan.prompt,
                 clip_seconds=float(clip_plan.duration_seconds),
             )
-        except Exception as exc:  # noqa: BLE001 - never fail a beat on its dialogue check
+        except Exception as exc:  # noqa: BLE001 - preserve the media and expose review state
             report.notes.append(
-                f"clip:{clip_plan.beat_id} dialogue check skipped ({type(exc).__name__}: {exc})"
+                f"clip:{clip_plan.beat_id} dialogue check failed ({type(exc).__name__}: {exc})"
             )
-            return
-        if outcome.status == "failed":
+            outcome = ClipDialogueOutcome("failed", clip_path, detail=str(exc))
+        if outcome.status in {"failed", "incomplete", "unverified"}:
+            label = {
+                "failed": "dialogue check failed",
+                "incomplete": "dialogue remains incomplete",
+                "unverified": "dialogue is unverified",
+            }[outcome.status]
             report.notes.append(
-                f"clip:{clip_plan.beat_id} dialogue extension degraded: {outcome.detail or 'see log'}"
+                f"clip:{clip_plan.beat_id} {label}: {outcome.detail or 'see transcript audit'}"
             )
-            return
+            report.fail(
+                f"clip:{clip_plan.beat_id}",
+                f"{label}: {outcome.detail or 'see transcript audit'}",
+            )
+            return outcome
         if not outcome.extended:
-            return
+            return outcome
         self._version_aside(clip_path)
         self._relocate(outcome.video_path, clip_path)
         report.notes.append(
             f"clip:{clip_plan.beat_id} dialogue completed over "
             f"{outcome.segments} extension segment(s)"
         )
+        return outcome
 
     def _ensure_storyatom_video_prompts(self) -> None:
         """Run SA wave 9 only when producing clips — never during frame stage 4.
@@ -5071,6 +5296,12 @@ class EnsembleMediaRuntime:
         report = MediaRenderReport(operation="video_generation")
         # Wave 9 only fires on produce / video clips — not frame_generation.
         self._ensure_storyatom_video_prompts()
+
+        # Removed for the same reason as the frame branch above: Story Atom is
+        # text-only and renders nothing, and this path called the video provider
+        # before `_check_spend` further down — no plan, no authorization, no
+        # hold. Clip motion, its style prefix and its artifact state are
+        # Morpheus-side concerns and stay on the priced path.
         graph = self._graph()
         # A dirty hero frame also invalidates its beat's clip even before the
         # frame->clip downstream record lands (safety union per the edit tree).
@@ -5153,6 +5384,7 @@ class EnsembleMediaRuntime:
         progress = _RenderProgress(6, "clips", "Rendering video clips", len(clip_plans))
         resolved: list[tuple[str, str]] = []
         for clip_plan in clip_plans:
+            dialogue_outcome: Any | None = None
             plan_key = str(clip_plan.clip_id or clip_plan.beat_id or "")
             progress.start(kind="clip", item_id=plan_key, action="generate")
             beat = beats.get(clip_plan.beat_id) if clip_plan.beat_id else None
@@ -5223,6 +5455,10 @@ class EnsembleMediaRuntime:
                 ]
                 # Motion prompt is the timed multi-window body for packed clips.
                 motion_prompt = str(clip_plan.prompt or "").strip()
+                # media_style_prefix must lead every media generation — including
+                # video motion prompts. Idempotent when the plan already leads.
+                _, style_prefix = self._style()
+                motion_prompt = lead_with_media_style_prefix(motion_prompt, style_prefix)
                 # Request duration = VideoClipNode / pack plan duration (1–10s).
                 # Prefer the node on the graph when present so ship length and
                 # xAI ``duration`` stay one number.
@@ -5269,17 +5505,27 @@ class EnsembleMediaRuntime:
                     continue
                 report.rendered.append(self._rel(Path(output.video_path)))
                 if beat is not None:
-                    await self._complete_clip_dialogue(
+                    dialogue_outcome = await self._complete_clip_dialogue(
                         report,
                         clip_plan,
                         hero_frame_id,
                         Path(output.video_path),
                         dialogue_text,
                     )
+            dialogue_status = "complete"
+            if dialogue_outcome is not None:
+                # Graph-v5's retired status enum has no dialogue-review state.
+                # Preserve its valid shape while refusing the false `complete`;
+                # the report/transcript audit carries the precise reason.
+                dialogue_status = (
+                    "failed"
+                    if str(dialogue_outcome.status) in {"incomplete", "unverified", "failed"}
+                    else "complete"
+                )
             if beat is not None:
                 beat.timeline_slot.clip_id = clip_id
                 beat.clip.asset_ref = target_rel
-                beat.clip.status = "complete"
+                beat.clip.status = dialogue_status
             artifact_hash = (
                 file_hash(self.project_dir / target_rel)
                 if (self.project_dir / target_rel).is_file()
@@ -5298,7 +5544,7 @@ class EnsembleMediaRuntime:
                         video_prompt=str(clip_plan.prompt or ""),
                         video_artifact_id=target_rel,
                         content_hash=artifact_hash,
-                        status="complete",
+                        status=dialogue_status,
                     )
                 )
                 existing_clips[clip_id] = graph.video_clips[-1]
@@ -5306,7 +5552,7 @@ class EnsembleMediaRuntime:
                 node = existing_clips[clip_id]
                 node.video_artifact_id = target_rel
                 node.content_hash = artifact_hash or node.content_hash
-                node.status = "complete"
+                node.status = dialogue_status
                 node.frame_ids = list(clip_plan.frame_ids)
                 node.duration_seconds = float(clip_plan.duration_seconds or node.duration_seconds)
                 node.continuous_pack = len(clip_plan.frame_ids) > 1
@@ -5318,10 +5564,16 @@ class EnsembleMediaRuntime:
             progress.finish(
                 kind="clip",
                 item_id=plan_key,
-                status="succeeded",
+                status="succeeded" if dialogue_status == "complete" else "failed",
                 path=target_rel,
+                error_type=(
+                    ""
+                    if dialogue_status == "complete"
+                    else f"dialogue_{str(dialogue_outcome.status)}"
+                ),
             )
-            report.completed.append(f"clip:{plan_key}")
+            if dialogue_status == "complete":
+                report.completed.append(f"clip:{plan_key}")
             if scoped and (
                 clip_id in dirty_clips or f"clip_{clip_plan.beat_id}" in dirty_clips
             ):

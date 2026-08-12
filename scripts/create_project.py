@@ -30,6 +30,7 @@ from core.morpheuswire_contracts import (
 )
 from pipeline.source_normalization import persist_normalized_source
 from pipeline.ensemble.spec import PIPELINE_ENGINE
+from pipeline.storyatom.production_state import empty_state, save_production_state
 
 if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
     load_dotenv(APP_DIR / ".env")
@@ -155,6 +156,7 @@ def create_project(
 
     # Copy template
     shutil.copytree(TEMPLATE_DIR, project_dir)
+    save_production_state(project_dir, empty_state())
 
     # Fill manifest placeholders
     manifest_path = project_dir / "project_manifest.json"

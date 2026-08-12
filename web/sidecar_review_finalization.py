@@ -65,6 +65,13 @@ def review_change_impacted_frames(graph: Any, changes: list[dict[str, Any]]) -> 
 
 
 def _is_direct_v5_project(deps: ReviewFinalizationDependencies) -> bool:
+    try:
+        from pipeline.storyatom.agent_edit import is_story_atom_project
+
+        if is_story_atom_project(deps.project_dir):
+            return True
+    except Exception:  # noqa: BLE001 - retain the injected/legacy resolver
+        pass
     resolve = deps.is_direct_v5_project
     if resolve is None:
         from web.workspace_graph_v5 import project_is_direct_graph

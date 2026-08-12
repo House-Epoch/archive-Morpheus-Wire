@@ -2278,6 +2278,8 @@ def _gateway_auth_dependencies() -> _gateway_auth.GatewayAuthDependencies:
             user_id, email, supabase_rest_select=supabase_rest_select
         ),
         gateway_log=gateway_log,
+        local_dev_user=_auth_middleware.local_dev_user,
+        build_self_serve_viewer=build_self_serve_viewer,
         fetch_profile=_gateway_profile.fetch_profile_for_bootstrap,
         fetch_improvement_preference=lambda user_id, email: _gateway_privacy.fetch_improvement_preference(
             user_id,

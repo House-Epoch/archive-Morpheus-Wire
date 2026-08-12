@@ -207,7 +207,18 @@ const REFERENCE_UPLOAD_READY_STATUSES = new Set<ProjectStatus>([
   'complete',
 ]);
 
-const OUTLINE_APPROVED_STATUSES = new Set<ProjectStatus>([
+// Cast / Props / Locations open as soon as Story Atom has written the world —
+// which is the outline stage, not the moment the outline gate is approved.
+//
+// The header of this file already says entity tabs are "driven by graph content,
+// not by the persisted project status row", but the gate below contradicted it:
+// at `skeleton_review` the cast, props and locations exist on the graph and the
+// cards render, while the tabs that reach them were muted and disabled. The
+// operator could see the outline being written and had no way to watch the world
+// fill in beside it. Opening them here also makes the reference-upload window
+// legible, because the green highlight requires a populated tab.
+const ENTITY_TABS_UNLOCKED_STATUSES = new Set<ProjectStatus>([
+  'skeleton_review',
   'generating_assets',
   'entity_review',
   'generating_references',
@@ -273,7 +284,7 @@ export function isTabUnlocked(tabId: TabType, status?: ProjectStatus | null): bo
   if (tabId === 'pages') return isTabUnlocked('video', status);
   if (!status) return false;
   if (tabId === 'cast' || tabId === 'props' || tabId === 'locations') {
-    return OUTLINE_APPROVED_STATUSES.has(status);
+    return ENTITY_TABS_UNLOCKED_STATUSES.has(status);
   }
   // Cut is the trailer's authoring phase and runs in the same stage-3 slot as
   // beats, so it opens on the same gate.
@@ -281,6 +292,15 @@ export function isTabUnlocked(tabId: TabType, status?: ProjectStatus | null): bo
   if (tabId === 'storyboard') return STORYBOARD_UNLOCKED_STATUSES.has(status);
   if (tabId === 'video') return VIDEO_UNLOCKED_STATUSES.has(status);
   return false;
+}
+
+/** Durable content outranks a stale workflow label. */
+export function isTabInteractive(
+  tabId: TabType,
+  status: ProjectStatus | null | undefined,
+  populated: boolean,
+): boolean {
+  return populated || isTabUnlocked(tabId, status);
 }
 
 export function isReferenceGenerationComplete(status?: ProjectStatus | null): boolean {
@@ -376,17 +396,17 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
 export function tabUnlockHint(tabId: TabType): string {
   switch (tabId) {
     case 'outline':
-      return 'Outline stays empty for about five minutes while the atom outline job runs, then scene cards appear.';
+      return 'Outline stays empty for about five minutes while your outline is written, then scene cards appear.';
     case 'script':
       return 'Script unlocks after entity approval and reference generation.';
     case 'cut':
       return 'Cut unlocks after entity approval and reference generation.';
     case 'cast':
-      return 'Cast unlocks after Outline approval. Optional reference upload is available during Entity Review.';
+      return 'Cast fills in while your outline is written. Optional reference upload is available during Entity Review.';
     case 'locations':
-      return 'Locations unlocks after Outline approval. Optional reference upload is available during Entity Review.';
+      return 'Locations fill in while your outline is written. Optional reference upload is available during Entity Review.';
     case 'props':
-      return 'Props unlocks after Outline approval. Optional reference upload is available during Entity Review.';
+      return 'Props fill in while your outline is written. Optional reference upload is available during Entity Review.';
     case 'storyboard':
       return 'Frames unlock once image generation produces the first composed frame.';
     case 'video':

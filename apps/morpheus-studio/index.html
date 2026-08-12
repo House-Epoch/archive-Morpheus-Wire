@@ -69,6 +69,11 @@
         var BOOT_SELF_HEAL_MS = 60000;
 
         function appHasRendered() {
+          // Full-screen loaders intentionally portal to <body>, leaving the
+          // React root empty while auth/bootstrap is still healthy. Treat the
+          // explicit app-owned portal marker as rendered so the watchdog does
+          // not cover a recoverable loader with a false fatal-error panel.
+          if (document.querySelector('[data-morpheus-app-rendered]')) return true;
           var root = document.getElementById('root');
           if (!root || root.children.length === 0) return false;
           // Scope the text probe to #root so the fallback's own copy (a

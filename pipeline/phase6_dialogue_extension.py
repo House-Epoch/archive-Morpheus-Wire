@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -98,6 +99,9 @@ def extend_dialogue_clip_from_remaining_text(
     last_matched_word_count = 0
     last_continuation_path: Path | None = None
     scheduled_extension_count = 0
+    dialogue_complete = False
+    final_completion: dict[str, Any] = {}
+    stop_reason = ""
     try:
         chunk_word_count = max(
             1,
@@ -168,6 +172,7 @@ def extend_dialogue_clip_from_remaining_text(
                     "transcription_failed": True,
                 }
             )
+            stop_reason = "transcription_failed"
             break
         if segment_transcript.strip():
             raw_transcript_accumulator = (
@@ -185,6 +190,7 @@ def extend_dialogue_clip_from_remaining_text(
         )
         completion = dict(completion)
         completion["scheduled_chunk_coverage"] = scheduled_coverage
+        final_completion = completion
         scheduled_chunks_complete = bool(scheduled_coverage.get("is_complete"))
         ending_phrase_complete = bool(
             not ending_phrase
@@ -226,6 +232,8 @@ def extend_dialogue_clip_from_remaining_text(
 
         if completion.get("is_green"):
             context.log_ok(f"  {frame_id}: dialogue completion green ({completion.get('status')})")
+            dialogue_complete = True
+            stop_reason = "green"
             break
         scheduled_chunks_remaining = extensions_attempted < scheduled_extension_count
         if extensions_attempted > 0 and matched_word_count <= last_matched_word_count and scheduled_chunks_remaining:
@@ -237,12 +245,14 @@ def extend_dialogue_clip_from_remaining_text(
                 f"(matched {matched_word_count}/{completion.get('total_word_count')}); "
                 f"status={completion.get('status')}"
             )
+            stop_reason = "no_transcript_progress"
             break
         if max_segments is not None and extensions_attempted >= max_segments:
             context.log_warn(
                 f"  {frame_id}: dialogue extension stopped at {limit_description}; "
                 f"status={completion.get('status')}"
             )
+            stop_reason = "extension_limit"
             break
         last_matched_word_count = matched_word_count
 
@@ -263,15 +273,29 @@ def extend_dialogue_clip_from_remaining_text(
             if is_last_allowed_segment
             else out_path.with_name(f"{out_path.stem}_seg{next_segment_index:02d}{out_path.suffix}")
         )
+        extension_duration = duration
+        authored_durations = extension_plan.get("extension_durations") or []
+        if isinstance(authored_durations, (list, tuple)):
+            try:
+                extension_duration = max(
+                    1,
+                    min(10, int(math.ceil(float(authored_durations[extensions_attempted])))),
+                )
+            except (IndexError, TypeError, ValueError):
+                extension_duration = duration
         last_result = context.extend_video_clip_from_tail(
             frame_id,
             current_source,
             prompt,
-            duration,
+            extension_duration,
             segment_out,
             dry_run,
         )
         if last_result is not None and last_result.returncode != 0:
+            setattr(last_result, "dialogue_complete", False)
+            setattr(last_result, "dialogue_completion", final_completion)
+            setattr(last_result, "dialogue_stop_reason", "extension_failed")
+            setattr(last_result, "dialogue_extensions_attempted", extensions_attempted + 1)
             write_dialogue_extension_audit(frame_id, out_path, audit_rows, dry_run=dry_run)
             return last_result
 
@@ -285,8 +309,19 @@ def extend_dialogue_clip_from_remaining_text(
         out_path.parent.mkdir(parents=True, exist_ok=True)
         context.copy_file(current_source, out_path)
 
+    if not dialogue_complete and not stop_reason:
+        stop_reason = "extension_limit"
     write_dialogue_extension_audit(frame_id, out_path, audit_rows, dry_run=dry_run)
-    return last_result or subprocess.CompletedProcess([], 0, stdout="", stderr="")
+    result = last_result or subprocess.CompletedProcess([], 0, stdout="", stderr="")
+    # Preserve the CompletedProcess return contract while carrying the one
+    # fact callers need to decide whether an artifact may be stamped complete.
+    # A successful provider/ffmpeg command is not proof that the authored line
+    # was spoken; only the final transcript comparison is.
+    setattr(result, "dialogue_complete", dialogue_complete)
+    setattr(result, "dialogue_completion", final_completion)
+    setattr(result, "dialogue_stop_reason", stop_reason)
+    setattr(result, "dialogue_extensions_attempted", extensions_attempted)
+    return result
 
 
 def first_dialogue_extension_plan(prompt_state: dict[str, Any]) -> dict[str, Any] | None:

@@ -166,6 +166,24 @@ async def test_finalize_review_and_resume_phase4_direct_v5_never_loads_legacy_st
 
 
 @pytest.mark.asyncio
+async def test_story_atom_review_finalization_never_needs_v5_or_legacy_store(tmp_path: Path) -> None:
+    deps, state = _deps(
+        tmp_path,
+        changes=[{"nodeType": "location", "nodeId": "loc_roof"}],
+        direct_v5=False,
+        graph_store_factory=lambda _project_dir: ExplodingStore(),
+    )
+    story_graph = deps.project_dir / "story_atom" / "sa" / "graph" / "project_graph.json"
+    story_graph.parent.mkdir(parents=True)
+    story_graph.write_text('{"nodes":[{"cid":"loc_roof","fields":{"name":"Roof"}}]}', encoding="utf-8")
+
+    await finalize_review_and_resume_phase4(deps=deps)
+
+    assert state["scripts"] == []
+    assert state["cleared"] == [deps.project_dir]
+
+
+@pytest.mark.asyncio
 async def test_finalize_review_and_resume_phase4_direct_v5_skips_prompt_refresh_reason(tmp_path: Path) -> None:
     """A phase-4 invalidation alone (no review changes) also takes the v5 no-op branch.
 

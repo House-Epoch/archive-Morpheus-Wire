@@ -375,7 +375,11 @@ def estimate_edit_cost(
     ``propagate=False`` prices ``references`` alone. Omitted, every lane the
     scope touches is priced.
     """
-    from pipeline.ensemble.spend import SpendAuthorizationError, build_spend_plan
+    from pipeline.ensemble.spend import (
+        SpendAuthorizationError,
+        build_spend_plan,
+        stage_spend_required,
+    )
 
     wanted_stages = tuple(stages) if stages is not None else STAGE_ORDER
     lines: list[CostLine] = []
@@ -398,10 +402,18 @@ def estimate_edit_cost(
                 only=list(ids),
             )
         except SpendAuthorizationError as exc:
-            # A scope mix with no payable items for this lane is normal — a
-            # comic project has no clips, a film has no pages. Record it rather
-            # than dropping the lane silently, so a stage that vanished because
-            # of a misconfigured route is visible instead of reading as free.
+            # Only an inactive scope lane is a legitimate zero. An active lane
+            # that cannot be priced must remain an error; swallowing it here
+            # produces an approval card whose total says "free" and therefore
+            # cannot mint a safe spend grant.
+            if stage_spend_required(
+                graph,
+                stage,  # type: ignore[arg-type]
+                multi_frame_r2v_verified=multi_frame_r2v_verified,
+                scopes=scopes,
+                project_dir=project_dir,
+            ):
+                raise exc
             notes.append(f"{stage}: not priced ({exc})")
             continue
 

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,6 +27,9 @@ from pipeline.project_runtime_config import active_project_scopes, read_onboardi
 
 
 MediaStage = Literal["references", "frames", "clips", "pages"]
+
+
+LOGGER = logging.getLogger(__name__)
 
 
 class SpendAuthorizationError(RuntimeError):
@@ -277,18 +281,37 @@ def _expected(
         return wanted is None or item_id in wanted
 
     if stage == "references":
+        # The renderer draws three things per cast member: the base plate, a
+        # plate per age, and every state under each age. Pricing walked only
+        # `cast.states` — the flat legacy list — while `render_references`
+        # walks `graph.ages[].states`, so on any graph whose states hang off
+        # the ages (which is where the model says they belong) the entire cast
+        # rendered as paid work that was never in the authorized plan.
+        priced_cast: list[str] = []
+        for cast in graph.cast:
+            if not _in_scope(cast.cast_id):
+                continue
+            priced_cast.append(f"cast:{cast.cast_id}:base")
+            for state in cast.states:
+                age_id = str(getattr(state, "age_id", "") or "").strip()
+                priced_cast.append(
+                    f"cast:{cast.cast_id}:{age_id}:{state.state_id}"
+                    if age_id
+                    else f"cast:{cast.cast_id}:{state.state_id}"
+                )
+            for age in list(getattr(graph, "ages", None) or []):
+                if str(getattr(age, "cast_id", "") or "") != cast.cast_id:
+                    continue
+                priced_cast.append(f"cast:{cast.cast_id}:{age.age_id}:age")
+                for state in list(getattr(age, "states", None) or []):
+                    priced_cast.append(
+                        f"cast:{cast.cast_id}:{age.age_id}:{state.state_id}"
+                    )
+        # Order-stable and duplicate-free: a state reachable both flat and via
+        # its age must be priced once, not twice.
         return tuple(
             [
-                *(
-                    (
-                        f"cast:{cast.cast_id}:{state.age_id}:{state.state_id}"
-                        if str(getattr(state, "age_id", "") or "").strip()
-                        else f"cast:{cast.cast_id}:{state.state_id}"
-                    )
-                    for cast in graph.cast
-                    if _in_scope(cast.cast_id)
-                    for state in cast.states
-                ),
+                *dict.fromkeys(priced_cast),
                 *(f"prop:{prop.prop_id}" for prop in graph.props if _in_scope(prop.prop_id)),
                 *(
                     f"location:{location.location_id}"
@@ -350,7 +373,7 @@ def _expected(
 
 
 def dirty_only_scope(
-    graph: NarrativeGraphV5,
+    graph: NarrativeGraphV5 | None,
     stage: MediaStage,
     *,
     multi_frame_r2v_verified: bool = False,
@@ -364,6 +387,42 @@ def dirty_only_scope(
     Mirrors the per-stage scoping in ``EnsembleMediaRuntime`` so the
     operator-side plan endpoints price exactly what the runtime demands.
     """
+    if project_dir is not None:
+        sa = _open_story_atom_for_spend(project_dir)
+        if sa is not None:
+            if not _story_atom_stage_active(project_dir, stage):
+                return ()
+            if stage == "references":
+                return tuple(
+                    dict.fromkeys(
+                        str(row.get("cid") or row.get("id") or "").strip()
+                        for row in [*sa.cast(), *sa.props(), *sa.locations()]
+                        if str(row.get("cid") or row.get("id") or "").strip()
+                    )
+                )
+            if stage == "frames":
+                return tuple(
+                    unit.cid for unit in sa.frames() if not sa.unit_is_current(unit)
+                )
+            if stage == "clips":
+                return tuple(
+                    unit.cid
+                    for unit in sa.pictures()
+                    if unit.video_prompt and not sa.unit_is_current(unit, video=True)
+                )
+            page_ids = [
+                str(row.get("cid") or row.get("id") or "").strip()
+                for row in sa.pages()
+            ]
+            if any(page_ids):
+                return tuple(item for item in page_ids if item)
+            return tuple(unit.cid for unit in sa.panels())
+
+    if graph is None:
+        raise SpendAuthorizationError(
+            f"{stage} cannot be priced: Story Atom and graph-v5 are unreadable"
+        )
+
     from pipeline.graph.v5.invalidation import dirty_targets
 
     if stage == "references":
@@ -399,7 +458,7 @@ def dirty_only_scope(
 
 
 def stage_spend_required(
-    graph: NarrativeGraphV5,
+    graph: NarrativeGraphV5 | None,
     stage: MediaStage,
     *,
     multi_frame_r2v_verified: bool = False,
@@ -412,15 +471,41 @@ def stage_spend_required(
     or `frames` (pages are drawn whole), so an empty plan for those is a skip
     rather than a misconfiguration.
     """
-    return bool(
-        _expected(
-            graph,
-            stage,
-            multi_frame_r2v_verified=multi_frame_r2v_verified,
-            scopes=scopes,
-            project_dir=project_dir,
+    if project_dir is not None:
+        sa = _open_story_atom_for_spend(project_dir)
+        if sa is not None:
+            if not _story_atom_stage_active(project_dir, stage):
+                return False
+            from pipeline.media.items import expected_items
+
+            if expected_items(sa, stage):
+                return True
+            raise SpendAuthorizationError(f"{stage} plan has no payable items")
+
+    if graph is None:
+        raise SpendAuthorizationError(
+            f"{stage} cannot be priced: Story Atom and graph-v5 are unreadable"
         )
-    )
+
+    if stage == "frames":
+        active = frame_render_scope_active(graph, project_dir)
+    elif stage == "clips":
+        active = video_render_scope_active(graph, project_dir)
+    elif stage == "pages":
+        active = comic_render_scope_active(graph, project_dir)
+    else:
+        active = True
+    if not active:
+        return False
+    if _expected(
+        graph,
+        stage,
+        multi_frame_r2v_verified=multi_frame_r2v_verified,
+        scopes=scopes,
+        project_dir=project_dir,
+    ):
+        return True
+    raise SpendAuthorizationError(f"{stage} plan has no payable items")
 
 
 def _without_generated_media(value: Any) -> Any:
@@ -433,6 +518,14 @@ def _without_generated_media(value: Any) -> Any:
         "content_hash",
         "authoring_hash",
         "reference_artifact_ids",
+        # The tier-neutral crowd plate. A crowd has no states to hold its
+        # reference, so the render stamps it on the cast node itself -- which
+        # puts a *generated* path inside `cast`, and `cast` sits in the common
+        # block of every paid stage below. Left in, rendering references moves
+        # the frames and clips authoring hashes and forces the user to
+        # re-approve spend they already gave, for authored content that did
+        # not change.
+        "base_reference_artifact_id",
         "previs_artifact_id",
         "image_artifact_id",
         "video_artifact_id",
@@ -506,13 +599,14 @@ def _stage_authoring_hash(graph: NarrativeGraphV5, stage: MediaStage) -> str:
 
 
 def build_spend_plan(
-    graph: NarrativeGraphV5,
+    graph: NarrativeGraphV5 | None,
     stage: MediaStage,
     *,
     multi_frame_r2v_verified: bool = False,
     scopes: Sequence[str] | None = None,
     project_dir: Path | str | None = None,
     only: Sequence[str] | None = None,
+    _v5_full_stage_fallback: bool = False,
 ) -> MediaSpendPlan:
     """Immutable stage plan; ``scopes``/``project_dir`` scope the clip set.
 
@@ -524,17 +618,63 @@ def build_spend_plan(
     Check :func:`stage_spend_required` first — a scope mix with no video
     deliverable has no payable clips and raises here.
     """
+    if project_dir is not None:
+        story_atom_plan = _story_atom_spend_plan(
+            project_dir,
+            stage,
+            only=only,
+        )
+        if story_atom_plan is not None:
+            return story_atom_plan
+    if graph is None:
+        raise SpendAuthorizationError(
+            f"{stage} cannot be priced: Story Atom and graph-v5 are unreadable"
+        )
     graph = stamp_content_hash(graph)
     items = _expected(
         graph,
         stage,
         multi_frame_r2v_verified=multi_frame_r2v_verified,
         scopes=scopes,
-        project_dir=project_dir,
+        project_dir=None if _v5_full_stage_fallback else project_dir,
         only=only,
     )
     if not items:
         raise SpendAuthorizationError(f"{stage} plan has no payable items")
+    return finalize_spend_plan(
+        project_id=graph.project.project_id,
+        stage=stage,
+        authoring_hash=_stage_authoring_hash(graph, stage),
+        items=items,
+        clip_seconds={beat.beat_id: _clip_seconds(beat) for beat in graph.beats},
+    )
+
+
+def finalize_spend_plan(
+    *,
+    project_id: str,
+    stage: MediaStage,
+    authoring_hash: str,
+    items: Sequence[str],
+    clip_seconds: Mapping[str, float] | None = None,
+) -> MediaSpendPlan:
+    """Price an item list and seal it into an immutable, hashable plan.
+
+    This half of the planner knows nothing about where the items came from —
+    it takes *what will be rendered* and *a hash of the authored inputs that
+    produced it*, and it owns the rate card, the model/provider resolution and
+    the plan hash. Story Atom is text-only, so the enumeration above it is
+    Morpheus's business either way; keeping this seam means the media
+    workflows and the retiring graph-v5 planner price identically instead of
+    growing two rate cards that drift.
+
+    ``clip_seconds`` maps an item's trailing id to its real duration so clips
+    are priced at what they will request. Omit it to price every clip at the
+    worst case.
+    """
+    if not items:
+        raise SpendAuthorizationError(f"{stage} plan has no payable items")
+    items = tuple(items)
     unit = _price(stage)
     estimated = round(unit * len(items), 6)
     if stage == "clips" and not os.getenv("MORPHEUSWIRE_CLIPS_WORST_CASE_USD"):
@@ -544,7 +684,7 @@ def build_spend_plan(
         # against a 641 balance and blocked its own video gate.
         per_second = _clip_second_price()
         if per_second is not None:
-            seconds_by_beat = {beat.beat_id: _clip_seconds(beat) for beat in graph.beats}
+            seconds_by_beat = dict(clip_seconds or {})
             durations = [
                 seconds_by_beat.get(item.split(":", 1)[-1], _WORST_CASE_CLIP_SECONDS)
                 for item in items
@@ -583,9 +723,9 @@ def build_spend_plan(
         provider = _model_provider(model)
     unsigned = {
         "schemaVersion": 2,
-        "projectId": graph.project.project_id,
+        "projectId": project_id,
         "stage": stage,
-        "authoringHash": _stage_authoring_hash(graph, stage),
+        "authoringHash": authoring_hash,
         "expectedItems": items,
         "provider": provider,
         "model": model,
@@ -597,15 +737,71 @@ def build_spend_plan(
     ).hexdigest()
     return MediaSpendPlan(
         schema_version=2,
-        project_id=graph.project.project_id,
+        project_id=project_id,
         stage=stage,
-        authoring_hash=unsigned["authoringHash"],
+        authoring_hash=authoring_hash,
         expected_items=items,
         provider=provider,
         model=model,
         unit_max_usd=unit,
         estimated_max_usd=unsigned["estimatedMaxUsd"],
         plan_hash=plan_hash,
+    )
+
+
+def _open_story_atom_for_spend(project_dir: Path | str) -> Any | None:
+    """Readable Story Atom graph, or ``None`` to permit the v5 fallback.
+
+    An empty payable set is deliberately *not* represented by ``None``. Once
+    Story Atom is readable it is authoritative, and an active paid stage with
+    no items must raise instead of being reinterpreted through a translated
+    copy (or, worse, as free).
+    """
+    try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        sa = open_story_atom_graph(project_dir)
+    except Exception:  # noqa: BLE001 - unreadable means use the compatibility reader
+        LOGGER.warning(
+            "storyatom_spend_graph_unreadable project_dir=%s",
+            project_dir,
+            exc_info=True,
+        )
+        return None
+    return sa if sa.ready else None
+
+
+def _story_atom_stage_active(project_dir: Path | str, stage: MediaStage) -> bool:
+    """Whether onboarding says any job renders ``stage`` for this project."""
+    from pipeline.media.items import paid_stages_for_job as sa_paid_stages_for_job
+
+    return any(
+        stage in sa_paid_stages_for_job(project_dir, job_name)
+        for job_name in ("reference_build", "frame_generation", "video_generation")
+    )
+
+
+def _story_atom_spend_plan(
+    project_dir: Path | str,
+    stage: MediaStage,
+    *,
+    only: Sequence[str] | None = None,
+) -> MediaSpendPlan | None:
+    """Build from Story Atom, returning ``None`` only when it is unreadable."""
+    sa = _open_story_atom_for_spend(project_dir)
+    if sa is None:
+        return None
+    if not _story_atom_stage_active(project_dir, stage):
+        raise SpendAuthorizationError(f"{stage} plan has no payable items")
+
+    from pipeline.media.items import expected_items
+
+    items = expected_items(sa, stage, only=only)
+    return finalize_spend_plan(
+        project_id=Path(project_dir).name,
+        stage=stage,
+        authoring_hash=sa.authoring_hash(stage),
+        items=items,
     )
 
 
@@ -630,6 +826,11 @@ def paid_stages_for_job(
     An empty result means the job spends nothing, which is a valid answer and
     must not be read as "nothing to run".
     """
+    if project_dir is not None:
+        from pipeline.media.items import paid_stages_for_job as sa_paid_stages_for_job
+
+        return tuple(sa_paid_stages_for_job(project_dir, job_name))  # type: ignore[return-value]
+
     normalized = str(job_name or "").strip().lower()
     stages: list[MediaStage] = []
     if normalized == "reference_build":
@@ -660,49 +861,20 @@ def job_spend_plans(
     )
 
 
-# What each job used to be assumed to spend on, before scope mixes existed.
-# Only reached for a project with no graph-v5 on disk, where no scope can be
-# read: keeping the historical answer there preserves legacy behaviour rather
-# than silently authorizing nothing.
-_LEGACY_JOB_STAGES: dict[str, tuple[MediaStage, ...]] = {
-    "reference_build": ("references",),
-    "frame_generation": ("frames",),
-    "video_generation": ("clips",),
-}
-
-
 def paid_stages_for_project_job(
     project_dir: Path | str,
     job_name: str,
 ) -> tuple[MediaStage, ...]:
-    """:func:`paid_stages_for_job` for callers holding only a project dir.
+    """Paid stages for callers holding only a project directory.
 
     The retry endpoint is the caller that needs this: it spawns a job directly
     and must record spend consent for the stages that job will actually render,
-    which depends on the project's scope mix and so cannot be a constant.
+    which depends on the onboarding scope mix and so cannot be a constant or a
+    field copied onto narrative graph v5.
     """
-    root = Path(project_dir)
-    graph_path = root / "graph" / "narrative_graph.v5.json"
-    normalized = str(job_name or "").strip().lower()
-    if not graph_path.is_file():
-        return _LEGACY_JOB_STAGES.get(normalized, ())
-    try:
-        payload = json.loads(graph_path.read_text(encoding="utf-8"))
-        # Same tolerance as the gate path: cloud-first pointer fields stamped
-        # for UI readiness must not make a spend question unanswerable.
-        for frame in payload.get("frames") or []:
-            if isinstance(frame, dict):
-                for key in (
-                    "storage_object_path",
-                    "storage_bucket",
-                    "video_storage_object_path",
-                    "video_storage_bucket",
-                ):
-                    frame.pop(key, None)
-        graph = NarrativeGraphV5.model_validate(payload)
-    except (OSError, ValueError):
-        return _LEGACY_JOB_STAGES.get(normalized, ())
-    return paid_stages_for_job(graph, normalized, project_dir=root)
+    from pipeline.media.items import paid_stages_for_job as sa_paid_stages_for_job
+
+    return tuple(sa_paid_stages_for_job(project_dir, job_name))  # type: ignore[return-value]
 
 
 def job_spend_ceiling_usd(
@@ -712,6 +884,17 @@ def job_spend_ceiling_usd(
     project_dir: Path | str | None = None,
 ) -> float:
     """Full versioned-rate-card ceiling, including each plan's retry allowance."""
+    if project_dir is not None:
+        sa = _open_story_atom_for_spend(project_dir)
+        if sa is not None:
+            from pipeline.media.items import job_ceiling_usd
+
+            ceiling = job_ceiling_usd(sa, project_dir, job_name)
+            if ceiling is None:
+                raise SpendAuthorizationError(
+                    f"{job_name} cannot be priced from its Story Atom media items"
+                )
+            return ceiling
     return round(
         sum(plan.estimated_max_usd for plan in job_spend_plans(
             graph,

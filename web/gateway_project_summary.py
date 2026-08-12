@@ -147,6 +147,11 @@ def derive_workflow_status(
     phases = manifest.get("phases") or {}
 
     approvals = workspace_state.get("approvals") or {}
+    from web.workspace_progress_storyatom import derive_storyatom_status
+
+    story_atom_status = derive_storyatom_status(project_dir, approvals)
+    if story_atom_status is not None:
+        return {"status": story_atom_status[0], "progress": story_atom_status[1]}
     creative_output = project_dir / "creative_output" / "creative_output.md"
     skeleton = project_dir / "creative_output" / "outline_skeleton.md"
     manifest_doc = project_dir / "creative_output" / "manifest.md"

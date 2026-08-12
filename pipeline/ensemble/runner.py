@@ -104,6 +104,7 @@ from pipeline.project_runtime_config import (
     project_scopes_from_config,
     story_engine_from_config,
 )
+from pipeline.storyatom.entity_hydrate import hydrate_entities_from_storyatom
 from pipeline.storyatom.adapter import (
     StoryAtomEngine,
     StoryAtomError,
@@ -1130,6 +1131,26 @@ class EnsemblePipeline:
                 f"sandbox={result.sandbox_dir}"
             )
         self.graph = self._carry_forward(translated, graph, phase=1)
+        # Store the checkpoint COMPLETE. Story Atom's cast, ages, states, props
+        # and locations are written into the authored graph here, once, before
+        # it is saved — so every later reader gets a whole graph off disk
+        # instead of each one reconstructing the same entities on every read.
+        #
+        # It belongs on the authored graph, not on the render-side copy: that
+        # one has injects resolved, and persisting from there would bake an
+        # agent's override into the authored base and stop it being reversible.
+        try:
+            hydrated = hydrate_entities_from_storyatom(self.graph, self.project_dir)
+            if any(hydrated.values()):
+                logger.info(
+                    "stage1_graph_hydrated_from_storyatom cast=%d ages=%d locations=%d props=%d",
+                    hydrated["cast"],
+                    hydrated["ages"],
+                    hydrated["locations"],
+                    hydrated["props"],
+                )
+        except Exception:  # noqa: BLE001 - never fail a good authoring run on this
+            logger.warning("stage1_graph_hydrate_failed", exc_info=True)
         self._save_graph(phase=1)
         # Post-save guard: never leave the on-disk file thinner than memory.
         self._assert_stage1_graph_persisted(translated)

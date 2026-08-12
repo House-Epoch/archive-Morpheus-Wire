@@ -226,9 +226,11 @@ def test_the_restyle_job_re_renders_clips_along_the_same_dag() -> None:
     assert labels == ["Native_media_restyle", "Native_media_render_clips"]
     clip_command = plan[1][1]
     assert "--render" in clip_command and "clips" in clip_command
-    # Without --dirty-only the second stage would re-render (and re-bill) every
-    # clip in the project, not the ones whose frames actually changed.
-    assert "--dirty-only" in clip_command
+    # Native clips compare their Story Atom input hash (including the new
+    # style) with each production stamp, so the command needs no v5 dirty
+    # ledger or compatibility flag to keep the rerender scoped.
+    assert clip_command[1:3] == ["-m", "pipeline.media.cli"]
+    assert "--dirty-only" not in clip_command
 
 
 def test_a_gateless_operation_is_not_graded_on_its_phase_fact() -> None:

@@ -8,6 +8,13 @@ from typing import Any
 
 from core.morpheuswire_contracts import normalize_creative_freedom_tier
 from persistence.runtime import schedule_graph_persistence, sync_graph_snapshot_to_local
+from pipeline.storyatom.agent_edit import edit_node as edit_story_atom_node
+from pipeline.storyatom.agent_edit import is_story_atom_project
+from pipeline.storyatom.graph_edit import (
+    GraphEditError,
+    create_node as create_story_atom_node,
+    delete_node as delete_story_atom_node,
+)
 from web.workspace_state import (
     invalidate_workspace_snapshot_cache,
     load_json,
@@ -47,6 +54,8 @@ def graph_path(project_dir: Path) -> Path:
 
 
 def load_graph(project_dir: Path) -> dict[str, Any]:
+    if is_story_atom_project(project_dir):
+        return load_workspace_graph_data(project_dir)
     sync_graph_snapshot_to_local(project_dir)
     return load_json(graph_path(project_dir), {})
 
@@ -102,6 +111,54 @@ def patch_graph_node(
     # Reject an unsupported node type before anything mutates, so both the
     # direct and legacy branches below fail the same way (routes map this to 400).
     collection_name = graph_collection_name(node_type)
+
+    if is_story_atom_project(project_dir):
+        if get_graph_node(project_dir, node_type, node_id) is None:
+            raise KeyError(node_id)
+        try:
+            edit_story_atom_node(
+                project_dir,
+                node_id,
+                updates,
+                reason=f"{modified_by}_graph_patch",
+                actor=modified_by,
+            )
+        except GraphEditError as exc:
+            raise ValueError(str(exc)) from exc
+        schedule_graph_persistence(
+            project_dir,
+            operation="patch",
+            node_type=node_type,
+            node_id=node_id,
+            actor=modified_by,
+            payload={"updates": updates, "graphAuthority": "story_atom"},
+        )
+        if collection_name in {"cast", "locations", "props"}:
+            record_review_entity_change(project_dir, node_type, node_id, action="updated")
+            if not suppress_invalidation:
+                mark_pipeline_invalidation(
+                    project_dir,
+                    4,
+                    "story_atom_entity_updated",
+                    source=modified_by,
+                    subject_type=node_type,
+                    subject_id=node_id,
+                    clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+                )
+        elif not suppress_invalidation:
+            mark_pipeline_invalidation(
+                project_dir,
+                5,
+                "story_atom_graph_updated",
+                source=modified_by,
+                subject_type=node_type,
+                subject_id=node_id,
+                clear_approvals=("timelineApprovedAt", "videoApprovedAt"),
+            )
+        updated = get_graph_node(project_dir, node_type, node_id)
+        if updated is None:  # pragma: no cover - the edit just validated it
+            raise KeyError(node_id)
+        return updated
 
     # The direct-graph choke point plans DirtyRecords AND emits the legacy
     # workspace phase-row projection; the local mark_pipeline_invalidation
@@ -378,6 +435,55 @@ def create_graph_node(
     if not name:
         raise ValueError("Entity name is required")
 
+    if is_story_atom_project(project_dir):
+        existing_graph = load_workspace_graph_data(project_dir)
+        existing = existing_graph.get(collection_name) or {}
+        taken_ids = set(existing) if isinstance(existing, dict) else set()
+        node_id = str(data.get(id_field) or "").strip() or _next_entity_id(
+            taken_ids, normalized_type, name
+        )
+        metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
+        fields = {
+            key: value
+            for key, value in data.items()
+            if key not in {id_field, "id", "cid", "metadata"}
+        }
+        fields.update({key: value for key, value in metadata.items() if key not in fields})
+        fields["name"] = name
+        try:
+            create_story_atom_node(
+                project_dir,
+                node_id,
+                normalized_type,
+                fields,
+                reason=f"{modified_by}_entity_create",
+                actor=modified_by,
+            )
+        except GraphEditError as exc:
+            raise ValueError(str(exc)) from exc
+        created_node = get_graph_node(project_dir, normalized_type, node_id)
+        if created_node is None:  # pragma: no cover - native writer verified it
+            raise ValueError(f"Story Atom did not expose created node {node_id}")
+        schedule_graph_persistence(
+            project_dir,
+            operation="create",
+            node_type=normalized_type,
+            node_id=node_id,
+            actor=modified_by,
+            payload={"node": created_node, "graphAuthority": "story_atom"},
+        )
+        record_review_entity_change(project_dir, normalized_type, node_id, action="created")
+        mark_pipeline_invalidation(
+            project_dir,
+            4,
+            "story_atom_entity_created",
+            source=modified_by,
+            subject_type=normalized_type,
+            subject_id=node_id,
+            clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+        )
+        return created_node
+
     # On a direct graph-v5 project the legacy store cannot be opened at all:
     # graph/narrative_graph.json is a mirror of the v5 graph, so GraphStore
     # raises GraphSchemaDriftError. Allocate the id from the v5 registry and
@@ -534,6 +640,38 @@ def delete_graph_node(
 ) -> None:
     normalized_type = str(node_type or "").strip().lower().rstrip("s")
     collection_name, id_field = _entity_collection_and_id_field(normalized_type)
+
+    if is_story_atom_project(project_dir):
+        if get_graph_node(project_dir, normalized_type, node_id) is None:
+            raise KeyError(node_id)
+        try:
+            delete_story_atom_node(
+                project_dir,
+                node_id,
+                reason=f"{modified_by}_entity_delete",
+                actor=modified_by,
+            )
+        except GraphEditError as exc:
+            raise ValueError(str(exc)) from exc
+        schedule_graph_persistence(
+            project_dir,
+            operation="delete",
+            node_type=normalized_type,
+            node_id=node_id,
+            actor=modified_by,
+            payload={"graphAuthority": "story_atom"},
+        )
+        record_review_entity_change(project_dir, normalized_type, node_id, action="deleted")
+        mark_pipeline_invalidation(
+            project_dir,
+            4,
+            "story_atom_entity_deleted",
+            source=modified_by,
+            subject_type=normalized_type,
+            subject_id=node_id,
+            clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+        )
+        return
 
     # Same reason as create: the legacy branch below force-syncs, so the direct
     # branch must too or an entity that exists only on the hydrated remote graph
@@ -706,6 +844,50 @@ def attach_entity_image(
         if is_user_upload
         else "agent_locked" if is_agent_upload else "complete"
     )
+    from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+    story_atom = open_story_atom_graph(project_dir)
+    if story_atom.ready:
+        node = story_atom.node(entity_id)
+        if node is None:
+            raise KeyError(entity_id)
+        story_atom.stamp_image(
+            entity_id,
+            image_artifact_id=rel_path,
+            status=composite_status,
+            kind={"cast": "cast", "location": "location", "prop": "prop"}.get(
+                entity_type, "reference"
+            ),
+            storage_object_path=str(storage_object_path or "").strip() or None,
+            storage_bucket=str(storage_bucket or "").strip() or None,
+            modified_by=modified_by,
+        )
+        story_atom.save_production()
+        invalidate_workspace_snapshot_cache(project_dir)
+        record_review_entity_change(
+            project_dir, entity_type, entity_id, action="image_updated", image_path=rel_path
+        )
+        mark_pipeline_invalidation(
+            project_dir,
+            5 if is_locked_upload else 4,
+            "user_reference_image_uploaded"
+            if is_user_upload
+            else "agent_reference_image_locked"
+            if is_agent_upload
+            else "entity_reference_image_updated",
+            source=modified_by,
+            subject_type=entity_type,
+            subject_id=entity_id,
+            clear_approvals=(
+                ("scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt")
+                if is_locked_upload
+                else (
+                    "preAssetsApprovedAt", "referencesApprovedAt", "scriptApprovedAt",
+                    "timelineApprovedAt", "videoApprovedAt",
+                )
+            ),
+        )
+        return {**node, "image_artifact_id": rel_path, "status": composite_status}
     if is_direct_graph(load_graph_v5(project_dir)):
         updated = attach_direct_entity_image(
             project_dir,
@@ -809,6 +991,37 @@ def attach_entity_state_image(
     """
     rel_path = target_path.relative_to(project_dir).as_posix()
     is_user_upload = modified_by.startswith("ui_") or modified_by == "user_upload"
+    from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+    story_atom = open_story_atom_graph(project_dir)
+    if story_atom.ready:
+        node = story_atom.node(state_tag)
+        if node is None:
+            raise KeyError(f"{entity_type}:{entity_id}:{state_tag}")
+        story_atom.stamp_image(
+            state_tag,
+            image_artifact_id=rel_path,
+            status="user_uploaded" if is_user_upload else "complete",
+            kind={"cast": "cast_state", "location": "location_state", "prop": "prop_state"}.get(
+                entity_type, "reference_state"
+            ),
+            modified_by=modified_by,
+        )
+        story_atom.save_production()
+        invalidate_workspace_snapshot_cache(project_dir)
+        record_review_entity_change(
+            project_dir, entity_type, entity_id, action="image_updated", image_path=rel_path
+        )
+        mark_pipeline_invalidation(
+            project_dir,
+            5,
+            "user_reference_image_uploaded" if is_user_upload else "entity_reference_image_updated",
+            source=modified_by,
+            subject_type=entity_type,
+            subject_id=entity_id,
+            clear_approvals=("scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+        )
+        return {**node, "image_artifact_id": rel_path}
     if not is_direct_graph(load_graph_v5(project_dir)):
         raise ValueError("Per-state reference uploads require a graph-v5 project")
     reason = (

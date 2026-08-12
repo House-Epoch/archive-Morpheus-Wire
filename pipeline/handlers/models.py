@@ -122,6 +122,22 @@ MODEL_ROUTES: dict[str, ModelRoute] = {
     "restyle_image": ModelRoute(
         primary="prunaai/p-image-edit",
     ),
+    # Swapping one character out of a picture that is already right.
+    #
+    # When a user renames a cast member into someone else -- "make the crow a
+    # cat" -- every shot they appear in is wrong, but only in one respect: the
+    # staging, the light, the location and everyone else in the frame are still
+    # exactly what was asked for. Re-rendering the shot from its prompt throws
+    # all of that away and draws a new picture that merely satisfies the same
+    # description. This lane edits the picture instead, so the frame that comes
+    # back is the frame that was there with one entity replaced.
+    #
+    # Same tier as the frame lane it edits: a swapped frame is still a
+    # conditioning image for r2v, so paying the Pro premium buys nothing.
+    "image_edit": ModelRoute(
+        primary="google/nano-banana-2-lite",
+        fallback=["google/nano-banana-pro"],
+    ),
 }
 
 
@@ -156,6 +172,12 @@ RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
     # State variants keep the cast portrait aspect; "1K" is nano-banana's
     # literal resolution knob (see the 1K note above).
     "cast_state_img2img": ResolutionSpec(aspect_ratio="9:16", resolution="1K", target_megapixels=1.0),
+    # No aspect ratio, deliberately. A swap edits a picture that already has
+    # one -- a film frame is 16:9 and a comic panel is not -- and stating an
+    # aspect here would re-frame the very shot the prompt is asking to leave
+    # alone. Resolution matches the frame lane so the edited frame is still a
+    # usable r2v conditioning image.
+    "image_edit": ResolutionSpec(resolution="1K"),
     # location_grid (Morpheuswire.io.md): product tour is 21:9 / 2×3 even cells.
     # Call site may still override for legacy spectrum/cardinal modes.
     "location_grid": ResolutionSpec(aspect_ratio="21:9", resolution="1K"),
@@ -438,6 +460,41 @@ class FrameOutput(HandlerOutput):
     resolution: str = ""
     downshifted: bool = False  # True if 4K->2K capacity rescue was used
     refs_used: Optional[list[str]] = None  # Relative paths of all refs sent
+
+
+class ImageEditInput(HandlerInput):
+    """Edit a picture that already exists, from images addressed by position.
+
+    **The order is the contract.** These prompts refer to their inputs by
+    number — "maintain the structure of image 1", "swap out the entity of
+    image 2 ... with the new entity image3" — so position here is meaning, not
+    presentation. `images[0]` is always the picture being edited; what follows
+    is whatever that instruction refers to, in the order it refers to it.
+
+    Deliberately NOT routed through `build_reference_pack`. That function
+    re-buckets references by path (panel / previous / cast / location / prop),
+    caps each bucket, and drops any cast reference that is not a state plate —
+    all correct for composing a frame from nothing, all fatal for an edit
+    addressed by index. Routed through it, the target picture would be
+    re-classified as a continuity guide, a reference could be dropped outright,
+    and whatever survived would reach the model in a different order than the
+    sentence describing it.
+    """
+
+    frame_id: str
+    prompt: str
+    #: Ordered. ``images[0]`` is the picture being edited.
+    images: list[Path] = Field(default_factory=list)
+    output_dir: Path
+
+
+class ImageEditOutput(HandlerOutput):
+    """Output from an image edit."""
+
+    frame_id: str = ""
+    image_path: Optional[Path] = None
+    model_used: str = ""
+    refs_used: Optional[list[str]] = None
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

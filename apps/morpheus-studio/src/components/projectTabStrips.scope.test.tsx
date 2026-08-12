@@ -173,3 +173,28 @@ describe('MobileDetailView pages surface', () => {
     expect(within(grid).getByText(/Page 2 · 6 panels/)).toBeTruthy();
   });
 });
+
+describe('MobileDetailView video surface', () => {
+  it('previews durable timeline clips before a final export exists', () => {
+    selectProjectWithScopes(['film']);
+    useMorpheusStore.setState({
+      timelineFrames: [
+        {
+          id: 'frame_2',
+          sequence: 2,
+          videoUrl: 'https://example.test/frame_2.mp4',
+          imageUrl: 'https://example.test/frame_2.png',
+        },
+      ] as never,
+      reports: {},
+    });
+
+    render(<MobileDetailView />);
+    fireEvent.click(screen.getByRole('button', { name: 'Video' }));
+
+    const preview = screen.getByTestId('mobile-video-preview');
+    const video = within(preview).getByLabelText('Rendered timeline clip 2');
+    expect(video.getAttribute('src')).toBe('https://example.test/frame_2.mp4');
+    expect(within(preview).getByText('1 rendered timeline clip')).toBeTruthy();
+  });
+});

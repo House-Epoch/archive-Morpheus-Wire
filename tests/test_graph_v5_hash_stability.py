@@ -93,6 +93,30 @@ re-approval of spend the user had already authorized, for output that cannot
 change. ``authoring_hash`` above is therefore UNCHANGED by this re-stamp; only
 ``content_hash`` moved. ``image_prompt`` stays inside the hash, because it is
 what actually gets rendered.
+
+Re-stamped since, deliberately:
+
+    cast[].base_reference_artifact_id
+
+    pre-drift content_hash:   f2b06cb47a1455322255462907803ac58ecacb3709b5a8c63619472c62381803
+    pre-drift authoring_hash: 7c8c03f0ea20c2730917a50a83eaa4f81329b8cb3cb1384ce137feeeba64d469
+
+The crowd base plate. A crowd has no states to hold a reference, so the render
+stamps the plate on the cast node itself -- which put a *generated* path inside
+``cast``. ``cast`` sits in the common block of every paid stage in
+``_stage_authoring_hash``, so merely rendering references moved the frames and
+clips hashes, and the authorization the user had already given stopped matching
+at ``pipeline/ensemble/spend.py`` (``record["authoringHash"] ==
+plan.authoring_hash``). They were sent back to re-approve spend for authored
+content that had not changed -- the exact failure the ``injects`` note above
+says must not happen.
+
+Closed in both places that compute the hash: ``stamp_content_hash`` pops it off
+each cast member, and ``_without_generated_media`` in ``spend.py`` lists it as
+generated. ``authoring_hash`` is therefore UNCHANGED by this re-stamp -- it is
+byte-identical to the pre-drift value recorded above, and that identity is the
+proof the leak is closed rather than merely re-baselined. Only ``content_hash``
+moves, because the file genuinely gained a field.
 """
 from __future__ import annotations
 

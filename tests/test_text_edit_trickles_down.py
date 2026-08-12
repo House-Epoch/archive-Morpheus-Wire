@@ -73,6 +73,24 @@ def _dirty(root: Path) -> set[tuple[str, str]]:
     return {(d["kind"], d["target_id"]) for d in payload.get("dirty") or []}
 
 
+def _resolved(root: Path) -> dict:
+    """The graph as the product reads it: authored base with injects resolved.
+
+    Morpheus edits by injection rather than in place, so an agent edit survives
+    a phase re-run instead of being overwritten by it. The base file therefore
+    keeps what Story Atom authored, and both readers that matter resolve the
+    injects on top of it -- ``web/workspace_graph_v5.py`` for the Studio and
+    ``resolve_injects`` in ``media_runtime`` for the render. Asserting against
+    the raw file would test a layer no consumer looks at.
+    """
+    from pipeline.agent.graph_sdk import resolve_injects
+    from pipeline.graph.v5.models import NarrativeGraphV5
+
+    raw = (root / "graph" / "narrative_graph.v5.json").read_text(encoding="utf-8")
+    resolved = resolve_injects(NarrativeGraphV5.model_validate_json(raw))
+    return resolved.model_dump(mode="json")
+
+
 def _executor(root: Path):
     from pipeline.llm.project_tools import make_project_tool_executor
 
@@ -95,12 +113,10 @@ def test_a_node_text_edit_applies_without_any_preview(project: Path) -> None:
             ),
         )
     )
-    assert out.get("name") == "Deepwater Sixteen"
+    assert out.get("committed") is True, out
+    assert not out.get("error"), out
 
-    payload = json.loads(
-        (project / "graph" / "narrative_graph.v5.json").read_text(encoding="utf-8")
-    )
-    assert payload["locations"][0]["name"] == "Deepwater Sixteen"
+    assert _resolved(project)["locations"][0]["name"] == "Deepwater Sixteen"
 
 
 def test_the_edit_dirties_the_node_and_its_downstream(project: Path) -> None:
@@ -146,9 +162,7 @@ def test_cast_appearance_prose_lands_in_phenotype(project: Path) -> None:
             }
         ),
     )
-    node = json.loads(
-        (project / "graph" / "narrative_graph.v5.json").read_text(encoding="utf-8")
-    )["cast"][0]
+    node = _resolved(project)["cast"][0]
     assert node["phenotype"]["appearance"] == "burn scar on right forearm"
 
 
@@ -175,9 +189,7 @@ def test_editing_appearance_keeps_the_other_descriptors(project: Path) -> None:
             }
         ),
     )
-    phenotype = json.loads(
-        (project / "graph" / "narrative_graph.v5.json").read_text(encoding="utf-8")
-    )["cast"][0]["phenotype"]
+    phenotype = _resolved(project)["cast"][0]["phenotype"]
     assert phenotype["hair_length"] == "cropped"
     assert phenotype["appearance"] == "burn scar on right forearm"
 
@@ -198,8 +210,5 @@ def test_editing_text_after_approval_is_still_allowed(project: Path) -> None:
             }
         ),
     )
-    payload = json.loads(
-        (project / "graph" / "narrative_graph.v5.json").read_text(encoding="utf-8")
-    )
-    assert payload["scenes"][0]["title"] == "The Descent"
+    assert _resolved(project)["scenes"][0]["title"] == "The Descent"
     assert ("frame", "f_001") in _dirty(project)

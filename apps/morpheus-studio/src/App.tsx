@@ -859,6 +859,10 @@ function App() {
   // boot has been running longer than expected.
   const [bootAttempt, setBootAttempt] = useState(0);
   const [bootSlow, setBootSlow] = useState(false);
+  // Identity already hydrated by the bootstrap payload. Declared before both
+  // boot effects so local-dev auth can mark its inline bootstrap complete and
+  // avoid immediately issuing the same request a second time.
+  const bootstrappedUserIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     const handleSurfaceChange = () => {
@@ -909,6 +913,37 @@ function App() {
           return;
         }
         setAuthConfig(config);
+
+        if (config.localDevAuth) {
+          const accessToken = 'morpheuswire-local-dev';
+          const payload = await fetchAuthBootstrap(accessToken);
+          if (cancelled) {
+            return;
+          }
+          const now = Math.floor(Date.now() / 1000);
+          const devEmail = payload.viewer.email || 'local-dev@localhost';
+          bootstrappedUserIdRef.current = 'morpheuswire-local-dev';
+          setBootstrap(payload);
+          setSession({
+            access_token: accessToken,
+            token_type: 'bearer',
+            expires_in: 86400,
+            expires_at: now + 86400,
+            refresh_token: 'morpheuswire-local-dev',
+            user: {
+              id: 'morpheuswire-local-dev',
+              aud: 'authenticated',
+              role: 'authenticated',
+              email: devEmail,
+              app_metadata: { provider: 'local-dev' },
+              user_metadata: { local_dev: true },
+              identities: [],
+              created_at: new Date(now * 1000).toISOString(),
+            },
+          } as Session);
+          setEmail(devEmail);
+          return;
+        }
 
         if (!config.authEnabled) {
           setAccessMode('lookup');
@@ -1073,8 +1108,6 @@ function App() {
   // tabs, and a transient network blip during that refetch kicked them to
   // the invite page. Guard against it by only re-hydrating when the signed-in
   // user identity actually changes.
-  const bootstrappedUserIdRef = useRef<string | null>(null);
-
   useEffect(() => {
     if (!authConfig?.authEnabled) {
       return;
