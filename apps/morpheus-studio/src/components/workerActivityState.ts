@@ -188,11 +188,38 @@ export function getWorkerDisplayState(
   // The status-unavailable placeholder also carries status 'error'. It is a
   // connectivity notice about the current poll, never pipeline history, so it
   // stays visible even while the project is at a review gate.
+  const generatingPhaseFrontier: Record<string, number> = {
+    generating_assets: 1,
+    generating_references: 4,
+    generating_script: 5,
+    generating_frames: 5,
+    generating_video: 6,
+    generating_export: 7,
+  };
+  const statusPhaseFrontier = generatingPhaseFrontier[currentProject?.status ?? ''] ?? 0;
+  const inFlightWorkers = workers.filter(
+    (worker) =>
+      worker.status === 'running' || worker.status === 'queued' || worker.status === 'idle',
+  );
+  const failureIsSuperseded = (worker: WorkerStatus): boolean => {
+    const failedPhase = worker.targetPhase ?? 0;
+    if (failedPhase > 0 && failedPhase < statusPhaseFrontier) {
+      return true;
+    }
+    return inFlightWorkers.some((active) => {
+      if (active.id === worker.id) return false;
+      const activePhase = active.targetPhase ?? 0;
+      return failedPhase <= 0 || (activePhase > 0 && activePhase >= failedPhase);
+    });
+  };
   const liveWorkers = workers.filter(
     (worker) =>
       isStatusUnavailableWorker(worker) ||
       worker.status !== 'error' ||
-      isPipelineFailureActionable(currentProject?.status ?? 'draft', worker.status),
+      (
+        isPipelineFailureActionable(currentProject?.status ?? 'draft', worker.status) &&
+        !failureIsSuperseded(worker)
+      ),
   );
   const liveBlocked = (
     (preproductionRecovered && (pipelineBlocked?.phase ?? 0) <= 3)
