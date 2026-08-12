@@ -1121,7 +1121,15 @@ def _submit_coroutine(coro: Any) -> None:
                 submission_traceback = exc.__traceback__
             try:
                 await tracker.drain_pending()
-            except BaseException as drain_exc:
+            except asyncio.CancelledError as drain_exc:
+                if submission_error is None:
+                    raise
+                logger.warning(
+                    "Synchronous usage drain was cancelled after submission error: %s",
+                    drain_exc,
+                    exc_info=True,
+                )
+            except Exception as drain_exc:
                 if submission_error is None:
                     raise
                 logger.warning(
