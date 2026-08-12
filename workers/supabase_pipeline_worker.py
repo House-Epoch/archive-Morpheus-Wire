@@ -2674,6 +2674,40 @@ async def _settle_cancelled_job_hold(
         )
 
 
+async def _settle_supervisor_failed_job_hold(job: dict[str, Any]) -> None:
+    """Release the exact hold when failure escapes the claimed-job body.
+
+    The normal terminal branches settle with their in-scope usage handle. A
+    supervisor exception happens outside that scope, so no exact usage attempt
+    is available. ``settle_failed_job(..., usage_job_id=None)`` deliberately
+    releases the hold in that case instead of charging unrelated retries of
+    the same stable project/job key.
+    """
+    project_id = str(job.get("project_id") or "").strip()
+    job_key = str(job.get("job_key") or job.get("id") or "").strip()
+    queue_data = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    hold_id = str(queue_data.get("economy_hold_id") or "").strip()
+    if not (project_id and job_key and hold_id):
+        return
+    try:
+        from core.economy_settlement import settle_failed_job
+
+        await settle_failed_job(
+            hold_id,
+            f"{project_id}:{job_key}",
+            usage_job_id=None,
+        )
+    except Exception as exc:  # noqa: BLE001 - supervisor must still free its slot
+        LOGGER.warning(
+            "economy_supervisor_job_settlement_failed hold=%s project=%s job=%s err=%s",
+            hold_id,
+            project_id,
+            job_key,
+            exc,
+            exc_info=True,
+        )
+
+
 class JobProgressState:
     """Accumulates rich progress for one running job.
 
@@ -7285,6 +7319,11 @@ async def main() -> None:
                         project_id=project_id,
                         job_key=job_key,
                     )
+            # Exceptions that escape run_claimed_job bypass both of its normal
+            # terminal settlement branches. The live comic export failures
+            # raised here during Storage sync and left three 18-credit holds
+            # stranded until operator reconciliation.
+            await _settle_supervisor_failed_job_hold(job)
             # Per-slot cooldown. Holds THIS task (and thus THIS slot)
             # open so the claim loop doesn't immediately hand the same
             # broken project back to the freed slot. With MAX_CONCURRENT_JOBS

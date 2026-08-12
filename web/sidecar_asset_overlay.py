@@ -364,22 +364,23 @@ async def overlay_asset_index_onto_local_graph(
     # their authoritative cids before any asset-index patch is applied; saving
     # production state unions with disk, so this cannot erase concurrent rows.
     try:
-        from pipeline.media.adopt import adopt_legacy_media_once
+        from pipeline.media.adopt import adopt_legacy_media_once, has_legacy_media_candidates
         from pipeline.storyatom.graph_handle import open_story_atom_graph
 
-        sa = open_story_atom_graph(project_dir)
-        if sa.ready:
-            adoption = adopt_legacy_media_once(sa)
-            if adoption["pictures"] or adoption["clips"]:
-                production = load_production_state(project_dir)
-                log_event(
-                    logging.getLogger("AssetIndexOverlay"),
-                    logging.INFO,
-                    "asset_index_legacy_media_adopted",
-                    project_id=project_id,
-                    pictures=len(adoption["pictures"]),
-                    clips=len(adoption["clips"]),
-                )
+        if has_legacy_media_candidates(project_dir):
+            sa = open_story_atom_graph(project_dir)
+            if sa.ready:
+                adoption = adopt_legacy_media_once(sa)
+                if adoption["pictures"] or adoption["clips"]:
+                    production = load_production_state(project_dir)
+                    log_event(
+                        logging.getLogger("AssetIndexOverlay"),
+                        logging.INFO,
+                        "asset_index_legacy_media_adopted",
+                        project_id=project_id,
+                        pictures=len(adoption["pictures"]),
+                        clips=len(adoption["clips"]),
+                    )
     except Exception:  # noqa: BLE001 - overlay must remain best-effort
         logging.getLogger("AssetIndexOverlay").warning(
             "Legacy media adoption failed for %s", project_id, exc_info=True

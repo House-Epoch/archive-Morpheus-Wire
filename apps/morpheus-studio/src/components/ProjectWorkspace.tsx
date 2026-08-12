@@ -9,7 +9,6 @@ import { ComicPageStrip } from './ComicPageStrip';
 import { MobileAgentChat } from './MobileAgentChat';
 import { MobileTimelineTray } from './MobileTimelineTray';
 import { MobileDetailView } from './MobileDetailView';
-import { workerStatusUnavailable } from './workerActivityState';
 import API from '../services/api';
 import { bridgeService } from '../services/bridge';
 import { showFullErrorToast } from '../lib/errorToast';
@@ -26,6 +25,8 @@ const ACTIVE_REFRESH_INTERVAL_MS = 5000;
 const IDLE_REFRESH_INTERVAL_MS = 15000;
 const HIDDEN_REFRESH_INTERVAL_MS = 60000;
 const WORKSPACE_PROJECT_PAGE_LIMIT = 16;
+const WORKSPACE_ATTEMPT_TIMEOUT_MS = 75_000;
+const WORKSPACE_FALLBACK_TIMEOUT_MS = 8_000;
 
 /**
  * Derive the current polling action from project status and worker state.
@@ -276,7 +277,6 @@ export function ProjectWorkspace() {
     // takes 30-45s on a cold Railway replica. The earlier 25s cap was
     // firing before the real response, so every retry timed out and the
     // project would never finish opening.
-    const ATTEMPT_TIMEOUT_MS = 75_000;
     const maxAttempts = isInitialLoadForProject ? 4 : 1;
     const controller = new AbortController();
     // A1 fix: register every refresh controller, not just initial-load ones,
@@ -303,29 +303,33 @@ export function ProjectWorkspace() {
         // the full ATTEMPT_TIMEOUT_MS and eventually fired `reject()` into
         // the void on an already-settled promise, leaking the timer + its
         // closure scope for every successful workspace load.
+        const requestController = new AbortController();
+        const abortRequest = () => requestController.abort();
+        controller.signal.addEventListener('abort', abortRequest, { once: true });
         let deadlineTimer: number | undefined;
         const attemptDeadline = new Promise<never>((_, reject) => {
           deadlineTimer = window.setTimeout(() => {
-            reject(new Error(`Workspace fetch timed out after ${ATTEMPT_TIMEOUT_MS / 1000}s`));
-          }, ATTEMPT_TIMEOUT_MS);
-          controller.signal.addEventListener('abort', () => {
-            if (deadlineTimer !== undefined) {
-              window.clearTimeout(deadlineTimer);
-              deadlineTimer = undefined;
-            }
-          }, { once: true });
+            reject(new Error(`Workspace fetch timed out after ${WORKSPACE_ATTEMPT_TIMEOUT_MS / 1000}s`));
+            // Promise.race alone leaves the losing fetch alive. Abort both
+            // requests so a timed-out hydrate cannot retain a connection or
+            // settle into a later project after the error UI is visible.
+            requestController.abort();
+          }, WORKSPACE_ATTEMPT_TIMEOUT_MS);
         });
         try {
-          const [snapshot, workerState] = await Promise.race([
-            Promise.all([
-              API.workspace.get(projectId),
-              API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error)),
-            ]),
+          const snapshot = await Promise.race([
+            API.workspace.get(projectId, requestController.signal),
             attemptDeadline,
           ]);
           if (controller.signal.aborted || !isStillTargetProject()) {
             return;
           }
+          // The workspace contract already carries the authoritative worker
+          // payload. A second /workers request duplicated the same Supabase
+          // reads and, worse, made the entire boot wait for a nonessential
+          // status poll after the workspace itself was ready. WebSocket and
+          // post-hydrate polling keep workers fresh from here.
+          const workerState = snapshot.workers || [];
           hydrateWorkspace({ ...snapshot, workers: workerState });
           lastLoadedProjectIdRef.current = projectId;
           setLoadState('ready');
@@ -339,17 +343,17 @@ export function ProjectWorkspace() {
           // 75s, so retrying it up to maxAttempts (4) times compounds to a
           // 5-minute worst case before the user ever sees an error -- this
           // is the "opening the studio often fails, takes 1-4 minutes"
-          // symptom. 502/503/504/"Failed to fetch" are genuinely cheap to
-          // retry (the server responds fast either way); a client-side
-          // timeout already cost the full budget once and retrying it
-          // blind doesn't make the backend any faster.
+          // symptom. 502/503/"Failed to fetch" are genuinely cheap to
+          // retry (the server responds fast either way). A gateway 504 is
+          // not: it is emitted only after the proxy consumed its own full
+          // server-side budget, so retrying it would recreate the same
+          // multi-minute failure as retrying the client deadline.
           const isRetryable =
             isInitialLoadForProject &&
             attempt < maxAttempts - 1 &&
             (message.includes('runtime may not be selected')
               || message.includes('502')
               || message.includes('503')
-              || message.includes('504')
               || message.includes('Failed to fetch'));
           if (!isRetryable) {
             break;
@@ -376,6 +380,7 @@ export function ProjectWorkspace() {
             window.clearTimeout(deadlineTimer);
             deadlineTimer = undefined;
           }
+          controller.signal.removeEventListener('abort', abortRequest);
         }
       }
 
@@ -384,6 +389,25 @@ export function ProjectWorkspace() {
       }
       console.error('Failed to hydrate workspace:', lastError);
 
+      // A failed first hydrate must release the full-screen loader before any
+      // best-effort reconciliation work. The bridge fallback is useful for
+      // status and 404 ownership checks, but it is a separate network request
+      // and must never hold the user's recoverable Retry surface hostage.
+      let initialErrorSurfaced = false;
+      if (
+        isInitialLoadForProject
+        && !isProjectNotFoundError(lastError)
+        && isStillTargetProject()
+      ) {
+        const message = showFullErrorToast('Could not open workspace', lastError, {
+          fallback: 'This project would not open. Refresh and try again.',
+          id: `workspace-open:${projectId}`,
+        });
+        setLoadState('error');
+        setLoadError(message);
+        initialErrorSurfaced = true;
+      }
+
       // Fallback: the runtime sidecar couldn't hydrate the full workspace
       // (commonly a cold-spawn or mid-phase Supabase hydrate stall), but
       // the bridge projects list is served straight from Supabase and still
@@ -391,8 +415,18 @@ export function ProjectWorkspace() {
       // fields so the Continue gate and progress bar don't stay frozen on
       // the last successful snapshot.
       let liveProjectFound = false;
+      const fallbackController = new AbortController();
+      const abortFallback = () => fallbackController.abort();
+      controller.signal.addEventListener('abort', abortFallback, { once: true });
+      const fallbackTimer = window.setTimeout(
+        () => fallbackController.abort(),
+        WORKSPACE_FALLBACK_TIMEOUT_MS,
+      );
       try {
-        const bridgeList = await bridgeService.listProjects({ limit: WORKSPACE_PROJECT_PAGE_LIMIT });
+        const bridgeList = await bridgeService.listProjects({
+          limit: WORKSPACE_PROJECT_PAGE_LIMIT,
+          signal: fallbackController.signal,
+        });
         if (!controller.signal.aborted && isStillTargetProject()) {
           const liveProject = bridgeList.items.find((item) => item.id === projectId);
           liveProjectFound = Boolean(liveProject);
@@ -407,6 +441,9 @@ export function ProjectWorkspace() {
         }
       } catch (fallbackError) {
         console.warn('Bridge projects fallback failed:', fallbackError);
+      } finally {
+        window.clearTimeout(fallbackTimer);
+        controller.signal.removeEventListener('abort', abortFallback);
       }
 
       if (
@@ -441,7 +478,7 @@ export function ProjectWorkspace() {
         return;
       }
 
-      if (isInitialLoadForProject && isStillTargetProject()) {
+      if (isInitialLoadForProject && !initialErrorSurfaced && isStillTargetProject()) {
         const message = showFullErrorToast('Could not open workspace', lastError, {
           fallback: 'This project would not open. Refresh and try again.',
           id: `workspace-open:${projectId}`,
@@ -463,7 +500,11 @@ export function ProjectWorkspace() {
         refreshInFlightRef.current = false;
         // Trailing-edge: if anyone requested a refresh while we were busy,
         // honour it now on a microtask so the store has committed first.
-        if (refreshPendingRef.current && isStillTargetProject()) {
+        if (
+          refreshPendingRef.current
+          && lastLoadedProjectIdRef.current === projectId
+          && isStillTargetProject()
+        ) {
           refreshPendingRef.current = false;
           queueMicrotask(() => {
             void refreshWorkspaceRef.current?.();
@@ -590,7 +631,11 @@ export function ProjectWorkspace() {
   }, [refreshIntervalMs]);
 
   useEffect(() => {
-    if (!projectId) {
+    // Polling is refresh-only. Starting it during the first hydrate means its
+    // ticks are coalesced as a pending refresh; after a timeout that pending
+    // call used to reset the error surface straight back to the loader.
+    // Initial load and explicit retry are owned by the effect above/button.
+    if (!projectId || loadState !== 'ready') {
       return;
     }
     let cancelledPoll = false;
@@ -616,7 +661,7 @@ export function ProjectWorkspace() {
         window.clearTimeout(timer);
       }
     };
-  }, [projectId]);
+  }, [projectId, loadState]);
 
   // Per-frame QC spinner: while workers are active, poll the structured
   // frame_qc_status events (emitted by the Phase 5 worker around each QC

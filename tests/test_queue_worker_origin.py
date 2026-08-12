@@ -166,3 +166,31 @@ def test_project_worker_payload_marks_claimable_queued_rows(monkeypatch) -> None
 
     assert workers[0]["queuePosition"] == 0
     assert "worker slot is available" in workers[0]["message"]
+
+
+def test_project_worker_payload_timeout_returns_local_workers(monkeypatch) -> None:
+    local = [{"id": "attached", "status": "running"}]
+    monkeypatch.setattr(server, "_PROJECT_WORKERS_READ_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr(server, "_local_project_workers_payload", lambda: local)
+
+    async def never_returns(*_args, **_kwargs):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(
+        type(server._worker_runtime),
+        "project_workers_payload_async",
+        never_returns,
+    )
+
+    assert asyncio.run(server._project_workers_payload_async("project_1")) == local
+
+
+def test_pipeline_catchup_timeout_does_not_block_control_read(monkeypatch) -> None:
+    monkeypatch.setattr(server, "_PIPELINE_CATCHUP_READ_TIMEOUT_SECONDS", 0.01)
+
+    async def never_returns(_project_id: str) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(server, "_ensure_pipeline_catchup", never_returns)
+
+    assert asyncio.run(server._ensure_pipeline_catchup_bounded("project_1")) is None

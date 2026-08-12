@@ -149,6 +149,27 @@ async def test_story_atom_overlay_adopts_legacy_media_without_wiping_other_rows(
 
 
 @pytest.mark.asyncio
+async def test_story_atom_overlay_does_not_open_graph_without_legacy_media(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project_id = "project_sa_native"
+    project_dir = tmp_path / project_id
+    _write_story_atom(
+        project_dir,
+        [{"cid": "frame_scene_0001_0001", "fields": {"composition": "shore"}}],
+    )
+    persistence = FakeAssetPersistence([])
+
+    def fail_open(_project_dir: Path) -> None:
+        raise AssertionError("native refresh must not parse the graph for legacy adoption")
+
+    monkeypatch.setattr("pipeline.storyatom.graph_handle.open_story_atom_graph", fail_open)
+
+    await overlay_asset_index_onto_local_graph(project_id, persistence, tmp_path)
+
+
+@pytest.mark.asyncio
 async def test_story_atom_overlay_maps_storage_only_legacy_names_to_native_cids(
     tmp_path: Path,
 ) -> None:

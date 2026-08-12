@@ -168,6 +168,19 @@ def estimate_base_cost_for_phases(phases: Any, *, default: float = 0.50) -> floa
     return total if total > 0 else default
 
 
+# These jobs only assemble already-durable project artifacts. They make no
+# billable model or media-provider calls, so an unknown phase must not fall
+# through to the protective $0.50 estimate used for potentially paid work.
+NON_BILLABLE_PIPELINE_JOBS = frozenset({"export"})
+
+
+def job_preflight_cost_for_phases(job_name: str, phases: Any) -> tuple[float, int]:
+    """Return the base-cost estimate and credit floor for a queued job."""
+    if str(job_name or "").strip().lower() in NON_BILLABLE_PIPELINE_JOBS:
+        return 0.0, 0
+    return estimate_base_cost_for_phases(phases), min_hold_credits_for_phases(phases)
+
+
 def economy_enabled() -> bool:
     """Credit charging is ON by default — set the env var to false to opt out
     (local tooling, CI). Wallets hold on job spawn, settle on completion, and

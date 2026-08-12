@@ -31,7 +31,7 @@ def _interval_env(name: str, default: float) -> float:
 # The poll now runs ONCE per project in a shared feed regardless of how many
 # sockets are attached, so Supabase load is O(projects), not O(clients).
 _WORKER_POLL_INTERVAL = _interval_env("MORPHEUSWIRE_WS_WORKER_POLL_SECONDS", 2.0)
-_SNAPSHOT_POLL_INTERVAL = _interval_env("MORPHEUSWIRE_WS_SNAPSHOT_POLL_SECONDS", 5.0)
+_SNAPSHOT_POLL_INTERVAL = _interval_env("MORPHEUSWIRE_WS_SNAPSHOT_POLL_SECONDS", 30.0)
 # How often a connected client wakes to check the feed. Pure in-memory check,
 # no network, so this stays tight for responsiveness.
 _CLIENT_TICK_SECONDS = 1.0

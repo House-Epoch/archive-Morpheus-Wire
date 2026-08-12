@@ -251,7 +251,12 @@ export const bridgeService = {
     );
   },
 
-  async listProjects(options: { limit?: number; offset?: number; sort?: 'created' | 'last_opened' } = {}): Promise<{
+  async listProjects(options: {
+    limit?: number;
+    offset?: number;
+    sort?: 'created' | 'last_opened';
+    signal?: AbortSignal;
+  } = {}): Promise<{
     items: Project[];
     total: number;
     limit: number;
@@ -271,7 +276,7 @@ export const bridgeService = {
       limit: number;
       offset: number;
       nextOffset: number | null;
-    }>(`/bridge/projects?${qs}`);
+    }>(`/bridge/projects?${qs}`, { signal: options.signal });
     const items = Array.isArray(payload.items) ? payload.items.map(toProject) : [];
     return {
       items,

@@ -38,6 +38,46 @@ async def test_cancelled_job_settles_durable_output_and_releases_unused_hold(
 
 
 @pytest.mark.asyncio
+async def test_supervisor_failure_releases_the_exact_queue_hold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, str, str | None]] = []
+
+    async def settle_failed_job(hold_id, pipeline_job_id, *, usage_job_id):
+        calls.append((hold_id, pipeline_job_id, usage_job_id))
+
+    from core import economy_settlement
+
+    monkeypatch.setattr(economy_settlement, "settle_failed_job", settle_failed_job)
+
+    await worker._settle_supervisor_failed_job_hold(
+        {
+            "project_id": "project-a",
+            "job_key": "export",
+            "payload": {"economy_hold_id": "hold-export"},
+        }
+    )
+
+    assert calls == [("hold-export", "project-a:export", None)]
+
+
+@pytest.mark.asyncio
+async def test_supervisor_failure_without_a_hold_is_a_noop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def unexpected(*_args, **_kwargs):
+        raise AssertionError("settlement must not run without a queue hold")
+
+    from core import economy_settlement
+
+    monkeypatch.setattr(economy_settlement, "settle_failed_job", unexpected)
+
+    await worker._settle_supervisor_failed_job_hold(
+        {"project_id": "project-a", "job_key": "export", "payload": {}}
+    )
+
+
+@pytest.mark.asyncio
 async def test_workspace_hydration_replaces_revoked_durable_approvals(tmp_path: Path) -> None:
     state_path = tmp_path / "logs" / "ui_workspace_state.json"
     state_path.parent.mkdir(parents=True)

@@ -34,6 +34,8 @@ class RuntimeProxyContext:
     # valid share token rides on the request, the proxy grants read-only access
     # to the owner's project without bearer auth. None disables observer access.
     resolve_share_access: Callable[[Request, str], Awaitable[Any | None]] | None = None
+    stop_runtime_backend: Callable[[str], Awaitable[None]] | None = None
+    control_read_timeout_seconds: float = 65.0
 
 
 async def proxy_bare_project_api(
@@ -58,11 +60,13 @@ async def proxy_runtime_http(
     *,
     context: RuntimeProxyContext,
 ) -> Response:
+    target_path = full_path.lstrip("/")
     share_access = (
         await context.resolve_share_access(request, project_id)
         if context.resolve_share_access is not None
         else None
     )
+    is_workspace_request = context.runtime_workspace_request(project_id, target_path, request.method)
     if share_access is not None:
         # Observer path: the share token is the credential. Strictly read-only —
         # every mutating verb is rejected before it can reach the runtime.
@@ -78,7 +82,6 @@ async def proxy_runtime_http(
         session_id = context.session_id_from_request(request) or context.implicit_session_id(owner_user_id)
     project_dir = await context.resolve_authorized_project_dir(owner_user_id, project_id)
 
-    target_path = full_path.lstrip("/")
     try:
         # Read the body before starting/claiming a per-project runtime or
         # renewing its writer lease. Browsers routinely cancel superseded
@@ -131,7 +134,7 @@ async def proxy_runtime_http(
         # Observers never claim or renew write leases — a read-only viewer
         # must not steal the editing session from the owner.
         pass
-    elif context.runtime_workspace_request(project_id, target_path, request.method):
+    elif is_workspace_request:
         context.upsert_write_lease(
             project_id,
             owner_user_id,
@@ -176,12 +179,21 @@ async def proxy_runtime_http(
     transient = (httpx.RemoteProtocolError, httpx.ConnectError, httpx.ConnectTimeout)
     idempotent = request.method.upper() in ("GET", "HEAD", "OPTIONS")
     max_attempts = 2 if idempotent else 1
+    is_runtime_control_read = idempotent and (
+        is_workspace_request
+        or target_path.rstrip("/").endswith(f"api/projects/{project_id}/workers")
+    )
+    upstream_timeout = context.control_read_timeout_seconds if is_runtime_control_read else None
     upstream = None
     last_transient: httpx.HTTPError | None = None
     for attempt in range(max_attempts):
         try:
             upstream = await client.request(
-                request.method, target_url, headers=headers, content=body, timeout=None,
+                request.method,
+                target_url,
+                headers=headers,
+                content=body,
+                timeout=upstream_timeout,
             )
             break
         except transient as exc:
@@ -189,6 +201,33 @@ async def proxy_runtime_http(
             if attempt + 1 < max_attempts:
                 await asyncio.sleep(0.25)
                 continue
+        except httpx.TimeoutException as exc:
+            correlation_id = context.current_correlation_id()
+            context.gateway_log(
+                logging.WARNING,
+                "proxy_runtime_http_upstream_timeout",
+                project_id=project_id,
+                target_path=target_path,
+                timeout_seconds=upstream_timeout,
+                correlation_id=correlation_id,
+            )
+            if is_runtime_control_read and context.stop_runtime_backend is not None:
+                try:
+                    await context.stop_runtime_backend(project_id)
+                except Exception as stop_exc:  # noqa: BLE001 - preserve the recoverable response
+                    context.gateway_log(
+                        logging.WARNING,
+                        "proxy_runtime_timeout_recycle_failed",
+                        project_id=project_id,
+                        error_type=type(stop_exc).__name__,
+                        error=str(stop_exc)[:300],
+                        correlation_id=correlation_id,
+                    )
+            raise HTTPException(
+                status_code=504,
+                detail="Project runtime stopped responding and was restarted. Try again.",
+                headers={"x-correlation-id": correlation_id, "Retry-After": "1"},
+            ) from exc
         except httpx.HTTPError as exc:
             correlation_id = context.current_correlation_id()
             context.gateway_log(

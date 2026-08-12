@@ -2865,6 +2865,7 @@ def _runtime_proxy_context() -> _gateway_proxy.RuntimeProxyContext:
         gateway_log=gateway_log,
         hop_by_hop_headers=HOP_BY_HOP_HEADERS,
         resolve_share_access=_resolve_share_access,
+        stop_runtime_backend=runtime_manager.stop_project,
     )
 
 

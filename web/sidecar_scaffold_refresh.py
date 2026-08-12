@@ -13,7 +13,7 @@ from typing import Any
 
 SCAFFOLD_REFRESH_TTL_SECONDS = max(
     0.5,
-    float(os.environ.get("MORPHEUSWIRE_SCAFFOLD_REFRESH_TTL_SECONDS", "3") or 3),
+    float(os.environ.get("MORPHEUSWIRE_SCAFFOLD_REFRESH_TTL_SECONDS", "30") or 30),
 )
 
 # The Studio gives a workspace fetch 75s before it gives up
@@ -27,7 +27,12 @@ SCAFFOLD_REFRESH_TTL_SECONDS = max(
 # hydrate times out.
 SCAFFOLD_HYDRATE_TIMEOUT_SECONDS = max(
     1.0,
-    float(os.environ.get("MORPHEUSWIRE_SCAFFOLD_HYDRATE_TIMEOUT_SECONDS", "20") or 20),
+    float(os.environ.get("MORPHEUSWIRE_SCAFFOLD_HYDRATE_TIMEOUT_SECONDS", "15") or 15),
+)
+
+SCAFFOLD_OVERLAY_TIMEOUT_SECONDS = max(
+    1.0,
+    float(os.environ.get("MORPHEUSWIRE_SCAFFOLD_OVERLAY_TIMEOUT_SECONDS", "10") or 10),
 )
 
 
@@ -50,6 +55,7 @@ async def refresh_project_scaffold(
     overlay_asset_index_onto_local_graph: Callable[[str, Any, Path], Awaitable[None]],
     ttl_seconds: float = SCAFFOLD_REFRESH_TTL_SECONDS,
     hydrate_timeout_seconds: float = SCAFFOLD_HYDRATE_TIMEOUT_SECONDS,
+    overlay_timeout_seconds: float = SCAFFOLD_OVERLAY_TIMEOUT_SECONDS,
     force: bool = False,
     monotonic: Callable[[], float] = time.monotonic,
     logger: logging.Logger | None = None,
@@ -89,8 +95,8 @@ async def refresh_project_scaffold(
                 state.refreshed_at.pop(stale_project_id, None)
 
     async with lock:
-        last = state.refreshed_at.get(project_id, 0.0)
-        if not force and now - last < ttl_seconds:
+        last = state.refreshed_at.get(project_id)
+        if not force and last is not None and now - last < ttl_seconds:
             return
         state.refreshed_at[project_id] = monotonic()
 
@@ -128,10 +134,24 @@ async def refresh_project_scaffold(
         )
 
     try:
-        await overlay_asset_index_onto_local_graph(
+        await asyncio.wait_for(
+            overlay_asset_index_onto_local_graph(
+                project_id,
+                persistence,
+                effective_projects_root,
+            ),
+            timeout=overlay_timeout_seconds,
+        )
+    except asyncio.TimeoutError:
+        log.warning(
+            "Asset-index overlay exceeded %.1fs for %s; serving hydrated scaffold",
+            overlay_timeout_seconds,
             project_id,
-            persistence,
-            effective_projects_root,
+            extra={
+                "event": "asset_index_overlay_timeout",
+                "project_id": project_id,
+                "timeout_seconds": overlay_timeout_seconds,
+            },
         )
     except Exception as exc:
         log.warning(
@@ -140,3 +160,9 @@ async def refresh_project_scaffold(
             exc,
             extra={"event": "asset_index_overlay_failed", "project_id": project_id},
         )
+    finally:
+        # The TTL measures freshness from completion, not from the instant the
+        # refresh began. A 20-35s cold hydrate stamped at entry was already
+        # expired when it returned, so the next 15s UI poll immediately began
+        # another full refresh and starved ordinary Output/workers requests.
+        state.refreshed_at[project_id] = monotonic()

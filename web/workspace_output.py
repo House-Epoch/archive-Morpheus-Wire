@@ -110,6 +110,22 @@ def _production_entity_reference_count(production: dict[str, Any]) -> int:
     return len(seen)
 
 
+def _production_picture_count(
+    production: dict[str, Any],
+    *,
+    authored_cids: set[str],
+    artifact_field: str,
+) -> int:
+    """Count durable media only at canonical authored Story Atom identities."""
+    return sum(
+        1
+        for cid, row in (production.get("artifacts") or {}).items()
+        if str(cid) in authored_cids
+        and isinstance(row, dict)
+        and bool(str(row.get(artifact_field) or "").strip())
+    )
+
+
 def _output_item(
     *,
     item_id: str,
@@ -215,8 +231,16 @@ def build_workspace_output(
             )
         )
     if video_scopes:
-        clip_count = sum(
-            1 for frame in snapshot.get("timelineFrames") or [] if frame.get("videoUrl")
+        clip_count = (
+            _production_picture_count(
+                production,
+                authored_cids={f"video_{unit.cid}" for unit in story_atom.frames()},
+                artifact_field="video_artifact_id",
+            )
+            if story_atom_ready
+            else sum(
+                1 for frame in snapshot.get("timelineFrames") or [] if frame.get("videoUrl")
+            )
         )
         outputs.append(
             _output_item(
@@ -239,10 +263,18 @@ def build_workspace_output(
     from pipeline.ensemble.media_plan import FRAME_RENDER_SCOPES
 
     if FRAME_RENDER_SCOPES & set(scopes):
-        image_count = sum(
-            1
-            for frame in snapshot.get("storyboardFrames") or []
-            if frame.get("imageUrl") or frame.get("thumbnailUrl")
+        image_count = (
+            _production_picture_count(
+                production,
+                authored_cids={unit.cid for unit in story_atom.frames()},
+                artifact_field="image_artifact_id",
+            )
+            if story_atom_ready
+            else sum(
+                1
+                for frame in snapshot.get("storyboardFrames") or []
+                if frame.get("imageUrl") or frame.get("thumbnailUrl")
+            )
         )
         outputs.append(
             _output_item(
@@ -281,7 +313,11 @@ def build_workspace_output(
             str(comic_node.get("error") or "") if comic_node.get("status") == "failed" else None
         )
         page_count = (
-            sum(1 for page in snapshot.get("comicPages") or [] if page.get("imageUrl"))
+            _production_picture_count(
+                production,
+                authored_cids={str(page.get("cid") or "") for page in story_atom.pages()},
+                artifact_field="image_artifact_id",
+            )
             if story_atom_ready
             else sum(
                 1
@@ -294,6 +330,11 @@ def build_workspace_output(
             if comic_node.get("status") == "complete"
             else ""
         ) or str(rels["pdf"] or "")
+        archive_rel = (
+            str(comic_node.get("archive_artifact_id") or "")
+            if comic_node.get("status") == "complete"
+            else ""
+        ) or str(rels["pagesZip"] or "")
         outputs.append(
             _output_item(
                 item_id="comic-pages-zip",
@@ -302,16 +343,10 @@ def build_workspace_output(
                 kind="archive",
                 label="Comic pages ZIP",
                 description="Every rendered comic page in reading order, plus a page_index.json manifest.",
-                # Built per request, not read off the stored artifact. A page
-                # is ~20 MB, so the export pass's upload of this archive hit
-                # the 50 MB Storage object cap and 413'd from about three pages
-                # up -- taking the PDF beside it down too. Every other archive
-                # the studio offers is assembled on demand and streamed; this
-                # one now is as well, so it exists whenever the pages do.
                 url=(
-                    f"/api/projects/{project_id}/comic/pages.zip"
-                    if page_count
-                    else _project_file_url(project_dir, rels["pagesZip"])
+                    _project_file_url(project_dir, archive_rel)
+                    if archive_rel
+                    else f"/api/projects/{project_id}/comic/pages.zip" if page_count else None
                 ),
                 count=page_count,
                 error=comic_error,
@@ -337,7 +372,11 @@ def build_workspace_output(
     # the same things whether the project ships a film, an issue or a cut, and
     # gating them behind the render stage meant a project could sit on all
     # three for hours with an Output tab that said it had nothing.
-    script_text = str(snapshot.get("scriptText") or "").strip()
+    script_text = (
+        story_atom.script_markdown()
+        if story_atom_ready and story_atom is not None
+        else str(snapshot.get("scriptText") or "").strip()
+    )
     outputs.append(
         _output_item(
             item_id="script-md",
