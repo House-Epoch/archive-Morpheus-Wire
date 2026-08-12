@@ -165,6 +165,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "pipeline_catchup_timeout",
     "pipeline_completion_did_not_satisfy_gate",
     "project_workers_read_timeout",
+    "proxy_runtime_chat_focus_deferred",
     "proxy_runtime_http_upstream_timeout",
     "proxy_runtime_timeout_recycle_failed",
     "graph_snapshot_sync_failed",
