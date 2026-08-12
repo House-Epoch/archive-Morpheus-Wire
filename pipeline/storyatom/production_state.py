@@ -894,7 +894,16 @@ def indexed_asset_cids(
 
         for age in _nodes_by_prefix(graph, "age_"):
             cid = str(age.get("cid") or "").strip()
-            cast_id = str(age.get("cast_id") or "").strip()
+            cast_id = str(age.get("cast_id") or "").strip() or next(
+                (
+                    str(edge.get("to") or "").strip()
+                    for edge in age.get("edges") or []
+                    if isinstance(edge, dict)
+                    and str(edge.get("type") or "").strip() == "belongs_to"
+                    and str(edge.get("to") or "").strip().startswith("cast_")
+                ),
+                "",
+            )
             # The Story-Atom-native reference workflow keeps age identities in
             # cast/variants so a following state task can use the image as its
             # base. It intentionally differs from the retained v5 composite

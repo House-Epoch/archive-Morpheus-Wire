@@ -221,7 +221,10 @@ async def test_story_atom_overlay_recovers_native_age_and_prop_reference_cids(
             {"cid": "cast_ada", "fields": {"name": "Ada"}},
             {
                 "cid": "age_ada_adult",
-                "fields": {"cast_id": "cast_ada", "name": "Adult"},
+                "fields": {
+                    "name": "Adult",
+                    "edges": [{"type": "belongs_to", "to": "cast_ada"}],
+                },
             },
             {
                 "cid": "prop_key",
