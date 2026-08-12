@@ -4278,6 +4278,21 @@ class EnsemblePipeline:
     def _save_graph(self, *, phase: int | None = None) -> None:
         import tempfile
 
+        from pipeline.storyatom.legacy_v5 import (
+            SOURCE_STORY_ATOM,
+            LegacyV5ReadOnlyError,
+            assert_v5_writable,
+            classify_story_source,
+        )
+
+        source = classify_story_source(self.project_dir)
+        if source == SOURCE_STORY_ATOM:
+            return
+        try:
+            assert_v5_writable(self.project_dir)
+        except LegacyV5ReadOnlyError:
+            return
+
         # NEVER rebind self.graph here.
         #
         # This used to be `self.graph = stamp_content_hash(model_validate(

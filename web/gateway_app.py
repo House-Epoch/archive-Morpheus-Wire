@@ -1487,9 +1487,11 @@ _RUNTIME_IDLE_TTL_SECONDS = max(
     60.0,
     float(os.getenv("MORPHEUSWIRE_RUNTIME_IDLE_TTL_SECONDS", "900") or 900.0),
 )
+# Open-project no longer starts a sidecar (GET /bridge/.../workspace).
+# This cap only bounds chat/mutate runtimes, not Studio reads.
 _RUNTIME_MAX_BACKENDS = max(
     1,
-    int(os.getenv("MORPHEUSWIRE_RUNTIME_MAX_BACKENDS", "3") or 3),
+    int(os.getenv("MORPHEUSWIRE_RUNTIME_MAX_BACKENDS", "8") or 8),
 )
 
 
