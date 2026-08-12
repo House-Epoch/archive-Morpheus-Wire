@@ -8,8 +8,15 @@ interface OpenDeepLinkedProjectOptions<T extends DeepLinkProjectTarget> {
   backendProjectId: string | null;
   bindProject(projectId: string): Promise<unknown | null>;
   selectProject(project: T): void;
-  openProjectView(): void;
+  consumeProjectLink(): void;
+  openTargetView(project: T): void;
   isCancelled(): boolean;
+}
+
+export function deepLinkProjectView(status: string | null | undefined): 'onboarding' | 'project' {
+  return ['draft', 'onboarding'].includes(String(status || '').trim().toLowerCase())
+    ? 'onboarding'
+    : 'project';
 }
 
 /**
@@ -26,7 +33,8 @@ export async function openDeepLinkedProject<T extends DeepLinkProjectTarget>({
   backendProjectId,
   bindProject,
   selectProject,
-  openProjectView,
+  consumeProjectLink,
+  openTargetView,
   isCancelled,
 }: OpenDeepLinkedProjectOptions<T>): Promise<boolean> {
   if (!target || isCancelled()) {
@@ -46,6 +54,7 @@ export async function openDeepLinkedProject<T extends DeepLinkProjectTarget>({
   if (target.id !== currentProjectId) {
     selectProject(target);
   }
-  openProjectView();
+  consumeProjectLink();
+  openTargetView(target);
   return true;
 }
