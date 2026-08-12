@@ -217,6 +217,37 @@ def test_gateway_summary_round_trips_project_scopes(tmp_path: Path) -> None:
     assert legacy["projectScope"] == "trailer"
 
 
+def test_gateway_summary_durable_approvals_replace_stale_local_cache(tmp_path: Path) -> None:
+    from web.gateway_project_summary import (
+        GatewayProjectSummaryDependencies,
+        workspace_state_with_user_project_row,
+    )
+
+    deps = GatewayProjectSummaryDependencies(
+        projects_root=tmp_path,
+        user_project_approval_columns={
+            "skeletonApprovedAt": "skeleton_approved_at",
+            "scriptApprovedAt": "script_approved_at",
+        },
+        user_project_dir=lambda owner, project_id: tmp_path / owner / project_id,
+        gateway_log=lambda *args, **kwargs: None,
+    )
+    state = {
+        "approvals": {
+            "skeletonApprovedAt": "old",
+            "scriptApprovedAt": "revoked",
+        }
+    }
+
+    reconciled = workspace_state_with_user_project_row(
+        state,
+        {"skeleton_approved_at": "durable", "script_approved_at": None},
+        deps=deps,
+    )
+
+    assert reconciled["approvals"] == {"skeletonApprovedAt": "durable"}
+
+
 def test_workspace_summary_round_trips_project_scopes(tmp_path: Path) -> None:
     from web import workspace_project_summary
 

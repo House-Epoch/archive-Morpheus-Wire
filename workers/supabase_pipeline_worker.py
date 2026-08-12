@@ -4576,8 +4576,6 @@ async def _hydrate_workspace_state_from_user_projects(
         value = row.get(db_col)
         if value:
             approvals[ui_key] = str(value)
-    if not approvals:
-        return
     state_path = project_dir / "logs" / "ui_workspace_state.json"
     existing: dict[str, Any] = {}
     if state_path.is_file():
@@ -4587,10 +4585,11 @@ async def _hydrate_workspace_state_from_user_projects(
             existing = {}
     if not isinstance(existing, dict):
         existing = {}
-    existing_approvals = existing.get("approvals")
-    if not isinstance(existing_approvals, dict):
-        existing_approvals = {}
-    existing["approvals"] = {**existing_approvals, **approvals}
+    # Supabase is the durable approval authority.  Replace the hydrated cache
+    # exactly, including with an empty mapping after a full revocation.  A
+    # truthy overlay leaves revoked higher rungs behind and makes completion
+    # reconciliation stamp the project back onto a stale later gate.
+    existing["approvals"] = approvals
     state_path.parent.mkdir(parents=True, exist_ok=True)
     state_path.write_text(
         json.dumps(existing, indent=2, ensure_ascii=False) + "\n",

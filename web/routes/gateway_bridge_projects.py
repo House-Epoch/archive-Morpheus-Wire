@@ -261,7 +261,12 @@ async def _latest_pipeline_jobs_for_projects(
     return latest
 
 
-def _summary_checkpoint_patch(row: dict[str, Any], summary: dict[str, Any]) -> dict[str, Any]:
+def _summary_checkpoint_patch(
+    row: dict[str, Any],
+    summary: dict[str, Any],
+    *,
+    allow_checkpoint_regression: bool = False,
+) -> dict[str, Any]:
     """Return only checkpoint/listing fields that changed.
 
     Project list polling is read-path behavior. The previous implementation
@@ -303,12 +308,100 @@ def _summary_checkpoint_patch(row: dict[str, Any], summary: dict[str, Any]) -> d
     # (e.g. deriving onboarding/2 after skeleton completion already recorded
     # skeleton_review/20). Regressions must come only from explicit transition
     # endpoints (gate approvals, seed resets), which write the row themselves.
-    if next_progress < _int_value(row.get("progress")):
+    if (
+        next_progress < _int_value(row.get("progress"))
+        and not allow_checkpoint_regression
+    ):
         patch.pop("status", None)
         patch.pop("progress", None)
         patch.pop("current_gate", None)
 
     return patch
+
+
+_GATE_PROGRESS = {
+    "skeleton": 20,
+    "outline": 20,
+    "entity": 42,
+    "entity_review": 42,
+    "pre_asset": 42,
+    "pre_assets": 42,
+    "references": 58,
+    "reference": 58,
+    "script": 66,
+    "script_review": 66,
+    "timeline": 75,
+    "video": 92,
+}
+
+
+def _row_checkpoint_progress_ceiling(row: dict[str, Any]) -> int:
+    """Highest active-project progress justified by durable approvals.
+
+    Artifacts can advance a project to the next review gate, but they cannot
+    skip that gate.  The ceiling therefore ends at the review rung following
+    the highest durable approval.  A non-null current_gate narrows it further.
+    """
+    approval_ceilings = (
+        ("video_approved_at", 100),
+        ("timeline_approved_at", 92),
+        ("script_approved_at", 75),
+        ("references_approved_at", 66),
+        ("pre_assets_approved_at", 58),
+        ("skeleton_approved_at", 42),
+    )
+    ceiling = 20  # authored outline may reach skeleton review before approval
+    for column, candidate in approval_ceilings:
+        if row.get(column):
+            ceiling = candidate
+            break
+    gate = str(row.get("current_gate") or "").strip().lower()
+    if gate in _GATE_PROGRESS:
+        ceiling = min(ceiling, _GATE_PROGRESS[gate])
+    return ceiling
+
+
+def _row_checkpoint_matches_approval_frontier(row: dict[str, Any]) -> bool:
+    return _int_value(row.get("progress")) <= _row_checkpoint_progress_ceiling(row)
+
+
+_APPROVAL_FRONTIER_CHECKPOINTS = {
+    20: ("skeleton_review", "skeleton"),
+    42: ("entity_review", "entity_review"),
+    58: ("reference_review", "references"),
+    66: ("script_review", "script"),
+    75: ("timeline_review", "timeline"),
+    92: ("video_review", "video"),
+    100: ("complete", None),
+}
+
+
+def _clamp_summary_to_approval_frontier(
+    row: dict[str, Any], summary: dict[str, Any]
+) -> None:
+    """Keep surviving downstream artifacts behind a revoked durable gate.
+
+    Story Atom artifacts remain durable when request-changes revokes later
+    approvals. They may satisfy a gate again after the user re-approves the
+    prerequisites, but must not make the listing skip the newly active review.
+    """
+    ceiling = _row_checkpoint_progress_ceiling(row)
+    if _int_value(summary.get("progress")) <= ceiling:
+        return
+    status, current_gate = _APPROVAL_FRONTIER_CHECKPOINTS[ceiling]
+    summary["status"] = status
+    summary["progress"] = ceiling
+    summary["currentGate"] = current_gate
+
+
+def _active_story_atom_project(project_dir: Path) -> bool:
+    """Whether durable Story Atom gates may correct a stale listing row."""
+    try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        return bool(open_story_atom_graph(project_dir).ready)
+    except Exception:  # noqa: BLE001, bare-except-ok - retained projects keep row high-water behavior
+        return False
 
 
 async def bridge_create_project(
@@ -626,7 +719,16 @@ async def bridge_list_projects(
         # to write a derived regression back to the row for exactly this reason;
         # apply the same rule to the response so the customer-facing status
         # never trails the authoritative checkpoint.
-        if _int_value(row.get("progress")) > _int_value(summary.get("progress")):
+        reconcile_revoked_storyatom_checkpoint = (
+            _active_story_atom_project(project_dir)
+            and not _row_checkpoint_matches_approval_frontier(row)
+        )
+        if reconcile_revoked_storyatom_checkpoint:
+            _clamp_summary_to_approval_frontier(row, summary)
+        if (
+            _int_value(row.get("progress")) > _int_value(summary.get("progress"))
+            and not reconcile_revoked_storyatom_checkpoint
+        ):
             summary["status"] = row.get("status") or summary.get("status")
             summary["progress"] = _int_value(row.get("progress"))
             summary["currentGate"] = row.get("current_gate") or deps.current_gate_for_status(
@@ -655,7 +757,11 @@ async def bridge_list_projects(
                     project_id=project_id,
                 )
                 continue
-            checkpoint_patch = _summary_checkpoint_patch(row, summary)
+            checkpoint_patch = _summary_checkpoint_patch(
+                row,
+                summary,
+                allow_checkpoint_regression=reconcile_revoked_storyatom_checkpoint,
+            )
             if not checkpoint_patch:
                 continue
             try:

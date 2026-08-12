@@ -69,9 +69,22 @@ restyle, generate references from, or project Studio media through
   durably on one loop and stamp the Morpheus project id explicitly.
 - `20260812120000_project_accounting_integrity.sql` was applied to the shared
   Supabase backend on 2026-08-12. The project-spend RPC reports this canary's
-  six historical hold/release transactions as 176 debited, 176 credited, and
-  zero net credits; both failed reference attempts produced no durable provider
-  artifact and were correctly released.
+  immutable ledger as zero net credits. A production redeploy reclaimed the
+  stale reference job four more times before the circuit breaker stopped it;
+  every 87-credit hold was released because no authorization or provider
+  artifact existed. The later preproduction replay also settled at zero, so the
+  current control totals are 538 debited, 538 credited, and zero net credits.
+- The credentialed canary repair revoked the false Skeleton-through-Script
+  approvals through the workflow ledger and correctly returned the workspace
+  to `skeleton_review`, then `entity_review` after the sole Skeleton approval.
+  It also exposed two approval-cache overlay bugs: gateway hydration and worker
+  hydration merged truthy database approvals into older local state, preserving
+  explicitly revoked higher rungs. Both paths now replace the local cache with
+  the exact durable approval map, including an empty map after full revocation.
+  The project directory additionally refuses a stale numeric high-water mark
+  that exceeds an active Story Atom project's durable approval frontier and
+  clamps surviving downstream artifact summaries to the newly active review
+  gate before displaying or persisting the repaired checkpoint.
 - No provider/media generation was run for this checkpoint. Completing the film
   or replacing the cut-off second clip remains separately authorized paid work.
 

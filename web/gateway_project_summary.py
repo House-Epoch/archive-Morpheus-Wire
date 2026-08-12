@@ -260,13 +260,18 @@ def workspace_state_with_user_project_row(
     if not isinstance(row, dict):
         return workspace_state
     state = dict(workspace_state or {})
-    approvals = dict(state.get("approvals") or {})
+    # The database row is the durable approval authority.  A hydrated scaffold
+    # can still contain an older ui_workspace_state.json whose higher approvals
+    # were explicitly revoked on another pod.  Merging only truthy row values
+    # preserved those revoked approvals and let the dashboard jump forward
+    # again (live canary: Skeleton was the only durable approval, while the
+    # local cache still carried References + Script).
+    approvals: dict[str, Any] = {}
     for approval_key, column_name in deps.user_project_approval_columns.items():
         value = row.get(column_name)
         if value:
             approvals[approval_key] = value
-    if approvals:
-        state["approvals"] = approvals
+    state["approvals"] = approvals
     return state
 
 

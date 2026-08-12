@@ -366,6 +366,7 @@ def test_bridge_list_projects_prefers_row_checkpoint_over_stale_replica(tmp_path
         "status": "entity_review",
         "progress": 42,
         "current_gate": "entities",
+        "skeleton_approved_at": "approved",
     }
 
     async def fetch_user_projects_rows(_owner_user_id: str):
@@ -393,6 +394,186 @@ def test_bridge_list_projects_prefers_row_checkpoint_over_stale_replica(tmp_path
     assert summary["status"] == "entity_review"
     assert summary["progress"] == 42
     assert summary["currentGate"] == "entities"
+
+
+def test_bridge_list_projects_rejects_row_checkpoint_beyond_revoked_approvals(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stale high-water row cannot override the durable approval frontier."""
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+    row = {
+        "id": "project_1",
+        "name": "Project One",
+        "status": "generating_frames",
+        "progress": 70,
+        "current_gate": None,
+        "skeleton_approved_at": "approved",
+        "pre_assets_approved_at": None,
+        "references_approved_at": None,
+        "script_approved_at": None,
+        "timeline_approved_at": None,
+        "video_approved_at": None,
+    }
+
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return [row]
+
+    def build_project_summary_scoped(*_args: Any, **_kwargs: Any):
+        return {
+            "id": "project_1",
+            "name": "Project One",
+            "status": "entity_review",
+            "progress": 42,
+            "currentGate": "entity_review",
+        }
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        fetch_user_projects_rows=fetch_user_projects_rows,
+        build_project_summary_scoped=build_project_summary_scoped,
+    )
+    monkeypatch.setattr(
+        gateway_bridge_projects,
+        "_active_story_atom_project",
+        lambda _project_dir: True,
+    )
+
+    result = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), deps=deps))
+
+    summary = result["items"][0]
+    assert (summary["status"], summary["progress"], summary["currentGate"]) == (
+        "entity_review",
+        42,
+        "entity_review",
+    )
+    assert calls["touches"][0][1]["status"] == "entity_review"
+    assert calls["touches"][0][1]["progress"] == 42
+    assert calls["touches"][0][1]["current_gate"] == "entity_review"
+
+
+def test_bridge_list_projects_clamps_surviving_artifacts_to_revoked_frontier(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Old Stage-3 facts cannot survive a revocation as script review."""
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+    row = {
+        "id": "project_1",
+        "name": "Project One",
+        "status": "generating_frames",
+        "progress": 70,
+        "current_gate": None,
+        "skeleton_approved_at": "approved",
+        "pre_assets_approved_at": None,
+        "references_approved_at": None,
+        "script_approved_at": None,
+        "timeline_approved_at": None,
+        "video_approved_at": None,
+    }
+
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return [row]
+
+    def build_project_summary_scoped(*_args: Any, **_kwargs: Any):
+        return {
+            "id": "project_1",
+            "name": "Project One",
+            "status": "script_review",
+            "progress": 66,
+            "currentGate": "script",
+        }
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        fetch_user_projects_rows=fetch_user_projects_rows,
+        build_project_summary_scoped=build_project_summary_scoped,
+    )
+    monkeypatch.setattr(
+        gateway_bridge_projects,
+        "_active_story_atom_project",
+        lambda _project_dir: True,
+    )
+
+    result = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), deps=deps))
+
+    summary = result["items"][0]
+    assert (summary["status"], summary["progress"], summary["currentGate"]) == (
+        "entity_review",
+        42,
+        "entity_review",
+    )
+    assert calls["touches"][0][1]["status"] == "entity_review"
+    assert calls["touches"][0][1]["progress"] == 42
+    assert calls["touches"][0][1]["current_gate"] == "entity_review"
+
+
+def test_bridge_list_projects_reconciles_revoked_preapproval_thirty_percent_row(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No approvals cap an active Story Atom project at skeleton review."""
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+    row = {
+        "id": "project_1",
+        "name": "Project One",
+        "status": "generating_assets",
+        "progress": 30,
+        "current_gate": None,
+        "skeleton_approved_at": None,
+        "pre_assets_approved_at": None,
+        "references_approved_at": None,
+        "script_approved_at": None,
+        "timeline_approved_at": None,
+        "video_approved_at": None,
+    }
+
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return [row]
+
+    def build_project_summary_scoped(*_args: Any, **_kwargs: Any):
+        return {
+            "id": "project_1",
+            "name": "Project One",
+            "status": "skeleton_review",
+            "progress": 20,
+            "currentGate": "skeleton",
+        }
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        fetch_user_projects_rows=fetch_user_projects_rows,
+        build_project_summary_scoped=build_project_summary_scoped,
+    )
+    monkeypatch.setattr(
+        gateway_bridge_projects,
+        "_active_story_atom_project",
+        lambda _project_dir: True,
+    )
+
+    result = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), deps=deps))
+
+    summary = result["items"][0]
+    assert (summary["status"], summary["progress"], summary["currentGate"]) == (
+        "skeleton_review",
+        20,
+        "skeleton",
+    )
+    assert calls["touches"][0][1]["status"] == "skeleton_review"
+    assert calls["touches"][0][1]["progress"] == 20
+    assert calls["touches"][0][1]["current_gate"] == "skeleton"
 
 
 def test_bridge_list_projects_keeps_replica_when_it_leads_the_row(tmp_path: Path) -> None:

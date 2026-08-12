@@ -11,6 +11,66 @@ import pytest
 from workers import supabase_pipeline_worker as worker
 
 
+@pytest.mark.asyncio
+async def test_workspace_hydration_replaces_revoked_durable_approvals(tmp_path: Path) -> None:
+    state_path = tmp_path / "logs" / "ui_workspace_state.json"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_text(
+        json.dumps(
+            {
+                "approvals": {
+                    "skeletonApprovedAt": "old",
+                    "preAssetsApprovedAt": "old",
+                    "referencesApprovedAt": "old",
+                    "scriptApprovedAt": "old",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    class FakePersistence:
+        async def select_rows(self, *_args, **_kwargs):
+            return [
+                {
+                    "skeleton_approved_at": "durable",
+                    "pre_assets_approved_at": None,
+                    "references_approved_at": None,
+                    "script_approved_at": None,
+                    "timeline_approved_at": None,
+                    "video_approved_at": None,
+                }
+            ]
+
+    await worker._hydrate_workspace_state_from_user_projects(
+        FakePersistence(), "project-a", tmp_path
+    )
+
+    hydrated = json.loads(state_path.read_text(encoding="utf-8"))
+    assert hydrated["approvals"] == {"skeletonApprovedAt": "durable"}
+
+
+@pytest.mark.asyncio
+async def test_workspace_hydration_clears_all_revoked_approvals(tmp_path: Path) -> None:
+    state_path = tmp_path / "logs" / "ui_workspace_state.json"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_text(
+        json.dumps({"approvals": {"scriptApprovedAt": "old"}}),
+        encoding="utf-8",
+    )
+
+    class FakePersistence:
+        async def select_rows(self, *_args, **_kwargs):
+            return [{column: None for column in worker._UI_APPROVAL_COLUMN_MAP}]
+
+    await worker._hydrate_workspace_state_from_user_projects(
+        FakePersistence(), "project-a", tmp_path
+    )
+
+    hydrated = json.loads(state_path.read_text(encoding="utf-8"))
+    assert hydrated["approvals"] == {}
+
+
 def test_utc_file_stamp_is_safe_for_windows_filenames() -> None:
     stamp = worker._utc_file_stamp()
 
