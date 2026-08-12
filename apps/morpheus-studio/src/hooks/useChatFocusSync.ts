@@ -17,8 +17,11 @@ export function useChatFocusSync(
   logLabel = 'chat focus',
 ): void {
   const latestFocus = useRef(focusedItem);
-  latestFocus.current = focusedItem;
   const identity = focusIdentity(focusedItem);
+
+  useEffect(() => {
+    latestFocus.current = focusedItem;
+  }, [focusedItem]);
 
   useEffect(() => {
     if (!projectId) {

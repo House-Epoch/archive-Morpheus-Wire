@@ -51,4 +51,23 @@ describe('useChatFocusSync', () => {
     expect(setFocus).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
   });
+
+  it('uses the latest same-card payload when it changes during the debounce', async () => {
+    vi.useFakeTimers();
+    const setFocus = vi.spyOn(API.chat, 'setFocus').mockResolvedValue(undefined);
+    const { rerender } = renderHook(
+      ({ focus }: { focus: { type: string; id: string; name: string } }) =>
+        useChatFocusSync('project_1', focus),
+      { initialProps: { focus: { type: 'cast', id: 'cast_keeper', name: 'The Keeper' } } },
+    );
+
+    await vi.advanceTimersByTimeAsync(100);
+    const updatedFocus = { type: 'cast', id: 'cast_keeper', name: 'Keeper Updated' };
+    rerender({ focus: updatedFocus });
+    await vi.advanceTimersByTimeAsync(150);
+
+    expect(setFocus).toHaveBeenCalledTimes(1);
+    expect(setFocus).toHaveBeenCalledWith('project_1', updatedFocus, expect.any(AbortSignal));
+    vi.useRealTimers();
+  });
 });
