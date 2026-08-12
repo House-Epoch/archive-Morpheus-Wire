@@ -169,6 +169,39 @@ def test_production_state_stamp_and_gate_facts(tmp_path: Path) -> None:
     assert facts["frames_rendered"] is True
 
 
+def test_export_retry_failure_clears_previous_deliverable(tmp_path: Path) -> None:
+    project = tmp_path / "proj"
+    project.mkdir()
+    _write_sa_sandbox(project, [])
+    sa = open_story_atom_graph(project)
+
+    sa.stamp_export("film", artifact_id="export/final.mp4")
+    sa.stamp_export("film", status="failed", error="clip unavailable")
+
+    row = sa.production["artifacts"]["export_film"]
+    assert row["status"] == "failed"
+    assert row["artifact_id"] == ""
+
+
+def test_export_gate_requires_every_selected_scope(tmp_path: Path) -> None:
+    project = tmp_path / "proj"
+    project.mkdir()
+    _write_sa_sandbox(project, [])
+    config = project / "source_files" / "onboarding_config.json"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(
+        json.dumps({"projectScopes": ["film", "comic"]}),
+        encoding="utf-8",
+    )
+    sa = open_story_atom_graph(project)
+    sa.stamp_export("film", artifact_id="export/final.mp4")
+
+    assert sa.gate_facts()["exports_done"] is False
+
+    sa.stamp_export("comic", artifact_id="comic/export/final.pdf")
+    assert sa.gate_facts()["exports_done"] is True
+
+
 def test_production_state_revision_bumps_on_every_save(tmp_path: Path) -> None:
     project = tmp_path / "proj"
     project.mkdir()

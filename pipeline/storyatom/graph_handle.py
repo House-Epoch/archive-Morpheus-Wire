@@ -80,6 +80,8 @@ class PictureUnit:
     sound_cid: str = ""
     image_prompt: str = ""
     video_prompt: str = ""
+    video_extension_prompts: tuple[str, ...] = ()
+    video_prompt_plan: dict[str, Any] = field(default_factory=dict)
     sound_prompt: str = ""
     scene_id: str = ""
     beat_id: str = ""
@@ -249,6 +251,29 @@ class StoryAtomGraph:
     def panels(self) -> list[PictureUnit]:
         return self.pictures(kinds=("panel",))
 
+    def panels_for_page(self, page_id: str) -> list[PictureUnit]:
+        """Panels belonging to one authored page, in reading order."""
+        wanted = _text(page_id)
+        rows = [
+            panel
+            for panel in self.panels()
+            if _text((panel.fields or {}).get("page_id")) == wanted
+            or any(
+                isinstance(edge, dict)
+                and _text(edge.get("type")) == "belongs_to"
+                and _text(edge.get("to")) == wanted
+                for edge in (panel.fields or {}).get("edges") or []
+            )
+        ]
+        rows.sort(
+            key=lambda panel: (
+                panel.delivery_order is None,
+                panel.delivery_order if panel.delivery_order is not None else 10**9,
+                panel.cid,
+            )
+        )
+        return rows
+
     def _picture_from_row(self, row: dict[str, Any], *, kind: str) -> PictureUnit:
         cid = _text(row.get("cid"))
         image_cid = f"image_{cid}" if cid else ""
@@ -271,6 +296,14 @@ class StoryAtomGraph:
             or row.get("packaged_motion_prompt")
             or row.get("motion_prompt")
         )
+        raw_extensions = (video_leaf or {}).get("video_extension_prompts") or []
+        video_extension_prompts = tuple(
+            prompt.strip()
+            for prompt in raw_extensions
+            if isinstance(prompt, str) and prompt.strip()
+        ) if isinstance(raw_extensions, (list, tuple)) else ()
+        raw_video_plan = (video_leaf or {}).get("video_prompt_plan")
+        video_prompt_plan = dict(raw_video_plan) if isinstance(raw_video_plan, dict) else {}
         sound_prompt = _text(
             (sound_leaf or {}).get("prompt")
             or row.get("packaged_sound_prompt")
@@ -318,6 +351,8 @@ class StoryAtomGraph:
             sound_cid=sound_cid if sound_leaf else "",
             image_prompt=image_prompt,
             video_prompt=video_prompt,
+            video_extension_prompts=video_extension_prompts,
+            video_prompt_plan=video_prompt_plan,
             sound_prompt=sound_prompt,
             scene_id=_text(row.get("scene_id") or row.get("of")),
             beat_id=_text(row.get("beat_id")),
@@ -381,6 +416,31 @@ class StoryAtomGraph:
         # Video has no still-hidden instruction; style prefix still leads.
         return self.style_led_prompt(body)
 
+    def video_extension_generation_prompts(self, picture: PictureUnit) -> tuple[str, ...]:
+        """Wave-9 continuation prompts, style-led and in authored clip order."""
+        return tuple(
+            self.style_led_prompt(prompt)
+            for prompt in picture.video_extension_prompts
+            if _text(prompt)
+        )
+
+    def video_extension_generation_durations(self, picture: PictureUnit) -> tuple[float, ...]:
+        """Authored durations for clips 2..N, aligned with continuation prompts."""
+        clips = picture.video_prompt_plan.get("clips") or []
+        if not isinstance(clips, list):
+            return ()
+        durations: list[float] = []
+        for clip in clips[1:]:
+            if not isinstance(clip, dict):
+                continue
+            try:
+                duration = float(clip.get("duration_s") or 0.0)
+            except (TypeError, ValueError):
+                continue
+            if duration > 0:
+                durations.append(min(10.0, duration))
+        return tuple(durations)
+
     def comic_page_generation_prompt(self, page_body: str, *, page_lead: str) -> str:
         """Page prompts: page lead first, then style, then body (no double style)."""
         lead = _text(page_lead)
@@ -396,6 +456,29 @@ class StoryAtomGraph:
     def image_artifact(self, picture_id: str) -> str:
         return artifact_rel(self.production, picture_id, "image_artifact_id")
 
+    def _artifact_available(self, cid: str, field: str) -> bool:
+        record = get_artifact(self.production, cid)
+        rel = _text(record.get(field))
+        if not rel:
+            return False
+        try:
+            if (self.project_dir / rel).is_file():
+                return True
+        except OSError:
+            pass
+        if _text(record.get("storage_bucket")) and _text(record.get("storage_object_path")):
+            return True
+        storage_objects = record.get("storage_objects")
+        indexed = storage_objects.get(rel) if isinstance(storage_objects, dict) else None
+        return bool(
+            isinstance(indexed, dict)
+            and _text(indexed.get("storage_bucket"))
+            and _text(indexed.get("storage_object_path"))
+        )
+
+    def image_available(self, picture_id: str) -> bool:
+        return self._artifact_available(picture_id, "image_artifact_id")
+
     def video_artifact(self, picture_id: str) -> str:
         # Prefer video leaf cid, then picture cid.
         for key in (f"video_{picture_id}", picture_id, f"clip_{picture_id}"):
@@ -403,6 +486,15 @@ class StoryAtomGraph:
             if rel:
                 return rel
         return ""
+
+    def video_available(self, picture_id: str) -> bool:
+        for key in (f"video_{picture_id}", picture_id, f"clip_{picture_id}"):
+            if self._artifact_available(key, "video_artifact_id"):
+                return True
+        return False
+
+    def page_available(self, page_id: str) -> bool:
+        return self._artifact_available(page_id, "image_artifact_id")
 
     def stamp_image(
         self,
@@ -413,12 +505,13 @@ class StoryAtomGraph:
         prompt: str = "",
         **extra: Any,
     ) -> None:
+        artifact_kind = str(extra.pop("kind", "image") or "image")
         stamp_artifact(
             self.production,
             picture_id,
             image_artifact_id=image_artifact_id,
             status=status,
-            kind="image",
+            kind=artifact_kind,
             prompt=prompt or None,
             **extra,
         )
@@ -447,6 +540,48 @@ class StoryAtomGraph:
         )
         self.production["media_style"] = self.media_style
         self.production["media_style_prefix"] = self.media_style_prefix
+
+    def stamp_page(
+        self,
+        page_id: str,
+        *,
+        image_artifact_id: str,
+        status: str = "complete",
+        prompt: str = "",
+        **extra: Any,
+    ) -> None:
+        stamp_artifact(
+            self.production,
+            page_id,
+            image_artifact_id=image_artifact_id,
+            status=status,
+            kind="comic_page",
+            prompt=prompt or None,
+            **extra,
+        )
+        self.production["media_style"] = self.media_style
+        self.production["media_style_prefix"] = self.media_style_prefix
+
+    def stamp_export(
+        self,
+        scope: str,
+        *,
+        artifact_id: str = "",
+        status: str = "complete",
+        **extra: Any,
+    ) -> None:
+        stamp_artifact(
+            self.production,
+            f"export_{_text(scope).lower()}",
+            # An unsuccessful retry must invalidate the previous deliverable.
+            # ``stamp_artifact`` deliberately ignores ``None`` for partial
+            # updates, so pass the empty string through when no output exists.
+            artifact_id=artifact_id,
+            status=status,
+            kind="export",
+            scope=_text(scope).lower(),
+            **extra,
+        )
 
     def save_production(self) -> Path:
         return save_production_state(self.project_dir, self.production)
@@ -944,6 +1079,8 @@ class StoryAtomGraph:
             "kind": "video" if video else "image",
             "authored": authored,
             "prompt": picture.video_prompt if video else picture.image_prompt,
+            "extension_prompts": list(picture.video_extension_prompts) if video else [],
+            "video_prompt_plan": picture.video_prompt_plan if video else {},
             "subjects": subjects,
             "location": location,
             "dialogue": list(picture.dialogue_ids or []),
@@ -956,8 +1093,26 @@ class StoryAtomGraph:
 
     def unit_is_current(self, picture: PictureUnit, *, video: bool = False) -> bool:
         """Is the artifact on record the one these inputs would produce today?"""
-        record = get_artifact(self.production, picture.cid)
+        record = None
+        if video:
+            # Clips have their own production record.  Looking at the picture
+            # record here compares an image fingerprint with a video
+            # fingerprint and can silently re-bill an already rendered clip.
+            record = get_artifact(self.production, f"video_{picture.cid}")
         if not isinstance(record, dict):
+            record = get_artifact(self.production, picture.cid)
+        if not isinstance(record, dict):
+            return False
+        if _text(record.get("status")).lower() in {
+            "stale",
+            "dirty",
+            "invalidated",
+            "pending",
+            "failed",
+            "dialogue_incomplete",
+            "dialogue_unverified",
+            "dialogue_check_failed",
+        }:
             return False
         stamped = str(record.get("input_hash") or "").strip()
         if not stamped:
@@ -967,9 +1122,73 @@ class StoryAtomGraph:
             return True
         return stamped == self.unit_input_hash(picture, video=video)
 
+    def page_input_hash(self, page_id: str) -> str:
+        """Fingerprint everything used to draw one comic page."""
+        page = self.node(page_id) or {}
+        panels = self.panels_for_page(page_id)
+        panel_payload: list[dict[str, Any]] = []
+        upstream: dict[str, str] = {}
+        for panel in panels:
+            leaf = self.node(panel.image_cid) if panel.image_cid else None
+            panel_payload.append(
+                {
+                    "cid": panel.cid,
+                    "fields": _authored_payload(panel.fields),
+                    "image": _authored_payload(leaf or {}),
+                }
+            )
+            references = self.frame_reference_ids(panel)
+            reference_ids: list[str] = []
+            for entry in references.get("cast") or []:
+                reference_ids.extend(
+                    _text(entry.get(key)) for key in ("cast_id", "age_id", "state_id")
+                )
+            reference_ids.extend(_text(cid) for cid in references.get("props") or [])
+            reference_ids.extend(_text(cid) for cid in references.get("prop_modes") or [])
+            reference_ids.append(_text(references.get("location")))
+            for cid in reference_ids:
+                if not cid:
+                    continue
+                record = get_artifact(self.production, cid)
+                stamp = _text(record.get("input_hash") or record.get("image_artifact_id"))
+                if stamp:
+                    upstream[cid] = stamp
+
+        dialogue_ids = {
+            _text(item.get("id") or item.get("cid"))
+            for panel in panels
+            for item in _rows((panel.fields or {}).get("dialogue"))
+            if isinstance(item, dict)
+        }
+        dialogue = [
+            _authored_payload(row)
+            for row in self.dialogue()
+            if _text(row.get("cid")) in dialogue_ids
+        ]
+        unsigned = {
+            "schema": "morpheus.page_input/v1",
+            "page": _authored_payload(page),
+            "panels": panel_payload,
+            "dialogue": dialogue,
+            "references": upstream,
+            "mediaStylePrefix": self.media_style_prefix,
+        }
+        return hashlib.sha256(
+            json.dumps(unsigned, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+        ).hexdigest()
+
+    def page_is_current(self, page_id: str) -> bool:
+        record = get_artifact(self.production, page_id)
+        if _text(record.get("status")).lower() in {"stale", "dirty", "invalidated", "pending"}:
+            return False
+        stamped = _text(record.get("input_hash"))
+        if not stamped:
+            return bool(record.get("image_artifact_id"))
+        return stamped == self.page_input_hash(page_id)
+
     # ── gate facts from SA + production ─────────────────────────────────
 
-    def gate_facts(self) -> dict[str, bool]:
+    def gate_facts(self) -> dict[str, Any]:
         """Facts the gate ladder can measure without narrative-v5."""
         pictures = self.pictures()
         frames = [p for p in pictures if p.kind == "frame"]
@@ -977,31 +1196,57 @@ class StoryAtomGraph:
         pages = self.pages()
         counts = self.counts()
 
-        def _has_image(pid: str) -> bool:
-            rel = self.image_artifact(pid)
-            return bool(rel and (self.project_dir / rel).is_file())
-
-        def _has_video(pid: str) -> bool:
-            rel = self.video_artifact(pid)
-            return bool(rel and (self.project_dir / rel).is_file())
-
-        frames_rendered = bool(frames) and all(_has_image(p.cid) for p in frames)
+        frames_rendered = bool(frames) and all(self.image_available(p.cid) for p in frames)
         # Comic: every page that has panels should have a page image, or every
         # panel has an image when pages are not yet stamped.
         if pages:
             pages_rendered = all(
-                bool(artifact_rel(self.production, _text(p.get("cid")), "image_artifact_id"))
-                and (
-                    self.project_dir
-                    / artifact_rel(self.production, _text(p.get("cid")), "image_artifact_id")
-                ).is_file()
+                self.page_available(_text(p.get("cid")))
                 for p in pages
                 if _text(p.get("cid"))
             )
         else:
-            pages_rendered = bool(panels) and all(_has_image(p.cid) for p in panels)
+            pages_rendered = bool(panels) and all(self.image_available(p.cid) for p in panels)
 
-        clips_done = bool(frames) and any(_has_video(p.cid) for p in frames)
+        clip_units = [picture for picture in frames if picture.video_prompt]
+        rendered_clip_units = [
+            picture
+            for picture in clip_units
+            if self.video_available(picture.cid)
+            and self.unit_is_current(picture, video=True)
+        ]
+        clips_started = bool(rendered_clip_units)
+        clips_complete = bool(clip_units) and len(rendered_clip_units) == len(clip_units)
+
+        reference_cids = {
+            _text(row.get("cid"))
+            for prefix in ("cast_", "age_", "state_", "prop_", "loc_")
+            for row in self.nodes(prefix)
+            if _text(row.get("cid"))
+        }
+        rendered_reference_cids = {
+            cid for cid in reference_cids if self._artifact_available(cid, "image_artifact_id")
+        }
+        try:
+            from pipeline.project_runtime_config import (
+                project_scopes_from_config,
+                read_onboarding_config,
+            )
+
+            required_exports = {
+                scope
+                for scope in project_scopes_from_config(read_onboarding_config(self.project_dir))
+                if scope in {"film", "short_story", "trailer", "comic"}
+            }
+        except Exception:  # noqa: BLE001 - facts remain readable with a damaged config
+            required_exports = set()
+        artifacts = self.production.get("artifacts") or {}
+        exports_done = bool(required_exports) and all(
+            isinstance(artifacts.get(f"export_{scope}"), dict)
+            and artifacts[f"export_{scope}"].get("status") == "complete"
+            and bool(artifacts[f"export_{scope}"].get("artifact_id"))
+            for scope in required_exports
+        )
 
         return {
             "has_story": bool(counts.get("nodes")),
@@ -1014,7 +1259,20 @@ class StoryAtomGraph:
             "has_pages": bool(pages),
             "frames_rendered": frames_rendered if frames else False,
             "pages_rendered": pages_rendered if (pages or panels) else False,
-            "clips_done": clips_done,
+            # ``clips_done`` remains the public boolean consumed by existing
+            # gates, but now means every canonical Story Atom clip is present
+            # and current. A single surviving clip can no longer complete a
+            # film whose package authored many.
+            "clips_done": clips_complete,
+            "clips_started": clips_started,
+            "clips_complete": clips_complete,
+            "expected_clip_count": len(clip_units),
+            "rendered_clip_count": len(rendered_clip_units),
+            "references_complete": bool(reference_cids)
+            and len(rendered_reference_cids) == len(reference_cids),
+            "expected_reference_count": len(reference_cids),
+            "rendered_reference_count": len(rendered_reference_cids),
+            "exports_done": exports_done,
             "beats_authored": bool(self.beats()) or bool(self.movements()),
             "beats_compiled": bool(self.beats()) or bool(self.movements()),
         }

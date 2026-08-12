@@ -31,6 +31,28 @@ def test_clean_dialogue_for_tracking_removes_speaker_label() -> None:
     )
 
 
+def test_story_atom_lowercase_role_is_a_speaker_not_dialogue() -> None:
+    authored = "the survivor: You have a radio."
+
+    assert clean_dialogue_for_tracking(authored) == "You have a radio."
+    assert quote_dialogue_for_video_request(authored) == 'the survivor: "You have a radio."'
+    completion = dialogue_completion_after_transcript(authored, "You have a record.")
+    assert completion["matched_word_count"] == 3
+    assert completion["remaining_dialogue"] == "radio."
+
+
+def test_dialogue_primary_duration_floor_covers_speech_and_clamps_overflow() -> None:
+    assert whisper_check.dialogue_safe_primary_clip_seconds(
+        "the survivor: You have a radio."
+    ) == 4.0
+    assert whisper_check.dialogue_safe_primary_clip_seconds(
+        "the keeper: Lamp needs winding every four hours. Supply boat is not coming."
+    ) == 8.0
+    assert whisper_check.dialogue_safe_primary_clip_seconds(
+        "the survivor: " + " ".join(f"word{i}" for i in range(60))
+    ) == 10.0
+
+
 def test_clean_dialogue_for_tracking_removes_delivery_metadata() -> None:
     assert (
         clean_dialogue_for_tracking(

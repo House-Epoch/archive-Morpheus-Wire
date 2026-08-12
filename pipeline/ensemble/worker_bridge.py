@@ -1,8 +1,7 @@
-"""Studio/worker bridge for the Morpheus Wire v0.2.1 ensemble pipeline.
+"""Studio/worker bridge for the Story Atom-native Morpheus pipeline.
 
-Every pipeline operation runs the direct graph-v5 engine end to end:
-authoring phases execute through ``pipeline.ensemble.cli`` and media renders
-execute through the native ``--render`` executor (``media_runtime``). The
+Authoring operations execute Story Atom stages directly. Media operations read
+that package and Morpheus production state through ``pipeline.media.cli``. The
 retired REP/legacy orchestrator is never invoked — scenes tell beats what to
 do, beats are separate per-scene agent calls, and Story Atom authors frame
 descriptions after the script approval gate.
@@ -28,7 +27,9 @@ DIRECT_PHASE_BY_OPERATION = {
     "skeleton_generation": 1,  # deprecated alias for in-flight jobs
     # Stage 2 auto-chain: spatial job then reference render. reference_build
     # is no longer a human-gate continue_operation (entity park removed).
-    "preproduction_build": 2,
+    # Story Atom already owns cast/prop/location identity. The former phase-2
+    # spatial pass wrote those entities into graph-v5; active projects now park
+    # directly at the upload/reference gate without creating that mirror.
     "reference_build": None,
     # Media-style change on a project that has already rendered. Authoring is
     # untouched — the story did not change, only how it is drawn.
@@ -37,6 +38,9 @@ DIRECT_PHASE_BY_OPERATION = {
         contract.continue_operation: contract.resume_phase
         for contract in GATE_CONTRACTS_BY_NAME.values()
     },
+    # Keep this after the contract expansion: the legacy pre-assets contract
+    # also names preproduction_build and would otherwise restore phase 2.
+    "preproduction_build": None,
 }
 # Native media render executed after (or instead of) the authoring phase.
 RENDER_BY_OPERATION = {
@@ -73,7 +77,7 @@ def normalize_pipeline_operation(operation: str | None) -> str | None:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Run the direct graph-v5 ensemble pipeline for one Studio operation"
+        description="Run the Story Atom-native pipeline for one Studio operation"
     )
     parser.add_argument("--project-dir", required=True, type=Path)
     parser.add_argument("--project-id", required=True)
@@ -110,6 +114,18 @@ def _base_command(args: argparse.Namespace) -> list[str]:
 
 
 def _phase_command(args: argparse.Namespace, phase: int) -> list[str]:
+    story_atom_stage = {1: 1, 3: 3, 4: 4, 5: 5}.get(phase)
+    if story_atom_stage is not None:
+        return [
+            sys.executable,
+            "-m",
+            "pipeline.storyatom",
+            "--project-dir",
+            str(args.project_dir),
+            "--stage",
+            str(story_atom_stage),
+            "--package-wiki",
+        ]
     return [
         *_base_command(args),
         "--from-phase",
@@ -120,10 +136,19 @@ def _phase_command(args: argparse.Namespace, phase: int) -> list[str]:
 
 
 def _render_command(args: argparse.Namespace, render: str) -> list[str]:
-    command = [*_base_command(args), "--render", render]
-    if getattr(args, "dirty_only", False) and render != "export":
-        command.append("--dirty-only")
-    return command
+    # Every media operation executes directly from Story Atom plus Morpheus
+    # production state.
+    if render in {"references", "frames", "clips", "pages", "export", "restyle"}:
+        return [
+            sys.executable,
+            "-m",
+            "pipeline.media.cli",
+            "--project-dir",
+            str(args.project_dir),
+            "--render",
+            render,
+        ]
+    raise ValueError(f"unsupported native media operation: {render}")
 
 
 def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
@@ -134,7 +159,8 @@ def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
     plan: list[tuple[str, list[str]]] = []
     phase = DIRECT_PHASE_BY_OPERATION[operation]
     if phase is not None:
-        plan.append((f"Graph-v5_authoring_phase_{phase}", _phase_command(args, phase)))
+        label = "Spatial_build_phase_2" if phase == 2 else f"Story_Atom_authoring_stage_{phase}"
+        plan.append((label, _phase_command(args, phase)))
     render = RENDER_BY_OPERATION[operation]
     if render is None:
         return plan
@@ -146,7 +172,7 @@ def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
         # --dirty-only is what keeps the clip stage to that set instead of
         # re-rendering the whole film.
         plan.append(("Native_media_restyle", _render_command(args, "restyle")))
-        clip_command = [*_base_command(args), "--render", "clips", "--dirty-only"]
+        clip_command = _render_command(args, "clips")
         plan.append(("Native_media_render_clips", clip_command))
         return plan
     if render != "clips":

@@ -29,7 +29,10 @@ Story Atom graph through :class:`StoryAtomGraph`.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import shutil
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Sequence
@@ -51,6 +54,8 @@ LOGGER = logging.getLogger(__name__)
 IMAGE_REL_DIR = Path("frames") / "composed"
 #: Rendered clips land here, relative to the project directory.
 CLIP_REL_DIR = Path("video") / "clips"
+#: Rendered comic pages land here, relative to the project directory.
+PAGE_REL_DIR = Path("comic") / "pages"
 
 #: Clip clamp, mirrored from ``pipeline.ensemble.spend`` so the price and the
 #: request agree. A unit with no usable duration prices at the full clamp:
@@ -90,6 +95,25 @@ def _clip_seconds(unit: PictureUnit, stated: dict[str, float] | None = None) -> 
     return _MAX_CLIP_SECONDS
 
 
+def _dialogue_safe_clip_seconds(
+    unit: PictureUnit,
+    dialogue_text: str,
+    stated: dict[str, float] | None = None,
+) -> float:
+    """The authored cut, raised when its old duration cannot fit its line."""
+    from pipeline.whisper_check import dialogue_safe_primary_clip_seconds
+
+    authored = _clip_seconds(unit, stated)
+    if not dialogue_text.strip():
+        return authored
+    dialogue_floor = dialogue_safe_primary_clip_seconds(
+        dialogue_text,
+        minimum_seconds=_MIN_CLIP_SECONDS,
+        maximum_seconds=_MAX_CLIP_SECONDS,
+    )
+    return max(authored, dialogue_floor)
+
+
 def _reference_paths(sa: StoryAtomGraph, unit: PictureUnit) -> list[Path]:
     """Rendered references for the people, props and places in this picture.
 
@@ -98,20 +122,9 @@ def _reference_paths(sa: StoryAtomGraph, unit: PictureUnit) -> list[Path]:
     ``production_state.json`` rather than off the graph. A subject with nothing
     rendered yet simply contributes no reference — the shot still draws.
     """
-    paths: list[Path] = []
-    seen: set[str] = set()
-    for subject in list(unit.subjects or []) + ([unit.location_id] if unit.location_id else []):
-        cid = str(subject or "").strip()
-        if not cid or cid in seen:
-            continue
-        seen.add(cid)
-        rel = sa.image_artifact(cid)
-        if not rel:
-            continue
-        candidate = sa.project_dir / rel
-        if candidate.is_file():
-            paths.append(candidate)
-    return paths
+    from pipeline.media.references import frame_reference_paths
+
+    return frame_reference_paths(sa.project_dir, sa.frame_reference_ids(unit))
 
 
 class MediaWorkflowError(RuntimeError):
@@ -190,7 +203,7 @@ def _pending_units(
         if wanted and unit.cid not in wanted:
             continue
         existing = sa.video_artifact(unit.cid) if video else sa.image_artifact(unit.cid)
-        drawn = bool(existing) and (sa.project_dir / existing).is_file()
+        drawn = sa.video_available(unit.cid) if video else sa.image_available(unit.cid)
         if drawn and not force:
             # "Dirty" is not a ledger here, it is a comparison: the artifact is
             # current when the inputs that produced it still hash the same.
@@ -255,6 +268,11 @@ def _dialogue_text(sa: StoryAtomGraph, unit: PictureUnit) -> str:
     if not wanted:
         return ""
     by_cid = {str(row.get("cid") or ""): row for row in sa.dialogue()}
+    cast_names = {
+        str(row.get("cid") or "").strip(): str(row.get("name") or "").strip()
+        for row in sa.cast()
+        if str(row.get("cid") or "").strip()
+    }
     lines: list[str] = []
     for cid in wanted:
         row = by_cid.get(cid)
@@ -263,12 +281,169 @@ def _dialogue_text(sa: StoryAtomGraph, unit: PictureUnit) -> str:
         fields = row.get("fields") if isinstance(row.get("fields"), dict) else {}
         text = ""
         for key in ("line", "text", "speech", "content"):
-            text = str((fields or {}).get(key) or "").strip()
+            text = str(row.get(key) or (fields or {}).get(key) or "").strip()
             if text:
                 break
         if text:
-            lines.append(text)
+            speaker_id = str(
+                row.get("speaker")
+                or row.get("speaker_id")
+                or row.get("cast_id")
+                or (fields or {}).get("speaker")
+                or (fields or {}).get("speaker_id")
+                or (fields or {}).get("cast_id")
+                or ""
+            ).strip()
+            speaker = str(
+                row.get("speaker_display")
+                or row.get("speaker_name")
+                or (fields or {}).get("speaker_display")
+                or (fields or {}).get("speaker_name")
+                or cast_names.get(speaker_id)
+                or ""
+            ).strip()
+            lines.append(f"{speaker}: {text}" if speaker else text)
     return "\n".join(lines)
+
+
+_COMIC_PAGE_LEAD = (
+    "Create one finished comic-book page, fully orchestrated as a single image."
+)
+
+
+def _page_prompt(sa: StoryAtomGraph, page: dict[str, Any], panels: Sequence[PictureUnit]) -> str:
+    """The authored page and panels, without rebuilding their story."""
+    page_id = str(page.get("cid") or "").strip()
+    parts: list[str] = []
+    dialogue_by_cid = {
+        str(row.get("cid") or "").strip(): row for row in sa.dialogue()
+    }
+    cast_names = {
+        str(row.get("cid") or "").strip(): str(row.get("name") or "").strip()
+        for row in sa.cast()
+    }
+    lettering: list[str] = []
+    sfx: list[str] = []
+    for position, panel in enumerate(panels, start=1):
+        fields = panel.fields or {}
+        body = panel.image_prompt or str(fields.get("description") or "").strip()
+        layout = "; ".join(
+            f"{key}={str(fields.get(key)).strip()}"
+            for key in ("size", "shape", "gutter_jump")
+            if str(fields.get(key) or "").strip()
+        )
+        parts.append(
+            f"Panel {position}{f' ({layout})' if layout else ''}: {body or panel.cid}"
+        )
+        for placement in fields.get("dialogue") or []:
+            if isinstance(placement, dict):
+                dialogue_id = str(placement.get("id") or placement.get("cid") or "").strip()
+                style = str(placement.get("lettering") or "balloon").strip()
+            else:
+                dialogue_id = str(placement or "").strip()
+                style = "balloon"
+            row = dialogue_by_cid.get(dialogue_id) or {}
+            words = next(
+                (
+                    str(row.get(key) or "").strip()
+                    for key in ("line", "text", "speech", "content")
+                    if str(row.get(key) or "").strip()
+                ),
+                "",
+            )
+            if not words:
+                continue
+            speaker_id = str(row.get("speaker") or row.get("speaker_id") or "").strip()
+            speaker = cast_names.get(speaker_id) or str(row.get("speaker_name") or "").strip()
+            direction = f"{speaker}, {style}" if speaker else style
+            lettering.append(f"Panel {position} — {direction}: {words}")
+        for cue in fields.get("sfx_lettering") or []:
+            if str(cue or "").strip():
+                sfx.append(f"Panel {position}: {str(cue).strip()}")
+
+    body = "\n".join(parts) or f"Page {page_id} in authored reading order."
+    prompt = sa.comic_page_generation_prompt(body, page_lead=_COMIC_PAGE_LEAD)
+    if lettering:
+        prompt += (
+            "\nLetter the following dialogue in its specified panel. Panel numbers, "
+            "speaker names, and lettering styles are artist directions; write only the "
+            "words after the colon inside the page: " + "; ".join(lettering)
+        )
+    if sfx:
+        prompt += "\nDraw these sound-effect cues in their panels: " + "; ".join(sfx)
+    prompt += (
+        "\nPreserve the authored panel sizes and reading order. Keep character, prop, "
+        "and location appearance consistent with the supplied references. Do not draw "
+        "panel numbers, labels, annotations, UI, signatures, or watermarks."
+    )
+    return prompt
+
+
+def _page_references(sa: StoryAtomGraph, panels: Sequence[PictureUnit]) -> list[Path]:
+    paths: list[Path] = []
+    seen: set[str] = set()
+    for panel in panels:
+        for path in _reference_paths(sa, panel):
+            key = str(path.resolve())
+            if key not in seen:
+                seen.add(key)
+                paths.append(path)
+    return paths
+
+
+async def _render_pages(
+    sa: StoryAtomGraph,
+    plan: MediaSpendPlan,
+    pages: Sequence[dict[str, Any]],
+    *,
+    handler: Any,
+    report: WorkflowReport,
+    publish: Callable[[str], None] | None,
+) -> None:
+    """Draw authorized comic pages directly from Story Atom page/panel nodes."""
+    from pipeline.handlers.models import FrameInput
+
+    out_dir = sa.project_dir / PAGE_REL_DIR
+    out_dir.mkdir(parents=True, exist_ok=True)
+    async with handler:
+        for page in pages:
+            page_id = str(page.get("cid") or "").strip()
+            target = out_dir / f"{page_id}.png"
+            panels = sa.panels_for_page(page_id)
+            try:
+                if not panels:
+                    raise MediaWorkflowError(f"{page_id} declares no panels")
+                prompt = _page_prompt(sa, page, panels)
+                output = await handler.generate(
+                    FrameInput(
+                        frame_id=f"{page_id}_page",
+                        prompt=prompt,
+                        reference_images=_page_references(sa, panels),
+                        output_dir=sa.project_dir,
+                        reference_mode="page_panels",
+                    )
+                )
+                produced = getattr(output, "image_path", "")
+                if not produced:
+                    raise MediaWorkflowError(f"{page_id} image provider returned no page")
+                produced_path = Path(produced)
+                if produced_path != target:
+                    produced_path.replace(target)
+                rel = _rel(sa.project_dir, target)
+                sa.stamp_page(
+                    page_id,
+                    image_artifact_id=rel,
+                    prompt=prompt,
+                    input_hash=sa.page_input_hash(page_id),
+                    panel_ids=[panel.cid for panel in panels],
+                )
+                report.rendered.append(rel)
+                if publish is not None:
+                    publish(rel)
+            except Exception as exc:  # noqa: BLE001 - one page must not kill siblings
+                LOGGER.warning("media_workflow_page_failed cid=%s", page_id, exc_info=True)
+                report.fail(page_id, f"{type(exc).__name__}: {exc}")
+    _record(sa, report)
 
 
 async def _render_images(
@@ -328,6 +503,22 @@ async def _render_images(
     _record(sa, report)
 
 
+def _version_aside(target: Path) -> Path | None:
+    """Preserve a superseded media head beside the promoted replacement."""
+    if not target.exists():
+        return None
+    stamp = time.strftime("%Y%m%d%H%M%S")
+    sibling = target.with_name(f"{target.stem}_replaced_{stamp}{target.suffix}")
+    counter = 1
+    while sibling.exists():
+        sibling = target.with_name(
+            f"{target.stem}_replaced_{stamp}_{counter}{target.suffix}"
+        )
+        counter += 1
+    shutil.move(str(target), str(sibling))
+    return sibling
+
+
 async def _render_clips(
     sa: StoryAtomGraph,
     plan: MediaSpendPlan,
@@ -359,6 +550,14 @@ async def _render_clips(
         for unit in units:
             target = out_dir / f"{unit.cid}.mp4"
             motion = sa.video_generation_prompt(unit)
+            extension_prompts = sa.video_extension_generation_prompts(unit)
+            extension_durations = sa.video_extension_generation_durations(unit)
+            dialogue_text = _dialogue_text(sa, unit)
+            requested_seconds = _dialogue_safe_clip_seconds(
+                unit,
+                dialogue_text,
+                stated_seconds,
+            )
             try:
                 if not motion.strip():
                     raise MediaWorkflowError(f"{unit.cid} has no Story Atom motion prompt")
@@ -371,13 +570,13 @@ async def _render_clips(
                 output = await handler.generate(
                     VideoClipInput(
                         frame_id=unit.cid,
-                        dialogue_text=_dialogue_text(sa, unit),
+                        dialogue_text=dialogue_text,
                         motion_prompt=motion,
                         frame_image_path=still,
                         reference_images=_reference_paths(sa, unit),
                         # The length the cut asked for, so the clip that renders
                         # is the clip that was priced.
-                        suggested_duration=_clip_seconds(unit, stated_seconds),
+                        suggested_duration=requested_seconds,
                         output_dir=sa.project_dir,
                     )
                 )
@@ -387,14 +586,56 @@ async def _render_clips(
                 produced_path = Path(produced)
                 if produced_path != target:
                     produced_path.replace(target)
+                dialogue_status = "complete"
+                dialogue_detail = ""
+                dialogue_segments = 0
+                if dialogue_text.strip():
+                    from pipeline.ensemble.clip_dialogue import complete_clip_dialogue
+
+                    outcome = await asyncio.to_thread(
+                        complete_clip_dialogue,
+                        unit.cid,
+                        target,
+                        dialogue_text,
+                        project_dir=sa.project_dir,
+                        motion_prompt=motion,
+                        extension_prompts=extension_prompts,
+                        extension_durations=extension_durations,
+                        clip_seconds=requested_seconds,
+                    )
+                    dialogue_segments = outcome.segments
+                    dialogue_detail = outcome.detail
+                    if outcome.extended:
+                        # Promote only a transcript-verified merged take. The
+                        # extension helper leaves incomplete attempts beside
+                        # the canonical head for audit. Preserve that head as
+                        # a revision before making the verified take current.
+                        _version_aside(target)
+                        outcome.video_path.replace(target)
+                    elif outcome.status in {"incomplete", "unverified", "failed"}:
+                        dialogue_status = {
+                            "incomplete": "dialogue_incomplete",
+                            "unverified": "dialogue_unverified",
+                            "failed": "dialogue_check_failed",
+                        }[outcome.status]
                 rel = _rel(sa.project_dir, target)
                 sa.stamp_video(
-                    unit.cid,
+                    f"video_{unit.cid}",
                     video_artifact_id=rel,
+                    status=dialogue_status,
                     prompt=motion,
+                    frame_ids=[unit.cid],
                     input_hash=sa.unit_input_hash(unit, video=True),
+                    dialogue_status=dialogue_status,
+                    dialogue_detail=dialogue_detail or None,
+                    dialogue_segments=dialogue_segments,
                 )
                 report.rendered.append(rel)
+                if dialogue_status != "complete":
+                    report.fail(
+                        unit.cid,
+                        f"{dialogue_status}: {dialogue_detail or 'see transcript audit'}",
+                    )
                 if publish is not None:
                     publish(rel)
             except Exception as exc:  # noqa: BLE001 - one unit must not kill the run
@@ -439,12 +680,22 @@ async def _run(
         from pipeline.media.clip_plan import clip_seconds_by_frame
 
         stated = clip_seconds_by_frame(sa)
-        clip_seconds = {unit.cid: _clip_seconds(unit, stated) for unit in pending}
+        clip_seconds = {
+            unit.cid: _dialogue_safe_clip_seconds(
+                unit,
+                _dialogue_text(sa, unit),
+                stated,
+            )
+            for unit in pending
+        }
+    from pipeline.media.items import expected_items
+
+    payable_items = expected_items(sa, stage, only=report.planned)
     plan = _authorized_plan(
         sa,
         project_id=Path(sa.project_dir).name,
         stage=stage,
-        items=report.planned,
+        items=payable_items,
         clip_seconds=clip_seconds,
         require_spend=require_spend,
         grant=grant,
@@ -521,12 +772,67 @@ async def run_clip_generation(
     )
 
 
+async def run_page_generation(
+    project_dir: Path | str,
+    *,
+    handler: Any,
+    only: Sequence[str] | None = None,
+    force: bool = False,
+    require_spend: bool = True,
+    grant: SpendGrant | None = None,
+    publish: Callable[[str], None] | None = None,
+) -> WorkflowReport:
+    """Draw each authored comic page as one finished image."""
+    sa = open_story_atom_graph(project_dir)
+    if not sa.ready:
+        raise MediaWorkflowError(f"no Story Atom graph to render from at {project_dir}")
+    wanted = {str(item).strip() for item in (only or []) if str(item).strip()}
+    report = WorkflowReport(kind="page_generation", stage="pages")
+    pending: list[dict[str, Any]] = []
+    for page in sa.pages():
+        page_id = str(page.get("cid") or "").strip()
+        if not page_id or (wanted and page_id not in wanted):
+            continue
+        rel = sa.image_artifact(page_id)
+        # The worker cache is disposable. A page indexed in object Storage is
+        # already drawn even when its multi-megabyte PNG is not hydrated here.
+        drawn = sa.page_available(page_id)
+        if drawn and not force and sa.page_is_current(page_id):
+            report.skipped.append(rel)
+            continue
+        if drawn and not force:
+            report.notes.append(f"{page_id}: inputs changed since it was drawn; re-rendering")
+        pending.append(page)
+    report.planned = [str(page.get("cid") or "") for page in pending]
+    if not pending:
+        report.notes.append("nothing to render; every requested page already has its artifact")
+        return report
+
+    from pipeline.media.items import expected_items
+
+    plan = _authorized_plan(
+        sa,
+        project_id=Path(sa.project_dir).name,
+        stage="pages",
+        items=expected_items(sa, "pages", only=report.planned),
+        clip_seconds=None,
+        require_spend=require_spend,
+        grant=grant,
+    )
+    report.plan_hash = plan.plan_hash
+    report.estimated_max_usd = plan.estimated_max_usd
+    await _render_pages(sa, plan, pending, handler=handler, report=report, publish=publish)
+    return report
+
+
 __all__ = [
     "CLIP_REL_DIR",
     "IMAGE_REL_DIR",
+    "PAGE_REL_DIR",
     "MediaWorkflowError",
     "SpendGrant",
     "WorkflowReport",
     "run_clip_generation",
     "run_image_generation",
+    "run_page_generation",
 ]

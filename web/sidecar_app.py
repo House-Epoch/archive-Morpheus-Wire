@@ -2481,30 +2481,37 @@ async def _authorize_paid_stage_spend(
         caller falls back rather than treating "cannot tell" as "nothing to pay
         for" — which would authorize a render for free.
         """
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        sa = open_story_atom_graph(project_dir)
+        if not sa.ready:
+            return None
         try:
             from pipeline.media.items import expected_items
-            from pipeline.storyatom.graph_handle import open_story_atom_graph
 
-            sa = open_story_atom_graph(project_dir)
-            if not sa.ready:
-                return None
             items = expected_items(sa, stage_name)
             if not items:
-                return None
+                raise SpendAuthorizationError(
+                    f"{stage_name} cannot be priced: Story Atom has no payable items"
+                )
             return finalize_spend_plan(
                 project_id=project_dir.name,
                 stage=stage_name,
                 authoring_hash=sa.authoring_hash(stage_name),
                 items=items,
             )
-        except Exception:  # noqa: BLE001 - fall back to the v5 planner
+        except SpendAuthorizationError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - active projects must fail closed
             logging.getLogger("SpendGate").warning(
                 "storyatom_gate_pricing_failed project=%s stage=%s",
                 project_dir.name,
                 stage_name,
                 exc_info=True,
             )
-            return None
+            raise SpendAuthorizationError(
+                f"{stage_name} cannot be priced from the Story Atom graph"
+            ) from exc
     # The timeline gate only requests clips spend when a video-render
     # scope is active (_video_render_scope_active) and pages spend when
     # the comic scope is active, so an empty selection here is a real
@@ -2618,6 +2625,14 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
 
     def _video_render_scope_active() -> bool:
         """Legacy projects (no v5 graph) always render video via phase 6."""
+        from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        if open_story_atom_graph(project_dir).ready:
+            return bool(
+                set(active_project_scopes(read_onboarding_config(project_dir), "film"))
+                & {"film", "short_story", "trailer"}
+            )
         graph_path = project_dir / "graph" / "narrative_graph.v5.json"
         if not graph_path.is_file():
             return True
@@ -2632,6 +2647,14 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
 
     def _frame_render_scope_active() -> bool:
         """Legacy projects (no v5 graph) always render frame images in phase 5."""
+        from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        if open_story_atom_graph(project_dir).ready:
+            return bool(
+                set(active_project_scopes(read_onboarding_config(project_dir), "film"))
+                & {"film", "short_story", "trailer", "music_video"}
+            )
         graph_path = project_dir / "graph" / "narrative_graph.v5.json"
         if not graph_path.is_file():
             return True
@@ -2646,6 +2669,13 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
 
     def _comic_render_scope_active() -> bool:
         """Legacy projects (no v5 graph) never ship the comic deliverable."""
+        from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        if open_story_atom_graph(project_dir).ready:
+            return "comic" in active_project_scopes(
+                read_onboarding_config(project_dir), "film"
+            )
         graph_path = project_dir / "graph" / "narrative_graph.v5.json"
         if not graph_path.is_file():
             return False
@@ -2747,14 +2777,20 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         direct_pipeline = uses_ensemble_engine(onboarding)
         phase4_manifest_complete = _manifest_phase_complete(manifest, 4)
         if direct_pipeline and not phase4_manifest_complete:
-            # Direct v0.2.1 projects never write legacy manifest phase rows;
-            # references readiness lives on the graph-v5 artifact fields.
-            from web.workspace_graph_v5 import load_graph_v5 as _load_graph_v5
-            from web.workspace_progress_v5 import ensemble_references_rendered
+            from pipeline.storyatom.graph_handle import open_story_atom_graph
 
-            phase4_manifest_complete = ensemble_references_rendered(
-                _load_graph_v5(PROJECT_DIR)
-            )
+            story_atom = open_story_atom_graph(PROJECT_DIR)
+            if story_atom.ready:
+                phase4_manifest_complete = bool(
+                    story_atom.gate_facts()["references_complete"]
+                )
+            else:
+                from web.workspace_graph_v5 import load_graph_v5 as _load_graph_v5
+                from web.workspace_progress_v5 import ensemble_references_rendered
+
+                phase4_manifest_complete = ensemble_references_rendered(
+                    _load_graph_v5(PROJECT_DIR)
+                )
         # References gate: trust the manifest as the authoritative Phase 4
         # completion signal.  The previous dual-check (manifest AND artifact
         # evidence via _phase_ready_for_downstream) caused approval-gate
@@ -2836,16 +2872,32 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             # at `video_review` (derived from graph-v5 facts) while approval was
             # structurally impossible. Grade the gate on the same graph facts the
             # ladder used to open it. Mirrors the phase-4 branch above.
-            from web.workspace_graph_v5 import load_graph_v5 as _load_graph_v5
-            from web.workspace_progress_v5 import ensemble_deliverable_rendered
-
             approvals_now = dict(state.get("approvals") or {})
             if not approvals_now.get("timelineApprovedAt"):
                 raise HTTPException(
                     status_code=409,
                     detail="Timeline approval is required before video approval",
                 )
-            if not ensemble_deliverable_rendered(_load_graph_v5(PROJECT_DIR), onboarding):
+            from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+            story_atom = open_story_atom_graph(PROJECT_DIR)
+            if story_atom.ready:
+                from pipeline.project_runtime_config import project_scopes_from_config
+
+                facts = story_atom.gate_facts()
+                scopes = set(project_scopes_from_config(onboarding))
+                deliverable_ready = (
+                    not bool(scopes & {"film", "short_story", "trailer"})
+                    or bool(facts["clips_complete"])
+                ) and ("comic" not in scopes or bool(facts["pages_rendered"]))
+            else:
+                from web.workspace_graph_v5 import load_graph_v5 as _load_graph_v5
+                from web.workspace_progress_v5 import ensemble_deliverable_rendered
+
+                deliverable_ready = ensemble_deliverable_rendered(
+                    _load_graph_v5(PROJECT_DIR), onboarding
+                )
+            if not deliverable_ready:
                 raise HTTPException(
                     status_code=409,
                     detail="Video approval is not ready because rendered clip evidence is incomplete",
@@ -2974,12 +3026,20 @@ async def _spawn_pipeline_phase_job(
         # references readiness lives on the graph-v5 artifact fields.
         onboarding_config = load_json(project_dir / "source_files" / "onboarding_config.json", {})
         if uses_ensemble_engine(onboarding_config):
-            from web.workspace_graph_v5 import load_graph_v5 as _load_graph_v5
-            from web.workspace_progress_v5 import ensemble_references_rendered
+            from pipeline.storyatom.graph_handle import open_story_atom_graph
 
-            references_downstream_ready = ensemble_references_rendered(
-                _load_graph_v5(project_dir)
-            )
+            story_atom = open_story_atom_graph(project_dir)
+            if story_atom.ready:
+                references_downstream_ready = bool(
+                    story_atom.gate_facts()["references_complete"]
+                )
+            else:
+                from web.workspace_graph_v5 import load_graph_v5 as _load_graph_v5
+                from web.workspace_progress_v5 import ensemble_references_rendered
+
+                references_downstream_ready = ensemble_references_rendered(
+                    _load_graph_v5(project_dir)
+                )
     if target_phase == 5 and not references_downstream_ready:
         log(
             "Pipeline",
@@ -3171,6 +3231,7 @@ async def _spawn_pipeline_phase_job(
             _media_estimate = 0.0
             _graph_path = project_dir / "graph" / "narrative_graph.v5.json"
             _priced_from_storyatom = False
+            _storyatom_active = False
             if job_name in {"reference_build", "frame_generation", "video_generation"}:
                 # Price the job's ceiling off Story Atom, which authored the
                 # work. The v5 fallback below stays until v5 is deleted, but it
@@ -3185,18 +3246,32 @@ async def _spawn_pipeline_phase_job(
 
                     _sa = open_story_atom_graph(project_dir)
                     if _sa.ready:
+                        _storyatom_active = True
                         _ceiling = job_ceiling_usd(_sa, project_dir, job_name)
-                        if _ceiling is not None:
-                            _media_estimate = _ceiling
-                            _priced_from_storyatom = True
-                except Exception:  # noqa: BLE001 - fall back to the v5 ceiling
+                        if _ceiling is None:
+                            raise SpendAuthorizationError(
+                                f"{job_name} has no payable Story Atom items"
+                            )
+                        _media_estimate = _ceiling
+                        _priced_from_storyatom = True
+                except SpendAuthorizationError as exc:
+                    raise HTTPException(
+                        status_code=409,
+                        detail=f"Cannot price the complete {job_name} plan: {exc}",
+                    ) from exc
+                except Exception as exc:  # noqa: BLE001 - active projects fail closed
                     logging.getLogger("SpendGate").warning(
                         "storyatom_job_ceiling_failed project=%s job=%s",
                         project_id,
                         job_name,
                         exc_info=True,
                     )
-            if not _priced_from_storyatom and _graph_path.is_file() and job_name in {
+                    if _storyatom_active:
+                        raise HTTPException(
+                            status_code=409,
+                            detail=f"Cannot price the complete {job_name} plan from Story Atom",
+                        ) from exc
+            if not _priced_from_storyatom and not _storyatom_active and _graph_path.is_file() and job_name in {
                 "reference_build",
                 "frame_generation",
                 "video_generation",

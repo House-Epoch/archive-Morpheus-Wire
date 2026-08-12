@@ -507,6 +507,12 @@ def _build_timeline_frames(
             declared_from_graph or canonical_image,
             storage_object_path=storage_hint,
         )
+        if image_ready_rel:
+            # The production overlay is authoritative when a retired renderer
+            # named the file with its translated id. Keep the inspect/download
+            # path aligned with the URL instead of exposing a nonexistent
+            # canonical guess beside a working image.
+            image_display_rel = image_ready_rel
         # Local worker cache or freshly hydrated PNG: treat as ready even when
         # the graph stamp has not yet been re-hydrated onto this web pod.
         if not image_ready_rel and image_display_rel:
@@ -857,6 +863,14 @@ def _build_comic_pages(
     if (media_surface or {}).get("ready"):
         production = load_production_state(project_dir)
         pages = _surface_rows(media_surface, "media.pages")
+        try:
+            from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+            story_atom = open_story_atom_graph(project_dir)
+            if not story_atom.ready:
+                story_atom = None
+        except Exception:  # noqa: BLE001 - socket rows still render without enrichment
+            story_atom = None
         built: list[dict[str, Any]] = []
         for index, page in enumerate(
             sorted(
@@ -882,12 +896,17 @@ def _build_comic_pages(
                 "id",
                 "cid",
             )
+            panels = story_atom.panels_for_page(page_id) if story_atom is not None else []
+            if not frame_ids:
+                frame_ids = [panel.cid for panel in panels]
             beat_ids = _socket_ids(
                 page.get("beat_ids") or page.get("beats"),
                 "beat_id",
                 "id",
                 "cid",
             )
+            if not beat_ids:
+                beat_ids = list(dict.fromkeys(panel.beat_id for panel in panels if panel.beat_id))
             built.append(
                 {
                     "id": page_id,

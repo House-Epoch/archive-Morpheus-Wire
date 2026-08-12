@@ -248,12 +248,99 @@ def set_node_fields(
     return apply_graph_edit(project_dir, _mutate, reason=reason, actor=actor)
 
 
+def create_node(
+    project_dir: Path | str,
+    cid: str,
+    node_type: str,
+    fields: dict[str, Any],
+    *,
+    reason: str = "",
+    actor: str = "morpheus",
+) -> GraphEdit:
+    """Append one authored entity node to the active Story Atom graph."""
+    target = str(cid or "").strip()
+    kind = str(node_type or "").strip().lower().rstrip("s")
+    prefixes = {"cast": "cast_", "location": "loc_", "prop": "prop_"}
+    expected = prefixes.get(kind)
+    if expected is None:
+        raise GraphEditError(f"unsupported Story Atom node type: {node_type}")
+    if not target.startswith(expected):
+        raise GraphEditError(f"{kind} cid must start with {expected}")
+    authored = dict(fields or {})
+    authored.pop("cid", None)
+    authored.pop("id", None)
+
+    def _mutate(graph: dict[str, Any]) -> tuple[str, ...]:
+        nodes = graph.get("nodes")
+        if not isinstance(nodes, list):
+            raise GraphEditError("Story Atom graph carries no node registry")
+        if any(isinstance(node, dict) and str(node.get("cid") or "") == target for node in nodes):
+            raise GraphEditError(f"node {target} already exists")
+        node_fields = {"cid": target, **authored}
+        nodes.append(
+            {
+                "cid": target,
+                "type": kind,
+                "wave": "morpheus",
+                "authored_by": actor,
+                "fields": node_fields,
+                "rehydrated": {"fields": dict(node_fields)},
+            }
+        )
+        return (target,)
+
+    return apply_graph_edit(project_dir, _mutate, reason=reason, actor=actor)
+
+
+def _contains_reference(value: Any, target: str) -> bool:
+    if isinstance(value, dict):
+        return any(_contains_reference(item, target) for item in value.values())
+    if isinstance(value, (list, tuple, set)):
+        return any(_contains_reference(item, target) for item in value)
+    return isinstance(value, str) and value.strip() == target
+
+
+def delete_node(
+    project_dir: Path | str,
+    cid: str,
+    *,
+    reason: str = "",
+    actor: str = "morpheus",
+) -> GraphEdit:
+    """Delete an unreferenced authored node without cascading story loss."""
+    target = str(cid or "").strip()
+    if not target:
+        raise GraphEditError("a node delete needs a cid")
+
+    def _mutate(graph: dict[str, Any]) -> tuple[str, ...]:
+        nodes = graph.get("nodes")
+        if not isinstance(nodes, list):
+            raise GraphEditError("Story Atom graph carries no node registry")
+        if not any(isinstance(node, dict) and str(node.get("cid") or "") == target for node in nodes):
+            raise GraphEditError(f"no node {target} in the graph")
+        for node in nodes:
+            if not isinstance(node, dict) or str(node.get("cid") or "") == target:
+                continue
+            if _contains_reference(node.get("fields") or {}, target):
+                raise GraphEditError(f"cannot delete {target} while another Story Atom node references it")
+        graph["nodes"] = [
+            node
+            for node in nodes
+            if not (isinstance(node, dict) and str(node.get("cid") or "") == target)
+        ]
+        return (target,)
+
+    return apply_graph_edit(project_dir, _mutate, reason=reason, actor=actor)
+
+
 __all__ = [
     "BACKUP_DIR_NAME",
     "GraphEdit",
     "GraphEditError",
     "apply_graph_edit",
     "backup_dir",
+    "create_node",
+    "delete_node",
     "list_graph_backups",
     "resolve_project_graph_path",
     "restore_graph_backup",

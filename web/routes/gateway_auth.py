@@ -63,6 +63,8 @@ class GatewayAuthDependencies:
     resolve_viewer_from_email: Callable[[str], Awaitable[dict[str, Any]]]
     fetch_consent_status: Callable[[str, str], Awaitable[dict[str, Any]]]
     gateway_log: Callable[..., None]
+    local_dev_user: Callable[[Request], dict[str, Any] | None]
+    build_self_serve_viewer: Callable[[str], dict[str, Any]]
     # Optional: when wired, /auth/bootstrap inlines the caller's user_profiles
     # row so the SPA can render the profile page without a follow-up fetch.
     fetch_profile: Callable[[str], Awaitable[dict[str, Any]]] | None = None
@@ -108,9 +110,14 @@ async def auth_telemetry(
     return {"ok": True}
 
 
-async def auth_config(*, deps: GatewayAuthDependencies) -> dict[str, Any]:
+async def auth_config(
+    request: Request | None = None,
+    *,
+    deps: GatewayAuthDependencies,
+) -> dict[str, Any]:
     return {
         "authEnabled": deps.auth_enabled(),
+        "localDevAuth": bool(request is not None and deps.local_dev_user(request)),
         "supabaseUrl": deps.supabase_url,
         "supabaseAnonKey": deps.supabase_anon_key,
         "supportEmail": deps.support_email,
@@ -227,6 +234,22 @@ async def auth_lookup(email: str, *, deps: GatewayAuthDependencies) -> dict[str,
 
 
 async def auth_bootstrap(request: Request, *, deps: GatewayAuthDependencies) -> dict[str, Any]:
+    dev_user = deps.local_dev_user(request)
+    if dev_user is not None:
+        email = deps.normalize_email(str(dev_user.get("email") or "local-dev@localhost"))
+        return {
+            "authenticated": True,
+            "viewer": deps.build_self_serve_viewer(email),
+            "consent": {
+                "version": "local-dev",
+                "required": [],
+                "accepted": {},
+                "outstanding": [],
+                "satisfied": True,
+                "enforced": False,
+            },
+            "supportEmail": deps.support_email,
+        }
     if not deps.auth_enabled():
         return {
             "authenticated": False,
@@ -311,8 +334,8 @@ def register_gateway_auth_routes(
         return await auth_telemetry(payload, request, deps=deps_factory())
 
     @app.get("/auth/config")
-    async def auth_config_route() -> dict[str, Any]:
-        return await auth_config(deps=deps_factory())
+    async def auth_config_route(request: Request) -> dict[str, Any]:
+        return await auth_config(request, deps=deps_factory())
 
     @app.post("/auth/trial-invite/redeem")
     async def redeem_trial_invite_route(payload: TrialInviteRedeemRequest) -> dict[str, Any]:

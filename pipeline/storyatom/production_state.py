@@ -449,12 +449,119 @@ def backfill_production_state_from_v5(
 
 
 def load_production_state(project_dir: Path | str) -> dict[str, Any]:
-    state = _load_state_file(production_state_path(project_dir))
+    root = Path(project_dir)
+    state = _load_state_file(production_state_path(root))
     if state is not None:
+        if reconcile_dialogue_audits(root, state):
+            try:
+                save_production_state(root, state)
+                state = _load_state_file(production_state_path(root)) or state
+            except OSError as exc:
+                LOGGER.warning(
+                    "production_state_dialogue_reconcile_write_failed path=%s error=%s",
+                    root,
+                    exc,
+                )
+            try:
+                from persistence.runtime import schedule_graph_snapshot_sync
+
+                schedule_graph_snapshot_sync(root, reason="dialogue_audit_reconcile")
+            except Exception:  # noqa: BLE001 - reconciliation remains valid locally
+                LOGGER.warning(
+                    "production_state_dialogue_reconcile_sync_schedule_failed path=%s",
+                    root,
+                    exc_info=True,
+                )
         return state
+    # Story Atom projects start with an empty Morpheus overlay. Never seed
+    # their live production state from the retired translated graph merely
+    # because a migration-era v5 file still happens to be on disk.
+    from pipeline.storyatom.v15_graph import find_sandbox_dir
+
+    if find_sandbox_dir(root) is not None:
+        return empty_state()
     # Reads may run on a read-only web replica. Derive in memory here; the
-    # asset-index overlay owns the durable backfill and Storage sync.
-    return backfill_production_state_from_v5(project_dir, write=False)
+    # asset-index overlay owns the one-time legacy backfill and Storage sync.
+    return backfill_production_state_from_v5(root, write=False)
+
+
+_DIALOGUE_REVIEW_STATUSES = {
+    "dialogue_incomplete",
+    "dialogue_unverified",
+    "dialogue_check_failed",
+}
+
+
+def reconcile_dialogue_audits(project_dir: Path | str, state: dict[str, Any]) -> bool:
+    """Reconcile canonical clip status from transcript-extension evidence.
+
+    Older runs stored the Whisper audit and extension artifacts but stamped the
+    original two-second head ``complete`` even when the final audit row said
+    ``is_green=false``. The audit is authoritative evidence about the spoken
+    performance; a successful ffmpeg/provider command is not. Native runs now
+    stamp this directly, while this adoption path repairs existing projects.
+    """
+    root = Path(project_dir)
+    audit_dir = root / "video" / "clips" / "transcripts"
+    artifacts = state.get("artifacts")
+    if not audit_dir.is_dir() or not isinstance(artifacts, dict):
+        return False
+
+    changed = False
+    for audit_path in audit_dir.glob("*_dialogue_extension.json"):
+        try:
+            rows = json.loads(audit_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            continue
+        if not isinstance(rows, list) or not rows:
+            continue
+        last = rows[-1] if isinstance(rows[-1], dict) else {}
+        completion = last.get("completion") if isinstance(last.get("completion"), dict) else {}
+        transcript_failed = bool(last.get("transcription_failed"))
+        is_green = bool(completion.get("is_green"))
+        if transcript_failed:
+            status = "dialogue_unverified"
+            detail = "transcription_failed"
+        elif is_green:
+            status = "complete"
+            detail = str(completion.get("status") or "green")
+        else:
+            status = "dialogue_incomplete"
+            detail = (
+                "no_transcript_progress"
+                if last.get("no_progress")
+                else str(completion.get("status") or "needs_extension")
+            )
+
+        frame_id = audit_path.name.removesuffix("_dialogue_extension.json")
+        canonical = f"video/clips/{frame_id}.mp4"
+        audit_rel = audit_path.relative_to(root).as_posix()
+        for cid, original in list(artifacts.items()):
+            if not isinstance(original, dict):
+                continue
+            rel = Path(str(original.get("video_artifact_id") or "")).as_posix().lstrip("./")
+            if rel != canonical:
+                continue
+            # A green historical audit only clears a dialogue review state; it
+            # must not revive an independently stale/invalidated artifact.
+            current_status = str(original.get("status") or "").strip().lower()
+            if status == "complete" and current_status not in _DIALOGUE_REVIEW_STATUSES:
+                continue
+            row = dict(original)
+            row.update(
+                {
+                    "status": status,
+                    "dialogue_status": status,
+                    "dialogue_verified": is_green,
+                    "dialogue_detail": detail,
+                    "dialogue_audit_path": audit_rel,
+                    "dialogue_segments": max(len(rows) - 1, 0),
+                }
+            )
+            if row != original:
+                artifacts[str(cid)] = row
+                changed = True
+    return changed
 
 
 def save_production_state(project_dir: Path | str, state: dict[str, Any]) -> Path:
@@ -613,6 +720,23 @@ def _row_artifact_paths(row: dict[str, Any]) -> set[str]:
     return paths
 
 
+_NON_PRIMARY_CLIP_MARKERS = (
+    "_extended",
+    "_continuation",
+    "_source",
+    "_replaced_",
+    "_raw",
+)
+
+
+def _is_primary_video_path(path_value: str | Path) -> bool:
+    path = Path(str(path_value or ""))
+    return (
+        path.suffix.lower() in {".mp4", ".mov", ".webm", ".m4v"}
+        and not any(marker in path.stem.lower() for marker in _NON_PRIMARY_CLIP_MARKERS)
+    )
+
+
 def indexed_asset_cids(
     project_dir: Path | str,
     state: dict[str, Any],
@@ -627,6 +751,55 @@ def indexed_asset_cids(
     overlay works without a v5 graph.
     """
     logical = Path(str(logical_path or "")).as_posix().lstrip("./")
+
+    # The retired renderer prefixed a frame's authoritative Story Atom cid
+    # with its translated beat/frame id, for example
+    # ``frame_beat_01_frame_scene_0001_0001_gen.png``.  Storage retains that
+    # paid artifact name, but production state must be keyed by
+    # ``frame_scene_0001_0001`` or no socket/UI lookup can ever find it.  Do
+    # this before matching old production rows: those rows may already be
+    # keyed by the translated name and would otherwise perpetuate the split.
+    kind_norm = str(asset_kind or "").strip().lower()
+    if kind_norm == "video_clip" and not _is_primary_video_path(logical):
+        # A provider run can leave continuations, raw tails, replaced backups,
+        # audio and transcript files beside the finished clip.  They are
+        # durable diagnostics, not timeline media, and must never win merely
+        # because the asset-index collation returns them first.
+        return []
+    if kind_norm in {"frame_image", "video_clip"}:
+        try:
+            from pipeline.storyatom.v15_graph import (
+                _nodes_by_prefix,
+                find_sandbox_dir,
+                load_project_graph,
+            )
+
+            sandbox = find_sandbox_dir(project_dir)
+            graph = load_project_graph(sandbox) if sandbox is not None else None
+            if isinstance(graph, dict):
+                stem = Path(logical).stem
+                if kind_norm == "frame_image" and stem.endswith("_gen"):
+                    stem = stem[:-4]
+                if kind_norm == "video_clip" and stem.endswith("_clip"):
+                    stem = stem[:-5]
+                pictures = [
+                    *_nodes_by_prefix(graph, "frame_"),
+                    *_nodes_by_prefix(graph, "panel_"),
+                ]
+                for picture in pictures:
+                    cid = str(picture.get("cid") or picture.get("id") or "").strip()
+                    if not cid:
+                        continue
+                    if stem == cid or stem.endswith(f"_{cid}") or f"_{cid}_" in f"_{stem}_":
+                        return [f"video_{cid}" if kind_norm == "video_clip" else cid]
+        except Exception:  # noqa: BLE001 - fall through to legacy descriptors
+            LOGGER.warning(
+                "production_state_storyatom_media_resolution_failed path=%s kind=%s",
+                logical,
+                asset_kind,
+                exc_info=True,
+            )
+
     matched = [
         str(cid)
         for cid, row in (state.get("artifacts") or {}).items()
@@ -824,10 +997,27 @@ def stamp_indexed_asset(
         or Path(logical).suffix.lower() in {".mp4", ".mov", ".webm", ".m4v"}
     )
     artifact_field = "video_artifact_id" if video else "image_artifact_id"
-    if not str(row.get(artifact_field) or "").strip():
+    existing_artifact = str(row.get(artifact_field) or "").strip()
+    selecting_primary_clip = (
+        video
+        and _is_primary_video_path(logical)
+        and not _is_primary_video_path(existing_artifact)
+    )
+    if not existing_artifact or selecting_primary_clip:
         row[artifact_field] = logical
     row["kind"] = "video" if video else str(row.get("kind") or asset_kind or "image")
-    row["status"] = "complete"
+    current_status = str(row.get("status") or "").strip().lower()
+    dialogue_status = str(row.get("dialogue_status") or "").strip().lower()
+    if (
+        dialogue_status in _DIALOGUE_REVIEW_STATUSES
+        and row.get("dialogue_verified") is not True
+    ):
+        # Hydrated replicas created before dialogue reconciliation can retain a
+        # stale ``status=complete`` alongside the newer dialogue verdict. An
+        # indexed MP4 proves availability, not that its authored line fits.
+        row["status"] = dialogue_status
+    elif current_status not in _DIALOGUE_REVIEW_STATUSES:
+        row["status"] = "complete"
     row["media_style"] = style
     row["media_style_prefix"] = style_prefix
     storage_objects = (
@@ -841,6 +1031,8 @@ def stamp_indexed_asset(
     }
     row["storage_objects"] = storage_objects
     if (
+        selecting_primary_clip
+        or
         str(row.get(artifact_field) or "").strip() == logical
         or not str(row.get("storage_object_path") or "").strip()
     ):
@@ -859,6 +1051,7 @@ __all__ = [
     "derive_production_state_from_v5",
     "backfill_production_state_from_v5",
     "save_production_state",
+    "reconcile_dialogue_audits",
     "get_artifact",
     "stamp_artifact",
     "artifact_rel",

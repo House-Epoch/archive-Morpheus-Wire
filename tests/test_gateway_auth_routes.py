@@ -21,6 +21,7 @@ def _client_for(
     has_account: bool = True,
     super_admin_emails: set[str] | None = None,
     calls: dict[str, Any] | None = None,
+    local_user: dict[str, Any] | None = None,
 ) -> TestClient:
     app = FastAPI()
     calls = calls if calls is not None else {}
@@ -77,6 +78,13 @@ def _client_for(
         resolve_viewer_from_email=resolve_viewer_from_email,
         fetch_consent_status=fetch_consent_status,
         gateway_log=lambda *args, **kwargs: calls["logs"].append((args, kwargs)),
+        local_dev_user=lambda _request: local_user,
+        build_self_serve_viewer=lambda email: {
+            "email": email,
+            "role": "basic",
+            "effectiveRole": "basic",
+            "allowed": True,
+        },
     )
     register_gateway_auth_routes(app, lambda: deps)
     return TestClient(app)
@@ -90,10 +98,30 @@ def test_auth_config_route_returns_public_supabase_config() -> None:
     assert response.status_code == 200
     assert response.json() == {
         "authEnabled": True,
+        "localDevAuth": False,
         "supabaseUrl": "https://supabase.test",
         "supabaseAnonKey": "anon-key",
         "supportEmail": "support@example.com",
     }
+
+
+def test_local_dev_config_and_bootstrap_do_not_call_supabase() -> None:
+    calls: dict[str, Any] = {}
+    client = _client_for(
+        calls=calls,
+        fetch_user=AssertionError("Supabase must not be called"),
+        local_user={"id": "00000000-0000-4000-8000-000000000001", "email": "local-dev@localhost"},
+    )
+
+    config = client.get("/auth/config")
+    bootstrap = client.get("/auth/bootstrap", headers={"Authorization": "Bearer local-dev"})
+
+    assert config.status_code == 200
+    assert config.json()["localDevAuth"] is True
+    assert bootstrap.status_code == 200
+    assert bootstrap.json()["authenticated"] is True
+    assert bootstrap.json()["viewer"]["allowed"] is True
+    assert bootstrap.json()["consent"]["enforced"] is False
 
 
 def test_auth_lookup_route_uses_grants_and_alias_path() -> None:

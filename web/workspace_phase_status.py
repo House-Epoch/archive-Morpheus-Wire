@@ -50,6 +50,30 @@ def pipeline_artifact_progress(
     manifest: dict[str, Any],
     graph: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        story_atom = open_story_atom_graph(project_dir)
+        if story_atom.ready:
+            facts = story_atom.gate_facts()
+            expected = len(story_atom.frames())
+            composed = sum(
+                1 for picture in story_atom.frames() if story_atom.image_available(picture.cid)
+            )
+            return {
+                "expectedFrameCount": expected,
+                "composedFrameCount": composed,
+                "clipCount": int(facts["rendered_clip_count"]),
+                "expectedTransitionCount": 0,
+                "transitionCount": 0,
+                "hasAnyComposedFrames": composed > 0,
+                "hasAnyClips": bool(facts["clips_started"]),
+                "allComposedFramesReady": expected > 0 and composed >= expected,
+                "allClipsReady": bool(facts["clips_complete"]),
+                "allTransitionsTracked": True,
+            }
+    except Exception:  # noqa: BLE001 - legacy projects retain the old reader
+        pass
     graph_data = graph if graph is not None else _graph_data(project_dir)
     manifest_frames = _materialized_manifest_frames(manifest, graph_data)
     # Skeleton-era projects materialize frames into frame_intent.json before
@@ -621,12 +645,27 @@ def pipeline_runtime_progress(
     workspace snapshot and forwarding it here — the function itself
     performs no Supabase I/O.
     """
-    # Direct v0.2.1 ensemble projects: progress derives from graph-v5 gates
-    # and native artifact fields, never from REP checkpoints or manifest.md.
+    from web.workspace_progress_storyatom import derive_storyatom_status
+
+    workspace_state = load_workspace_state(project_dir)
+    story_atom_status = derive_storyatom_status(
+        project_dir, workspace_state.get("approvals") or {}
+    )
+    if story_atom_status is not None:
+        from web.workspace_progress_v5 import STATUS_ACTIVE_PHASE, status_message
+
+        status, progress = story_atom_status
+        return {
+            "activePhase": STATUS_ACTIVE_PHASE[status],
+            "progress": progress,
+            "message": status_message(status),
+            "subProgress": None,
+        }
+
+    # Pre-migration direct projects retain the graph-v5 gate reader.
     from web.workspace_progress_v5 import ensemble_runtime_progress
 
-    v5_state = load_workspace_state(project_dir)
-    v5_progress = ensemble_runtime_progress(project_dir, v5_state.get("approvals") or {})
+    v5_progress = ensemble_runtime_progress(project_dir, workspace_state.get("approvals") or {})
     if v5_progress is not None:
         return {
             "activePhase": v5_progress["activePhase"],
@@ -1041,15 +1080,21 @@ def _status_from_phase_files(
     manifest: dict[str, Any],
     completion_state: dict[int, bool] | None = None,
 ) -> tuple[str, int]:
-    # Direct v0.2.1 ensemble projects derive status from the graph-v5 gate
-    # ladder; the legacy REP-artifact engine below never applies to them.
+    state = load_workspace_state(project_dir)
+    from web.workspace_progress_storyatom import derive_storyatom_status
+
+    story_atom_status = derive_storyatom_status(project_dir, state.get("approvals") or {})
+    if story_atom_status is not None:
+        return story_atom_status
+
+    # Pre-migration direct projects retain the graph-v5 gate ladder.
     from web.workspace_progress_v5 import (
         ensemble_phase_status,
         ensemble_renders_comic,
         ensemble_renders_video,
     )
 
-    v5_state = load_workspace_state(project_dir)
+    v5_state = state
     onboarding_cfg = load_json(project_dir / "source_files" / "onboarding_config.json", {})
     has_submitted_concept = bool(str(onboarding_cfg.get("conceptSubmittedAt") or "").strip())
     graph_v5 = load_graph_v5(project_dir)

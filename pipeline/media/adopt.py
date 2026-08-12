@@ -190,9 +190,48 @@ def adopt_rendered_clips(sa: Any, *, dry_run: bool = False) -> dict[str, str]:
     return adopted
 
 
+def adopt_legacy_media_once(sa: Any) -> dict[str, dict[str, str]]:
+    """One-time migration of paid media created by the retired runtime.
+
+    The asset overlay is the durable migration boundary: it already owns
+    production-state writes and runs after scaffold hydration. A marker avoids
+    rescanning a large film on every workspace refresh, while a project with no
+    legacy media is left unmarked so a later full worker hydrate can still
+    expose files that need adopting.
+    """
+    meta = sa.production.setdefault("meta", {})
+    if isinstance(meta, dict) and meta.get("legacy_media_adoption_v1"):
+        return {"pictures": {}, "clips": {}}
+
+    picture_candidates = _candidates(Path(sa.project_dir))
+    clip_candidates = []
+    for folder in CLIP_DIRS:
+        directory = Path(sa.project_dir) / folder
+        if directory.is_dir():
+            clip_candidates.extend(
+                path
+                for path in directory.iterdir()
+                if path.is_file() and path.suffix.lower() in _VIDEO_SUFFIXES
+            )
+    if not picture_candidates and not clip_candidates:
+        return {"pictures": {}, "clips": {}}
+
+    pictures = adopt_rendered_pictures(sa)
+    clips = adopt_rendered_clips(sa)
+    meta = sa.production.setdefault("meta", {})
+    if isinstance(meta, dict):
+        meta["legacy_media_adoption_v1"] = {
+            "pictures": len(pictures),
+            "clips": len(clips),
+        }
+    sa.save_production()
+    return {"pictures": pictures, "clips": clips}
+
+
 __all__ = [
     "CLIP_DIRS",
     "PICTURE_DIRS",
     "adopt_rendered_clips",
     "adopt_rendered_pictures",
+    "adopt_legacy_media_once",
 ]

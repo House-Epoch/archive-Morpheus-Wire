@@ -56,6 +56,18 @@ def test_direct_graph_project_is_pointed_at_the_graph(tmp_path: Path) -> None:
     assert "do not apply here" in hints
 
 
+def test_story_atom_project_uses_native_graph_tools_without_v5(tmp_path: Path) -> None:
+    project = tmp_path / "native"
+    graph = project / "story_atom" / "sa" / "graph" / "project_graph.json"
+    graph.parent.mkdir(parents=True)
+    graph.write_text('{"nodes":[{"cid":"cast_ada","fields":{"name":"Ada"}}]}', encoding="utf-8")
+
+    hints = _gate_scope_hints(project)
+
+    assert hints == _DIRECT_GRAPH_GATE_SCOPE_HINTS
+    assert "Story Atom native" in hints
+
+
 def test_legacy_project_keeps_the_manifest_tools(tmp_path: Path) -> None:
     """A legacy project's outline really is a file; do not redirect it."""
     project = _write_graph(tmp_path / "legacy", direct=False)

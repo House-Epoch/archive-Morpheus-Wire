@@ -1257,6 +1257,13 @@ async def sync_graph_snapshot_to_local(
     """
     if persistence is None:
         return False
+    try:
+        from pipeline.storyatom.v15_graph import find_sandbox_dir
+
+        if find_sandbox_dir(project_dir) is not None:
+            return False
+    except Exception:  # noqa: BLE001 - legacy jobs keep their snapshot fallback
+        pass
     from persistence.graph_snapshots import write_local_graph_files
 
     graph_path = project_dir / "graph" / "narrative_graph.v5.json"
@@ -1544,6 +1551,10 @@ def _is_direct_graph_project(project_dir: Path) -> bool:
     take the completion path down with it.
     """
     try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        if open_story_atom_graph(project_dir).ready:
+            return True
         from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
 
         return bool(is_direct_graph(load_graph_v5(project_dir)))
@@ -1563,10 +1574,16 @@ def _direct_graph_listing_fields(project_dir: Path) -> dict[str, Any] | None:
     exactly once, and a second handler here would put two ERROR signals on one
     cause.
     """
-    from web.workspace_progress_v5 import ensemble_runtime_progress
     from web.workspace_state import load_workspace_state
 
     approvals = load_workspace_state(project_dir).get("approvals") or {}
+    from web.workspace_progress_storyatom import derive_storyatom_status
+
+    native = derive_storyatom_status(project_dir, approvals)
+    if native is not None:
+        return {"status": native[0], "progress": native[1]}
+    from web.workspace_progress_v5 import ensemble_runtime_progress
+
     resolved = ensemble_runtime_progress(project_dir, approvals)
     status = str((resolved or {}).get("status") or "").strip()
     if not status:
@@ -1620,7 +1637,9 @@ def _completed_project_listing_fields(project_dir: Path) -> dict[str, Any] | Non
     #
     # So: for a v5 project the ladder answers or nobody does. `None` here is
     # already the "derivation failed" signal the caller reports loudly.
-    direct = (project_dir / "graph" / "narrative_graph.v5.json").is_file()
+    direct = _is_direct_graph_project(project_dir) or (
+        project_dir / "graph" / "narrative_graph.v5.json"
+    ).is_file()
     try:
         if direct:
             return _direct_graph_listing_fields(project_dir)
@@ -1752,7 +1771,16 @@ def _build_pipeline_command(
         from pipeline.ensemble.media_plan import VIDEO_RENDER_SCOPES
         from pipeline.project_runtime_config import active_project_scopes
 
-        graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json") if project_dir else {}
+        graph = {}
+        if project_dir:
+            try:
+                from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+                story_atom_active = open_story_atom_graph(project_dir).ready
+            except Exception:  # noqa: BLE001 - compatibility scope stays available
+                story_atom_active = False
+            if not story_atom_active:
+                graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json")
         project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
         scopes = set(active_project_scopes(config, str(project.get("scope") or "")))
         if VIDEO_RENDER_SCOPES & scopes:
@@ -1780,6 +1808,54 @@ def _artifact_progress(project_dir: Path, target_phase: int) -> dict[str, Any]:
     only observable progress. This bounded, phase-specific probe gives the
     watchdog an independent semantic signal and survives a marker regression.
     """
+    try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        story_atom = open_story_atom_graph(project_dir)
+        if story_atom.ready:
+            facts = story_atom.gate_facts()
+            if target_phase <= 3:
+                expected = 1
+                done = int(bool(facts["has_story"]))
+            elif target_phase == 4:
+                expected = int(facts["expected_reference_count"])
+                done = int(facts["rendered_reference_count"])
+            elif target_phase == 5:
+                units = story_atom.frames() or story_atom.panels()
+                expected = len(units)
+                done = sum(
+                    1
+                    for unit in units
+                    if story_atom.image_available(unit.cid)
+                    and story_atom.unit_is_current(unit)
+                )
+            else:
+                clip_units = [unit for unit in story_atom.frames() if unit.video_prompt]
+                page_ids = [
+                    str(page.get("cid") or "").strip()
+                    for page in story_atom.pages()
+                    if str(page.get("cid") or "").strip()
+                ]
+                expected = len(clip_units) + len(page_ids)
+                done = sum(
+                    1
+                    for unit in clip_units
+                    if story_atom.video_available(unit.cid)
+                    and story_atom.unit_is_current(unit, video=True)
+                ) + sum(1 for page_id in page_ids if story_atom.page_available(page_id))
+            state_path = project_dir / "graph" / "production_state.json"
+            latest = state_path.stat().st_mtime_ns if state_path.is_file() else 0
+            return {
+                "phase": int(target_phase),
+                "done": done,
+                "expected": expected,
+                "fileCount": done,
+                "bytes": 0,
+                "latestMtimeNs": latest,
+            }
+    except Exception:  # noqa: BLE001 - legacy artifact probing remains available
+        pass
+
     graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json")
     expected_paths: list[str] = []
     recorded_paths: set[str] = set()
@@ -2092,6 +2168,43 @@ def _gate_fact_success_contract_issues(
     _GATE_FACT_BY_OPERATION). Omitted or unrecognised, the target-phase
     contract applies unchanged.
     """
+    required = _required_gate_fact(operation, target_phase)
+    if required is None:
+        return []
+    try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        story_atom = open_story_atom_graph(project_dir)
+        if story_atom.ready:
+            from pipeline.project_runtime_config import (
+                project_scopes_from_config,
+                read_onboarding_config,
+            )
+
+            facts = story_atom.gate_facts()
+            scopes = set(project_scopes_from_config(read_onboarding_config(project_dir)))
+            renders_video = bool(scopes & {"film", "short_story", "trailer"})
+            renders_comic = "comic" in scopes
+            native_fact = {
+                "references_rendered": bool(facts["references_complete"]),
+                "beats_compiled": bool(facts["beats_compiled"]),
+                "frames_rendered": bool(
+                    facts["frames_rendered"] or facts["has_pages"]
+                ),
+                "deliverable_lanes": (
+                    not renders_video or bool(facts["clips_complete"])
+                ) and (not renders_comic or bool(facts["pages_rendered"])),
+            }.get(required, True)
+            return [] if native_fact else [_GATE_FACT_FAILURE_TEXT.get(required, required)]
+    except Exception as exc:  # noqa: BLE001 - compatibility branch remains available
+        log_exception(
+            LOGGER,
+            "worker_storyatom_gate_contract_failed",
+            exc,
+            level=logging.WARNING,
+            target_phase=target_phase,
+        )
+
     try:
         from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
         from web.workspace_progress_v5 import _deliverable_done, _graph_facts

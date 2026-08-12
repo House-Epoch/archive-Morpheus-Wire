@@ -104,6 +104,10 @@ async def _publish_spend_records(
 
 
 def _graph(project_dir: Path) -> NarrativeGraphV5 | None:
+    from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+    if open_story_atom_graph(project_dir).ready:
+        return None
     path = project_dir / "graph" / "narrative_graph.v5.json"
     try:
         return NarrativeGraphV5.model_validate_json(path.read_text(encoding="utf-8"))

@@ -294,6 +294,15 @@ export function isTabUnlocked(tabId: TabType, status?: ProjectStatus | null): bo
   return false;
 }
 
+/** Durable content outranks a stale workflow label. */
+export function isTabInteractive(
+  tabId: TabType,
+  status: ProjectStatus | null | undefined,
+  populated: boolean,
+): boolean {
+  return populated || isTabUnlocked(tabId, status);
+}
+
 export function isReferenceGenerationComplete(status?: ProjectStatus | null): boolean {
   return Boolean(status && REFERENCE_GENERATION_COMPLETE_STATUSES.has(status));
 }

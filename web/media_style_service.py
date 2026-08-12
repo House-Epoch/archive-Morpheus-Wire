@@ -120,18 +120,16 @@ def _onboarding_path(project_dir: Path) -> Path:
 def current_media_style(project_dir: Path) -> tuple[str, str]:
     """(slug, resolved prefix) as the project renders TODAY.
 
-    The graph is authoritative because it is what the render reads; onboarding
-    is the fallback for a project whose graph has not been built yet.
+    Morpheus production state is authoritative because it is what native media
+    renders read; onboarding is the seed before production exists.
     """
-    from web.workspace_graph_v5 import is_direct_graph, load_graph_v5_authored
+    from pipeline.storyatom.production_state import load_production_state
 
-    graph = load_graph_v5_authored(Path(project_dir))
-    if is_direct_graph(graph):
-        project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
-        slug = str(project.get("media_style") or "").strip()
-        prefix = str(project.get("media_style_prefix") or "").strip()
-        if slug or prefix:
-            return slug, resolve_media_style_prefix(prefix, slug)
+    production = load_production_state(Path(project_dir))
+    slug = str(production.get("media_style") or "").strip()
+    prefix = str(production.get("media_style_prefix") or "").strip()
+    if slug or prefix:
+        return slug, resolve_media_style_prefix(prefix, slug)
     onboarding = _read_json(_onboarding_path(project_dir))
     slug = str(onboarding.get("mediaStyle") or "").strip()
     prefix = str(onboarding.get("mediaStylePrefix") or "").strip()
@@ -140,6 +138,22 @@ def current_media_style(project_dir: Path) -> tuple[str, str]:
 
 def rendered_media_counts(project_dir: Path) -> tuple[int, int]:
     """(stills, clips) currently rendered in the project."""
+    from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+    story_atom = open_story_atom_graph(project_dir)
+    if story_atom.ready:
+        still_paths: set[str] = set()
+        clip_paths: set[str] = set()
+        for row in (story_atom.production.get("artifacts") or {}).values():
+            if not isinstance(row, dict):
+                continue
+            image = str(row.get("image_artifact_id") or "").strip()
+            video = str(row.get("video_artifact_id") or "").strip()
+            if image:
+                still_paths.add(image)
+            if video:
+                clip_paths.add(video)
+        return len(still_paths), len(clip_paths)
     stills = 0
     clips = 0
     for rel in iter_media_rel_paths(Path(project_dir)):
@@ -192,40 +206,21 @@ def _write_onboarding_style(project_dir: Path, slug: str, prefix: str) -> None:
     path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
 
 
-def _write_graph_style(project_dir: Path, slug: str, prefix: str) -> int:
-    """Set the style on the v5 ProjectNode. Returns the saved revision.
+def _write_production_style(project_dir: Path, slug: str, prefix: str) -> int:
+    """Set the style on Morpheus production state. Returns its saved revision.
 
     Verified by re-reading: the canonical object and its mirror have disagreed
     before on this project shape, and a style change that only lands in the
     file nobody loads is worse than one that fails — the operator pays for a
     restyle into a style the renderer never adopts.
     """
-    from pipeline.graph.v5.models import NarrativeGraphV5
-    from web.workspace_graph_v5 import (
-        _write_graph_v5,
-        is_direct_graph,
-        load_graph_v5_authored,
-    )
+    from pipeline.storyatom.production_state import load_production_state, save_production_state
 
-    payload = load_graph_v5_authored(Path(project_dir))
-    if not is_direct_graph(payload):
-        # No graph yet: onboarding alone is correct, because graph creation
-        # seeds the project node from it.
-        return 0
-    graph = NarrativeGraphV5.model_validate(payload)
-    graph.project.media_style = slug
-    graph.project.media_style_prefix = prefix
-    graph.revision = int(getattr(graph, "revision", 1) or 1) + 1
-    saved = _write_graph_v5(Path(project_dir), graph)
-
-    verify = load_graph_v5_authored(Path(project_dir))
-    verify_project = verify.get("project") if isinstance(verify.get("project"), dict) else {}
-    if str(verify_project.get("media_style") or "") != slug:
-        raise MediaStyleError(
-            "media style did not persist: the graph re-read as "
-            f"{verify_project.get('media_style')!r} after saving {slug!r}"
-        )
-    return int(getattr(saved, "revision", 0) or 0)
+    state = load_production_state(project_dir)
+    state["media_style"] = slug
+    state["media_style_prefix"] = prefix
+    save_production_state(project_dir, state)
+    return int(state.get("revision") or 0)
 
 
 def apply_style_change(project_dir: Path, media_style: str) -> StyleChangeResult:
@@ -248,7 +243,7 @@ def apply_style_change(project_dir: Path, media_style: str) -> StyleChangeResult
         result.archived_branch = manifest.media_style
 
     _write_onboarding_style(project_dir, quote.media_style, quote.media_style_prefix)
-    _write_graph_style(project_dir, quote.media_style, quote.media_style_prefix)
+    _write_production_style(project_dir, quote.media_style, quote.media_style_prefix)
 
     if quote.mode == MODE_RESTORE:
         restored = restore_branch(project_dir, quote.media_style)

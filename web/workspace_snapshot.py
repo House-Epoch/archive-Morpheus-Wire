@@ -159,17 +159,19 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
         # `script.beats`, and a comic has neither — its structure is pages and
         # panels — so a twelve-panel issue came out as a heading and a few
         # lines of movement prose while the graph held the whole issue.
+        story_atom_ready = False
         try:
             from pipeline.storyatom.graph_handle import open_story_atom_graph
 
             story_atom = open_story_atom_graph(project_dir)
             if story_atom.ready:
+                story_atom_ready = True
                 authored = story_atom.script_markdown()
                 if len(authored.strip()) > len("# Script"):
                     script_text = authored
         except Exception:  # noqa: BLE001 - a script must never blank the workspace
             logger.warning("story_atom_script_failed dir=%s", project_dir, exc_info=True)
-        if not script_sockets.get("ready") and not script_text.strip():
+        if not story_atom_ready and not script_sockets.get("ready") and not script_text.strip():
             from web.workspace_graph_v5 import (
                 is_direct_graph,
                 load_graph_v5,

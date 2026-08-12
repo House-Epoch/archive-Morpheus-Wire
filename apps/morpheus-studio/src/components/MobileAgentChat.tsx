@@ -6,6 +6,7 @@ import type { AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
 import { useCheckpointActions, type CheckpointAction } from '../hooks/useCheckpointActions';
 import { gateLabelForScopes } from '../lib/pipelineDisplay';
+import { useChatFocusSync } from '../hooks/useChatFocusSync';
 
 const CHECKPOINT_ACTION_LABEL: Record<CheckpointAction, string> = {
   new_seed: 'New Seed',
@@ -101,18 +102,7 @@ export function MobileAgentChat() {
     };
   }, [currentProjectId, setMessages]);
 
-  useEffect(() => {
-    if (!currentProjectId) {
-      return;
-    }
-    const controller = new AbortController();
-    void API.chat.setFocus(currentProjectId, focusedItem, controller.signal).catch((error) => {
-      if (!controller.signal.aborted) {
-        console.error('Failed to sync mobile chat focus:', error);
-      }
-    });
-    return () => controller.abort();
-  }, [currentProjectId, focusedItem]);
+  useChatFocusSync(currentProjectId, focusedItem, 'mobile chat focus');
 
   const handleSend = async (overrideContent?: string) => {
     if (activeCheckpoint && typeof overrideContent !== 'string') {

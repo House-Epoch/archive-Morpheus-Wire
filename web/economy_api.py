@@ -43,24 +43,12 @@ async def _require_user(request: Request) -> str:
     directly (no console role gate). Lazy-imports the gateway auth helpers to
     avoid a circular import at module load.
     """
-    from web.gateway_app import (
-        SupabaseAuthTransientError,
-        auth_enabled,
-        bearer_token_from_request,
-        fetch_supabase_user,
-    )
+    from web.gateway_app import require_authenticated_user
 
-    if not auth_enabled():
-        raise HTTPException(status_code=503, detail="auth_not_configured")
-    token = bearer_token_from_request(request)
-    if not token:
-        raise HTTPException(status_code=401, detail="Missing bearer token")
-    try:
-        user = await fetch_supabase_user(token)
-    except SupabaseAuthTransientError as exc:
-        raise HTTPException(
-            status_code=503, detail="auth_backend_transient", headers={"Retry-After": "2"}
-        ) from exc
+    # Use the gateway's single auth dependency. Besides avoiding two token
+    # implementations drifting apart, this preserves the loopback-only local
+    # test door used to exercise the real web UI without production login.
+    user = await require_authenticated_user(request)
     user_id = str((user or {}).get("id") or "").strip()
     if not user_id:
         raise HTTPException(status_code=401, detail="Unauthenticated")

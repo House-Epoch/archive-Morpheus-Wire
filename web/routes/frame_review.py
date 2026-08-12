@@ -30,6 +30,7 @@ from pipeline.export_archives import (
 )
 from pipeline.export_archives import _load_graph as _load_graph_v5_model
 from web.workspace_graph_v5 import attach_direct_frame_image
+from pipeline.storyatom.production_state import load_production_state
 
 
 @dataclass(frozen=True)
@@ -83,6 +84,42 @@ def _frame_prompt_text(frame: dict[str, Any]) -> str:
         if text:
             return text
     return ""
+
+
+def _production_entity_entries(project_dir: Path) -> list[ArchiveEntry]:
+    """Entity reference archive rows from Morpheus production state."""
+    entries: list[ArchiveEntry] = []
+    seen: set[str] = set()
+    production = load_production_state(project_dir)
+    for cid, record in sorted((production.get("artifacts") or {}).items()):
+        if not isinstance(record, dict):
+            continue
+        kind = str(record.get("kind") or "").lower()
+        family = next(
+            (name for name in ("cast", "location", "prop") if name in kind),
+            "",
+        )
+        source_rel = str(record.get("image_artifact_id") or "").strip()
+        if not family or not source_rel or source_rel in seen:
+            continue
+        seen.add(source_rel)
+        ext = Path(source_rel).suffix.lower()
+        if ext not in IMAGE_EXTENSIONS:
+            ext = ".png"
+        entries.append(
+            ArchiveEntry(
+                entry_name=f"{family}/{zip_safe_name(str(cid), family)}{ext}",
+                source_rel=source_rel,
+                row={
+                    "cid": str(cid),
+                    "kind": kind,
+                    "imagePath": None,
+                    "sourceImageRel": source_rel,
+                },
+                path_key="imagePath",
+            )
+        )
+    return entries
 
 
 def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
@@ -280,11 +317,16 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
         project_dir = deps.assert_project(project_id)
         await deps.refresh_project_scaffold(project_id, force=True)
         snapshot = deps.workspace_snapshot(project_id)
-        try:
-            graph = _load_graph_v5_model(project_dir)
-        except ExportArchiveError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
-        entries = entity_reference_entries(graph)
+        entries = _production_entity_entries(project_dir)
+        if not entries:
+            try:
+                from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+                if not open_story_atom_graph(project_dir).ready:
+                    graph = _load_graph_v5_model(project_dir)
+                    entries = entity_reference_entries(graph)
+            except ExportArchiveError:
+                entries = []
         if not entries:
             raise HTTPException(
                 status_code=404,
@@ -346,20 +388,42 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
         project_dir = deps.assert_project(project_id)
         await deps.refresh_project_scaffold(project_id, force=True)
         snapshot = deps.workspace_snapshot(project_id)
-        try:
-            graph = _load_graph_v5_model(project_dir)
-        except ExportArchiveError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
-        rendered = [
-            page
-            for page in graph.pages
-            if page.render_status == "complete" and page.media_artifact_id
-        ]
-        if not rendered:
+        pages = sorted(
+            [
+                page
+                for page in (snapshot.get("comicPages") or [])
+                if isinstance(page, dict) and page.get("imageUrl")
+            ],
+            key=lambda page: int(page.get("number") or page.get("sequence") or 0),
+        )
+        entries: list[ArchiveEntry] = []
+        for index, page in enumerate(pages, start=1):
+            page_id = str(page.get("id") or f"page_{index:03d}")
+            source_rel = str(page.get("imagePath") or "").strip() or deps.timeline_image_rel_from_url(
+                str(page.get("imageUrl") or "")
+            )
+            ext = Path(source_rel or "").suffix.lower()
+            if ext not in IMAGE_EXTENSIONS:
+                ext = ".png"
+            entries.append(
+                ArchiveEntry(
+                    entry_name=f"pages/{index:03d}_{zip_safe_name(page_id, f'page_{index:03d}')}{ext}",
+                    source_rel=source_rel,
+                    row={
+                        "sequence": index,
+                        "pageId": page_id,
+                        "number": page.get("number") or index,
+                        "frameIds": list(page.get("frameIds") or []),
+                        "pagePath": None,
+                        "sourcePageRel": source_rel,
+                    },
+                    path_key="pagePath",
+                )
+            )
+        if not entries:
             raise HTTPException(
                 status_code=404, detail="No comic pages have been drawn yet."
             )
-        entries = comic_page_entries(sorted(rendered, key=lambda page: page.number))
         tmp = tempfile.NamedTemporaryFile(
             prefix=f"{zip_safe_name(project_id, 'project')}_pages_",
             suffix=".zip",
@@ -511,12 +575,23 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(await image.read())
         await deps.sync_project_asset_if_needed(project_dir, target.relative_to(project_dir))
-        attach_direct_frame_image(
-            project_dir,
-            frame_id,
-            target.relative_to(project_dir).as_posix(),
-            reason="frame_reference_uploaded",
-        )
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        story_atom = open_story_atom_graph(project_dir)
+        if story_atom.ready:
+            story_atom.stamp_image(
+                frame_id,
+                image_artifact_id=target.relative_to(project_dir).as_posix(),
+                status="complete",
+            )
+            story_atom.save_production()
+        else:
+            attach_direct_frame_image(
+                project_dir,
+                frame_id,
+                target.relative_to(project_dir).as_posix(),
+                reason="frame_reference_uploaded",
+            )
         await deps.mark_frame_regeneration_dirty(
             "frame_reference_uploaded",
             source="ui_frame_upload",

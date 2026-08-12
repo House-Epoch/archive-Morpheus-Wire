@@ -13,6 +13,7 @@ export type AuthViewerRole =
 
 export interface AuthRuntimeConfig {
   authEnabled: boolean;
+  localDevAuth?: boolean;
   supabaseUrl: string;
   supabaseAnonKey: string;
   supportEmail: string;

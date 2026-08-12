@@ -322,6 +322,45 @@ def test_artifact_progress_counts_files_and_graph_recorded_outputs(tmp_path: Pat
     assert progress["fileCount"] == 1
 
 
+def test_artifact_progress_uses_story_atom_production_without_v5(tmp_path: Path) -> None:
+    story_graph = tmp_path / "story_atom" / "sa" / "graph" / "project_graph.json"
+    story_graph.parent.mkdir(parents=True)
+    story_graph.write_text(
+        json.dumps(
+            {
+                "nodes": [
+                    {"cid": "cast_a", "fields": {"name": "A"}},
+                    {"cid": "prop_a", "fields": {"name": "P"}},
+                    {"cid": "loc_a", "fields": {"name": "L"}},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+    story_atom = open_story_atom_graph(tmp_path)
+    story_atom.stamp_image(
+        "cast_a",
+        image_artifact_id="cast/composites/cast_a.png",
+        storage_bucket="assets",
+        storage_object_path="owner/project/cast_a.png",
+    )
+    story_atom.stamp_image(
+        "prop_a",
+        image_artifact_id="props/generated/prop_a.png",
+        storage_bucket="assets",
+        storage_object_path="owner/project/prop_a.png",
+    )
+    story_atom.save_production()
+
+    progress = worker._artifact_progress(tmp_path, 4)
+
+    assert progress["expected"] == 3
+    assert progress["done"] == 2
+    assert progress["fileCount"] == 2
+
+
 def test_stuck_progress_watchdog_ignores_disabled_phases() -> None:
     watchdog = worker.StuckProgressWatchdog(
         target_phase=1,

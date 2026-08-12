@@ -2,7 +2,8 @@
 
 The check/extend/splice loop itself is covered by tests/test_phase6_dialogue_extension.py;
 these tests cover the ensemble wiring: which beats pay for the pass, what the
-runtime does with a merged take, and that an unverifiable clip still completes.
+runtime does with a merged take, and that an unverifiable clip never masquerades
+as dialogue-complete.
 """
 from __future__ import annotations
 
@@ -57,7 +58,9 @@ def _fake_context(
         out_path: Path,
         dry_run: bool,
     ) -> subprocess.CompletedProcess:
-        calls["extend"].append({"source": Path(source), "prompt": prompt, "out": Path(out_path)})
+        calls["extend"].append(
+            {"source": Path(source), "prompt": prompt, "duration": duration, "out": Path(out_path)}
+        )
         if extend_returncode == 0:
             # Stand-in for the tail extend + 3s trim + concat: the segment
             # output is always the merged clip so far.
@@ -132,6 +135,11 @@ def test_incomplete_dialogue_extends_and_merges(monkeypatch, tmp_path: Path) -> 
         DIALOGUE,
         project_dir=tmp_path,
         motion_prompt="MOTION:\nMara turns to the window.",
+        extension_prompts=(
+            "video_prompt format=storyatom.video_prompt.v2 clip=2/2 source=previous_clip_tail\n"
+            "action_timeline\n  action_t=0.00-4.00s detail=AUTHORED TAIL ACTION\n",
+        ),
+        extension_durations=(4.0,),
         clip_seconds=5.0,
         context=context,
     )
@@ -144,9 +152,50 @@ def test_incomplete_dialogue_extends_and_merges(monkeypatch, tmp_path: Path) -> 
     # Only the unsaid words are re-prompted, and the extension conditions on
     # the clip that just rendered.
     assert calls["extend"][0]["source"] == clip
+    assert calls["extend"][0]["duration"] == 4
+    assert "AUTHORED TAIL ACTION" in calls["extend"][0]["prompt"]
     assert "thirteen" in calls["extend"][0]["prompt"]
     # The recheck loop transcribes again after the extension lands.
     assert len(calls["transcribe"]) == 2
+
+
+def test_wave9_extension_prompt_supplies_motion_but_whisper_supplies_words() -> None:
+    extension_plan = whisper_check.build_transcript_dialogue_extension_plan(
+        dialogue_text=DIALOGUE,
+        fallback_prompt="fallback motion",
+        primary_clip_seconds=5.0,
+    )
+    assert extension_plan is not None
+    extension_plan["extension_prompts"] = [
+        "video_prompt format=storyatom.video_prompt.v2 clip=2/3 source=previous_clip_tail\n"
+        "action_timeline\n  action_t=0.00-10.00s detail=FIRST AUTHORED MOTION\n"
+        "dialogue_timeline\n  dialogue_t=0.00-5.00s text=OLD SCHEDULED WORDS\n",
+        "video_prompt format=storyatom.video_prompt.v2 clip=3/3 source=previous_clip_tail\n"
+        "action_timeline\n  action_t=0.00-4.00s detail=SECOND AUTHORED MOTION\n"
+        "dialogue_timeline\n  dialogue_t=0.00-3.00s text=MORE OLD WORDS\n",
+    ]
+
+    first = whisper_check.dialogue_extension_prompt(
+        extension_plan,
+        "thirteen fourteen fifteen",
+        fallback_prompt="fallback motion",
+        extension_index=0,
+    )
+    second = whisper_check.dialogue_extension_prompt(
+        extension_plan,
+        "sixteen seventeen eighteen",
+        fallback_prompt="fallback motion",
+        extension_index=1,
+    )
+
+    assert "FIRST AUTHORED MOTION" in first
+    assert "SECOND AUTHORED MOTION" not in first
+    assert "SECOND AUTHORED MOTION" in second
+    assert "FIRST AUTHORED MOTION" not in second
+    assert "OLD SCHEDULED WORDS" not in first
+    assert "MORE OLD WORDS" not in second
+    assert "thirteen fourteen fifteen" in first
+    assert "sixteen seventeen eighteen" in second
 
 
 def test_extension_loop_is_bounded_when_the_transcript_stalls(
@@ -162,11 +211,12 @@ def test_extension_loop_is_bounded_when_the_transcript_stalls(
         "f_001", clip, DIALOGUE, project_dir=tmp_path, clip_seconds=5.0, context=context
     )
 
-    assert outcome.status in {"extended", "complete"}
+    assert outcome.status == "incomplete"
+    assert outcome.video_path == clip
     assert 0 < len(calls["extend"]) <= whisper_check.VIDEO_DIALOGUE_EXTENSION_MAX_ITERATIONS
 
 
-def test_unavailable_transcription_degrades_to_the_rendered_clip(
+def test_unavailable_transcription_keeps_the_clip_unverified(
     monkeypatch, tmp_path: Path
 ) -> None:
     # Pin the probe to False rather than leaning on it being the default. A
@@ -183,7 +233,7 @@ def test_unavailable_transcription_degrades_to_the_rendered_clip(
         "f_001", clip, DIALOGUE, project_dir=tmp_path, context=context
     )
 
-    assert outcome.status == "skipped:transcription_unavailable"
+    assert outcome.status == "unverified"
     assert outcome.video_path == clip
     assert not calls["transcribe"]
     assert clip.read_bytes() == b"mp4:base"
@@ -278,7 +328,7 @@ def test_render_clips_swaps_in_the_merged_take(monkeypatch, tmp_path: Path) -> N
     assert any("dialogue completed" in note for note in report.notes)
 
 
-def test_render_clips_completes_when_the_dialogue_check_explodes(
+def test_render_clips_keeps_dialogue_in_review_when_the_check_explodes(
     monkeypatch, tmp_path: Path
 ) -> None:
     import pipeline.ensemble.clip_dialogue as clip_dialogue
@@ -291,14 +341,42 @@ def test_render_clips_completes_when_the_dialogue_check_explodes(
 
     report = _render_clips(pipeline)
 
-    assert not report.failures
+    assert report.failures
     graph = NarrativeGraphV5.model_validate_json(
         pipeline.graph_path.read_text(encoding="utf-8")
     )
     assert graph.video_clips
     for beat in graph.beats:
-        assert beat.clip.status == "complete"
-    assert any("dialogue check skipped" in note for note in report.notes)
+        assert beat.clip.status == "failed"
+    assert all(clip.status == "failed" for clip in graph.video_clips)
+    assert any("dialogue check failed" in note for note in report.notes)
+
+
+def test_render_clips_keeps_no_progress_extension_in_review(
+    monkeypatch, tmp_path: Path
+) -> None:
+    import pipeline.ensemble.clip_dialogue as clip_dialogue
+
+    def _incomplete(frame_id, clip_path, dialogue_text, **_kwargs):
+        return ClipDialogueOutcome(
+            "incomplete",
+            Path(clip_path),
+            segments=1,
+            detail="no_transcript_progress: needs_extension",
+        )
+
+    monkeypatch.setattr(clip_dialogue, "complete_clip_dialogue", _incomplete)
+    pipeline = _pipeline_with_dialogue(tmp_path)
+
+    report = _render_clips(pipeline)
+
+    assert report.failures
+    graph = NarrativeGraphV5.model_validate_json(
+        pipeline.graph_path.read_text(encoding="utf-8")
+    )
+    assert all(beat.clip.status == "failed" for beat in graph.beats)
+    assert all(clip.status == "failed" for clip in graph.video_clips)
+    assert not report.completed
 
 
 def test_render_clips_skips_the_pass_for_beats_without_dialogue(

@@ -9,7 +9,7 @@ import { OutputTab } from './OutputTab';
 import { ShotListView } from './ShotListView';
 import {
   isReferenceUploadCheckpoint,
-  isTabUnlocked,
+  isTabInteractive,
   projectTabsForScopes,
   REFERENCE_UPLOAD_TAB_IDS,
 } from '../lib/projectTabs';
@@ -297,8 +297,19 @@ export function MobileDetailView() {
   // default, so it could not have followed the scope even in principle: a
   // comic got Frames and Video on mobile and no way to reach its pages.
   const tabs = projectTabsForScopes(currentProject?.projectScopes);
+  const activeTabPopulated = isMobileTabPopulated(activeTabState, {
+    skeletonPlan,
+    scriptText,
+    cast: entities.filter((e) => e.type === 'cast' || e.type === 'cast_variant'),
+    locations: entities.filter((e) => e.type === 'location'),
+    props: entities.filter((e) => e.type === 'prop'),
+    storyboardFrames,
+    timelineFrames,
+    comicPages,
+    finalExport: reports?.finalExport ?? null,
+  });
   const visibleActiveTab =
-    isTabUnlocked(activeTabState, currentProject?.status)
+    isTabInteractive(activeTabState, currentProject?.status, activeTabPopulated)
     && tabs.some((tab) => tab.id === activeTabState)
       ? activeTabState
       : 'outline';
@@ -434,7 +445,43 @@ export function MobileDetailView() {
           </div>
         );
 
-      case 'video':
+      case 'video': {
+        const playable = timelineFrames.filter((frame) => Boolean(frame.videoUrl));
+        const preview = playable[0] ?? null;
+        const previewUrl = preview?.videoUrl || reports.finalExport || null;
+        if (previewUrl) {
+          return (
+            <div
+              data-testid="mobile-video-preview"
+              style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}
+            >
+              <video
+                src={previewUrl}
+                poster={preview?.thumbnailUrl || preview?.imageUrl || undefined}
+                controls
+                playsInline
+                preload="metadata"
+                aria-label={
+                  preview
+                    ? `Rendered timeline clip ${preview.sequence}`
+                    : 'Rendered final film'
+                }
+                style={{
+                  width: '100%',
+                  aspectRatio: '16/9',
+                  objectFit: 'contain',
+                  background: '#000',
+                  borderRadius: '10px',
+                }}
+              />
+              <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+                {preview
+                  ? `${playable.length} rendered timeline clip${playable.length === 1 ? '' : 's'}`
+                  : 'Final film'}
+              </div>
+            </div>
+          );
+        }
         return (
           <div
             style={{
@@ -449,6 +496,7 @@ export function MobileDetailView() {
             The film preview appears here once timeline clips are rendered.
           </div>
         );
+      }
 
       case 'pages': {
         // The comic's deliverable, drawn whole. Panel counts come from the
@@ -544,7 +592,6 @@ export function MobileDetailView() {
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = visibleActiveTab === tab.id;
-          const unlocked = isTabUnlocked(tab.id, currentProject?.status);
           // Mute tabs whose phase hasn't produced anything yet — same
           // logic as the desktop LeftPanel, naturally guiding the user
           // forward instead of into empty surfaces.
@@ -559,6 +606,7 @@ export function MobileDetailView() {
             comicPages,
             finalExport: reports?.finalExport ?? null,
           });
+          const unlocked = isTabInteractive(tab.id, currentProject?.status, populated);
           const isReferenceUploadTarget =
             referenceUploadWindow && REFERENCE_UPLOAD_TAB_IDS.has(tab.id) && populated;
           return (

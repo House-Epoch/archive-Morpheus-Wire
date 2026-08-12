@@ -64,6 +64,32 @@ def test_upsert_graph_snapshot_uses_graph_snapshots_domain(tmp_path):
     assert result["metadata"]["reason"] == "test"
 
 
+def test_story_atom_project_never_upserts_residual_narrative_snapshot(tmp_path):
+    project_dir = tmp_path / "project_story_atom"
+    story_graph = project_dir / "story_atom" / "sa" / "graph" / "project_graph.json"
+    story_graph.parent.mkdir(parents=True)
+    story_graph.write_text(
+        json.dumps({"nodes": [{"cid": "cast_ada", "fields": {"name": "Ada"}}]}),
+        encoding="utf-8",
+    )
+    v5 = project_dir / "graph" / "narrative_graph.v5.json"
+    v5.parent.mkdir(parents=True)
+    v5.write_text(json.dumps({"schema_version": 5, "cast": []}), encoding="utf-8")
+    client = _client()
+
+    async def forbidden(*_args, **_kwargs):
+        raise AssertionError("active Story Atom projects must not touch graph snapshots")
+
+    client.select_rows = forbidden
+    client.upsert_rows = forbidden
+    client.ensure_project = forbidden
+
+    result = asyncio.run(client.upsert_graph_snapshot(project_dir, reason="tree_sync"))
+
+    assert result is None
+    assert v5.is_file(), "retirement skips residue; it does not destructively delete it"
+
+
 def test_graph_content_score_counts_entities():
     from persistence.graph_snapshots import graph_content_score
 

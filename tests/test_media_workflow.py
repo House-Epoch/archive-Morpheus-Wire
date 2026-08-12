@@ -18,8 +18,10 @@ from typing import Any
 import pytest
 
 from pipeline.ensemble.spend import SpendAuthorizationError
-from pipeline.media.workflow import run_clip_generation, run_image_generation
+from pipeline.ensemble.clip_dialogue import ClipDialogueOutcome
+from pipeline.media.workflow import run_clip_generation, run_image_generation, run_page_generation
 from pipeline.storyatom.graph_handle import open_story_atom_graph
+from pipeline.storyatom.production_state import empty_state, save_production_state
 
 
 class RecordingHandler:
@@ -118,6 +120,52 @@ def test_image_renders_and_records_production_state(tmp_path: Path) -> None:
     state = json.loads(state_path.read_text(encoding="utf-8"))
     assert "frame_0001" in state["artifacts"]
     assert state["artifacts"]["frame_0001"]["image_artifact_id"].endswith(".png")
+    plan = json.loads((project / "reports/media_plans/frames.json").read_text(encoding="utf-8"))
+    assert plan["expectedItems"] == ["frame:frame_0001"]
+
+
+def test_comic_page_renders_from_story_atom_panels_and_records_page(tmp_path: Path) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "page_0001", "fields": {"number": 1}},
+            {
+                "cid": "panel_page_0001_0001",
+                "fields": {
+                    "page_id": "page_0001",
+                    "delivery_order": 1,
+                    "description": "Wren reaches the brass door.",
+                    "size": "full page",
+                    "dialogue": [],
+                },
+            },
+            {
+                "cid": "image_panel_page_0001_0001",
+                "fields": {
+                    "of": "panel_page_0001_0001",
+                    "prompt": "Wren reaches the brass door in the rain.",
+                },
+            },
+        ],
+    )
+    handler = RecordingHandler()
+
+    report = asyncio.run(run_page_generation(project, handler=handler, require_spend=False))
+
+    assert report.planned == ["page_0001"]
+    assert report.rendered == ["comic/pages/page_0001.png"]
+    assert handler.calls[0].reference_mode == "page_panels"
+    assert "Panel 1" in handler.calls[0].prompt
+    state = json.loads((project / "graph/production_state.json").read_text(encoding="utf-8"))
+    assert state["artifacts"]["page_0001"]["kind"] == "comic_page"
+    assert state["artifacts"]["page_0001"]["input_hash"]
+    plan = json.loads((project / "reports/media_plans/pages.json").read_text(encoding="utf-8"))
+    assert plan["expectedItems"] == ["page:page_0001"]
+
+    second = RecordingHandler()
+    repeated = asyncio.run(run_page_generation(project, handler=second, require_spend=False))
+    assert repeated.planned == []
+    assert second.calls == []
 
 
 def test_already_rendered_units_are_not_repriced(tmp_path: Path) -> None:
@@ -149,6 +197,166 @@ def test_a_clip_without_its_still_fails_by_name(tmp_path: Path) -> None:
     assert report.failed, "the missing still must be reported, not skipped quietly"
     assert report.failed[0]["id"] == "frame_0001"
     assert "still" in report.failed[0]["error"].lower()
+
+
+def test_clip_uses_a_separate_production_record_and_is_not_re_billed(tmp_path: Path) -> None:
+    nodes = _frame_nodes() + [
+        {"cid": "video_frame_0001", "fields": {"prompt": "slow push in", "of": "frame_0001"}},
+    ]
+    project = _project(tmp_path, nodes)
+    asyncio.run(run_image_generation(project, handler=RecordingHandler(), require_spend=False))
+
+    first = RecordingHandler()
+    report = asyncio.run(run_clip_generation(project, handler=first, require_spend=False))
+
+    assert report.planned == ["frame_0001"]
+    assert len(first.calls) == 1
+    state_path = project / "graph/production_state.json"
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    assert state["artifacts"]["frame_0001"]["kind"] == "image"
+    assert state["artifacts"]["video_frame_0001"]["kind"] == "video"
+    assert state["artifacts"]["video_frame_0001"]["frame_ids"] == ["frame_0001"]
+    plan = json.loads((project / "reports/media_plans/clips.json").read_text(encoding="utf-8"))
+    assert plan["expectedItems"] == ["clip:frame_0001"]
+
+    # Pre-fingerprint/adopted clips stay current just like pre-fingerprint
+    # images; ambiguity cannot justify another paid provider call.
+    state["artifacts"]["video_frame_0001"].pop("input_hash", None)
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    second = RecordingHandler()
+    repeated = asyncio.run(run_clip_generation(project, handler=second, require_spend=False))
+    assert repeated.planned == []
+    assert second.calls == []
+
+
+def _dialogue_frame_nodes() -> list[dict]:
+    return [
+        {"cid": "cast_survivor", "fields": {"name": "the survivor"}},
+        {
+            "cid": "dlg_radio",
+            "fields": {
+                "speaker": "cast_survivor",
+                "speaker_display": "the survivor",
+                "line": "You have a radio.",
+            },
+        },
+        {
+            "cid": "frame_0001",
+            "fields": {
+                "composition": "The survivor looks at the radio.",
+                "dialogue": ["dlg_radio"],
+            },
+        },
+        {
+            "cid": "image_frame_0001",
+            "fields": {"prompt": "The survivor by the radio.", "of": "frame_0001"},
+        },
+        {
+            "cid": "video_frame_0001",
+            "fields": {
+                "of": "frame_0001",
+                "prompt": "The survivor lifts his chin.",
+                "video_prompt": (
+                    "video_prompt container=scene_0001 frames=1 duration_s=2.00 "
+                    "clip_s=2.00 max_group_s=10.00 groups=1\n"
+                    "  t=0.00-2.00s clip_s=2.00 frame=frame_0001 "
+                    "delivery=1 dlg=dlg_radio\n"
+                ),
+                "video_extension_prompts": [
+                    "video_prompt format=storyatom.video_prompt.v2 container=scene_0001 "
+                    "frame=frame_0001 clip=2/2 duration_s=2.00 source=previous_clip_tail\n"
+                    "action_timeline\n  action_t=0.00-2.00s detail=finish the authored chin lift\n"
+                    "dialogue_timeline\n  dialogue_t=0.00-1.50s text=the survivor: radio.\n"
+                ],
+                "video_prompt_plan": {
+                    "format": "storyatom.video_prompt_plan.v2",
+                    "frame_id": "frame_0001",
+                    "total_duration_s": 6.0,
+                    "clip_count": 2,
+                    "clips": [
+                        {"index": 1, "duration_s": 4.0, "source": "initial_frame"},
+                        {"index": 2, "duration_s": 2.0, "source": "previous_clip_tail"},
+                    ],
+                },
+            },
+        },
+    ]
+
+
+def test_native_clip_stays_incomplete_when_whisper_extension_makes_no_progress(
+    monkeypatch, tmp_path: Path
+) -> None:
+    import pipeline.ensemble.clip_dialogue as clip_dialogue
+
+    project = _project(tmp_path, _dialogue_frame_nodes())
+    asyncio.run(run_image_generation(project, handler=RecordingHandler(), require_spend=False))
+
+    def _incomplete(frame_id, clip_path, dialogue_text, **kwargs):
+        assert frame_id == "frame_0001"
+        assert dialogue_text == "the survivor: You have a radio."
+        assert kwargs["clip_seconds"] == 4.0
+        assert len(kwargs["extension_prompts"]) == 1
+        assert kwargs["extension_durations"] == (2.0,)
+        assert "clip=2/2" in kwargs["extension_prompts"][0]
+        assert "source=previous_clip_tail" in kwargs["extension_prompts"][0]
+        return ClipDialogueOutcome(
+            "incomplete",
+            Path(clip_path),
+            segments=1,
+            detail="no_transcript_progress: needs_extension",
+        )
+
+    monkeypatch.setattr(clip_dialogue, "complete_clip_dialogue", _incomplete)
+    handler = RecordingHandler()
+
+    report = asyncio.run(run_clip_generation(project, handler=handler, require_spend=False))
+
+    # Existing Story Atom packages carry the old 2s cut; the runtime prices
+    # and requests the 4s dialogue floor even before wave 9 is regenerated.
+    assert handler.calls[0].suggested_duration == 4.0
+    assert report.failed == [
+        {
+            "id": "frame_0001",
+            "error": (
+                "dialogue_incomplete: "
+                "no_transcript_progress: needs_extension"
+            ),
+        }
+    ]
+    state = json.loads((project / "graph/production_state.json").read_text(encoding="utf-8"))
+    record = state["artifacts"]["video_frame_0001"]
+    assert record["status"] == "dialogue_incomplete"
+    assert record["dialogue_status"] == "dialogue_incomplete"
+    assert open_story_atom_graph(project).gate_facts()["rendered_clip_count"] == 0
+
+
+def test_native_clip_promotes_only_a_whisper_verified_extension(
+    monkeypatch, tmp_path: Path
+) -> None:
+    import pipeline.ensemble.clip_dialogue as clip_dialogue
+
+    project = _project(tmp_path, _dialogue_frame_nodes())
+    asyncio.run(run_image_generation(project, handler=RecordingHandler(), require_spend=False))
+
+    def _extended(frame_id, clip_path, dialogue_text, **kwargs):
+        merged = Path(clip_path).with_name(f"{Path(clip_path).stem}_extended.mp4")
+        merged.write_bytes(b"verified-merged-video")
+        return ClipDialogueOutcome("extended", merged, segments=1)
+
+    monkeypatch.setattr(clip_dialogue, "complete_clip_dialogue", _extended)
+
+    report = asyncio.run(
+        run_clip_generation(project, handler=RecordingHandler(), require_spend=False)
+    )
+
+    assert not report.failed
+    canonical = project / "video/clips/frame_0001.mp4"
+    assert canonical.read_bytes() == b"verified-merged-video"
+    preserved = list(canonical.parent.glob("frame_0001_replaced_*.mp4"))
+    assert len(preserved) == 1
+    assert preserved[0].read_bytes() == b"media"
+    state = json.loads((project / "graph/production_state.json").read_text(encoding="utf-8"))
+    assert state["artifacts"]["video_frame_0001"]["status"] == "complete"
 
 
 def test_authoring_hash_moves_when_the_story_content_moves(tmp_path: Path) -> None:
@@ -270,3 +478,56 @@ def test_an_artifact_without_a_fingerprint_is_not_re_billed(tmp_path: Path) -> N
 
     assert second.calls == [], "an un-fingerprinted artifact must not be re-rendered on spec"
     assert report.planned == []
+
+
+def test_a_storage_indexed_artifact_is_not_re_billed_on_a_thin_web_cache(tmp_path: Path) -> None:
+    project = _project(tmp_path, _frame_nodes())
+    state = empty_state()
+    state["artifacts"]["frame_0001"] = {
+        "kind": "image",
+        "status": "complete",
+        "image_artifact_id": "frames/composed/frame_0001_gen.png",
+        "storage_bucket": "project-assets",
+        "storage_object_path": "project/frames/composed/frame_0001_gen.png",
+    }
+    save_production_state(project, state)
+
+    handler = RecordingHandler()
+    report = asyncio.run(run_image_generation(project, handler=handler, require_spend=False))
+
+    assert report.planned == []
+    assert handler.calls == []
+    assert report.skipped == ["frames/composed/frame_0001_gen.png"]
+
+
+def test_a_storage_indexed_page_is_not_re_billed_on_a_thin_web_cache(tmp_path: Path) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "page_0001", "fields": {"number": 1}},
+            {
+                "cid": "panel_page_0001_0001",
+                "fields": {"page_id": "page_0001", "delivery_order": 1},
+            },
+            {
+                "cid": "image_panel_page_0001_0001",
+                "fields": {"of": "panel_page_0001_0001", "prompt": "A complete panel."},
+            },
+        ],
+    )
+    state = empty_state()
+    state["artifacts"]["page_0001"] = {
+        "kind": "comic_page",
+        "status": "complete",
+        "image_artifact_id": "comic/pages/page_0001.png",
+        "storage_bucket": "project-assets",
+        "storage_object_path": "project/comic/pages/page_0001.png",
+    }
+    save_production_state(project, state)
+
+    handler = RecordingHandler()
+    report = asyncio.run(run_page_generation(project, handler=handler, require_spend=False))
+
+    assert report.planned == []
+    assert handler.calls == []
+    assert report.skipped == ["comic/pages/page_0001.png"]

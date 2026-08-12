@@ -5093,19 +5093,18 @@ class EnsembleMediaRuntime:
         hero_frame_id: str,
         clip_path: Path,
         dialogue_text: str,
-    ) -> None:
+    ) -> Any | None:
         """Run the northstar "whisper check dialogue" pass over a fresh clip.
 
-        Advisory: a beat whose dialogue cannot be verified (no whisper
-        provider, no ffmpeg, extension transport down) still completes on the
-        clip that already rendered — this pass has no authority to fail one.
-        The merged take replaces the short clip at its canonical path so every
-        downstream reader (export order, content hash, Studio) needs no new
-        path rule; the pre-splice render survives as a versioned sibling.
+        A video file may remain reviewable when dialogue verification is down,
+        but it cannot be called complete. The merged take replaces a verified
+        short clip at its canonical path so every downstream reader (export
+        order, content hash, Studio) needs no new path rule; the pre-splice
+        render survives as a versioned sibling.
         """
         if not dialogue_text.strip():
-            return
-        from pipeline.ensemble.clip_dialogue import complete_clip_dialogue
+            return None
+        from pipeline.ensemble.clip_dialogue import ClipDialogueOutcome, complete_clip_dialogue
 
         try:
             # Blocking work (ffmpeg, whisper, video extend) off the event loop.
@@ -5118,24 +5117,34 @@ class EnsembleMediaRuntime:
                 motion_prompt=clip_plan.prompt,
                 clip_seconds=float(clip_plan.duration_seconds),
             )
-        except Exception as exc:  # noqa: BLE001 - never fail a beat on its dialogue check
+        except Exception as exc:  # noqa: BLE001 - preserve the media and expose review state
             report.notes.append(
-                f"clip:{clip_plan.beat_id} dialogue check skipped ({type(exc).__name__}: {exc})"
+                f"clip:{clip_plan.beat_id} dialogue check failed ({type(exc).__name__}: {exc})"
             )
-            return
-        if outcome.status == "failed":
+            outcome = ClipDialogueOutcome("failed", clip_path, detail=str(exc))
+        if outcome.status in {"failed", "incomplete", "unverified"}:
+            label = {
+                "failed": "dialogue check failed",
+                "incomplete": "dialogue remains incomplete",
+                "unverified": "dialogue is unverified",
+            }[outcome.status]
             report.notes.append(
-                f"clip:{clip_plan.beat_id} dialogue extension degraded: {outcome.detail or 'see log'}"
+                f"clip:{clip_plan.beat_id} {label}: {outcome.detail or 'see transcript audit'}"
             )
-            return
+            report.fail(
+                f"clip:{clip_plan.beat_id}",
+                f"{label}: {outcome.detail or 'see transcript audit'}",
+            )
+            return outcome
         if not outcome.extended:
-            return
+            return outcome
         self._version_aside(clip_path)
         self._relocate(outcome.video_path, clip_path)
         report.notes.append(
             f"clip:{clip_plan.beat_id} dialogue completed over "
             f"{outcome.segments} extension segment(s)"
         )
+        return outcome
 
     def _ensure_storyatom_video_prompts(self) -> None:
         """Run SA wave 9 only when producing clips — never during frame stage 4.
@@ -5375,6 +5384,7 @@ class EnsembleMediaRuntime:
         progress = _RenderProgress(6, "clips", "Rendering video clips", len(clip_plans))
         resolved: list[tuple[str, str]] = []
         for clip_plan in clip_plans:
+            dialogue_outcome: Any | None = None
             plan_key = str(clip_plan.clip_id or clip_plan.beat_id or "")
             progress.start(kind="clip", item_id=plan_key, action="generate")
             beat = beats.get(clip_plan.beat_id) if clip_plan.beat_id else None
@@ -5495,17 +5505,27 @@ class EnsembleMediaRuntime:
                     continue
                 report.rendered.append(self._rel(Path(output.video_path)))
                 if beat is not None:
-                    await self._complete_clip_dialogue(
+                    dialogue_outcome = await self._complete_clip_dialogue(
                         report,
                         clip_plan,
                         hero_frame_id,
                         Path(output.video_path),
                         dialogue_text,
                     )
+            dialogue_status = "complete"
+            if dialogue_outcome is not None:
+                # Graph-v5's retired status enum has no dialogue-review state.
+                # Preserve its valid shape while refusing the false `complete`;
+                # the report/transcript audit carries the precise reason.
+                dialogue_status = (
+                    "failed"
+                    if str(dialogue_outcome.status) in {"incomplete", "unverified", "failed"}
+                    else "complete"
+                )
             if beat is not None:
                 beat.timeline_slot.clip_id = clip_id
                 beat.clip.asset_ref = target_rel
-                beat.clip.status = "complete"
+                beat.clip.status = dialogue_status
             artifact_hash = (
                 file_hash(self.project_dir / target_rel)
                 if (self.project_dir / target_rel).is_file()
@@ -5524,7 +5544,7 @@ class EnsembleMediaRuntime:
                         video_prompt=str(clip_plan.prompt or ""),
                         video_artifact_id=target_rel,
                         content_hash=artifact_hash,
-                        status="complete",
+                        status=dialogue_status,
                     )
                 )
                 existing_clips[clip_id] = graph.video_clips[-1]
@@ -5532,7 +5552,7 @@ class EnsembleMediaRuntime:
                 node = existing_clips[clip_id]
                 node.video_artifact_id = target_rel
                 node.content_hash = artifact_hash or node.content_hash
-                node.status = "complete"
+                node.status = dialogue_status
                 node.frame_ids = list(clip_plan.frame_ids)
                 node.duration_seconds = float(clip_plan.duration_seconds or node.duration_seconds)
                 node.continuous_pack = len(clip_plan.frame_ids) > 1
@@ -5544,10 +5564,16 @@ class EnsembleMediaRuntime:
             progress.finish(
                 kind="clip",
                 item_id=plan_key,
-                status="succeeded",
+                status="succeeded" if dialogue_status == "complete" else "failed",
                 path=target_rel,
+                error_type=(
+                    ""
+                    if dialogue_status == "complete"
+                    else f"dialogue_{str(dialogue_outcome.status)}"
+                ),
             )
-            report.completed.append(f"clip:{plan_key}")
+            if dialogue_status == "complete":
+                report.completed.append(f"clip:{plan_key}")
             if scoped and (
                 clip_id in dirty_clips or f"clip_{clip_plan.beat_id}" in dirty_clips
             ):

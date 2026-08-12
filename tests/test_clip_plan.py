@@ -113,3 +113,22 @@ def test_containers_that_state_the_same_frame_agree() -> None:
         _FakeGraph({"video_a": PROMPT, "video_b": PROMPT})
     )
     assert seconds["frame_scene_0001_0001"] == 2.0
+
+
+def test_v2_frame_local_prompt_parses_primary_clip_without_scene_clock() -> None:
+    prompt = """video_prompt format=storyatom.video_prompt.v2 container=scene_0007 frame=frame_scene_0007_0003 delivery=3 clip=1/2 duration_s=10.00 total_duration_s=14.00 clip_s=10.00 max_clip_s=10.00 source=initial_frame
+t=0.00-10.00s clip_s=10.00 frame=frame_scene_0007_0003 delivery=3 dlg=dlg_0042
+action_timeline
+  action_t=0.00-8.00s detail=grounded action
+dialogue_timeline
+  dialogue_t=0.90-9.80s text=Mara: authored words
+"""
+
+    plan = parse_clip_plan(prompt)
+
+    assert plan.ready
+    assert plan.container == "scene_0007"
+    assert plan.total_seconds == 10.0
+    assert plan.default_clip_seconds == 10.0
+    assert plan.seconds_for("frame_scene_0007_0003", 2.0) == 10.0
+    assert plan.dialogue_for("frame_scene_0007_0003") == ("dlg_0042",)

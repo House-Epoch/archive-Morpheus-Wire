@@ -1,0 +1,112 @@
+"""Workflow status derived from Story Atom plus Morpheus production state.
+
+This is the active-project ladder. Jobs and manifests describe attempts; the
+authored graph, approvals, and durable cid-keyed artifacts describe what the
+project actually has now.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from pipeline.project_runtime_config import project_scopes_from_config, read_onboarding_config
+from pipeline.storyatom.graph_handle import StoryAtomGraph, open_story_atom_graph
+
+
+STATUS_PROGRESS = {
+    "onboarding": 2,
+    "skeleton_review": 20,
+    "generating_assets": 30,
+    "entity_review": 42,
+    "generating_references": 50,
+    "reference_review": 58,
+    "generating_script": 62,
+    "script_review": 66,
+    "generating_frames": 70,
+    "timeline_review": 75,
+    "generating_video": 85,
+    "video_review": 92,
+    "generating_export": 96,
+    "complete": 100,
+}
+
+_APPROVAL_KEYS = {
+    "outline": "skeletonApprovedAt",
+    "entity": "preAssetsApprovedAt",
+    "references": "referencesApprovedAt",
+    "script": "scriptApprovedAt",
+    "timeline": "timelineApprovedAt",
+    "video": "videoApprovedAt",
+}
+_GATE_ORDER = tuple(_APPROVAL_KEYS)
+
+
+def _approved(approvals: dict[str, Any], gate: str) -> bool:
+    """Higher durable approvals imply every earlier approval."""
+    start = _GATE_ORDER.index(gate)
+    return any(
+        str(approvals.get(_APPROVAL_KEYS[name]) or "").strip()
+        for name in _GATE_ORDER[start:]
+    )
+
+
+def derive_storyatom_status(
+    project_dir: Path | str,
+    approvals: dict[str, Any] | None = None,
+    *,
+    graph: StoryAtomGraph | None = None,
+) -> tuple[str, int] | None:
+    """Return the authoritative active-project checkpoint, or ``None``.
+
+    Partial media is intentionally forward evidence. Rendered clips move a film
+    beyond timeline review into active video generation, while the final review
+    gate requires every canonical Story Atom clip. Completion requires a final
+    export and therefore never follows merely from one or two clips.
+    """
+    root = Path(project_dir)
+    sa = graph or open_story_atom_graph(root)
+    if not sa.ready:
+        return None
+    approvals = approvals or {}
+    facts = sa.gate_facts()
+    scopes = set(project_scopes_from_config(read_onboarding_config(root)))
+    renders_comic = "comic" in scopes
+    renders_video = bool(scopes & {"film", "short_story", "trailer"})
+
+    if facts["exports_done"]:
+        status = "complete"
+    elif _approved(approvals, "video"):
+        status = "generating_export"
+    elif (renders_video and facts["clips_complete"]) or (
+        renders_comic and facts["pages_rendered"]
+    ):
+        status = "video_review"
+    elif renders_video and facts["clips_started"]:
+        status = "generating_video"
+    elif _approved(approvals, "timeline"):
+        status = "generating_video"
+    elif (renders_video and facts["frames_rendered"]) or (
+        renders_comic and facts["has_pages"]
+    ):
+        status = "timeline_review" if renders_video else "generating_video"
+    elif _approved(approvals, "script"):
+        status = "generating_frames"
+    elif facts["beats_authored"]:
+        status = "script_review"
+    elif _approved(approvals, "references"):
+        status = "generating_script"
+    elif facts["references_complete"]:
+        status = "reference_review"
+    elif _approved(approvals, "entity"):
+        status = "generating_references"
+    elif _approved(approvals, "outline"):
+        status = "entity_review"
+    elif facts["has_story"]:
+        status = "skeleton_review"
+    else:
+        status = "onboarding"
+    return status, STATUS_PROGRESS[status]
+
+
+__all__ = ["STATUS_PROGRESS", "derive_storyatom_status"]

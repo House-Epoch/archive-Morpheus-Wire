@@ -7,6 +7,7 @@ import type { AgentEditCost, AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
 import { useCheckpointActions, type CheckpointAction } from '../hooks/useCheckpointActions';
 import { gateLabelForScopes } from '../lib/pipelineDisplay';
+import { useChatFocusSync } from '../hooks/useChatFocusSync';
 
 const ACTIVE_CONV_STORAGE_PREFIX = 'morpheus:active-conv:';
 
@@ -132,18 +133,9 @@ export function AgentChat() {
     referenceUploadLock,
   } = useCheckpointActions(inputValue, setInputValue);
 
-  useEffect(() => {
-    if (!currentProject) {
-      return;
-    }
-    const controller = new AbortController();
-    void API.chat.setFocus(currentProject.id, focusedItem, controller.signal).catch((error) => {
-      if (!controller.signal.aborted) {
-        console.error('Failed to sync chat focus:', error);
-      }
-    });
-    return () => controller.abort();
-  }, [currentProject, focusedItem]);
+  // Workspace polling replaces currentProject with an equivalent object.
+  // Key this side effect by id so those polls do not abort and repost focus.
+  useChatFocusSync(currentProject?.id ?? null, focusedItem);
 
   // Hydrate the conversation list whenever the project changes. The
   // backend auto-migrates the legacy single-history file into a single

@@ -29,6 +29,8 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from pipeline.storyatom.production_state import artifact_rel, load_production_state
+
 LOGGER = logging.getLogger(__name__)
 
 #: Where each family of rendered reference lives, relative to the project.
@@ -110,6 +112,7 @@ def frame_reference_paths(
     """
     root = Path(project_dir)
     cast_index = cast_reference_index(root) if index is None else index
+    production = load_production_state(root)
     paths: list[Path] = []
     seen: set[str] = set()
 
@@ -123,7 +126,11 @@ def frame_reference_paths(
 
     for entry in reference_ids.get("cast") or []:
         state_id = str(entry.get("state_id") or "").strip()
+        production_rel = artifact_rel(production, state_id, "image_artifact_id")
         record = cast_index.get(state_id) if state_id else None
+        if production_rel:
+            _add(production_rel)
+            continue
         if record is not None and record.get("kind") == "cast_state":
             _add(record["path"])
             continue
@@ -133,6 +140,15 @@ def frame_reference_paths(
             entry.get("age_id"),
             state_id or "(none named)",
         )
+
+    for cid in [
+        *(reference_ids.get("prop_modes") or []),
+        *(reference_ids.get("props") or []),
+        reference_ids.get("location"),
+    ]:
+        rel = artifact_rel(production, str(cid or "").strip(), "image_artifact_id")
+        if rel:
+            _add(rel)
     return paths
 
 

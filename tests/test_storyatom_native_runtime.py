@@ -1,0 +1,300 @@
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+from typing import Any
+
+from pipeline.media.reference_workflow import run_reference_generation
+from pipeline.media.restyle import run_media_restyle
+from pipeline.storyatom.graph_handle import open_story_atom_graph
+from pipeline.storyatom.production_state import (
+    empty_state,
+    load_production_state,
+    save_production_state,
+    stamp_indexed_asset,
+)
+from web.media_style_service import apply_style_change
+from web.workspace_progress_storyatom import derive_storyatom_status
+from web.routes.media_tools import _direct_graph_model, _edit_preset_payloads
+
+
+def _project(tmp_path: Path, nodes: list[dict[str, Any]], scope: str = "film") -> Path:
+    project = tmp_path / "project"
+    graph_dir = project / "story_atom" / "sa_project" / "graph"
+    graph_dir.mkdir(parents=True)
+    (graph_dir / "project_graph.json").write_text(
+        json.dumps({"schema": "storyatom.graph/v1.5", "nodes": nodes}),
+        encoding="utf-8",
+    )
+    config = project / "source_files" / "onboarding_config.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        json.dumps({"projectScope": scope, "projectScopes": [scope], "mediaStyle": "live_clear"}),
+        encoding="utf-8",
+    )
+    return project
+
+
+def _film_nodes(count: int = 3) -> list[dict[str, Any]]:
+    nodes: list[dict[str, Any]] = [
+        {"cid": "scene_one", "fields": {"number": 1, "title": "One"}},
+        {"cid": "beat_one", "fields": {"ordinal": 1, "summary": "A turn."}},
+    ]
+    for index in range(1, count + 1):
+        cid = f"frame_{index:04d}"
+        nodes.extend(
+            [
+                {"cid": cid, "fields": {"delivery_order": index, "composition": cid}},
+                {"cid": f"image_{cid}", "fields": {"of": cid, "prompt": f"draw {cid}"}},
+                {"cid": f"video_{cid}", "fields": {"of": cid, "prompt": f"move {cid}"}},
+            ]
+        )
+    return nodes
+
+
+def test_story_atom_project_never_backfills_production_from_v5(tmp_path: Path) -> None:
+    project = _project(tmp_path, _film_nodes(1))
+    legacy = project / "graph" / "narrative_graph.v5.json"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text(
+        json.dumps({"schema_version": 5, "frames": [{"frame_id": "legacy", "image_artifact_id": "legacy.png"}]}),
+        encoding="utf-8",
+    )
+
+    state = load_production_state(project)
+
+    assert state["artifacts"] == {}
+    assert not (project / "graph" / "production_state.json").exists()
+
+
+def test_partial_canonical_clips_advance_to_video_generation_but_not_review(
+    tmp_path: Path,
+) -> None:
+    project = _project(tmp_path, _film_nodes(3))
+    sa = open_story_atom_graph(project)
+    for picture in sa.frames():
+        image = project / "frames" / f"{picture.cid}.png"
+        image.parent.mkdir(parents=True, exist_ok=True)
+        image.write_bytes(b"image")
+        sa.stamp_image(picture.cid, image_artifact_id=f"frames/{picture.cid}.png")
+    for picture in sa.frames()[:2]:
+        clip = project / "video" / f"{picture.cid}.mp4"
+        clip.parent.mkdir(parents=True, exist_ok=True)
+        clip.write_bytes(b"video")
+        sa.stamp_video(f"video_{picture.cid}", video_artifact_id=f"video/{picture.cid}.mp4")
+    sa.save_production()
+
+    facts = open_story_atom_graph(project).gate_facts()
+
+    assert facts["expected_clip_count"] == 3
+    assert facts["rendered_clip_count"] == 2
+    assert facts["clips_complete"] is False
+    assert derive_storyatom_status(project) == ("generating_video", 85)
+
+    final_picture = sa.frames()[2]
+    final_clip = project / "video" / f"{final_picture.cid}.mp4"
+    final_clip.write_bytes(b"video")
+    sa.stamp_video(
+        f"video_{final_picture.cid}",
+        video_artifact_id=f"video/{final_picture.cid}.mp4",
+    )
+    sa.save_production()
+    assert derive_storyatom_status(project) == ("video_review", 92)
+
+
+def test_whisper_no_progress_audit_reconciles_complete_clip_to_incomplete(
+    tmp_path: Path,
+) -> None:
+    project = _project(tmp_path, _film_nodes(1))
+    clip_rel = "video/clips/frame_0001.mp4"
+    clip = project / clip_rel
+    clip.parent.mkdir(parents=True)
+    clip.write_bytes(b"two-second-video")
+    state = empty_state()
+    state["artifacts"]["video_frame_0001"] = {
+        "kind": "video",
+        "status": "complete",
+        "video_artifact_id": clip_rel,
+    }
+    save_production_state(project, state)
+    audit = project / "video/clips/transcripts/frame_0001_dialogue_extension.json"
+    audit.parent.mkdir(parents=True)
+    audit.write_text(
+        json.dumps(
+            [
+                {
+                    "segment_index": 0,
+                    "completion": {
+                        "status": "needs_extension",
+                        "is_green": False,
+                    },
+                },
+                {
+                    "segment_index": 1,
+                    "no_progress": True,
+                    "completion": {
+                        "status": "needs_extension",
+                        "is_green": False,
+                    },
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    reconciled = load_production_state(project)
+    record = reconciled["artifacts"]["video_frame_0001"]
+
+    assert record["status"] == "dialogue_incomplete"
+    assert record["dialogue_verified"] is False
+    assert record["dialogue_detail"] == "no_transcript_progress"
+    assert record["dialogue_audit_path"].endswith("_dialogue_extension.json")
+    # Storage hydration enriches the same record; it must not erase the
+    # authoritative dialogue review state merely because an MP4 exists. The
+    # stale status assignment reproduces a web replica written before dialogue
+    # reconciliation; the explicit dialogue verdict is the stronger fact.
+    reconciled["artifacts"]["video_frame_0001"]["status"] = "complete"
+    stamp_indexed_asset(
+        reconciled,
+        "video_frame_0001",
+        asset_kind="video_clip",
+        logical_path=clip_rel,
+        storage_bucket="project-assets",
+        storage_object_path=f"project/{clip_rel}",
+    )
+    assert reconciled["artifacts"]["video_frame_0001"]["status"] == "dialogue_incomplete"
+    sa = open_story_atom_graph(project)
+    assert sa.unit_is_current(sa.frames()[0], video=True) is False
+
+
+def test_rendered_comic_pages_and_export_reconcile_to_complete(tmp_path: Path) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "page_0001", "fields": {"number": 1}},
+            {"cid": "page_0002", "fields": {"number": 2}},
+            {"cid": "panel_0001", "fields": {"page_id": "page_0001"}},
+            {"cid": "panel_0002", "fields": {"page_id": "page_0002"}},
+        ],
+        scope="comic",
+    )
+    sa = open_story_atom_graph(project)
+    sa.stamp_page("page_0001", image_artifact_id="comic/pages/page_0001.png")
+    sa.stamp_page("page_0002", image_artifact_id="comic/pages/page_0002.png")
+    sa.production["artifacts"]["export_comic"] = {
+        "status": "complete",
+        "artifact_id": "comic/export/project_comic.pdf",
+    }
+    sa.save_production()
+
+    assert derive_storyatom_status(project) == ("complete", 100)
+
+
+def test_style_change_updates_production_without_mutating_v5(tmp_path: Path) -> None:
+    project = _project(tmp_path, _film_nodes(1))
+    v5 = project / "graph" / "narrative_graph.v5.json"
+    v5.parent.mkdir(parents=True)
+    v5.write_text('{"sentinel":"unchanged"}\n', encoding="utf-8")
+
+    apply_style_change(project, "new_digital_anime")
+
+    state = load_production_state(project)
+    assert state["media_style"] == "new_digital_anime"
+    assert v5.read_text(encoding="utf-8") == '{"sentinel":"unchanged"}\n'
+
+
+class _ReferenceHandler:
+    def __init__(self) -> None:
+        self.calls: list[Any] = []
+
+    async def __aenter__(self) -> "_ReferenceHandler":
+        return self
+
+    async def __aexit__(self, *_: object) -> bool:
+        return False
+
+    async def generate(self, payload: Any) -> Any:
+        self.calls.append(payload)
+        payload.output_path.parent.mkdir(parents=True, exist_ok=True)
+        payload.output_path.write_bytes(b"reference")
+        return type("Output", (), {"image_path": payload.output_path, "error": None})()
+
+
+def test_reference_generation_stamps_story_atom_cids_only(tmp_path: Path) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "cast_ada", "fields": {"name": "Ada"}},
+            {"cid": "prop_key", "fields": {"name": "Key"}},
+            {"cid": "loc_hall", "fields": {"name": "Hall"}},
+        ],
+    )
+    handler = _ReferenceHandler()
+
+    report = asyncio.run(
+        run_reference_generation(project, handler=handler, require_spend=False)
+    )
+
+    assert report.failed == []
+    assert set(report.planned) == {"cast_ada", "prop_key", "loc_hall"}
+    state = load_production_state(project)
+    assert set(state["artifacts"]) == {"cast_ada", "prop_key", "loc_hall"}
+    assert not (project / "graph" / "narrative_graph.v5.json").exists()
+
+
+def test_native_restyle_keeps_still_current_and_invalidates_clip(tmp_path: Path) -> None:
+    project = _project(tmp_path, _film_nodes(1))
+    sa = open_story_atom_graph(project)
+    picture = sa.frames()[0]
+    image = project / "frames" / "composed" / f"{picture.cid}.png"
+    image.parent.mkdir(parents=True)
+    image.write_bytes(b"before")
+    sa.stamp_image(
+        picture.cid,
+        image_artifact_id=image.relative_to(project).as_posix(),
+        input_hash=sa.unit_input_hash(picture),
+    )
+    sa.stamp_video(
+        f"video_{picture.cid}",
+        video_artifact_id=f"video/clips/{picture.cid}.mp4",
+        input_hash=sa.unit_input_hash(picture, video=True),
+    )
+    sa.save_production()
+
+    class RestyleHandler(_ReferenceHandler):
+        async def generate(self, payload: Any) -> Any:
+            payload.output_path.write_bytes(b"after")
+            return type("Output", (), {"image_path": payload.output_path, "error": None})()
+
+    report = asyncio.run(run_media_restyle(project, handler=RestyleHandler()))
+    after = open_story_atom_graph(project)
+
+    assert report.failed == []
+    assert image.read_bytes() == b"after"
+    assert after.unit_is_current(after.frames()[0]) is True
+    assert after.unit_is_current(after.frames()[0], video=True) is False
+
+
+def test_edit_presets_read_visible_entities_from_story_atom_not_v5(tmp_path: Path) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "cast_ada", "fields": {"name": "Ada", "station": "Navigator"}},
+            {
+                "cid": "frame_0001",
+                "fields": {"composition": "Ada studies the stars", "subjects": ["cast_ada"]},
+            },
+            {"cid": "image_frame_0001", "fields": {"of": "frame_0001", "prompt": "Ada"}},
+        ],
+    )
+    v5 = project / "graph" / "narrative_graph.v5.json"
+    v5.parent.mkdir(parents=True)
+    v5.write_text('{"schema_version":5,"cast":[]}', encoding="utf-8")
+
+    presets = _edit_preset_payloads(project, "frame_0001")
+    replace = next(item for item in presets if item["preset_id"] == "replace_entity")
+
+    assert _direct_graph_model(project) is None
+    assert replace["prompt_candidates"][0]["entity_id"] == "cast_ada"
+    assert replace["prompt_candidates"][0]["entity_name"] == "Ada"

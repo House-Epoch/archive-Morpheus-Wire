@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import re
 from typing import Any
@@ -68,6 +69,13 @@ PROMPT_SHEET_VIDEO_SECTIONS: set[str] = {
     "LOCATION BACKGROUND",
 }
 
+_DIALOGUE_TIMING_UNITS_PER_SECOND = 2.15
+_DIALOGUE_TIMING_SENTENCE_PAUSE_SECONDS = 0.55
+_DIALOGUE_TIMING_CLAUSE_PAUSE_SECONDS = 0.20
+_DIALOGUE_TIMING_TURN_PAUSE_SECONDS = 0.75
+_DIALOGUE_TIMING_LEAD_IN_SECONDS = 0.90
+_DIALOGUE_TIMING_MULTI_TURN_LEAD_IN_SECONDS = 1.35
+
 
 def _looks_like_speaker_label(label: str) -> bool:
     normalized = str(label or "").strip()
@@ -78,6 +86,17 @@ def _looks_like_speaker_label(label: str) -> bool:
     words = [word for word in re.split(r"\s+", normalized) if word]
     if not words or len(words) > 4:
         return False
+    # Story Atom intentionally preserves source-role names such as
+    # "the survivor" and "the lighthouse keeper" in lowercase. Treat those
+    # article-led noun phrases as speaker attribution. Without this, Whisper
+    # compares its transcript against the words "the survivor" first, records
+    # zero prefix progress, and aborts an otherwise recoverable extension.
+    if (
+        words[0].lower() in {"the", "a", "an"}
+        and normalized == normalized.lower()
+        and all(re.fullmatch(r"[a-z0-9.'-]+", word) for word in words)
+    ):
+        return True
     for word in words:
         if re.fullmatch(r"\d+", word):
             continue
@@ -157,6 +176,47 @@ def clean_dialogue_for_tracking(text: str) -> str:
     cleaned = " ".join(cleaned_lines)
     cleaned = cleaned.replace("“", '"').replace("”", '"').replace("‘", "'").replace("’", "'")
     return re.sub(r"\s+", " ", cleaned).strip().strip('"')
+
+
+def dialogue_safe_primary_clip_seconds(
+    dialogue_text: str,
+    *,
+    minimum_seconds: float = 2.0,
+    maximum_seconds: float = 10.0,
+) -> float:
+    """Minimum primary-clip time that can carry the authored spoken turns.
+
+    This is a planning floor, not evidence that the provider actually spoke
+    the line; Whisper still verifies the rendered audio. It protects active
+    projects whose older Story Atom video prompts carry the former flat 2s
+    duration, and keeps pricing equal to the request made by the renderer.
+    """
+    raw_lines = [line.strip() for line in str(dialogue_text or "").splitlines() if line.strip()]
+    cleaned_lines = [clean_dialogue_for_tracking(line) for line in raw_lines]
+    cleaned_lines = [line for line in cleaned_lines if line]
+    minimum = max(1.0, float(minimum_seconds or 0.0))
+    maximum = max(minimum, float(maximum_seconds or minimum))
+    if not cleaned_lines:
+        return min(maximum, minimum)
+
+    combined = " ".join(cleaned_lines)
+    units = max(len(dialogue_word_keys(combined)), 1)
+    sentence_breaks = len(re.findall(r"[.!?]+", combined))
+    clause_breaks = len(re.findall(r"[,;:—-]", combined))
+    speaker_turns = max(len(cleaned_lines) - 1, 0)
+    lead_in = (
+        _DIALOGUE_TIMING_MULTI_TURN_LEAD_IN_SECONDS
+        if speaker_turns
+        else _DIALOGUE_TIMING_LEAD_IN_SECONDS
+    )
+    seconds = (
+        units / _DIALOGUE_TIMING_UNITS_PER_SECOND
+        + sentence_breaks * _DIALOGUE_TIMING_SENTENCE_PAUSE_SECONDS
+        + clause_breaks * _DIALOGUE_TIMING_CLAUSE_PAUSE_SECONDS
+        + speaker_turns * _DIALOGUE_TIMING_TURN_PAUSE_SECONDS
+        + lead_in
+    )
+    return min(maximum, max(minimum, float(math.ceil(seconds))))
 
 
 def word_key(value: str) -> str:
@@ -731,9 +791,33 @@ def dialogue_extension_prompt(
     extension_index: int | None = None,
 ) -> str:
     remaining = clean_dialogue_for_tracking(remaining_dialogue)
+    authored_prompts = extension_plan.get("extension_prompts") or []
+    authored_prompt = ""
+    if isinstance(authored_prompts, (list, tuple)) and extension_index is not None:
+        try:
+            authored_prompt = str(authored_prompts[max(0, int(extension_index))] or "").strip()
+        except (IndexError, TypeError, ValueError):
+            authored_prompt = ""
     motion_prompt = strip_dialogue_section_from_prompt(
-        str(extension_plan.get("extension_prompt") or fallback_prompt or "").strip()
+        str(
+            authored_prompt
+            or extension_plan.get("extension_prompt")
+            or fallback_prompt
+            or ""
+        ).strip()
     )
+    # Story Atom v2 carries a clip-local dialogue_timeline beside the motion
+    # grounding. Whisper owns the actual continuation words at runtime, based
+    # on what the canonical clip really spoke, so remove those authored lines
+    # before appending the transcript-derived request below. This retains the
+    # extension's camera/action/tail preprompt without duplicating dialogue.
+    motion_prompt = "\n".join(
+        line
+        for line in motion_prompt.splitlines()
+        if line.strip() != "dialogue_timeline"
+        and not line.strip().startswith("dialogue_t=")
+        and line.strip() != "dialogue=(none)"
+    ).strip()
     scheduled_dialogue = ""
     if authored_dialogue or matched_word_count is not None or extension_index is not None:
         scheduled_dialogue = scheduled_dialogue_extension_text(

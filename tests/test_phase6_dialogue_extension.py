@@ -91,6 +91,8 @@ def test_extend_dialogue_clip_stops_when_initial_transcript_is_green(tmp_path) -
     audit_path = tmp_path / "transcripts" / "f_002_dialogue_extension.json"
     assert result is not None
     assert result.returncode == 0
+    assert result.dialogue_complete is True
+    assert result.dialogue_stop_reason == "green"
     assert extend_calls == []
     assert ok_logs == ["  f_002: dialogue completion green (green:test)"]
     assert json.loads(audit_path.read_text(encoding="utf-8"))[0]["source_video"] == "source.mp4"
@@ -147,6 +149,7 @@ def test_extend_dialogue_clip_extends_until_green_and_copies_last_segment(tmp_pa
     audit_path = tmp_path / "transcripts" / "f_003_dialogue_extension.json"
     assert result is not None
     assert result.returncode == 0
+    assert result.dialogue_complete is True
     assert out_path.read_bytes() == b"segment"
     assert extend_calls[0]["segment_out"] == segment_path
     assert extend_calls[0]["prompt"] == '"final words"\n\nfallback'
@@ -322,6 +325,8 @@ def test_extend_dialogue_clip_stops_after_extension_without_transcript_progress(
     rows = json.loads(audit_path.read_text(encoding="utf-8"))
     assert result is not None
     assert result.returncode == 0
+    assert result.dialogue_complete is False
+    assert result.dialogue_stop_reason == "no_transcript_progress"
     assert len(prompts) == 1
     assert rows[0]["remaining_dialogue"] == "I do hold the balloon in the air."
     assert rows[1]["no_progress"] is True
@@ -385,6 +390,8 @@ def test_extend_dialogue_clip_continues_scheduled_chunks_despite_prefix_gap(tmp_
     rows = json.loads(audit_path.read_text(encoding="utf-8"))
     assert result is not None
     assert result.returncode == 0
+    assert result.dialogue_complete is False
+    assert result.dialogue_stop_reason == "no_transcript_progress"
     assert len(prompts) == 2
     assert prompts[0].startswith('"two three four five six seven eight nine ten eleven twelve"')
     assert prompts[1].startswith('"eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"')
@@ -447,6 +454,8 @@ def test_extend_dialogue_clip_turns_green_when_scheduled_chunks_are_covered(tmp_
     rows = json.loads((tmp_path / "transcripts" / "f_009_dialogue_extension.json").read_text(encoding="utf-8"))
     assert result is not None
     assert result.returncode == 0
+    assert result.dialogue_complete is True
+    assert result.dialogue_stop_reason == "green"
     assert len(prompts) == 2
     assert rows[-1]["completion"]["status"] == "green:scheduled_chunks"
     assert rows[-1]["completion"]["is_green"] is True
@@ -512,6 +521,8 @@ def test_extend_dialogue_clip_stops_at_single_turn_cap_when_tracking(tmp_path) -
     rows = json.loads((tmp_path / "transcripts" / "f_010_dialogue_extension.json").read_text(encoding="utf-8"))
     assert result is not None
     assert result.returncode == 0
+    assert result.dialogue_complete is False
+    assert result.dialogue_stop_reason == "extension_limit"
     assert len(prompts) == 2
     assert rows[-1]["completion"]["is_green"] is False
     assert "next_prompt" not in rows[-1]
@@ -555,6 +566,8 @@ def test_extend_dialogue_clip_skips_extension_when_transcription_fails(tmp_path)
     )
     assert result is not None
     assert result.returncode == 0
+    assert result.dialogue_complete is False
+    assert result.dialogue_stop_reason == "transcription_failed"
     assert extend_calls == []  # no re-prompt of dialogue that may already be spoken
     assert rows[0]["transcription_failed"] is True
     assert any("transcription failed" in message and "skipping dialogue extension" in message for message in warnings)

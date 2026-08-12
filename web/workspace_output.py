@@ -5,9 +5,8 @@ northstar's three output forms — video (final assemblies + clips zip),
 images (frame images zip), comic (pages zip + PDF). Every item an active
 scope can produce is always listed; ``available``/``url`` reflect on-disk
 truth so the tab can render pending deliverables without inventing
-availability. Video finals prefer the graph-v5 export ledger and fall back
-to the legacy manifest lane's resolved final export, covering both
-pipeline lineages.
+availability. Story Atom projects read scopes from onboarding and media from
+Morpheus production state; pre-migration projects retain the graph-v5 reader.
 """
 
 from __future__ import annotations
@@ -22,6 +21,7 @@ from pipeline.project_runtime_config import (
 )
 from web.workspace_assets import project_file_url as _project_file_url
 from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
+from pipeline.storyatom.production_state import load_production_state
 
 # ExportNode scopes with a final video assembly (music_video renders clips
 # but has no export variant in the beta).
@@ -96,6 +96,20 @@ def _entity_reference_count(graph: dict[str, Any]) -> int:
     return len(seen)
 
 
+def _production_entity_reference_count(production: dict[str, Any]) -> int:
+    seen: set[str] = set()
+    for row in (production.get("artifacts") or {}).values():
+        if not isinstance(row, dict):
+            continue
+        kind = str(row.get("kind") or "").lower()
+        if not any(token in kind for token in ("cast", "location", "prop")):
+            continue
+        rel = str(row.get("image_artifact_id") or "").strip()
+        if rel:
+            seen.add(rel)
+    return len(seen)
+
+
 def _output_item(
     *,
     item_id: str,
@@ -127,29 +141,55 @@ def build_workspace_output(
     project_dir: Path,
     snapshot: dict[str, Any],
 ) -> dict[str, Any]:
-    graph = load_graph_v5(project_dir)
     config = read_onboarding_config(project_dir)
+    try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        story_atom = open_story_atom_graph(project_dir)
+        story_atom_ready = story_atom.ready
+    except Exception:  # noqa: BLE001 - output falls back for legacy projects
+        story_atom = None
+        story_atom_ready = False
+    # A v5 graph is loaded only for a genuinely pre-Story-Atom project.
+    graph = {} if story_atom_ready else load_graph_v5(project_dir)
     project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
-    if is_direct_graph(graph):
+    production = load_production_state(project_dir) if story_atom_ready else {}
+    if story_atom_ready:
+        scopes = project_scopes_from_config(config)
+    elif is_direct_graph(graph):
         scopes = list(active_project_scopes(config, str(project.get("scope") or "")))
     else:
         # Legacy manifest projects predate the graph scalar; the onboarding
         # list (defaulting to film) is the only scope authority they have.
         scopes = project_scopes_from_config(config)
 
-    exports = {
-        str(item.get("export_id") or ""): item
-        for item in graph.get("exports") or []
-        if isinstance(item, dict)
-    }
+    if story_atom_ready:
+        exports = {
+            str(cid): row
+            for cid, row in (production.get("artifacts") or {}).items()
+            if isinstance(row, dict) and str(cid).startswith("export_")
+        }
+    else:
+        exports = {
+            str(item.get("export_id") or ""): item
+            for item in graph.get("exports") or []
+            if isinstance(item, dict)
+        }
     reports = snapshot.get("reports") or {}
     outputs: list[dict[str, Any]] = []
 
     video_scopes = [scope for scope in scopes if scope in _VIDEO_EXPORT_SCOPES]
     for scope in video_scopes:
         node = exports.get(f"export_{scope}") or {}
-        rel = str(node.get("artifact_id") or "") if node.get("status") == "complete" else ""
-        url = _project_file_url(project_dir, rel) if rel and (project_dir / rel).is_file() else None
+        rel = str(
+            node.get("artifact_id")
+            or node.get("video_artifact_id")
+            or ""
+        ) if node.get("status") == "complete" else ""
+        # A complete native export stamp is durable evidence. The web pod need
+        # not hydrate the large MP4; its file route signs the indexed Storage
+        # object from this logical path.
+        url = _project_file_url(project_dir, rel) if rel else None
         if url is None and scope == video_scopes[0]:
             # Legacy lane: phase-7 writes video/export/*_final.mp4 with no
             # graph export ledger; the snapshot already resolved it.
@@ -240,11 +280,20 @@ def build_workspace_output(
         comic_error = (
             str(comic_node.get("error") or "") if comic_node.get("status") == "failed" else None
         )
-        page_count = sum(
-            1
-            for page in graph.get("pages") or []
-            if isinstance(page, dict) and page.get("render_status") == "complete"
+        page_count = (
+            sum(1 for page in snapshot.get("comicPages") or [] if page.get("imageUrl"))
+            if story_atom_ready
+            else sum(
+                1
+                for page in graph.get("pages") or []
+                if isinstance(page, dict) and page.get("render_status") == "complete"
+            )
         )
+        pdf_rel = (
+            str(comic_node.get("artifact_id") or "")
+            if comic_node.get("status") == "complete"
+            else ""
+        ) or str(rels["pdf"] or "")
         outputs.append(
             _output_item(
                 item_id="comic-pages-zip",
@@ -276,7 +325,7 @@ def build_workspace_output(
                 kind="document",
                 label="Comic PDF",
                 description="One sheet per rendered page, assembled for print or sharing.",
-                url=_project_file_url(project_dir, rels["pdf"]),
+                url=_project_file_url(project_dir, pdf_rel),
                 count=page_count,
                 error=comic_error,
             )
@@ -312,7 +361,11 @@ def build_workspace_output(
             url=_project_file_url(project_dir, wiki_rel),
         )
     )
-    entity_count = _entity_reference_count(graph)
+    entity_count = (
+        _production_entity_reference_count(production)
+        if story_atom_ready
+        else _entity_reference_count(graph)
+    )
     outputs.append(
         _output_item(
             item_id="entities-zip",

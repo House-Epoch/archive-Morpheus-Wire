@@ -179,6 +179,7 @@ export function LoadingScreen({
   const loader = (
     <section
       className={`mw-loader ${compact ? 'mw-loader-compact' : ''}`.trim()}
+      data-morpheus-app-rendered="loading"
       aria-label="Loading Morpheus Wire"
       aria-live="polite"
     >

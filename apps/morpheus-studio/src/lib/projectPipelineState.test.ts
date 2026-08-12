@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Project } from '../types';
-import { projectPipelineAttention } from './projectPipelineState';
+import {
+  isPipelineFailureActionable,
+  projectPipelineAttention,
+} from './projectPipelineState';
 
 function project(
   status: Project['status'],
@@ -51,5 +54,25 @@ describe('projectPipelineAttention', () => {
       status: 'complete',
       progress: 100,
     }))).toBeNull();
+  });
+});
+
+describe('isPipelineFailureActionable', () => {
+  it('ignores stale error rows after authoritative artifacts open a review gate or complete', () => {
+    expect(isPipelineFailureActionable('video_review', 'error')).toBe(false);
+    expect(isPipelineFailureActionable('complete', 'failed')).toBe(false);
+  });
+
+  it('keeps recovery available when the reconciled project is still generating', () => {
+    expect(isPipelineFailureActionable('generating_video', 'error')).toBe(true);
+    expect(isPipelineFailureActionable('generating_export', 'failed')).toBe(true);
+  });
+
+  it('lets authoritative stage artifacts supersede an older failed attempt', () => {
+    expect(
+      isPipelineFailureActionable('generating_video', 'error', {
+        hasAuthoritativeStageArtifacts: true,
+      }),
+    ).toBe(false);
   });
 });

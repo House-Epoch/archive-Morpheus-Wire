@@ -26,6 +26,7 @@ from pipeline.storyatom.production_state import (
     backfill_production_state_from_v5,
     ensure_production_style,
     indexed_asset_cids,
+    load_production_state,
     production_state_path,
     save_production_state,
     stamp_indexed_asset,
@@ -349,7 +350,39 @@ async def overlay_asset_index_onto_local_graph(
 ) -> None:
     """Patch production-state pointers from the indexed project assets."""
     project_dir = projects_root / project_id
-    production = backfill_production_state_from_v5(project_dir, write=True)
+    from web.workspace_sockets import storyatom_sandbox_dir
+
+    story_atom_project = storyatom_sandbox_dir(project_dir) is not None
+    production = (
+        load_production_state(project_dir)
+        if story_atom_project
+        else backfill_production_state_from_v5(project_dir, write=True)
+    )
+    # A Story Atom project may already contain media drawn and paid for by the
+    # retiring runtime under its longer translated ids. Adopt those files onto
+    # their authoritative cids before any asset-index patch is applied; saving
+    # production state unions with disk, so this cannot erase concurrent rows.
+    try:
+        from pipeline.media.adopt import adopt_legacy_media_once
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        sa = open_story_atom_graph(project_dir)
+        if sa.ready:
+            adoption = adopt_legacy_media_once(sa)
+            if adoption["pictures"] or adoption["clips"]:
+                production = load_production_state(project_dir)
+                log_event(
+                    logging.getLogger("AssetIndexOverlay"),
+                    logging.INFO,
+                    "asset_index_legacy_media_adopted",
+                    project_id=project_id,
+                    pictures=len(adoption["pictures"]),
+                    clips=len(adoption["clips"]),
+                )
+    except Exception:  # noqa: BLE001 - overlay must remain best-effort
+        logging.getLogger("AssetIndexOverlay").warning(
+            "Legacy media adoption failed for %s", project_id, exc_info=True
+        )
     style_before = (
         str(production.get("media_style") or ""),
         str(production.get("media_style_prefix") or ""),
@@ -458,9 +491,7 @@ async def overlay_asset_index_onto_local_graph(
     # back into narrative graph v5 recreates the duplicate carrier this
     # migration removes. Keep the old overlay only for projects with no Story
     # Atom sandbox so their pre-migration workspace remains readable.
-    from web.workspace_sockets import storyatom_sandbox_dir
-
-    if storyatom_sandbox_dir(project_dir) is not None:
+    if story_atom_project:
         log_event(
             logging.getLogger("AssetIndexOverlay"),
             logging.INFO,

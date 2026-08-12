@@ -81,6 +81,31 @@ ASSET_SCAFFOLD_KINDS = (
 # (`graph/`, `wiki/`, `intake/`, `status.json`, `usage.json`, the reports),
 # so the sockets still have the graph they read from.
 _SCAFFOLD_SKIP_STORY_ATOM_SEGMENTS = ("map", "agents")
+_LEGACY_NARRATIVE_GRAPH_PATHS = frozenset(
+    {"graph/narrative_graph.v5.json", "graph/narrative_graph.json"}
+)
+
+
+def _is_story_atom_graph_asset_path(rel_path: str | Path) -> bool:
+    """Whether an asset row is an authored Story Atom graph package."""
+    rel = _normalize_rel_path(rel_path)
+    parts = rel.split("/")
+    return (
+        len(parts) >= 4
+        and parts[0] == "story_atom"
+        and parts[-2] == "graph"
+        and parts[-1].startswith("project_graph")
+        and parts[-1].endswith(".json")
+    )
+
+
+def _local_story_atom_ready(project_dir: Path) -> bool:
+    try:
+        from pipeline.storyatom.v15_graph import find_sandbox_dir
+
+        return find_sandbox_dir(project_dir) is not None
+    except Exception:  # noqa: BLE001 - callers safely retain legacy behavior
+        return False
 
 
 def _merge_hydrated_production_state(target: Path, remote: bytes) -> bytes:
@@ -112,7 +137,24 @@ def _merge_hydrated_production_state(target: Path, remote: bytes) -> bytes:
     }
     for cid, row in (local_state.get("artifacts") or {}).items():
         if isinstance(row, dict) and str(cid).strip():
-            artifacts[str(cid)] = {**artifacts.get(str(cid), {}), **row}
+            merged_row = {**artifacts.get(str(cid), {}), **row}
+            dialogue_status = str(merged_row.get("dialogue_status") or "").strip().lower()
+            if (
+                dialogue_status
+                in {
+                    "dialogue_incomplete",
+                    "dialogue_unverified",
+                    "dialogue_check_failed",
+                }
+                and merged_row.get("dialogue_verified") is not True
+            ):
+                # A local web replica may still say ``status=complete`` solely
+                # because the MP4 exists, while the durable row already carries
+                # the newer Whisper verdict. Preserve local media pointers, but
+                # never let that stale availability bit erase an authoritative
+                # dialogue-review gate and then get uploaded back to Storage.
+                merged_row["status"] = dialogue_status
+            artifacts[str(cid)] = merged_row
 
     merged = {**remote_state, **local_state, "artifacts": artifacts}
     logging.getLogger(__name__).info(
@@ -1532,7 +1574,11 @@ class Assets(Economy):
         use this to bump `morpheuswire_pipeline_jobs.updated_at` so the
         reclaim window can't fire while the tree is draining.
         """
-        await self.ensure_project(project_dir, include_graph_snapshot=True)
+        story_atom_ready = _local_story_atom_ready(project_dir)
+        await self.ensure_project(
+            project_dir,
+            include_graph_snapshot=not story_atom_ready,
+        )
 
         if concurrency is None:
             # Default 8 (was 16): Supabase shared-pooler tiers (free,
@@ -1562,6 +1608,9 @@ class Assets(Economy):
             if not path.is_file():
                 continue
             rel = path.relative_to(project_dir).as_posix()
+            if story_atom_ready and rel in _LEGACY_NARRATIVE_GRAPH_PATHS:
+                stats["skipped"] += 1
+                continue
             if not should_persist_rel_path(rel):
                 stats["skipped"] += 1
                 continue
@@ -1571,10 +1620,11 @@ class Assets(Economy):
         # the web pod reads it eagerly, and we don't want the heavy file
         # uploads to delay it by the life of the fan-out. Prefer v5 when
         # present (ensemble / Story Atom); fall back to legacy path.
-        for _path, rel in paths_to_sync:
-            if rel in ("graph/narrative_graph.v5.json", "graph/narrative_graph.json"):
-                await self.upsert_graph_snapshot(project_dir, reason="tree_sync")
-                break
+        if not story_atom_ready:
+            for _path, rel in paths_to_sync:
+                if rel in _LEGACY_NARRATIVE_GRAPH_PATHS:
+                    await self.upsert_graph_snapshot(project_dir, reason="tree_sync")
+                    break
 
         async def upload_one(path: Path, rel: str) -> None:
             async with semaphore:
@@ -1754,10 +1804,11 @@ class Assets(Economy):
         # cloud snapshot that disagreed with the on-disk graph — the root
         # cause behind locations/props losing their `storage_object_path`
         # while cast composites kept theirs.
-        await self.upsert_graph_snapshot(
-            project_dir,
-            reason="tree_sync_storage_pointers",
-        )
+        if not story_atom_ready:
+            await self.upsert_graph_snapshot(
+                project_dir,
+                reason="tree_sync_storage_pointers",
+            )
 
         # Re-upload graph storage objects so morpheuswire_project_assets matches
         # the snapshot table we just pushed. Fan-out upload order is
@@ -1767,7 +1818,7 @@ class Assets(Economy):
         # consistent (atom_outline writes v5 first).
         from persistence.graph_snapshots import resolve_local_graph_path
 
-        for rel in ("graph/narrative_graph.v5.json", "graph/narrative_graph.json"):
+        for rel in (() if story_atom_ready else _LEGACY_NARRATIVE_GRAPH_PATHS):
             graph_path = project_dir / rel
             if not (graph_path.exists() and graph_path.is_file()):
                 continue
@@ -1878,6 +1929,11 @@ class Assets(Economy):
             else:
                 kinds = None
             assets = await self.list_project_assets(project_id, asset_kinds=kinds)
+            story_atom_ready = _local_story_atom_ready(project_dir) or any(
+                _is_story_atom_graph_asset_path(asset.get("logical_path") or "")
+                for asset in assets
+                if isinstance(asset, dict)
+            )
 
             # Parallelize the downloads. Scaffold hydrate for an in-flight
             # project touches 60-80 small JSON coordination files; doing
@@ -1891,6 +1947,8 @@ class Assets(Economy):
                 bucket = str(asset.get("storage_bucket") or "").strip()
                 object_path = str(asset.get("storage_object_path") or "").strip()
                 if not rel or not bucket or not object_path:
+                    continue
+                if story_atom_ready and rel in _LEGACY_NARRATIVE_GRAPH_PATHS:
                     continue
                 # Every narrowed (web-side) hydrate, whether it narrowed by
                 # `scaffold_only` or by an explicit `asset_kinds` list — the

@@ -22,6 +22,7 @@ import json
 
 from pipeline.media.references import cast_reference_index, frame_reference_paths
 from pipeline.storyatom.graph_handle import open_story_atom_graph
+from pipeline.storyatom.production_state import empty_state, save_production_state
 
 
 def _sa_project(tmp_path: Path, nodes: list[dict]) -> Path:
@@ -191,3 +192,34 @@ def test_two_cast_in_one_shot_each_get_their_own_state(tmp_path: Path) -> None:
         },
     )
     assert [p.name for p in paths] == [KEEPER_STATE, survivor_state]
+
+
+def test_props_modes_and_locations_come_from_production_state(tmp_path: Path) -> None:
+    project = _project(tmp_path, variants=[], composites=[])
+    for rel in (
+        "props/variants/key_carried.png",
+        "props/generated/ledger.png",
+        "locations/primary/city.png",
+    ):
+        target = project / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"img")
+    state = empty_state()
+    state["artifacts"] = {
+        "mode_key_carried": {"image_artifact_id": "props/variants/key_carried.png"},
+        "prop_ledger": {"image_artifact_id": "props/generated/ledger.png"},
+        "loc_city": {"image_artifact_id": "locations/primary/city.png"},
+    }
+    save_production_state(project, state)
+
+    paths = frame_reference_paths(
+        project,
+        {
+            "cast": [],
+            "prop_modes": ["mode_key_carried"],
+            "props": ["prop_key", "prop_ledger"],
+            "location": "loc_city",
+        },
+    )
+
+    assert [path.name for path in paths] == ["key_carried.png", "ledger.png", "city.png"]

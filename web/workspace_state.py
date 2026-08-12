@@ -37,6 +37,7 @@ _WORKSPACE_SNAPSHOT_KEY_FILES = (
     # Direct/ensemble projects persist phase and rendered-artifact state here.
     # Reference writes must invalidate any pre-build workspace projection.
     "graph/narrative_graph.v5.json",
+    "graph/production_state.json",
     "logs/ui_workspace_state.json",
     "logs/ui_timeline_overrides.json",
     "logs/ui_chat_history.json",
@@ -65,6 +66,7 @@ _WORKSPACE_SNAPSHOT_KEY_DIRS = (
     "video/export",
     "bible",
     "scene_packs",
+    "story_atom",
 )
 
 
