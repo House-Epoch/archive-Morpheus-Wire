@@ -125,6 +125,8 @@ describe('ProjectWorkspace initial hydration', () => {
     cleanup();
     vi.clearAllMocks();
     vi.useRealTimers();
+    delete mocks.project.legacyTakeoverAvailable;
+    delete mocks.project.storySource;
   });
 
   it('aborts a timed-out request and leaves a stable recoverable error surface', async () => {
@@ -198,6 +200,24 @@ describe('ProjectWorkspace initial hydration', () => {
     expect(mocks.hydrateWorkspace).toHaveBeenCalledWith(snapshot);
     expect(mocks.workerGetStatus).not.toHaveBeenCalled();
     expect(screen.getByText('detail')).toBeTruthy();
+  });
+
+  it('shows a free takeover banner for a sealed v5 snapshot', async () => {
+    mocks.project.legacyTakeoverAvailable = true;
+    mocks.project.storySource = 'legacy_v5';
+    mocks.workspaceGet.mockResolvedValue({ project: mocks.project, workers: [] });
+
+    render(<ProjectWorkspace />);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByTestId('legacy-takeover-banner')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Start free takeover' })).toBeTruthy();
+
+    mocks.project.legacyTakeoverAvailable = false;
+    mocks.project.storySource = undefined;
   });
 
   it('surfaces an exhausted gateway timeout without multiplying it through retries', async () => {

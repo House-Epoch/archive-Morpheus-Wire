@@ -178,13 +178,28 @@ function runtimeWsBaseForProject(projectId: string): string {
   return runtimePath;
 }
 
+export function isGatewayEndpoint(endpoint: string): boolean {
+  // Gateway routes live on the origin, never under /runtime/:projectId.
+  // After select, apiBaseUrl becomes /runtime/<id>, and joining a /bridge/
+  // path onto it 404s (live 2026-08-12: first workspace GET succeeded,
+  // the post-select refresh hit /runtime/.../bridge/.../workspace).
+  return endpoint.startsWith('/bridge/') || endpoint.startsWith('/api/feedback/');
+}
+
 function requestBaseForEndpoint(endpoint: string): string {
+  if (isGatewayEndpoint(endpoint)) {
+    return bridgeBaseUrl;
+  }
   const endpointProjectId = projectIdFromEndpoint(endpoint);
   const baseProjectId = projectIdFromRuntimeBase(apiBaseUrl);
   if (endpointProjectId && baseProjectId && baseProjectId !== endpointProjectId) {
     return runtimeApiBaseForProject(endpointProjectId);
   }
   return apiBaseUrl;
+}
+
+export function resolveApiRequestUrl(endpoint: string): string {
+  return `${requestBaseForEndpoint(endpoint)}${endpoint}`;
 }
 
 function webSocketBaseForProject(projectId: string): string {
