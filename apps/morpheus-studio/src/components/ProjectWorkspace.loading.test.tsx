@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => {
     createdAt: new Date('2026-08-12T00:00:00Z'),
     updatedAt: new Date('2026-08-12T00:00:00Z'),
     lastOpenedAt: null,
+    storySource: undefined as string | undefined,
+    legacyTakeoverAvailable: false as boolean | undefined,
   };
   return {
     project,
@@ -125,8 +127,8 @@ describe('ProjectWorkspace initial hydration', () => {
     cleanup();
     vi.clearAllMocks();
     vi.useRealTimers();
-    delete mocks.project.legacyTakeoverAvailable;
-    delete mocks.project.storySource;
+    mocks.project.legacyTakeoverAvailable = false;
+    mocks.project.storySource = undefined;
   });
 
   it('aborts a timed-out request and leaves a stable recoverable error surface', async () => {

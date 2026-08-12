@@ -773,9 +773,7 @@ export function ProjectWorkspace() {
       const snapshot = await API.workspace.get(currentProject.id);
       hydrateWorkspace(snapshot);
     } catch (error) {
-      showFullErrorToast(
-        error instanceof Error ? error.message : 'Could not start Story Atom takeover.',
-      );
+      showFullErrorToast('Could not start Story Atom takeover.', error);
     }
   };
   const legacyTakeoverBanner = showLegacyTakeover ? (
