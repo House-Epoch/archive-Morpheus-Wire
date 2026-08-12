@@ -630,10 +630,17 @@ def _graph_facts(
     return facts
 
 
-#: Facts Story Atom (plus Morpheus production state) can answer directly. Each
-#: is OR-merged over the graph-v5 answer, never replacing it, so a project the
-#: translated copy already reports as done cannot regress to "not done".
-_SA_ANSWERABLE_FACTS = ("beats_compiled", "frames_rendered", "pages_done", "clips_done")
+#: Story facts Story Atom answers when it is ready. Production facts
+#: (frames/pages/clips/references) still OR-merge so rendered history on
+#: production_state cannot regress. ``beats_compiled`` is assigned from SA
+#: so an empty v5 copy cannot keep a finished script gate closed.
+_SA_STORY_FACTS = ("beats_compiled",)
+_SA_PRODUCTION_FACTS = (
+    ("frames_rendered", "frames_rendered"),
+    ("pages_done", "pages_rendered"),
+    ("clips_done", "clips_done"),
+    ("references_rendered", "references_complete"),
+)
 
 
 def _overlay_storyatom_facts(facts: dict[str, Any], project_dir: Path | None) -> None:
@@ -646,12 +653,16 @@ def _overlay_storyatom_facts(facts: dict[str, Any], project_dir: Path | None) ->
     job errored — on a project that had just authored everything it owed. The
     film was one step behind the same wall with 12 movements and 0 v5 beats.
 
-    OR-merged rather than substituted: Story Atom cannot see a legacy project's
-    rendered history, and a fact that is already true must not become false.
+    A sealed ``legacy_v5`` project keeps the v5 facts and is not overlaid.
+    An SA-ready project takes Story Atom as the story authority.
     """
     if project_dir is None:
         return
     try:
+        from pipeline.storyatom.legacy_v5 import SOURCE_LEGACY_V5, classify_story_source
+
+        if classify_story_source(project_dir) == SOURCE_LEGACY_V5:
+            return
         from pipeline.storyatom.graph_handle import open_story_atom_graph
 
         sa = open_story_atom_graph(project_dir)
@@ -660,9 +671,11 @@ def _overlay_storyatom_facts(facts: dict[str, Any], project_dir: Path | None) ->
         sa_facts = sa.gate_facts()
     except Exception:  # noqa: BLE001 - readiness must never crash a summary
         return
-    for key in _SA_ANSWERABLE_FACTS:
-        if bool(sa_facts.get(key)):
-            facts[key] = True
+    for key in _SA_STORY_FACTS:
+        facts[key] = bool(sa_facts.get(key))
+    for dest, src in _SA_PRODUCTION_FACTS:
+        if bool(sa_facts.get(src)):
+            facts[dest] = True
 
     # A comic's phase 5 lays out pages; it renders no frame images at all, so
     # `frames_rendered` means "every authored page resolves to panels" (see the
