@@ -935,8 +935,10 @@ class Assets(Economy):
             byte_size=len(content),
         )
         offset = 0
+        recoveries_without_progress = 0
         while offset < len(content):
             chunk = content[offset : offset + _TUS_CHUNK_SIZE_BYTES]
+            expected_offset = offset + len(chunk)
             try:
                 response = await self._request(
                     "PATCH",
@@ -964,8 +966,15 @@ class Assets(Economy):
                     remote_offset = int(remote_offset_text)
                 except ValueError:
                     remote_offset = -1
-                if offset < remote_offset <= len(content):
+                if offset < remote_offset <= expected_offset:
                     offset = remote_offset
+                    recoveries_without_progress = 0
+                    continue
+                if remote_offset == offset and recoveries_without_progress < 1:
+                    # The failed PATCH never reached Storage. One more bounded
+                    # pass through the normal request retry policy is safe at
+                    # the unchanged authoritative offset.
+                    recoveries_without_progress += 1
                     continue
                 raise
 
@@ -977,13 +986,13 @@ class Assets(Economy):
                     "Supabase resumable upload PATCH returned no valid Upload-Offset for "
                     f"{bucket}/{object_path}"
                 ) from exc
-            expected_offset = offset + len(chunk)
             if next_offset != expected_offset:
                 raise RuntimeError(
                     "Supabase resumable upload offset mismatch for "
                     f"{bucket}/{object_path}: expected {expected_offset}, got {next_offset}"
                 )
             offset = next_offset
+            recoveries_without_progress = 0
 
         log_event(
             LOGGER,

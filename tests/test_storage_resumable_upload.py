@@ -133,3 +133,53 @@ def test_tus_recovers_committed_chunk_after_lost_response(monkeypatch) -> None:
     asyncio.run(client.aclose())
 
     assert bytes(uploaded) == b"0123456789abc"
+
+
+def test_tus_retries_chunk_when_head_reports_no_progress(monkeypatch) -> None:
+    monkeypatch.setattr(assets_core, "_RESUMABLE_UPLOAD_THRESHOLD_BYTES", 5)
+    monkeypatch.setattr(assets_core, "_TUS_CHUNK_SIZE_BYTES", 6)
+    uploaded = bytearray()
+    patch_attempts = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal patch_attempts
+        if request.method == "POST":
+            return httpx.Response(
+                201,
+                headers={"Location": "/storage/v1/upload/resumable/upload-3"},
+                request=request,
+            )
+        if request.method == "HEAD":
+            assert not uploaded
+            return httpx.Response(200, headers={"Upload-Offset": "0"}, request=request)
+        patch_attempts += 1
+        if patch_attempts <= client._RETRY_MAX_ATTEMPTS:
+            # All normal request retries fail before Storage commits bytes.
+            return httpx.Response(503, text="not received", request=request)
+        offset = int(request.headers["upload-offset"])
+        assert offset == len(uploaded)
+        uploaded.extend(request.content)
+        return httpx.Response(
+            204,
+            headers={"Upload-Offset": str(len(uploaded))},
+            request=request,
+        )
+
+    client = _client(handler)
+
+    async def no_sleep(_attempt: int) -> None:
+        return None
+
+    monkeypatch.setattr(client, "_sleep_with_backoff", no_sleep)
+    asyncio.run(
+        client._upload_storage_object(
+            "project-assets",
+            "comic/export/issue.zip",
+            b"0123456789abc",
+            content_type="application/zip",
+        )
+    )
+    asyncio.run(client.aclose())
+
+    assert patch_attempts == client._RETRY_MAX_ATTEMPTS + 3
+    assert bytes(uploaded) == b"0123456789abc"
