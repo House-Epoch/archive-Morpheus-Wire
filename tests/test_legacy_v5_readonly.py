@@ -88,3 +88,23 @@ def test_takeover_jobs_are_unbilled_only_on_legacy_v5(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     assert is_legacy_takeover_job(tmp_path, "atom_outline") is False
+
+
+def test_ensemble_save_graph_skips_when_story_atom_owns_the_project(tmp_path: Path) -> None:
+    sandbox = tmp_path / "story_atom" / "proj" / "graph"
+    sandbox.mkdir(parents=True)
+    (sandbox / "project_graph.json").write_text(
+        json.dumps({"nodes": [{"cid": "chr_1", "type": "cast_"}]}),
+        encoding="utf-8",
+    )
+    _write_v5(tmp_path, _v5(1))
+    from pipeline.ensemble.runner import EnsemblePipeline
+
+    class _Stub:
+        project_dir = tmp_path
+
+        def _graph(self):
+            raise AssertionError("SA-ready projects must not persist v5")
+
+    EnsemblePipeline._save_graph(_Stub())
+    assert (tmp_path / "graph" / "narrative_graph.v5.json").is_file()
