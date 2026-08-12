@@ -32,7 +32,10 @@ def _parse_args() -> argparse.Namespace:
         action="store_true",
         help="Include the closed Story Atom store.db checkpoint (terminal/recovery sync only).",
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.include_story_atom_store and not str(args.project_id or "").strip():
+        parser.error("--include-story-atom-store requires --project-id")
+    return args
 
 
 def _project_dirs(projects_root: Path, project_id: str | None) -> list[Path]:

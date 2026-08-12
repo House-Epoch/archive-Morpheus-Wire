@@ -2,6 +2,8 @@ import asyncio
 import sys
 from pathlib import Path
 
+import pytest
+
 import scripts.sync_projects_to_supabase as sync_script
 from scripts.sync_projects_to_supabase import _project_dirs
 
@@ -63,3 +65,18 @@ def test_terminal_recovery_sync_includes_only_the_requested_storyatom_store(
     asyncio.run(sync_script.main())
 
     assert calls == [(wanted, True)]
+
+
+def test_storyatom_store_recovery_requires_one_exact_project(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["sync_projects_to_supabase.py", "--include-story-atom-store"],
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        sync_script._parse_args()
+
+    assert exc_info.value.code == 2

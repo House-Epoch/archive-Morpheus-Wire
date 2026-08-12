@@ -127,6 +127,38 @@ def test_cumulative_usage_harvest_bills_only_the_invocation_delta(
     assert recorded == [next(iter(usage_call_identities(project) - baseline))]
 
 
+def test_retry_envelopes_are_keyed_by_call_identity_not_reused_sequence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, sandbox = _project(tmp_path)
+    first = {**_call(0), "response_id": "provider-call-first"}
+    second = {**_call(0), "response_id": "provider-call-retry"}
+    _write_usage(sandbox, [first])
+    monkeypatch.setattr(
+        "pipeline.storyatom.observability._record_storyatom_billing_row",
+        lambda *_args, **_kwargs: None,
+    )
+
+    first_calls, _summary = harvest_storyatom_usage(
+        project,
+        stage="stage4",
+        next_sequence=0,
+    )
+    _write_usage(sandbox, [first, second])
+    retry_calls, _summary = harvest_storyatom_usage(
+        project,
+        stage="stage4",
+        next_sequence=0,
+        already_response_ids={"provider-call-first"},
+    )
+
+    first_path = first_calls[0].output_artifact_path
+    retry_path = retry_calls[0].output_artifact_path
+    assert first_path != retry_path
+    assert (project / first_path).is_file()
+    assert (project / retry_path).is_file()
+
+
 def test_stale_nonempty_aggregate_merges_new_agent_call_for_failure_harvest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
