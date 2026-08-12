@@ -100,6 +100,25 @@ def _is_story_atom_graph_asset_path(rel_path: str | Path) -> bool:
     )
 
 
+def _is_story_atom_store_asset_path(rel_path: str | Path) -> bool:
+    """Whether ``rel_path`` is Story Atom's canonical SQLite checkpoint.
+
+    Generic SQLite files remain excluded from project persistence because a
+    tree sync may race an open writer.  Story Atom is the one deliberate
+    exception, and callers must opt into it only after the authoring subprocess
+    has exited.  The checkpoint lives in Supabase Object Storage; it is never a
+    durable local project store.
+    """
+    rel = _normalize_rel_path(rel_path)
+    parts = rel.split("/")
+    return (
+        len(parts) == 3
+        and parts[0] == "story_atom"
+        and bool(parts[1])
+        and parts[2] == "store.db"
+    )
+
+
 def _local_story_atom_ready(project_dir: Path) -> bool:
     try:
         from pipeline.storyatom.v15_graph import find_sandbox_dir
@@ -177,6 +196,11 @@ def is_scaffold_hydrate_path(rel: str) -> bool:
     surface already exists to avoid.
     """
     if not rel:
+        return False
+    # The worker's full hydrate needs the canonical Story Atom checkpoint to
+    # resume later waves. Web/read replicas never open it and must not pull a
+    # potentially large SQLite object on every force-refreshed workspace read.
+    if _is_story_atom_store_asset_path(rel):
         return False
     parts = rel.split("/")
     # story_atom/<sandbox_slug>/<segment>/...
@@ -1622,6 +1646,7 @@ class Assets(Economy):
         project_dir: Path,
         *,
         unlink_uploaded: bool = False,
+        include_story_atom_store: bool = False,
         concurrency: int | None = None,
         heartbeat: Callable[[dict[str, int]], Awaitable[None]] | None = None,
         heartbeat_interval_seconds: float = 45.0,
@@ -1643,6 +1668,11 @@ class Assets(Economy):
         live bug on Railway: 400+ files × ~200 ms each overran the 5-minute
         claim_morpheuswire_pipeline_job reclaim window, so the RPC reclaimed
         the job mid-sync and a fresh subprocess ran the pipeline again.
+
+        ``include_story_atom_store`` is reserved for the terminal worker sync,
+        after the Story Atom subprocess has closed SQLite. Mid-run syncs leave
+        it false so they cannot upload a torn database. The resulting object is
+        the durable authoring checkpoint hydrated by the next worker pod.
 
         Pass `heartbeat` to receive an interim progress dict every
         `heartbeat_interval_seconds` while the walk is in flight. Workers
@@ -1687,7 +1717,9 @@ class Assets(Economy):
             if story_atom_ready and rel in _LEGACY_NARRATIVE_GRAPH_PATHS:
                 stats["skipped"] += 1
                 continue
-            if not should_persist_rel_path(rel):
+            if not should_persist_rel_path(rel) and not (
+                include_story_atom_store and _is_story_atom_store_asset_path(rel)
+            ):
                 stats["skipped"] += 1
                 continue
             paths_to_sync.append((path, rel))

@@ -28,6 +28,7 @@ Vocabulary mapping (wire ``projectScope`` / ``creativeFreedom`` → story-atom
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import re
@@ -369,6 +370,73 @@ def stage1_complete(sandbox_dir: Path | str) -> bool:
     ).is_file() or (root / "graph" / "scenes.json").is_file()
 
 
+def store_checkpoint_complete(sandbox_dir: Path | str) -> bool:
+    """Whether Story Atom's authored SQLite checkpoint is present.
+
+    ``project_graph.json`` is a read projection and cannot resume a later wave:
+    the vendor intentionally never imports it back into ``store.db``. Accepting
+    the projection as a resumable checkpoint created a fresh empty store on the
+    next worker pod, paid for an empty agent call, and then packaged an empty
+    graph over the real outline. Distributed stage boundaries therefore require
+    the durable Store checkpoint, not merely one of its views.
+    """
+    path = Path(sandbox_dir) / "store.db"
+    try:
+        return path.is_file() and path.stat().st_size > 0
+    except OSError:
+        return False
+
+
+def _packaged_node_cids(sandbox_dir: Path | str) -> set[str]:
+    """CIDs in the canonical Story Atom package, or an empty set."""
+    graph_path = Path(sandbox_dir) / "graph" / "project_graph.json"
+    try:
+        payload = json.loads(graph_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return set()
+    nodes = payload.get("nodes") if isinstance(payload, dict) else None
+    if not isinstance(nodes, list):
+        return set()
+    return {
+        str(node.get("cid") or "").strip()
+        for node in nodes
+        if isinstance(node, dict) and str(node.get("cid") or "").strip()
+    }
+
+
+def _json_has_nonempty_rows(path: Path, *keys: str) -> bool:
+    """Whether an offline/legacy fixture contains actual authored rows."""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return False
+    if isinstance(payload, list):
+        return bool(payload)
+    if not isinstance(payload, dict):
+        return False
+    if any(isinstance(payload.get(key), list) and bool(payload[key]) for key in keys):
+        return True
+    by_scene = payload.get("by_scene")
+    return isinstance(by_scene, dict) and any(
+        isinstance(group, dict)
+        and any(isinstance(group.get(key), list) and bool(group[key]) for key in keys)
+        for group in by_scene.values()
+    )
+
+
+def _stage3_package_complete(sandbox_dir: Path | str, scope: str) -> bool:
+    """Whether the canonical package contains this scope's Stage-3 nodes."""
+    authored = _packaged_node_cids(sandbox_dir)
+    normalized = WIRE_SCOPE_TO_STORYATOM.get(str(scope or "").strip().lower(), scope)
+    if normalized == "comic":
+        return any(cid.startswith("page_") for cid in authored) and any(
+            cid.startswith("panel_") for cid in authored
+        )
+    if normalized == "trailer":
+        return any(cid.startswith("cut_") for cid in authored)
+    return any(cid.startswith("beat_") for cid in authored)
+
+
 def stage3_complete(sandbox_dir: Path | str, storyatom_scope: str = "") -> bool:
     """Whether stage 3 left scope-appropriate atoms (beats / pages / cuts).
 
@@ -381,42 +449,41 @@ def stage3_complete(sandbox_dir: Path | str, storyatom_scope: str = "") -> bool:
         scope = WIRE_SCOPE_TO_STORYATOM[scope]
     graph_path = root / "graph" / "project_graph.json"
     if scope == "comic":
-        if (root / "graph" / "pages.json").is_file() or (
-            root / "agents" / "phase_05_pages" / "output.json"
-        ).is_file():
-            return True
-        # v1.5: page_/panel_ nodes in the package export
+        # v1.5: both page_ containers and panel_ pictures must land in the
+        # authored package. A page-only graph is not a script/layout, and an
+        # empty agent output file is not evidence of authorship.
         if graph_path.is_file():
-            try:
-                text = graph_path.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                return False
-            return '"page_' in text or '"panel_' in text or '"cid": "page_' in text
-        return False
+            cids = _packaged_node_cids(root)
+            return any(cid.startswith("page_") for cid in cids) and any(
+                cid.startswith("panel_") for cid in cids
+            )
+        # Offline v1 fixtures predate the flat package and keep the two
+        # deterministic intermediates. Production v1.5 always takes the graph
+        # branch above.
+        return _json_has_nonempty_rows(
+            root / "graph" / "pages.json", "pages", "nodes"
+        ) and _json_has_nonempty_rows(
+            root / "graph" / "panels.json", "panels", "nodes"
+        )
     if scope == "trailer":
-        if (root / "graph" / "scenes.json").is_file() or (
-            root / "agents" / "phase_04_cut" / "output.json"
-        ).is_file():
-            return True
         if graph_path.is_file():
-            try:
-                text = graph_path.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                return False
-            return '"cut_' in text or '"scene_' in text
-        return False
+            return any(cid.startswith("cut_") for cid in _packaged_node_cids(root))
+        return _json_has_nonempty_rows(
+            root / "graph" / "scenes.json", "cuts", "scenes", "nodes"
+        ) or _json_has_nonempty_rows(
+            root / "agents" / "phase_04_cut" / "output.json",
+            "cuts",
+            "scenes",
+            "nodes",
+        )
     # Film family: beats
-    if (root / "graph" / "beats.json").is_file() or (
-        root / "agents" / "phase_05_beats" / "output.json"
-    ).is_file():
-        return True
     if graph_path.is_file():
-        try:
-            text = graph_path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            return False
-        return '"beat_' in text
-    return False
+        return any(cid.startswith("beat_") for cid in _packaged_node_cids(root))
+    return _json_has_nonempty_rows(
+        root / "graph" / "beats.json", "beats", "nodes"
+    ) or _json_has_nonempty_rows(
+        root / "agents" / "phase_05_beats" / "output.json", "beats", "nodes"
+    )
 
 
 def stage4_package_complete(sandbox_dir: Path | str) -> bool:
@@ -774,11 +841,11 @@ def run_stage3(
             f"stage 3 requires the intaken story-atom sandbox at {sandbox_dir}; "
             "run stage 1 first"
         )
-    if not stage1_complete(sandbox_dir):
+    if not store_checkpoint_complete(sandbox_dir):
         raise StoryAtomStageError(
-            f"stage 3 ({', '.join(waves)}) requires stage-1 output "
-            f"(store.db or graph/project_graph.json) at {sandbox_dir}; "
-            "run stage 1 first"
+            f"stage 3 ({', '.join(waves)}) requires Story Atom's authored "
+            f"store.db checkpoint at {sandbox_dir}; graph/project_graph.json "
+            "is a read projection and cannot resume waves; run stage 1 first"
         )
     result = engine.run_waves(
         sandbox_root=sandbox,
@@ -790,13 +857,20 @@ def run_stage3(
         try:
             export = engine.package(sandbox_root=sandbox, project_id=project_id)
         except StoryAtomError as exc:
-            logger.warning("storyatom graph export after stage 3 raised: %s", exc)
-        else:
-            if not export.ok:
-                logger.warning(
-                    "storyatom graph export after stage 3 failed: %s",
-                    export.stderr_tail or export.stdout_tail,
-                )
+            raise StoryAtomStageError(
+                f"story-atom canonical package after stage 3 raised: {exc}"
+            ) from exc
+        if not export.ok:
+            raise StoryAtomStageError(
+                "story-atom canonical package after stage 3 failed: "
+                f"{export.stderr_tail or export.stdout_tail or 'no vendor detail'}"
+            )
+    if result.ok and not _stage3_package_complete(sandbox_dir, scope):
+        raise StoryAtomStageError(
+            f"story-atom stage 3 returned success without scope {scope!r} output "
+            f"in the authored package at {sandbox_dir} (film: beats; comic: "
+            "pages and panels; trailer: cuts)"
+        )
     return result
 
 
@@ -822,9 +896,11 @@ def run_stage4(
             f"stage 4 requires the intaken story-atom sandbox at {sandbox_dir}; "
             "run stage 1 first"
         )
-    if not stage1_complete(sandbox_dir):
+    if not store_checkpoint_complete(sandbox_dir):
         raise StoryAtomStageError(
-            f"stage 4 requires prior stage output at {sandbox_dir}; run stage 3 first"
+            f"stage 4 requires Story Atom's authored store.db checkpoint at "
+            f"{sandbox_dir}; graph/project_graph.json cannot resume waves; "
+            "run stage 3 first"
         )
     # Stage 3 must have authored the scope's atoms before lenses/package.
     if not stage3_complete(sandbox_dir, scope):
@@ -897,9 +973,10 @@ def run_stage_video(
             f"video stage requires the intaken story-atom sandbox at {sandbox_dir}; "
             "run stage 1 first"
         )
-    if not stage1_complete(sandbox_dir):
+    if not store_checkpoint_complete(sandbox_dir):
         raise StoryAtomStageError(
-            f"video stage requires prior package output at {sandbox_dir}; "
+            f"video stage requires Story Atom's authored store.db checkpoint "
+            f"at {sandbox_dir}; "
             "run stage 4 (frames + package) first"
         )
     # Wave 9 patches video_ leaves minted by wave 8 package.

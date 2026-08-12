@@ -171,3 +171,27 @@ def test_comic_outline_movements_do_not_satisfy_script_generation_contract(
     )
 
     assert _issues(project_dir, operation="script_generation") == []
+
+
+def test_empty_story_atom_package_never_falls_through_to_absent_v5(
+    tmp_path: Path,
+) -> None:
+    project_dir = tmp_path / "comic"
+    graph_dir = project_dir / "story_atom" / "sa_comic" / "graph"
+    graph_dir.mkdir(parents=True)
+    source_dir = project_dir / "source_files"
+    source_dir.mkdir(parents=True)
+    (source_dir / "onboarding_config.json").write_text(
+        json.dumps({"projectScope": "comic", "projectScopes": ["comic"]}),
+        encoding="utf-8",
+    )
+    (graph_dir / "project_graph.json").write_text(
+        json.dumps({"format": "storyatom.graph/v1.5", "nodes": []}),
+        encoding="utf-8",
+    )
+
+    issues = _issues(project_dir, operation="script_generation")
+
+    assert issues
+    assert "Story Atom authored package" in issues[0]
+    assert "cannot complete" in issues[0]

@@ -108,6 +108,20 @@ restyle, generate references from, or project Studio media through
   worker UI now applies the same authoritative-checkpoint rule as the project
   directory, so a review or complete state suppresses that obsolete failure
   while diagnostics retains it.
+- The canary's first Script run exposed a distributed Story Atom checkpoint
+  failure. `store.db` is Story Atom v1.5's authored source of truth, while
+  `graph/project_graph.json` is only a read projection, but generic database
+  exclusion had omitted the Store from Object Storage between worker pods.
+  The Script pod consequently opened an empty Store, paid for a Wave-4 call,
+  packaged zero pages/panels, and passed through the absent v5 compatibility
+  branch as a false success. Terminal worker sync now persists the closed
+  Store explicitly, later waves require that durable checkpoint, comic Script
+  requires both authored page and panel CIDs, and an empty native package can
+  never fall through to v5. Native CLI runs harvest their invocation-local
+  Story Atom usage delta on success or failure, preserve provider cost ticks,
+  and the worker refuses success unless every new provider call has an
+  attributed durable billing row. The canary is paused at this repair point;
+  its lost Store was not recoverable from the prior worker pod or Storage.
 - Completing the film or replacing its cut-off second clip remains separate
   work from this comic canary.
 

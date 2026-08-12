@@ -25,6 +25,7 @@ from pipeline.storyatom.adapter import (
     StoryAtomEngine,
     StoryAtomRunResult,
     intake_complete,
+    project_scope,
 )
 
 
@@ -172,6 +173,11 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
     ) -> StoryAtomRunResult:
         sandbox_dir = Path(sandbox_root).resolve() / project_id
         self._copy(sandbox_dir, _INTAKE_ARTIFACTS)
+        # Live Story Atom persists its authored graph in store.db.  The fixture
+        # does not need SQLite semantics, but it must model the existence of the
+        # resumable checkpoint so stage-boundary guards exercise the same
+        # contract as production.
+        (sandbox_dir / "store.db").write_bytes(b"fixture-storyatom-checkpoint")
         self._write_status(
             sandbox_dir,
             project_id,
@@ -298,6 +304,45 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
 
     def package(self, *, sandbox_root: Path, project_id: str) -> StoryAtomRunResult:
         sandbox_dir = Path(sandbox_root).resolve() / project_id
+        graph_dir = sandbox_dir / "graph"
+        nodes: list[dict[str, str]] = []
+        try:
+            status = json.loads((sandbox_dir / "status.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            status = {}
+        scope = project_scope(sandbox_dir.parents[1])
+        phase = str(status.get("phase") or "") if isinstance(status, dict) else ""
+        try:
+            scenes = json.loads((graph_dir / "scenes.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            scenes = {}
+        for scene in scenes.get("scenes", []) if isinstance(scenes, dict) else []:
+            if isinstance(scene, dict) and scene.get("id"):
+                nodes.append({"cid": str(scene["id"]), "type": "scene"})
+        try:
+            beats = json.loads((graph_dir / "beats.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            beats = {}
+        by_scene = beats.get("by_scene") if isinstance(beats, dict) else {}
+        for group in by_scene.values() if isinstance(by_scene, dict) else []:
+            for beat in group.get("beats", []) if isinstance(group, dict) else []:
+                if isinstance(beat, dict) and beat.get("id"):
+                    nodes.append({"cid": str(beat["id"]), "type": "beat"})
+        if scope == "trailer" and phase == "4":
+            nodes.append({"cid": "cut_0001", "type": "cut"})
+        if scope == "comic" and phase == "5":
+            nodes.extend(
+                [
+                    {"cid": "page_0001", "type": "page"},
+                    {"cid": "panel_0001", "type": "panel"},
+                ]
+            )
+        graph_dir.mkdir(parents=True, exist_ok=True)
+        (graph_dir / "project_graph.json").write_text(
+            json.dumps({"format": "storyatom.graph/v1.5", "nodes": nodes}, indent=2)
+            + "\n",
+            encoding="utf-8",
+        )
         wiki_path = sandbox_dir / "wiki" / "project_wiki.pdf"
         wiki_path.parent.mkdir(parents=True, exist_ok=True)
         if not wiki_path.is_file():

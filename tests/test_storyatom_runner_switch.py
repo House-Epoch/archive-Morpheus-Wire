@@ -330,16 +330,16 @@ def test_stage3_engine_failure_is_not_degraded_into_spatial_fallback(
     assert pipeline.completed_phases == [0, 1]
 
 
-def test_wiki_packaging_failure_does_not_fail_phase3(tmp_path: Path) -> None:
+def test_canonical_packaging_failure_fails_phase3_closed(tmp_path: Path) -> None:
     project = _project(tmp_path)
     pipeline = EnsemblePipeline(project, storyatom_engine=_WikiFailingEngine())
     pipeline.phase0_freeze_sources()
     pipeline.phase1_outline()
 
-    graph = pipeline.phase3_beats_and_acts()
+    with pytest.raises(StoryAtomError, match="canonical package"):
+        pipeline.phase3_beats_and_acts()
 
-    assert len(graph.beats) == 2
-    assert pipeline.completed_phases == [0, 1, 3]
+    assert pipeline.completed_phases == [0, 1]
     assert not list((project / "reports").glob("*_wiki.pdf"))
 
 

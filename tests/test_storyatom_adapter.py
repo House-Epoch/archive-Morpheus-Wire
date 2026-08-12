@@ -203,12 +203,19 @@ def test_run_stage3_requires_stage1_sandbox(
     grid = sandbox_root(project) / "blue_door_001" / "source" / "grid.json"
     grid.parent.mkdir(parents=True)
     grid.write_text("{}", encoding="utf-8")
-    with pytest.raises(StoryAtomStageError, match="stage-1 output"):
+    with pytest.raises(StoryAtomStageError, match="store.db checkpoint"):
         run_stage3(project, engine)
 
+    sandbox = sandbox_root(project) / "blue_door_001"
+    (sandbox / "store.db").write_bytes(b"closed-storyatom-checkpoint")
     scenes = sandbox_root(project) / "blue_door_001" / "graph" / "scenes.json"
     scenes.parent.mkdir(parents=True)
     scenes.write_text('{"scenes": []}', encoding="utf-8")
+    (scenes.parent / "beats.json").write_text('{"beats": [{"id": "beat_1"}]}', encoding="utf-8")
+    (scenes.parent / "project_graph.json").write_text(
+        '{"format": "storyatom.graph/v1.5", "nodes": [{"cid": "beat_1"}]}',
+        encoding="utf-8",
+    )
     result = run_stage3(project, engine)
     assert result.phases == STAGE3_WAVES
     run_calls = [c for c in recorder.calls if c["command"][3] == "run"]
@@ -218,6 +225,101 @@ def test_run_stage3_requires_stage1_sandbox(
     wave_end = cmd.index("--gate")
     assert cmd[7:wave_end] == list(STAGE3_WAVES)
     assert any(c["command"][3] == "package" for c in recorder.calls)
+
+
+def test_run_stage3_rejects_success_without_authored_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path)
+    sandbox = sandbox_root(project) / "blue_door_001"
+    (sandbox / "source").mkdir(parents=True)
+    (sandbox / "source" / "grid.json").write_text("{}", encoding="utf-8")
+    (sandbox / "store.db").write_bytes(b"closed-storyatom-checkpoint")
+    graph_dir = sandbox / "graph"
+    graph_dir.mkdir(parents=True)
+    (graph_dir / "project_graph.json").write_text(
+        '{"nodes": [{"cid": "scene_0001", "type": "scene"}]}',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(subprocess, "run", _RunRecorder())
+
+    with pytest.raises(StoryAtomStageError, match="returned success without"):
+        run_stage3(project, SubprocessStoryAtomEngine())
+
+
+def test_comic_stage3_requires_pages_and_panels_in_authored_package(
+    tmp_path: Path,
+) -> None:
+    from pipeline.storyatom.adapter import stage3_complete
+
+    sandbox = tmp_path / "story_atom" / "comic"
+    graph = sandbox / "graph" / "project_graph.json"
+    graph.parent.mkdir(parents=True)
+    graph.write_text('{"nodes": [{"cid": "page_0001"}]}', encoding="utf-8")
+    assert stage3_complete(sandbox, "comic") is False
+
+    graph.write_text(
+        '{"nodes": [{"cid": "page_0001"}, {"cid": "panel_0001"}]}',
+        encoding="utf-8",
+    )
+    assert stage3_complete(sandbox, "comic") is True
+
+
+@pytest.mark.parametrize(
+    ("scope", "empty_cid", "authored_cid"),
+    [
+        ("film", "scene_0001", "beat_0001"),
+        ("trailer", "scene_0001", "cut_0001"),
+    ],
+)
+def test_stage3_film_and_trailer_require_scope_authored_package_nodes(
+    tmp_path: Path,
+    scope: str,
+    empty_cid: str,
+    authored_cid: str,
+) -> None:
+    from pipeline.storyatom.adapter import stage3_complete
+
+    sandbox = tmp_path / "story_atom" / scope
+    graph = sandbox / "graph" / "project_graph.json"
+    graph.parent.mkdir(parents=True)
+    graph.write_text(
+        json.dumps({"nodes": [{"cid": empty_cid}]}),
+        encoding="utf-8",
+    )
+    assert stage3_complete(sandbox, scope) is False
+
+    graph.write_text(
+        json.dumps({"nodes": [{"cid": authored_cid}]}),
+        encoding="utf-8",
+    )
+    assert stage3_complete(sandbox, scope) is True
+
+
+def test_stage3_offline_fallback_rejects_empty_artifact_files(tmp_path: Path) -> None:
+    from pipeline.storyatom.adapter import stage3_complete
+
+    sandbox = tmp_path / "story_atom" / "film"
+    beats = sandbox / "graph" / "beats.json"
+    beats.parent.mkdir(parents=True)
+    beats.write_text('{"beats": []}', encoding="utf-8")
+    assert stage3_complete(sandbox, "film") is False
+
+    beats.write_text('{"beats": [{"cid": "beat_0001"}]}', encoding="utf-8")
+    assert stage3_complete(sandbox, "film") is True
+
+    comic = tmp_path / "story_atom" / "comic"
+    comic_graph = comic / "graph"
+    comic_graph.mkdir(parents=True)
+    pages = comic_graph / "pages.json"
+    panels = comic_graph / "panels.json"
+    pages.write_text('{"pages": []}', encoding="utf-8")
+    panels.write_text('{"panels": []}', encoding="utf-8")
+    assert stage3_complete(comic, "comic") is False
+
+    pages.write_text('{"pages": [{"cid": "page_0001"}]}', encoding="utf-8")
+    panels.write_text('{"panels": [{"cid": "panel_0001"}]}', encoding="utf-8")
+    assert stage3_complete(comic, "comic") is True
 
 
 def test_run_stage_video_invokes_wave_9_only(
@@ -231,6 +333,7 @@ def test_run_stage_video_invokes_wave_9_only(
     (sandbox / "source" / "grid.json").write_text("{}", encoding="utf-8")
     (sandbox / "graph").mkdir(parents=True)
     (sandbox / "graph" / "scenes.json").write_text('{"scenes": []}', encoding="utf-8")
+    (sandbox / "store.db").write_bytes(b"closed-storyatom-checkpoint")
     recorder = _RunRecorder()
     monkeypatch.setattr(subprocess, "run", recorder)
 
@@ -243,7 +346,6 @@ def test_run_stage_video_invokes_wave_9_only(
         '{"nodes": [{"cid": "video_frame_scene_0001_0001", "type": "video"}]}',
         encoding="utf-8",
     )
-    (sandbox / "store.db").write_bytes(b"")
     result = run_stage_video(project, SubprocessStoryAtomEngine())
     assert result.ok is True
     assert result.phases == STAGE_VIDEO_WAVES
@@ -281,7 +383,7 @@ def test_run_stage4_comic_requires_stage3_pages(
     (sandbox / "source" / "grid.json").write_text("{}", encoding="utf-8")
     (sandbox / "graph").mkdir(parents=True)
     (sandbox / "graph" / "scenes.json").write_text('{"scenes": []}', encoding="utf-8")
-    (sandbox / "store.db").write_bytes(b"")
+    (sandbox / "store.db").write_bytes(b"closed-storyatom-checkpoint")
     recorder = _RunRecorder()
     monkeypatch.setattr(subprocess, "run", recorder)
 
@@ -425,3 +527,33 @@ def test_fixture_engine_supports_both_stages_without_subprocess(
     assert packaged.ok is True
     assert packaged.wiki_pdf is not None and packaged.wiki_pdf.is_file()
     assert packaged.wiki_pdf.parent == project / "reports"
+
+
+@pytest.mark.parametrize(
+    ("scope", "required_cids"),
+    [
+        ("trailer", {"cut_0001"}),
+        ("comic", {"page_0001", "panel_0001"}),
+    ],
+)
+def test_fixture_engine_packages_scope_specific_stage3_nodes(
+    tmp_path: Path,
+    scope: str,
+    required_cids: set[str],
+) -> None:
+    from pipeline.storyatom.adapter import stage3_complete
+
+    project = _make_project(tmp_path, scope=scope)
+    engine = FixtureStoryAtomEngine()
+    stage1 = run_stage1(project, engine)
+    assert stage3_complete(stage1.sandbox_dir, scope) is False
+
+    stage3 = run_stage3(project, engine)
+    payload = json.loads(
+        (stage3.sandbox_dir / "graph" / "project_graph.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    cids = {node["cid"] for node in payload["nodes"]}
+    assert required_cids <= cids
+    assert stage3_complete(stage3.sandbox_dir, scope) is True
