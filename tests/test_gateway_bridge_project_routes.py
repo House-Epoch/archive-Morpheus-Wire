@@ -79,6 +79,9 @@ def _deps(
         calls.setdefault("resolved", []).append((owner_user_id, project_id))
         return tmp_path / owner_user_id / project_id
 
+    async def default_hydrate(*args, **kwargs):
+        calls.setdefault("hydrates", []).append((args, kwargs))
+
     async def noop_async(*_args, **_kwargs):
         return None
 
@@ -112,7 +115,7 @@ def _deps(
         resolve_authorized_project_dir=resolve_authorized_project_dir or default_resolve_authorized_project_dir,
         fetch_user_projects_rows=fetch_user_projects_rows or default_fetch_user_projects_rows,
         user_project_dir=lambda owner_user_id, project_id: tmp_path / owner_user_id / project_id,
-        hydrate_project_assets_for_replica=noop_async,
+        hydrate_project_assets_for_replica=default_hydrate,
         build_project_summary_scoped=build_project_summary_scoped or (lambda *_args, **_kwargs: {}),
         touch_user_project_row=touch_user_project_row or default_touch_user_project_row,
         current_gate_for_status=lambda _status: None,
@@ -729,7 +732,7 @@ def test_bridge_list_projects_includes_latest_pipeline_job_health(tmp_path: Path
     }
 
 
-def test_bridge_select_project_starts_runtime_and_marks_opened(tmp_path: Path) -> None:
+def test_bridge_select_project_hydrates_without_starting_runtime(tmp_path: Path) -> None:
     calls: dict[str, Any] = {}
     project_dir = tmp_path / "owner_1" / "project_1"
     project_dir.mkdir(parents=True)
@@ -750,12 +753,37 @@ def test_bridge_select_project_starts_runtime_and_marks_opened(tmp_path: Path) -
         "apiBaseUrl": "/runtime/project_1",
     }
     assert calls["resolved"] == [("owner_1", "project_1")]
-    assert calls["runtime_ensures"] == [
-        ("project_1", project_dir, {"owner_user_id": "owner_1", "force_hydrate": True})
-    ]
+    assert calls.get("runtime_ensures") is None
+    assert calls["hydrates"][0][0][:3] == ("project_1", "owner_1", project_dir)
     assert calls["touches"] == [
         (("owner_1", "project_1"), {"mark_opened": True})
     ]
+
+
+def test_bridge_project_workspace_does_not_start_runtime(tmp_path: Path, monkeypatch) -> None:
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+
+    import web.workspace_snapshot as workspace_snapshot
+
+    monkeypatch.setattr(
+        workspace_snapshot,
+        "build_workspace_snapshot",
+        lambda project_id, project_dir: {"project": {"id": project_id}},
+    )
+
+    deps = _deps(tmp_path, calls)
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_project_workspace(
+            "project_1",
+            object(),
+            deps=deps,
+        )
+    )
+    assert result["project"]["id"] == "project_1"
+    assert calls.get("runtime_ensures") is None
 
 
 def test_bridge_delete_project_cascades_when_project_row_missing(tmp_path: Path) -> None:

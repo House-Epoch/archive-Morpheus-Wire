@@ -1481,8 +1481,20 @@ export const ProjectsAPI = {
 };
 
 export const WorkspaceAPI = {
-  get: async (projectId: string, signal?: AbortSignal): Promise<WorkspaceSnapshot> =>
-    normalizeWorkspace(await fetchApi(`/api/projects/${projectId}/workspace`, { signal })),
+  get: async (projectId: string, signal?: AbortSignal): Promise<WorkspaceSnapshot> => {
+    try {
+      return normalizeWorkspace(
+        await fetchApi(`/bridge/projects/${projectId}/workspace`, { signal }),
+      );
+    } catch (error) {
+      if (signal?.aborted) {
+        throw error;
+      }
+      return normalizeWorkspace(
+        await fetchApi(`/api/projects/${projectId}/workspace`, { signal }),
+      );
+    }
+  },
   diagnostics: (projectId: string): Promise<Record<string, unknown>> =>
     fetchApi(`/api/projects/${projectId}/diagnostics`),
   greenlight: (projectId: string): Promise<Record<string, unknown>> =>
