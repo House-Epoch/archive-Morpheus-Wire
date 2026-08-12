@@ -9,8 +9,15 @@ from web.sidecar_approval_runtime import SidecarApprovalRuntime
 
 
 class FakeProjectsPersistence:
-    def __init__(self) -> None:
+    def __init__(self, approvals: dict[str, str] | None = None) -> None:
         self.calls: list[dict[str, Any]] = []
+        self.approvals = approvals
+
+    async def fetch_user_project_approvals(
+        self, project_id: str
+    ) -> dict[str, str] | None:
+        assert project_id == "project_1"
+        return self.approvals
 
     async def update_user_project_checkpoint_state(
         self,
@@ -75,3 +82,36 @@ async def test_approval_runtime_syncs_checkpoint_state_to_persistence() -> None:
             "current_gate": "timeline",
         }
     ]
+
+
+@pytest.mark.asyncio
+async def test_approval_runtime_replaces_stale_local_approvals_from_durable_row() -> None:
+    saved: list[dict[str, Any]] = []
+    persistence = FakeProjectsPersistence(approvals={})
+
+    state = await _runtime(saved, persistence).refresh_checkpoint_state_from_supabase(
+        "project_1",
+        {
+            "approvals": {
+                "skeletonApprovedAt": "old",
+                "preAssetsApprovedAt": "stale",
+            },
+            "changeRequests": [],
+        },
+    )
+
+    assert state == {"approvals": {}, "changeRequests": []}
+    assert saved == [state]
+
+
+@pytest.mark.asyncio
+async def test_approval_runtime_fails_closed_when_durable_row_is_unavailable() -> None:
+    persistence = FakeProjectsPersistence(approvals=None)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await _runtime([], persistence).refresh_checkpoint_state_from_supabase(
+            "project_1",
+            {"approvals": {"preAssetsApprovedAt": "stale"}},
+        )
+
+    assert exc_info.value.status_code == 503
