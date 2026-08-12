@@ -361,6 +361,35 @@ def test_artifact_progress_uses_story_atom_production_without_v5(tmp_path: Path)
     assert progress["fileCount"] == 2
 
 
+def test_artifact_progress_observes_authored_comic_pages_before_their_stamp(
+    tmp_path: Path,
+) -> None:
+    story_graph = tmp_path / "story_atom" / "sa" / "graph" / "project_graph.json"
+    story_graph.parent.mkdir(parents=True)
+    story_graph.write_text(
+        json.dumps(
+            {
+                "nodes": [
+                    {"cid": "page_0001", "fields": {"number": 1}},
+                    {"cid": "page_0002", "fields": {"number": 2}},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    first_page = tmp_path / "comic" / "pages" / "page_0001.png"
+    first_page.parent.mkdir(parents=True)
+    first_page.write_bytes(b"paid-page")
+
+    progress = worker._artifact_progress(tmp_path, 6)
+
+    assert progress["expected"] == 2
+    assert progress["done"] == 1
+    assert progress["fileCount"] == 1
+    assert progress["bytes"] == len(b"paid-page")
+    assert progress["latestMtimeNs"] == first_page.stat().st_mtime_ns
+
+
 def test_stuck_progress_watchdog_ignores_disabled_phases() -> None:
     watchdog = worker.StuckProgressWatchdog(
         target_phase=1,

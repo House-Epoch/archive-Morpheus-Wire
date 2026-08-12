@@ -255,3 +255,38 @@ def test_failed_attempt_bills_only_storage_backed_outputs() -> None:
     assert units[0]["cost_usd"] == pytest.approx(0.16)
     assert units[0]["provider_reported_cost_usd"] is None
     assert units[0]["estimated_cost_usd"] == pytest.approx(0.16)
+
+
+def test_failed_attempt_recognizes_promoted_story_atom_comic_page() -> None:
+    class StubEconomy(Economy):
+        def __init__(self):
+            pass
+
+        async def select_rows(self, table, *, filters=None, columns=None):
+            assert table == "morpheuswire_token_usage"
+            return [
+                {
+                    "project_id": "project-a",
+                    "provider": "replicate",
+                    "model": "p-image",
+                    "request_kind": "image",
+                    "canonical_cost_usd": 0.25,
+                    "canonical_cost_source": "rate_card_estimate",
+                    "estimated_cost_usd": 0.25,
+                    "metadata": {
+                        "frame_id": "page_0001_page",
+                        "output_asset_path": "frames/composed/page_0001_page_gen.png",
+                    },
+                }
+            ]
+
+        async def list_project_assets(self, project_id):
+            assert project_id == "project-a"
+            return [{"logical_path": "comic/pages/page_0001.png"}]
+
+    units = asyncio.run(
+        StubEconomy().list_durable_usage_unit_costs("usage-1", "project-a")
+    )
+
+    assert len(units) == 1
+    assert units[0]["cost_usd"] == pytest.approx(0.25)

@@ -1842,15 +1842,39 @@ def _artifact_progress(project_dir: Path, target_phase: int) -> dict[str, Any]:
                     for unit in clip_units
                     if story_atom.video_available(unit.cid)
                     and story_atom.unit_is_current(unit, video=True)
-                ) + sum(1 for page_id in page_ids if story_atom.page_available(page_id))
+                )
+                # The page workflow writes the exact authored page path before
+                # its production-state checkpoint.  Observe that bounded path
+                # as an in-flight signal too: if checkpoint persistence is
+                # delayed or fails, a healthy multi-page render must not look
+                # semantically idle and be killed into a duplicate paid run.
+                page_paths = {
+                    page_id: project_dir / "comic" / "pages" / f"{page_id}.png"
+                    for page_id in page_ids
+                    if Path(page_id).name == page_id
+                }
+                done += sum(
+                    1
+                    for page_id in page_ids
+                    if story_atom.page_available(page_id)
+                    or (page_id in page_paths and page_paths[page_id].is_file())
+                )
             state_path = project_dir / "graph" / "production_state.json"
-            latest = state_path.stat().st_mtime_ns if state_path.is_file() else 0
+            observed_files = (
+                [path for path in page_paths.values() if path.is_file()]
+                if target_phase > 5
+                else []
+            )
+            latest = max(
+                [state_path.stat().st_mtime_ns if state_path.is_file() else 0]
+                + [path.stat().st_mtime_ns for path in observed_files]
+            )
             return {
                 "phase": int(target_phase),
                 "done": done,
                 "expected": expected,
                 "fileCount": done,
-                "bytes": 0,
+                "bytes": sum(path.stat().st_size for path in observed_files),
                 "latestMtimeNs": latest,
             }
     except Exception:  # noqa: BLE001 - legacy artifact probing remains available
@@ -2619,6 +2643,35 @@ async def _requeue_transient_supabase_job(
             },
         )
     return True
+
+
+async def _settle_cancelled_job_hold(
+    hold_id: str | None,
+    project_id: str,
+    job_key: str,
+    usage_handle: Any | None,
+) -> None:
+    """Charge only durable output and release the rest of a canceled hold."""
+    resolved_hold = str(hold_id or "").strip()
+    if not resolved_hold:
+        return
+    try:
+        from core.economy_settlement import settle_failed_job
+
+        await settle_failed_job(
+            resolved_hold,
+            f"{project_id}:{job_key}",
+            usage_job_id=(usage_handle.id if usage_handle is not None else None),
+        )
+    except Exception as exc:  # noqa: BLE001 - cancellation must still terminate
+        LOGGER.warning(
+            "economy_cancelled_job_settlement_failed hold=%s project=%s job=%s err=%s",
+            resolved_hold,
+            project_id,
+            job_key,
+            exc,
+            exc_info=True,
+        )
 
 
 class JobProgressState:
@@ -5302,6 +5355,12 @@ async def _run_claimed_job_body(
                 )
             except Exception as _exc:
                 LOGGER.debug("Usage tracker complete_job (cancel pre-spawn) failed: %s", _exc, exc_info=True)
+        await _settle_cancelled_job_hold(
+            economy_hold_id,
+            project_id,
+            job_key,
+            usage_handle,
+        )
         log_event(
             LOGGER,
             logging.WARNING,
@@ -5469,6 +5528,12 @@ async def _run_claimed_job_body(
                         )
                     except Exception as _exc:
                         LOGGER.debug("Usage tracker complete_job (cancel) failed: %s", _exc, exc_info=True)
+                await _settle_cancelled_job_hold(
+                    economy_hold_id,
+                    project_id,
+                    job_key,
+                    usage_handle,
+                )
                 log_event(LOGGER, logging.WARNING, "worker_job_cancelled", project_id=project_id, job_key=job_key)
                 return
             elif current is None:
