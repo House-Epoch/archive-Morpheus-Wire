@@ -455,11 +455,11 @@ async def _checkpoint_page(
     report: WorkflowReport,
 ) -> bool:
     """Make one paid page durable before another provider call can begin."""
-    if not _record(sa, report):
-        detail = "durable page checkpoint failed: production state could not be saved"
-        report.fail(page_id, detail)
-        return False
     try:
+        if not _record(sa, report):
+            detail = "durable page checkpoint failed: production state could not be saved"
+            report.fail(page_id, detail)
+            return False
         from persistence import get_assets_persistence
 
         persistence = get_assets_persistence()

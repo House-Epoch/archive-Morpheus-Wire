@@ -353,9 +353,11 @@ def test_page_checkpoint_failure_stops_before_another_paid_call(
     assert "durable page checkpoint failed" in report.failed[0]["error"]
 
 
+@pytest.mark.parametrize("save_error", [OSError("disk unavailable"), TypeError("bad state")])
 def test_page_checkpoint_save_failure_stops_before_storage_and_another_paid_call(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    save_error: Exception,
 ) -> None:
     class DurableAssets:
         def __init__(self) -> None:
@@ -373,7 +375,7 @@ def test_page_checkpoint_save_failure_stops_before_storage_and_another_paid_call
     monkeypatch.setattr(persistence, "get_assets_persistence", lambda: durable)
 
     def fail_save(_self: StoryAtomGraph) -> Path:
-        raise OSError("disk unavailable")
+        raise save_error
 
     monkeypatch.setattr(StoryAtomGraph, "save_production", fail_save)
     project = _project(
@@ -407,10 +409,8 @@ def test_page_checkpoint_save_failure_stops_before_storage_and_another_paid_call
 
     assert len(handler.calls) == 1
     assert durable.synced == []
-    assert report.failed[0] == {
-        "id": "page_0001",
-        "error": "durable page checkpoint failed: production state could not be saved",
-    }
+    assert report.failed[0]["id"] == "page_0001"
+    assert "durable page checkpoint failed" in report.failed[0]["error"]
 
 
 def test_already_rendered_units_are_not_repriced(tmp_path: Path) -> None:
