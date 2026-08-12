@@ -310,6 +310,51 @@ def test_active_story_atom_rejects_a_stale_script_gate_skip(
     assert authorized == []
 
 
+def test_active_story_atom_refreshes_durable_approvals_before_gate_validation(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    project_dir, _empty_v5 = _story_atom_comic_with_empty_v5(tmp_path)
+    refreshed: list[dict[str, object]] = []
+
+    async def _refresh(
+        _project_id: str, state: dict[str, object]
+    ) -> dict[str, object]:
+        refreshed.append(state)
+        return {"approvals": {"skeletonApprovedAt": "durable"}}
+
+    monkeypatch.setattr(server, "_assert_project", lambda _pid: project_dir)
+    monkeypatch.setattr(
+        server,
+        "_workspace_state",
+        lambda: {
+            "approvals": {
+                "skeletonApprovedAt": "old",
+                "preAssetsApprovedAt": "stale",
+            }
+        },
+    )
+    monkeypatch.setattr(server, "_queue_execution_enabled", lambda: True)
+    monkeypatch.setattr(server, "_refresh_checkpoint_state_from_supabase", _refresh)
+
+    with pytest.raises(server.HTTPException) as caught:
+        asyncio.run(server._continue_workflow_gate(project_dir.name, "script"))
+
+    assert caught.value.status_code == 409
+    assert caught.value.detail["missing_approval_keys"] == [
+        "preAssetsApprovedAt",
+        "referencesApprovedAt",
+    ]
+    assert refreshed == [
+        {
+            "approvals": {
+                "skeletonApprovedAt": "old",
+                "preAssetsApprovedAt": "stale",
+            }
+        }
+    ]
+
+
 def test_active_story_atom_treats_corrupt_approval_state_as_unapproved(
     tmp_path: Path,
     monkeypatch,

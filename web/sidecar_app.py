@@ -2405,6 +2405,9 @@ _missing_prior_approval_keys = _approval_runtime.missing_prior_approval_keys
 _approval_keys_to_revoke = _approval_runtime.approval_keys_to_revoke
 _target_phase_threshold_for_gate_revoke = _approval_runtime.target_phase_threshold_for_gate_revoke
 _apply_gate_approval = _approval_runtime.apply_gate_approval
+_refresh_checkpoint_state_from_supabase = (
+    _approval_runtime.refresh_checkpoint_state_from_supabase
+)
 _sync_checkpoint_state_to_supabase = _approval_runtime.sync_checkpoint_state_to_supabase
 
 _CANONICAL_APPROVAL_GATE_BY_KEY = {
@@ -2623,6 +2626,8 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
     from pipeline.storyatom.graph_handle import open_story_atom_graph
 
     if open_story_atom_graph(project_dir).ready:
+        if _queue_execution_enabled():
+            state = await _refresh_checkpoint_state_from_supabase(project_id, state)
         stored_approvals = state.get("approvals")
         missing_prior = _missing_prior_approval_keys(
             gate,
