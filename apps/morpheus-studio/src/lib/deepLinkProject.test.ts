@@ -64,4 +64,23 @@ describe('openDeepLinkedProject', () => {
     expect(selectProject).not.toHaveBeenCalled();
     expect(openProjectView).not.toHaveBeenCalled();
   });
+
+  it('does not mutate view state after reconciliation is cancelled', async () => {
+    const selectProject = vi.fn();
+    const openProjectView = vi.fn();
+
+    const opened = await openDeepLinkedProject({
+      target,
+      currentProjectId: target.id,
+      backendProjectId: target.id,
+      bindProject: vi.fn(),
+      selectProject,
+      openProjectView,
+      isCancelled: () => true,
+    });
+
+    expect(opened).toBe(false);
+    expect(selectProject).not.toHaveBeenCalled();
+    expect(openProjectView).not.toHaveBeenCalled();
+  });
 });

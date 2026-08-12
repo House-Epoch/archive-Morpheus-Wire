@@ -29,7 +29,7 @@ export async function openDeepLinkedProject<T extends DeepLinkProjectTarget>({
   openProjectView,
   isCancelled,
 }: OpenDeepLinkedProjectOptions<T>): Promise<boolean> {
-  if (!target) {
+  if (!target || isCancelled()) {
     return false;
   }
 
@@ -40,6 +40,9 @@ export async function openDeepLinkedProject<T extends DeepLinkProjectTarget>({
     }
   }
 
+  if (isCancelled()) {
+    return false;
+  }
   if (target.id !== currentProjectId) {
     selectProject(target);
   }
