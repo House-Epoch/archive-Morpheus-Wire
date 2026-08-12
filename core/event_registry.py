@@ -44,6 +44,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "asset_index_overlay_self_heal_check",
     "asset_index_overlay_self_heal_completed",
     "asset_index_overlay_self_heal_no_persistence",
+    "asset_index_overlay_timeout",
     "asset_index_production_state_summary",
     "asset_index_production_state_sync_failed",
     # NarrativeGraphV5 re-validation after the overlay stamps storage paths.
@@ -161,7 +162,11 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     # claimed success without delivering what it exists to deliver. Catch-up
     # used to read it as "target already covered" and idle there forever, with
     # no job, no gate and no failed row for the Studio to offer a retry against.
+    "pipeline_catchup_timeout",
     "pipeline_completion_did_not_satisfy_gate",
+    "project_workers_read_timeout",
+    "proxy_runtime_http_upstream_timeout",
+    "proxy_runtime_timeout_recycle_failed",
     "graph_snapshot_sync_failed",
     "handler_model_http_retry_exhausted",
     "handler_model_retries_exhausted",
