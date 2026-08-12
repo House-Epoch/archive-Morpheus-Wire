@@ -55,6 +55,7 @@ def test_large_storage_object_uses_tus_chunks(monkeypatch) -> None:
             )
         assert request.method == "PATCH"
         assert request.url.path == "/storage/v1/upload/resumable/upload-1"
+        assert request.headers["x-upsert"] == "true"
         offset = int(request.headers["upload-offset"])
         offsets.append(offset)
         assert offset == len(uploaded)
@@ -80,6 +81,47 @@ def test_large_storage_object_uses_tus_chunks(monkeypatch) -> None:
     assert bytes(uploaded) == b"0123456789abc"
 
 
+def test_tus_upsert_replaces_an_existing_object(monkeypatch) -> None:
+    """The final PATCH, not just creation, must carry Supabase's upsert intent."""
+    monkeypatch.setattr(assets_core, "_RESUMABLE_UPLOAD_THRESHOLD_BYTES", 5)
+    monkeypatch.setattr(assets_core, "_TUS_CHUNK_SIZE_BYTES", 6)
+    uploaded = bytearray()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            assert request.headers["x-upsert"] == "true"
+            return httpx.Response(
+                201,
+                headers={"Location": "/storage/v1/upload/resumable/existing-object"},
+                request=request,
+            )
+        assert request.method == "PATCH"
+        # This is the hosted Storage behavior seen when retrying an export
+        # whose PDF already exists: finalization conflicts unless the PATCH
+        # repeats the upsert header configured at TUS creation.
+        if request.headers.get("x-upsert") != "true":
+            return httpx.Response(409, text="The resource already exists", request=request)
+        uploaded.extend(request.content)
+        return httpx.Response(
+            204,
+            headers={"Upload-Offset": str(len(uploaded))},
+            request=request,
+        )
+
+    client = _client(handler)
+    asyncio.run(
+        client._upload_storage_object(
+            "project-assets",
+            "comic/export/existing.pdf",
+            b"existing-pdf",
+            content_type="application/pdf",
+        )
+    )
+    asyncio.run(client.aclose())
+
+    assert bytes(uploaded) == b"existing-pdf"
+
+
 def test_tus_recovers_committed_chunk_after_lost_response(monkeypatch) -> None:
     monkeypatch.setattr(assets_core, "_RESUMABLE_UPLOAD_THRESHOLD_BYTES", 5)
     monkeypatch.setattr(assets_core, "_TUS_CHUNK_SIZE_BYTES", 6)
@@ -95,6 +137,7 @@ def test_tus_recovers_committed_chunk_after_lost_response(monkeypatch) -> None:
                 request=request,
             )
         if request.method == "HEAD":
+            assert request.headers["x-upsert"] == "true"
             return httpx.Response(
                 200,
                 headers={"Upload-Offset": str(len(uploaded))},
@@ -150,6 +193,7 @@ def test_tus_retries_chunk_when_head_reports_no_progress(monkeypatch) -> None:
                 request=request,
             )
         if request.method == "HEAD":
+            assert request.headers["x-upsert"] == "true"
             assert not uploaded
             return httpx.Response(200, headers={"Upload-Offset": "0"}, request=request)
         patch_attempts += 1
