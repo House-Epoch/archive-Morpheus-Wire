@@ -80,6 +80,39 @@ describe('getWorkerDisplayState with an unavailable status poll', () => {
     expect(state.primaryWorker?.id).toBe('job-42');
   });
 
+  it('suppresses a stale reference failure after durable artifacts open review', () => {
+    const staleReferenceFailure: WorkerStatus = {
+      id: 'reference_build',
+      name: 'Entity Reference Rendering',
+      status: 'error',
+      progress: 100,
+      message: 'The old reference attempt failed.',
+      targetPhase: 4,
+      subProgress: {
+        kind: 'failure',
+        retryable: true,
+        lastFailureMessage: 'The old reference attempt failed.',
+      },
+    };
+    const completedOutline: WorkerStatus = {
+      id: 'atom_outline',
+      name: 'Atom Outline',
+      status: 'complete',
+      progress: 100,
+      message: 'Pipeline job completed',
+      targetPhase: 1,
+    };
+
+    const state = getWorkerDisplayState(
+      project('reference_review', 58),
+      [staleReferenceFailure, completedOutline],
+    );
+
+    expect(state.displayWorkers).toEqual([completedOutline]);
+    expect(state.errorWorkers).toHaveLength(0);
+    expect(state.showAsActive).toBe(false);
+  });
+
   it('still reports a blocked pipeline ledger as a failure', () => {
     const blocked: PipelineBlockedRecord = {
       phase: 5,
