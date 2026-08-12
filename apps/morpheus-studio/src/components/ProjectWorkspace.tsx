@@ -765,6 +765,30 @@ export function ProjectWorkspace() {
     loadAttempt > 1
       ? `Still opening ${displayName}.`
       : 'Getting your project ready.';
+  const showLegacyTakeover = Boolean(currentProject?.legacyTakeoverAvailable);
+  const startLegacyTakeover = async () => {
+    if (!currentProject?.id) return;
+    try {
+      await API.skeleton.generate(currentProject.id);
+      const snapshot = await API.workspace.get(currentProject.id);
+      hydrateWorkspace(snapshot);
+    } catch (error) {
+      showFullErrorToast(
+        error instanceof Error ? error.message : 'Could not start Story Atom takeover.',
+      );
+    }
+  };
+  const legacyTakeoverBanner = showLegacyTakeover ? (
+    <div className="legacy-takeover-banner" data-testid="legacy-takeover-banner" role="status">
+      <p>
+        This project is a sealed v5 snapshot — readable, not writable. Start a free Story Atom
+        outline to take it over. You will not be charged.
+      </p>
+      <button type="button" className="legacy-takeover-banner-action" onClick={() => void startLegacyTakeover()}>
+        Start free takeover
+      </button>
+    </div>
+  ) : null;
 
   // Hold the full-bleed brand splash until the first workspace snapshot
   // hydrates. Mounting DetailPanel/AgentChat/TimelineBar mid-hydrate showed
@@ -791,6 +815,7 @@ export function ProjectWorkspace() {
   if (isMobile) {
     return (
       <div className="project-workspace-mobile" data-testid="project-workspace-mobile">
+        {legacyTakeoverBanner}
         {mobileView === 'chat' ? <MobileAgentChat /> : <MobileDetailView />}
         {isTimelineTrayOpen && (
           showsComicPageStrip(currentProject?.projectScopes)
@@ -804,6 +829,7 @@ export function ProjectWorkspace() {
   // Desktop Layout
   return (
     <div className="project-workspace-shell" data-testid="project-workspace-shell">
+      {legacyTakeoverBanner}
       <div className="project-workspace" data-testid="project-workspace">
         <div className="workspace-main">
           <DetailPanel />
