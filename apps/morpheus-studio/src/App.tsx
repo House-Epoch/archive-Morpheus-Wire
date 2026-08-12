@@ -81,7 +81,9 @@ import {
   registerAuthFailure,
 } from './lib/authSecurity';
 import { emitTabEvent, onTabEvent } from './lib/tabSync';
+import { deepLinkProjectView, openDeepLinkedProject } from './lib/deepLinkProject';
 import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, AuthViewerState, UserProfile } from './types/auth';
+import type { Project } from './types';
 import './App.css';
 import './components/Compliance.css';
 
@@ -309,6 +311,22 @@ function readProjectIdFromLocation(): string | null {
   return projectId || null;
 }
 
+function clearProjectIdFromLocation() {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has('project')) {
+    return;
+  }
+  url.searchParams.delete('project');
+  window.history.replaceState(
+    window.history.state,
+    document.title,
+    `${url.pathname}${url.search}${url.hash}`,
+  );
+}
+
 function readTrialInviteFromLocation(): { email: string; token: string } | null {
   if (typeof window === 'undefined') {
     return null;
@@ -481,15 +499,21 @@ function StudioRuntime({
               setProjects([target, ...reconciledProjects]);
             }
           }
-          if (target && target.id !== currentProjectId) {
-            const bound = await bridgeService.selectProject(target.id).catch(() => null);
-            if (cancelled) {
-              return;
-            }
-            if (bound) {
-              selectProject(target);
-              return;
-            }
+          const opened = await openDeepLinkedProject<Project>({
+            target,
+            currentProjectId,
+            backendProjectId: backendState?.currentProjectId || null,
+            bindProject: (projectId) => bridgeService.selectProject(projectId).catch(() => null),
+            selectProject,
+            consumeProjectLink: clearProjectIdFromLocation,
+            openTargetView: (project) => setCurrentView(deepLinkProjectView(project.status)),
+            isCancelled: () => cancelled,
+          });
+          if (cancelled) {
+            return;
+          }
+          if (opened) {
+            return;
           }
           // Unknown id (deleted project, foreign link) or select failed —
           // fall through to the normal flow rather than dead-ending.

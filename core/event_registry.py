@@ -301,6 +301,8 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     # the Studio keeps showing "in progress" with no error and no retry.
     "worker_project_listing_contract_failed",
     "supabase_readiness_probe_unreachable",
+    "supabase_resumable_upload_completed",
+    "supabase_resumable_upload_started",
     "supabase_request",
     "supabase_request_failed",
     "supabase_request_pool_exhausted",

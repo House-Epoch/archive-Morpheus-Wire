@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
 import logging
@@ -57,6 +58,14 @@ _HYDRATE_LOCKS_TTL_SECONDS = 120.0
 _ASSET_MIRROR_MAX_ATTEMPTS = 2
 _ASSET_MIRROR_BACKOFF_BASE_SECONDS = 1.0
 _ASSET_MIRROR_BACKOFF_MAX_SECONDS = 10.0
+
+# Supabase recommends its TUS route for files larger than 6 MiB. More
+# importantly, hosted Storage enforces a separate standard-upload ceiling;
+# a 17-page comic ZIP crossed it and failed with EntityTooLarge after every
+# page had rendered. TUS chunks must be exactly 6 MiB except for the tail.
+_RESUMABLE_UPLOAD_THRESHOLD_BYTES = 6 * 1024 * 1024
+_TUS_CHUNK_SIZE_BYTES = 6 * 1024 * 1024
+_TUS_VERSION = "1.0.0"
 ASSET_SCAFFOLD_KINDS = (
     "source_file",
     "creative_output",
@@ -838,6 +847,15 @@ class Assets(Economy):
                 f"_upload_storage_object refusing empty content for "
                 f"{bucket}/{object_path}"
             )
+        if len(content) > _RESUMABLE_UPLOAD_THRESHOLD_BYTES:
+            await self._upload_storage_object_resumable(
+                bucket,
+                object_path,
+                content,
+                content_type=content_type,
+                cache_control=cache_control,
+            )
+            return
         encoded = quote(object_path, safe="/")
         await self._request(
             "PUT",
@@ -850,6 +868,139 @@ class Assets(Economy):
                 }
             ),
             content=content,
+        )
+
+    @staticmethod
+    def _tus_upload_metadata(**values: str) -> str:
+        return ",".join(
+            f"{key} {base64.b64encode(str(value).encode('utf-8')).decode('ascii')}"
+            for key, value in values.items()
+        )
+
+    async def _upload_storage_object_resumable(
+        self,
+        bucket: str,
+        object_path: str,
+        content: bytes,
+        *,
+        content_type: str,
+        cache_control: str,
+    ) -> None:
+        """Upload one large object through Supabase Storage's TUS protocol.
+
+        A lost PATCH response is ambiguous: the server may already have
+        committed that chunk. If the automatic request retry receives a 409,
+        or transport retries are exhausted, HEAD the upload URL and continue
+        from the server's authoritative offset instead of duplicating bytes.
+        """
+        metadata = self._tus_upload_metadata(
+            bucketName=bucket,
+            objectName=object_path,
+            contentType=content_type or "application/octet-stream",
+            cacheControl=cache_control,
+        )
+        created = await self._request(
+            "POST",
+            "/storage/v1/upload/resumable",
+            headers=self._headers(
+                {
+                    "Tus-Resumable": _TUS_VERSION,
+                    "Upload-Length": str(len(content)),
+                    "Upload-Metadata": metadata,
+                    "x-upsert": "true",
+                }
+            ),
+            content=b"",
+        )
+        location = str(created.headers.get("location") or "").strip()
+        if not location:
+            raise RuntimeError(
+                "Supabase resumable upload created no Location header for "
+                f"{bucket}/{object_path}"
+            )
+        parsed = urlsplit(location)
+        upload_path = urlunsplit(("", "", parsed.path, parsed.query, ""))
+        if not upload_path.startswith("/storage/v1/upload/resumable/"):
+            raise RuntimeError(
+                "Supabase resumable upload returned an unexpected Location for "
+                f"{bucket}/{object_path}"
+            )
+
+        log_event(
+            LOGGER,
+            logging.INFO,
+            "supabase_resumable_upload_started",
+            bucket=bucket,
+            object_path=object_path,
+            byte_size=len(content),
+        )
+        offset = 0
+        recoveries_without_progress = 0
+        while offset < len(content):
+            chunk = content[offset : offset + _TUS_CHUNK_SIZE_BYTES]
+            expected_offset = offset + len(chunk)
+            try:
+                response = await self._request(
+                    "PATCH",
+                    upload_path,
+                    headers=self._headers(
+                        {
+                            "Tus-Resumable": _TUS_VERSION,
+                            "Upload-Offset": str(offset),
+                            "Content-Type": "application/offset+octet-stream",
+                        }
+                    ),
+                    content=chunk,
+                )
+            except (RuntimeError, SupabaseRequestError):
+                # The server may have committed the chunk before the response
+                # was lost. TUS HEAD is the only safe retry authority.
+                head = await self._request(
+                    "HEAD",
+                    upload_path,
+                    headers=self._headers({"Tus-Resumable": _TUS_VERSION}),
+                    suppress_error_log=True,
+                )
+                remote_offset_text = str(head.headers.get("upload-offset") or "").strip()
+                try:
+                    remote_offset = int(remote_offset_text)
+                except ValueError:
+                    remote_offset = -1
+                if offset < remote_offset <= expected_offset:
+                    offset = remote_offset
+                    recoveries_without_progress = 0
+                    continue
+                if remote_offset == offset and recoveries_without_progress < 1:
+                    # The failed PATCH never reached Storage. One more bounded
+                    # pass through the normal request retry policy is safe at
+                    # the unchanged authoritative offset.
+                    recoveries_without_progress += 1
+                    continue
+                raise
+
+            next_offset_text = str(response.headers.get("upload-offset") or "").strip()
+            try:
+                next_offset = int(next_offset_text)
+            except ValueError as exc:
+                raise RuntimeError(
+                    "Supabase resumable upload PATCH returned no valid Upload-Offset for "
+                    f"{bucket}/{object_path}"
+                ) from exc
+            if next_offset != expected_offset:
+                raise RuntimeError(
+                    "Supabase resumable upload offset mismatch for "
+                    f"{bucket}/{object_path}: expected {expected_offset}, got {next_offset}"
+                )
+            offset = next_offset
+            recoveries_without_progress = 0
+
+        log_event(
+            LOGGER,
+            logging.INFO,
+            "supabase_resumable_upload_completed",
+            bucket=bucket,
+            object_path=object_path,
+            byte_size=len(content),
         )
 
     async def _verify_upload_cache_control(
