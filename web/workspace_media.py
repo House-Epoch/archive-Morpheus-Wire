@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 import re
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +18,64 @@ from media.paths import (
 from web.workspace_assets import project_file_url as _project_file_url
 from web.workspace_assets import project_thumbnail_url as _project_thumbnail_url
 from web.workspace_utils import _safe_float, _safe_int
+
+logger = logging.getLogger(__name__)
+
+
+def _story_atom_media_index(project_dir: Path) -> dict[str, dict[str, str]]:
+    """Story Atom cid → the picture and clip Morpheus recorded for it.
+
+    These resolvers find media by naming convention from the frame id, which
+    works whenever the renderer that drew the file used the same id. The older
+    media runtime did not: it named its output after its own frame id, so a
+    shot the graph calls ``frame_scene_0001_0001`` is on disk as
+    ``frame_beat_scene_0001_01_frame_scene_0001_0001_gen.png``. No candidate
+    matched, so 34 rendered frames and their clips all reported as missing.
+
+    The production overlay holds the true path for each cid, so it answers when
+    convention comes up empty. Cached on the overlay file's mtime — it would
+    otherwise be re-read once per frame, and it changes whenever a render
+    stamps it.
+    """
+    state_path = project_dir / "graph" / "production_state.json"
+    try:
+        stamp = state_path.stat().st_mtime_ns
+    except OSError:
+        return {}
+    return _story_atom_media_index_cached(str(project_dir), stamp)
+
+
+@lru_cache(maxsize=8)
+def _story_atom_media_index_cached(project_dir: str, _mtime: int) -> dict[str, dict[str, str]]:
+    try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        sa = open_story_atom_graph(Path(project_dir))
+        if not sa.ready:
+            return {}
+        index: dict[str, dict[str, str]] = {}
+        for picture in sa.pictures():
+            entry: dict[str, str] = {}
+            image_rel = sa.image_artifact(picture.cid)
+            if image_rel:
+                entry["image"] = image_rel
+            video_rel = sa.video_artifact(picture.cid)
+            if video_rel:
+                entry["video"] = video_rel
+            if entry:
+                index[picture.cid] = entry
+        return index
+    except Exception:  # noqa: BLE001 - a missing overlay must not blank the tab
+        logger.warning("story_atom_media_index_failed dir=%s", project_dir, exc_info=True)
+        return {}
+
+
+def _story_atom_media_rel(project_dir: Path, frame_id: str, kind: str) -> str | None:
+    """The recorded path for this shot, when the file is really there."""
+    rel = (_story_atom_media_index(project_dir).get(str(frame_id)) or {}).get(kind)
+    if rel and (project_dir / rel).is_file():
+        return rel
+    return None
 
 
 def _manifest_frame_map(manifest: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -96,6 +156,10 @@ def _resolve_frame_image_rel(
     )
     if result is not None:
         return result
+    # Drawn under a different id than the graph uses for it.
+    recorded = _story_atom_media_rel(project_dir, frame_id, "image")
+    if recorded is not None:
+        return recorded
     # Local file absent and no composed_image_path in graph. If we know the
     # frame reached Supabase Storage (storage_object_path is set), return the
     # canonical rel-path so _project_file_url builds a URL that the server's
@@ -148,6 +212,9 @@ def _resolve_frame_video_rel(
     )
     if result is not None:
         return result
+    recorded = _story_atom_media_rel(project_dir, frame_id, "video")
+    if recorded is not None:
+        return recorded
     if storage_object_path:
         return frame_video_path_for_storage(frame_id, storage_object_path)
     return None

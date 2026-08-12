@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from pipeline.ensemble.media_runtime import EnsembleMediaRuntime
+from pipeline.graph.v5.models import stamp_content_hash
 from pipeline.ensemble.spend import (
     SpendAuthorizationError,
     authorization_database_row,
@@ -40,6 +41,80 @@ def test_frame_plan_hash_ignores_generated_media_but_tracks_authored_beats(built
     changed = graph.model_copy(deep=True)
     changed.beats[0].initial_action = changed.beats[0].initial_action + " Authored change."
     assert build_spend_plan(changed, "frames").plan_hash != original.plan_hash
+
+
+def test_rendering_a_crowd_plate_does_not_reopen_an_approved_plan(built_pipeline) -> None:
+    """The crowd base plate is generated media, so it must not move any hash.
+
+    A crowd has no states to hold a reference, so the reference render stamps
+    the plate on ``CastNode.base_reference_artifact_id`` -- inside ``cast``,
+    which is an input to *every* paid stage. When it counted, rendering
+    references silently invalidated the frames and clips authorizations the
+    user had already given, and they were asked to approve the same authored
+    content twice.
+    """
+    graph = built_pipeline._graph()
+    assert graph.cast, "fixture must carry cast for this guard to mean anything"
+
+    plated = graph.model_copy(deep=True)
+    plated.cast[0].base_reference_artifact_id = "cast/composites/crowd_plate.png"
+
+    for stage in ("references", "frames", "clips"):
+        assert (
+            build_spend_plan(plated, stage).plan_hash
+            == build_spend_plan(graph, stage).plan_hash
+        ), f"stamping a crowd plate reopened the approved {stage} plan"
+
+    assert (
+        stamp_content_hash(plated).authoring_hash
+        == stamp_content_hash(graph).authoring_hash
+    )
+
+
+def test_cast_renders_are_priced_where_the_renderer_actually_finds_them() -> None:
+    """Pricing must walk the same collection the renderer walks.
+
+    `render_references` draws a base plate, a plate per age, and every state
+    under each age — reading `graph.ages[].states`. Pricing read `cast.states`,
+    the flat legacy list, so on a graph whose states hang off the ages (where
+    the model says they belong) the entire cast rendered as paid work that was
+    never in the authorized plan. Measured on a one-cast project: 8 items
+    priced, 13 rendered.
+    """
+    from pipeline.graph.v5.models import (
+        CastAgeNode,
+        CastNode,
+        EntityState,
+        NarrativeGraphV5,
+        ProjectNode,
+    )
+    from pipeline.ensemble.spend import _expected
+
+    graph = NarrativeGraphV5(
+        project=ProjectNode(project_id="p", title="t"),
+        cast=[CastNode(cast_id="cast_lira", name="Lira", age_ids=["age_adult"])],
+        ages=[
+            CastAgeNode(
+                age_id="age_adult",
+                cast_id="cast_lira",
+                label="adult",
+                states=[
+                    EntityState(state_id="state_wet", age_id="age_adult", label="wet"),
+                    EntityState(state_id="state_dry", age_id="age_adult", label="dry"),
+                ],
+            )
+        ],
+    )
+
+    priced = _expected(graph, "references", multi_frame_r2v_verified=False)
+
+    assert "cast:cast_lira:base" in priced, "the base plate is rendered and must be priced"
+    assert "cast:cast_lira:age_adult:age" in priced, "the age plate is rendered too"
+    assert "cast:cast_lira:age_adult:state_wet" in priced
+    assert "cast:cast_lira:age_adult:state_dry" in priced
+    # Nothing is priced twice — a state reachable both flat and via its age is
+    # one render, so it is one line on the bill.
+    assert len(priced) == len(set(priced))
 
 
 def test_job_hold_ceiling_uses_the_full_media_plan(built_pipeline) -> None:

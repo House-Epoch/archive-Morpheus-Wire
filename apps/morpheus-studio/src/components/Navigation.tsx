@@ -116,6 +116,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     currentProject,
     selectProject,
     hydrateWorkspace,
+    addMessage,
     setIsExportWizardOpen,
     activeTab,
     timelineFrames,
@@ -343,6 +344,25 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     try {
       const snapshot = await API.workflow.approve(currentProject.id, continueGate);
       hydrateWorkspace(snapshot);
+      if (continueGate === 'skeleton') {
+        // Approving the outline opens the reference-upload window, and that
+        // window is easy to walk straight past — the next gate looks like more
+        // waiting rather than the one moment your own images can still lead the
+        // render. Say so in chat, where the user is already looking.
+        //
+        // Tagged to `entity_review` because that is the gate the project just
+        // moved to, which is what keeps the note on screen: `setMessages`
+        // preserves system checkpoints only while their gate is the active one.
+        addMessage({
+          role: 'system',
+          content: 'Now is the time to upload references if you have them.',
+          checkpoint: {
+            gate: 'entity_review',
+            actions: [],
+            projectId: currentProject.id,
+          },
+        });
+      }
     } catch (error) {
       console.error(`Failed to continue ${continueGate}:`, error);
       const message = errorMessageFromUnknown(error, 'Failed to continue the pipeline.');

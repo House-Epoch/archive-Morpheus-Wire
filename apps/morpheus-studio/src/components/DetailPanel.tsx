@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API, { preloadMediaWindow } from '../services/api';
+import { FrameAtomDetails } from './FrameAtomDetails';
 import { MediaImage } from './MediaImage';
 import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 import { OutlineReview } from './OutlineReview';
@@ -2467,8 +2468,18 @@ export function DetailPanel() {
                           <span className="storyboard-panel-sequence">#{frame.sequence}</span>
                           <span className="storyboard-panel-shot">{shotLabel}</span>
                         </div>
-                        <p className="storyboard-panel-copy">{promptView ? promptText : frame.description}</p>
-                        {promptView && frame.locationId ? <span className="storyboard-panel-context">{frame.locationId}</span> : null}
+                        {promptView ? (
+                          // The whole authored node, not the one line that used
+                          // to be here. When a frame comes back wrong, the
+                          // reason is in these fields.
+                          <FrameAtomDetails
+                            atom={frame.storyAtom}
+                            fallbackText={promptText}
+                            label={`frame ${frame.sequence} details`}
+                          />
+                        ) : (
+                          <p className="storyboard-panel-copy">{frame.description}</p>
+                        )}
                       </div>
                     )}
                     {frameImageUrl && !promptView && (

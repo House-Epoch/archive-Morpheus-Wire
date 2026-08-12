@@ -10,11 +10,6 @@ from typing import Any, Literal
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from pipeline.ensemble.media_plan import (
-    comic_render_scope_active,
-    frame_render_scope_active,
-    video_render_scope_active,
-)
 from pipeline.ensemble.spend import (
     SpendAuthorizationError,
     authorization_database_row,
@@ -25,6 +20,7 @@ from pipeline.ensemble.spend import (
     persist_spend_plan,
     record_gate_spend_approval,
     spend_authorization_rel_path,
+    stage_spend_required,
 )
 from pipeline.graph.v5.models import NarrativeGraphV5
 
@@ -107,16 +103,20 @@ async def _publish_spend_records(
             ) from _upload_error
 
 
-def _graph(project_dir: Path) -> NarrativeGraphV5:
+def _graph(project_dir: Path) -> NarrativeGraphV5 | None:
     path = project_dir / "graph" / "narrative_graph.v5.json"
     try:
         return NarrativeGraphV5.model_validate_json(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise HTTPException(status_code=409, detail="A valid graph-v5 is required") from exc
+    except (OSError, ValueError):
+        # Story Atom is attempted by every spend helper before this compatibility
+        # graph is used. Returning None keeps an unreadable translated copy from
+        # blocking a valid authoring graph; the planner still raises if neither
+        # source can price the stage.
+        return None
 
 
 def _dirty_scope(
-    graph: NarrativeGraphV5,
+    graph: NarrativeGraphV5 | None,
     project_dir: Path,
     stage: MediaStage,
     *,
@@ -170,26 +170,15 @@ def create_media_spend_router(deps: MediaSpendRouteDependencies) -> APIRouter:
         project_dir = deps.assert_project(project_id)
         graph = _graph(project_dir)
         try:
-            if stage == "clips" and not video_render_scope_active(graph, project_dir):
-                # Scope mixes with no video deliverable (comic-only) render no
-                # clips: nothing to authorize, not a conflict. An ACTIVE video
-                # scope with an empty clip selection falls through to
-                # build_spend_plan and surfaces as a 409 instead.
-                return {"plan": None, "spendRequired": False}
-            if stage == "pages" and not comic_render_scope_active(graph, project_dir):
-                # Symmetric skip: page renders only exist for comic scopes. An
-                # ACTIVE comic scope with no pageable content still 409s below.
-                return {"plan": None, "spendRequired": False}
-            if stage == "frames" and not frame_render_scope_active(graph, project_dir):
-                # Third symmetric skip, and the one that was missing. A comic
-                # draws each page whole from its authored panel prose, so it
-                # renders no frames and `_expected` returns () for the stage --
-                # which build_spend_plan turns into "frames plan has no payable
-                # items" and this route into a 409. The Studio surfaces that as
-                # a failed Accept, so a comic could never leave Script Approval
-                # no matter how many times it was clicked (live 2026-08-04).
-                # An ACTIVE frame-rendering scope with nothing to price still
-                # 409s below, exactly as the two skips above intend.
+            if not stage_spend_required(
+                graph,
+                stage,
+                multi_frame_r2v_verified=multi_frame_r2v_verified,
+                project_dir=project_dir,
+            ):
+                # Onboarding says this scope does not render the requested lane.
+                # That is a legitimate zero. An active lane with no Story Atom
+                # items raises above instead of being treated as free.
                 return {"plan": None, "spendRequired": False}
             only: tuple[str, ...] | None = None
             if dirty_only:

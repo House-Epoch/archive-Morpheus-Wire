@@ -7,6 +7,13 @@ from core import quotas
 
 
 def test_check_team_quota_allows_when_persistence_disabled(monkeypatch) -> None:
+    """No Supabase means nothing can be billed, so there is no ceiling to hold.
+
+    Deliberately still an allow: the economy gate degrades identically for the
+    same condition, so refusing here would break local dev without protecting
+    any spend. The case that must fail closed is persistence being configured
+    and its lookups failing — covered below.
+    """
     monkeypatch.setattr(quotas, "get_usage_persistence", lambda: None)
 
     decision = asyncio.run(quotas.check_team_quota("team-a"))
@@ -14,6 +21,45 @@ def test_check_team_quota_allows_when_persistence_disabled(monkeypatch) -> None:
     assert decision.allowed is True
     assert decision.reason == "persistence_disabled"
     assert decision.as_dict()["usage"]["jobs_limit"] is None
+
+
+def test_quota_backend_outage_denies_instead_of_granting_unlimited(monkeypatch) -> None:
+    """A transient Supabase error used to read as ``within_quota``.
+
+    The quota lookup returning nothing leaves every ceiling ``None``, which the
+    comparison chain treats as unlimited -- so one database blip handed a team
+    unmetered spend on the paid path.
+    """
+
+    class Flaky:
+        async def rpc(self, name: str, *, payload: dict[str, Any]):
+            raise RuntimeError("supabase unavailable")
+
+    monkeypatch.setattr(quotas, "get_usage_persistence", Flaky)
+    monkeypatch.setenv("MORPHEUSWIRE_ECONOMY_ENABLED", "true")
+    monkeypatch.delenv(quotas.QUOTA_MAINTENANCE_MODE_ENV, raising=False)
+
+    decision = asyncio.run(quotas.check_team_quota("team-a"))
+
+    assert decision.allowed is False
+    assert decision.reason == "team_quota_lookup_failed"
+
+
+def test_maintenance_mode_is_the_explicit_way_to_keep_serving(monkeypatch) -> None:
+    """Serving through an outage stays possible -- but only on purpose."""
+
+    class Flaky:
+        async def rpc(self, name: str, *, payload: dict[str, Any]):
+            raise RuntimeError("supabase unavailable")
+
+    monkeypatch.setattr(quotas, "get_usage_persistence", Flaky)
+    monkeypatch.setenv("MORPHEUSWIRE_ECONOMY_ENABLED", "true")
+    monkeypatch.setenv(quotas.QUOTA_MAINTENANCE_MODE_ENV, "allow")
+
+    decision = asyncio.run(quotas.check_team_quota("team-a"))
+
+    assert decision.allowed is True
+    assert decision.reason == "team_quota_lookup_failed_maintenance_allow"
 
 
 def test_check_team_quota_blocks_and_emits_alerts(monkeypatch) -> None:

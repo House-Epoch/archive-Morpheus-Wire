@@ -19,7 +19,6 @@ import type { CreativityLevel, MediaStyle, ProjectScope, SourceDocument, VisualR
 import { MEDIA_STYLES } from '../types';
 import { PIPELINE_WORKER_NAMES } from '../lib/pipelineDisplay';
 import { PROJECT_SCOPE_OPTIONS, defaultMediaStyleForScope } from '../lib/projectScopes';
-import { getPaymentConfigQuiet } from '../lib/economyApi';
 
 // Name and one line each. The three-bullet lists these cards used to carry
 // were the same idea said twice: nobody reads nine bullets to pick between
@@ -160,26 +159,6 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
   const [frameBudget, setFrameBudget] = useState<'auto' | number>('auto');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  // Balance the wallet must SHOW to start a project — nothing is taken. Shown
-  // next to the submit button so the requirement is visible BEFORE the click.
-  // 0/null hides it.
-  const [openMinimum, setOpenMinimum] = useState<{ credits: number; usd: number } | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    void getPaymentConfigQuiet().then((config) => {
-      if (cancelled) return;
-      // Prefer the current key; fall back to the deprecated alias so a browser
-      // on a cached bundle against a new server still renders the requirement.
-      const credits =
-        Number(config?.project_open_minimum_credits ?? config?.project_open_fee_credits) || 0;
-      const perCredit = Number(config?.usd_per_credit_payg) || 0;
-      setOpenMinimum(credits > 0 ? { credits, usd: credits * perCredit } : null);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
   const uploadedFilesRef = useRef<UploadedFile[]>([]);
 
   useEffect(() => {
@@ -829,17 +808,10 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
           </div>
         )}
 
-        {step === 3 && openMinimum ? (
-          <div
-            className="wizard-open-fee-note"
-            data-testid="onboarding-open-fee"
-            title="We only check your balance. Nothing is charged until you render something."
-          >
-            You need at least{' '}
-            {Math.round(openMinimum.credits).toLocaleString('en-US')} credits
-            {openMinimum.usd > 0 ? ` (about $${openMinimum.usd.toFixed(2)})` : ''} to start. Nothing is charged yet.
-          </div>
-        ) : null}
+        {/* No cost note here. Credits are charged against what the run actually
+            bills, so quoting a figure before anything has run states a number
+            the product cannot stand behind. The wallet balance is in the header
+            and the real charge is reported per operation. */}
         <div className="wizard-actions">
           <button
             type="button"

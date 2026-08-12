@@ -202,6 +202,10 @@ def test_build_storyboard_frames_projects_timeline_status_and_shot_type(tmp_path
         "propIds": [],
         "dialogueIds": [],
         "shotType": "Frame",
+        # The authored Story Atom node travels with the storyboard record,
+        # because the Frames tab renders these and not the timeline ones. This
+        # manifest has no Story Atom graph behind it, so it arrives empty.
+        "storyAtom": {},
         "imageUrl": storyboard[0]["imageUrl"],
         "thumbnailUrl": storyboard[0]["thumbnailUrl"],
         "status": "approved",

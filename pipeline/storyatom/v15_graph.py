@@ -14,6 +14,58 @@ from pathlib import Path
 from typing import Any
 
 
+def find_sandbox_dir(project_dir: Path | str) -> Path | None:
+    """The Story Atom sandbox inside a Morpheus project, if one was intaken.
+
+    Story Atom mints the sandbox id, so it is discovered rather than derived.
+    Defined here, in the pipeline layer, so the worker's success contracts and
+    the web read models resolve it identically — two copies of this rule would
+    eventually disagree about whether a project has a story.
+    """
+    root = Path(project_dir) / "story_atom"
+    if not root.is_dir():
+        return None
+    candidates = [
+        child
+        for child in root.iterdir()
+        if child.is_dir() and (child / "graph" / "project_graph.json").is_file()
+    ]
+    if not candidates:
+        return None
+    return max(
+        candidates,
+        key=lambda path: (path / "graph" / "project_graph.json").stat().st_mtime,
+    )
+
+
+def story_counts(project_dir: Path | str) -> dict[str, int]:
+    """How much story exists for this project, counted off Story Atom.
+
+    The authored counts a success contract should measure. Returns zeros when
+    no sandbox or no readable graph exists, so "no story" and "unreadable" are
+    both safely falsy without pretending to a number.
+    """
+    empty = {"scenes": 0, "cast": 0, "locations": 0, "props": 0, "moments": 0, "nodes": 0}
+    sandbox = find_sandbox_dir(project_dir)
+    if sandbox is None:
+        return empty
+    graph = load_project_graph(sandbox)
+    if not graph:
+        return empty
+
+    def _count(prefix: str) -> int:
+        return len(_nodes_by_prefix(graph, prefix))
+
+    return {
+        "scenes": _count("scene_"),
+        "cast": _count("cast_"),
+        "locations": _count("loc_"),
+        "props": _count("prop_"),
+        "moments": _count("chr_"),
+        "nodes": len(graph.get("nodes") or []),
+    }
+
+
 def is_v15_sandbox(sandbox_dir: Path | str) -> bool:
     root = Path(sandbox_dir)
     return (root / "graph" / "project_graph.json").is_file() or (
@@ -1481,6 +1533,109 @@ def _panel_parent_ids(
                 break
 
     return parent_scene, parent_beat, parent_page, layout
+
+
+def _clean(value: Any) -> str:
+    return str(value or "").strip()
+
+
+def _rows(value: Any) -> list[Any]:
+    return [item for item in value] if isinstance(value, (list, tuple)) else []
+
+
+def project_story_brief(graph: dict[str, Any]) -> dict[str, Any]:
+    """Everything the Outline surface shows, read straight off the SA graph.
+
+    This is a READ, not an authoring pass. Story Atom has already written the
+    synopsis, the narrative spine, the themes, the aesthetic register and the
+    chronicle — and it ships a rehydrated copy of each where the machine ids
+    are replaced by the names a person recognises ("Lira finds sealed brass
+    tube washed up on the shore at dawn"). ``_nodes_by_prefix`` hands back that
+    merged form, so nothing here re-derives prose the vendor already produced.
+
+    The chronicle (``chr_``) rows are the outline items: one readable line per
+    beat of story time, in lane order.
+    """
+    syn = _first(graph, "syn_")
+    aes = _first(graph, "aes_")
+
+    narratives = [
+        {
+            "id": _clean(row.get("cid")),
+            "title": _clean(row.get("title")),
+            "spine": _clean(row.get("spine")),
+            "resolution": _clean(row.get("resolution")),
+        }
+        for row in _nodes_by_prefix(graph, "nar_")
+    ]
+
+    themes = [
+        {
+            "id": _clean(row.get("cid")),
+            "name": _clean(row.get("name")),
+            "statement": _clean(row.get("statement")),
+        }
+        for row in _nodes_by_prefix(graph, "thm_")
+    ]
+
+    items: list[dict[str, Any]] = []
+    for row in _nodes_by_prefix(graph, "chr_"):
+        # The merge keeps the authored value on the key and parks the
+        # rehydrated human form on a `_display` companion, so the readable
+        # sentence ("Lira finds sealed brass tube …") is on ``line_display``
+        # while ``line`` still carries the machine ids. The outline is for a
+        # person, so show the display form and fall back to the raw one.
+        line = _clean(row.get("line_display") or row.get("line"))
+        if not line:
+            # Never drop a chronicle row silently: an id with no readable line
+            # still belongs on the outline, labelled by its id, so a vendor gap
+            # shows up as a visible item rather than a shorter list.
+            line = _clean(row.get("cid")) or "(unnamed moment)"
+        extent = _rows(row.get("extent"))
+        items.append(
+            {
+                "id": _clean(row.get("cid")),
+                "line": line,
+                "lane": _clean(row.get("lane_display") or row.get("lane")),
+                "grain": _clean(row.get("grain")),
+                # Names when the vendor rehydrated them, ids otherwise.
+                "participants": [
+                    _clean(item)
+                    for item in _rows(row.get("participants_display") or row.get("participants"))
+                    if _clean(item)
+                ],
+                "start": extent[0] if extent else None,
+                "end": extent[-1] if extent else None,
+                "order": row.get("lane_seq"),
+            }
+        )
+    items.sort(key=lambda item: (item.get("order") is None, item.get("order") or 0, item["id"]))
+
+    return {
+        "synopsis": {
+            "premise": _clean(syn.get("premise")),
+            "follows": _clean(syn.get("follows")),
+            "turnsOn": _clean(syn.get("turns_on")),
+            "changes": _clean(syn.get("changes")),
+            "costs": _clean(syn.get("costs")),
+            "endsOn": _clean(syn.get("ends_on")),
+        },
+        "counts": {
+            "cast": len(_nodes_by_prefix(graph, "cast_")),
+            "props": len(_nodes_by_prefix(graph, "prop_")),
+            "locations": len(_nodes_by_prefix(graph, "loc_")),
+        },
+        "narratives": narratives,
+        "themes": themes,
+        "aesthetic": {
+            "register": _clean(aes.get("register")),
+            "qualities": [
+                _clean(item.get("name")) if isinstance(item, dict) else _clean(item)
+                for item in _rows(aes.get("qualities"))
+            ],
+        },
+        "items": items,
+    }
 
 
 def project_source_grid(sandbox_dir: Path | str) -> dict[int, str]:

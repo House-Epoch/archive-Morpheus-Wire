@@ -56,6 +56,53 @@ def _project_with(tmp_path: Path, graph: dict[str, Any]) -> Path:
     return tmp_path
 
 
+def _sa_node(cid: str, node_type: str, **fields: Any) -> dict[str, Any]:
+    return {"cid": cid, "type": node_type, "fields": {"cid": cid, **fields}}
+
+
+def _storyatom_project(
+    tmp_path: Path,
+    *,
+    scope: str,
+    scenes: int = 0,
+    moments: int = 0,
+    cast: int = 1,
+    locations: int = 1,
+) -> Path:
+    """A project whose Story Atom sandbox looks the way the vendor leaves it.
+
+    The phase-1 contract measures the AUTHOR now, so its fixtures have to be
+    the author's own artifact. A v5 graph is a derived copy — a fixture built
+    from one could pass while Story Atom had written nothing at all.
+    """
+    sandbox = tmp_path / "story_atom" / "sw_test"
+    (sandbox / "graph").mkdir(parents=True, exist_ok=True)
+
+    nodes: list[dict[str, Any]] = []
+    nodes += [_sa_node(f"scene_{i:04d}", "scene", ordinal=i + 1) for i in range(scenes)]
+    nodes += [
+        _sa_node(f"chr_{i:04d}", "chr", line=f"moment {i}", lane_seq=i + 1)
+        for i in range(moments)
+    ]
+    nodes += [_sa_node(f"cast_{i}", "cast", name=f"Cast {i}") for i in range(cast)]
+    nodes += [_sa_node(f"loc_{i}", "loc", name=f"Place {i}") for i in range(locations)]
+
+    (sandbox / "graph" / "project_graph.json").write_text(
+        json.dumps(
+            {"format": "storyatom.graph/v1.5", "project": "sw_test", "nodes": nodes, "edges": []}
+        ),
+        encoding="utf-8",
+    )
+
+    # Scope is the user's own onboarding answer, never a graph derivative.
+    source = tmp_path / "source_files"
+    source.mkdir(parents=True, exist_ok=True)
+    (source / "onboarding_config.json").write_text(
+        json.dumps({"scope": scope, "projectScopes": [scope]}), encoding="utf-8"
+    )
+    return tmp_path
+
+
 # --------------------------------------------------------------------------
 # The predicate the three readers share
 # --------------------------------------------------------------------------
@@ -88,43 +135,61 @@ def test_an_unknown_scope_keeps_the_scene_shaped_answer() -> None:
 
 
 def test_phase1_contract_accepts_a_trailer_world_without_scenes(tmp_path: Path) -> None:
-    project = _project_with(tmp_path, _stage1_graph("trailer", scenes=False))
+    project = _storyatom_project(tmp_path, scope="trailer", scenes=0)
     assert _phase1_skeleton_success_contract_issues(project) == []
 
 
-def test_phase1_contract_still_fails_a_film_without_scenes(tmp_path: Path) -> None:
-    project = _project_with(tmp_path, _stage1_graph("film", scenes=False))
+def test_phase1_contract_still_fails_a_film_without_a_story(tmp_path: Path) -> None:
+    project = _storyatom_project(tmp_path, scope="film", scenes=0, moments=0)
     assert _phase1_skeleton_success_contract_issues(project) == [
-        "narrative_graph.v5.json has 0 scenes after atom_outline "
-        "(Story Atom stages world/story/enrich/scenes incomplete)"
+        "Story Atom finished with no scenes or moments after atom_outline "
+        "(stages world/story/enrich/scenes incomplete)"
     ]
+
+
+def test_a_film_with_moments_but_no_scene_bags_still_has_a_story(tmp_path: Path) -> None:
+    """Story Atom can land the chronicle before the scene bags are written.
+
+    Counting only scenes reported such a project as having no story at all —
+    which is what put "0 scenes" on a project whose synopsis, cast, locations
+    and five moments were all sitting on the graph.
+    """
+    project = _storyatom_project(tmp_path, scope="film", scenes=0, moments=5)
+    assert _phase1_skeleton_success_contract_issues(project) == []
 
 
 def test_phase1_contract_still_requires_a_trailer_world(tmp_path: Path) -> None:
     # Dropping the scenes requirement must not make the rung unfalsifiable:
     # world/story/enrich is what a trailer's stage 1 actually owes.
-    graph = _stage1_graph("trailer", scenes=False)
-    graph["cast"] = []
-    project = _project_with(tmp_path, graph)
+    project = _storyatom_project(tmp_path, scope="trailer", scenes=0, cast=0)
     assert _phase1_skeleton_success_contract_issues(project) == [
         "atom_outline missing cast after Story Atom enrich"
     ]
 
-    graph = _stage1_graph("trailer", scenes=False)
-    graph["locations"] = []
-    project = _project_with(tmp_path / "b", graph)
+    project = _storyatom_project(tmp_path / "b", scope="trailer", scenes=0, locations=0)
     assert _phase1_skeleton_success_contract_issues(project) == [
         "atom_outline missing locations after Story Atom world/enrich"
     ]
 
 
-def test_phase1_contract_falls_back_to_onboarding_scope(tmp_path: Path) -> None:
-    # Graphs written before ProjectNode.scope existed carry no scalar; the
-    # onboarding declaration is the fallback, not "film by default".
-    graph = _stage1_graph("trailer", scenes=False)
-    graph["project"].pop("scope")
-    project = _project_with(tmp_path, graph)
-    (project / "source_files").mkdir(parents=True, exist_ok=True)
+def test_no_story_atom_graph_is_reported_as_the_author_producing_nothing(tmp_path: Path) -> None:
+    """The failure names the author, not a derived file the user never sees."""
+    (tmp_path / "graph").mkdir(parents=True, exist_ok=True)
+    issues = _phase1_skeleton_success_contract_issues(tmp_path)
+    assert issues == [
+        "Story Atom produced no graph after atom_outline "
+        "(no story_atom/<id>/graph/project_graph.json, or it is unreadable)"
+    ]
+
+
+def test_phase1_contract_reads_scope_from_onboarding(tmp_path: Path) -> None:
+    """Scope is what the user asked for, so it comes from their onboarding.
+
+    It used to be read off the graph, which made "is this a trailer?" depend on
+    whether a translate had succeeded — a project could change scope by
+    failing.
+    """
+    project = _storyatom_project(tmp_path, scope="trailer", scenes=0)
     (project / "source_files" / "onboarding_config.json").write_text(
         json.dumps({"projectScope": "trailer", "projectScopes": ["trailer"]}),
         encoding="utf-8",

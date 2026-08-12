@@ -62,6 +62,18 @@ def _iter_literal_event_uses() -> list[EventUse]:
     uses: list[EventUse] = []
     for path in _production_python_files():
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        # Only a dict handed to a logging call as `extra=` names an event. Any
+        # other dict literal with an "event" key is unrelated data -- e.g. the
+        # graph-v5 node-type map `_NODE_ID_COLLECTIONS` in
+        # pipeline/llm/project_tools.py, whose "event" key means the events
+        # collection, not an observability event.
+        extra_dicts = {
+            id(keyword.value)
+            for call in ast.walk(tree)
+            if isinstance(call, ast.Call)
+            for keyword in call.keywords
+            if keyword.arg == "extra" and isinstance(keyword.value, ast.Dict)
+        }
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):
                 function_name = _call_name(node.func)
@@ -81,7 +93,7 @@ def _iter_literal_event_uses() -> list[EventUse]:
                         value = _literal_string(node.args[index])
                         if value is not None:
                             uses.append(EventUse(value, path, node.lineno))
-            elif isinstance(node, ast.Dict):
+            elif isinstance(node, ast.Dict) and id(node) in extra_dicts:
                 for key, value_node in zip(node.keys, node.values):
                     if _literal_string(key) == "event":
                         value = _literal_string(value_node)
@@ -112,8 +124,25 @@ def test_literal_observability_events_are_registered() -> None:
     assert unknown == []
 
 
+def _referenced_event_names() -> set[str]:
+    """Registry names appearing as a string literal anywhere in production source.
+
+    Deliberately textual rather than AST-based. An event name is often bound to
+    a local before it is emitted -- see ``_event_name`` in web/sidecar_app.py,
+    where the credit-refusal branch picks one of two names and passes it by
+    variable -- and the literal-call scanner cannot see through that. Judging
+    "still used" with it marked two live billing events as dead, and the
+    obvious way to green the test would have deleted them.
+    """
+    blobs = [path.read_text(encoding="utf-8") for path in _production_python_files()]
+    return {
+        name
+        for name in KNOWN_EVENT_NAMES
+        if any(f'"{name}"' in blob or f"'{name}'" in blob for blob in blobs)
+    }
+
+
 def test_registered_events_are_still_used_or_intentionally_reserved() -> None:
-    used = {use.name for use in _iter_literal_event_uses()}
-    unused = sorted(KNOWN_EVENT_NAMES - used)
+    unused = sorted(KNOWN_EVENT_NAMES - _referenced_event_names())
 
     assert unused == []

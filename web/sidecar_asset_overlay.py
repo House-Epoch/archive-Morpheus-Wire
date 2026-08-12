@@ -22,15 +22,22 @@ from media.paths import (
     prop_state_grid_path,
     prop_variant_path,
 )
-from pipeline.graph.v5.models import NarrativeGraphV5, stamp_content_hash
-from web.workspace_graph_v5 import is_direct_graph
+from pipeline.storyatom.production_state import (
+    backfill_production_state_from_v5,
+    ensure_production_style,
+    indexed_asset_cids,
+    production_state_path,
+    save_production_state,
+    stamp_indexed_asset,
+)
 
 LogEvent = Callable[..., None]
 
 
-# Asset kinds whose storage pointers should be overlaid onto the local
-# narrative graph so the snapshot builder can hand out signed URLs even
-# when the worker's graph PATCH raced with the Storage upload.
+# Asset kinds whose storage pointers should be overlaid onto production state
+# so the snapshot builder can hand out signed URLs even when the worker's
+# artifact stamp raced with the Storage upload. The legacy graph overlay below
+# is used only when a project has no Story Atom sandbox.
 ASSET_KINDS_FOR_GRAPH_OVERLAY: tuple[str, ...] = (
     "frame_image",
     "video_clip",
@@ -340,12 +347,37 @@ async def overlay_asset_index_onto_local_graph(
     *,
     log_event: LogEvent = _default_log_event,
 ) -> None:
-    """Patch local graph storage pointers from the indexed project assets."""
+    """Patch production-state pointers from the indexed project assets."""
+    project_dir = projects_root / project_id
+    production = backfill_production_state_from_v5(project_dir, write=True)
+    style_before = (
+        str(production.get("media_style") or ""),
+        str(production.get("media_style_prefix") or ""),
+    )
+    style_after = ensure_production_style(project_dir, production)
     rows = await persistence.list_project_assets(
         project_id,
         asset_kinds=list(ASSET_KINDS_FOR_GRAPH_OVERLAY),
     )
     if not rows:
+        production_path = production_state_path(project_dir)
+        if production.get("artifacts") and (
+            not production_path.is_file() or style_before != style_after
+        ):
+            save_production_state(project_dir, production)
+        if production_path.is_file():
+            try:
+                await persistence.ensure_asset_synced(
+                    project_dir,
+                    production_path.relative_to(project_dir).as_posix(),
+                    local_path=production_path,
+                )
+            except Exception as exc:  # noqa: BLE001 - refresh remains best-effort
+                logging.getLogger("ScaffoldRefresh").warning(
+                    "Production-state object sync failed for %s: %s",
+                    project_id,
+                    exc,
+                )
         log_event(
             logging.getLogger("AssetIndexOverlay"),
             logging.DEBUG,
@@ -353,7 +385,90 @@ async def overlay_asset_index_onto_local_graph(
             project_id=project_id,
         )
         return
-    project_dir = projects_root / project_id
+    production_changed = False
+    production_decisions: list[str] = []
+    for row in rows:
+        logical = str(row.get("logical_path") or "")
+        logical_norm = Path(logical).as_posix().lstrip("./")
+        bucket = str(row.get("storage_bucket") or "").strip()
+        object_path = str(row.get("storage_object_path") or "").strip()
+        asset_kind = str(row.get("asset_kind") or "").strip()
+        if not bucket or not object_path:
+            production_decisions.append(f"skip_no_bucket_or_path:{logical}")
+            continue
+        cids = indexed_asset_cids(
+            project_dir,
+            production,
+            asset_kind=asset_kind,
+            logical_path=logical_norm,
+        )
+        if not cids:
+            production_decisions.append(f"skip_no_storyatom_cid:{logical_norm}")
+            continue
+        for cid in cids:
+            production_changed = (
+                stamp_indexed_asset(
+                    production,
+                    cid,
+                    asset_kind=asset_kind,
+                    logical_path=logical_norm,
+                    storage_bucket=bucket,
+                    storage_object_path=object_path,
+                )
+                or production_changed
+            )
+        production_decisions.append(
+            f"production_state:{logical_norm}:{','.join(cids)}"
+        )
+
+    production_path = production_state_path(project_dir)
+    if production_changed or (
+        production.get("artifacts") and not production_path.is_file()
+    ):
+        save_production_state(project_dir, production)
+    if production_path.is_file():
+        try:
+            await persistence.ensure_asset_synced(
+                project_dir,
+                production_path.relative_to(project_dir).as_posix(),
+                local_path=production_path,
+            )
+        except Exception as exc:  # noqa: BLE001 - recovery remains best-effort
+            logging.getLogger("ScaffoldRefresh").warning(
+                "Production-state object sync failed for %s: %s",
+                project_id,
+                exc,
+                extra={
+                    "event": "asset_index_production_state_sync_failed",
+                    "project_id": project_id,
+                },
+            )
+    log_event(
+        logging.getLogger("AssetIndexOverlay"),
+        logging.WARNING if production_changed else logging.INFO,
+        "asset_index_production_state_summary",
+        project_id=project_id,
+        changed=production_changed,
+        artifact_count=len(production.get("artifacts") or {}),
+        decisions=production_decisions[:30],
+    )
+
+    # Story Atom projects are fully served by the cid-keyed production state
+    # above. Once the socket read model is live, stamping the same media facts
+    # back into narrative graph v5 recreates the duplicate carrier this
+    # migration removes. Keep the old overlay only for projects with no Story
+    # Atom sandbox so their pre-migration workspace remains readable.
+    from web.workspace_sockets import storyatom_sandbox_dir
+
+    if storyatom_sandbox_dir(project_dir) is not None:
+        log_event(
+            logging.getLogger("AssetIndexOverlay"),
+            logging.INFO,
+            "asset_index_overlay_production_state_only",
+            project_id=project_id,
+        )
+        return
+
     graph_dir = project_dir / "graph"
     v5_path = graph_dir / "narrative_graph.v5.json"
     legacy_path = graph_dir / "narrative_graph.json"
@@ -407,6 +522,8 @@ async def overlay_asset_index_onto_local_graph(
         return
     if not isinstance(graph, dict):
         return
+
+    from web.workspace_graph_v5 import is_direct_graph
 
     direct_graph = is_direct_graph(graph)
     collections = {
@@ -500,6 +617,8 @@ async def overlay_asset_index_onto_local_graph(
     if changed:
         if direct_graph:
             try:
+                from pipeline.graph.v5.models import NarrativeGraphV5, stamp_content_hash
+
                 graph = stamp_content_hash(
                     NarrativeGraphV5.model_validate(graph)
                 ).model_dump(mode="json")

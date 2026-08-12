@@ -1000,6 +1000,14 @@ def stamp_content_hash(graph: NarrativeGraphV5) -> NarrativeGraphV5:
     # invalidate an authorization the user already gave and the next render
     # would demand re-approval for work they had already paid to approve.
     authored.pop("injects", None)
+    # The crowd base plate is a rendered artifact that lands on the cast node
+    # because a crowd has no states to hold it. It is generated media, not
+    # authored fact, so it must not move the authoring hash -- spend.py keys
+    # approved plans on that hash, and `cast` is an input to every paid stage,
+    # so leaving it in makes a reference render invalidate the frames and clips
+    # authorizations the user already gave.
+    for cast_member in authored.get("cast") or []:
+        cast_member.pop("base_reference_artifact_id", None)
     for frame in authored.get("frames") or []:
         for key in (
             "act_frame", "act_frame_hash", "reference_artifact_ids",

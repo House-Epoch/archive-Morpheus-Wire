@@ -11374,6 +11374,129 @@ button.nav-project-spend:hover {
     radial-gradient(circle at top right, rgba(101, 211, 255, 0.08), transparent 38%);
 }
 
+/* The authored frame node, shown in full inside a fixed-height card.
+   The card is a grid cell, so this detail must not set the card's height -- a
+   thirty-line prompt would stretch one cell and tear the row it sits in. It
+   fills what is left under the meta line and scrolls inside that. */
+.frame-atom {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+
+.frame-atom-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: clamp(150px, 30vh, 320px);
+  overflow-y: auto;
+  /* Reaching the end of this list must not start scrolling the tab behind it. */
+  overscroll-behavior: contain;
+  /* Room for the copy button, so it never sits on top of the first value. */
+  padding-right: 26px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+
+.frame-atom-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.frame-atom-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+}
+
+.frame-atom-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.34);
+}
+
+.frame-atom-copy {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(10, 15, 23, 0.86);
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0.72;
+  transition: opacity 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.frame-atom:hover .frame-atom-copy {
+  opacity: 1;
+}
+
+.frame-atom-copy:hover {
+  color: var(--text-primary);
+  border-color: var(--accent-border);
+}
+
+.frame-atom-copy.is-copied {
+  color: var(--success);
+  border-color: var(--success);
+  opacity: 1;
+}
+
+.frame-atom-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+}
+
+.frame-atom-row {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+
+/* Prose gets the full width; a label column would leave it in a gutter. */
+.frame-atom-row.is-block {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+
+.frame-atom-row dt {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.frame-atom-row dd {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.frame-atom-row.is-block dd {
+  color: var(--text-primary);
+}
+
+.frame-atom-fallback {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
 .storyboard-panel-meta {
   display: flex;
   align-items: center;
@@ -22932,5 +23055,246 @@ button.outline-section-item {
   .nav-progress-button {
     min-width: 0;
     max-width: min(150px, 34vw);
+  }
+}
+
+/* ── Outline story brief ────────────────────────────────────────────────
+   Story Atom's fields, socketed onto the Outline. Reading-first: long prose
+   gets a comfortable measure, the moment list reads as a numbered run of
+   events, and a gap is drawn rather than hidden. */
+
+.story-brief {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  margin: 20px 0 28px;
+}
+
+.story-brief-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.story-brief-heading {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent, #65d3ff);
+}
+
+.story-brief-premise {
+  margin: 0;
+  max-width: 68ch;
+  font-size: 17px;
+  line-height: 1.55;
+  color: var(--text-primary, #eaf2f8);
+}
+
+.story-brief-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px 24px;
+  margin-top: 4px;
+}
+
+.story-brief-field-label {
+  display: block;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary, #a4b5c8);
+  margin-bottom: 4px;
+}
+
+.story-brief-field-text {
+  margin: 0;
+  max-width: 62ch;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-primary, #eaf2f8);
+}
+
+.story-brief-counts {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.story-brief-count {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 84px;
+  padding: 12px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.story-brief-count strong {
+  font-size: 22px;
+  line-height: 1.1;
+  color: var(--text-primary, #eaf2f8);
+}
+
+.story-brief-count span {
+  margin-top: 2px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary, #a4b5c8);
+}
+
+.story-brief-themes,
+.story-brief-threads {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.story-brief-themes strong,
+.story-brief-threads strong {
+  display: block;
+  font-size: 14px;
+  color: var(--text-primary, #eaf2f8);
+}
+
+.story-brief-themes p,
+.story-brief-threads p {
+  margin: 4px 0 0;
+  max-width: 66ch;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary, #a4b5c8);
+}
+
+.story-brief-moments {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  counter-reset: moment;
+}
+
+.story-brief-moments li {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 4px 12px;
+  align-items: baseline;
+  padding: 10px 12px;
+  border-radius: 10px;
+}
+
+.story-brief-moments li:nth-child(odd) {
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.story-brief-moment-index {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--accent, #65d3ff);
+}
+
+.story-brief-moment-line {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-primary, #eaf2f8);
+}
+
+.story-brief-moment-cast {
+  grid-column: 2;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--text-secondary, #a4b5c8);
+}
+
+/* A gap is stated, never hidden. */
+.story-brief-gap {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  font-size: 12px;
+  color: var(--text-secondary, #a4b5c8);
+}
+
+/* ── Gate notification bell ─────────────────────────────────────────────
+   Green = armed, yellow = quiet. Colour is the glance; the tooltip is the
+   answer — never rely on hue alone to tell someone what state they are in. */
+
+.gate-bell-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.gate-bell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.gate-bell:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.gate-bell--on {
+  color: #48d597;
+  border-color: rgba(72, 213, 151, 0.42);
+  background: rgba(72, 213, 151, 0.12);
+}
+
+.gate-bell--off {
+  color: #e3b341;
+  border-color: rgba(227, 179, 65, 0.38);
+  background: rgba(227, 179, 65, 0.1);
+}
+
+.gate-bell:not(:disabled):hover {
+  border-color: currentColor;
+}
+
+.gate-bell:focus-visible {
+  outline: 2px solid var(--accent, #65d3ff);
+  outline-offset: 2px;
+}
+
+.gate-bell-tooltip {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  width: max-content;
+  max-width: 260px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #10161d;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-primary, #eaf2f8);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gate-bell {
+    transition: none;
   }
 }

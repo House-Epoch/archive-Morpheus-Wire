@@ -1,0 +1,236 @@
+"""What a paid media stage will render, enumerated from the Story Atom graph.
+
+One list, one place. Pricing, authorization and execution all read this, so the
+plan cannot describe different work than the renderer performs — which is how
+the entire cast once rendered outside the authorized plan: the priced set walked
+`cast.states` while the renderer walked `ages[].states`, and nothing compared
+them.
+
+The item id format is kept byte-identical to the graph-v5 planner it replaces
+(``cast:…:base``, ``prop:…``, ``frame:…``, ``page:…``, ``clip:…``) so a plan
+built here is directly comparable to one built there while both exist.
+
+Why this had to move off graph-v5, concretely: on 2026-08-11 the comic branch
+could not approve its entity gate at all. Story Atom had authored 2 cast, 5
+locations and 3 props; the translated v5 copy carried **none** of them, so
+`build_spend_plan` raised "references plan has no payable items" and the gate
+returned 409. The story was there; only the copy being priced was empty.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any, Sequence
+
+from pipeline.storyatom.graph_handle import StoryAtomGraph
+
+LOGGER = logging.getLogger(__name__)
+
+#: Provisional frame slots get a small buffer so stage-4 multi-frame authoring
+#: cannot exceed the ceiling the gate approved. Mirrors the v5 planner: ~10%,
+#: floor 2 (live 2026-07-23: 50 beats authored 52 frames and blew a $37.50 cap).
+_FRAME_BUFFER_FLOOR = 2
+
+
+def _text(value: Any) -> str:
+    return str(value or "").strip()
+
+
+def _belongs_to(row: dict[str, Any]) -> list[str]:
+    """Ids this node declares a ``belongs_to`` edge to.
+
+    Story Atom hangs structure on edges rather than on foreign-key fields for
+    some node types (an ``age_`` belongs_to its ``cast_``), so a reader that
+    only looks at fields sees an orphan.
+    """
+    out: list[str] = []
+    for edge in row.get("edges") or []:
+        if isinstance(edge, dict) and _text(edge.get("type")) == "belongs_to":
+            target = _text(edge.get("to"))
+            if target:
+                out.append(target)
+    return out
+
+
+def _reference_items(sa: StoryAtomGraph, wanted: set[str] | None) -> tuple[str, ...]:
+    def keep(item_id: str) -> bool:
+        return wanted is None or item_id in wanted
+
+    ages_by_cast: dict[str, list[str]] = {}
+    for row in sa.nodes("age_"):
+        age_id = _text(row.get("cid"))
+        if not age_id:
+            continue
+        for parent in _belongs_to(row) or [_text(row.get("cast_id"))]:
+            if parent.startswith("cast_"):
+                ages_by_cast.setdefault(parent, []).append(age_id)
+
+    states_by_cast: dict[str, list[dict[str, Any]]] = {}
+    for row in sa.nodes("state_"):
+        if not _text(row.get("cid")):
+            continue
+        cast_id = _text(row.get("cast_id"))
+        if not cast_id:
+            for parent in _belongs_to(row):
+                if parent.startswith("cast_"):
+                    cast_id = parent
+                    break
+        if not cast_id:
+            # An unattached state is still real work if it is ever rendered.
+            # Say so rather than dropping it silently from the priced set.
+            LOGGER.info("spend_state_unattached state=%s", _text(row.get("cid")))
+            continue
+        states_by_cast.setdefault(cast_id, []).append(row)
+
+    priced: list[str] = []
+    for cast_row in sa.cast():
+        cast_id = _text(cast_row.get("cid")) or _text(cast_row.get("id"))
+        if not cast_id or not keep(cast_id):
+            continue
+        priced.append(f"cast:{cast_id}:base")
+        for age_id in ages_by_cast.get(cast_id, []):
+            priced.append(f"cast:{cast_id}:{age_id}:age")
+        for state in states_by_cast.get(cast_id, []):
+            state_id = _text(state.get("cid"))
+            age_id = _text(state.get("age_id"))
+            priced.append(
+                f"cast:{cast_id}:{age_id}:{state_id}" if age_id else f"cast:{cast_id}:{state_id}"
+            )
+
+    props = [
+        f"prop:{_text(row.get('cid'))}"
+        for row in sa.props()
+        if _text(row.get("cid")) and keep(_text(row.get("cid")))
+    ]
+    locations = [
+        f"location:{_text(row.get('cid'))}"
+        for row in sa.locations()
+        if _text(row.get("cid")) and keep(_text(row.get("cid")))
+    ]
+    # Order-stable and duplicate-free: a state reachable both by field and by
+    # edge must be priced once, not twice.
+    return tuple(dict.fromkeys([*priced, *props, *locations]))
+
+
+def expected_items(
+    sa: StoryAtomGraph,
+    stage: str,
+    *,
+    only: Sequence[str] | None = None,
+) -> tuple[str, ...]:
+    """The payable units ``stage`` will render for this project.
+
+    ``only`` narrows to a scoped re-render's execution set, keyed per stage on
+    its natural unit — entities for references, pictures for frames and clips,
+    pages for pages — so a scoped run is charged for its own work and no more.
+    """
+    wanted = None if only is None else {_text(item) for item in only if _text(item)}
+
+    def keep(item_id: str) -> bool:
+        return wanted is None or item_id in wanted
+
+    if stage == "references":
+        return _reference_items(sa, wanted)
+
+    if stage == "frames":
+        frames = [unit for unit in sa.frames() if keep(unit.cid)]
+        if frames:
+            return tuple(f"frame:{unit.cid}" for unit in frames)
+        # Frames are authored inside the render job, so at the script gate they
+        # do not exist yet. Price one provisional slot per authored beat plus a
+        # buffer, exactly as the v5 planner did, or the gate cannot authorize
+        # the job that will create them.
+        beats = [_text(row.get("cid")) for row in sa.beats()]
+        beat_items = [f"beat_frame:{bid}" for bid in beats if bid and keep(bid)]
+        if not beat_items:
+            return ()
+        buffer_n = max(_FRAME_BUFFER_FLOOR, (len(beat_items) + 9) // 10)
+        return tuple([*beat_items, *(f"beat_frame_buffer:{i}" for i in range(buffer_n))])
+
+    if stage == "pages":
+        pages = [_text(row.get("cid")) for row in sa.pages()]
+        page_items = tuple(f"page:{pid}" for pid in pages if pid and keep(pid))
+        if page_items:
+            return page_items
+        # A comic that has authored panels but not yet assembled pages still
+        # owes a page render; price the panels so the gate can authorize it.
+        return tuple(f"page:{unit.cid}" for unit in sa.panels() if keep(unit.cid))
+
+    if stage == "clips":
+        return tuple(
+            f"clip:{unit.cid}"
+            for unit in sa.pictures()
+            if unit.video_prompt and keep(unit.cid)
+        )
+
+    return ()
+
+
+def paid_stages_for_job(project_dir: Any, job_name: str) -> tuple[str, ...]:
+    """The paid stages one pipeline job renders, for this project's scope mix.
+
+    Same answer as the graph-v5 helper it replaces, reached without the graph:
+    the scope mix comes from onboarding, which is where the operator chose it.
+    A job does not map to a fixed stage — ``video_generation`` renders clips for
+    a film, pages for a comic, and both for a mix, and a comic's
+    ``frame_generation`` renders nothing at all. An empty result means the job
+    spends nothing, which is a valid answer, not "nothing to run".
+    """
+    from pipeline.ensemble.media_plan import FRAME_RENDER_SCOPES, VIDEO_RENDER_SCOPES
+    from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
+
+    normalized = _text(job_name).lower()
+    config = read_onboarding_config(project_dir) or {}
+    # Onboarding is where the operator chose the scope, and the only record of
+    # it that cannot be stale: the graph scalar is a copy stamped at phase 0.
+    primary = _text(config.get("projectScope")) or "film"
+    scopes = {
+        str(s).strip().lower()
+        for s in (active_project_scopes(config, primary) or [])
+        if s
+    }
+    stages: list[str] = []
+    if normalized == "reference_build":
+        stages.append("references")
+    elif normalized == "frame_generation":
+        if not scopes or (set(FRAME_RENDER_SCOPES) & scopes):
+            stages.append("frames")
+    elif normalized == "video_generation":
+        if not scopes or (set(VIDEO_RENDER_SCOPES) & scopes):
+            stages.append("clips")
+        if "comic" in scopes:
+            stages.append("pages")
+    return tuple(stages)
+
+
+def job_ceiling_usd(sa: StoryAtomGraph, project_dir: Any, job_name: str) -> float | None:
+    """Worst-case spend for one job, priced off Story Atom.
+
+    ``None`` means "cannot price from Story Atom" — the caller should fall back
+    rather than treat it as free. A stage that legitimately renders nothing for
+    this scope contributes 0 and does not make the whole job unpriceable; that
+    distinction is what let a comic be refused for having no frames to draw.
+    """
+    from pipeline.ensemble.spend import finalize_spend_plan
+
+    stages = paid_stages_for_job(project_dir, job_name)
+    if not stages:
+        return 0.0
+    total = 0.0
+    priced_any = False
+    for stage in stages:
+        items = expected_items(sa, stage)
+        if not items:
+            continue
+        plan = finalize_spend_plan(
+            project_id=getattr(project_dir, "name", str(project_dir)),
+            stage=stage,
+            authoring_hash=sa.authoring_hash(stage),
+            items=items,
+        )
+        total += float(plan.estimated_max_usd or 0.0)
+        priced_any = True
+    return round(total, 6) if priced_any else None
+
+
+__all__ = ["expected_items", "job_ceiling_usd", "paid_stages_for_job"]

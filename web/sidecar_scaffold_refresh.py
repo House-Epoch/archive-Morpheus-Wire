@@ -16,6 +16,20 @@ SCAFFOLD_REFRESH_TTL_SECONDS = max(
     float(os.environ.get("MORPHEUSWIRE_SCAFFOLD_REFRESH_TTL_SECONDS", "3") or 3),
 )
 
+# The Studio gives a workspace fetch 75s before it gives up
+# (ProjectWorkspace.tsx ATTEMPT_TIMEOUT_MS). This refresh runs inline ahead of
+# the snapshot, so an unbounded hydrate does not degrade the workspace — it
+# denies it entirely, and the project cannot be opened at all. Bound it well
+# under that ceiling and let the caller build the snapshot from whatever is
+# already on disk; a slightly stale workspace beats an unopenable one.
+# The overlay below is deliberately outside this budget: it is the step that
+# puts rendered-media pointers on the graph, and it must still run when a
+# hydrate times out.
+SCAFFOLD_HYDRATE_TIMEOUT_SECONDS = max(
+    1.0,
+    float(os.environ.get("MORPHEUSWIRE_SCAFFOLD_HYDRATE_TIMEOUT_SECONDS", "20") or 20),
+)
+
 
 @dataclass
 class ScaffoldRefreshState:
@@ -35,6 +49,7 @@ async def refresh_project_scaffold(
     http_client: Any,
     overlay_asset_index_onto_local_graph: Callable[[str, Any, Path], Awaitable[None]],
     ttl_seconds: float = SCAFFOLD_REFRESH_TTL_SECONDS,
+    hydrate_timeout_seconds: float = SCAFFOLD_HYDRATE_TIMEOUT_SECONDS,
     force: bool = False,
     monotonic: Callable[[], float] = time.monotonic,
     logger: logging.Logger | None = None,
@@ -81,11 +96,28 @@ async def refresh_project_scaffold(
 
     log = logger or logging.getLogger("ScaffoldRefresh")
     try:
-        await persistence.hydrate_project_tree(
+        await asyncio.wait_for(
+            persistence.hydrate_project_tree(
+                project_id,
+                effective_projects_root,
+                scaffold_only=True,
+                force_refresh=True,
+            ),
+            timeout=hydrate_timeout_seconds,
+        )
+    except asyncio.TimeoutError:
+        # Not a failure of the workspace — a failure to freshen it. Say which,
+        # because "timed out" against a silent snapshot is how a stale graph
+        # gets read as a missing one.
+        log.warning(
+            "Scaffold hydrate exceeded %.1fs for %s; serving from local disk",
+            hydrate_timeout_seconds,
             project_id,
-            effective_projects_root,
-            scaffold_only=True,
-            force_refresh=True,
+            extra={
+                "event": "scaffold_refresh_timeout",
+                "project_id": project_id,
+                "timeout_seconds": hydrate_timeout_seconds,
+            },
         )
     except Exception as exc:
         log.warning(

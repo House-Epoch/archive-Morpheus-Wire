@@ -7,6 +7,7 @@ import {
 } from '../lib/pipelineDisplay';
 import { stage1AuthorsScenes } from '../lib/projectTabs';
 import { OnboardingSummary } from './OnboardingSummary';
+import { OutlineStoryBrief } from './OutlineStoryBrief';
 import { SceneOutlineCard } from './SceneOutlineCard';
 
 function sectionCount(
@@ -86,9 +87,22 @@ function narrativeCardDescription(narrative: {
 
 /** Graph-backed Outline surface matching the Northstar review composition. */
 export function OutlineReview() {
-  const { skeletonPlan, entities, currentProject, workers } = useMorpheusStore();
+  const { skeletonPlan, entities, currentProject, workers, outlineSockets } = useMorpheusStore();
   const status = currentProject?.status;
   const committedScenes = skeletonPlan?.scenes ?? [];
+
+  // Story Atom is the author, so Story Atom decides whether there IS an
+  // outline. The old test counted scenes on narrative_graph.v5.json, which
+  // meant a project whose story was fully written rendered "Outline failed —
+  // 0 scenes" while the synopsis, themes and every moment sat right beneath
+  // the error. A translate that produced nothing is a translate problem, not
+  // an absence of story, and the surface must not confuse the two.
+  const socketValues = outlineSockets?.values ?? {};
+  const socketMoments = Array.isArray(socketValues['outline.items'])
+    ? (socketValues['outline.items'] as unknown[])
+    : [];
+  const socketPremise = String(socketValues['outline.synopsis.premise'] ?? '').trim();
+  const storyLanded = Boolean(outlineSockets?.ready) && (socketMoments.length > 0 || socketPremise.length > 0);
   // A trailer's stage 1 authors the world and stops -- the `cut` phase builds
   // its containers at stage 3 -- so scenes are the wrong emptiness test for it.
   // Treating "no scenes" as "no outline" left a finished trailer stage 1
@@ -98,7 +112,11 @@ export function OutlineReview() {
   const worldLanded =
     entities.some((entity) => entity.type === 'cast' || entity.type === 'cast_variant') &&
     entities.some((entity) => entity.type === 'location');
-  const hasOutlineContent = authorsScenes ? committedScenes.length > 0 : worldLanded;
+  // Story Atom first. The legacy counts stay as a fallback for projects that
+  // predate the sockets, but they can no longer report "no outline" for a
+  // project whose story the author has plainly written.
+  const hasOutlineContent =
+    storyLanded || (authorsScenes ? committedScenes.length > 0 : worldLanded);
   // The atom-outline job row -- not project.status -- decides what this panel
   // says. A failed outline leaves the project at `generating_assets`, so
   // deriving from status alone rendered "generating, ~5min" forever while the
@@ -126,11 +144,16 @@ export function OutlineReview() {
       : outlinePending
         ? 'Outline is generating'
         : 'Outline not ready yet';
+    // `subject` is plural for scenes and singular for a world, so the verb has
+    // to follow it -- "Scene cards stays empty" was reaching real users.
+    const isPlural = authorsScenes;
+    const stayVerb = isPlural ? 'stay' : 'stays';
+    const appearVerb = isPlural ? 'appear' : 'appears';
     const copy = failed
       ? `${panel.reason} Use retry in the header to run the outline again.`
       : outlinePending
-        ? `${subject} stays empty until the atom outline job finishes. Typical wait is about ${OUTLINE_WAIT_MINUTES} minutes.`
-        : `${subject} appears here once the outline job commits the graph pack.`;
+        ? `${subject} ${stayVerb} empty while your outline is being written. This usually takes about ${OUTLINE_WAIT_MINUTES} minutes.`
+        : `${subject} ${appearVerb} here as soon as the outline is saved.`;
     return (
       <div
         className={`outline-artifact-review outline-artifact-review--empty${
@@ -150,6 +173,11 @@ export function OutlineReview() {
             </span>
           ) : null}
         </div>
+        {/* The sockets read Story Atom directly, so whatever the writer has
+            already finished shows here even while the scene cards are empty or
+            the graph step failed. A project whose story exists must never look
+            like a project with no story. */}
+        <OutlineStoryBrief />
       </div>
     );
   }
@@ -165,6 +193,9 @@ export function OutlineReview() {
       {/* What the wizard was told, shown back — and the media style, which is
           the one setting that stays changeable after submit. */}
       {currentProject?.id ? <OnboardingSummary projectId={currentProject.id} /> : null}
+
+      {/* Story Atom's own fields, socketed straight onto the surface. */}
+      <OutlineStoryBrief />
 
       <section className="outline-artifact-summary">
         <div className="outline-summary-line">

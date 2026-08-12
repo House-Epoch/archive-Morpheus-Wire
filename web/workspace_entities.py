@@ -853,7 +853,30 @@ def _build_prop_state_variants(
     return variants
 
 
-def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
+def _build_entities(
+    project_dir: Path,
+    manifest: dict[str, Any],
+    entity_surface: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    # Story Atom owns authored identity; production_state owns rendered media.
+    # Keep the Studio entity contract unchanged while removing graph-v5 from
+    # the read path. Non-Story-Atom legacy projects continue below.
+    from pipeline.storyatom.production_state import load_production_state
+    from web.workspace_entity_sockets import entities_from_sockets
+    from web.workspace_sockets import surface_for_project
+
+    sockets = (
+        entity_surface
+        if isinstance(entity_surface, dict)
+        else surface_for_project(project_dir, "entities")
+    )
+    if sockets.get("ready"):
+        return entities_from_sockets(
+            sockets,
+            project_dir=project_dir,
+            production=load_production_state(project_dir),
+        )
+
     graph = _load_graph_data(project_dir)
     entities: list[dict[str, Any]] = []
 

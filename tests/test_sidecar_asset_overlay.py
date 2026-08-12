@@ -22,6 +22,7 @@ from pipeline.graph.v5.models import (
     VideoClipNode,
     stamp_content_hash,
 )
+from pipeline.storyatom.production_state import load_production_state
 from web.sidecar_asset_overlay import (
     ASSET_KINDS_FOR_GRAPH_OVERLAY,
     overlay_asset_index_onto_local_graph,
@@ -148,7 +149,16 @@ async def test_overlay_asset_index_patches_graph_storage_fields(tmp_path: Path) 
     assert graph["props"]["prop_radio"]["storage_object_path"] == "objects/prop_radio.png"
     assert persistence.list_calls == [(project_id, list(ASSET_KINDS_FOR_GRAPH_OVERLAY))]
     assert persistence.upserted == [(project_dir, "asset_index_overlay")]
-    assert persistence.synced == [(project_dir, "graph/narrative_graph.json", graph_path)]
+    production_path = project_dir / "graph" / "production_state.json"
+    production = load_production_state(project_dir)
+    assert production["artifacts"]["f_001"]["storage_object_path"] == "objects/f_001.png"
+    assert production["artifacts"]["video_f_001"]["video_artifact_id"] == (
+        "video/clips/f_001.mp4"
+    )
+    assert persistence.synced == [
+        (project_dir, "graph/production_state.json", production_path),
+        (project_dir, "graph/narrative_graph.json", graph_path),
+    ]
     assert any(event == "asset_index_overlay_iteration_summary" and fields["changed"] for _, event, fields in events)
 
 
@@ -285,7 +295,25 @@ async def test_overlay_asset_index_restores_direct_graph_v5_artifact_stamps(
         NarrativeGraphV5.model_validate(graph)
     ).content_hash == graph["content_hash"]
     assert persistence.upserted == [(project_dir, "asset_index_overlay")]
+    production_path = project_dir / "graph" / "production_state.json"
+    production = load_production_state(project_dir)
+    assert production["artifacts"]["cast_ava"]["storage_object_path"].endswith(
+        "cast_ava_ref.png"
+    )
+    assert production["artifacts"]["adult"]["storage_object_path"].endswith(
+        "cast_ava_adult_ref.png"
+    )
+    assert production["artifacts"]["state_ready"]["storage_object_path"].endswith(
+        "cast_ava_adult_state_ready.png"
+    )
+    assert production["artifacts"]["f_001"]["storage_object_path"].endswith(
+        "f_001_gen.png"
+    )
+    assert production["artifacts"]["video_f_001"]["video_artifact_id"] == (
+        "video/clips/f_001.mp4"
+    )
     assert persistence.synced == [
+        (project_dir, "graph/production_state.json", production_path),
         (project_dir, "graph/narrative_graph.v5.json", graph_path)
     ]
     assert any(

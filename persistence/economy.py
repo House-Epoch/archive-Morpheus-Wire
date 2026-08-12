@@ -164,6 +164,45 @@ class Economy(Usage):
             columns=TRANSACTION_COLUMNS,
         )
 
+    async def list_all_transactions(
+        self,
+        *,
+        limit: int = 100,
+        offset: int = 0,
+        kind: str | None = None,
+        user_id: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Every user's ledger rows, newest first — the staff-facing read.
+
+        Deliberately a separate method rather than a nullable ``user_id`` on
+        :meth:`list_transactions`: that one is what a customer may see, and it
+        must never become callable without a user by accident.
+        """
+        filters: dict[str, str] = {
+            "order": "created_at.desc",
+            "limit": str(min(max(1, limit), 1000)),
+            "offset": str(max(0, offset)),
+        }
+        if kind:
+            filters["kind"] = f"eq.{kind}"
+        if user_id:
+            filters["user_id"] = f"eq.{user_id}"
+        # Two bounds on one column need PostgREST's `and=` form; one bound is a
+        # plain predicate.
+        if since and until:
+            filters["and"] = f"(created_at.gte.{since},created_at.lte.{until})"
+        elif since:
+            filters["created_at"] = f"gte.{since}"
+        elif until:
+            filters["created_at"] = f"lte.{until}"
+        return await self.select_rows(
+            CREDIT_TRANSACTIONS_TABLE,
+            filters=filters,
+            columns=TRANSACTION_COLUMNS,
+        )
+
     # -- Holds -----------------------------------------------------------------
 
     async def create_hold(

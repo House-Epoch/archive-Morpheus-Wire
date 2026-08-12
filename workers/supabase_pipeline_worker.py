@@ -60,6 +60,7 @@ from pipeline.graph.api import (  # noqa: E402
     trace_fields as _trace_fields,
 )
 from core import email_notifications  # noqa: E402
+from core import gate_reminders  # noqa: E402
 from web.sidecar_pipeline_jobs import default_job_complete_message  # noqa: E402
 from web.workspace_api import clear_pipeline_invalidations  # noqa: E402
 from core.circuit_breaker import get_breaker  # noqa: E402
@@ -1914,29 +1915,48 @@ def _phase1_skeleton_success_contract_issues(project_dir: Path) -> list[str]:
     # stops after `enrich` and builds its containers in the stage-3 `cut`
     # phase, so demanding scenes here failed every trailer job the moment the
     # per-scope plans landed (live: "Interknotted ep1", 2026-08-04).
-    graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json")
-    if graph.get("schema_version") != 5:
-        return ["narrative_graph.v5.json missing or invalid after atom_outline (Story Atom 1–4)"]
+    # Measured against Story Atom, which is the author. This used to count
+    # scenes on narrative_graph.v5.json — a derived artifact — so a translate
+    # that produced nothing reported the story itself as missing, and a project
+    # with a full synopsis, cast, locations and chronicle failed its own success
+    # contract with "0 scenes". Ask the writer whether it wrote, not the copy.
+    try:
+        from pipeline.storyatom.v15_graph import story_counts
+
+        counts = story_counts(project_dir)
+    except Exception:  # noqa: BLE001 - a contract must never crash the job
+        LOGGER.warning(
+            "phase1_contract_story_counts_failed project_dir=%s", project_dir, exc_info=True
+        )
+        return []
+
+    if not counts.get("nodes"):
+        return [
+            "Story Atom produced no graph after atom_outline "
+            "(no story_atom/<id>/graph/project_graph.json, or it is unreadable)"
+        ]
+
     try:
         from pipeline.storyatom.adapter import stage1_authors_scenes
 
-        expects_scenes = stage1_authors_scenes(_project_primary_scope(project_dir, graph))
-    except Exception:  # noqa: BLE001 - contract must never crash the job
+        # Scope comes from the project's own onboarding, not from a derived
+        # graph artifact — what the user asked for cannot depend on whether a
+        # translate succeeded.
+        expects_scenes = stage1_authors_scenes(_project_primary_scope(project_dir, {}))
+    except Exception:  # noqa: BLE001
         expects_scenes = True
-    # NarrativeGraphV5 defines scenes as a list; any other shape is an
-    # invalid graph, not a countable scene collection.
-    scenes = graph.get("scenes")
-    scene_count = len(scenes) if isinstance(scenes, list) else 0
-    if expects_scenes and scene_count == 0:
+
+    # A scope whose stage 1 authors scenes must have them. The chronicle counts
+    # too: Story Atom can land a full run of moments before the scene bags are
+    # written, and that project has a story by any honest reading.
+    if expects_scenes and not counts.get("scenes") and not counts.get("moments"):
         return [
-            "narrative_graph.v5.json has 0 scenes after atom_outline "
-            "(Story Atom stages world/story/enrich/scenes incomplete)"
+            "Story Atom finished with no scenes or moments after atom_outline "
+            "(stages world/story/enrich/scenes incomplete)"
         ]
-    cast = graph.get("cast") if isinstance(graph.get("cast"), list) else []
-    locations = graph.get("locations") if isinstance(graph.get("locations"), list) else []
-    if not cast:
+    if not counts.get("cast"):
         return ["atom_outline missing cast after Story Atom enrich"]
-    if not locations:
+    if not counts.get("locations"):
         return ["atom_outline missing locations after Story Atom world/enrich"]
     return []
 
@@ -4269,7 +4289,26 @@ async def _maybe_send_phase_completion_email(
             exc_info=True,
         )
         return
-    if profile_rows and profile_rows[0].get("phase_complete_email_opt_in") is False:
+    profile_opt_in = (
+        profile_rows[0].get("phase_complete_email_opt_in") if profile_rows else None
+    )
+
+    # The bell on the project wins; unset inherits the account default. Read
+    # separately from the profile because a failure to read the PROJECT
+    # preference must not be treated as an opt-out — the account-level answer is
+    # still authoritative in that case, and the profile read above already
+    # failed closed on its own error.
+    project_opt_in: bool | None = None
+    with suppress(Exception):
+        project_rows = await persistence.select_rows(
+            "morpheuswire_projects",
+            columns="gate_notify_opt_in",
+            filters={"id": f"eq.{project_id}", "limit": "1"},
+        )
+        if project_rows:
+            project_opt_in = project_rows[0].get("gate_notify_opt_in")
+
+    if not gate_reminders.notifications_enabled(project_opt_in, profile_opt_in):
         return
     project_name = ""
     with suppress(Exception):

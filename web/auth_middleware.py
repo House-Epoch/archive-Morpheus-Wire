@@ -2,11 +2,97 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from dataclasses import dataclass
 from typing import Any, Callable
 
 import httpx
 from fastapi import HTTPException, Request, WebSocket
+
+# Local dev auth ------------------------------------------------------------
+#
+# `auth_enabled()` is all-or-nothing: with Supabase keys present every request
+# needs a real bearer token, and without them `require_authenticated_user`
+# returns 503 auth_not_configured. There is no third state, so the Studio UI
+# cannot be exercised locally without signing a real account in against the
+# shared Supabase — which also means local UI work runs against production
+# data, and automated UI checks need someone to type a password by hand.
+#
+# This opens exactly one extra door, behind three independent locks:
+#   1. MORPHEUSWIRE_LOCAL_DEV_AUTH must be explicitly set (default off);
+#   2. the request must arrive from loopback;
+#   3. no production marker may be present in the environment.
+#
+# Any of the three failing falls straight back to normal Supabase auth. The
+# door is deliberately awkward to open by accident and impossible to open
+# remotely: a deployed instance fails lock 2 for every internet request and
+# lock 3 for every request at all.
+_LOCAL_DEV_AUTH_FLAG = "MORPHEUSWIRE_LOCAL_DEV_AUTH"
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "::ffff:127.0.0.1"})
+# Presence of any of these means "this is a deployed environment" — refuse
+# regardless of the flag, so a stray env var in a deploy config cannot open it.
+_PRODUCTION_MARKERS = (
+    "RAILWAY_ENVIRONMENT",
+    "RAILWAY_PROJECT_ID",
+    "RAILWAY_SERVICE_ID",
+    "KUBERNETES_SERVICE_HOST",
+    "FLY_APP_NAME",
+)
+# Stable synthetic id. Must satisfy core.project_paths._AUTH_USER_ID_RE (UUID
+# with version 1-8 and variant 8/9/a/b) or every project path built for this
+# user is rejected downstream.
+_LOCAL_DEV_USER_ID = "00000000-0000-4000-8000-000000000001"
+
+
+def _truthy(value: str | None) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def local_dev_auth_enabled() -> bool:
+    """Is the localhost-only dev auth door open in this process?"""
+    if not _truthy(os.getenv(_LOCAL_DEV_AUTH_FLAG)):
+        return False
+    return not any(os.getenv(marker) for marker in _PRODUCTION_MARKERS)
+
+
+def _request_is_loopback(request: Request | WebSocket) -> bool:
+    client = getattr(request, "client", None)
+    host = str(getattr(client, "host", "") or "").strip().lower()
+    return host in _LOOPBACK_HOSTS
+
+
+def local_dev_user_id() -> str:
+    """The id the local dev user assumes.
+
+    Overridable because projects live at ``projects_root/<owner_id>/<project>``
+    and are listed by owner, so the default synthetic id sees an empty studio.
+    Pointing it at an existing local owner is what makes the UI usable offline.
+
+    An override that is not a valid auth-user UUID is ignored rather than
+    honoured: ``core.project_paths`` rejects malformed ids when building
+    project paths, and failing there produces a confusing 500 far from the
+    typo that caused it.
+    """
+    override = str(os.getenv("MORPHEUSWIRE_LOCAL_DEV_USER_ID") or "").strip()
+    if override:
+        from core.project_paths import _AUTH_USER_ID_RE
+
+        if _AUTH_USER_ID_RE.match(override):
+            return override
+    return _LOCAL_DEV_USER_ID
+
+
+def local_dev_user(request: Request | WebSocket) -> dict[str, Any] | None:
+    """A synthetic local user, or None when any lock is closed."""
+    if not local_dev_auth_enabled() or not _request_is_loopback(request):
+        return None
+    email = str(os.getenv("MORPHEUSWIRE_LOCAL_DEV_EMAIL") or "local-dev@localhost").strip()
+    return {
+        "id": local_dev_user_id(),
+        "email": email,
+        "app_metadata": {"provider": "local-dev"},
+        "user_metadata": {"local_dev": True},
+    }
 
 
 @dataclass(frozen=True)
@@ -180,6 +266,29 @@ async def require_authenticated_user(
     cached = getattr(getattr(request, "state", None), "auth_user", None)
     if isinstance(cached, dict) and cached.get("id"):
         return cached
+
+    # Checked before the Supabase round trip: when the local door is open there
+    # is no token to exchange, and calling GoTrue anyway would just add latency
+    # and log noise to every local request.
+    dev_user = local_dev_user(request)
+    if dev_user is not None:
+        deps.gateway_log(
+            logging.WARNING,
+            "local_dev_auth_user_granted",
+            user_id=dev_user["id"],
+            email=dev_user["email"],
+            detail=(
+                "Request authenticated by MORPHEUSWIRE_LOCAL_DEV_AUTH, not Supabase. "
+                "Loopback only; never enabled in a deployed environment."
+            ),
+        )
+        state = getattr(request, "state", None)
+        if state is not None:
+            try:
+                state.auth_user = dev_user
+            except AttributeError:  # pragma: no cover - defensive; WebSocket state etc.
+                pass
+        return dev_user
 
     token = bearer_token_from_request(request)
     try:

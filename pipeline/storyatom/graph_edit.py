@@ -1,0 +1,261 @@
+"""Editing the Story Atom graph in place, with the previous copy kept.
+
+The graph is truth. When the Morpheus agent changes something — because a user
+read a line they did not like and asked for it to be different — the change is
+written into the graph itself, and the copy it replaced is kept so it can be
+restored later.
+
+This replaces the inject overlay. graph-v5 stored agent edits as a separate
+``injects`` list resolved over the graph on every read, with an identity
+projection fanning one cast edit out onto derived rows. That existed because v5
+was a translated copy that Story Atom would overwrite on its next run, so an
+edit written into it could not survive. Editing Story Atom's own graph removes
+the reason: Story Atom is designed to work from what is in the graph, so an edit
+made before a stage runs is simply picked up by that stage, and one made after
+is read by whatever reads the graph next. There is no overlay to resolve, no
+projection to fan out, and no second copy to disagree with the first.
+
+Invalidation follows for free. Every artifact is stamped with a hash of the
+inputs that produced it (:meth:`StoryAtomGraph.unit_input_hash`), so a picture
+whose prompt this module just changed no longer matches its artifact and is
+re-rendered — while every untouched picture still matches and is not re-billed.
+
+> The backup is deliberately **not** written next to the graph. Story Atom
+> packages scope-suffixed siblings (``project_graph.short-film.json``) and
+> :func:`~pipeline.storyatom.v15_graph.load_project_graph` globs
+> ``project_graph.*.json`` to find them — so a backup named that way in that
+> directory could be selected *as the graph*. Backups live in a subdirectory,
+> which the glob does not reach.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import shutil
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+from pipeline.storyatom.v15_graph import find_sandbox_dir
+
+LOGGER = logging.getLogger(__name__)
+
+#: Where replaced copies are kept. Outside the ``project_graph.*.json`` glob.
+BACKUP_DIR_NAME = "backups"
+
+
+class GraphEditError(RuntimeError):
+    """The Story Atom graph could not be edited."""
+
+
+@dataclass(frozen=True, slots=True)
+class GraphEdit:
+    """What one edit did, and what it replaced."""
+
+    path: Path
+    backup: Path
+    reason: str
+    actor: str
+    changed_cids: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "path": self.path.as_posix(),
+            "backup": self.backup.as_posix(),
+            "reason": self.reason,
+            "actor": self.actor,
+            "changedCids": list(self.changed_cids),
+        }
+
+
+def resolve_project_graph_path(project_dir: Path | str) -> Path | None:
+    """The file :func:`load_project_graph` would actually read.
+
+    Mirrors that selection exactly — prefer a package carrying ``image_`` media
+    leaves, else the first candidate that parses — because an edit written to a
+    different file than the one being read is an edit that silently does
+    nothing.
+    """
+    sandbox = find_sandbox_dir(Path(project_dir))
+    if sandbox is None:
+        return None
+    graph_dir = Path(sandbox) / "graph"
+    candidates = [graph_dir / "project_graph.json"]
+    candidates.extend(sorted(graph_dir.glob("project_graph.*.json")))
+    fallback: Path | None = None
+    for path in candidates:
+        if not path.is_file():
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            continue
+        if not isinstance(payload, dict) or not payload.get("nodes"):
+            continue
+        if any(
+            str(node.get("cid") or "").startswith("image_")
+            for node in payload["nodes"]
+            if isinstance(node, dict)
+        ):
+            return path
+        if fallback is None:
+            fallback = path
+    return fallback
+
+
+def backup_dir(project_dir: Path | str) -> Path | None:
+    path = resolve_project_graph_path(project_dir)
+    return None if path is None else path.parent / BACKUP_DIR_NAME
+
+
+def list_graph_backups(project_dir: Path | str) -> list[Path]:
+    """Every replaced copy, newest first."""
+    root = backup_dir(project_dir)
+    if root is None or not root.is_dir():
+        return []
+    return sorted(root.glob("*.json"), reverse=True)
+
+
+def _timestamp() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+
+
+def apply_graph_edit(
+    project_dir: Path | str,
+    mutate: Callable[[dict[str, Any]], Any],
+    *,
+    reason: str = "",
+    actor: str = "morpheus",
+) -> GraphEdit:
+    """Apply ``mutate`` to the Story Atom graph, keeping the copy it replaces.
+
+    ``mutate`` receives the parsed graph and may change it in place or return a
+    replacement. It should return the set of changed cids when it can, so the
+    edit record says what moved; anything falsy is recorded as an unnamed edit.
+
+    The replaced file is copied aside *before* the new one takes the operational
+    name, and the write itself is a temp-file rename, so an interrupted edit
+    leaves either the old graph or the new one — never a half-written graph that
+    would parse as a story with pieces missing.
+    """
+    path = resolve_project_graph_path(project_dir)
+    if path is None:
+        raise GraphEditError(f"no Story Atom graph to edit under {project_dir}")
+
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise GraphEditError(f"{path} is not readable as a graph: {exc}") from exc
+    if not isinstance(payload, dict) or not payload.get("nodes"):
+        raise GraphEditError(f"{path} carries no nodes")
+
+    result = mutate(payload)
+    edited = result if isinstance(result, dict) and result.get("nodes") else payload
+    changed: tuple[str, ...] = ()
+    if isinstance(result, (list, tuple, set)):
+        changed = tuple(str(item) for item in result if str(item).strip())
+
+    backups = path.parent / BACKUP_DIR_NAME
+    backups.mkdir(parents=True, exist_ok=True)
+    # Underscore, never a dot. Story Atom packages scoped siblings as
+    # `project_graph.short-film.json` and the loader globs `project_graph.*.json`
+    # to find them, so a dotted backup name is a graph candidate — it would be
+    # selected AS the graph and silently revert the story to an older copy. The
+    # subdirectory already prevents that; naming it so the name alone is safe
+    # means moving these files can never reintroduce it.
+    backup = backups / f"{path.stem}_prev_{_timestamp()}.json"
+    shutil.copy2(path, backup)
+
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    try:
+        tmp.write_text(
+            json.dumps(edited, ensure_ascii=False, indent=2, sort_keys=False),
+            encoding="utf-8",
+        )
+        os.replace(tmp, path)
+    except OSError as exc:
+        tmp.unlink(missing_ok=True)
+        raise GraphEditError(f"could not write {path}: {exc}") from exc
+
+    LOGGER.info(
+        "story_graph_edited path=%s backup=%s actor=%s reason=%s cids=%s",
+        path,
+        backup.name,
+        actor,
+        reason or "(unstated)",
+        ",".join(changed) or "(unnamed)",
+    )
+    return GraphEdit(path=path, backup=backup, reason=reason, actor=actor, changed_cids=changed)
+
+
+def restore_graph_backup(project_dir: Path | str, backup: Path | str) -> GraphEdit:
+    """Put a kept copy back, keeping the copy it replaces in turn.
+
+    Restoring is itself an edit: the graph being replaced is backed up first, so
+    a restore can be undone the same way it was done.
+    """
+    source = Path(backup)
+    if not source.is_file():
+        raise GraphEditError(f"no such graph backup: {source}")
+    try:
+        payload = json.loads(source.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise GraphEditError(f"{source} is not readable as a graph: {exc}") from exc
+
+    return apply_graph_edit(
+        project_dir,
+        lambda _current: payload,
+        reason=f"restore {source.name}",
+        actor="morpheus",
+    )
+
+
+def set_node_fields(
+    project_dir: Path | str,
+    cid: str,
+    fields: dict[str, Any],
+    *,
+    reason: str = "",
+    actor: str = "morpheus",
+) -> GraphEdit:
+    """Change one node's authored fields. The common case, named.
+
+    Fields are merged, not replaced wholesale, so an edit to a line does not
+    drop the rest of the node.
+    """
+    target = str(cid).strip()
+    if not target:
+        raise GraphEditError("a node edit needs a cid")
+
+    def _mutate(graph: dict[str, Any]) -> tuple[str, ...]:
+        for node in graph.get("nodes") or []:
+            if not isinstance(node, dict) or str(node.get("cid") or "") != target:
+                continue
+            current = node.get("fields")
+            node["fields"] = {**(current if isinstance(current, dict) else {}), **fields}
+            # The rehydrated companion is Story Atom's human-readable mirror of
+            # the same node. Left stale it would keep showing the old words on
+            # every surface that prefers the display copy.
+            rehydrated = node.get("rehydrated")
+            if isinstance(rehydrated, dict) and isinstance(rehydrated.get("fields"), dict):
+                rehydrated["fields"] = {**rehydrated["fields"], **fields}
+            return (target,)
+        raise GraphEditError(f"no node {target} in the graph")
+
+    return apply_graph_edit(project_dir, _mutate, reason=reason, actor=actor)
+
+
+__all__ = [
+    "BACKUP_DIR_NAME",
+    "GraphEdit",
+    "GraphEditError",
+    "apply_graph_edit",
+    "backup_dir",
+    "list_graph_backups",
+    "resolve_project_graph_path",
+    "restore_graph_backup",
+    "set_node_fields",
+]

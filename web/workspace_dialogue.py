@@ -437,15 +437,38 @@ def _build_dialogue_blocks(
     project_dir: Path,
     timeline_frames: list[dict[str, Any]],
     storyboard_frames: list[dict[str, Any]] | None = None,
+    *,
+    script_surface: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    dialogue_path = project_dir / "dialogue.json"
-    graph = _graph_data(project_dir)
     overrides = load_timeline_overrides(project_dir)
     dialogue_overrides = overrides.get("dialogueOverrides") or {}
-    raw = load_json(dialogue_path, {"dialogue": []})
-    lines = raw.get("dialogue", []) if isinstance(raw, dict) else raw
-    if not lines:
-        lines = _graph_dialogue_lines(graph)
+    if (script_surface or {}).get("ready"):
+        value = ((script_surface or {}).get("values") or {}).get("script.dialogue")
+        lines = [
+            {
+                "dialogueId": str(item.get("id") or ""),
+                "line": item.get("text") or item.get("line") or "",
+                "rawLine": item.get("text") or item.get("line") or "",
+                "speaker": item.get("speaker") or "",
+                "castId": item.get("speaker") or "",
+                "startFrameId": item.get("start_frame_id") or item.get("frame_id"),
+                "endFrameId": item.get("end_frame_id") or item.get("frame_id"),
+                "performanceDirection": (
+                    item.get("delivery")
+                    or item.get("performance")
+                    or ""
+                ),
+            }
+            for item in value or []
+            if isinstance(item, dict) and str(item.get("id") or "").strip()
+        ] if isinstance(value, list) else []
+    else:
+        dialogue_path = project_dir / "dialogue.json"
+        graph = _graph_data(project_dir)
+        raw = load_json(dialogue_path, {"dialogue": []})
+        lines = raw.get("dialogue", []) if isinstance(raw, dict) else raw
+        if not lines:
+            lines = _graph_dialogue_lines(graph)
     # Every frame the project has, storyboard first and timeline merged over
     # the top: the two lists share ids for a scope that renders both, and the
     # timeline entry is the richer one (it carries a real duration). A comic

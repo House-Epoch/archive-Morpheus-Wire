@@ -37,9 +37,10 @@ import web.sidecar_app as server
 from pipeline.ensemble.spend import (
     SpendAuthorizationError,
     build_spend_plan,
+    job_spend_ceiling_usd,
     job_spend_plans,
 )
-from pipeline.graph.v5.models import NarrativeGraphV5
+from pipeline.graph.v5.models import NarrativeGraphV5, ProjectNode
 from web.workspace_progress_v5 import _graph_facts, ensemble_next_operation
 
 
@@ -65,6 +66,56 @@ def _project(tmp_path: Path, scope: str) -> Path:
         json.dumps({"projectScope": scope, "projectScopes": [scope]}), encoding="utf-8"
     )
     return tmp_path
+
+
+def _story_atom_comic_with_empty_v5(tmp_path: Path) -> tuple[Path, NarrativeGraphV5]:
+    """Reproduce the 2026-08-11 live graph split exactly where it matters."""
+    project_dir = tmp_path / "comic_story_atom_truth"
+    empty_v5 = NarrativeGraphV5(
+        project=ProjectNode(
+            project_id=project_dir.name,
+            title="Story Atom Comic",
+            scope="comic",
+        )
+    )
+    graph_dir = project_dir / "graph"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    (graph_dir / "narrative_graph.v5.json").write_text(
+        empty_v5.model_dump_json(), encoding="utf-8"
+    )
+    source_dir = project_dir / "source_files"
+    source_dir.mkdir(parents=True, exist_ok=True)
+    (source_dir / "onboarding_config.json").write_text(
+        json.dumps(
+            {
+                "projectScope": "comic",
+                "projectScopes": ["comic"],
+                "pipelineEngine": "ensemble_v0_2_1",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    nodes = [
+        *(
+            {"cid": f"cast_{index}", "fields": {"name": f"Cast {index}"}}
+            for index in range(1, 3)
+        ),
+        *(
+            {"cid": f"loc_{index}", "fields": {"name": f"Location {index}"}}
+            for index in range(1, 6)
+        ),
+        *(
+            {"cid": f"prop_{index}", "fields": {"name": f"Prop {index}"}}
+            for index in range(1, 4)
+        ),
+    ]
+    sa_graph_dir = project_dir / "story_atom" / "sw_test" / "graph"
+    sa_graph_dir.mkdir(parents=True, exist_ok=True)
+    payload = {"schema": "storyatom.graph/v1.5", "nodes": nodes}
+    for name in ("project_graph.json", "project_graph.comic.json"):
+        (sa_graph_dir / name).write_text(json.dumps(payload), encoding="utf-8")
+    return project_dir, empty_v5
 
 
 def _facts_graph(scope: str, *, frames: int, stamped: bool) -> dict:
@@ -159,6 +210,97 @@ def test_a_film_frame_generation_job_is_still_priced(tmp_path) -> None:
     plans = job_spend_plans(_graph("film"), "frame_generation", project_dir=project_dir)
     assert [plan.stage for plan in plans] == ["frames"]
     assert plans[0].estimated_max_usd > 0
+
+
+def test_empty_v5_comic_prices_story_atom_references_and_spawns_reference_build(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    """The live comic failure: authored entities must beat an empty v5 copy."""
+    from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+    project_dir, empty_v5 = _story_atom_comic_with_empty_v5(tmp_path)
+    assert not empty_v5.cast and not empty_v5.locations and not empty_v5.props
+    counts = open_story_atom_graph(project_dir).counts()
+    assert (counts["cast"], counts["locations"], counts["props"]) == (2, 5, 3)
+
+    plans = job_spend_plans(
+        empty_v5,
+        "reference_build",
+        project_dir=project_dir,
+    )
+    assert [plan.stage for plan in plans] == ["references"]
+    assert len(plans[0].expected_items) == 10
+    assert plans[0].estimated_max_usd > 0
+
+    # A comic authors panels in frame_generation but draws no frame images.
+    # That legitimate inactive lane is zero, not an unpriceable job.
+    assert job_spend_plans(
+        empty_v5,
+        "frame_generation",
+        project_dir=project_dir,
+    ) == ()
+    assert job_spend_ceiling_usd(
+        empty_v5,
+        "frame_generation",
+        project_dir=project_dir,
+    ) == 0.0
+
+    authorized: list[str] = []
+    spawned: list[str] = []
+
+    async def _authorize(actual_dir: Path, stage: str, *, gate_name: str) -> None:
+        assert actual_dir == project_dir
+        assert gate_name == "entity"
+        plan = build_spend_plan(empty_v5, stage, project_dir=actual_dir)
+        assert plan.expected_items == plans[0].expected_items
+        authorized.append(stage)
+
+    async def _spawn(job_name: str, *_args, **_kwargs) -> None:
+        spawned.append(job_name)
+
+    async def _noop_async(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(server, "PROJECT_DIR", project_dir)
+    monkeypatch.setattr(server, "_assert_project", lambda _pid: project_dir)
+    monkeypatch.setattr(server, "_workspace_state", lambda: {})
+    monkeypatch.setattr(server, "_authorize_paid_stage_spend", _authorize)
+    monkeypatch.setattr(server, "_refresh_project_scaffold", _noop_async)
+    monkeypatch.setattr(server, "_sync_checkpoint_state_to_supabase", _noop_async)
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", _spawn)
+    monkeypatch.setattr(server, "_save_workspace_state_file", lambda _state: None)
+    monkeypatch.setattr(server, "_workspace_snapshot_async", _noop_async)
+
+    asyncio.run(server._continue_workflow_gate(project_dir.name, "entity"))
+
+    assert authorized == ["references"]
+    assert spawned == ["reference_build"]
+
+
+def test_active_story_atom_lane_without_items_is_not_free(tmp_path: Path) -> None:
+    project_dir, empty_v5 = _story_atom_comic_with_empty_v5(tmp_path)
+    onboarding_path = project_dir / "source_files" / "onboarding_config.json"
+    onboarding_path.write_text(
+        json.dumps(
+            {
+                "projectScope": "film",
+                "projectScopes": ["film"],
+                "pipelineEngine": "ensemble_v0_2_1",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        SpendAuthorizationError,
+        match="cannot be priced from its Story Atom media items",
+    ):
+        job_spend_ceiling_usd(
+            empty_v5,
+            "frame_generation",
+            project_dir=project_dir,
+        )
 
 
 # ── the phase-5 gate fact ──────────────────────────────────────────────────

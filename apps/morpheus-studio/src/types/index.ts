@@ -457,6 +457,14 @@ export interface StoryboardFrame {
   imageUrl?: string;
   thumbnailUrl?: string;
   status: 'pending' | 'generating' | 'complete' | 'approved';
+  /**
+   * The authored Story Atom frame/panel node, whole: shot, view, focus,
+   * staging, bearing, light, weather, sound, palette, motion phase, the
+   * resolved `references` (who is in the shot and in which state) and the
+   * packaged prompt the renderer is sent. Deliberately loose — a field Story
+   * Atom adds later should reach the card without a type edit here.
+   */
+  storyAtom?: Record<string, unknown>;
 }
 
 export interface TimelineFrame {
@@ -1076,10 +1084,74 @@ export interface WorkflowObservabilityReport {
   links?: { json?: string; markdown?: string };
 }
 
+/** One chronicle moment — the readable line Story Atom already wrote. */
+export interface OutlineMoment {
+  id: string;
+  line: string;
+  lane: string;
+  grain: string;
+  participants: string[];
+  lane_seq: number | null;
+}
+
+export interface OutlineNarrative {
+  id: string;
+  title: string;
+  spine: string;
+  resolution: string;
+}
+
+export interface OutlineTheme {
+  id: string;
+  name: string;
+  statement: string;
+}
+
+/**
+ * Outline sockets: UI elements pointed at Story Atom graph fields.
+ *
+ * `values` is keyed by socket id (`outline.synopsis.premise`). `unresolved`
+ * names the sockets that found nothing — reported so a missing field shows as
+ * a named gap instead of a surface that silently shrinks.
+ */
+export interface OutlineSockets {
+  surface: string;
+  values: Record<string, unknown>;
+  labels: Record<string, string>;
+  unresolved: string[];
+  ready: boolean;
+}
+
+/**
+ * A socket surface: UI elements pointed at Story Atom graph fields.
+ *
+ * `values` is keyed by socket id. `unresolved` names sockets that found
+ * nothing, so a missing field shows as a named gap rather than a surface that
+ * silently shrinks.
+ */
+export interface SocketSurface {
+  surface: string;
+  values: Record<string, unknown>;
+  labels: Record<string, string>;
+  unresolved: string[];
+  ready: boolean;
+}
+
 export interface WorkspaceSnapshot {
   project: Project;
   creativeConcept: CreativeConcept;
   skeletonPlan: SkeletonPlan;
+  outlineSockets?: OutlineSockets | null;
+  /**
+   * Who each entity IS, from Story Atom. What has been RENDERED of them stays
+   * on `entities` — Story Atom mints media per picture, never per entity, so
+   * image paths and render status have no socket and never will.
+   */
+  entitySockets?: SocketSurface | null;
+  /** Script surface sockets (scenes, beats, movements, dialogue) from Story Atom. */
+  scriptSockets?: SocketSurface | null;
+  /** Media leaves (frame_/panel_/image_/video_) from Story Atom wave 8+. */
+  mediaSockets?: SocketSurface | null;
   scriptText: string;
   entities: Entity[];
   storyboardFrames: StoryboardFrame[];

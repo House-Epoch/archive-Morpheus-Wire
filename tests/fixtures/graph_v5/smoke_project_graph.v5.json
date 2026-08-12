@@ -1,7 +1,7 @@
 {
   "schema_version": 5,
   "revision": 1,
-  "content_hash": "f2b06cb47a1455322255462907803ac58ecacb3709b5a8c63619472c62381803",
+  "content_hash": "f7663c51ca56db1e6b2f27c3be6d7bbeb8b1a29d2a1bfd443da2ea4fb58c984b",
   "authoring_hash": "7c8c03f0ea20c2730917a50a83eaa4f81329b8cb3cb1384ce137feeeba64d469",
   "project": {
     "project_id": "testbed_hash-stability-fixture",
@@ -239,6 +239,7 @@
       ],
       "age_ids": [],
       "uploaded_base_identity": "",
+      "base_reference_artifact_id": "",
       "source_spans": [
         {
           "document_id": "source_2ea3ecb43ef7686b",

@@ -348,14 +348,51 @@ def _write_onboarding(project: Path, payload: dict) -> None:
     (source_dir / "onboarding_config.json").write_text(json.dumps(payload), encoding="utf-8")
 
 
-def test_phase1_contract_accepts_ensemble_graph_v5_skeleton(tmp_path: Path) -> None:
-    """Ensemble projects author graph-v5, not the retired REP outline files."""
+_SA_MISSING = [
+    "Story Atom produced no graph after atom_outline "
+    "(no story_atom/<id>/graph/project_graph.json, or it is unreadable)"
+]
+
+
+def _storyatom_graph(project: Path, *, scenes: int = 1, cast: int = 1, locations: int = 1) -> Path:
+    """Write the Story Atom sandbox the phase-1 contract measures.
+
+    The contract asks the AUTHOR whether it wrote, not a derived copy — so its
+    fixtures are the author's own artifact. Built from a v5 graph, a fixture
+    could pass while Story Atom had produced nothing at all.
+    """
+    sandbox = project / "story_atom" / "sw_test"
+    (sandbox / "graph").mkdir(parents=True, exist_ok=True)
+    nodes = (
+        [{"cid": f"scene_{i:04d}", "type": "scene", "fields": {"cid": f"scene_{i:04d}"}} for i in range(scenes)]
+        + [{"cid": f"cast_{i}", "type": "cast", "fields": {"cid": f"cast_{i}", "name": f"Cast {i}"}} for i in range(cast)]
+        + [{"cid": f"loc_{i}", "type": "loc", "fields": {"cid": f"loc_{i}", "name": f"Place {i}"}} for i in range(locations)]
+    )
+    (sandbox / "graph" / "project_graph.json").write_text(
+        json.dumps({"format": "storyatom.graph/v1.5", "nodes": nodes, "edges": []}),
+        encoding="utf-8",
+    )
+    return project
+
+
+def test_phase1_contract_accepts_a_story_atom_graph(tmp_path: Path) -> None:
+    """Story Atom's enrich stage lands cast and locations alongside scenes."""
+    project = tmp_path / "project"
+    _write_onboarding(project, {"pipelineEngine": "ensemble_v0_2_1"})
+    _storyatom_graph(project, scenes=1, cast=1, locations=1)
+    assert worker._phase1_skeleton_success_contract_issues(project) == []
+
+
+def test_a_v5_graph_alone_no_longer_satisfies_the_contract(tmp_path: Path) -> None:
+    """narrative_graph.v5.json is retired as the measure of "did it author?".
+
+    A v5 file full of scenes proves only that a translate ran. If Story Atom
+    wrote nothing, the project has no story, and the contract must say so.
+    """
     project = tmp_path / "project"
     _write_onboarding(project, {"pipelineEngine": "ensemble_v0_2_1"})
     graph_dir = project / "graph"
     graph_dir.mkdir(parents=True)
-    # Story Atom's enrich stage lands cast + locations alongside scenes; the
-    # contract now checks all three, so a scenes-only graph is incomplete.
     (graph_dir / "narrative_graph.v5.json").write_text(
         json.dumps(
             {
@@ -367,57 +404,27 @@ def test_phase1_contract_accepts_ensemble_graph_v5_skeleton(tmp_path: Path) -> N
         ),
         encoding="utf-8",
     )
-    assert worker._phase1_skeleton_success_contract_issues(project) == []
+    assert worker._phase1_skeleton_success_contract_issues(project) == _SA_MISSING
 
 
-def test_phase1_contract_flags_missing_graph_for_ensemble(tmp_path: Path) -> None:
+def test_phase1_contract_flags_a_missing_story_atom_graph(tmp_path: Path) -> None:
     project = tmp_path / "project"
     _write_onboarding(project, {"pipelineEngine": "ensemble_v0_2_1"})
-    issues = worker._phase1_skeleton_success_contract_issues(project)
-    assert issues == ["narrative_graph.v5.json missing or invalid after atom_outline (Story Atom 1–4)"]
+    assert worker._phase1_skeleton_success_contract_issues(project) == _SA_MISSING
 
 
-def test_phase1_contract_flags_sceneless_graph_for_ensemble(tmp_path: Path) -> None:
+def test_phase1_contract_flags_a_story_atom_graph_with_no_story(tmp_path: Path) -> None:
     project = tmp_path / "project"
     _write_onboarding(project, {"pipelineEngine": "ensemble_v0_2_1"})
-    graph_dir = project / "graph"
-    graph_dir.mkdir(parents=True)
-    (graph_dir / "narrative_graph.v5.json").write_text(
-        json.dumps({"schema_version": 5, "scenes": []}),
-        encoding="utf-8",
-    )
-    issues = worker._phase1_skeleton_success_contract_issues(project)
-    assert issues == [
-        "narrative_graph.v5.json has 0 scenes after atom_outline "
-        "(Story Atom stages world/story/enrich/scenes incomplete)"
+    _storyatom_graph(project, scenes=0, cast=1, locations=1)
+    assert worker._phase1_skeleton_success_contract_issues(project) == [
+        "Story Atom finished with no scenes or moments after atom_outline "
+        "(stages world/story/enrich/scenes incomplete)"
     ]
 
 
-def test_phase1_contract_rejects_non_list_scenes_for_ensemble(tmp_path: Path) -> None:
-    """NarrativeGraphV5 defines scenes as a list; an object shape is invalid."""
-    project = tmp_path / "project"
-    _write_onboarding(project, {"pipelineEngine": "ensemble_v0_2_1"})
-    graph_dir = project / "graph"
-    graph_dir.mkdir(parents=True)
-    (graph_dir / "narrative_graph.v5.json").write_text(
-        json.dumps({"schema_version": 5, "scenes": {"scene_1": {"title": "Dawn"}}}),
-        encoding="utf-8",
-    )
-    issues = worker._phase1_skeleton_success_contract_issues(project)
-    assert issues == [
-        "narrative_graph.v5.json has 0 scenes after atom_outline "
-        "(Story Atom stages world/story/enrich/scenes incomplete)"
-    ]
-
-
-def test_phase1_contract_uses_the_graph_check_for_every_project(tmp_path: Path) -> None:
-    """The retired REP outline_skeleton.md branch is gone.
-
-    _phase1_skeleton_success_contract_issues checks graph-v5 unconditionally
-    now, so a project with no pipelineEngine set is held to the same contract
-    rather than falling back to an outline file that is never written.
-    """
+def test_phase1_contract_holds_every_project_to_the_same_check(tmp_path: Path) -> None:
+    """A project with no pipelineEngine set is held to the same contract."""
     project = tmp_path / "project"
     _write_onboarding(project, {})
-    issues = worker._phase1_skeleton_success_contract_issues(project)
-    assert issues == ["narrative_graph.v5.json missing or invalid after atom_outline (Story Atom 1–4)"]
+    assert worker._phase1_skeleton_success_contract_issues(project) == _SA_MISSING
