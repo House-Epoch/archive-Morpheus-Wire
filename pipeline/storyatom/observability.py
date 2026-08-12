@@ -91,7 +91,9 @@ def _agent_usage_rows(sandbox_dir: Path) -> list[dict[str, Any]]:
         ticks = raw.get("cost_in_usd_ticks")
         if ticks is not None:
             try:
-                row["provider_reported_cost_usd"] = max(0, int(ticks)) / TICKS_PER_USD
+                clean_ticks = max(0, int(ticks))
+                row["provider_cost_ticks"] = clean_ticks
+                row["provider_reported_cost_usd"] = clean_ticks / TICKS_PER_USD
             except (TypeError, ValueError):
                 pass
         rows.append(row)
@@ -318,6 +320,42 @@ def _split_provider_model(raw: dict[str, Any]) -> tuple[str, str]:
     return (provider or "xai"), model
 
 
+def usage_call_identity(raw: dict[str, Any], index: int) -> str:
+    """Stable de-duplication key for one cumulative Story Atom usage call."""
+    return str(
+        raw.get("response_id")
+        or raw.get("request_id")
+        or raw.get("id")
+        or (
+            f"{raw.get('role')}|{raw.get('model')}|{raw.get('input_tokens')}|"
+            f"{raw.get('output_tokens')}|{raw.get('total_cost_usd')}|{index}"
+        )
+    )
+
+
+def usage_call_identities(
+    project_dir: Path | str,
+    *,
+    project_id: str | None = None,
+) -> set[str]:
+    """Identity snapshot used to bill only calls made by this invocation.
+
+    ``usage.json`` is cumulative across Story Atom waves. A short-lived native
+    CLI process snapshots it before running, then harvests only the delta after
+    the vendor exits. This prevents stage 3 from billing stage 1 again without
+    needing local persistent state.
+    """
+    usage = load_usage(project_dir, project_id=project_id)
+    calls = usage.get("calls") if isinstance(usage, dict) else None
+    if not isinstance(calls, list):
+        return set()
+    return {
+        usage_call_identity(raw, index)
+        for index, raw in enumerate(calls)
+        if isinstance(raw, dict)
+    }
+
+
 def _record_storyatom_billing_row(
     raw: dict[str, Any],
     *,
@@ -346,6 +384,30 @@ def _record_storyatom_billing_row(
     if not model:
         return
 
+    provider_ticks: int | None = None
+    for key in ("provider_cost_ticks", "cost_in_usd_ticks"):
+        if raw.get(key) is None:
+            continue
+        try:
+            provider_ticks = max(0, int(raw[key]))
+        except (TypeError, ValueError):
+            provider_ticks = None
+        break
+    provider_reported: float | None = None
+    if raw.get("provider_reported_cost_usd") is not None:
+        try:
+            provider_reported = max(0.0, float(raw["provider_reported_cost_usd"]))
+        except (TypeError, ValueError):
+            provider_reported = None
+    elif provider_ticks is not None:
+        provider_reported = provider_ticks / TICKS_PER_USD
+    estimated: float | None = None
+    if raw.get("total_cost_usd") is not None:
+        try:
+            estimated = max(0.0, float(raw["total_cost_usd"]))
+        except (TypeError, ValueError):
+            estimated = None
+
     def _int(key: str, *alts: str) -> int:
         for candidate in (key, *alts):
             try:
@@ -367,6 +429,9 @@ def _record_storyatom_billing_row(
             cached_input_tokens=_int("cache_hit_tokens", "cached_input_tokens"),
             project_id=str(project_id or "").strip() or None,
             request_id=identity,
+            estimated_cost_usd=estimated,
+            provider_reported_cost_usd=provider_reported,
+            provider_cost_ticks=provider_ticks,
             metadata={
                 "source": "storyatom_harvest",
                 "stage": stage,
@@ -423,12 +488,7 @@ def harvest_storyatom_usage(
             summary["skipped"] += 1
             continue
         # Stable identity for de-dupe across repeated stage 1/3/4 harvests.
-        identity = str(
-            raw.get("response_id")
-            or raw.get("request_id")
-            or raw.get("id")
-            or f"{raw.get('role')}|{raw.get('model')}|{raw.get('input_tokens')}|{raw.get('output_tokens')}|{raw.get('total_cost_usd')}|{index}"
-        )
+        identity = usage_call_identity(raw, index)
         if identity in seen:
             summary["skipped"] += 1
             continue
@@ -524,6 +584,8 @@ __all__ = [
     "call_to_agent_call",
     "harvest_storyatom_usage",
     "load_usage",
+    "usage_call_identities",
+    "usage_call_identity",
     "usage_path",
     "write_agent_output_envelope",
 ]

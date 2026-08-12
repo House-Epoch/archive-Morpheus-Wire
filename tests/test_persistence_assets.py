@@ -19,10 +19,12 @@ from persistence.assets import (
 )
 from persistence.assets.core import (
     _is_story_atom_graph_asset_path,
+    _is_story_atom_store_asset_path,
     _merge_hydrated_production_state,
     _positive_int_env,
     _stamp_local_production_storage_pointer,
     _write_bytes_atomic,
+    is_scaffold_hydrate_path,
 )
 from persistence import SupabasePersistence, SupabaseSettings
 
@@ -249,6 +251,7 @@ def test_story_atom_tree_sync_skips_residual_narrative_graphs(tmp_path: Path) ->
     story_graph = project_dir / "story_atom" / "sa" / "graph" / "project_graph.json"
     story_graph.parent.mkdir(parents=True)
     story_graph.write_text('{"nodes":[{"cid":"cast_ada"}]}', encoding="utf-8")
+    (story_graph.parents[1] / "store.db").write_bytes(b"sqlite-checkpoint")
     graph_dir = project_dir / "graph"
     graph_dir.mkdir(parents=True)
     (graph_dir / "production_state.json").write_text('{"artifacts":{}}', encoding="utf-8")
@@ -276,10 +279,44 @@ def test_story_atom_tree_sync_skips_residual_narrative_graphs(tmp_path: Path) ->
 
     assert ensure_calls == [False]
     assert "story_atom/sa/graph/project_graph.json" in synced
+    assert "story_atom/sa/store.db" not in synced
     assert "graph/production_state.json" in synced
     assert "graph/narrative_graph.v5.json" not in synced
     assert "graph/narrative_graph.json" not in synced
     assert result["skipped"] >= 2
+
+
+def test_terminal_story_atom_tree_sync_persists_closed_store_checkpoint(
+    tmp_path: Path,
+) -> None:
+    project_dir = tmp_path / "project_story_atom_checkpoint"
+    sandbox = project_dir / "story_atom" / "sa"
+    graph = sandbox / "graph" / "project_graph.json"
+    graph.parent.mkdir(parents=True)
+    graph.write_text('{"nodes":[{"cid":"cast_ada"}]}', encoding="utf-8")
+    (sandbox / "store.db").write_bytes(b"closed-sqlite-checkpoint")
+    client = _client()
+    synced: list[str] = []
+
+    async def fake_ensure_project(_path, *, include_graph_snapshot=False):
+        return {"id": project_dir.name}
+
+    async def fake_sync(_path, rel, **_kwargs):
+        synced.append(str(rel))
+        return {"logical_path": str(rel), "asset_kind": guess_asset_kind(rel)}
+
+    client.ensure_project = fake_ensure_project
+    client.ensure_asset_synced = fake_sync
+
+    asyncio.run(
+        client.sync_project_tree(
+            project_dir,
+            include_story_atom_store=True,
+            concurrency=2,
+        )
+    )
+
+    assert "story_atom/sa/store.db" in synced
 
 
 def test_story_atom_tree_sync_stamps_storage_before_unlink_and_resyncs_state(
@@ -408,6 +445,11 @@ def test_story_atom_asset_path_detection_is_scoped_to_authored_package() -> None
     assert _is_story_atom_graph_asset_path("story_atom/sa/graph/project_graph.comic.json")
     assert not _is_story_atom_graph_asset_path("graph/narrative_graph.v5.json")
     assert not _is_story_atom_graph_asset_path("story_atom/sa/agents/cast.json")
+    assert _is_story_atom_store_asset_path("story_atom/sa/store.db")
+    assert not _is_story_atom_store_asset_path("story_atom/sa/store.db-wal")
+    assert not _is_story_atom_store_asset_path("store.db")
+    assert is_scaffold_hydrate_path("story_atom/sa/store.db") is False
+    assert is_scaffold_hydrate_path("story_atom/sa/graph/project_graph.json") is True
 
 
 def test_story_atom_hydrate_does_not_recreate_narrative_v5(tmp_path: Path) -> None:

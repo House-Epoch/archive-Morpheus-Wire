@@ -71,9 +71,14 @@ def main(argv: list[str] | None = None) -> int:
         "engine": args.engine,
         "projectDir": str(project_dir),
     }
+    project_id = ""
+    usage_before: set[str] = set()
     try:
         config = read_onboarding_config(project_dir)
         project_id = storyatom_project_id(project_dir, config)
+        from pipeline.storyatom.observability import usage_call_identities
+
+        usage_before = usage_call_identities(project_dir, project_id=project_id)
         payload["projectId"] = project_id
         payload["sandboxDir"] = str(sandbox_root(project_dir) / project_id)
 
@@ -125,6 +130,28 @@ def main(argv: list[str] | None = None) -> int:
         payload["error"] = str(exc)
         print(json.dumps(payload, indent=2), file=sys.stderr)
         return 2
+    finally:
+        # Native worker operations bypass EnsemblePipeline, so its historical
+        # Story Atom observability hook never runs. Harvest the cumulative
+        # usage file's invocation-local delta here on both success and failure:
+        # a provider charge must not disappear merely because the authored
+        # output contract rejected the call.
+        if project_id:
+            try:
+                from pipeline.storyatom.observability import harvest_storyatom_usage
+
+                harvest_storyatom_usage(
+                    project_dir,
+                    stage=f"stage{args.stage}",
+                    next_sequence=0,
+                    project_id=project_id,
+                    already_response_ids=usage_before,
+                )
+            except Exception as exc:  # noqa: BLE001, bare-except-ok - preserve result
+                print(
+                    f"warning: Story Atom usage harvest failed: {type(exc).__name__}: {exc}",
+                    file=sys.stderr,
+                )
 
 
 __all__ = ["main", "parse_args"]

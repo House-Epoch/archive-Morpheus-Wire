@@ -2145,6 +2145,45 @@ def _required_gate_fact(operation: str, target_phase: int) -> str | None:
     return _GATE_FACT_BY_TARGET_PHASE.get(target_phase)
 
 
+async def _storyatom_usage_success_contract_issues(
+    persistence: Any,
+    usage_handle: Any,
+    expected_calls: int,
+) -> list[str]:
+    """Require one durable, attributed cost row per new Story Atom call."""
+    expected = max(0, int(expected_calls or 0))
+    if expected == 0:
+        return []
+    if usage_handle is None or not str(getattr(usage_handle, "id", "") or "").strip():
+        return [
+            f"{expected} Story Atom provider call(s) were made without a durable "
+            "usage job, so wallet settlement cannot be evaluated"
+        ]
+    if not hasattr(persistence, "list_usage_unit_costs"):
+        return [
+            f"{expected} Story Atom provider call(s) were made but the durable "
+            "usage reader is unavailable"
+        ]
+    units = await persistence.list_usage_unit_costs(usage_handle.id)
+    recorded = sum(
+        1
+        for unit in units
+        if str(
+            (
+                unit.get("metadata") if isinstance(unit.get("metadata"), dict) else {}
+            ).get("source")
+            or ""
+        ).strip()
+        == "storyatom_harvest"
+    )
+    if recorded < expected:
+        return [
+            f"{expected} Story Atom provider call(s) were made but only {recorded} "
+            "durable billing row(s) were attributed to this usage job"
+        ]
+    return []
+
+
 def _gate_fact_success_contract_issues(
     project_dir: Path,
     target_phase: int,
@@ -2197,6 +2236,18 @@ def _gate_fact_success_contract_issues(
                 ) and (not renders_comic or bool(facts["pages_rendered"])),
             }.get(required, True)
             return [] if native_fact else [_GATE_FACT_FAILURE_TEXT.get(required, required)]
+        if story_atom.sandbox_dir is not None:
+            # A Story Atom package exists but is empty/unreadable.  That is an
+            # active native project with a broken authored graph, not an excuse
+            # to fall through to graph-v5 compatibility.  The old fallthrough
+            # returned [] when no v5 file existed, grading a paid empty call on
+            # exit code alone and marking script_generation complete.
+            return [
+                "the Story Atom authored package is present but contains no "
+                f"readable nodes after {operation or f'phase {target_phase}'} -- "
+                "the native gate fact could not be evaluated, so this job "
+                "cannot complete"
+            ]
     except Exception as exc:  # noqa: BLE001 - compatibility branch remains available
         log_exception(
             LOGGER,
@@ -4817,6 +4868,25 @@ async def _run_claimed_job_body(
     project_dir = await persistence.hydrate_project_tree(
         project_id, hydrate_root, force_refresh=True
     )
+    storyatom_usage_before: set[str] = set()
+    if job_key in {
+        "atom_outline",
+        "skeleton_generation",
+        "script_generation",
+        "frame_generation",
+        "video_generation",
+    }:
+        try:
+            from pipeline.storyatom.observability import usage_call_identities
+
+            storyatom_usage_before = usage_call_identities(project_dir)
+        except Exception:  # noqa: BLE001 - terminal contract below fails closed
+            LOGGER.warning(
+                "worker_storyatom_usage_baseline_failed project_id=%s job_key=%s",
+                project_id,
+                job_key,
+                exc_info=True,
+            )
     try:
         await _hydrate_workspace_state_from_user_projects(
             persistence, project_id, project_dir
@@ -5762,6 +5832,54 @@ async def _run_claimed_job_body(
         await asyncio.gather(stdout_task, stderr_task)
 
         effective_returncode = int(proc.returncode or 0)
+        if effective_returncode == 0 and job_key in {
+            "atom_outline",
+            "skeleton_generation",
+            "script_generation",
+            "frame_generation",
+            "video_generation",
+        }:
+            try:
+                from pipeline.storyatom.observability import usage_call_identities
+
+                usage_after = usage_call_identities(project_dir)
+                new_storyatom_calls = usage_after - storyatom_usage_before
+                if new_storyatom_calls:
+                    usage_issues = await _storyatom_usage_success_contract_issues(
+                        persistence,
+                        usage_handle,
+                        len(new_storyatom_calls),
+                    )
+                    if usage_issues:
+                        effective_returncode = 1
+                        usage_summary = (
+                            "FAIL: Story Atom usage contract failed after subprocess "
+                            "success: " + "; ".join(usage_issues[:4])
+                        )
+                        stdout_tail.append(usage_summary)
+                        log_event(
+                            LOGGER,
+                            logging.ERROR,
+                            "worker_storyatom_usage_contract_failed",
+                            project_id=project_id,
+                            job_key=job_key,
+                            expected_calls=len(new_storyatom_calls),
+                            issues=usage_issues,
+                            usage_job_id=(usage_handle.id if usage_handle is not None else ""),
+                        )
+            except Exception as exc:  # noqa: BLE001 - accounting must fail closed
+                effective_returncode = 1
+                stdout_tail.append(
+                    "FAIL: Story Atom usage contract could not be evaluated after "
+                    f"subprocess success: {type(exc).__name__}: {exc}"
+                )
+                log_exception(
+                    LOGGER,
+                    "worker_storyatom_usage_contract_error",
+                    exc,
+                    project_id=project_id,
+                    job_key=job_key,
+                )
         if effective_returncode == 0 and target_phase == 1:
             contract_issues = _phase1_skeleton_success_contract_issues(project_dir)
             if contract_issues:
@@ -5843,6 +5961,12 @@ async def _run_claimed_job_body(
             sync_result = await persistence.sync_project_tree(
                 project_dir,
                 unlink_uploaded=True,
+                # Story Atom's store.db is its authored source of truth.  It is
+                # safe to checkpoint only here, after the authoring child has
+                # exited and the gate contract has accepted its output.  The
+                # periodic sync above intentionally leaves this false so it
+                # never snapshots a live SQLite transaction.
+                include_story_atom_store=True,
                 heartbeat=_sync_heartbeat,
             )
             final_payload = progress_state.snapshot_payload(target_phase=target_phase)
@@ -6427,6 +6551,11 @@ async def _run_claimed_job_body(
                 await persistence.sync_project_tree(
                     project_dir,
                     unlink_uploaded=False,
+                    # The subprocess has exited, so the SQLite checkpoint is
+                    # closed and safe to retain even when an output contract
+                    # rejects the run. This keeps partial authored evidence
+                    # available for diagnosis and a deliberate retry.
+                    include_story_atom_store=True,
                     heartbeat=_failure_sync_heartbeat,
                 )
             except Exception as failure_sync_exc:

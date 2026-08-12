@@ -172,6 +172,11 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
     ) -> StoryAtomRunResult:
         sandbox_dir = Path(sandbox_root).resolve() / project_id
         self._copy(sandbox_dir, _INTAKE_ARTIFACTS)
+        # Live Story Atom persists its authored graph in store.db.  The fixture
+        # does not need SQLite semantics, but it must model the existence of the
+        # resumable checkpoint so stage-boundary guards exercise the same
+        # contract as production.
+        (sandbox_dir / "store.db").write_bytes(b"fixture-storyatom-checkpoint")
         self._write_status(
             sandbox_dir,
             project_id,
