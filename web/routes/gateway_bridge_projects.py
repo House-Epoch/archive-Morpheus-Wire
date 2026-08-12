@@ -852,9 +852,12 @@ async def ensure_project_workspace_ready(
     *,
     deps: GatewayBridgeProjectDependencies,
 ) -> None:
-    """Rehydrate project artifacts from the Storage mirror if needed and spawn
-    the per-project runtime. Shared by the owner select flow and the public
-    observer share-link select flow."""
+    """Rehydrate project artifacts from the Storage mirror if needed.
+
+    Opening a project must not spawn a per-project sidecar. The Studio
+    reads the workspace from the gateway; chat/mutate can still start a
+    runtime later.
+    """
     manifest_path = project_dir / "project_manifest.json"
     manifest_missing = not manifest_path.exists()
     force_cloud_refresh = deps.should_force_cloud_scaffold()
@@ -929,7 +932,12 @@ async def ensure_project_workspace_ready(
                 ),
             )
 
-    await deps.ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id, force_hydrate=True)
+    await deps.hydrate_project_assets_for_replica(
+        project_id,
+        owner_user_id,
+        project_dir,
+        force=manifest_missing,
+    )
 
 
 async def bridge_select_project(
@@ -958,6 +966,22 @@ async def bridge_select_project(
         "projectId": project_id,
         "apiBaseUrl": f"/runtime/{project_id}",
     }
+
+
+async def bridge_project_workspace(
+    project_id: str,
+    request: Request,
+    *,
+    deps: GatewayBridgeProjectDependencies,
+) -> dict[str, Any]:
+    """Assemble the Studio workspace without starting a sidecar."""
+    user = await deps.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+    await ensure_project_workspace_ready(project_id, project_dir, owner_user_id, deps=deps)
+    from web.workspace_snapshot import build_workspace_snapshot
+
+    return await asyncio.to_thread(build_workspace_snapshot, project_id, project_dir)
 
 
 async def cancel_and_drain_project_jobs(
@@ -1445,6 +1469,10 @@ def register_gateway_bridge_project_routes(
     @app.post("/bridge/projects/{project_id}/select")
     async def bridge_select_project_route(project_id: str, request: Request) -> dict[str, Any]:
         return await bridge_select_project(project_id, request, deps=deps_factory())
+
+    @app.get("/bridge/projects/{project_id}/workspace")
+    async def bridge_project_workspace_route(project_id: str, request: Request) -> dict[str, Any]:
+        return await bridge_project_workspace(project_id, request, deps=deps_factory())
 
     @app.delete("/bridge/projects/{project_id}")
     async def bridge_delete_project_route(project_id: str, request: Request) -> dict[str, Any]:
