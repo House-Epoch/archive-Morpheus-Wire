@@ -21,6 +21,6 @@ alter table public.morpheuswire_usage_jobs
         'failed',
         'canceled',
         'interrupted'
-    ));
+    )) not valid;
 
 commit;

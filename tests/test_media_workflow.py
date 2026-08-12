@@ -253,6 +253,16 @@ def test_comic_page_and_production_state_are_durable_before_next_call(
 
     durable = DurableAssets()
     monkeypatch.setattr(persistence, "get_assets_persistence", lambda: durable)
+
+    class CheckpointAwareHandler(RecordingHandler):
+        async def generate(self, payload: Any) -> Any:
+            if self.calls:
+                assert durable.synced == [
+                    "comic/pages/page_0001.png",
+                    "graph/production_state.json",
+                ]
+            return await super().generate(payload)
+
     project = _project(
         tmp_path,
         [
@@ -269,16 +279,31 @@ def test_comic_page_and_production_state_are_durable_before_next_call(
                 "cid": "image_panel_page_0001_0001",
                 "fields": {"of": "panel_page_0001_0001", "prompt": "One"},
             },
+            {"cid": "page_0002", "fields": {"number": 2}},
+            {
+                "cid": "panel_page_0002_0001",
+                "fields": {
+                    "page_id": "page_0002",
+                    "delivery_order": 1,
+                    "description": "Two",
+                },
+            },
+            {
+                "cid": "image_panel_page_0002_0001",
+                "fields": {"of": "panel_page_0002_0001", "prompt": "Two"},
+            },
         ],
     )
 
     report = asyncio.run(
-        run_page_generation(project, handler=RecordingHandler(), require_spend=False)
+        run_page_generation(project, handler=CheckpointAwareHandler(), require_spend=False)
     )
 
     assert not report.failed
     assert durable.synced == [
         "comic/pages/page_0001.png",
+        "graph/production_state.json",
+        "comic/pages/page_0002.png",
         "graph/production_state.json",
     ]
 
@@ -326,6 +351,66 @@ def test_page_checkpoint_failure_stops_before_another_paid_call(
     assert len(handler.calls) == 1
     assert report.failed[0]["id"] == "page_0001"
     assert "durable page checkpoint failed" in report.failed[0]["error"]
+
+
+def test_page_checkpoint_save_failure_stops_before_storage_and_another_paid_call(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class DurableAssets:
+        def __init__(self) -> None:
+            self.synced: list[str] = []
+
+        async def ensure_asset_synced(
+            self, _project_dir: Path, rel: str, *, local_path: Path
+        ) -> None:
+            self.synced.append(rel)
+
+    from pipeline.storyatom.graph_handle import StoryAtomGraph
+    import persistence
+
+    durable = DurableAssets()
+    monkeypatch.setattr(persistence, "get_assets_persistence", lambda: durable)
+
+    def fail_save(_self: StoryAtomGraph) -> Path:
+        raise OSError("disk unavailable")
+
+    monkeypatch.setattr(StoryAtomGraph, "save_production", fail_save)
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "page_0001", "fields": {"number": 1}},
+            {
+                "cid": "panel_page_0001_a",
+                "fields": {"page_id": "page_0001", "description": "One"},
+            },
+            {
+                "cid": "image_panel_page_0001_a",
+                "fields": {"of": "panel_page_0001_a", "prompt": "One"},
+            },
+            {"cid": "page_0002", "fields": {"number": 2}},
+            {
+                "cid": "panel_page_0002_a",
+                "fields": {"page_id": "page_0002", "description": "Two"},
+            },
+            {
+                "cid": "image_panel_page_0002_a",
+                "fields": {"of": "panel_page_0002_a", "prompt": "Two"},
+            },
+        ],
+    )
+    handler = RecordingHandler()
+
+    report = asyncio.run(
+        run_page_generation(project, handler=handler, require_spend=False)
+    )
+
+    assert len(handler.calls) == 1
+    assert durable.synced == []
+    assert report.failed[0] == {
+        "id": "page_0001",
+        "error": "durable page checkpoint failed: production state could not be saved",
+    }
 
 
 def test_already_rendered_units_are_not_repriced(tmp_path: Path) -> None:

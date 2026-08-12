@@ -455,7 +455,10 @@ async def _checkpoint_page(
     report: WorkflowReport,
 ) -> bool:
     """Make one paid page durable before another provider call can begin."""
-    _record(sa, report)
+    if not _record(sa, report):
+        detail = "durable page checkpoint failed: production state could not be saved"
+        report.fail(page_id, detail)
+        return False
     try:
         from persistence import get_assets_persistence
 
@@ -688,13 +691,15 @@ async def _render_clips(
     _record(sa, report)
 
 
-def _record(sa: StoryAtomGraph, report: WorkflowReport) -> None:
+def _record(sa: StoryAtomGraph, report: WorkflowReport) -> bool:
     """Persist what exists now. A partial run still drew real, paid-for files."""
     try:
         sa.save_production()
+        return True
     except OSError as exc:
         LOGGER.error("production_state_save_failed dir=%s: %s", sa.project_dir, exc)
         report.notes.append(f"production state could not be saved: {exc}")
+        return False
 
 
 async def _run(
