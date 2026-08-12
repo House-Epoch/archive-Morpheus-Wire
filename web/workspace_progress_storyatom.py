@@ -106,7 +106,16 @@ def derive_storyatom_status(
         status = "generating_video"
     elif _approved(approvals, "timeline"):
         status = "generating_video"
-    elif (renders_video or renders_comic) and primary_package_ready:
+    # Stage 4 packaging can finish inside the same worker attempt that authors
+    # Stage 3.  It is durable forward evidence, but it is not the operator's
+    # Script approval.  Without this approval guard a freshly authored comic
+    # jumps straight from Script Review to Timeline Review merely because its
+    # panel prompt package already exists (live canary, 2026-08-12).
+    elif (
+        (renders_video or renders_comic)
+        and primary_package_ready
+        and _approved(approvals, "script")
+    ):
         status = "timeline_review"
     elif _approved(approvals, "script"):
         status = "generating_frames"

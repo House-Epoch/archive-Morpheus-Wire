@@ -187,6 +187,10 @@ def test_comic_layout_and_package_open_their_review_gates_in_order(
     graph_path.write_text(json.dumps(payload), encoding="utf-8")
 
     assert open_story_atom_graph(project).gate_facts()["stage4_packaged"] is True
+    # Packaging is durable forward evidence, not a synthetic user approval.
+    # The script gate must remain open until the operator explicitly accepts
+    # it, even when the same worker attempt already built the panel package.
+    assert derive_storyatom_status(project, through_references) == ("script_review", 66)
     assert derive_storyatom_status(project, through_script) == ("timeline_review", 75)
     assert derive_storyatom_status(
         project,
