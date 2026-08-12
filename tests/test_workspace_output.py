@@ -316,6 +316,7 @@ def test_story_atom_output_counts_pages_and_entities_without_graph_v5(tmp_path: 
             "scope": "comic",
             "status": "complete",
             "artifact_id": "comic/export/native_comic.pdf",
+            "archive_artifact_id": "comic/export/native_comic_pages.zip",
         },
     }
     save_production_state(project_dir, state)
@@ -333,6 +334,9 @@ def test_story_atom_output_counts_pages_and_entities_without_graph_v5(tmp_path: 
 
     assert items["comic-pages-zip"]["count"] == 1
     assert items["comic-pages-zip"]["available"] is True
+    assert items["comic-pages-zip"]["url"].endswith(
+        "comic/export/native_comic_pages.zip"
+    )
     assert items["comic-pdf"]["available"] is True
     assert items["comic-pdf"]["url"].endswith("comic/export/native_comic.pdf")
     assert items["entities-zip"]["count"] == 1

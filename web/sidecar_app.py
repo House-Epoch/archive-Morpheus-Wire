@@ -3253,14 +3253,15 @@ async def _spawn_pipeline_phase_job(
     try:
         from core.economy import (
             economy_preflight_gate,
-            estimate_base_cost_for_phases,
-            min_hold_credits_for_phases,
+            job_preflight_cost_for_phases,
         )
         from pipeline.ensemble.spend import SpendAuthorizationError, job_spend_ceiling_usd
         from pipeline.graph.v5.models import NarrativeGraphV5
 
         if _owner_user_id:
-            _phase_estimate = estimate_base_cost_for_phases(phases)
+            _phase_estimate, _min_hold_credits = job_preflight_cost_for_phases(
+                job_name, phases
+            )
             _media_estimate = 0.0
             _graph_path = project_dir / "graph" / "narrative_graph.v5.json"
             _priced_from_storyatom = False
@@ -3342,7 +3343,7 @@ async def _spawn_pipeline_phase_job(
                 f"{project_id}:{job_name}",
                 estimated_base_cost_usd=_job_ceiling,
                 project_profile=None,
-                min_hold_credits=min_hold_credits_for_phases(phases),
+                min_hold_credits=_min_hold_credits,
             )
             if not _econ_result.allowed:
                 _econ_detail = _econ_result.as_dict()

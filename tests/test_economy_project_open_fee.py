@@ -267,3 +267,14 @@ def test_cost_estimates_stay_honest():
     """A 4-beat outline really costs ~$0.038 in Grok, measured over four runs."""
     assert economy.PHASE_BASE_COST_ESTIMATES_USD[1] == 0.05
     assert USD_PER_CREDIT_PAYG > 0
+
+
+def test_export_preflight_never_holds_credits_for_local_assembly():
+    """Phase 7 packages durable files; it does not call a paid provider."""
+    assert economy.estimate_base_cost_for_phases([7]) == 0.50
+    assert economy.job_preflight_cost_for_phases("export", [7]) == (0.0, 0)
+
+
+def test_paid_or_unknown_jobs_keep_the_protective_preflight_estimate():
+    assert economy.job_preflight_cost_for_phases("script_generation", [3]) == (0.40, 0)
+    assert economy.job_preflight_cost_for_phases("future_paid_job", [99]) == (0.50, 0)
