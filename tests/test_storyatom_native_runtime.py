@@ -173,6 +173,65 @@ def test_comic_layout_and_package_open_their_review_gates_in_order(
     ) == ("generating_video", 85)
 
 
+def test_comic_primary_mixed_scope_uses_the_comic_package_gate(
+    tmp_path: Path,
+) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "page_0001", "fields": {"number": 1}},
+            {
+                "cid": "panel_0001",
+                "fields": {"page_id": "page_0001", "delivery_order": 1},
+            },
+            {
+                "cid": "image_panel_0001",
+                "fields": {"of": "panel_0001", "prompt": "Draw it."},
+            },
+        ],
+        scope="comic",
+    )
+    config_path = project / "source_files" / "onboarding_config.json"
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    config["projectScopes"] = ["comic", "film"]
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+    approvals = {
+        "skeletonApprovedAt": "one",
+        "preAssetsApprovedAt": "two",
+        "referencesApprovedAt": "three",
+        "scriptApprovedAt": "four",
+    }
+
+    assert open_story_atom_graph(project).gate_facts()["stage4_packaged"] is True
+    assert derive_storyatom_status(project, approvals) == ("timeline_review", 75)
+
+
+def test_damaged_scope_config_fails_story_atom_authoring_facts_closed(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "beat_0001", "fields": {"summary": "A stale beat."}},
+            {"cid": "frame_0001", "fields": {"delivery_order": 1}},
+            {
+                "cid": "image_frame_0001",
+                "fields": {"of": "frame_0001", "prompt": "Draw it."},
+            },
+        ],
+    )
+
+    def _broken_scope(*_args, **_kwargs):
+        raise ValueError("damaged onboarding config")
+
+    monkeypatch.setattr("pipeline.storyatom.adapter.project_scope", _broken_scope)
+    graph = open_story_atom_graph(project)
+
+    assert graph.stage3_authored() is False
+    assert graph.stage4_packaged() is False
+
+
 def test_whisper_no_progress_audit_reconciles_complete_clip_to_incomplete(
     tmp_path: Path,
 ) -> None:

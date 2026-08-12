@@ -248,7 +248,7 @@ class StoryAtomGraph:
                 self.project_dir,
                 exc,
             )
-            scope = ""
+            return False
         if scope == "comic":
             return bool(self.pages()) and bool(self.panels())
         if scope == "trailer":
@@ -256,15 +256,28 @@ class StoryAtomGraph:
         return bool(self.beats())
 
     def stage4_packaged(self) -> bool:
-        """Whether every authored picture has its Wave-8 image leaf.
+        """Whether every primary-scope picture has its Wave-8 image leaf.
 
         Comic pages/panels are authored during Stage 3.  Their mere presence
         therefore means "ready for Script/Layout Review", not "page assembly
         may start".  Wave 8 packages the image leaves consumed by Morpheus'
         page renderer, which is the real boundary that opens Timeline/Page
-        Layout Review for a comic.
+        Layout Review for a comic. Retained multi-scope projects still run one
+        primary Story Atom wave plan, so stale secondary-lane pictures cannot
+        manufacture or block this fact.
         """
-        pictures = self.pictures()
+        try:
+            from pipeline.storyatom.adapter import project_scope
+
+            scope = project_scope(self.project_dir)
+        except Exception as exc:  # noqa: BLE001 - damaged config must fail closed
+            LOGGER.warning(
+                "Could not resolve Story Atom package scope for %s: %s",
+                self.project_dir,
+                exc,
+            )
+            return False
+        pictures = self.panels() if scope == "comic" else self.frames()
         return bool(pictures) and all(bool(picture.image_cid) for picture in pictures)
 
     # ── picture units (frame_ / panel_) ─────────────────────────────────

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from pipeline.project_runtime_config import project_scopes_from_config, read_onboarding_config
+from pipeline.storyatom.adapter import storyatom_authors_pages
 from pipeline.storyatom.graph_handle import StoryAtomGraph, open_story_atom_graph
 
 
@@ -70,9 +71,18 @@ def derive_storyatom_status(
         return None
     approvals = approvals or {}
     facts = sa.gate_facts()
-    scopes = set(project_scopes_from_config(read_onboarding_config(root)))
+    config = read_onboarding_config(root)
+    scopes = set(project_scopes_from_config(config))
     renders_comic = "comic" in scopes
     renders_video = bool(scopes & {"film", "short_story", "trailer"})
+    # One primary Story Atom scope owns the authored wave plan even for
+    # retained multi-scope selections. Secondary deliverables must not require
+    # a second set of Stage-4 authored nodes that Story Atom never produces.
+    primary_package_ready = (
+        facts["stage4_packaged"]
+        if storyatom_authors_pages(root, config)
+        else facts["frames_rendered"]
+    )
 
     if facts["exports_done"]:
         status = "complete"
@@ -86,11 +96,7 @@ def derive_storyatom_status(
         status = "generating_video"
     elif _approved(approvals, "timeline"):
         status = "generating_video"
-    elif (renders_video or renders_comic) and (
-        not renders_video or facts["frames_rendered"]
-    ) and (
-        not renders_comic or facts["stage4_packaged"]
-    ):
+    elif (renders_video or renders_comic) and primary_package_ready:
         status = "timeline_review"
     elif _approved(approvals, "script"):
         status = "generating_frames"
