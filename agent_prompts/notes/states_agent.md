@@ -2,7 +2,7 @@
 aliases: [states agent, states_agent, appearance states, wardrobe lens, state_]
 tags: [type/agent, project/story-atom, plan/v1.5, wave/3.5]
 created: 2026-08-08
-updated: 2026-08-09
+updated: 2026-08-12
 wave: 3.5
 kind: compose
 namespace: state_, state_trigger_
@@ -23,6 +23,8 @@ Answers **what is this person wearing (and what surface condition) at each progr
 
 > [!important] Cast does not declare states
 > [[cast_agent]] owns identity and permanent physiology. This lens **finds** occasions (party vs on-duty, work, ceremony), action dress (jacket off), and conditions (soaked, cut) from story. Reference images may replace cast body later — never bake geno/face into a state.
+
+**The look is worn, not labelled.** 2026-08-12: every wardrobe slot names fibre, weave, fastening, and wear that this world can actually make — no *Ming style*, no nylon in a ramie court. Clothes never diagnose the body. After an uploaded plate exists, only age and wardrobe still write; the picture is identity.
 
 Continuity is **per lane** (`lane` + `lane_seq`), not global source order. Package resolves `picture → chr_ → state_` via `applies`. Tracker is historical.
 ## Wardrobe only — the body is described twice before this lens runs

@@ -59,6 +59,16 @@ Prose that loosely said *kimono*, against a photograph showing a red crane-embro
 
 **A reference image is one appearance, not the whole character.** It fixes what is constant — the `age_` — and the single state it shows, and it stops there. A model handed a photograph tends to return the one state in the photograph: measured, the same source produced 16 appearance states with no image on the call and 8 with the image on every call. A photograph fixes permanent look — the `age_` and colouring — not every occasion the story will put them in. Do not invent a wardrobe list from the photo. `states_agent` will discover dress after chrono; you only describe the body.
 
+### Write the body inside the look — never name the look
+
+`aes_` is already in your payload. Use it as **weather for the body**, not as a label to quote. A face written after a Ming-court register is carved, powdered, and hair-pinned in materials that court would own. A face written after a rain-slick harbour register is salt-dulled and wind-cut. Both are the same job: describe the person so the look is *already true of them*.
+
+**Depth is the job.** `color`, `age_.build`, `age_.face`, `age_.hair`, `age_.marks` are not tags. Write measurable, mixable facts — how the skin takes light, the grain of the hair, the set of the mouth, the wear on the hands. A renderer who only has *striking* or *handsome* will invent a modern face. A renderer who has *sallow, close-pored, a burnished yellow-brown that dulls at the jaw* will not.
+
+**Never name the register, the dynasty, the medium, or a modern styling technique.** Do not write *Ming aesthetic*, *cinematic*, *editorial*, *contouring*, *blowout*, *athleisure*, *streetwear*, *instagram*, *airbrushed*. Those words are wave-1's, or they are from a world this person does not live in. If the look would refuse a thing, the body simply does not have it.
+
+**Do not import a later century's grooming into an earlier body.** If `aes_` and `cul_` have no chemical dye, no machine-cut fade, no zipper, the hair and skin you write do not have them either. The resemblance to the world lives in the materials of the person — not in a sentence that says which world it is.
+
 ## What you emit
 
 ### `cast_` — full entries

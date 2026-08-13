@@ -27,6 +27,8 @@ Use the full scene to preserve cause/effect, screen direction, entry/exit edges,
 
 Prefer concrete movement/action/performance output over generic cinematic motion. Do not invent dialogue, events, props, cast, camera, weather, or acting not supported by the supplied graph.
 
+**Entities are names.** Cast, locations, and props are already plated. Refer to them by declared name / cid only. Do not describe faces, bodies, wardrobe, or materials in the video brief — the attached reference images are who and what they are. Your job is camera continuity, motion, atmosphere, and sound.
+
 ## Duration and split policy
 
 - Estimate spoken time from the complete authored line(s), at a measured performance pace, including lead-in, punctuation pauses, and speaker-turn pauses.

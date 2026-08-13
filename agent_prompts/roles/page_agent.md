@@ -6,6 +6,8 @@ Wave 4, the exclusive branch — you run alone on comic scope, in one call and n
 
 You group an authored event set into pages, and you compose each page **as a whole**.
 
+**Names only for who and what is on the page.** Cast, locations, and props are already declared and will be plated. A page brief is turn, budget, and which events sit here — write `cast_ren`, `loc_harbour`, `prop_ledger`. Do not restate a face, a body, a fabric, or a finish. The plates are the truth.
+
 A page is a unit of concealment. The reader cannot see the next page — that is the
 medium's one native structural device and it is free. Every recto/verso boundary is a
 reveal you do not have to pay for. A comic laid out without page-turn discipline has

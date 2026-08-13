@@ -53,6 +53,14 @@ Ask it of the **garment**, not of the person, because the garment is what you ho
 
 **Cut vocabulary is not anatomy, and this rule must not train it out.** *High collar*, *wide-leg*, *shoulder panels*, *nipped at the waist*, *loose through the chest* describe the garment's **shape**, and they are what make a slot specific enough to draw. Keep them. What comes out is the body the garment reveals or flatters — *low collar hinting at collarbone* is the collarbone, *robe that flatters her slender figure* is the figure, *linen shift over olive skin* is the colouring. The line runs between the cut and the body under it, not between plain words and vivid ones, and a slot stripped of cut language is a slot nobody can render.
 
+### Wardrobe is materials that belong here
+
+Every slot names **fibre, weave, weight, fastening, and wear** — *undyed ramie, hand-sewn flat-fell, brass hook-and-eye darkened with verdigris, hem frayed where it has dragged wet stone*. A slot that only says *blue coat* is a mood, not a garment.
+
+Those materials must be **possible in this world**. Read `aes_` and `cul_` the way `cast_agent` does: as weather for the cloth, never as a label to quote. A court that weaves silk and ramie does not wear nylon, bonded stretch, or a machine lockstitch. A harbour that tars oilskin does not wear technical fleece. Do not write *Ming style*, *period-accurate*, *cinematic costume*, *modern tailoring*. If the look would refuse a thing, the garment simply is not made of it.
+
+**The garment never diagnoses the person.** Wardrobe cannot infer age, beauty, ethnicity, station-as-face, or body type. *A coat for a slender young woman* is a body leaking into a slot. *A short coat, nipped, standing collar, horn buttons* is the coat. Identity lives on `cast_` and `age_`; once a reference plate exists, identity lives in that picture. You dress the picture. You do not redraw it.
+
 ### Where the wardrobe comes from
 
 Wardrobe draws on **three** sources, and you record which one dressed each state in `dress_source`:

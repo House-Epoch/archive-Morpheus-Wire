@@ -2,7 +2,7 @@
 aliases: [prop agent, prop_agent, object lens]
 tags: [type/agent, project/story-atom, plan/v1.5, wave/2]
 created: 2026-08-08
-updated: 2026-08-08
+updated: 2026-08-12
 wave: 2
 kind: declare
 namespace: prop_, mode_
@@ -33,6 +33,8 @@ Answers **what things are handled in this, what they look like, and what they lo
 | 9–10 | the slice and the ask |
 
 **What it actually needs** is the source, `cul_`, `aes_` and `vis_`. An object is **made** by someone before it is ever used: its material, ornament, wear and the way it is carried are idiom before they are function, and a ledger kept in the harbour idiom is not the ledger kept in the wall-keepers' order. And it is described **inside a declared look** rather than neutrally — the same lantern is a dark shape with one bright edge under a look that lets a room go unlit, and a warm brass object with every dent legible under one that shows everything. The register names qualities and never a way of making pictures — see [[aesthetic_agent]] — so this lens takes what is stated and infers no medium behind it. Take the palette and the mark from [[visuals_agent]] rather than inventing one per object, or two hundred props drift apart from each other and from the piece.
+
+**The look is worn, not labelled.** 2026-08-12: `appearance` names material, make, fastening, and wear — no *Ming style*, no plastic a bronze court does not own. The object never diagnoses its holder. Wave-1 text never enters a reference prompt. Once a plate exists, downstream lenses name the object and stop describing it.
 
 **Images are source material.** Any image supplied with the project is part of the payload at waves 1 and 2, and this agent reads it **natively** rather than through a description of it. An **object** in a picture is this lens's — its material, make, wear and scale in a hand, which is exactly the register of detail prose leaves out — while the person holding it is [[cast_agent]]'s, what they are wearing is [[cultures_agent]]'s, the room is [[location_agent]]'s, and the light and the surfaces are [[aesthetic_agent]]'s and [[visuals_agent]]'s. Nothing downstream of wave 2 sees pixels — from wave 2.5 on, an image has become nodes, so an object read loosely here is an object rendered loosely forever.
 
