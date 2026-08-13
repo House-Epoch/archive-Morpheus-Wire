@@ -147,7 +147,7 @@ def _materialized_socket_frames(
                 "castIds": [
                     value
                     for value in subjects
-                    if value.startswith(("cast_", "crd_", "xtra_"))
+                    if value.startswith(("cast_", "crd_", "xtr_"))
                 ],
                 "propIds": [
                     value

@@ -574,7 +574,7 @@ def project_world(graph: dict[str, Any]) -> dict[str, Any]:
             }
         )
 
-    # Crowd plates (crd_) and walk-on extras (xtra_) — map 1:1 onto cast rows.
+    # Crowd plates (crd_) and walk-on extras (xtr_) — map 1:1 onto cast rows.
     # SA already authored appearance / how_many / place; do not invent ages.
     for item in _nodes_by_prefix(graph, "crd_"):
         cid = str(item.get("cid") or item.get("id") or "").strip()
@@ -614,7 +614,7 @@ def project_world(graph: dict[str, Any]) -> dict[str, Any]:
                 "description": appearance or label,
             }
         )
-    for item in _nodes_by_prefix(graph, "xtra_"):
+    for item in _nodes_by_prefix(graph, "xtr_"):
         cid = str(item.get("cid") or item.get("id") or "").strip()
         if not cid:
             continue

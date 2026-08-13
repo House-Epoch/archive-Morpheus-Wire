@@ -111,7 +111,7 @@ def inventory_sa(sa: dict[str, Any]) -> dict[str, Any]:
     }
     cast_ids = {_cid(n) for n in nodes if _cid(n).startswith("cast_")}
     crd_ids = {_cid(n) for n in nodes if _cid(n).startswith("crd_")}
-    xtra_ids = {_cid(n) for n in nodes if _cid(n).startswith("xtra_")}
+    xtra_ids = {_cid(n) for n in nodes if _cid(n).startswith("xtr_")}
     loc_ids = {_cid(n) for n in nodes if _cid(n).startswith("loc_")}
     subloc_ids = {_cid(n) for n in nodes if _cid(n).startswith("subloc_")}
     scene_ids = {_cid(n) for n in nodes if _cid(n).startswith("scene_")}

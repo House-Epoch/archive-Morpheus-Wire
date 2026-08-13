@@ -276,13 +276,13 @@ def dialogue_speaker_label(
 def _is_cast_shaped_id(entity_id: str) -> bool:
     """True when an id names a cast member by its namespace.
 
-    Story Atom mints principals as ``cast_``, walk-ons as ``xtra_`` and group
+    Story Atom mints principals as ``cast_``, walk-ons as ``xtr_`` and group
     plates as ``crd_``; the graph keeps those prefixes verbatim (translate does
     not rewrite ``crd_`` to ``cast_crd_``). Used where a mixed entity list has
     to be split without consulting the cast registry — consulting it drops any
     cast the registry is missing, which is a display bug dressed as a filter.
     """
-    return str(entity_id or "").startswith(("cast_", "crd_", "xtra_"))
+    return str(entity_id or "").startswith(("cast_", "crd_", "xtr_"))
 
 
 def cast_projection_first_reference(item: dict[str, Any]) -> str:

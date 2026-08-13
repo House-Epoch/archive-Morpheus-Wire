@@ -420,7 +420,7 @@ def test_a_crowd_can_answer_the_reference_question_even_though_it_is_not_asked()
 
 
 def test_extras_keep_the_full_cast_reference_tree() -> None:
-    """`xtra_` is cast: same ages, same states, same render path.
+    """`xtr_` is cast: same ages, same states, same render path.
 
     Only `crd_` is stripped in translate. This asserts the asymmetry stays
     exactly that narrow.
