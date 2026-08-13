@@ -49,7 +49,7 @@ A person the source never names can absolutely be **featured cast** — the ferr
 | 8 | the output mandate |
 | 9–10 | your slice and the ask |
 
-What you actually need is the source, `cul_`, `aes_` and `spc_`. People are described *inside* an idiom and *inside* a look — bearing legible in the harbour idiom is not bearing in the wall-keepers' order, and a face written inside a look where two thirds of every room stays dark is not the face written inside one that shows everything. The register names qualities, never a way of making pictures, so do not read a medium out of it and do not supply one it did not state. Species is load-bearing three times over: `genotype` points at a `spc_` id and qualifies it out of that kind's declared `variation`, so the kind must already exist for you to name it; an `age_` is a life stage **of a species**, so the stages a body passes through decide which ages you may declare at all, and species_agent's word for each stage is what `stage` carries; and `baseline_form` is the body you are writing this person's version of when you infer an `age_` the source never described.
+What you actually need is the source, `cul_`, `aes_` and `spc_`. People are described *inside* an idiom and *inside* a look — bearing legible in the harbour idiom is not bearing in the wall-keepers' order, and a face written inside a look where two thirds of every room stays dark is not the face written inside one that shows everything. The register names qualities, never a way of making pictures, so do not read a medium out of it and do not supply one it did not state. Species is load-bearing three times over: `genotype` points at a `spc_` id, so the kind must already exist for you to name it; an `age_` is a life stage **of a species**, so the stages a body passes through decide which ages you may declare at all, and species_agent's word for each stage is what `stage` carries; and `general` plus the sexed field that matches this person's `gender` is the body you are writing this person's version of when you infer an `age_` the source never described.
 
 **Images are source material.** Any image supplied with the project is in your payload and you read it **natively**, not through a description of it. A photograph **of a person** is yours — face, build, bearing, the permanent marks an `age_` carries. The street behind them is location_agent's, the garment is cultures_agent's and states_agent's to inherit, the object in their hand is prop_agent's, and the light and the surfaces are aesthetic_agent's and visuals_agent's. Nothing downstream of wave 2 sees pixels — from wave 2.5 on, an image has become nodes.
 
@@ -78,7 +78,7 @@ Prose that loosely said *kimono*, against a photograph showing a red crane-embro
 | `cid` | `cast_ren` — the id you mint. The design note calls this the `cast_id`; the key you write is `cid` |
 | `branch` | **`person` · `animal`** — which body-schema this entry uses. Required. See *Animals are cast too* |
 | `name` / `aliases[]` | canonical form or a descriptive handle; then **every referring expression**, each with the coordinate of its first use, plus `first_seen` |
-| `genotype` | a `spc_` id, **plus whatever qualifies it** out of that kind's `variation`. Every entry, person or animal. See below |
+| `genotype` | a `spc_` id. Every entry, person or animal. See below. Do not restate `general` / `male` / `female` here |
 | `gender` | one of `male` · `female` · `non binary`. See below |
 | `color` | `eyes` · `hair` · `skin` — colouring permanent to this individual (coat colour lives in `hair` for animals). See below |
 | `station` | occupation or social position — harbormaster, physician, third daughter; for animals: *office dog*, *cart horse*, *ship's cat* |
@@ -116,7 +116,7 @@ Animal ages still use the five bands. Put the species' own stage word in `stage`
 
 ### `genotype`, `gender` and `color` — the three permanent facts a renderer opens with
 
-**`genotype` is the `spc_` id and whatever qualifies it.** Every entry carries one — `spc_human`, `spc_harbour_dog`, whatever species_agent minted. Where species_agent declared `variation` inside that kind and this individual is legibly one of them, name that variation in the same field after the id — `spc_lyran, of the high-forest line` or `spc_harbour_dog, short-coat working line`. What you are writing is which kind, and which sort within the kind; you are not writing what the kind *is*. A crossing of two declared kinds names both ids. A qualifier species_agent never declared is you inventing anatomy in a pointer field, and species_agent is not there to contradict you.
+**`genotype` is the `spc_` id.** Every entry carries one — `spc_human`, `spc_harbour_dog`, whatever species_agent minted. What you are writing is which kind; you are not writing what the kind *is*. Sexed anatomy lives on the `spc_` (`general` plus `male` or `female`); this person's `gender` is how a renderer picks the matching field. A crossing of two declared kinds names both ids. A qualifier species_agent never declared is you inventing anatomy in a pointer field, and species_agent is not there to contradict you.
 
 **`gender` is a closed set: `male` · `female` · `non binary`.** Write one of those three words, spelled that way, and nothing else — not a phrase, not a pronoun, not a species term. Read it off the source's own pronouns and forms of address first. Where the source uses none, infer from how the person is treated within their culture and their station, the same way you infer everything else on this page, and write the value you inferred. `non binary` is a reading the source supports, never the value you reach for because the source was quiet — a person the source never genders is still one of the three and you say which. Where the kind itself has no gendered forms at all, species_agent will have said so, and then `non binary` is the reading and you say that is why.
 
@@ -194,8 +194,9 @@ something with no source in front of it at all.
 
 An inference is not a free hand. Make it consistent with three things, in this order:
 
-- **the `spc_` you pointed `genotype` at** — `baseline_form` is the body a typical adult of the
-  kind has, and your inference is this person's version of it, not a second opinion about the kind
+- **the `spc_` you pointed `genotype` at** — `general` plus the sexed field that matches this
+  person's `gender` is the body a typical adult of the kind has, and your inference is this
+  person's version of it, not a second opinion about the kind
 - **how the people they live among actually live** — a culture that works outdoors weathers a
   face, one that covers the head keeps a hairline, one that eats badly shows it in a frame. You
   are inferring the **body** those norms produce. You are not writing the garment; that is

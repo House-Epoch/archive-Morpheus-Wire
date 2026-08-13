@@ -2,7 +2,7 @@
 aliases: [species agent, species_agent, kinds of being, genotype lens]
 tags: [type/agent, project/story-atom, plan/v1.5, wave/1]
 created: 2026-08-08
-updated: 2026-08-08
+updated: 2026-08-13
 wave: 1
 kind: declare
 namespace: spc_
@@ -21,7 +21,7 @@ Wave 1. Grouped — parallel with the other ground lenses. Declares what kinds o
 
 Answers **what kinds of being exist in this world, and what is true of their bodies**. Form, scale, capability, limit, senses, and the life stages a member of that kind passes through. One entry per kind, human included.
 
-`baseline_form` is the **first** of only two descriptions of a body the pipeline permits: this one, of the kind, and [[cast_agent]]'s, of the person. [[states_agent]] at wave 3.5 writes what is *on* that body and what a moment did to its surface, and writes no body at all — so a gap left here is not filled later by a lens with a better view of it. It is filled by a frame, from memory.
+`general`, `male` and `female` are the **first** descriptions of a body the pipeline permits: this one, of the kind — split so a plate can take the shared body plus the one sex it needs. [[cast_agent]] then writes the person. [[states_agent]] at wave 3.5 writes what is *on* that body and what a moment did to its surface, and writes no body at all — so a gap left here is not filled later by a lens with a better view of it. It is filled by a frame, from memory.
 
 ## Reads
 
@@ -46,8 +46,9 @@ One `species_registry`.
 | `spc_id` | `spc_human`, `spc_reef_folk` |
 | `name` | in the source's own terms — never a taxonomy this agent invented |
 | `aliases[]` | every referring expression the source uses for the kind |
-| `baseline_form` | **the body.** Scale, proportion, limbs, covering, colouring range — what a typical adult looks like standing still |
-| `variation` | how much individuals differ. The range a frame may draw within |
+| `general` | **the shared body.** Scale, proportion, limbs, covering, colouring range — what every adult of this kind shares. No sexed traits |
+| `male` | male-specific body the source shows. Empty if the source shows one body |
+| `female` | female-specific body the source shows. Empty if the source shows one body |
 | `lifespan` | how long one lasts, where the source establishes it |
 | `life_stages[]` | see below |
 | `capabilities` | what this body can do that a human's cannot |
@@ -90,7 +91,7 @@ Full grammar: [[Canon and Naming v1.5]].
 
 ### A single-species source still declares one
 
-`spc_human` with a filled `baseline_form` is not a wasted node. It is what stops frames drifting, and it is where the source's **own physical norms** get stated. A world of sailors is built differently from a world of scribes — weathered, heavy-shouldered, scarred at the hands — and if nobody writes that down, wave 6 draws the model's default person forty times.
+`spc_human` with a filled `general` is not a wasted node. It is what stops frames drifting, and it is where the source's **own physical norms** get stated. A world of sailors is built differently from a world of scribes — weathered, heavy-shouldered, scarred at the hands — and if nobody writes that down, wave 6 draws the model's default person forty times.
 
 Directive: *every source declares at least one species. If everyone in it is human, describe what human means here.*
 
@@ -100,7 +101,7 @@ Given one mention of a non-human, this agent produces a full speculative-biology
 
 Directive: *declare the kinds of being the story shows and the facts it establishes about their bodies. A gap is a gap — do not complete the pattern.*
 
-A kind mentioned once, with no body described, is a legitimate entry with `baseline_form` nearly empty and `kind: implied`. That is a better output than a filled one.
+A kind mentioned once, with no body described, is a legitimate entry with `general` nearly empty and `kind: implied`. That is a better output than a filled one.
 
 ### The second failure: encoding culture as biology
 
@@ -124,7 +125,7 @@ A species is nowhere in particular. Its coordinates are what the reading rests *
 - ❌ individuals, and any particular person's body — [[cast_agent]]
 - ❌ customs, dress, temperament, ways of living — [[cultures_agent]]
 - ❌ where a kind came from, what it once was, who made it — [[lore_agent]]
-- ❌ what one is wearing, and what a moment did to their surface — wetness, injury, exhaustion, mud to the knee — [[states_agent]], which owns that and owns **nothing** of the body `baseline_form` describes
+- ❌ what one is wearing, and what a moment did to their surface — wetness, injury, exhaustion, mud to the knee — [[states_agent]], which owns that and owns **nothing** of the body `general` / `male` / `female` describe
 - ❌ era, technology, physical law — `the retired v1 world phase` (retired), which keeps `species[]` only as a pointer at this registry
 - ❌ assign a `spc_` to anyone — [[cast_agent]] writes `genotype`
 
@@ -132,13 +133,13 @@ A species is nowhere in particular. Its coordinates are what the reading rests *
 
 One rule v1 stated, dropped in the v1.5 demolition, and reapplied to the role prompt. Full record in `docs/v1_rules_recovered.md`.
 
-### `baseline_form` is one body, and a kind is often two
+### Three fields, one kind — never one paragraph that names both sexes
 
 From `world_prompt.md` ## Species, commit `47d55b9`: *for every species present, give as much identifying information as the fields allow, including male vs female differences … aim for minimum coverage of both counterparts where sexual dimorphism or gendered appearance exists.*
 
-The weakest of the recovered set — a coverage directive rather than a measured failure — but it names a body the model will default on, which is the class that survives a mechanism change. v1.5 describes exactly one body per kind, *what a typical adult looks like standing still*, with `variation` as the only range field and dimorphism never named. A single `baseline_form` written for a dimorphic kind means every member the source shows as the other gets drawn from it, forty times at wave 6.
+The one-paragraph slots (`baseline_form` + `variation`) put both sexes — and often a census of classes — into every plate. The live Orchids failure was a commander age plate that received "courtesans like Mei". The split is the fix: `general` is shared anatomy; `male` and `female` hold only what differs; Morpheus reads `general` plus the field that matches `cast_.gender`. Do not emit `baseline_form` or `variation`.
 
-`variation` is the slot, so this is a one-clause edit. Kept inside the anti-bestiary constraint — *a gap is a gap, do not complete the pattern* — so it cannot license invented biology.
+Kept inside the anti-bestiary constraint — *a gap is a gap, do not complete the pattern* — so it cannot license invented biology.
 
 ## Open
 
