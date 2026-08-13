@@ -74,7 +74,11 @@ vi.mock('../services/api', () => ({
 }));
 
 vi.mock('../services/bridge', () => ({
-  bridgeService: { listProjects: mocks.bridgeListProjects },
+  bridgeService: {
+    listProjects: mocks.bridgeListProjects,
+    isAvailable: () => true,
+    returnToProjects: vi.fn().mockResolvedValue(null),
+  },
 }));
 
 vi.mock('../lib/errorToast', () => ({
@@ -82,8 +86,23 @@ vi.mock('../lib/errorToast', () => ({
 }));
 
 vi.mock('./LoadingScreen', () => ({
-  LoadingScreen: ({ statusNote }: { statusNote?: { title?: string; detail?: string } }) => (
-    <div>{statusNote?.title} {statusNote?.detail}</div>
+  LoadingScreen: ({
+    statusNote,
+    onBack,
+    backLabel,
+  }: {
+    statusNote?: { title?: string; detail?: string };
+    onBack?: () => void;
+    backLabel?: string;
+  }) => (
+    <div>
+      {statusNote?.title} {statusNote?.detail}
+      {onBack ? (
+        <button type="button" onClick={onBack}>
+          {backLabel || 'Back'}
+        </button>
+      ) : null}
+    </div>
   ),
 }));
 
@@ -186,6 +205,16 @@ describe('ProjectWorkspace initial hydration', () => {
     });
     expect(fallbackSignal?.aborted).toBe(true);
     expect(screen.getByText("Couldn't open comic test")).toBeTruthy();
+  });
+
+  it('sends Back on the opening splash to the project directory, not history', async () => {
+    render(<ProjectWorkspace />);
+
+    expect(screen.getByText(/Opening comic test/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to projects' }));
+
+    expect(mocks.storeAction).toHaveBeenCalledWith(null);
+    expect(mocks.storeAction).toHaveBeenCalledWith('home');
   });
 
   it('hydrates from the workspace worker payload without a duplicate worker request', async () => {
