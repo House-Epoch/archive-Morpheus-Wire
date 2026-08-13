@@ -523,6 +523,55 @@ function clampProgressPercent(value: number): number {
 }
 
 /**
+ * Each creative wave owns one slice of the 0–100 staircase
+ * (`STATUS_PROGRESS` on the backend). The ProgressButton remaps that slice
+ * onto the current word so "framing" fills 0→100 while frames draw, instead
+ * of sitting at 70–74% of the letters until the whole film is done.
+ *
+ * Ends match the review-gate constants so a lane that has just opened still
+ * reads as the start of its word.
+ */
+export const WAVE_PROGRESS_SLICE: Record<ProgressWave, { start: number; end: number }> = {
+  outlining: { start: 0, end: 20 },
+  casting: { start: 30, end: 58 },
+  scripting: { start: 62, end: 66 },
+  framing: { start: 70, end: 75 },
+  produce: { start: 85, end: 100 },
+};
+
+/**
+ * 0–100 fill for the current wave word.
+ *
+ * An enumerable `done/expected` counter is the honest slice (17/26 frames).
+ * Otherwise the global staircase is remapped into this wave's band. A
+ * finished count still stops short of 100 — 100 is reserved for the open
+ * gate (approve), so the last unit never looks like the stage already ended.
+ */
+export function sliceFillPercent(input: {
+  wave: ProgressWave;
+  measured: number;
+  done?: number | null;
+  expected?: number | null;
+}): number {
+  const done = input.done;
+  const expected = input.expected;
+  if (
+    done != null &&
+    expected != null &&
+    Number.isFinite(done) &&
+    Number.isFinite(expected) &&
+    expected > 0
+  ) {
+    const raw = (Math.max(0, done) / expected) * 100;
+    return clampProgressPercent(Math.min(raw, 96));
+  }
+  const { start, end } = WAVE_PROGRESS_SLICE[input.wave];
+  const span = end - start;
+  if (span <= 0) return clampProgressPercent(input.measured);
+  return clampProgressPercent(((input.measured - start) / span) * 100);
+}
+
+/**
  * Prefer the higher of worker/project progress so a lagging project row
  * cannot hide a live worker fill (and vice versa).
  */
@@ -660,12 +709,33 @@ export function progressButtonState(input: {
    * the outline gate reads as bouncing back into outlining.
    */
   activeTargetPhase?: number | null;
+  /**
+   * Enumerable in-lane counter from the running worker. When present this
+   * is the slice fill (17 of 26 frames), not the global staircase.
+   */
+  subProgress?: WorkerSubProgress | null;
 }): ProgressButtonViewState {
   const status = String(input.status || '').trim().toLowerCase();
   const wave = progressWaveForStatus(status, input.activeTargetPhase);
   const measured = measuredProgressPercent({
     projectProgress: input.projectProgress,
     workerProgress: input.workerProgress,
+  });
+  const sub = input.subProgress ?? null;
+  const subKind = String(sub?.kind ?? '').trim();
+  const subDone = Number(sub?.done);
+  const subExpected = Number(sub?.expected);
+  const hasLaneCounter =
+    Boolean(subKind) &&
+    !SUB_PROGRESS_SENTINEL_KINDS.has(subKind) &&
+    Number.isFinite(subDone) &&
+    Number.isFinite(subExpected) &&
+    subExpected > 0;
+  const sliced = sliceFillPercent({
+    wave,
+    measured,
+    done: hasLaneCounter ? subDone : null,
+    expected: hasLaneCounter ? subExpected : null,
   });
   const frameOrVideo = isFrameOrVideoStage(status);
   const outliningStartup =
@@ -675,7 +745,8 @@ export function progressButtonState(input: {
   // measured 0 — we never invent a percentage; the caller renders motion
   // instead so the control still reads as "started".
   const awaitingFirstReport =
-    measured <= 0 &&
+    !hasLaneCounter &&
+    sliced <= 0 &&
     (GENERATING_PROJECT_STATUSES.includes(status as ProjectStatus) ||
       outliningStartup ||
       Boolean(input.hasActiveWorkers));
@@ -720,7 +791,7 @@ export function progressButtonState(input: {
     return {
       wave,
       mode: 'progress',
-      fillPercent: measured,
+      fillPercent: sliced,
       indeterminate: false,
       label: WAVE_LABEL[wave],
       transport: 'paused',
@@ -742,12 +813,12 @@ export function progressButtonState(input: {
     };
   }
 
-  // Generating / transitional — solid white wave text fills with theme gradient L→R.
-  // The fill is exactly what the backend measured: 0 renders as 0.
+  // Generating / transitional — the current wave word fills L→R. The number
+  // is this slice (0–100 of "framing"), not the whole-film staircase.
   return {
     wave,
     mode: 'progress',
-    fillPercent: measured,
+    fillPercent: sliced,
     indeterminate: awaitingFirstReport,
     label: WAVE_LABEL[wave],
     // Frame/video: play head while actioning. Other stages: no transport control.

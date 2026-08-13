@@ -873,6 +873,125 @@ async def bridge_update_project(
     return {"updated": project_id, "patch": patch}
 
 
+def _as_optional_bool(value: Any) -> bool | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return value
+    return None
+
+
+async def bridge_get_project_notify(
+    project_id: str,
+    request: Request,
+    *,
+    deps: GatewayBridgeProjectDependencies,
+) -> dict[str, Any]:
+    """Effective email-reminder state for this project (bell next to ProgressButton)."""
+    from core.gate_reminders import notifications_enabled
+
+    user = await deps.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+
+    project_opt: bool | None = None
+    try:
+        project_rows = await deps.supabase_rest_select(
+            "morpheuswire_projects",
+            {"select": "gate_notify_opt_in", "id": f"eq.{project_id}", "limit": "1"},
+        )
+        if project_rows:
+            project_opt = _as_optional_bool(project_rows[0].get("gate_notify_opt_in"))
+    except Exception as exc:
+        deps.gateway_log(
+            logging.WARNING,
+            "bridge_project_notify_read_failed",
+            project_id=project_id,
+            error=str(exc)[:200],
+        )
+
+    account_opt: bool | None = None
+    try:
+        profile_rows = await deps.supabase_rest_select(
+            "user_profiles",
+            {
+                "select": "phase_complete_email_opt_in",
+                "user_id": f"eq.{owner_user_id}",
+                "limit": "1",
+            },
+        )
+        if profile_rows:
+            account_opt = _as_optional_bool(profile_rows[0].get("phase_complete_email_opt_in"))
+    except Exception as exc:
+        deps.gateway_log(
+            logging.WARNING,
+            "bridge_project_notify_profile_read_failed",
+            project_id=project_id,
+            error=str(exc)[:200],
+        )
+
+    enabled = notifications_enabled(project_opt, account_opt)
+    return {
+        "enabled": enabled,
+        "projectOptIn": project_opt,
+        "accountOptIn": True if account_opt is None else bool(account_opt),
+    }
+
+
+async def bridge_set_project_notify(
+    project_id: str,
+    request: Request,
+    *,
+    deps: GatewayBridgeProjectDependencies,
+) -> dict[str, Any]:
+    """Arm or quiet the per-project email bell. Does not change the account default."""
+    from core.gate_reminders import notifications_enabled
+
+    user = await deps.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Body must be JSON")
+    if not isinstance(body, dict) or "enabled" not in body:
+        raise HTTPException(status_code=400, detail="enabled is required")
+    if not isinstance(body.get("enabled"), bool):
+        raise HTTPException(status_code=422, detail="enabled_must_be_boolean")
+    enabled = bool(body["enabled"])
+
+    try:
+        await deps.supabase_rest_write(
+            "PATCH",
+            "morpheuswire_projects",
+            params={"id": f"eq.{project_id}"},
+            body={"gate_notify_opt_in": enabled},
+            prefer="return=minimal",
+        )
+    except Exception as exc:
+        deps.gateway_log(
+            logging.ERROR,
+            "bridge_project_notify_write_failed",
+            project_id=project_id,
+            owner_user_id=owner_user_id,
+            error=str(exc)[:300],
+        )
+        raise HTTPException(status_code=502, detail="Could not save email reminders.") from exc
+
+    deps.gateway_log(
+        logging.INFO,
+        "bridge_project_notify_updated",
+        project_id=project_id,
+        owner_user_id=owner_user_id,
+        enabled=enabled,
+    )
+    return {
+        "enabled": notifications_enabled(enabled, None),
+        "projectOptIn": enabled,
+    }
+
+
 async def ensure_project_workspace_ready(
     project_id: str,
     project_dir: Path,
@@ -1643,6 +1762,14 @@ def register_gateway_bridge_project_routes(
     @app.patch("/bridge/projects/{project_id}")
     async def bridge_update_project_route(project_id: str, request: Request) -> dict[str, Any]:
         return await bridge_update_project(project_id, request, deps=deps_factory())
+
+    @app.get("/bridge/projects/{project_id}/notify")
+    async def bridge_get_project_notify_route(project_id: str, request: Request) -> dict[str, Any]:
+        return await bridge_get_project_notify(project_id, request, deps=deps_factory())
+
+    @app.patch("/bridge/projects/{project_id}/notify")
+    async def bridge_set_project_notify_route(project_id: str, request: Request) -> dict[str, Any]:
+        return await bridge_set_project_notify(project_id, request, deps=deps_factory())
 
     @app.post("/bridge/projects/{project_id}/select")
     async def bridge_select_project_route(project_id: str, request: Request) -> dict[str, Any]:

@@ -323,6 +323,31 @@ export const bridgeService = {
     );
   },
 
+  async getProjectNotify(projectId: string): Promise<{
+    enabled: boolean;
+    projectOptIn: boolean | null;
+    accountOptIn: boolean;
+  }> {
+    return bridgeFetch<{
+      enabled: boolean;
+      projectOptIn: boolean | null;
+      accountOptIn: boolean;
+    }>(`/bridge/projects/${encodeURIComponent(projectId)}/notify`);
+  },
+
+  async setProjectNotify(
+    projectId: string,
+    enabled: boolean,
+  ): Promise<{ enabled: boolean; projectOptIn: boolean }> {
+    return bridgeFetch<{ enabled: boolean; projectOptIn: boolean }>(
+      `/bridge/projects/${encodeURIComponent(projectId)}/notify`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ enabled }),
+      },
+    );
+  },
+
   async regenerateProjectCover(projectId: string): Promise<{
     accepted?: boolean;
     applied: boolean;
