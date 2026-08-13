@@ -12,6 +12,7 @@ work a paid reference job would describe.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -483,6 +484,376 @@ def open_project(project_dir: Path | str) -> StoryAtomGraph:
             production=empty_state(),
         )
     return open_story_atom_graph(root)
+
+
+# ── where a change actually lives ──────────────────────────────────────
+# Clothes are state_. Hair/body are age_. Name/eyes are cast_.
+# resolve_reference("Wren") returns the person. That is not the coat.
+
+_WARDROBE_WORDS = (
+    "coat", "cloak", "dress", "robe", "shirt", "jacket", "hat", "hood",
+    "boot", "shoe", "trouser", "pants", "skirt", "wardrobe", "clothes",
+    "clothing", "outfit", "wearing", "wear", "garment", "sleeve", "pocket",
+    "uniform", "kimono", "sari", "armor", "armour", "scarf", "glove",
+    "bridal", "gown", "suit", "cape", "vest", "belt",
+)
+_CONDITION_WORDS = (
+    "wet", "soaked", "dirt", "dirty", "mud", "blood", "wound", "injured",
+    "carrying", "carried", "held", "condition",
+)
+_AGE_WORDS = (
+    "hair", "face", "height", "build", "body", "marks", "younger", "older",
+    "age", "nape", "beard", "scar",
+)
+_IDENTITY_WORDS = (
+    "name", "eyes", "skin", "genotype", "voice", "pitch", "alias", "who she is",
+    "who he is",
+)
+_LOCATION_WORDS = (
+    "location", "room", "street", "pavilion", "dusk", "set", "building",
+    "interior", "exterior",
+)
+
+
+def classify_facet(query: str) -> str:
+    """Which layer of the graph this request is about."""
+    text = str(query or "").lower()
+    if any(word in text for word in _WARDROBE_WORDS):
+        return "wardrobe"
+    if any(word in text for word in _CONDITION_WORDS):
+        return "condition"
+    if any(word in text for word in _AGE_WORDS):
+        return "age"
+    if any(word in text for word in _IDENTITY_WORDS):
+        return "identity"
+    if any(word in text for word in _LOCATION_WORDS):
+        return "location"
+    return "unknown"
+
+
+def _cast_aliases(row: dict[str, Any]) -> list[str]:
+    payload = _payload(row)
+    names = [_text(payload.get("name") or row.get("name")), _cid(row)]
+    aliases = payload.get("aliases") or row.get("aliases") or []
+    if isinstance(aliases, list):
+        for alias in aliases:
+            if isinstance(alias, dict):
+                names.append(_text(alias.get("expression") or alias.get("name")))
+            else:
+                names.append(_text(alias))
+    return [name for name in names if name]
+
+
+def _match_cast(sa: StoryAtomGraph, query: str, entity_id: str = "") -> dict[str, Any] | None:
+    want = _text(entity_id)
+    if want:
+        for row in (*sa.cast(), *sa.extras()):
+            if _cid(row) == want:
+                return row
+    lowered = str(query or "").lower()
+    hits: list[tuple[int, dict[str, Any]]] = []
+    for row in (*sa.cast(), *sa.extras()):
+        for alias in _cast_aliases(row):
+            token = alias.lower()
+            if token and token in lowered:
+                hits.append((len(token), row))
+                break
+    if not hits:
+        return None
+    hits.sort(key=lambda item: item[0], reverse=True)
+    return hits[0][1]
+
+
+def _wardrobe_blob(row: dict[str, Any]) -> dict[str, str]:
+    payload = _payload(row)
+    wardrobe = payload.get("wardrobe") if isinstance(payload.get("wardrobe"), dict) else {}
+    return {
+        key: _text(wardrobe.get(key))
+        for key in ("headware", "headwear", "top", "bottoms", "footware", "footwear")
+        if _text(wardrobe.get(key))
+    }
+
+
+def _garment_keys(query: str) -> list[str]:
+    text = str(query or "").lower()
+    return [word for word in _WARDROBE_WORDS if word in text]
+
+
+def locate_change(
+    sa: StoryAtomGraph,
+    query: str,
+    entity_id: str = "",
+) -> dict[str, Any]:
+    """Walk the whole graph and name the node that actually owns this change.
+
+    Clothes live on ``state_``. A name resolve that stops at ``cast_`` is
+    how Wren's coat was edited on the person and never on the outfit.
+    """
+    facet = classify_facet(query)
+    who = _match_cast(sa, query, entity_id)
+    who_id = _cid(who) if who else _text(entity_id)
+    who_name = _text((_payload(who).get("name") if who else "") or who_id)
+    garments = _garment_keys(query)
+
+    ages = [
+        row
+        for row in sa.nodes("age_")
+        if who_id and (_belongs_to(row, who_id) or _text(row.get("cast_id")) == who_id)
+    ]
+    states = [
+        row
+        for row in sa.nodes("state_")
+        if who_id
+        and (
+            _belongs_to(row, who_id)
+            or _text(row.get("cast_id")) == who_id
+            or any(_belongs_to(row, _cid(age)) for age in ages)
+        )
+    ]
+
+    hits: list[dict[str, Any]] = []
+    if facet in {"wardrobe", "condition", "unknown"}:
+        for row in states:
+            wardrobe = _wardrobe_blob(row)
+            blob = " ".join(wardrobe.values()).lower()
+            condition = _text(row.get("condition") or _payload(row).get("condition"))
+            score = 1
+            matched_field = "wardrobe.top" if wardrobe.get("top") else "wardrobe"
+            if garments and any(word in blob for word in garments):
+                score = 10
+                for key, value in wardrobe.items():
+                    if any(word in value.lower() for word in garments):
+                        matched_field = f"wardrobe.{key}"
+                        break
+            if facet == "condition":
+                matched_field = "condition"
+                score = 8 if condition else 2
+            hits.append(
+                {
+                    "cid": _cid(row),
+                    "kind": "state",
+                    "name": _text(row.get("name") or row.get("label")),
+                    "field": matched_field,
+                    "current": wardrobe if facet != "condition" else condition,
+                    "score": score,
+                    "write": {
+                        "tool": "update_graph_node",
+                        "node_type": "state",
+                        "node_id": _cid(row),
+                        "updates_hint": (
+                            {"wardrobe": {matched_field.split(".", 1)[-1]: "<new garment text>"}}
+                            if facet != "condition"
+                            else {"condition": "<new condition text>"}
+                        ),
+                    },
+                    "media": {
+                        "tool": "update_entity_reference_and_propagate",
+                        "entity_kind": "cast",
+                        "entity_id": who_id,
+                        "state_tag": _cid(row),
+                        "regenerate_reference": True,
+                        "reference_edit_prompt": _text(query),
+                        "propagate": True,
+                    },
+                }
+            )
+    if facet == "age" and ages:
+        for row in ages:
+            payload = _payload(row)
+            field = "hair" if "hair" in str(query).lower() else "face" if "face" in str(query).lower() else "build"
+            hits.append(
+                {
+                    "cid": _cid(row),
+                    "kind": "age",
+                    "name": _text(payload.get("band") or row.get("band")),
+                    "field": field,
+                    "current": _text(payload.get(field)),
+                    "score": 8,
+                    "write": {
+                        "tool": "update_graph_node",
+                        "node_type": "age",
+                        "node_id": _cid(row),
+                        "updates_hint": {field: "<new text>"},
+                    },
+                    "media": {
+                        "tool": "update_entity_reference_and_propagate",
+                        "entity_kind": "cast",
+                        "entity_id": who_id,
+                        "reference_edit_prompt": _text(query),
+                    },
+                }
+            )
+    if facet == "identity" and who:
+        hits.append(
+            {
+                "cid": who_id,
+                "kind": "cast",
+                "name": who_name,
+                "field": "identity",
+                "current": _text(_payload(who).get("name")),
+                "score": 8,
+                "write": {
+                    "tool": "update_graph_node",
+                    "node_type": "cast",
+                    "node_id": who_id,
+                    "updates_hint": {"name": "<new text>"},
+                },
+            }
+        )
+
+    hits.sort(key=lambda item: int(item.get("score") or 0), reverse=True)
+    owner = hits[0] if hits else None
+    law = (
+        "Clothes, coats, dresses, outfits, shoes, hats live on state_ wardrobe. "
+        "Never write those fields onto the cast_. The cast is the person. "
+        "The state is what they are wearing in this stretch of the story."
+    )
+    return {
+        "ok": bool(owner),
+        "query": _text(query),
+        "facet": facet,
+        "who": {"cid": who_id, "name": who_name} if who_id else None,
+        "law": law,
+        "owner": owner,
+        "also_on_this_person": [
+            {
+                "cid": item["cid"],
+                "kind": item["kind"],
+                "field": item["field"],
+                "current": item["current"],
+            }
+            for item in hits
+        ],
+        "do_not": (
+            f"Do not call update_graph_node on {who_id} for clothes. "
+            "Do not call update_entity_reference_and_propagate without state_tag "
+            "when the owner is a state_."
+            if facet in {"wardrobe", "condition", "unknown"}
+            else ""
+        ),
+        "next": (
+            "1) update_graph_node on owner.cid with the real field. "
+            "2) update_entity_reference_and_propagate with state_tag=that state_ "
+            "and regenerate_reference=true (the STATE plate, not the cast base). "
+            "Verify wardrobe.top then the variant file."
+        ),
+    }
+
+
+def _merge_fields(bag: dict[str, Any], updates: dict[str, Any]) -> dict[str, Any]:
+    out = dict(bag)
+    for key, value in updates.items():
+        if isinstance(out.get(key), dict) and isinstance(value, dict):
+            out[key] = {**out[key], **value}
+        else:
+            out[key] = value
+    return out
+
+
+def _patch_json_node(path: Path, node_id: str, updates: dict[str, Any]) -> bool:
+    if not path.is_file():
+        return False
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    nodes = payload.get("nodes") if isinstance(payload, dict) else None
+    if not isinstance(nodes, list):
+        return False
+    want = _text(node_id)
+    changed = False
+    for node in nodes:
+        if not isinstance(node, dict):
+            continue
+        if _text(node.get("cid") or node.get("id")) != want:
+            continue
+        if isinstance(node.get("fields"), dict):
+            node["fields"] = _merge_fields(node["fields"], updates)
+        else:
+            for key, value in _merge_fields(node, updates).items():
+                node[key] = value
+        changed = True
+        break
+    if not changed:
+        return False
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return True
+
+
+def _patch_v5_nested_state(project_dir: Path, node_id: str, updates: dict[str, Any]) -> bool:
+    path = Path(project_dir) / "graph" / "narrative_graph.v5.json"
+    if not path.is_file():
+        return False
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    want = _text(node_id)
+    changed = False
+    for age in payload.get("ages") or []:
+        if not isinstance(age, dict):
+            continue
+        if want.startswith("age_") and _text(age.get("age_id")) == want:
+            if "physiological" in updates and isinstance(age.get("physiological"), dict):
+                age["physiological"] = _merge_fields(age["physiological"], updates["physiological"])
+            else:
+                for key, value in updates.items():
+                    if key in {"hair", "face", "height", "build", "marks"}:
+                        phys = age.setdefault("physiological", {})
+                        if isinstance(phys, dict):
+                            phys[key] = value
+                            changed = True
+            changed = True
+        for state in age.get("states") or []:
+            if not isinstance(state, dict):
+                continue
+            if _text(state.get("state_id")) != want:
+                continue
+            if isinstance(updates.get("wardrobe"), dict):
+                current = state.get("wardrobe") if isinstance(state.get("wardrobe"), dict) else {}
+                state["wardrobe"] = {**current, **updates["wardrobe"]}
+            if "condition" in updates:
+                state["description"] = updates["condition"]
+            changed = True
+    if not changed:
+        return False
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return True
+
+
+def patch_owning_fields(
+    project_dir: Path | str,
+    node_id: str,
+    updates: dict[str, Any],
+) -> dict[str, Any]:
+    """Write the change on the node that owns it (state_ wardrobe, age_ body)."""
+    root = Path(project_dir)
+    want = _text(node_id)
+    if not want or not isinstance(updates, dict) or not updates:
+        return {"ok": False, "error": "node_id and updates are required"}
+    sa = open_project(root)
+    written: list[str] = []
+    if sa.sandbox_dir:
+        graph_dir = Path(sa.sandbox_dir) / "graph"
+        for path in [graph_dir / "project_graph.json", *sorted(graph_dir.glob("project_graph.*.json"))]:
+            if _patch_json_node(path, want, updates):
+                written.append(str(path))
+    if _patch_v5_nested_state(root, want, updates):
+        written.append(str(root / "graph" / "narrative_graph.v5.json"))
+    if not written:
+        return {
+            "ok": False,
+            "error": f"could not write {want} — no matching state_/age_ node in the graph",
+        }
+    verify = open_project(root)
+    row = next((item for item in [*verify.nodes("state_"), *verify.nodes("age_")] if _cid(item) == want), None)
+    return {
+        "ok": True,
+        "node_id": want,
+        "updated": sorted(updates.keys()),
+        "written": written,
+        "readback": _payload(row) if row else {},
+    }
 
 
 __all__ = [

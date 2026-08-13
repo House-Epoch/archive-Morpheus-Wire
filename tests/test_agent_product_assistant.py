@@ -68,6 +68,7 @@ def test_product_tools_are_read_only() -> None:
     assert {
         "inventory_media",
         "list_missing_media",
+        "locate_change",
         "plan_media_edit",
         "preview_contact_tree",
         "plan_lineage_edit",
@@ -91,6 +92,8 @@ def test_personality_is_the_product_assistant() -> None:
     assert "apply_lineage_edit" in text
     assert "inventory_media" in text
     assert "list_missing_media" in text
+    assert "locate_change" in text
+    assert "state_" in text
     assert "run_mass_edit" in text
     assert "cinematic co-director" not in text
 
@@ -129,6 +132,59 @@ def test_list_missing_media_is_only_holes(tmp_path: Path) -> None:
     assert report["missing"] == report["total"]
     assert all(row["kind"] == "state" for row in report["rows"])
     assert all(row["present"] is False for row in report["rows"])
+
+
+def test_locate_change_puts_clothes_on_the_state_not_the_cast(tmp_path: Path) -> None:
+    report = json.loads(
+        _executor(_project(tmp_path))(
+            "locate_change",
+            json.dumps({"query": "Mei should be wearing a longer bridal robe"}),
+        )
+    )
+    assert report["ok"] is True
+    assert report["facet"] == "wardrobe"
+    assert report["who"]["cid"] == "cast_mei"
+    assert report["owner"]["cid"] == "state_mei_bridal_flowering"
+    assert report["owner"]["kind"] == "state"
+    assert report["owner"]["write"]["node_type"] == "state"
+    assert "cast_mei" not in str(report["owner"]["write"]["node_id"])
+    assert "state_" in report["law"]
+
+
+def test_update_graph_node_writes_wardrobe_on_the_state(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    executor = _executor(project)
+    written = json.loads(
+        executor(
+            "update_graph_node",
+            json.dumps(
+                {
+                    "node_type": "state",
+                    "node_id": "state_mei_bridal_flowering",
+                    "updates": {"wardrobe": {"top": "longer deep red bridal robes"}},
+                }
+            ),
+        )
+    )
+    assert written["ok"] is True
+    again = json.loads(
+        executor(
+            "locate_change",
+            json.dumps({"query": "Mei's bridal robe"}),
+        )
+    )
+    current = again["owner"]["current"]
+    assert "longer" in json.dumps(current)
+
+
+def test_core_prompt_says_clothes_are_state() -> None:
+    from pipeline.llm.morpheus_agent import MORPHEUS_CORE_PROMPT_PATH
+
+    text = MORPHEUS_CORE_PROMPT_PATH.read_text(encoding="utf-8")
+    assert "locate_change" in text
+    assert "state_" in text
+    assert "cast_" in text
+    assert "wardrobe" in text.lower()
 
 
 def test_plan_media_edit_names_the_propagate_call(tmp_path: Path) -> None:

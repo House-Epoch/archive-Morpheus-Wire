@@ -33,6 +33,7 @@ SKILLS_DIR = APP_DIR / "pipeline" / "agent" / "skills"
 PRODUCT_READ_TOOLS = (
     "inventory_media",
     "list_missing_media",
+    "locate_change",
     "plan_media_edit",
     "preview_contact_tree",
     "plan_lineage_edit",
@@ -136,7 +137,15 @@ def _print_tools(project: Path) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    from pipeline.llm.agent_local import inventory, missing, open_project, plan_lineage, plan_state, contact_tree
+    from pipeline.llm.agent_local import (
+        contact_tree,
+        inventory,
+        locate_change,
+        missing,
+        open_project,
+        plan_lineage,
+        plan_state,
+    )
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True, type=Path, help="MW project dir or SA sandbox")
@@ -153,6 +162,9 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Actually call the renderer (spends). Default is a plan only.",
     )
+    locate = sub.add_parser("locate", help="Walk the graph: where does this change actually live?")
+    locate.add_argument("--query", required=True, help="User words, e.g. Wren should be wearing a longer coat")
+    locate.add_argument("--entity", default="", help="Optional cast_ id")
     tree = sub.add_parser("tree", help="Contact tree: what this entity touches downstream")
     tree.add_argument("--entity", required=True, help="cast_ / loc_ / state_ cid")
     lineage = sub.add_parser("lineage", help="Plan a change/replace/remove down the contact tree")
@@ -185,6 +197,10 @@ def main(argv: list[str] | None = None) -> int:
         _print_table(rows)
         print(f"\n{len(rows)} holes")
         return 0 if not rows else 1
+    if args.cmd == "locate":
+        report = locate_change(sa, args.query, entity_id=args.entity)
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        return 0 if report.get("ok") else 2
     if args.cmd == "tree":
         report = contact_tree(sa, args.entity)
         print(json.dumps(report, indent=2, ensure_ascii=False))

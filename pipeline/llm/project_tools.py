@@ -821,7 +821,10 @@ def build_project_tools(
                 "properties": {
                     "node_type": {
                         "type": "string",
-                        "description": "Graph node class: cast, location, prop, frame, dialogue, beat, scene, cast_frame_state, prop_frame_state, or location_frame_state.",
+                        "description": (
+                            "Graph node class. Clothes use state. Hair/body use age. "
+                            "Identity uses cast. Also: location, prop, frame, beat, scene."
+                        ),
                     },
                     "node_id": {"type": "string"},
                     "updates": {
@@ -1070,6 +1073,31 @@ def build_project_tools(
                     "replacement_id": {"type": "string"},
                 },
                 "required": ["entity_id", "action"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "locate_change",
+            "description": (
+                "Walk the WHOLE graph and name the node that actually owns this change. "
+                "Clothes/coats/dresses/outfits/shoes/hats live on state_ wardrobe — never on the cast_. "
+                "Hair/body live on age_. Name/eyes live on cast_. Call this BEFORE update_graph_node "
+                "whenever the user names a look, garment, or person. Pass their words as query. "
+                "Never mutates."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "The user's words, e.g. 'Wren should be wearing a longer coat'.",
+                    },
+                    "entity_id": {
+                        "type": "string",
+                        "description": "Optional cast_ / xtr_ id if already resolved.",
+                    },
+                },
+                "required": ["query"],
             },
         },
         {
@@ -2699,6 +2727,19 @@ def make_project_tool_executor(
                     "regenerate_reference to fill one hole."
                 ),
             },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _locate_change(query: str, entity_id: str = "") -> str:
+        from pipeline.llm.agent_local import locate_change, open_project
+
+        try:
+            sa = open_project(project_root)
+        except Exception as exc:  # noqa: BLE001
+            return json.dumps({"ok": False, "error": f"could not open project graph: {exc}"})
+        return json.dumps(
+            locate_change(sa, query, entity_id=entity_id),
             ensure_ascii=False,
             indent=2,
         )
@@ -5770,6 +5811,19 @@ def make_project_tool_executor(
         return json.dumps(receipt.to_dict(), ensure_ascii=False, indent=2)
 
     def _update_graph_node(node_type: str, node_id: str, updates: dict[str, Any]) -> str:
+        # Clothes/condition live on state_; body lives on age_. The v5 inject
+        # door only knows cast/location/prop, so those ids must be written on
+        # the Story Atom node (and the nested v5 age.states row) or the coat
+        # never moves.
+        target = str(node_id or "").strip()
+        kind = str(node_type or "").strip().lower()
+        if kind in {"state", "age"} or target.startswith(("state_", "age_")):
+            from pipeline.llm.agent_local import patch_owning_fields
+
+            receipt = patch_owning_fields(project_root, target, dict(updates or {}))
+            if not receipt.get("ok"):
+                raise ValueError(receipt.get("error") or f"could not write {target}")
+            return json.dumps(receipt, ensure_ascii=False, indent=2)
         if _is_direct_v5_project():
             return _inject_edit(node_type, node_id, updates)
         patched = patch_graph_node(project_root, node_type, node_id, updates, modified_by="morpheus_apply_mode")
@@ -5793,6 +5847,19 @@ def make_project_tool_executor(
             # graph. A batch that edited the base while a single edit injected
             # would make "did this survive a re-author" depend on which tool
             # the model happened to pick.
+            if str(node_type or "").strip().lower() in {"state", "age"} or str(node_id).startswith(
+                ("state_", "age_")
+            ):
+                receipt = json.loads(_update_graph_node(node_type, node_id, updates))
+                results.append(
+                    {
+                        "node_type": node_type,
+                        "node_id": node_id,
+                        "updated_keys": sorted(updates.keys()),
+                        **({"verified": receipt.get("readback") or {}} if verify else {}),
+                    }
+                )
+                continue
             if _is_direct_v5_project():
                 receipt = json.loads(_inject_edit(node_type, node_id, updates))
                 results.append(
@@ -6015,6 +6082,10 @@ def make_project_tool_executor(
             kwargs.get("entity_id") or "",
             action=kwargs.get("action") or "",
             replacement_id=kwargs.get("replacement_id") or "",
+        ),
+        "locate_change": lambda **kwargs: _locate_change(
+            kwargs.get("query") or "",
+            entity_id=kwargs.get("entity_id") or "",
         ),
         "plan_media_edit": lambda **kwargs: _plan_media_edit(
             state_id=kwargs.get("state_id"),
@@ -6418,16 +6489,34 @@ def make_project_tool_executor(
         # Northstar edit tree: graph dirty is the single cascade authority.
         node_before = get_graph_node(project_root, kind, target) or {}
         if updates:
-            # Through the same door as the single-node edit, so the tool that
-            # manages the MEDIA cannot quietly bypass the inject layer that the
-            # text edit respects. It called patch_graph_node directly, which
-            # writes Story Atom's authored node in place: the propagation
-            # worked, and the edit behind it was gone on the next re-author with
-            # no record it existed. An appearance change is the case most likely
-            # to be re-authored and most expensive to lose, because the renders
-            # it paid for no longer match anything on the graph.
-            _update_graph_node(kind, target, dict(updates))
-            report["steps"].append({"step": "update_node", "ok": True, "fields": sorted(updates)})
+            # Clothes/condition live on the state_ named in state_tag, not on
+            # the cast. Writing wardrobe onto cast_wren is how the coat never
+            # moved. Route those fields to the owning node.
+            state_id = str(state_tag or "").strip()
+            state_keys = set(updates) & {"wardrobe", "condition", "carried", "dress_source"}
+            if state_id.startswith("state_") and state_keys:
+                _update_graph_node("state", state_id, {key: updates[key] for key in state_keys})
+                leftover = {key: value for key, value in updates.items() if key not in state_keys}
+                report["steps"].append(
+                    {
+                        "step": "update_node",
+                        "ok": True,
+                        "fields": sorted(state_keys),
+                        "applied_to": state_id,
+                        "reason": "clothes/condition live on state_",
+                    }
+                )
+                if leftover:
+                    _update_graph_node(kind, target, leftover)
+                    report["steps"].append(
+                        {"step": "update_node", "ok": True, "fields": sorted(leftover), "applied_to": target}
+                    )
+            else:
+                # Through the same door as the single-node edit, so the tool that
+                # manages the MEDIA cannot quietly bypass the inject layer that the
+                # text edit respects.
+                _update_graph_node(kind, target, dict(updates))
+                report["steps"].append({"step": "update_node", "ok": True, "fields": sorted(updates)})
             try:
                 from pipeline.graph.v5.invalidation import mark_dirty
 
@@ -6454,6 +6543,24 @@ def make_project_tool_executor(
         if str(reference_edit_prompt or "").strip():
             node = get_graph_node(project_root, kind, target) or {}
             current_rel = str(node.get(pointer_field) or "").strip()
+            state_id = str(state_tag or "").strip()
+            # Clothes live on the state plate. Editing the cast base here is
+            # how Wren's coat change redrew the identity still and left
+            # state_wren_on_backward_route wearing the old courier coat.
+            if kind == "cast" and state_id.startswith("state_"):
+                from media.paths import cast_state_variant_rel
+
+                age_id = ""
+                try:
+                    from pipeline.llm.agent_local import open_project
+
+                    state_row = open_project(project_root).node(state_id) or {}
+                    age_id = str(state_row.get("age_id") or "")
+                except Exception:  # noqa: BLE001 - fall back to convention
+                    age_id = ""
+                variant = cast_state_variant_rel(target, state_id=state_id, age_id=age_id)
+                if variant:
+                    current_rel = variant
             if not current_rel and kind == "cast":
                 current_rel = cast_composite_path(target)
             if not current_rel:
@@ -6501,6 +6608,37 @@ def make_project_tool_executor(
                     timeout=1800.0,
                 )
             )
+            # `_post_internal_api` swallows connect/timeout/5xx as
+            # {"ok": false} instead of raising. regenerate_cast_composite
+            # already checks that (a failed render used to blank the
+            # upload). This path did not: live on Wren it attached
+            # cast_wren_ref_edit_<ts>.png after a 500, marked the step
+            # ok, and the stitch said the coat was longer. The file
+            # never existed.
+            if (
+                edit_response.get("ok") is False
+                or edit_response.get("success") is False
+                or not Path(output_abs).exists()
+            ):
+                report["ok"] = False
+                report["steps"].append(
+                    {
+                        "step": "edit_reference",
+                        "ok": False,
+                        "error": str(
+                            edit_response.get("error")
+                            or edit_response.get("detail")
+                            or "edit-image produced no output"
+                        )[:400],
+                    }
+                )
+                report["detail"] = (
+                    f"{kind} {target}: reference edit did not produce an image. "
+                    "Graph field updates (if any) were kept; the plate and "
+                    "downstream frames were not changed."
+                )
+                report["propagated"] = False
+                return json.dumps(report, ensure_ascii=False, indent=2)
             new_ref_rel = _project_relative(output_abs)
             if kind == "location":
                 # The per-frame resolver reads the CONVENTION grid primary

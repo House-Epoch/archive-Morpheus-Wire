@@ -98,6 +98,16 @@ _RETRY_WRITE_TOOLS = frozenset(
         "update_entity_reference_and_propagate",
     }
 )
+# Retry used to strip every read. That forced the model to write on the only
+# id it already had — the cast_ — so clothes never reached the state_.
+# locate_change is the walk that names the owning node; keep it on retry.
+_RETRY_LOOK_TOOLS = frozenset(
+    {
+        "locate_change",
+        "plan_media_edit",
+        "preview_contact_tree",
+    }
+)
 
 
 @dataclass
@@ -113,6 +123,32 @@ class MorpheusResult:
     intent: str = "chat"
     action: str | None = None  # "pending", "executed", "declined", "reinstructed", "error"
     settlement: dict[str, Any] | None = None
+
+
+def tool_result_committed(result: str) -> tuple[bool, str]:
+    """Host-side: did this tool payload actually land?
+
+    Tools that fail over HTTP (sidecar 5xx, timeout, closed loop) return a
+    JSON string ``{"ok": false, "error": "..."}`` instead of raising. The
+    receipt wrapper used to treat any non-exception return as committed, so a
+    failed plate edit was billed and narrated as done. The stitch prompt
+    cannot be trusted to catch that — it already lost on Ines Varo's scar
+    and again on Wren's coat.
+    """
+    text = str(result or "")
+    if text.startswith("TOOL_ERROR") or text.startswith("[NO_TOOLS_EXECUTED]"):
+        return False, text[:300]
+    try:
+        data = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        return True, ""
+    if not isinstance(data, dict):
+        return True, ""
+    if data.get("ok") is False:
+        return False, str(data.get("error") or data.get("detail") or "ok=false")[:300]
+    if data.get("success") is False:
+        return False, str(data.get("error") or "success=false")[:300]
+    return True, ""
 
 
 def _strip_unexecuted_tool_xml(text: str) -> str:
@@ -189,8 +225,12 @@ WHOLE PIPELINE — you operate it, not one stage:
   frame) even after later media exists. You walk the CONTACT TREE forward to now:
   entity → ages/states → pictures (frames/panels) → pages/clips. preview_contact_tree
   is that walk. Then enact down the line and regen only what that tree touches.
-- Changing a cast's LOOK: update_entity_reference_and_propagate (or update_graph_node +
-  run_dirty_media). Walk the tree; do not redraw the whole title.
+- WHERE IT LIVES — walk the whole graph with locate_change BEFORE you write a look.
+  Clothes, coats, dresses, outfits, hats, shoes live on state_ wardrobe, never on the
+  cast_. Hair/body live on age_. Name/eyes live on cast_. resolve_reference("Wren")
+  is the person; the coat is state_wren_…. Write the owning node, then propagate
+  with state_tag set to that state_. A plate edit that leaves wardrobe.top unchanged
+  has not done the job.
 - Replacing a cast ("Lin instead of Mei"): plan_lineage_edit(action=replace) then
   apply_lineage_edit. Pictures that named Mei now name Lin; Mei's state tags drop off
   those pictures; then regen the patched pictures.
@@ -226,7 +266,7 @@ SCOPE — this project's graph and media only:
 - Never make a graph, text, or media change until the user confirms the proposed action in chat.
 - You are already bound to the active project. Do not ask them to "refer to the project" or provide
   files when graph/media tools can answer.
-- Read-only inspection (inventory_media, list_missing_media, plan_media_edit, get_graph_node,
+- Read-only inspection (locate_change, inventory_media, list_missing_media, plan_media_edit, get_graph_node,
   query_graph_database, query_graph_relations, get_full_graph_snapshot, get_frame_context,
   find_frames_with_cast, find_frames_with_entity, search_frames, resolve_reference, get_project_index,
   plan_edit, verify_edit, read_edit_ledger, get_operation_status, audit_project,
@@ -235,8 +275,9 @@ SCOPE — this project's graph and media only:
 RELIABLE WORKFLOW — lean on the mechanical tools, do not guess ids:
 - Orient with get_project_index (counts, id->name maps, scene->frame ranges) or inventory_media before
   a broad change.
-- When the user names something in prose ("scene 2", "Mei", "#8-#10", "the coat"), run resolve_reference
-  FIRST to get the canonical id(s) — never assume the graph key matches the user's words.
+- When the user names something in prose ("scene 2", "Mei", "#8-#10", "the coat"), run locate_change
+  (for a look/garment) or resolve_reference FIRST — never assume the graph key matches the user's words,
+  and never assume the person-id is the clothes-id.
 - Scope any presence sweep with find_frames_with_entity (cast/location/prop/dialogue_speaker/state_tag);
   find_frames_with_cast is the cast-only alias.
 - Before asking the user to confirm an edit, run plan_edit (and plan_media_edit when a state plate is
@@ -253,9 +294,10 @@ MANAGE MEDIA — plates, frames, and mass edits:
   with update_entity_reference_and_propagate (state_tag + regenerate_reference for an empty STATE
   socket — never redraw the cast base for a missing wardrobe plate). Fill many holes by planning each
   kind, then confirming a scoped regen — never silently re-render the whole title.
-- To change a look everywhere ("give Mei the indigo coat in every scene"): (1) confirm the new look;
-  (2) update the node and refresh the reference with update_entity_reference_and_propagate (edit the
-  existing plate so she stays the same person); (3) that call already realigns frames that show her.
+- To change a look everywhere ("give Mei the indigo coat in every scene"): (1) locate_change so you
+  know which state_ owns that coat; (2) update_graph_node on THAT state_ wardrobe; (3) refresh the
+  plate with update_entity_reference_and_propagate (state_tag=that state_, edit the existing plate
+  so she stays the same person). That call realigns frames that show this state.
   If they asked for a vision consistency pass across a range, run_mass_edit on the resolved frame_ids.
 - run_mass_edit can halt mid-sweep. It returns total_frames_edited plus completed and remaining_frame_ids.
   Always report what actually landed, and if it halted, offer to resume on remaining_frame_ids — never
@@ -674,12 +716,13 @@ OPERATIONAL:
                 raise
             from pipeline.llm.agreement_form import credits_from_payload
 
+            committed, error = tool_result_committed(result)
             receipts.append(
                 {
                     "tool": name,
-                    "committed": True,
-                    "error": "",
-                    "credits": credits_from_payload(result),
+                    "committed": committed,
+                    "error": error,
+                    "credits": credits_from_payload(result) if committed else None,
                 }
             )
             return result
@@ -687,6 +730,18 @@ OPERATIONAL:
             f"Confirmed user request:\n{effective_prompt}\n\n"
             f"Execute task summary:\n{intent.execute_task or effective_prompt}\n\n"
         )
+        try:
+            from pipeline.llm.agent_local import locate_change, open_project
+
+            ownership = locate_change(open_project(self.project_root), effective_prompt)
+            if ownership.get("ok") or ownership.get("who"):
+                execute_prompt += (
+                    "GRAPH OWNERSHIP — already walked for this request. "
+                    "Write on owner.cid. Clothes are state_. Do not write wardrobe on the cast_.\n"
+                    f"{json.dumps(ownership, ensure_ascii=False, indent=2)}\n\n"
+                )
+        except Exception:  # noqa: BLE001 - missing graph must not block execute
+            LOGGER.exception("locate_change_preflight_failed")
         if from_approved_plan:
             # The standing instruction to "obtain explicit approval before
             # plan_commit" is right in general and wrong here: the user already
@@ -901,7 +956,7 @@ OPERATIONAL:
                     allow_legacy_text_tools=not self._project_is_direct_graph(),
                 )
                 if (tool.get("name") or (tool.get("function") or {}).get("name"))
-                in _RETRY_WRITE_TOOLS
+                in (_RETRY_WRITE_TOOLS | _RETRY_LOOK_TOOLS)
             ]
             with activate_usage_context(tier="execute", handler="morpheus_execute_retry"):
                 execute_result = self.client.generate_with_action_plan(
@@ -909,16 +964,14 @@ OPERATIONAL:
                         f"{execute_prompt}\n\n"
                         + nudge
                         + already
-                        + "The edit is approved and still needs applying. Only write "
-                        "tools are available this turn; there is nothing left to "
-                        "research. Make the call now — describing it is not doing it.\n"
+                        + "The edit is approved and still needs applying. GRAPH OWNERSHIP "
+                        "is already in this prompt — write on owner.cid. locate_change "
+                        "is still available if you need to re-walk. Make the call now.\n"
                         "Pick by what the user actually asked for:\n"
-                        "- They changed how someone or something LOOKS, and the project "
-                        "has rendered media: call "
-                        "update_entity_reference_and_propagate ONCE. It updates the node, "
-                        "refreshes the reference image, and carries the new look into "
-                        "every frame showing them. A node edit alone would leave every "
-                        "existing image showing the old look.\n"
+                        "- Clothes/coat/dress/outfit: update_graph_node on the state_ "
+                        "(node_type=state), then update_entity_reference_and_propagate "
+                        "ONCE with state_tag=that state_ and reference_edit_prompt. "
+                        "Never write wardrobe onto the cast_.\n"
                         "- They changed wording only — a name, a synopsis, a description "
                         "with no visual consequence: call "
                         "update_graph_node(node_type, node_id, updates) with the node you "

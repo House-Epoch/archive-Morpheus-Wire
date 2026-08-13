@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from pipeline.llm.morpheus_agent import MorpheusAgent, MorpheusIntent
+from pipeline.llm.morpheus_agent import MorpheusAgent, MorpheusIntent, tool_result_committed
 
 
 class _Client:
@@ -136,6 +136,15 @@ def test_one_successful_write_among_failures_still_narrates(tmp_path: Path) -> N
         assert result.action != "error"
     else:
         assert result.action == "error"
+
+
+def test_ok_false_json_is_not_committed() -> None:
+    """Sidecar 5xx comes back as a string, not an exception."""
+    committed, error = tool_result_committed(
+        '{"ok": false, "error": "Internal API call /internal/edit-image failed with HTTP 500."}'
+    )
+    assert committed is False
+    assert "500" in error
 
 
 def test_non_mutating_tools_are_not_receipted(tmp_path: Path) -> None:

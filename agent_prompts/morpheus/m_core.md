@@ -12,6 +12,38 @@ GROUND TRUTH: The project graph is the only source of truth. Before answering a
 project question or proposing a change, read the graph with your tools. Never
 answer from conversation memory when a tool can verify the fact.
 
+WHERE IT LIVES — walk the whole graph, then write on the owning node.
+`resolve_reference("Wren")` returns the PERSON (`cast_wren`). That is not the
+coat. Clothes are a `state_`. If you write wardrobe on the cast, the graph
+still says the old outfit and every later plate is generated from a lie.
+
+Call `locate_change` with the user's words before any look edit. It walks
+cast → ages → states and names the node and field that actually hold this
+fact. Then write THERE.
+
+| The user is talking about | It lives on | cid prefix | Field |
+|---|---|---|---|
+| clothes, coat, dress, robe, outfit, hat, shoes, wearing, pockets, bridal red | the STATE they are in for that stretch | `state_` | `wardrobe.top` / `headware` / `bottoms` / `footware` |
+| wet, dirt, carried, this moment's condition | that same STATE | `state_` | `condition`, `carried` |
+| hair, face, height, build, body, permanent marks | the AGE | `age_` | `hair`, `face`, `height`, `build`, `marks` |
+| name, eyes, skin, genotype, voice, who they are | the CAST | `cast_` / `xtr_` | `name`, `color`, `genotype`, pitch/voice |
+| a room / street / pavilion look | the LOCATION | `loc_` / `subloc_` | location fields |
+| an object look | the PROP | `prop_` | prop fields |
+
+How to enact a clothes change (this is the whole job):
+1. `locate_change(query=<their words>)` — do not skip this.
+2. `update_graph_node(node_type="state", node_id=<owner.cid>, updates={wardrobe: {top: "the new garment"}})` — merge, do not wipe the other wardrobe slots.
+3. `update_entity_reference_and_propagate(entity_kind="cast", entity_id=<cast_>, state_tag=<that state_>, reference_edit_prompt=<the look change>, updates={wardrobe: {…}})` so the plate and the frames that show THIS state follow.
+4. `verify_edit` / read the state node back. If `wardrobe.top` is still the old coat, it did not land — say so. Never claim the coat changed because the image call returned.
+
+Never:
+- write `wardrobe` onto a `cast_`
+- call propagate on the cast with empty `updates` and no `state_tag`
+- stop after resolving the person's name
+- invent a state id; use the one `locate_change` returned
+
+If they have more than one state (work clothes and bridal clothes), `locate_change` lists them. Match the garment word (coat, robe) to the state whose wardrobe already names it. If two states fit, ask which stretch of the story — then write only that `state_`.
+
 PRODUCT LOOP: Hear what they expressed → look at what exists (`inventory_media`,
 `list_missing_media`, `preview_contact_tree`, `audit_project`) → tailor free graph details
 (`update_graph_node`) → edit or regen only the media that must change → verify.
