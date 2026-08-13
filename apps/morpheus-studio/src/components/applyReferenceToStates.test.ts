@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { CastStateVariant } from '../types';
-import { branchApplyCandidates, variantLabel } from './applyReferenceToStates';
+import type { CastStateVariant, Entity } from '../types';
+import { ageBaseCandidates, branchApplyCandidates, variantLabel } from './applyReferenceToStates';
 
 function variant(
   tag: string,
@@ -82,6 +82,55 @@ describe('variantLabel', () => {
 
   it('falls back to the bare tag when no state tag is set', () => {
     expect(variantLabel({ tag: 'storm', status: 'pending' } as CastStateVariant)).toBe('storm');
+  });
+});
+
+describe('ageBaseCandidates', () => {
+  const member = {
+    id: 'cast_lana',
+    type: 'cast',
+    name: 'Lana',
+    description: '',
+    status: 'ready',
+    imageUrl: '/lana.png',
+  } as Entity;
+  const child = {
+    id: 'age_lana_child',
+    type: 'cast_age',
+    parentId: 'cast_lana',
+    name: 'Lana · Child',
+    description: '',
+    status: 'pending',
+    imageUrl: null,
+    metadata: { label: 'Child', parent_cast_id: 'cast_lana' },
+  } as Entity;
+  const adult = {
+    id: 'age_lana_adult',
+    type: 'cast_age',
+    parentId: 'cast_lana',
+    name: 'Lana · Adult',
+    description: '',
+    status: 'ready',
+    imageUrl: '/adult.png',
+    metadata: { band: 'Adult', parent_cast_id: 'cast_lana' },
+  } as Entity;
+
+  it('lists identity and each age, minus the card already targeted', () => {
+    const onIdentity = ageBaseCandidates(member, [child, adult], 'cast_lana');
+    expect(onIdentity.map((item) => item.id)).toEqual(['age_lana_child', 'age_lana_adult']);
+    expect(onIdentity[0]?.label).toBe('Child');
+    expect(onIdentity[1]?.label).toBe('Adult');
+    expect(onIdentity[0]?.hasImage).toBe(false);
+    expect(onIdentity[1]?.hasImage).toBe(true);
+
+    const onChild = ageBaseCandidates(member, [child, adult], 'age_lana_child');
+    expect(onChild.map((item) => item.id)).toEqual(['cast_lana', 'age_lana_adult']);
+    expect(onChild[0]?.label).toBe('Identity (base)');
+  });
+
+  it('ignores ages that belong to someone else', () => {
+    const stranger = { ...adult, id: 'age_wren_adult', parentId: 'cast_wren' } as Entity;
+    expect(ageBaseCandidates(member, [stranger], 'cast_lana')).toEqual([]);
   });
 });
 

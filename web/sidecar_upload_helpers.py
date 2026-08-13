@@ -19,6 +19,12 @@ from web.workspace_assets import entity_upload_path
 
 _ENTITY_UPLOAD_IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
 
+# Input ceiling / handle size for reference uploads. A 4.5K still is allowed
+# in; anything longer than 2K is scaled to fit before it is written. These
+# match apps/morpheus-studio/src/lib/prepareImageUpload.ts.
+UPLOAD_INPUT_MAX_EDGE = 4500
+UPLOAD_HANDLE_MAX_EDGE = 2048
+
 
 @dataclass(frozen=True)
 class AssetPersistenceDependencies:
@@ -86,8 +92,13 @@ def remove_stale_entity_image_files(
     return removed
 
 
-def _write_upload_png(target: Path, raw_bytes: bytes) -> None:
-    target.parent.mkdir(parents=True, exist_ok=True)
+def normalize_uploaded_image(raw_bytes: bytes) -> Image.Image:
+    """Decode an upload, refuse >4.5K, and downsize anything above 2K.
+
+    This is the first handling step. The browser usually already did the
+    same resize; we do it again so a direct API call cannot sneak a 4K
+    plate into the rest of the pipeline.
+    """
     try:
         with Image.open(BytesIO(raw_bytes)) as source:
             if getattr(source, "is_animated", False):
@@ -96,17 +107,39 @@ def _write_upload_png(target: Path, raw_bytes: bytes) -> None:
             has_alpha = image.mode in {"RGBA", "LA"} or "transparency" in image.info
             if image.mode not in {"RGB", "RGBA"}:
                 image = image.convert("RGBA" if has_alpha else "RGB")
-            image.save(target, format="PNG", optimize=True)
+            else:
+                image = image.copy()
     except (
         UnidentifiedImageError,
-        # Pillow's pixel-count bomb guard subclasses Exception directly, so
-        # without this an absurd-dimension image escapes as a 500 instead of
-        # the 415 every other undecodable upload gets.
         Image.DecompressionBombError,
         OSError,
         ValueError,
     ) as exc:
         raise HTTPException(status_code=415, detail=f"Unable to decode uploaded image: {exc}") from exc
+
+    width, height = image.size
+    long_edge = max(width, height)
+    if long_edge > UPLOAD_INPUT_MAX_EDGE:
+        raise HTTPException(
+            status_code=415,
+            detail=(
+                f"Images can be up to {UPLOAD_INPUT_MAX_EDGE}px on the long edge. "
+                f"This one is {width}×{height}."
+            ),
+        )
+    if long_edge > UPLOAD_HANDLE_MAX_EDGE:
+        scale = UPLOAD_HANDLE_MAX_EDGE / float(long_edge)
+        image = image.resize(
+            (max(1, round(width * scale)), max(1, round(height * scale))),
+            Image.Resampling.LANCZOS,
+        )
+    return image
+
+
+def _write_upload_png(target: Path, raw_bytes: bytes) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    image = normalize_uploaded_image(raw_bytes)
+    image.save(target, format="PNG", optimize=True)
 
 
 def save_entity_upload_as_png(
@@ -164,18 +197,7 @@ def save_cover_upload_as_png(project_dir: Path, raw_bytes: bytes) -> Path:
     if not raw_bytes:
         raise HTTPException(status_code=400, detail="Empty upload")
     target = project_dir / "reports" / "project_cover.png"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        with Image.open(BytesIO(raw_bytes)) as source:
-            if getattr(source, "is_animated", False):
-                source.seek(0)
-            image = ImageOps.exif_transpose(source)
-            has_alpha = image.mode in {"RGBA", "LA"} or "transparency" in image.info
-            if image.mode not in {"RGB", "RGBA"}:
-                image = image.convert("RGBA" if has_alpha else "RGB")
-            image.save(target, format="PNG", optimize=True)
-    except (UnidentifiedImageError, OSError, ValueError) as exc:
-        raise HTTPException(status_code=415, detail=f"Unable to decode uploaded cover: {exc}") from exc
+    _write_upload_png(target, raw_bytes)
     return target
 
 
