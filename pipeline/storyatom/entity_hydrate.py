@@ -1,9 +1,11 @@
 """Put Story Atom's people, places and things where the render path looks.
 
 ``media_runtime.render_references`` iterates ``graph.cast``, ``graph.ages``,
-``graph.locations`` and ``graph.props``. Those lists used to be filled by
+``graph.locations`` and ``graph.props``. Featured ``cast_``, walk-on ``xtr_``
+and crowd ``crd_`` all land on ``graph.cast`` (extras keep the cast image
+cascade; crowds are one group plate). Those lists used to be filled by
 translating Story Atom into ``narrative_graph.v5.json`` — so when the translate
-produced nothing, the renderer had nothing to draw, and a project whose cast
+produced nothing, the renderer had nothing to draw, and a project whose people
 Story Atom had fully written rendered zero images with no error anywhere.
 
 This fills the same lists straight from the Story Atom graph. It is NOT a
@@ -59,6 +61,45 @@ def _states_for(rows: list[dict[str, Any]], *, age_id: str = "") -> list[Any]:
     return states
 
 
+def _genotype(row: dict[str, Any]) -> dict[str, str]:
+    raw = row.get("genotype")
+    if isinstance(raw, str) and raw.strip():
+        return {"species": raw.strip()}
+    return _str_map(raw)
+
+
+def _append_age(
+    graph: Any,
+    have_ages: set[str],
+    added: dict[str, int],
+    age_row: dict[str, Any],
+    parent_id: str,
+    states_by_age: dict[str, list[dict[str, Any]]],
+) -> None:
+    from pipeline.graph.v5.models import CastAgeNode
+
+    age_id = _text(age_row.get("cid"))
+    if not age_id or age_id in have_ages:
+        return
+    graph.ages.append(
+        CastAgeNode(
+            age_id=age_id,
+            cast_id=parent_id,
+            source_age_id=age_id,
+            label=_text(age_row.get("band")) or age_id,
+            physiological=_str_map(
+                {
+                    key: age_row.get(key)
+                    for key in ("build", "height", "face", "hair", "marks")
+                }
+            ),
+            states=_states_for(states_by_age.get(age_id, []), age_id=age_id),
+        )
+    )
+    have_ages.add(age_id)
+    added["ages"] += 1
+
+
 def hydrate_entities_from_storyatom(graph: Any, project_dir: Path | str) -> dict[str, int]:
     """Fill the runtime graph's entity lists from Story Atom. Returns counts.
 
@@ -66,14 +107,14 @@ def hydrate_entities_from_storyatom(graph: Any, project_dir: Path | str) -> dict
     graph does not are added, so re-running is safe and never discards media
     already rendered against an id.
     """
-    from pipeline.graph.v5.models import CastAgeNode, CastNode, LocationNode, PropNode
+    from pipeline.graph.v5.models import CastNode, LocationNode, PropNode
     from pipeline.storyatom.v15_graph import (
         _nodes_by_prefix,
         find_sandbox_dir,
         load_project_graph,
     )
 
-    added = {"cast": 0, "ages": 0, "locations": 0, "props": 0}
+    added = {"cast": 0, "extras": 0, "crowds": 0, "ages": 0, "locations": 0, "props": 0}
 
     # `_graph()` is called many times per render, so the quiet paths log at
     # DEBUG. Only an actual hydration is worth a line at INFO.
@@ -127,28 +168,69 @@ def hydrate_entities_from_storyatom(graph: Any, project_dir: Path | str) -> dict
                 age_ids=[_text(a.get("cid")) for a in age_rows if _text(a.get("cid"))],
             )
         )
+        have_cast.add(cast_id)
         added["cast"] += 1
 
         for age_row in age_rows:
-            age_id = _text(age_row.get("cid"))
-            if not age_id or age_id in have_ages:
-                continue
-            graph.ages.append(
-                CastAgeNode(
-                    age_id=age_id,
-                    cast_id=cast_id,
-                    source_age_id=age_id,
-                    label=_text(age_row.get("band")) or age_id,
-                    physiological=_str_map(
-                        {
-                            key: age_row.get(key)
-                            for key in ("build", "height", "face", "hair", "marks")
-                        }
-                    ),
-                    states=_states_for(states_by_age.get(age_id, []), age_id=age_id),
-                )
+            _append_age(graph, have_ages, added, age_row, cast_id, states_by_age)
+
+    for row in _nodes_by_prefix(sa, "xtr_"):
+        extra_id = _text(row.get("cid"))
+        if not extra_id or extra_id in have_cast:
+            continue
+        appearance = _text(row.get("appearance")) or _text(row.get("description"))
+        genotype = _genotype(row)
+        age_rows = ages_by_cast.get(extra_id, [])
+        graph.cast.append(
+            CastNode(
+                cast_id=extra_id,
+                name=_text(row.get("label") or row.get("name")) or extra_id,
+                role=_text(row.get("role")) or "extra",
+                description=appearance,
+                tier="extra",
+                species=_text(genotype.get("species")),
+                genotype=genotype,
+                phenotype=_str_map(row.get("color")),
+                age_ids=[_text(a.get("cid")) for a in age_rows if _text(a.get("cid"))],
             )
-            added["ages"] += 1
+        )
+        have_cast.add(extra_id)
+        added["extras"] += 1
+        for age_row in age_rows:
+            _append_age(graph, have_ages, added, age_row, extra_id, states_by_age)
+
+    for row in _nodes_by_prefix(sa, "crd_"):
+        crowd_id = _text(row.get("cid"))
+        if not crowd_id or crowd_id in have_cast:
+            continue
+        appearance = _text(row.get("appearance")) or _text(row.get("description"))
+        how_many = _text(row.get("how_many"))
+        genotype = _genotype(row)
+        for key in ("branch", "scale", "occasion"):
+            val = _text(row.get(key))
+            if val:
+                genotype[key] = val
+        place = row.get("place")
+        if isinstance(place, dict) and place.get("expression"):
+            genotype["place"] = _text(place.get("expression"))
+        elif isinstance(place, str) and place.strip():
+            genotype["place"] = place.strip()
+        if how_many:
+            genotype["how_many"] = how_many
+        graph.cast.append(
+            CastNode(
+                cast_id=crowd_id,
+                name=_text(row.get("label") or row.get("name")) or crowd_id,
+                role="crowd",
+                description=appearance,
+                tier="crowd",
+                species=_text(genotype.get("species")),
+                genotype=genotype,
+                phenotype={},
+            )
+        )
+        have_cast.add(crowd_id)
+        added["crowds"] += 1
 
     for row in _nodes_by_prefix(sa, "loc_"):
         location_id = _text(row.get("cid"))
@@ -179,9 +261,11 @@ def hydrate_entities_from_storyatom(graph: Any, project_dir: Path | str) -> dict
 
     if any(added.values()):
         logger.info(
-            "entity_hydrate_from_storyatom sandbox=%s cast=%d ages=%d locations=%d props=%d",
+            "entity_hydrate_from_storyatom sandbox=%s cast=%d extras=%d crowds=%d ages=%d locations=%d props=%d",
             sandbox,
             added["cast"],
+            added["extras"],
+            added["crowds"],
             added["ages"],
             added["locations"],
             added["props"],
