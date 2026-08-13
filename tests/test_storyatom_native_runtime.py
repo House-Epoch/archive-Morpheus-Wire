@@ -462,6 +462,44 @@ def test_reference_generation_draws_described_location_and_subloc_grid(
     assert "21:9 2x3" in tour_prompt
 
 
+def test_frame_reference_ids_resolve_place_and_keep_extras(tmp_path: Path) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "cast_lyra", "fields": {"name": "Lyra"}},
+            {"cid": "xtr_cook", "fields": {"name": "cook"}},
+            {"cid": "subloc_high_forest_dance_terrace", "fields": {"name": "dance terrace"}},
+            {
+                "cid": "panel_0001",
+                "fields": {
+                    "cast_age_state": ["cast_lyra at age_lyra_adult in state_lyra_high_forest_party"],
+                    "extras": ["xtr_cook"],
+                    "location": "rad_180",
+                    "edges": [{"type": "views", "to": "rad_180"}],
+                },
+            },
+            {
+                "cid": "rad_180",
+                "fields": {"name": "rail"},
+                "edges": [{"type": "belongs_to", "to": "subloc_high_forest_dance_terrace"}],
+            },
+            {
+                "cid": "image_panel_0001",
+                "fields": {"of": "panel_0001", "prompt": "Lyra dances"},
+            },
+        ],
+        scope="comic",
+    )
+    sa = open_story_atom_graph(project)
+    panels = sa.panels()
+    assert panels
+    ids = sa.frame_reference_ids(panels[0])
+    assert ids["location"] == "subloc_high_forest_dance_terrace"
+    cast_ids = {entry["cast_id"] for entry in ids["cast"]}
+    assert "cast_lyra" in cast_ids
+    assert "xtr_cook" in cast_ids
+
+
 def test_native_restyle_keeps_still_current_and_invalidates_clip(tmp_path: Path) -> None:
     project = _project(tmp_path, _film_nodes(1))
     sa = open_story_atom_graph(project)

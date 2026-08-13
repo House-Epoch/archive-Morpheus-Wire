@@ -181,6 +181,110 @@ def test_location_tour_prompt_includes_parent_and_wrap_slices() -> None:
     assert "Ming" not in prompt
 
 
+def test_generated_cast_prompt_resolves_species_and_color() -> None:
+    species = {
+        "cid": "spc_lyran",
+        "name": "Lyran",
+        "baseline_form": "bipedal feline humanoids with mobile ears and long tails",
+        "variation": "males often have fuller manes",
+    }
+
+    class _SA:
+        media_style_prefix = "anime modern."
+        production = {}
+        graph = {"nodes": [species], "edges": []}
+
+        def style_led_prompt(self, body: str) -> str:
+            return body
+
+        def node(self, cid: str):
+            return species if cid == "spc_lyran" else None
+
+        def nodes(self, prefix: str):
+            return [species] if prefix == "spc_" else []
+
+    row = {
+        "cid": "cast_lyra",
+        "name": "Lyra",
+        "genotype": "spc_lyran",
+        "color": {"eyes": "bright amber", "skin": "warm tawny fur"},
+        "era": "Ming dynasty",
+    }
+    prompt = _node_prompt(_SA(), row, role="cast")
+    assert "Lyra" in prompt
+    assert "bipedal feline humanoids" in prompt
+    assert "warm tawny fur" in prompt
+    assert "Ming" not in prompt
+
+
+def test_state_prompt_includes_wardrobe_and_carried_not_culture_label() -> None:
+    prop = {
+        "cid": "prop_glowing_drink",
+        "name": "glowing drink",
+        "description": "cup of luminous blue nectar",
+    }
+
+    class _SA:
+        media_style_prefix = ""
+        production = {}
+        graph = {"nodes": [prop], "edges": []}
+
+        def style_led_prompt(self, body: str) -> str:
+            return body
+
+        def node(self, cid: str):
+            return prop if cid == "prop_glowing_drink" else None
+
+        def nodes(self, prefix: str):
+            return []
+
+    row = {
+        "cid": "state_kirya_high_forest_party",
+        "name": "high forest party",
+        "wardrobe": {
+            "headware": "bare head",
+            "top": "sleeveless woven fiber tunic",
+            "bottoms": "short trousers",
+            "footware": "bare feet",
+            "culture_id": "cul_lyr_forest_idiom",
+            "register": "formal",
+        },
+        "condition": "carrying two glowing drinks",
+        "carried": ["prop_glowing_drink"],
+    }
+    prompt = _node_prompt(_SA(), row, role="cast_state")
+    assert "sleeveless woven fiber tunic" in prompt
+    assert "glowing drink" in prompt
+    assert "luminous blue nectar" in prompt
+    assert "cul_lyr_forest_idiom" not in prompt
+    assert "formal" not in prompt or "register" not in prompt
+
+
+def test_prop_prompt_includes_modes() -> None:
+    class _SA:
+        media_style_prefix = ""
+        production = {}
+
+        def style_led_prompt(self, body: str) -> str:
+            return body
+
+        def prop_modes(self, prop_id: str):
+            return [
+                {"cid": "mode_shuttle_landed", "name": "landed", "appearance": "ramp down, steam under hull"},
+                {"cid": "mode_shuttle_lifting", "name": "lifting", "appearance": "white-blue landing lights"},
+            ]
+
+    row = {
+        "cid": "prop_shuttle",
+        "name": "interstellar shuttle",
+        "description": "dark-hulled civilian shuttle",
+    }
+    prompt = _node_prompt(_SA(), row, role="prop")
+    assert "dark-hulled civilian shuttle" in prompt
+    assert "ramp down, steam under hull" in prompt
+    assert "white-blue landing lights" in prompt
+
+
 def test_reference_tasks_include_sublocation_tour_grids() -> None:
     class _SA:
         project_dir = SimpleNamespace  # filled below
@@ -233,3 +337,36 @@ def test_reference_tasks_include_sublocation_tour_grids() -> None:
     assert tour.target.as_posix().endswith(
         "locations/subloc_high_forest_dance_terrace_interior_grid.png"
     )
+
+
+def test_reference_tasks_include_extras_and_crowds() -> None:
+    from pathlib import Path
+
+    class _SA:
+        project_dir = Path("/tmp/unused-project")
+        graph = {"nodes": [], "edges": []}
+
+        def cast(self):
+            return []
+
+        def extras(self):
+            return [{"cid": "xtr_cook", "name": "cook", "appearance": "flour-dusted tunic"}]
+
+        def crowds(self):
+            return [{"cid": "crd_dancers", "name": "festival dancers", "how_many": "dozens"}]
+
+        def nodes(self, prefix: str):
+            return []
+
+        def props(self):
+            return []
+
+        def locations(self):
+            return []
+
+        def sublocations(self):
+            return []
+
+    roles = {(task.cid, task.role) for task in _tasks(_SA())}
+    assert ("xtr_cook", "cast") in roles
+    assert ("crd_dancers", "crowd") in roles

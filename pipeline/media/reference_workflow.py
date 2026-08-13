@@ -79,7 +79,11 @@ _WARDROBE_GARMENT_KEYS = (
     "bottoms",
     "footware",
     "footwear",
+    "accessory",
+    "accessories",
 )
+_WARDROBE_LABEL_KEYS = frozenset({"culture_id", "register", "faction_id", "dress_source"})
+_AGE_DETAIL_KEYS = ("name", "label", "stage", "height", "build", "face", "hair", "marks")
 
 
 def _wardrobe_line(value: Any) -> str:
@@ -88,9 +92,117 @@ def _wardrobe_line(value: Any) -> str:
             f"{key}: {value[key]}"
             for key in _WARDROBE_GARMENT_KEYS
             if str(value.get(key) or "").strip()
+            and key not in _WARDROBE_LABEL_KEYS
         )
-        return worn
+        extras = ", ".join(
+            f"{key}: {value[key]}"
+            for key, item in value.items()
+            if str(key).strip().lower() not in _WARDROBE_GARMENT_KEYS
+            and str(key).strip().lower() not in _WARDROBE_LABEL_KEYS
+            and not isinstance(item, (dict, list))
+            and str(item or "").strip()
+        )
+        return ", ".join(part for part in (worn, extras) if part)
     return str(value or "").strip()
+
+
+def _flatten_bag(value: Any) -> str:
+    if isinstance(value, dict):
+        parts = [
+            f"{key}: {item}"
+            for key, item in value.items()
+            if not isinstance(item, (dict, list)) and str(item or "").strip()
+        ]
+        return ", ".join(parts)
+    if isinstance(value, list):
+        return ", ".join(_text(item) for item in value if _text(item))
+    return _text(value)
+
+
+def _species_line(sa: StoryAtomGraph, row: dict[str, Any]) -> str:
+    """Resolve genotype → spc_ baseline so a Lyran is not drawn as a human."""
+    raw = row.get("genotype") if row.get("genotype") not in (None, "", {}, []) else row.get("species")
+    extra = ""
+    cid = ""
+    if isinstance(raw, dict):
+        cid = _text(
+            raw.get("species")
+            or raw.get("species_id")
+            or raw.get("spc")
+            or raw.get("id")
+        )
+        extra = _flatten_bag(
+            {
+                key: item
+                for key, item in raw.items()
+                if key not in {"species", "species_id", "spc", "id", "cid"}
+            }
+        )
+    else:
+        cid = _text(raw)
+    node_fn = getattr(sa, "node", None)
+    nodes_fn = getattr(sa, "nodes", None)
+    spc = node_fn(cid) if callable(node_fn) and cid.startswith("spc_") else None
+    if spc is None and cid and callable(nodes_fn):
+        try:
+            for candidate in nodes_fn("spc_") or []:
+                if _text(candidate.get("cid")) == cid or _text(candidate.get("name")).lower() == cid.lower():
+                    spc = candidate
+                    break
+        except Exception:
+            spc = None
+    if spc is None and not extra:
+        return ""
+    name = _text((spc or {}).get("name") or cid)
+    baseline = _text((spc or {}).get("baseline_form") or (spc or {}).get("description"))
+    variation = _text((spc or {}).get("variation"))
+    parts = [f"Species: {name}"] if name else []
+    if baseline:
+        parts.append(baseline)
+    if variation:
+        parts.append(f"Variation: {variation}")
+    if extra:
+        parts.append(extra)
+    return ". ".join(parts)
+
+
+def _color_line(row: dict[str, Any]) -> str:
+    bag = row.get("color") if row.get("color") not in (None, "", {}, []) else row.get("phenotype")
+    flat = _flatten_bag(bag)
+    return f"Coloring: {flat}" if flat else ""
+
+
+def _carried_line(sa: StoryAtomGraph, row: dict[str, Any]) -> str:
+    raw = row.get("carried") or []
+    items = [raw] if isinstance(raw, str) else list(raw or [])
+    parts: list[str] = []
+    for item in items:
+        cid = _text(item.get("cid") or item.get("id") if isinstance(item, dict) else item)
+        if not cid:
+            continue
+        node_fn = getattr(sa, "node", None)
+        prop = node_fn(cid) if callable(node_fn) and cid.startswith("prop_") else None
+        label = _text((prop or {}).get("name") or cid)
+        look = _text((prop or {}).get("description") or (prop or {}).get("appearance") or "")
+        parts.append(f"{label}: {look}".strip(": "))
+    return "; ".join(parts)
+
+
+def _prop_modes_line(sa: StoryAtomGraph, row: dict[str, Any]) -> str:
+    getter = getattr(sa, "prop_modes", None)
+    if not callable(getter):
+        return ""
+    parts: list[str] = []
+    try:
+        modes = getter(_text(row.get("cid")))
+    except Exception:
+        return ""
+    for mode in modes or []:
+        name = _text(mode.get("name") or mode.get("cid"))
+        look = _text(mode.get("appearance") or mode.get("description") or "")
+        if name or look:
+            parts.append(f"{name}: {look}".strip(": "))
+    return "; ".join(parts)
 
 
 def _detail_lines(row: dict[str, Any], keys: tuple[str, ...]) -> list[str]:
@@ -238,14 +350,46 @@ def _node_prompt(sa: StoryAtomGraph, row: dict[str, Any], *, role: str) -> str:
     elif role == "location":
         details = _detail_lines(row, _PLACE_DETAIL_KEYS)
         body = ". ".join(details) or cid
+    elif role == "cast_age":
+        details = _detail_lines(row, _AGE_DETAIL_KEYS)
+        parent = None
+        parent_fn = getattr(sa, "node", None)
+        owner = _text(row.get("cast_id")) or next(
+            (item for item in _parents(row) if item.startswith(("cast_", "xtr_"))),
+            "",
+        )
+        if callable(parent_fn) and owner:
+            parent = parent_fn(owner)
+        species = _species_line(sa, parent or row)
+        color = _color_line(parent or {})
+        body = ". ".join(part for part in (*details, species, color) if part) or cid
+    elif role == "cast_state":
+        details = _detail_lines(row, ("name", "label", "wardrobe", "condition"))
+        carried = _carried_line(sa, row)
+        if carried:
+            details.append(f"carried: {carried}")
+        body = ". ".join(details) or cid
+    elif role == "prop":
+        details = _detail_lines(row, ("name", "label", "description", "function", "appearance"))
+        modes = _prop_modes_line(sa, row)
+        if modes:
+            details.append(f"modes: {modes}")
+        body = ". ".join(details) or cid
+    elif role == "crowd":
+        details = _detail_lines(row, ("name", "label", "description", "appearance", "how_many"))
+        species = _species_line(sa, row)
+        body = ". ".join(part for part in (*details, species) if part) or cid
     else:
         details = _detail_lines(row, _GENERATED_DETAIL_KEYS)
-        body = ". ".join(details) or cid
+        species = _species_line(sa, row)
+        color = _color_line(row)
+        body = ". ".join(part for part in (*details, species, color) if part) or cid
     constraints = {
         "cast": "One full-body identity reference, head to toe, one neutral pose, plain background.",
         "cast_age": "One full-body age identity reference, head to toe, same person, plain background. Age difference must be clear.",
         "cast_state": "One full-body wardrobe/state identity reference, same person and age, plain background.",
         "prop": "One clear object identity reference, square composition, no people, plain background.",
+        "crowd": "One group identity reference, many bodies as a single visual mass, no named faces, no location.",
         "location": "One empty wide establishing identity reference, landscape 16:9, no people.",
     }[role]
     return sa.style_led_prompt(f"{body}. {constraints}")
@@ -284,10 +428,24 @@ def _tasks(sa: StoryAtomGraph) -> list[_ReferenceTask]:
             (parent for parent in _parents(row) if parent.startswith("cast_")), ""
         )
 
-    for row in sa.cast():
+    extras = sa.extras() if hasattr(sa, "extras") else []
+    crowds = sa.crowds() if hasattr(sa, "crowds") else []
+    for row in [*sa.cast(), *extras]:
         cid = _text(row.get("cid"))
         if cid:
             tasks.append(_ReferenceTask(cid, "cast", row, root / "cast" / "composites" / f"{cid}_ref.png", cid))
+    for row in crowds:
+        cid = _text(row.get("cid"))
+        if cid:
+            tasks.append(
+                _ReferenceTask(
+                    cid,
+                    "crowd",
+                    row,
+                    root / "cast" / "composites" / f"{cid}_ref.png",
+                    cid,
+                )
+            )
     for row in sa.nodes("age_"):
         cid = _text(row.get("cid"))
         cast_id = cast_by_age.get(cid, "")
@@ -438,13 +596,25 @@ async def run_reference_generation(
                         produced.replace(task.target)
                     produced = task.target
                 rel = produced.relative_to(sa.project_dir).as_posix()
+                prompt = _node_prompt(sa, task.row, role=task.role)
                 sa.stamp_image(
                     task.cid,
                     image_artifact_id=rel,
-                    prompt=_node_prompt(sa, task.row, role=task.role),
+                    prompt=prompt,
                     input_hash=_input_hash(sa, task.row, task.role),
                     kind=task.role,
                 )
+                if task.role == "prop":
+                    for mode in sa.prop_modes(task.cid):
+                        mode_id = _text(mode.get("cid"))
+                        if mode_id:
+                            sa.stamp_image(
+                                mode_id,
+                                image_artifact_id=rel,
+                                prompt=prompt,
+                                input_hash=_input_hash(sa, task.row, task.role),
+                                kind="prop_mode",
+                            )
                 report.rendered.append(rel)
             except Exception as exc:  # noqa: BLE001 - report each payable unit
                 report.fail(task.cid, f"{type(exc).__name__}: {exc}")

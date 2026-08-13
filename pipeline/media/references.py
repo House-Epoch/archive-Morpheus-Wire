@@ -126,6 +126,7 @@ def frame_reference_paths(
 
     for entry in reference_ids.get("cast") or []:
         state_id = str(entry.get("state_id") or "").strip()
+        cast_id = str(entry.get("cast_id") or "").strip()
         production_rel = artifact_rel(production, state_id, "image_artifact_id")
         record = cast_index.get(state_id) if state_id else None
         if production_rel:
@@ -134,6 +135,15 @@ def frame_reference_paths(
         if record is not None and record.get("kind") == "cast_state":
             _add(record["path"])
             continue
+        if cast_id.startswith(("xtr_", "crd_")):
+            extra_rel = artifact_rel(production, cast_id, "image_artifact_id")
+            extra_record = cast_index.get(cast_id)
+            if extra_rel:
+                _add(extra_rel)
+                continue
+            if extra_record is not None:
+                _add(extra_record["path"])
+                continue
         LOGGER.info(
             "frame_reference_state_unrendered cast=%s age=%s state=%s",
             entry.get("cast_id"),
