@@ -196,9 +196,14 @@ about **wardrobe and appearance** — what somebody has changed into and why —
 is now almost entirely a query against what you wrote here. A thin register is a thin
 cast, permanently.
 
-So write a **norm**, not an outfit. *"Undyed fibre, wrapped and pinned at the left
+So write a **norm**, not an outfit, and never a type-word. *"Undyed fibre, wrapped and pinned at the left
 shoulder, hem to mid-calf"* is a rule that dresses fifty people differently. *"A blue
-tunic"* dresses fifty people identically.
+tunic"* or *"a jacket"* is a kind — the renderer invents a modern one, and fifty people
+arrive dressed from the wrong century.
+
+Each slot names **cut, material, fastening, wear**. The era and `aes_`/`vis_` speak
+through those choices. Do not write *Ming jacket*, *period dress*, *streetwear*. If this
+culture would weave that wool and pin it that way, the wool and the pin are simply there.
 
 Three things a norm has to carry beyond the garment itself:
 

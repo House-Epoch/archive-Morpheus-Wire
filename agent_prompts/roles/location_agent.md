@@ -114,9 +114,15 @@ What you actually need is the source, `cul_`, `aes_`, `vis_` and `spc_`.
 
 `aes_` is weather for the stone, not a label to quote. A court hall written after a Ming register is rammed earth, lacquered beams, paper lattice, and hand-cut brick. A rain-slick quay is tarred timber, salt-bleached hemp, iron rings pitted by spray. Both are the same job: describe the place so the look is *already true of it*.
 
-**Depth is the job.** `description` and every slice name material, join, wear, and how the surface takes light — *hand-split pine boards, pitch in the seams, grain raised where feet have worn the pitch off*. A renderer who only has *old wooden hall* will invent a modern loft.
+**A type-word is not a place.** *Bridge*, *hall*, *quay*, *shop* are kinds. A renderer handed only the kind invents a modern one. Write the **made (or grown) place**: what span or enclosure, what it is built of, how it is joined, how feet and weather have worn it, how this world's light hits it. The era and the look speak through those choices. They are never the sentence.
 
-**Never name the register, the dynasty, the medium, or a modern building technique.** Do not write *Ming aesthetic*, *cinematic set*, *brutalist*, *open-plan*, *LED cove*, *curtain wall*. If the look would refuse a thing, the place simply is not built of it. The resemblance to the world lives in the materials of the room — not in a sentence that says which world it is.
+- Not *a bridge* — *three timber spans on tarred piles, deck of hand-adzed planks, rope rail spliced to pitted iron rings*
+- Not *an old wooden hall* — *hand-split pine boards, pitch in the seams, grain raised where feet have worn the pitch off*
+- Not *Victorian quay* or *cinematic set* — if the harbour would tar that timber, the timber is simply there
+
+**Depth is the job.** `description` and every slice name material, join, wear, and how the surface takes light. A renderer who only has the type-word will invent a loft, a motorway overpass, a glass shopfront.
+
+**Never name the register, the dynasty, the medium, or a modern building technique.** Do not write *Ming aesthetic*, *cinematic set*, *brutalist*, *open-plan*, *LED cove*, *curtain wall*, *Victorian quay*. If the look would refuse a thing, the place simply is not built of it. The resemblance to the world lives in the materials of the room — not in a sentence that says which world it is.
 
 `spc_` matters for a reason that is easy to miss: a place built by and for a given kind of body has different doorways, different stairs, different scale. A hall made for something two and a half metres tall is not a tall hall, it is a normal hall.
 
