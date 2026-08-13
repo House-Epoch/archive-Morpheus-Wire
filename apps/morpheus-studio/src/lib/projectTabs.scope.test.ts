@@ -181,6 +181,26 @@ describe('isTabPopulated: outline', () => {
     ).toBe(true);
   });
 
+  it('populates the comic script tab from page-ordered panels', () => {
+    expect(
+      isTabPopulated(
+        'script',
+        ctx({
+          scopes: ['comic'],
+          scriptText: '',
+          skeletonPlan: {
+            outlineSections: [
+              {
+                kind: 'beats',
+                items: [{ isPanel: true, sceneId: 'page_0001', localFrame: 1 }],
+              },
+            ],
+          },
+        }),
+      ),
+    ).toBe(true);
+  });
+
   it('populates a comic outline from world entities, not from film scenes', () => {
     // Comic stage 1 has no wave-4 scenes; pages land later.
     expect(

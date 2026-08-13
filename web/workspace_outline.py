@@ -961,6 +961,101 @@ def _outline_entity_cards(markdown: str) -> dict[str, list[dict[str, Any]]]:
     return {"cast": cast, "locations": locations, "props": props}
 
 
+def _comic_panel_outline_items(project_dir: Path) -> list[dict[str, Any]]:
+    """Page → panel cards for the Script tab, same shape as scene → beat.
+
+    A comic authors no beats. ShotListView only reads ``outlineSections``
+    kind=beats, so without these items the Script tab prints
+    "Script structure is being prepared" even when every panel exists.
+    """
+    try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        sa = open_story_atom_graph(project_dir)
+    except Exception:  # noqa: BLE001 - outline must still return
+        return []
+    if not sa.ready:
+        return []
+    pages = sa.pages()
+    if not pages or not sa.panels():
+        return []
+
+    items: list[dict[str, Any]] = []
+    for page_index, page in enumerate(pages, start=1):
+        page_id = str(page.get("cid") or "").strip()
+        page_number = int(page.get("number") or page.get("ordinal") or page_index)
+        for panel_index, panel in enumerate(sa.panels_for_page(page_id), start=1):
+            fields = panel.fields or {}
+            refs = sa.frame_reference_ids(panel)
+            cast_ids = [
+                str(entry.get("cast_id") or "").strip()
+                for entry in refs.get("cast") or []
+                if str(entry.get("cast_id") or "").strip()
+            ]
+            if not cast_ids:
+                cast_ids = [str(item).strip() for item in (panel.subjects or []) if str(item).strip()]
+            prop_ids = [str(item).strip() for item in (refs.get("props") or []) if str(item).strip()]
+            description = str(
+                fields.get("description")
+                or fields.get("composition")
+                or fields.get("staging")
+                or panel.image_prompt
+                or ""
+            ).strip()
+            location_id = str(panel.location_id or fields.get("location") or "").strip()
+            items.append(
+                {
+                    "id": panel.cid,
+                    "sceneId": page_id,
+                    "sceneNumber": page_number,
+                    "beatId": panel.cid,
+                    "isBeat": False,
+                    "isPanel": True,
+                    "name": f"Page {page_number} · Panel {panel_index}",
+                    "localFrame": panel_index,
+                    "description": description,
+                    "actionSummary": description,
+                    "locationId": location_id,
+                    "cast": cast_ids,
+                    "props": prop_ids,
+                    "castStates": [
+                        {
+                            "entityId": str(entry.get("cast_id") or ""),
+                            "stateId": str(entry.get("state_id") or ""),
+                        }
+                        for entry in refs.get("cast") or []
+                        if str(entry.get("state_id") or "").strip()
+                    ],
+                    "focusType": "panel",
+                    "editSectionType": "page",
+                    "editEntityId": page_id,
+                }
+            )
+    return items
+
+
+def _attach_comic_panel_beats(
+    sections: list[dict[str, Any]],
+    project_dir: Path,
+) -> list[dict[str, Any]]:
+    """Fill an empty beats section with page-ordered panels."""
+    beats = next((section for section in sections if section.get("kind") == "beats"), None)
+    if beats and beats.get("items"):
+        return sections
+    items = _comic_panel_outline_items(project_dir)
+    if not items:
+        return sections
+    if beats is None:
+        sections.insert(
+            1,
+            {"title": "Panels", "kind": "beats", "items": items},
+        )
+        return sections
+    beats["title"] = "Panels"
+    beats["items"] = items
+    return sections
+
+
 def _build_outline_sections(
     markdown: str,
     scenes: list[dict[str, Any]],
@@ -1610,7 +1705,10 @@ def _socket_skeleton_plan(
         "totalScenes": len(items),
         "estimatedDuration": max(0, len(items) * 8),
         "markdown": markdown,
-        "outlineSections": _build_outline_sections(markdown, items, bible, {}),
+        "outlineSections": _attach_comic_panel_beats(
+            _build_outline_sections(markdown, items, bible, {}),
+            project_dir,
+        ),
         "summary": bible.get("summary") or {},
         "bible": bible,
         "scenePacks": [],
@@ -1660,8 +1758,9 @@ def _build_skeleton_plan(
             "totalScenes": len(direct_items),
             "estimatedDuration": max(0, len(direct_items) * 8),
             "markdown": outline_markdown,
-            "outlineSections": _build_outline_sections(
-                outline_markdown, direct_items, bible, graph
+            "outlineSections": _attach_comic_panel_beats(
+                _build_outline_sections(outline_markdown, direct_items, bible, graph),
+                project_dir,
             ),
             "summary": bible.get("summary") or {},
             "bible": bible,
@@ -1807,7 +1906,10 @@ def _build_skeleton_plan(
         "totalScenes": len(items),
         "estimatedDuration": max(0, len(items) * 8),
         "markdown": skeleton_markdown,
-        "outlineSections": _build_outline_sections(skeleton_markdown, items, bible, graph),
+        "outlineSections": _attach_comic_panel_beats(
+            _build_outline_sections(skeleton_markdown, items, bible, graph),
+            project_dir,
+        ),
         "summary": bible.get("summary") or {},
         "bible": bible,
         "scenePacks": scene_packs,

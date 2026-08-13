@@ -206,9 +206,11 @@ function shotCardText(item: Record<string, unknown>): ShotCardText {
 
 function sceneLabel(item: Record<string, unknown>, names?: Record<string, string>): string {
   const number = textValue(item.sceneNumber);
-  const base = number
-    ? (item.isBeat ? `Scene ${number}` : `Beat ${number}`)
-    : textValue(item.sceneId) || (item.isBeat ? 'Scene' : 'Beat');
+  const base = item.isPanel
+    ? (number ? `Page ${number}` : textValue(item.sceneId) || 'Page')
+    : number
+      ? (item.isBeat ? `Scene ${number}` : `Beat ${number}`)
+      : textValue(item.sceneId) || (item.isBeat ? 'Scene' : 'Beat');
   const timeOfDay = textValue(item.beatTimeOfDay);
   const location =
     textValue(item.beatPrimaryLocation) || displayName(textValue(item.locationId), names);
@@ -251,10 +253,16 @@ export function ShotListView({
     );
   }
 
+  const unit = beatItems.some((item) => Boolean(item.isPanel))
+    ? 'panel'
+    : beatItems.some((item) => Boolean(item.isBeat))
+      ? 'beat'
+      : 'frame';
+
   return (
     <div className="shot-list-view">
       <div className="shot-list-toolbar">
-        <span>{beatItems.length} {beatItems.some((item) => Boolean(item.isBeat)) ? 'beat' : 'frame'}{beatItems.length === 1 ? '' : 's'}</span>
+        <span>{beatItems.length} {unit}{beatItems.length === 1 ? '' : 's'}</span>
       </div>
       {grouped.map((group) => {
         // Within a scene, each speaker+line paints once. Later beats that
@@ -294,7 +302,7 @@ export function ShotListView({
               return (
                 <article key={`${group.key}-${localFrame}-${index}`} className="shot-list-card">
                   <div className="shot-list-card-topline">
-                    <span>{item.isBeat ? `Beat ${localFrame}` : `F${localFrame}`}</span>
+                    <span>{item.isPanel ? `Panel ${localFrame}` : item.isBeat ? `Beat ${localFrame}` : `F${localFrame}`}</span>
                     {location ? <em>{location}</em> : null}
                   </div>
                   <p className="shot-list-card-action">{action}</p>
