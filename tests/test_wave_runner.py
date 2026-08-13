@@ -753,6 +753,47 @@ class TestWaveSevenSlice(RunnerTestCase):
             self.assertNotIn("frame_0002", self.prefix_of(user))
         self.assertEqual(self.prefix_of(first), self.prefix_of(second))
 
+    def test_shot_tour_grounds_each_view_in_the_place_wrap(self) -> None:
+        """The agent has to see the environment the camera faces, not hunt for it."""
+        scope = self.policy.scope.name
+        self.store.write_node(
+            cid="loc_chandlers_shop", type="loc", wave="2",
+            authored_by="location_agent", run="run1", scope=scope,
+            fields={
+                "orbital": {
+                    "240": "The alley side, narrow and shadowed, with the external stair."
+                }
+            },
+        )
+        self.store.write_node(
+            cid="scene_0001", type="scene", wave="4",
+            authored_by="scene_agent", run="run1", scope=scope,
+            fields={"number": 1, "events": ["chr_0001"]},
+        )
+        self.store.write_node(
+            cid="beat_0001", type="beat", wave="5", authored_by="beat_agent",
+            run="run1", scope=scope,
+            fields={"scene_id": "scene_0001", "events": [{"evt_id": "evt_0001"}]},
+        )
+        self.store.write_node(
+            cid="frame_0001", type="frame", wave="6", authored_by="frame_agent",
+            run="run1", scope=scope,
+            fields={
+                "evt_id": "evt_0001",
+                "location": "loc_chandlers_shop",
+                "view": "orb_240",
+                "shot": "wide",
+                "composition": "the alley stair",
+            },
+        )
+        runner = self.runner(lambda n, user: self.patch("frame_0001", "left"))
+        self.run_async(runner.run_agent(AGENTS["blocking_agent"]))
+        tour = self.slice_of(self.client.prompts[0][1]).split("## SHOT TOUR", 1)[-1]
+        tour = tour.split("frame_0001\n", 1)[0]
+        self.assertIn("orb_240", tour)
+        self.assertIn("wrap:", tour)
+        self.assertIn("external stair", tour)
+
     def test_a_chunk_wave_six_composed_nothing_for_says_so(self) -> None:
         """An empty join is a sentence, not an absence — see registries.py."""
         self.seed_chunks()
