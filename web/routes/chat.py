@@ -133,6 +133,8 @@ def create_chat_router(deps: ChatRouteDependencies) -> APIRouter:
         }
         if response_text.approval_plan:
             agent_message["approvalPlan"] = response_text.approval_plan
+        if response_text.settlement:
+            agent_message["settlement"] = response_text.settlement
         history.append(agent_message)
         deps.save_conversation_history(conv_id, history)
 

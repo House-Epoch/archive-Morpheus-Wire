@@ -14636,6 +14636,17 @@ button.outline-section-item {
   font-size: 12px;
 }
 
+.morpheus-job-total {
+  margin-top: 8px;
+  padding: 9px 10px;
+  border: 1px solid rgba(16, 185, 129, 0.36);
+  border-radius: 6px;
+  background: rgba(16, 185, 129, 0.1);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .morpheus-agreement-why textarea {
   width: 100%;
   min-height: 72px;

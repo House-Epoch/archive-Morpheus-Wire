@@ -7,6 +7,7 @@ items that will change, before anything is spent.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from core.financials import LLM_COST_PER_1M, job_credits_billed, job_credits_exact
@@ -33,10 +34,69 @@ def quote_rewrite_credits(*, rewrite_count: int = 1) -> dict[str, Any]:
     }
 
 
+def credits_from_payload(value: Any) -> int | None:
+    """Pull a billed credit count out of a tool result, if it reported one."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except (TypeError, ValueError):
+            return None
+    if not isinstance(value, dict):
+        return None
+    for key in ("credits_billed", "credits", "spent_credits", "job_credits"):
+        raw = value.get(key)
+        if isinstance(raw, bool):
+            continue
+        if isinstance(raw, (int, float)):
+            return int(raw)
+    for nested in (value.get("cost"), value.get("spend"), value.get("render")):
+        found = credits_from_payload(nested)
+        if found is not None:
+            return found
+    return None
+
+
 def _ids(value: Any) -> list[str]:
     if not isinstance(value, list):
         return []
     return [str(item).strip() for item in value if str(item).strip()]
+
+
+def media_order_count(cost: dict[str, Any] | None, extra_items: list[dict[str, str]] | None = None) -> dict[str, int]:
+    """How many media generations the order points at, by kind."""
+    counts = {"reference": 0, "frame": 0, "clip": 0, "page": 0}
+    affected = cost.get("affected") if isinstance(cost, dict) else None
+    if isinstance(affected, dict):
+        counts["reference"] = len(_ids(affected.get("entities")))
+        counts["frame"] = len(_ids(affected.get("frames")))
+        counts["clip"] = len(_ids(affected.get("clips")))
+        counts["page"] = len(_ids(affected.get("pages")))
+    extras = {"reference": 0, "frame": 0, "clip": 0, "page": 0}
+    for row in extra_items or []:
+        kind = str(row.get("kind") or "").strip().lower()
+        if kind in {"frame", "panel", "picture"}:
+            extras["frame"] += 1
+        elif kind in extras:
+            extras[kind] += 1
+    for key, extra in extras.items():
+        if counts[key] == 0 and extra:
+            counts[key] = extra
+    return counts
+
+
+def describe_media_order(counts: dict[str, int]) -> str:
+    parts: list[str] = []
+    labels = (
+        ("frame", "frame", "frames"),
+        ("page", "page", "pages"),
+        ("clip", "clip", "clips"),
+        ("reference", "plate", "plates"),
+    )
+    for key, one, many in labels:
+        n = int(counts.get(key) or 0)
+        if n:
+            parts.append(f"{n} {one if n == 1 else many}")
+    return " + ".join(parts) if parts else "the listed items"
 
 
 def items_from_cost(cost: dict[str, Any] | None) -> list[dict[str, str]]:
@@ -90,32 +150,81 @@ def build_agreement_form(
             )
 
     rewrites = quote_rewrite_credits(rewrite_count=rewrite_count)
-    rewrite_credits = int(rewrites["credits_billed"])
+    counts = media_order_count(cost, extra_items)
+    order = describe_media_order(counts)
+    media_display = (
+        f"~{job_credits} credits for {order}" if job_credits else f"~media for {order}"
+    )
     return {
         "kind": "morpheus_agreement_form",
+        "phase": "quote",
         "title": "Agree to this work?",
         "agreement": (
-            "Jobs are charged as jobs. Rewrites are charged as LLM usage. "
-            "Nothing is written or rendered until you say Yes."
+            "You will be charged. Media is a ~amount from this order at current rates "
+            "(e.g. 30 frames × that action). LLM usage is billed for what is used. "
+            "After the job we show the total."
         ),
         "task": task,
         "items": items,
         "charges": {
             "jobs": {
                 "kind": "job",
-                "label": "Jobs (media renders)",
+                "label": "Media (will be charged)",
+                "estimate": True,
                 "credits_billed": job_credits,
+                "counts": counts,
+                "order": order,
+                "display": media_display,
                 "lines": job_lines,
-                "note": "Each render stage is one pipeline job.",
+                "note": "Deterministic from the order pointing at those generations. Ceiling, not the bill.",
             },
-            "rewrites": rewrites,
-            "total_credits_billed": job_credits + rewrite_credits,
+            "rewrites": {
+                **rewrites,
+                "will_be_charged": True,
+                "estimate": True,
+                "display": "+ LLM usage",
+                "note": "Charged for what is used. Not a media job. Total after the work lands.",
+            },
+            "display_total": f"{media_display} + LLM" if job_credits else "~media + LLM",
+            "total_credits_billed": job_credits,
         },
+    }
+
+
+def build_job_total(
+    *,
+    quote: dict[str, Any] | None = None,
+    media_credits: int | None = None,
+    llm_credits: int | None = None,
+    source: str = "used",
+) -> dict[str, Any]:
+    """What was actually used, shown after the job."""
+    quoted = quote or {}
+    charges = quoted.get("charges") if isinstance(quoted.get("charges"), dict) else {}
+    jobs = charges.get("jobs") if isinstance(charges.get("jobs"), dict) else {}
+    media = int(media_credits if media_credits is not None else jobs.get("credits_billed") or 0)
+    llm = int(llm_credits if llm_credits is not None else quote_rewrite_credits()["credits_billed"])
+    order = str(jobs.get("order") or "")
+    return {
+        "kind": "morpheus_job_total",
+        "phase": "actual",
+        "media_credits": media,
+        "llm_credits": llm,
+        "job_total": media + llm,
+        "order": order,
+        "source": source,
+        "display": (
+            f"Job total: {media + llm} credits used"
+            + (f" ({order} + LLM)" if order else " (media + LLM)")
+        ),
     }
 
 
 __all__ = [
     "build_agreement_form",
+    "build_job_total",
+    "describe_media_order",
     "items_from_cost",
+    "media_order_count",
     "quote_rewrite_credits",
 ]

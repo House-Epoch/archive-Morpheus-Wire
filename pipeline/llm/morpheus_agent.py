@@ -112,6 +112,7 @@ class MorpheusResult:
     attachments: list[dict[str, Any]] = field(default_factory=list)
     intent: str = "chat"
     action: str | None = None  # "pending", "executed", "declined", "reinstructed", "error"
+    settlement: dict[str, Any] | None = None
 
 
 def _strip_unexecuted_tool_xml(text: str) -> str:
@@ -360,6 +361,7 @@ OPERATIONAL:
                 # explicit review gate. Without this the turn could still stop
                 # to ask for the confirmation they already gave by submitting.
                 from_approved_plan=True,
+                quote_form=self._quote_form_from_history(conversation_history or []),
             )
 
         # Detect explicit user actions (approve / decline / reinstruct) before
@@ -514,6 +516,7 @@ OPERATIONAL:
             full_system_prompt=full_system_prompt,
             cache_key=cache_key,
             from_approved_plan=bool(approved_task),
+            quote_form=self._quote_form_from_history(conversation_history or []),
         )
 
     def _project_is_direct_graph(self) -> bool:
@@ -603,6 +606,7 @@ OPERATIONAL:
         full_system_prompt: str,
         cache_key: str,
         from_approved_plan: bool = False,
+        quote_form: dict[str, Any] | None = None,
     ) -> MorpheusResult:
         import time as _time
         # The spec and the executor must withhold the SAME set. Leaving a tool
@@ -668,7 +672,16 @@ OPERATIONAL:
                     {"tool": name, "committed": False, "error": f"{type(exc).__name__}: {exc}"[:300]}
                 )
                 raise
-            receipts.append({"tool": name, "committed": True, "error": ""})
+            from pipeline.llm.agreement_form import credits_from_payload
+
+            receipts.append(
+                {
+                    "tool": name,
+                    "committed": True,
+                    "error": "",
+                    "credits": credits_from_payload(result),
+                }
+            )
             return result
         execute_prompt = (
             f"Confirmed user request:\n{effective_prompt}\n\n"
@@ -978,13 +991,44 @@ OPERATIONAL:
             len(stitched or ""),
         )
         attachments = extract_visual_references(stitched or "")
+        from pipeline.llm.agreement_form import build_job_total, quote_rewrite_credits
+
+        used = [item.get("credits") for item in receipts if item.get("committed") and item.get("credits") is not None]
+        quoted_jobs = None
+        if isinstance(quote_form, dict):
+            charges = quote_form.get("charges") if isinstance(quote_form.get("charges"), dict) else {}
+            jobs = charges.get("jobs") if isinstance(charges.get("jobs"), dict) else {}
+            if jobs.get("credits_billed") is not None:
+                quoted_jobs = int(jobs.get("credits_billed") or 0)
+        settlement = build_job_total(
+            quote=quote_form,
+            media_credits=sum(int(c) for c in used) if used else quoted_jobs,
+            llm_credits=int(quote_rewrite_credits()["credits_billed"]),
+            source="tool_receipts" if used else "quoted_order",
+        )
+        text = _strip_unexecuted_tool_xml(stitched or "")
+        if text:
+            text = f"{text.rstrip()}\n\n{settlement['display']}."
+        else:
+            text = f"{settlement['display']}."
         return MorpheusResult(
-            text=_strip_unexecuted_tool_xml(stitched or ""),
+            text=text,
             intent="execute",
             action="executed",
             attachments=attachments,
+            settlement=settlement,
         )
 
+
+    @staticmethod
+    def _quote_form_from_history(history: list[dict[str, Any]]) -> dict[str, Any] | None:
+        for message in reversed(history or []):
+            if not isinstance(message, dict):
+                continue
+            plan = message.get("approvalPlan") or message.get("approval_plan")
+            if isinstance(plan, dict) and isinstance(plan.get("form"), dict):
+                return plan["form"]
+        return None
 
     @staticmethod
     def _resolve_user_action(prompt: str) -> str | None:
@@ -1179,13 +1223,14 @@ OPERATIONAL:
         if learned:
             text = (
                 learned.rstrip()
-                + "\n\nReview the agreement form. Jobs charge as jobs; rewrites charge as LLM usage. "
-                "Say Yes to run it, or No and tell me what you'd rather do."
+                + "\n\nReview the agreement. Media is a ~amount from this order + LLM. "
+                "You will be charged; the job total shows after it lands. Yes to run it, or No."
             )
         else:
             text = (
                 "I can help make that change. Before I edit details or launch any media edits, "
-                "review the agreement form — jobs and LLM rewrites are charged separately.\n\n"
+                "review the agreement. Media is a ~amount from this order + LLM. "
+                "The job total shows after it lands.\n\n"
                 f"What I understand: {task}\n\n"
                 "Yes to approve, or No and tell me what you'd like instead."
             )

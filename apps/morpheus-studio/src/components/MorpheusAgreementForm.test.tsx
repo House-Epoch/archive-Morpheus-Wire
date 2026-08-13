@@ -20,9 +20,9 @@ const PLAN: AgentApprovalPlan = {
       { kind: 'frame', id: 'panel_0001' },
     ],
     charges: {
-      jobs: { label: 'Jobs', credits_billed: 12 },
-      rewrites: { label: 'Rewrites', credits_billed: 1 },
-      total_credits_billed: 13,
+      jobs: { label: 'Media', credits_billed: 12, display: '~12 credits for 2 frames', order: '2 frames' },
+      rewrites: { label: 'LLM', will_be_charged: true, display: '+ LLM usage' },
+      display_total: '~12 credits for 2 frames + LLM',
     },
   },
 };
@@ -32,7 +32,7 @@ afterEach(() => {
 });
 
 describe('MorpheusAgreementForm', () => {
-  it('shows job and rewrite charges separately', () => {
+  it('quotes ~media from the order plus LLM, not a final bill', () => {
     render(
       <MorpheusAgreementForm
         plan={PLAN}
@@ -43,11 +43,10 @@ describe('MorpheusAgreementForm', () => {
       />,
     );
     expect(screen.getByTestId('morpheus-agreement-form')).toBeTruthy();
-    expect(screen.getByText('Jobs')).toBeTruthy();
-    expect(screen.getByText('12 credits')).toBeTruthy();
-    expect(screen.getByText('Rewrites (LLM)')).toBeTruthy();
-    expect(screen.getByText('1 credit')).toBeTruthy();
-    expect(screen.getByText('13 credits')).toBeTruthy();
+    expect(screen.getByText('Media (will be charged)')).toBeTruthy();
+    expect(screen.getByText('~12 credits for 2 frames')).toBeTruthy();
+    expect(screen.getByText('+ LLM usage')).toBeTruthy();
+    expect(screen.getByText('~12 credits for 2 frames + LLM')).toBeTruthy();
   });
 
   it('expands the items that will change', () => {

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pipeline.llm.agreement_form import build_agreement_form, quote_rewrite_credits
+from pipeline.llm.agreement_form import build_agreement_form, build_job_total, quote_rewrite_credits
 from pipeline.llm.morpheus_agent import MorpheusAgent, MorpheusResult
 
 
@@ -28,9 +28,12 @@ def test_agreement_form_splits_jobs_and_rewrites() -> None:
         },
     )
     assert form["kind"] == "morpheus_agreement_form"
+    assert form["phase"] == "quote"
     assert form["charges"]["jobs"]["credits_billed"] == 12
-    assert form["charges"]["rewrites"]["credits_billed"] >= 1
-    assert form["charges"]["total_credits_billed"] == 12 + form["charges"]["rewrites"]["credits_billed"]
+    assert form["charges"]["jobs"]["counts"]["frame"] == 2
+    assert form["charges"]["jobs"]["display"].startswith("~12 credits")
+    assert "+ LLM" in form["charges"]["display_total"]
+    assert form["charges"]["rewrites"]["will_be_charged"] is True
     ids = {item["id"] for item in form["items"]}
     assert "cast_mei" in ids
     assert "panel_0001" in ids
@@ -66,3 +69,20 @@ def test_decline_asks_what_they_want_instead(tmp_path) -> None:
     response = agent.run("decline", system_prompt="", conversation_history=[])
     assert response.action == "declined"
     assert "what would you like" in response.text.lower()
+
+
+def test_job_total_is_what_was_used() -> None:
+    quote = build_agreement_form(
+        task="30 frames",
+        cost={
+            "available": True,
+            "credits_billed": 8,
+            "affected": {"frames": [f"f_{i:03d}" for i in range(30)]},
+            "lines": [{"stage": "frames", "label": "Frame re-renders", "count": 30, "credits_billed": 8}],
+        },
+    )
+    assert "30 frames" in quote["charges"]["jobs"]["display"]
+    total = build_job_total(quote=quote, media_credits=8, llm_credits=1)
+    assert total["phase"] == "actual"
+    assert total["job_total"] == 9
+    assert total["display"].startswith("Job total: 9 credits used")

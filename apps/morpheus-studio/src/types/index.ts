@@ -678,6 +678,7 @@ export interface AgentMessage {
   focusTargets?: AgentFocusItem[];
   attachments?: AgentMessageAttachment[];
   approvalPlan?: AgentApprovalPlan;
+  settlement?: AgentJobTotal;
 }
 
 export interface AgentApprovalPlan {
@@ -710,6 +711,11 @@ export interface AgentAgreementCharge {
   label: string;
   count?: number;
   credits_billed?: number;
+  estimate?: boolean;
+  will_be_charged?: boolean;
+  display?: string;
+  order?: string;
+  counts?: Record<string, number>;
   note?: string;
   lines?: Array<{
     stage?: string;
@@ -721,6 +727,7 @@ export interface AgentAgreementCharge {
 
 export interface AgentAgreementForm {
   kind?: 'morpheus_agreement_form' | string;
+  phase?: 'quote' | 'actual' | string;
   title?: string;
   agreement?: string;
   task?: string;
@@ -728,8 +735,20 @@ export interface AgentAgreementForm {
   charges?: {
     jobs?: AgentAgreementCharge;
     rewrites?: AgentAgreementCharge;
+    display_total?: string;
     total_credits_billed?: number;
   };
+}
+
+export interface AgentJobTotal {
+  kind?: 'morpheus_job_total' | string;
+  phase?: 'actual' | string;
+  media_credits?: number;
+  llm_credits?: number;
+  job_total?: number;
+  order?: string;
+  source?: string;
+  display?: string;
 }
 
 export interface AgentEditCost {

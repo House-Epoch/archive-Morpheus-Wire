@@ -576,18 +576,13 @@ export function AgentChat() {
   const renderApprovalPlan = (message: AgentMessage) => {
     const plan = message.approvalPlan;
     if (!plan) return null;
-    const total = plan.form?.charges?.total_credits_billed
-      ?? ((plan.cost?.credits_billed ?? plan.cost?.credits_exact ?? 0) as number);
+    const preview = plan.form?.charges?.display_total
+      || (typeof plan.cost?.credits_billed === 'number' ? `~${plan.cost.credits_billed} credits + LLM` : '~media + LLM');
     return (
       <div className="morpheus-approval-card">
-        <div className="morpheus-approval-kicker">Agreement required</div>
-        <div className="morpheus-approval-title">Jobs and LLM rewrites are charged separately</div>
+        <div className="morpheus-approval-kicker">Will be charged</div>
+        <div className="morpheus-approval-title">{preview}</div>
         {renderApprovalCost(plan.cost)}
-        {typeof total === 'number' && total > 0 && (
-          <div className="morpheus-approval-cost">
-            <span className="morpheus-approval-cost-amount">{total} credits to approve</span>
-          </div>
-        )}
         <div className="morpheus-approval-actions">
           <button
             type="button"
@@ -837,6 +832,11 @@ export function AgentChat() {
               </div>
               {message.role === 'agent' && <ChatVisualAttachments attachments={message.attachments} />}
               {message.role === 'agent' && renderApprovalPlan(message)}
+              {message.role === 'agent' && message.settlement?.display && (
+                <div className="morpheus-job-total" data-testid="morpheus-job-total">
+                  {message.settlement.display}
+                </div>
+              )}
               <span className="chat-timestamp">
                 {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>

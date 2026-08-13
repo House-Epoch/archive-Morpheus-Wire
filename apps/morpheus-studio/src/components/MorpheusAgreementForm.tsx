@@ -63,8 +63,9 @@ export function MorpheusAgreementForm({
   const form = plan.form;
   const charges = form?.charges;
   const jobCredits = charges?.jobs?.credits_billed ?? plan.cost?.credits_billed ?? 0;
-  const rewriteCredits = charges?.rewrites?.credits_billed ?? 0;
-  const total = charges?.total_credits_billed ?? jobCredits + rewriteCredits;
+  const mediaDisplay = charges?.jobs?.display || (jobCredits ? `~${jobCredits} credits` : '~media');
+  const llmDisplay = charges?.rewrites?.display || '+ LLM usage';
+  const totalDisplay = charges?.display_total || `${mediaDisplay} + LLM`;
   const groups = itemGroups(plan);
   const itemCount = groups.reduce((sum, group) => sum + group.ids.length, 0);
 
@@ -84,22 +85,22 @@ export function MorpheusAgreementForm({
         </h2>
         <p className="morpheus-approval-summary">
           {form?.agreement ||
-            'Jobs are charged as jobs. Rewrites are charged as LLM usage. Nothing runs until you say Yes.'}
+            'You will be charged. Media is a ~amount from this order. LLM is billed for what is used. After the job we show the total.'}
         </p>
         <div className="morpheus-approval-task">{form?.task || plan.task}</div>
 
         <div className="morpheus-agreement-charges">
           <div className="morpheus-agreement-charge">
-            <span className="morpheus-agreement-charge-label">Jobs</span>
-            <span className="morpheus-agreement-charge-value">{jobCredits} {jobCredits === 1 ? 'credit' : 'credits'}</span>
+            <span className="morpheus-agreement-charge-label">Media (will be charged)</span>
+            <span className="morpheus-agreement-charge-value">{mediaDisplay}</span>
           </div>
           <div className="morpheus-agreement-charge">
-            <span className="morpheus-agreement-charge-label">Rewrites (LLM)</span>
-            <span className="morpheus-agreement-charge-value">{rewriteCredits} {rewriteCredits === 1 ? 'credit' : 'credits'}</span>
+            <span className="morpheus-agreement-charge-label">LLM</span>
+            <span className="morpheus-agreement-charge-value">{llmDisplay}</span>
           </div>
           <div className="morpheus-agreement-charge is-total">
-            <span className="morpheus-agreement-charge-label">Total to approve</span>
-            <span className="morpheus-agreement-charge-value">{total} {total === 1 ? 'credit' : 'credits'}</span>
+            <span className="morpheus-agreement-charge-label">Before the job</span>
+            <span className="morpheus-agreement-charge-value">{totalDisplay}</span>
           </div>
         </div>
 
@@ -115,12 +116,14 @@ export function MorpheusAgreementForm({
         {chargesOpen && (
           <ul className="morpheus-agreement-detail">
             <li>
-              Jobs — media renders (plates, frames, clips, pages). Each stage is one pipeline job.
+              Media is counted from this order at current rates
+              {charges?.jobs?.order ? ` (${charges.jobs.order})` : ''}
               {charges?.jobs?.lines?.length
-                ? ` ${charges.jobs.lines.map((line) => `${line.label || line.stage} ×${line.count || 0}`).join(', ')}.`
+                ? ` — ${charges.jobs.lines.map((line) => `${line.label || line.stage} ×${line.count || 0}`).join(', ')}`
                 : ''}
+              . That ~amount is a ceiling, not the bill.
             </li>
-            <li>{charges?.rewrites?.note || 'Rewrites — agent/text LLM usage, not a media job.'}</li>
+            <li>{charges?.rewrites?.note || 'LLM usage is billed for what is used. The job total appears after the work lands.'}</li>
           </ul>
         )}
 
