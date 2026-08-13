@@ -9,8 +9,9 @@ import {
 } from '../../lib/adminConsoleApi';
 import { UsageHub } from './UsageHub';
 import { FinancialsTab } from './FinancialsTab';
+import { ChargeRatesTab } from './ChargeRatesTab';
 
-type FinanceTab = 'margins' | 'usage' | 'model';
+type FinanceTab = 'margins' | 'usage' | 'model' | 'rates';
 
 const WINDOWS: { label: string; days: number }[] = [
   { label: '7d', days: 7 },
@@ -192,18 +193,25 @@ export function FinanceHub({
   teamId,
   accessToken,
   canSeeAdminOnly,
+  isSuperAdmin = false,
 }: {
   teamId: string;
   accessToken: string;
   canSeeAdminOnly: boolean;
+  isSuperAdmin?: boolean;
 }) {
   const [tab, setTab] = useState<FinanceTab>(canSeeAdminOnly ? 'margins' : 'usage');
-  const tabs: { id: FinanceTab; label: string; adminOnly?: boolean }[] = [
+  const tabs: { id: FinanceTab; label: string; adminOnly?: boolean; superAdminOnly?: boolean }[] = [
     { id: 'margins', label: 'Margins & exports', adminOnly: true },
     { id: 'usage', label: 'Usage & costs' },
     { id: 'model', label: 'Financial model', adminOnly: true },
+    { id: 'rates', label: 'Charge rates', superAdminOnly: true },
   ];
-  const visible = tabs.filter((t) => !t.adminOnly || canSeeAdminOnly);
+  const visible = tabs.filter((t) => {
+    if (t.superAdminOnly) return isSuperAdmin;
+    if (t.adminOnly) return canSeeAdminOnly;
+    return true;
+  });
   const active = visible.some((t) => t.id === tab) ? tab : visible[0].id;
   return (
     <div>
@@ -222,6 +230,9 @@ export function FinanceHub({
       {active === 'margins' ? <MarginsPanel teamId={teamId} accessToken={accessToken} /> : null}
       {active === 'usage' ? <UsageHub accessToken={accessToken} /> : null}
       {active === 'model' ? <FinancialsTab teamId={teamId} accessToken={accessToken} /> : null}
+      {active === 'rates' && isSuperAdmin ? (
+        <ChargeRatesTab teamId={teamId} accessToken={accessToken} />
+      ) : null}
     </div>
   );
 }

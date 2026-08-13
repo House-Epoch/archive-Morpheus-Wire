@@ -144,6 +144,14 @@ def _viewer_is_super_admin(viewer: dict[str, Any]) -> bool:
     return viewer.get("role") == "super_admin"
 
 
+async def _require_super_admin_viewer(request: Request) -> dict[str, Any]:
+    """Charge rates and other money-write surfaces. Super-admin only."""
+    viewer = await _require_console_viewer(request)
+    if not _viewer_is_super_admin(viewer):
+        raise HTTPException(status_code=403, detail="super_admin_required")
+    return viewer
+
+
 def _assert_member_grant_write_allowed(
     viewer: dict[str, Any],
     *,
