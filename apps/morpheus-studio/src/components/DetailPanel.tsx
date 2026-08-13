@@ -38,6 +38,7 @@ import {
   type StateApplyCandidate,
 } from './applyReferenceToStates';
 import { prepareImageUpload } from '../lib/prepareImageUpload';
+import { dialogueEntriesForComicPage } from '../lib/dialogueDisplay';
 import { buildCastAgePages, CAST_BASE_AGE_PAGE_ID } from './castAgePages';
 import type {
   CastMember,
@@ -2664,57 +2665,83 @@ export function DetailPanel() {
       }
 
       case 'pages': {
-        // Comic stage-6 deliverable. A comic-only project renders no clips, so
-        // the Video panel it used to be handed reads timelineFrames[].videoUrl
-        // and is permanently empty; pages are the thing the user actually made.
-        const rendered = comicPages.filter((page) => page.imageUrl);
-        if (!rendered.length) {
+        // Comic stage-6 deliverable. Lettering lives on the panels, not the
+        // page node — list every dlg_ edged to this page's panel_s so the
+        // drawn page can be checked against its balloons.
+        if (!comicPages.length) {
           return (
             <div className="detail-empty">
               <BookOpen size={28} />
-              <p>Comic pages appear here once the page render finishes.</p>
+              <p>Comic pages appear here once the page layout is written.</p>
             </div>
           );
         }
+        const lightboxItems = comicPages
+          .filter((page) => page.imageUrl)
+          .map((item) => ({
+            id: item.id,
+            name: `Page ${item.number}`,
+            imageUrl: item.imageUrl,
+            subtitle: `${item.frameIds.length} panels`,
+          }));
         return (
-          <div
-            className="storyboard-grid comic-pages-grid"
-            data-testid="comic-pages-grid"
-          >
-            {rendered.map((page, pageIndex) => (
-              <button
-                key={page.id}
-                type="button"
-                className={`storyboard-card ${
-                  page.id === selectedComicPageId ? 'is-selected' : ''
-                }`.trim()}
-                data-page-id={page.id}
-                onClick={() =>
-                  openLightbox(
-                    rendered.map((item) => ({
-                      id: item.id,
-                      name: `Page ${item.number}`,
-                      imageUrl: item.imageUrl,
-                      subtitle: `${item.frameIds.length} panels`,
-                    })),
-                    pageIndex,
-                  )
-                }
-                title={`Page ${page.number} — ${page.frameIds.length} panels`}
-              >
-                <img
-                  src={page.thumbnailUrl || page.imageUrl || ''}
-                  alt={`Comic page ${page.number}`}
-                  loading="lazy"
-                />
-                {/* One short line, the page number and nothing else. The card
-                    is 401px inside a 360px scroller, so every row the caption
-                    takes is a row of artwork pushed off screen — and the panel
-                    count it used to carry is already on the card's tooltip and
-                    under the page in the lightbox. */}
-                <span className="storyboard-card-label">Page {page.number}</span>
-              </button>
-            ))}
+          <div className="comic-pages-lettering" data-testid="comic-pages-grid">
+            {comicPages.map((page) => {
+              const lines = dialogueEntriesForComicPage(
+                page,
+                dialogueBlocks,
+                storyboardFrames,
+                timelineFrames,
+              );
+              const lightboxIndex = lightboxItems.findIndex((item) => item.id === page.id);
+              return (
+                <article
+                  key={page.id}
+                  className={`comic-page-lettering-row ${
+                    page.id === selectedComicPageId ? 'is-selected' : ''
+                  }`.trim()}
+                  data-page-id={page.id}
+                  data-testid={`comic-page-lettering-${page.id}`}
+                >
+                  <button
+                    type="button"
+                    className="comic-page-lettering-art"
+                    onClick={() => {
+                      if (lightboxIndex >= 0) {
+                        openLightbox(lightboxItems, lightboxIndex);
+                      }
+                    }}
+                    title={`Page ${page.number} — ${page.frameIds.length} panels`}
+                  >
+                    {page.imageUrl ? (
+                      <img
+                        src={page.thumbnailUrl || page.imageUrl}
+                        alt={`Comic page ${page.number}`}
+                        loading="lazy"
+                      />
+                    ) : (
+                      <span className="comic-page-lettering-pending">Page {page.number}</span>
+                    )}
+                    <span className="storyboard-card-label">Page {page.number}</span>
+                  </button>
+                  <ol className="comic-page-dialogue" data-testid={`comic-page-dialogue-${page.id}`}>
+                    {lines.length === 0 ? (
+                      <li className="comic-page-dialogue-empty">No lettered lines on these panels.</li>
+                    ) : (
+                      lines.map((line) => (
+                        <li key={`${line.panelId}-${line.dialogueId}`} className="comic-page-dialogue-line">
+                          <span className="comic-page-dialogue-panel">P{line.panelIndex}</span>
+                          {line.character ? (
+                            <span className="comic-page-dialogue-speaker">{line.character}</span>
+                          ) : null}
+                          <p className="comic-page-dialogue-text">{line.text}</p>
+                        </li>
+                      ))
+                    )}
+                  </ol>
+                </article>
+              );
+            })}
           </div>
         );
       }

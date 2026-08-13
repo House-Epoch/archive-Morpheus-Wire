@@ -14,6 +14,7 @@ import {
   REFERENCE_UPLOAD_TAB_IDS,
 } from '../lib/projectTabs';
 import { projectDisplayName } from '../lib/projectDisplay';
+import { dialogueEntriesForComicPage } from '../lib/dialogueDisplay';
 
 type TabPopCtx = {
   skeletonPlan: {
@@ -499,58 +500,75 @@ export function MobileDetailView() {
       }
 
       case 'pages': {
-        // The comic's deliverable, drawn whole. Panel counts come from the
-        // page's own `frameIds` -- the panels Story Atom's `pages` phase wired
-        // onto it -- so the card says what the page is made of, matching the
-        // desktop Pages tab rather than counting frame renders that a comic
-        // never produces.
-        const rendered = comicPages.filter((page) => page.imageUrl);
-        if (!rendered.length) {
+        // Lettering lives on the panels. Show every dlg_ edged to this
+        // page's panel_s, not a page-level rollup.
+        if (!comicPages.length) {
           return (
             <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-secondary)' }}>
-              <p>Comic pages appear here once the page render finishes.</p>
+              <p>Comic pages appear here once the page layout is written.</p>
             </div>
           );
         }
         return (
           <div
-            style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px' }}
+            style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
             data-testid="mobile-comic-pages-grid"
           >
-            {rendered.map((page, index) => (
-              <div
-                key={page.id}
-                style={{
-                  position: 'relative',
-                  borderRadius: '10px',
-                  overflow: 'hidden',
-                  border: '1px solid var(--border-subtle)',
-                }}
-              >
-                {/* A drawn page is portrait, not a 16:10 shot -- same 3:4 the
-                    page render and the desktop strip use. */}
-                <div style={{ aspectRatio: '3/4' }}>
-                  <OverflowMediaImage
-                    src={page.thumbnailUrl || page.imageUrl}
-                    alt={`Comic page ${page.number}`}
-                    eager={index < MOBILE_CARD_PRELOAD_LIMIT}
-                  />
+            {comicPages.map((page, index) => {
+              const lines = dialogueEntriesForComicPage(
+                page,
+                dialogueBlocks,
+                storyboardFrames,
+                timelineFrames,
+              );
+              return (
+                <div
+                  key={page.id}
+                  data-testid={`comic-page-lettering-${page.id}`}
+                  style={{
+                    borderRadius: '10px',
+                    overflow: 'hidden',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  {page.imageUrl ? (
+                    <div style={{ aspectRatio: '3/4' }}>
+                      <OverflowMediaImage
+                        src={page.thumbnailUrl || page.imageUrl}
+                        alt={`Comic page ${page.number}`}
+                        eager={index < MOBILE_CARD_PRELOAD_LIMIT}
+                      />
+                    </div>
+                  ) : null}
+                  <div style={{ padding: '10px 12px' }}>
+                    <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                      Page {page.number} · {page.frameIds.length} panel
+                      {page.frameIds.length === 1 ? '' : 's'}
+                    </span>
+                    <ol
+                      data-testid={`comic-page-dialogue-${page.id}`}
+                      style={{ margin: '8px 0 0', padding: 0, listStyle: 'none' }}
+                    >
+                      {lines.length === 0 ? (
+                        <li style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                          No lettered lines on these panels.
+                        </li>
+                      ) : (
+                        lines.map((line) => (
+                          <li key={`${line.panelId}-${line.dialogueId}`} style={{ marginTop: '8px' }}>
+                            <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+                              P{line.panelIndex}
+                              {line.character ? ` · ${line.character}` : ''}
+                            </div>
+                            <p style={{ margin: '2px 0 0', fontSize: '13px' }}>{line.text}</p>
+                          </li>
+                        ))
+                      )}
+                    </ol>
+                  </div>
                 </div>
-                <div style={{
-                  position: 'absolute',
-                  bottom: 0,
-                  left: 0,
-                  right: 0,
-                  padding: '10px',
-                  background: 'linear-gradient(to top, rgba(0,0,0,0.9), transparent)',
-                }}>
-                  <span style={{ fontSize: '12px' }}>
-                    Page {page.number} · {page.frameIds.length} panel
-                    {page.frameIds.length === 1 ? '' : 's'}
-                  </span>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         );
       }

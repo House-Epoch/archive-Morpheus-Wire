@@ -43,6 +43,17 @@ def _text(value: Any) -> str:
     return str(value).strip()
 
 
+def _is_spoken_line_id(value: Any) -> bool:
+    """True for extracted ``dlg_`` *and* authored ``dlgx_`` line ids.
+
+    ``dlgx_…`` does **not** start with ``dlg_`` — the fourth character is
+    ``x``, not ``_`` — so a ``startswith("dlg_")`` check silently drops every
+    extra line panel_agent placed as a balloon.
+    """
+    token = _text(value)
+    return token.startswith(("dlg_", "dlgx_"))
+
+
 def _authored_payload(node: dict[str, Any]) -> dict[str, Any]:
     """The authored content of one node, for hashing.
 
@@ -406,15 +417,7 @@ class StoryAtomGraph:
                 subject_ids.append(sid)
         subjects = tuple(subject_ids)
 
-        dialogue_ids_list: list[str] = []
-        for item in _rows(row.get("dialogue")):
-            if isinstance(item, dict):
-                did = _text(item.get("cid") or item.get("id"))
-            else:
-                did = _text(item)
-            if did:
-                dialogue_ids_list.append(did)
-        dialogue_ids = tuple(dialogue_ids_list)
+        dialogue_ids = self._dialogue_ids_on_picture(row)
         delivery = row.get("delivery_order")
         try:
             delivery_order = int(delivery) if delivery is not None else None
@@ -449,6 +452,58 @@ class StoryAtomGraph:
             dialogue_ids=dialogue_ids,
             delivery_order=delivery_order,
         )
+
+    def _dialogue_ids_on_picture(self, row: dict[str, Any]) -> tuple[str, ...]:
+        """Every ``dlg_`` / ``dlgx_`` this panel/frame holds — field list *and* edges.
+
+        Story Atom authors speech as a spoken-line id on the ``panel_``
+        (``dialogue: [{id, lettering}]``), sometimes also as an edge. A
+        reader that only walks one of those, or that treats ``dlgx_`` as
+        not a ``dlg_`` prefix, drops the balloon.
+        """
+        cid = _text(row.get("cid") or row.get("id"))
+        found: list[str] = []
+
+        def add(token: Any) -> None:
+            did = _text(token)
+            if _is_spoken_line_id(did) and did not in found:
+                found.append(did)
+
+        for item in _rows(row.get("dialogue")):
+            if isinstance(item, dict):
+                add(item.get("cid") or item.get("id") or item.get("dialogue_id"))
+            else:
+                add(item)
+        for edge in _rows(row.get("edges")):
+            if not isinstance(edge, dict):
+                continue
+            add(edge.get("to") or edge.get("to_cid") or edge.get("cid"))
+            add(edge.get("from") or edge.get("from_cid"))
+        if cid:
+            for dlg in self.dialogue():
+                did = _text(dlg.get("cid"))
+                placed = _text(
+                    dlg.get("frame_id") or dlg.get("panel_id") or dlg.get("of")
+                )
+                if placed == cid:
+                    add(did)
+                for edge in _rows(dlg.get("edges")):
+                    if not isinstance(edge, dict):
+                        continue
+                    dest = _text(edge.get("to") or edge.get("to_cid"))
+                    src = _text(edge.get("from") or edge.get("from_cid"))
+                    if dest == cid or src == cid:
+                        add(did)
+            for edge in _rows(self.graph.get("edges")):
+                if not isinstance(edge, dict):
+                    continue
+                src = _text(edge.get("from_cid") or edge.get("from"))
+                dest = _text(edge.get("to_cid") or edge.get("to"))
+                if src == cid:
+                    add(dest)
+                if dest == cid:
+                    add(src)
+        return tuple(found)
 
     def _leaf_for(self, cid: str, prefix: str) -> dict[str, Any] | None:
         want = _text(cid)

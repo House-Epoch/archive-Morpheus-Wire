@@ -168,6 +168,85 @@ def test_comic_page_renders_from_story_atom_panels_and_records_page(tmp_path: Pa
     assert second.calls == []
 
 
+def test_page_prompt_letters_the_resolved_panel_lines(tmp_path: Path) -> None:
+    """Panel refs are ids. The page prompt must carry the spoken words.
+
+    Story Atom writes ``dialogue: [{id, lettering}]`` on the panel. Morpheus
+    replaces each id from the ``dlg_`` / ``dlgx_`` node so the renderer
+    letters the line in that panel, not a bare cid.
+    """
+    from pipeline.media.workflow import _page_prompt
+
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "cast_kirya", "fields": {"name": "Kirya"}},
+            {"cid": "cast_lyra", "fields": {"name": "Lyra"}},
+            {
+                "cid": "dlg_0001",
+                "fields": {
+                    "line": "I told you the High Forest throws the best parties!",
+                    "speaker": "cast_kirya",
+                },
+            },
+            {
+                "cid": "dlg_0002",
+                "fields": {"line": "Yeah!", "speaker": "cast_lyra"},
+            },
+            {
+                "cid": "dlgx_chr_0008_0001",
+                "fields": {"text": "Dad!", "speaker": "cast_lyra"},
+            },
+            {"cid": "page_0001", "fields": {"number": 1}},
+            {
+                "cid": "panel_page_0001_0001",
+                "fields": {
+                    "page_id": "page_0001",
+                    "delivery_order": 1,
+                    "description": "Kirya leans in over the drums.",
+                    "dialogue": [
+                        {"id": "dlg_0001", "lettering": "balloon"},
+                        {"id": "dlg_0002", "lettering": "balloon"},
+                    ],
+                },
+            },
+            {
+                "cid": "panel_page_0001_0002",
+                "fields": {
+                    "page_id": "page_0001",
+                    "delivery_order": 2,
+                    "description": "Lyra sees her father in the doorway.",
+                    "dialogue": [
+                        {"id": "dlgx_chr_0008_0001", "lettering": "burst"},
+                    ],
+                },
+            },
+            {
+                "cid": "image_panel_page_0001_0001",
+                "fields": {"of": "panel_page_0001_0001", "prompt": "Kirya at the drums."},
+            },
+            {
+                "cid": "image_panel_page_0001_0002",
+                "fields": {"of": "panel_page_0001_0002", "prompt": "The doorway."},
+            },
+        ],
+    )
+    sa = open_story_atom_graph(project)
+    page = next(row for row in sa.nodes("page_") if row.get("cid") == "page_0001")
+    panels = sa.panels_for_page("page_0001")
+    prompt = _page_prompt(sa, page, panels)
+
+    assert "I told you the High Forest throws the best parties!" in prompt
+    assert "Yeah!" in prompt
+    assert "Dad!" in prompt
+    assert "dlg_0001" not in prompt
+    assert "dlgx_chr_0008_0001" not in prompt
+    assert "Panel 1 — Kirya, balloon: I told you the High Forest throws the best parties!" in prompt
+    assert "Panel 2 — Lyra, burst: Dad!" in prompt
+    assert sa.panels_for_page("page_0001")[0].dialogue_ids == ("dlg_0001", "dlg_0002")
+    assert sa.panels_for_page("page_0001")[1].dialogue_ids == ("dlgx_chr_0008_0001",)
+
+
 def test_each_paid_comic_page_is_checkpointed_before_the_next_provider_call(
     tmp_path: Path,
 ) -> None:

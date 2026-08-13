@@ -1,4 +1,4 @@
-import type { DialogueBlock, StoryboardFrame, TimelineFrame } from '../types';
+import type { ComicPage, DialogueBlock, StoryboardFrame, TimelineFrame } from '../types';
 
 interface DialogueFrame {
   id: string;
@@ -198,4 +198,120 @@ export function fullDialogueForOutlineItem(
     .map((entry) => [entry.character, entry.text].filter(Boolean).join(': '))
     .filter(Boolean)
     .join(' ');
+}
+
+export interface ComicPageDialogueLine {
+  panelId: string;
+  panelIndex: number;
+  dialogueId: string;
+  character: string;
+  text: string;
+}
+
+function idsFromDialogueField(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const ids: string[] = [];
+  for (const item of value) {
+    if (typeof item === 'string' && item.trim()) {
+      ids.push(item.trim());
+      continue;
+    }
+    if (!item || typeof item !== 'object') continue;
+    const record = item as Record<string, unknown>;
+    const id = String(record.cid || record.id || record.dialogue_id || '').trim();
+    if (id) ids.push(id);
+  }
+  return ids;
+}
+
+function idsFromEdges(value: unknown, panelId: string): string[] {
+  if (!Array.isArray(value)) return [];
+  const ids: string[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const record = item as Record<string, unknown>;
+    const to = String(record.to || record.to_cid || record.cid || '').trim();
+    const from = String(record.from || record.from_cid || '').trim();
+    if (to.startsWith('dlg_') || to.startsWith('dlgx_')) ids.push(to);
+    if ((from.startsWith('dlg_') || from.startsWith('dlgx_')) && (to === panelId || !to)) {
+      ids.push(from);
+    }
+  }
+  return ids;
+}
+
+function panelDialogueIds(
+  panelId: string,
+  storyboardFrames: StoryboardFrame[],
+  timelineFrames: TimelineFrame[],
+): string[] {
+  const board = storyboardFrames.find((frame) => frame.id === panelId);
+  const timeline = timelineFrames.find(
+    (frame) => frame.id === panelId || frame.sourceFrameId === panelId,
+  );
+  const atom = (board?.storyAtom || (timeline as { storyAtom?: Record<string, unknown> } | undefined)?.storyAtom) as
+    | Record<string, unknown>
+    | undefined;
+  return [
+    ...(board?.dialogueIds || []),
+    ...(timeline?.dialogueIds || []),
+    ...(timeline?.dialogueId ? [timeline.dialogueId] : []),
+    ...idsFromDialogueField(atom?.dialogue),
+    ...idsFromEdges(atom?.edges, panelId),
+  ].filter(Boolean);
+}
+
+/**
+ * Every spoken line edged to the panels on this page, in reading order.
+ *
+ * A comic page is a drawing of several panels. Lettering lives on those
+ * `panel_` nodes (`dlg_` edges / dialogue ids), not on the `page_` container.
+ * The Pages tab lists this so a page can be checked against its balloons.
+ */
+export function dialogueEntriesForComicPage(
+  page: Pick<ComicPage, 'frameIds'> | { frameIds?: string[] },
+  dialogueBlocks: DialogueBlock[] = [],
+  storyboardFrames: StoryboardFrame[] = [],
+  timelineFrames: TimelineFrame[] = [],
+): ComicPageDialogueLine[] {
+  const lines: ComicPageDialogueLine[] = [];
+  const seen = new Set<string>();
+  const blocksById = new Map(dialogueBlocks.map((block) => [block.id, block]));
+
+  (page.frameIds || []).forEach((panelId, index) => {
+    if (!panelId) return;
+    const extraIds = panelDialogueIds(panelId, storyboardFrames, timelineFrames);
+    const board = storyboardFrames.find((frame) => frame.id === panelId);
+    const timeline = timelineFrames.find(
+      (frame) => frame.id === panelId || frame.sourceFrameId === panelId,
+    );
+    const frame: DialogueFrame = {
+      id: panelId,
+      sequence: board?.sequence ?? timeline?.sequence ?? index + 1,
+      dialogueIds: extraIds,
+    };
+    const matched = dialoguesForFrame(frame, dialogueBlocks);
+    for (const id of extraIds) {
+      const block = blocksById.get(id);
+      if (block && !matched.some((entry) => entry.id === block.id)) {
+        matched.push(block);
+      }
+    }
+    for (const block of matched) {
+      const text = String(block.text || '').trim();
+      if (!text) continue;
+      const key = `${panelId}:${block.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      lines.push({
+        panelId,
+        panelIndex: index + 1,
+        dialogueId: block.id,
+        character: String(block.character || '').trim(),
+        text,
+      });
+    }
+  });
+
+  return lines;
 }

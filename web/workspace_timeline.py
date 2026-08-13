@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from pipeline.storyatom.graph_handle import _is_spoken_line_id
 from pipeline.storyatom.production_state import get_artifact, load_production_state
 from web.workspace_assets import project_file_url as _project_file_url
 from web.workspace_assets import project_thumbnail_url as _project_thumbnail_url
@@ -126,6 +127,13 @@ def _materialized_socket_frames(
         camera = item.get("camera") if isinstance(item.get("camera"), dict) else {}
         subjects = _socket_ids(item.get("subjects"), "cast_id", "prop_id", "id", "cid")
         dialogue_ids = _socket_ids(item.get("dialogue"), "dialogue_id", "id", "cid")
+        for edge in item.get("edges") or []:
+            if not isinstance(edge, dict):
+                continue
+            for key in ("to", "to_cid", "from", "from_cid", "cid"):
+                dest = str(edge.get(key) or "").strip()
+                if _is_spoken_line_id(dest) and dest not in dialogue_ids:
+                    dialogue_ids.append(dest)
         location_ids = _socket_ids(item.get("location"), "location_id", "id", "cid")
         sequence = item.get("delivery_order")
         try:
@@ -533,6 +541,17 @@ def _build_timeline_frames(
         dialogue_ids = list(frame.get("dialogueIds") or [])
         if dialogue_id and dialogue_id not in dialogue_ids:
             dialogue_ids = [dialogue_id, *dialogue_ids]
+        atom = story_atom_by_cid.get(str(frame_id)) or {}
+        for extra in _socket_ids(atom.get("dialogue"), "dialogue_id", "id", "cid"):
+            if _is_spoken_line_id(extra) and extra not in dialogue_ids:
+                dialogue_ids.append(extra)
+        for edge in atom.get("edges") or []:
+            if not isinstance(edge, dict):
+                continue
+            for key in ("to", "to_cid", "from", "from_cid", "cid"):
+                dest = str(edge.get(key) or "").strip()
+                if _is_spoken_line_id(dest) and dest not in dialogue_ids:
+                    dialogue_ids.append(dest)
         base_duration = _safe_float(video_prompt.get("duration") or frame.get("suggestedDuration"), 5.0)
 
         base = {

@@ -375,7 +375,9 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
     case 'video':
       return Boolean(ctx.finalExport) || ctx.timelineFrames.some((f) => f.videoUrl);
     case 'pages':
-      return (ctx.comicPages || []).some((page) => Boolean(page.imageUrl));
+      // Lettering is visible as soon as the page/panel graph exists —
+      // waiting for a drawn image hid every balloon until render finished.
+      return (ctx.comicPages || []).length > 0;
     case 'output':
       // Anything the project can hand back right now. The render deliverables
       // are the last to arrive, not the first: a script and an entity pass
