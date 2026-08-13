@@ -1,5 +1,6 @@
 import { memo, useEffect, useId, useMemo, useRef } from 'react';
 import { useReducedMotion } from '../lib/reducedMotion';
+import { startImmortalRaf, stepRibbonClock, wrapRibbonClock } from '../lib/ribbonLoop';
 
 export const MW_COLORS = {
   primary: '#7B5CFF',
@@ -88,11 +89,12 @@ function ribbonPath(geometry: RibbonGeometry, time: number, perspective: boolean
 // fit.
 //
 // Animation model: the rotation is driven OUTSIDE React by mutating the
-// <path d> attribute in a requestAnimationFrame loop (throttled to ~30fps,
-// paused while the tab is hidden or the logo is scrolled out of view). The
-// previous implementation ticked a 60fps setState through React, which
-// re-rendered the whole subtree every frame — on busy pages (admin console,
-// recharts dashboards) the render queue saturated and the ribbon froze.
+// <path d> attribute in an immortal rAF loop (throttled to ~30fps). The
+// clock wraps one rotation so the spin is an infinite cycle. A hidden tab
+// pauses the clock (capped on resume so it does not jump); the loop itself
+// never stops. We do not IntersectionObserver the <svg> — observing SVG
+// under a CSS filter reports "hidden" while the icon is on screen, which
+// froze the torus mid-pose and read as a broken logo.
 export const AnimatedLogo = memo(function AnimatedLogo({
   time = 0,
   density = 'high',
@@ -104,7 +106,6 @@ export const AnimatedLogo = memo(function AnimatedLogo({
   animate = true,
 }: AnimatedLogoProps) {
   const pathRef = useRef<SVGPathElement | null>(null);
-  const svgRef = useRef<SVGSVGElement | null>(null);
   const reducedMotion = useReducedMotion();
 
   const strokeWidth = (density === 'high' ? 0.5 : 0.4) * strokeMul;
@@ -112,49 +113,20 @@ export const AnimatedLogo = memo(function AnimatedLogo({
 
   useEffect(() => {
     if (!animate || reducedMotion) return;
-    const path = pathRef.current;
-    const svg = svgRef.current;
-    if (!path || !svg) return;
 
     const geometry = ribbonGeometry(density);
-    let raf = 0;
-    let running = true;
-    let visible = true;
-    let last = performance.now();
-    let clock = time;
+    let clock = wrapRibbonClock(time);
     let lastDraw = 0;
     const FRAME_MS = 1000 / 30;
-    // The browser stops firing rAF entirely while the tab is backgrounded or
-    // the window is occluded, so the first frame after the user comes back
-    // carries the whole gap as its delta. Advancing `clock` by that raw value
-    // teleported the ribbon to an unrelated rotation — the "it broke" jump.
-    // Cap the step so a resume looks like a resume.
-    const MAX_STEP_S = 0.05;
 
-    const loop = (now: number) => {
-      raf = requestAnimationFrame(loop);
-      const dt = Math.min(MAX_STEP_S, (now - last) / 1000);
-      last = now;
-      if (!running || !visible || document.hidden) return;
-      clock += dt;
+    return startImmortalRaf((now, dt) => {
+      const path = pathRef.current;
+      if (!path) return;
+      clock = stepRibbonClock(clock, dt);
       if (now - lastDraw < FRAME_MS) return;
       lastDraw = now;
       path.setAttribute('d', ribbonPath(geometry, clock, perspective));
-    };
-
-    const observer = typeof IntersectionObserver !== 'undefined'
-      ? new IntersectionObserver((entries) => {
-          visible = entries.some((entry) => entry.isIntersecting);
-        })
-      : null;
-    observer?.observe(svg);
-
-    raf = requestAnimationFrame(loop);
-    return () => {
-      running = false;
-      cancelAnimationFrame(raf);
-      observer?.disconnect();
-    };
+    });
   }, [animate, density, perspective, reducedMotion, time]);
 
   const viewBoxWidth = includeText ? 380 : 100;
@@ -179,7 +151,6 @@ export const AnimatedLogo = memo(function AnimatedLogo({
 
   return (
     <svg
-      ref={svgRef}
       viewBox={`0 0 ${viewBoxWidth} 100`}
       style={{ width: widthStyle, height: heightStyle, overflow: 'visible' }}
       xmlns="http://www.w3.org/2000/svg"
@@ -206,6 +177,7 @@ export const AnimatedLogo = memo(function AnimatedLogo({
       >
         <path
           ref={pathRef}
+          data-testid="mw-logo-path"
           d={initialPath}
           fill="none"
           stroke={`url(#${gradientId})`}
