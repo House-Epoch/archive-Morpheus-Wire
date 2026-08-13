@@ -396,9 +396,20 @@ def entity_image_candidates(entity_type: str, entity_id: str) -> list[str]:
     return _dedupe_media_paths([prop_image_path(entity_id), prop_image_path(entity_id, ".*")])
 
 
-def entity_upload_media_path(entity_type: str, entity_id: str, suffix: str = ".png") -> str:
+def entity_upload_media_path(
+    entity_type: str,
+    entity_id: str,
+    suffix: str = ".png",
+    *,
+    cast_id: str = "",
+) -> str:
     type_norm = str(entity_type or "").strip().lower()
-    if type_norm in {"cast", "cast_age"}:
+    if type_norm == "cast":
+        return cast_composite_path(entity_id, suffix)
+    if type_norm == "cast_age":
+        owner = str(cast_id or "").strip()
+        if owner:
+            return cast_age_identity_path(owner, entity_id, suffix)
         return cast_composite_path(entity_id, suffix)
     if type_norm == "location":
         return location_primary_path(entity_id, suffix)

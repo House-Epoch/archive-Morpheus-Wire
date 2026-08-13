@@ -14,7 +14,7 @@ from fastapi import HTTPException
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from media.paths import entity_image_candidates
-from pipeline.media.operator_lock import write_operator_lock
+from pipeline.media.operator_lock import lock_path_for, write_operator_lock
 from web.workspace_assets import entity_upload_path
 
 
@@ -141,11 +141,14 @@ def save_entity_upload_as_png(
     raw_bytes: bytes,
     *,
     log_exception: Callable[..., None],
+    cast_id: str = "",
 ) -> tuple[Path, list[str]]:
     if not raw_bytes:
         raise HTTPException(status_code=400, detail="Uploaded image is empty")
 
-    target = entity_upload_path(project_dir, entity_id, entity_type, ".png")
+    target = entity_upload_path(
+        project_dir, entity_id, entity_type, ".png", cast_id=cast_id
+    )
     stale_rel_paths = [
         rel
         for rel in entity_image_candidate_rels(entity_type, entity_id)
@@ -153,7 +156,11 @@ def save_entity_upload_as_png(
     ]
 
     write_operator_lock(target)
-    _write_upload_png(target, raw_bytes)
+    try:
+        _write_upload_png(target, raw_bytes)
+    except Exception:
+        lock_path_for(target).unlink(missing_ok=True)
+        raise
 
     remove_stale_entity_image_files(
         project_dir,
@@ -183,7 +190,11 @@ def save_entity_state_upload_as_png(
         raise HTTPException(status_code=400, detail="Invalid upload target path")
     target = project_dir / normalized
     write_operator_lock(target)
-    _write_upload_png(target, raw_bytes)
+    try:
+        _write_upload_png(target, raw_bytes)
+    except Exception:
+        lock_path_for(target).unlink(missing_ok=True)
+        raise
     return target
 
 

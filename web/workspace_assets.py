@@ -73,11 +73,20 @@ def project_thumbnail_url(
     return url
 
 
-def entity_upload_path(project_dir: Path, entity_id: str, entity_type: str, filename_suffix: str) -> Path:
+def entity_upload_path(
+    project_dir: Path,
+    entity_id: str,
+    entity_type: str,
+    filename_suffix: str,
+    *,
+    cast_id: str = "",
+) -> Path:
     raw = str(filename_suffix or "").strip()
     ext = raw.lower() if raw.startswith(".") and "/" not in raw and "\\" not in raw else Path(raw).suffix.lower()
     ext = ext or ".png"
-    return project_dir / entity_upload_media_path(entity_type, entity_id, ext)
+    return project_dir / entity_upload_media_path(
+        entity_type, entity_id, ext, cast_id=cast_id
+    )
 
 
 def frame_upload_path(project_dir: Path, frame_id: str, filename_suffix: str) -> Path:

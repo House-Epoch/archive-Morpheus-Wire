@@ -1817,7 +1817,9 @@ class EnsembleMediaRuntime:
 
         if kind == "age":
             preset = age_change_prompt(age_of_life_label(age))
-            return "\n".join(part for part in (style, preset) if part)
+            return "\n".join(
+                part for part in (style, preset, "even lighting.") if part
+            )
 
         # State build — edit the approved still's outfit. The input image is
         # the person; this prompt only names what they should now be wearing.
@@ -1830,6 +1832,7 @@ class EnsembleMediaRuntime:
             else ""
         )
         lines = [part for part in (style, preset) if part]
+        lines.append(f"Subject: {subject}.")
         if state is not None:
             label = str(getattr(state, "label", "") or state.state_id).strip()
             if wardrobe:
@@ -1839,7 +1842,8 @@ class EnsembleMediaRuntime:
                 lines.append(f"Surface / appearance delta: {appearance}.")
         lines.append(
             "Preserve identity and age from image_input[0] — one reference image only. "
-            "Change clothes and surface condition. Do not invent a new person."
+            "Change clothes and surface condition. Do not invent a new person. "
+            "even lighting. Not a grid, not a contact sheet, not a location."
         )
         return "\n".join(lines)
 

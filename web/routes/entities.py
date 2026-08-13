@@ -42,7 +42,7 @@ class EntityRouteDependencies:
     create_graph_node: Callable[..., dict[str, Any]]
     patch_graph_node: Callable[..., Any]
     delete_graph_node: Callable[..., Any]
-    save_entity_upload_as_png: Callable[[Path, str, str, bytes], tuple[Path, list[str]]]
+    save_entity_upload_as_png: Callable[..., tuple[Path, list[str]]]
     save_entity_state_upload_as_png: Callable[[Path, str, bytes], Path]
     resolve_entity_state_upload: Callable[[Path, str, str, str], tuple[str, str] | None]
     attach_entity_image: Callable[..., Any]
@@ -451,6 +451,7 @@ def create_entity_router(deps: EntityRouteDependencies) -> APIRouter:
 
         entity_type = str(entity["type"])
         original_age_id = ""
+        age_parent_id = ""
         if entity_type == "cast_age":
             # One age lane is the base plate. A drop on Adult must occupy the
             # parent composite, not invent props/generated/age_….png while
@@ -459,6 +460,7 @@ def create_entity_router(deps: EntityRouteDependencies) -> APIRouter:
             parent_id = str(
                 entity.get("parentId") or metadata.get("parent_cast_id") or ""
             ).strip()
+            age_parent_id = parent_id
             sibling_ages = [
                 item
                 for item in (deps.workspace_snapshot(project_id).get("entities") or [])
@@ -552,6 +554,7 @@ def create_entity_router(deps: EntityRouteDependencies) -> APIRouter:
                 entity_id,
                 entity_type,
                 raw_bytes,
+                **({"cast_id": age_parent_id} if age_parent_id else {}),
             )
             deps.attach_entity_image(
                 project_dir,

@@ -83,6 +83,7 @@ def _client_for(
         entity_id: str,
         entity_type: str,
         raw_bytes: bytes,
+        **_kwargs: Any,
     ) -> tuple[Path, list[str]]:
         if saved_uploads is not None:
             saved_uploads.append((entity_id, entity_type, raw_bytes))
@@ -762,6 +763,9 @@ def test_age_card_upload_path_is_a_cast_plate_not_a_prop() -> None:
     assert entity_upload_media_path("cast_age", "age_lyron_adult") == (
         "cast/composites/age_lyron_adult_ref.png"
     )
+    assert entity_upload_media_path(
+        "cast_age", "age_lyron_adult", cast_id="cast_lyron"
+    ) == "cast/composites/cast_lyron_age_lyron_adult_ref.png"
     assert not entity_upload_media_path("cast_age", "age_lyron_adult").startswith("props/")
 
 

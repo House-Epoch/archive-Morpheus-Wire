@@ -8,7 +8,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Sequence
 
-from media.paths import location_photo_grid_path, location_primary_path
+from media.paths import (
+    cast_age_identity_path,
+    location_photo_grid_path,
+    location_primary_path,
+)
 from pipeline.ensemble.edit_presets import age_change_prompt, outfit_change_prompt
 from pipeline.media.operator_lock import refuse_overwrite
 from pipeline.storyatom.production_state import load_production_state
@@ -360,6 +364,28 @@ def _parent_loc_id(sa: StoryAtomGraph, row: dict[str, Any]) -> str:
     return ""
 
 
+def _absorb_operator_uploads(live: dict[str, Any], project_dir: Path) -> None:
+    """Fold disk upload stamps into the in-memory production dict.
+
+    Reloading production wholesale before each plate dropped every stamp
+    written this run — only the last cid survived ``save_production``.
+    Uploads that land mid-batch still win; generated stamps stay.
+    """
+    try:
+        disk = load_production_state(project_dir)
+    except Exception:  # noqa: BLE001 — missing or unreadable disk is not a wipe
+        return
+    if not isinstance(disk, dict):
+        return
+    live_arts = live.setdefault("artifacts", {})
+    if not isinstance(live_arts, dict):
+        live_arts = {}
+        live["artifacts"] = live_arts
+    for cid, rec in (disk.get("artifacts") or {}).items():
+        if isinstance(rec, dict) and _record_is_operator_upload(rec):
+            live_arts[str(cid)] = rec
+
+
 def _skip_uploaded_base_age(
     sa: StoryAtomGraph,
     age_row: dict[str, Any],
@@ -386,7 +412,9 @@ def _cast_identity_bases(root: Path, cast_id: str, age_id: str = "") -> list[Pat
     """Age plate first (when named), then the base composite."""
     bases: list[Path] = []
     if age_id:
+        bases.append(root / cast_age_identity_path(cast_id, age_id))
         bases.append(root / "cast" / "variants" / f"{cast_id}_{age_id}_ref.png")
+        bases.append(root / "cast" / "composites" / f"{age_id}_ref.png")
     bases.append(root / "cast" / "composites" / f"{cast_id}_ref.png")
     return bases
 
@@ -437,9 +465,10 @@ def _resolve_required_base(task: _ReferenceTask) -> Path | None:
 
 def _skip_existing_upload(sa: StoryAtomGraph, task: _ReferenceTask) -> bool:
     """Do not regenerate an operator drop from prose."""
-    if task.role in {"cast_age", "cast_state"}:
+    if task.role in {"cast_age", "cast_state", "location_tour"}:
         # Owner-inherited upload lock is for the *prompt*, not for skip.
         # A parent-uploaded cast still needs later ages drawn as edits.
+        # A parent-uploaded location still needs its subloc tour drawn.
         if not _record_is_operator_upload(_artifact_record(sa, task.cid)):
             return False
         if task.target.is_file():
@@ -672,7 +701,7 @@ def _tasks(sa: StoryAtomGraph) -> list[_ReferenceTask]:
         tasks.append(
             _ReferenceTask(
                 cid, "cast_age", row,
-                root / "cast" / "variants" / f"{cast_id}_{cid}_ref.png",
+                root / cast_age_identity_path(cast_id, cid),
                 cast_id,
                 root / "cast" / "composites" / f"{cast_id}_ref.png",
             )
@@ -802,13 +831,11 @@ async def run_reference_generation(
     async with handler:
         grid_handler = _grid_handler_for(handler)
         for task in pending:
-            # A drop can land after this task was queued. Re-read production
-            # and the lock file so we do not spend on a plate the operator
-            # just claimed.
-            try:
-                sa.production = load_production_state(sa.project_dir)
-            except Exception:  # noqa: BLE001 — stale production is still safer than none
-                pass
+            # A drop can land after this task was queued. Absorb only the
+            # operator-upload rows from disk so we do not spend on a plate
+            # the operator just claimed — and do not wipe stamps from
+            # earlier plates in this same batch.
+            _absorb_operator_uploads(sa.production, sa.project_dir)
             if _skip_existing_upload(sa, task) or refuse_overwrite(sa.project_dir, task.target):
                 report.skipped.append(task.cid)
                 continue
@@ -876,6 +903,7 @@ async def run_reference_generation(
                 report.rendered.append(rel)
             except Exception as exc:  # noqa: BLE001 - report each payable unit
                 report.fail(task.cid, f"{type(exc).__name__}: {exc}")
+    _absorb_operator_uploads(sa.production, sa.project_dir)
     sa.save_production()
     return report
 

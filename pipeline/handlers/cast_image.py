@@ -23,6 +23,7 @@ Output: cast/composites/{cast_id}_ref.png (or ``output_path`` when set)
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from contextlib import suppress
@@ -266,6 +267,11 @@ class CastImageHandler(BaseHandler):
         if blocked_after:
             with suppress(OSError):
                 staging.unlink()
+            if not output_path.is_file():
+                for _ in range(10):
+                    if output_path.is_file():
+                        break
+                    await asyncio.sleep(0.05)
             logger.info(
                 "drop landed during generate — keeping operator still for %s (%s)",
                 inp.cast_id,
@@ -348,7 +354,27 @@ class CastImageHandler(BaseHandler):
                 if up_pred.get("status") == "succeeded":
                     up_url = self.extract_output_url(up_pred)
                     if up_url:
-                        await self.download_output(up_url, output_path)
+                        up_staging = output_path.with_name(
+                            f"{output_path.stem}.upscale-staging{output_path.suffix}"
+                        )
+                        await self.download_output(up_url, up_staging)
+                        blocked_upscale = refuse_overwrite(inp.output_dir, output_path)
+                        if blocked_upscale:
+                            with suppress(OSError):
+                                up_staging.unlink()
+                            logger.info(
+                                "drop landed during upscale — keeping operator still for %s (%s)",
+                                inp.cast_id,
+                                blocked_upscale,
+                            )
+                            return CastImageOutput(
+                                success=True,
+                                cast_id=inp.cast_id,
+                                model_used=model_used,
+                                image_path=output_path if output_path.is_file() else None,
+                                elapsed_s=time.monotonic() - t0,
+                            )
+                        up_staging.replace(output_path)
                         upscaled = True
                         multiplier, kind = _replicate_cost_shape(upscale_model, upscale_input)
                         self._track_replicate_cost(

@@ -32,6 +32,33 @@ def test_age_upload_path_never_lands_in_props() -> None:
     assert "props/" not in path
 
 
+def test_multi_age_upload_uses_parent_and_age_in_the_path() -> None:
+    path = entity_upload_media_path(
+        "cast_age", "age_lyron_adult", cast_id="cast_lyron"
+    )
+    assert path == "cast/composites/cast_lyron_age_lyron_adult_ref.png"
+
+
+def test_failed_decode_does_not_leave_a_lock(tmp_path: Path) -> None:
+    from fastapi import HTTPException
+
+    try:
+        save_entity_upload_as_png(
+            tmp_path,
+            "cast_lyron",
+            "cast",
+            b"not-an-image",
+            log_exception=lambda *a, **k: None,
+        )
+    except HTTPException as exc:
+        assert exc.status_code == 415
+    else:
+        raise AssertionError("expected 415 on undecodable bytes")
+    still = tmp_path / "cast" / "composites" / "cast_lyron_ref.png"
+    assert not lock_path_for(still).is_file()
+    assert refuse_overwrite(tmp_path, still) == ""
+
+
 def test_lock_file_blocks_generate(tmp_path: Path) -> None:
     still = tmp_path / "cast" / "composites" / "cast_lyron_ref.png"
     still.parent.mkdir(parents=True)
