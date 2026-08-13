@@ -160,6 +160,23 @@ def restyle_prompt(style_prefix: str) -> str:
     return RESTYLE_PROMPT_TEMPLATE.format(style=str(style_prefix or "").strip())
 
 
+def compose_generation_prompt(style: str, preset: str, details: str) -> str:
+    """Every generation prompt: 1 media style, 2 preset, 3 other details.
+
+    Style is the medium envelope. Preset is the lane instruction (full-body
+    plate, still hidden instruction, comic page lead). Details are the
+    authored subject. Empty slots are omitted, not padded.
+    """
+    style_text = str(style or "").strip()
+    preset_text = str(preset or "").strip()
+    detail_text = str(details or "").strip()
+    if style_text:
+        preset_text = strip_leading_media_style_prefix(preset_text, style_text)
+        detail_text = strip_leading_media_style_prefix(detail_text, style_text)
+    chunks = [part for part in (style_text, preset_text, detail_text) if part]
+    return "\n".join(chunks).strip()
+
+
 def lead_with_media_style_prefix(prompt: str, prefix: str) -> str:
     """Return ``prompt`` guaranteed to start with ``prefix``.
 

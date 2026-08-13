@@ -299,10 +299,16 @@ def _expected(
                     if age_id
                     else f"cast:{cast.cast_id}:{state.state_id}"
                 )
-            for age in list(getattr(graph, "ages", None) or []):
-                if str(getattr(age, "cast_id", "") or "") != cast.cast_id:
-                    continue
-                priced_cast.append(f"cast:{cast.cast_id}:{age.age_id}:age")
+            ages = [
+                age
+                for age in list(getattr(graph, "ages", None) or [])
+                if str(getattr(age, "cast_id", "") or "") == cast.cast_id
+            ]
+            # One age lane is the base plate — do not bill a second image.
+            price_ages = len(ages) > 1
+            for age in ages:
+                if price_ages:
+                    priced_cast.append(f"cast:{cast.cast_id}:{age.age_id}:age")
                 for state in list(getattr(age, "states", None) or []):
                     priced_cast.append(
                         f"cast:{cast.cast_id}:{age.age_id}:{state.state_id}"

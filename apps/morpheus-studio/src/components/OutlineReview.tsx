@@ -192,16 +192,18 @@ export function OutlineReview() {
     <div className="outline-artifact-review" data-testid="outline-review">
       {/* What the wizard was told, shown back — and the media style, which is
           the one setting that stays changeable after submit. */}
-      {currentProject?.id ? <OnboardingSummary projectId={currentProject.id} /> : null}
-
-      {/* Story Atom's own fields, socketed straight onto the surface. */}
+      {/* Synopsis is the first thing on Outline. Wizard recap sits under it. */}
       <OutlineStoryBrief />
 
+      {currentProject?.id ? <OnboardingSummary projectId={currentProject.id} /> : null}
+
       <section className="outline-artifact-summary">
-        <div className="outline-summary-line">
-          <span className="outline-summary-label">Story Synopsis:</span>
-          <span className="outline-summary-value">{summary?.storyPremise || 'Story synopsis pending.'}</span>
-        </div>
+        {!socketPremise ? (
+          <div className="outline-summary-line">
+            <span className="outline-summary-label">Story Synopsis:</span>
+            <span className="outline-summary-value">{summary?.storyPremise || 'Story synopsis pending.'}</span>
+          </div>
+        ) : null}
         <span className="outline-summary-span">{span}</span>
         <div className="outline-artifact-counts">
           {/* A trailer has no scene count to report until the cut runs; "0

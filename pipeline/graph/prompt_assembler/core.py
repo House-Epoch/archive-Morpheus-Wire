@@ -3385,8 +3385,8 @@ def _assemble_image_prompt_from_frame_prompt_node(
     # DESCRIPTION" frame_field below. It used to ALSO be appended here as a bare
     # lead line, duplicating the entire shot directive in every frame prompt.
     lead = [
-        hidden_instruction,
         _compact_text(style_prefix),
+        hidden_instruction,
     ]
     # Inter-cast relations carved by the context-pack assembler at FCP
     # build time (`graph.cast_to_cast_relations[frame_id]`, audit G7 —

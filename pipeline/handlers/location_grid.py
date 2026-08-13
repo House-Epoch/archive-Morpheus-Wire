@@ -2715,15 +2715,27 @@ def build_spatial_bypass_grid_prompt(
         "[bottom right: get southeast view, wide angle]"
     )
     # Verbatim continuity / topology mandates from Morpheuswire.io.md.
-    mandates = (
-        "[Mandates: never label cells, never change grid guidelines or move them, "
-        "only generate inside the grid cells, the environment must share lighting "
-        "sources and shadows consistently through the environment, the purpose of "
-        "this image is to craft a topology guide for all areas of this environment "
-        "for study and reference. This is a single image in a single state of time "
-        "at the same location.]"
-    )
     degree_cells = seed.get("degree_cells") if isinstance(seed.get("degree_cells"), list) else []
+    if degree_cells:
+        mandates = (
+            "[Mandates: segment the six cells with the existing grid guidelines, "
+            "paint a small corner label on each cell using its degree key "
+            "(rad_000 / orb_000 …), never change grid guidelines or move them, "
+            "only generate inside the grid cells, the environment must share lighting "
+            "sources and shadows consistently through the environment, the purpose of "
+            "this image is to craft a topology guide for all areas of this environment "
+            "for study and reference. This is a single image in a single state of time "
+            "at the same location.]"
+        )
+    else:
+        mandates = (
+            "[Mandates: never label cells, never change grid guidelines or move them, "
+            "only generate inside the grid cells, the environment must share lighting "
+            "sources and shadows consistently through the environment, the purpose of "
+            "this image is to craft a topology guide for all areas of this environment "
+            "for study and reference. This is a single image in a single state of time "
+            "at the same location.]"
+        )
     if degree_cells:
         cell_bits: list[str] = []
         slots = (

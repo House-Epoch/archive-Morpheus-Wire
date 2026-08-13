@@ -122,7 +122,7 @@ def test_spend_prices_extra_like_cast_and_crowd_as_one_plate(tmp_path: Path) -> 
     items = expected_items(sa, "references")
 
     assert "cast:cast_mei:base" in items
-    assert "cast:cast_mei:age_mei_adult:age" in items
+    assert "cast:cast_mei:age_mei_adult:age" not in items
     assert "cast:cast_mei:age_mei_adult:state_mei_apron" in items
     assert "cast:xtr_shop_boy:base" in items
     assert "cast:crd_market_crowd:base" in items

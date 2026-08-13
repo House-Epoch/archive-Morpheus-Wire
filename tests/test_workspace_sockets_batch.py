@@ -56,3 +56,61 @@ def test_extras_socket_reads_xtr_not_xtra_() -> None:
     assert ok
     assert value[0]["id"] == "xtr_ferryman"
     assert value[0]["name"] == "the ferryman"
+
+
+def test_outline_moments_resolve_dlg_ids_to_spoken_text() -> None:
+    """chr_.dialogue[] already holds the excerpt ids. Outline displays the lines."""
+    graph = {
+        "nodes": [
+            {
+                "cid": "chr_0001",
+                "fields": {
+                    "line": "cast_kirya and cast_lyra arrive",
+                    "lane_seq": 1,
+                    "participants": ["cast_kirya", "cast_lyra"],
+                    "dialogue": ["dlg_0001", "dlg_0002"],
+                },
+                "rehydrated": {
+                    "fields": {
+                        "line": "Kirya and Lyra arrive",
+                        "participants": ["Kirya", "Lyra"],
+                        "dialogue": [
+                            "I told you the High Forest throws the best parties!",
+                            "Yeah! You got me!",
+                        ],
+                    }
+                },
+            },
+            {
+                "cid": "dlg_0001",
+                "fields": {
+                    "line": "I told you the High Forest throws the best parties!",
+                    "speaker": "cast_kirya",
+                },
+                "rehydrated": {"fields": {"speaker": "Kirya"}},
+            },
+            {
+                "cid": "dlg_0002",
+                "fields": {
+                    "line": "Yeah! You got me!",
+                    "speaker": "cast_lyra",
+                },
+                "rehydrated": {"fields": {"speaker": "Lyra"}},
+            },
+        ]
+    }
+    surface = workspace_sockets.resolve_surface(graph, "outline")
+    items = surface["values"]["outline.items"]
+    assert items[0]["dialogue"] == ["dlg_0001", "dlg_0002"]
+    assert items[0]["dialogueLines"] == [
+        {
+            "id": "dlg_0001",
+            "text": "I told you the High Forest throws the best parties!",
+            "speaker": "Kirya",
+        },
+        {
+            "id": "dlg_0002",
+            "text": "Yeah! You got me!",
+            "speaker": "Lyra",
+        },
+    ]

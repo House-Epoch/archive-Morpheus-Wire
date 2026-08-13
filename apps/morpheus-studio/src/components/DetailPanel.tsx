@@ -2053,13 +2053,20 @@ export function DetailPanel() {
               ? member.metadata.tier
               : '') ||
             'key';
-          const typeLabel = castRole
-            ? castRole
-            : castTier === 'crowd'
-              ? 'Crowd'
-              : castTier === 'extra'
-                ? 'Extra'
-                : 'Cast';
+          const castGender =
+            (member as CastMember).gender?.trim() ||
+            entityMetadataText(member, 'gender') ||
+            '';
+          const typeLabel = [
+            castRole
+              ? castRole
+              : castTier === 'crowd'
+                ? 'Crowd'
+                : castTier === 'extra'
+                  ? 'Extra'
+                  : 'Cast',
+            castGender,
+          ].filter(Boolean).join(' · ');
           const hasStatesRail =
             castTier !== 'crowd' && agePages.some((page) => page.states.length > 0);
           const activeStateTag = activeCastStateByMember[member.id] || 'base';

@@ -23571,6 +23571,30 @@ button.outline-section-item {
   color: var(--text-secondary, #a4b5c8);
 }
 
+.story-brief-moment-dialogue {
+  grid-column: 2;
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.story-brief-moment-dialogue li {
+  display: block;
+  padding: 0;
+  background: none;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-primary, #eaf2f8);
+}
+
+.story-brief-moment-dialogue strong {
+  color: var(--accent, #65d3ff);
+  font-weight: 600;
+}
+
 /* A gap is stated, never hidden. */
 .story-brief-gap {
   margin: 0;

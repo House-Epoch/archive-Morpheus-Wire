@@ -65,6 +65,14 @@ EDIT_PRESETS: dict[str, EditPreset] = {
             placeholders=("age_of_life",),
             requires_reference=True,
         ),
+        EditPreset(
+            preset_id="outfit_change",
+            mode="edit",
+            scope="entity_state",
+            template_path="shared/R_templates/edit_outfit_change.md",
+            placeholders=(),
+            requires_reference=True,
+        ),
     )
 }
 
@@ -146,11 +154,17 @@ def age_change_prompt(age_of_life: str) -> str:
     return render_preset("age_change", age_of_life=slot)
 
 
+def outfit_change_prompt() -> str:
+    """The identity-lock outfit-change preset for a state plate."""
+    return render_preset("outfit_change")
+
+
 __all__ = [
     "EDIT_PRESETS",
     "EditPreset",
     "age_change_prompt",
     "age_of_life_label",
+    "outfit_change_prompt",
     "preset_catalogue",
     "preset_hash",
     "preset_template",

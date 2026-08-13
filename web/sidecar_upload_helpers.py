@@ -14,6 +14,7 @@ from fastapi import HTTPException
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from media.paths import entity_image_candidates
+from pipeline.media.operator_lock import write_operator_lock
 from web.workspace_assets import entity_upload_path
 
 
@@ -151,6 +152,7 @@ def save_entity_upload_as_png(
         if rel != target.relative_to(project_dir).as_posix()
     ]
 
+    write_operator_lock(target)
     _write_upload_png(target, raw_bytes)
 
     remove_stale_entity_image_files(
@@ -180,6 +182,7 @@ def save_entity_state_upload_as_png(
     if not normalized or ".." in normalized.split("/"):
         raise HTTPException(status_code=400, detail="Invalid upload target path")
     target = project_dir / normalized
+    write_operator_lock(target)
     _write_upload_png(target, raw_bytes)
     return target
 

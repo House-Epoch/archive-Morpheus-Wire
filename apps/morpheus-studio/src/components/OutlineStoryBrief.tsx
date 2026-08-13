@@ -1,5 +1,5 @@
 import { useMorpheusStore } from '../store';
-import type { OutlineMoment, OutlineNarrative, OutlineTheme } from '../types';
+import type { OutlineDialogueLine, OutlineMoment, OutlineNarrative, OutlineTheme } from '../types';
 
 /**
  * The Outline, rendered straight from Story Atom's own fields.
@@ -17,6 +17,21 @@ import type { OutlineMoment, OutlineNarrative, OutlineTheme } from '../types';
 function value<T>(sockets: Record<string, unknown>, id: string, fallback: T): T {
   const found = sockets[id];
   return (found === undefined || found === null ? fallback : found) as T;
+}
+
+function MomentDialogue({ lines }: { lines: OutlineDialogueLine[] | undefined }) {
+  const spoken = (lines || []).filter((row) => String(row.text || '').trim());
+  if (!spoken.length) return null;
+  return (
+    <ul className="story-brief-moment-dialogue" data-testid="outline-moment-dialogue">
+      {spoken.map((row, index) => (
+        <li key={row.id || `${row.speaker}-${index}`}>
+          {row.speaker ? <strong>{row.speaker}: </strong> : null}
+          {row.text}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 function Field({ label, text }: { label: string; text: string }) {
@@ -56,19 +71,21 @@ export function OutlineStoryBrief() {
 
   return (
     <div className="story-brief" data-testid="outline-story-brief">
-      {premise ? (
-        <section className="story-brief-block">
-          <h3 className="story-brief-heading">{label('outline.synopsis.premise', 'What happens')}</h3>
+      <section className="story-brief-block" data-testid="outline-synopsis">
+        <h3 className="story-brief-heading">Synopsis</h3>
+        {premise ? (
           <p className="story-brief-premise">{premise}</p>
-          <div className="story-brief-fields">
-            <Field label={label('outline.synopsis.follows', 'Who we follow')} text={follows} />
-            <Field label={label('outline.synopsis.turnsOn', 'What it turns on')} text={turnsOn} />
-            <Field label={label('outline.synopsis.changes', 'What changes')} text={changes} />
-            <Field label={label('outline.synopsis.costs', 'What it costs')} text={costs} />
-            <Field label={label('outline.synopsis.endsOn', 'How it ends')} text={endsOn} />
-          </div>
-        </section>
-      ) : null}
+        ) : (
+          <p className="story-brief-gap">Synopsis has not been written yet.</p>
+        )}
+        <div className="story-brief-fields">
+          <Field label={label('outline.synopsis.follows', 'Who we follow')} text={follows} />
+          <Field label={label('outline.synopsis.turnsOn', 'What it turns on')} text={turnsOn} />
+          <Field label={label('outline.synopsis.changes', 'What changes')} text={changes} />
+          <Field label={label('outline.synopsis.costs', 'What it costs')} text={costs} />
+          <Field label={label('outline.synopsis.endsOn', 'How it ends')} text={endsOn} />
+        </div>
+      </section>
 
       <section className="story-brief-counts" aria-label="What is in this story">
         {[
@@ -129,6 +146,7 @@ export function OutlineStoryBrief() {
                 {moment.participants?.length ? (
                   <span className="story-brief-moment-cast">{moment.participants.join(' · ')}</span>
                 ) : null}
+                <MomentDialogue lines={moment.dialogueLines} />
               </li>
             ))}
           </ol>

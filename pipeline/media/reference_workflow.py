@@ -9,7 +9,9 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from media.paths import location_photo_grid_path, location_primary_path
-from pipeline.ensemble.edit_presets import age_change_prompt
+from pipeline.ensemble.edit_presets import age_change_prompt, outfit_change_prompt
+from pipeline.media.operator_lock import refuse_overwrite
+from pipeline.storyatom.production_state import load_production_state
 from pipeline.handlers.models import (
     CastImageInput,
     LocationGridInput,
@@ -177,8 +179,17 @@ def _flatten_bag(value: Any) -> str:
     return _text(value)
 
 
-def _species_line(sa: StoryAtomGraph, row: dict[str, Any]) -> str:
-    """Resolve genotype → spc_ baseline so a Lyran is not drawn as a human."""
+def _normalize_gender(value: Any) -> str:
+    token = _text(value).lower().replace("-", " ").replace("_", " ")
+    if token in {"male", "man", "m", "masculine"}:
+        return "male"
+    if token in {"female", "woman", "f", "feminine"}:
+        return "female"
+    return token
+
+
+def _species_node(sa: StoryAtomGraph, row: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
+    """Resolve genotype → the `spc_` node and leftover qualifier text."""
     raw = row.get("genotype") if row.get("genotype") not in (None, "", {}, []) else row.get("species")
     extra = ""
     cid = ""
@@ -198,6 +209,10 @@ def _species_line(sa: StoryAtomGraph, row: dict[str, Any]) -> str:
         )
     else:
         cid = _text(raw)
+        if "," in cid:
+            cid, remainder = cid.split(",", 1)
+            extra = remainder.strip(" ,")
+            cid = cid.strip()
     node_fn = getattr(sa, "node", None)
     nodes_fn = getattr(sa, "nodes", None)
     spc = node_fn(cid) if callable(node_fn) and cid.startswith("spc_") else None
@@ -209,16 +224,35 @@ def _species_line(sa: StoryAtomGraph, row: dict[str, Any]) -> str:
                     break
         except Exception:
             spc = None
+    return (spc if isinstance(spc, dict) else None), extra
+
+
+def _species_line(sa: StoryAtomGraph, row: dict[str, Any], *, gender: str = "") -> str:
+    """Resolve genotype → shared + sexed species prose for this one person.
+
+    `spc_.general` is the common body. `spc_.male` / `spc_.female` are the
+    dimorphism fields. A plate takes general plus the field matching this
+    cast's gender — never both sexes, never the old census dump.
+    """
+    sex = _normalize_gender(gender or row.get("gender"))
+    spc, extra = _species_node(sa, row)
     if spc is None and not extra:
         return ""
-    name = _text((spc or {}).get("name") or cid)
-    baseline = _text((spc or {}).get("baseline_form") or (spc or {}).get("description"))
-    variation = _text((spc or {}).get("variation"))
+    name = _text((spc or {}).get("name") or "")
+    if not name:
+        raw = row.get("genotype") if row.get("genotype") not in (None, "", {}, []) else row.get("species")
+        name = _text(raw if not isinstance(raw, dict) else raw.get("species") or raw.get("id"))
     parts = [f"Species: {name}"] if name else []
-    if baseline:
-        parts.append(baseline)
-    if variation:
-        parts.append(f"Variation: {variation}")
+    shared = _text((spc or {}).get("general") or (spc or {}).get("baseline_form"))
+    if shared:
+        parts.append(shared)
+    sexed = ""
+    if sex == "male":
+        sexed = _text((spc or {}).get("male"))
+    elif sex == "female":
+        sexed = _text((spc or {}).get("female"))
+    if sexed:
+        parts.append(sexed)
     if extra:
         parts.append(extra)
     return ". ".join(parts)
@@ -332,11 +366,15 @@ def _skip_uploaded_base_age(
     cast_id: str,
     ages: Sequence[dict[str, Any]],
 ) -> bool:
-    """Uploaded identity already *is* the base age. Extra ages still render."""
-    if not _row_is_uploaded(sa, age_row, "cast_age"):
-        return False
+    """Skip the extra age plate when the base already *is* that age.
+
+    One age lane: the base image is the age image. Two or more: skip only
+    the uploaded identity's default adult / first lane; later ages still draw.
+    """
     if len(ages) <= 1:
         return True
+    if not _row_is_uploaded(sa, age_row, "cast_age"):
+        return False
     band = _text(age_row.get("band")).lower()
     if band == "adult":
         return True
@@ -344,8 +382,69 @@ def _skip_uploaded_base_age(
     return _text(first.get("cid")) == _text(age_row.get("cid"))
 
 
+def _cast_identity_bases(root: Path, cast_id: str, age_id: str = "") -> list[Path]:
+    """Age plate first (when named), then the base composite."""
+    bases: list[Path] = []
+    if age_id:
+        bases.append(root / "cast" / "variants" / f"{cast_id}_{age_id}_ref.png")
+    bases.append(root / "cast" / "composites" / f"{cast_id}_ref.png")
+    return bases
+
+
+def _pick_state_base(
+    root: Path,
+    cast_id: str,
+    age_id: str,
+    ages: Sequence[dict[str, Any]],
+) -> Path:
+    """The still a state plate must edit.
+
+    Single-age casts skip the age job, so the named age file is never drawn —
+    the base composite *is* that age. Multi-age keeps the age plate as the
+    intended input even before it exists on disk (the sequential loop draws
+    ages first).
+    """
+    for path in _cast_identity_bases(root, cast_id, age_id):
+        if path.is_file():
+            return path
+    if age_id and len(ages) > 1:
+        return root / "cast" / "variants" / f"{cast_id}_{age_id}_ref.png"
+    return root / "cast" / "composites" / f"{cast_id}_ref.png"
+
+
+def _project_root_from_task(task: _ReferenceTask) -> Path:
+    """`cast/variants/x.png` and `cast/composites/x.png` both sit two up from the file."""
+    if task.base is not None:
+        return task.base.parents[2]
+    return task.target.parents[2]
+
+
+def _resolve_required_base(task: _ReferenceTask) -> Path | None:
+    """On-disk still a state/age job must condition on, or None."""
+    if task.base is not None and task.base.is_file():
+        return task.base
+    if task.role != "cast_state":
+        return None
+    age_id = _text(task.row.get("age_id")) or next(
+        (parent for parent in _parents(task.row) if parent.startswith("age_")),
+        "",
+    )
+    for path in _cast_identity_bases(_project_root_from_task(task), task.cast_id, age_id):
+        if path.is_file():
+            return path
+    return None
+
+
 def _skip_existing_upload(sa: StoryAtomGraph, task: _ReferenceTask) -> bool:
     """Do not regenerate an operator drop from prose."""
+    if task.role in {"cast_age", "cast_state"}:
+        # Owner-inherited upload lock is for the *prompt*, not for skip.
+        # A parent-uploaded cast still needs later ages drawn as edits.
+        if not _record_is_operator_upload(_artifact_record(sa, task.cid)):
+            return False
+        if task.target.is_file():
+            return True
+        return bool(sa._artifact_available(task.cid, "image_artifact_id"))
     if task.role not in {"cast", "prop", "location"}:
         return False
     if not _row_is_uploaded(sa, task.row, task.role):
@@ -376,7 +475,21 @@ def _tour_jobs(row: dict[str, Any]) -> list[tuple[str, str]]:
     return [("", "spatial_tour_2x3")]
 
 
-def _tour_prompt_body(sa: StoryAtomGraph, row: dict[str, Any]) -> str:
+def _tour_family_for_job(row: dict[str, Any], grid_role: str) -> str:
+    role = _text(grid_role).lower()
+    if role == "exterior" or (role == "" and primary_degree_family(row) == "orbital"):
+        return "orbital" if degree_cells(row, family="orbital") else primary_degree_family(row)
+    if role == "interior":
+        return "radial" if degree_cells(row, family="radial") else primary_degree_family(row)
+    return primary_degree_family(row)
+
+
+def _degree_seed_cells(row: dict[str, Any], *, family: str = "") -> list[dict[str, str]]:
+    cells = degree_cells(row, family=family)
+    return [{"key": key, "prose": prose} for key, prose in cells]
+
+
+def _tour_prompt_body(sa: StoryAtomGraph, row: dict[str, Any], *, family: str = "") -> str:
     cid = _text(row.get("cid"))
     parts = _detail_lines(row, _PLACE_DETAIL_KEYS)
     parent_id = _parent_loc_id(sa, row)
@@ -388,45 +501,56 @@ def _tour_prompt_body(sa: StoryAtomGraph, row: dict[str, Any]) -> str:
         if parent_desc:
             lead = f"{lead} — {parent_desc}"
         parts.insert(0, lead)
-    cells = degree_cells(row)
+    chosen = family or primary_degree_family(row)
+    cells = degree_cells(row, family=chosen) if chosen else degree_cells(row)
     if cells:
+        wrap = "orbital (from outside looking in)" if chosen == "orbital" else "radial (from the centre looking out)"
         parts.append(
-            "Tour this place as the authored Story Atom degree views "
-            "on a 21:9 2x3 grid. "
+            f"Tour this place as the authored Story Atom {wrap} degree views "
+            "on a 21:9 2x3 grid. Segment and label each cell. "
             + degree_cell_prompt_clause(cells)
             + ". Preserve layout identity across the cells. No people."
         )
     else:
         parts.append(
             "Tour this place on a 21:9 2x3 grid of six coherent views. "
+            "Segment and label each cell. "
             "Preserve layout identity across the cells. No people."
         )
     return ". ".join(parts) or cid
 
 
-def _node_prompt(sa: StoryAtomGraph, row: dict[str, Any], *, role: str) -> str:
+def _age_of_life_label(row: dict[str, Any]) -> str:
+    return (
+        _text(row.get("label"))
+        or _text(row.get("stage"))
+        or _text(row.get("years"))
+        or _text(row.get("name"))
+        or _text(row.get("cid"))
+        or "this age of life"
+    )
+
+
+def _node_prompt(sa: StoryAtomGraph, row: dict[str, Any], *, role: str, tour_family: str = "") -> str:
     cid = _text(row.get("cid"))
     # Tours always take SA view text. An uploaded parent loc is the *input
     # image*, not a reason to drop the room description.
     if role == "location_tour":
-        return sa.style_led_prompt(_tour_prompt_body(sa, row))
+        return sa.style_led_prompt(_tour_prompt_body(sa, row, family=tour_family))
     uploaded = _row_is_uploaded(sa, row, role)
     if uploaded and role == "cast":
         body = (
             f"{_text(row.get('name') or cid)} as pictured in the uploaded image. "
             f"{_UPLOAD_IDENTITY_LOCK}"
         )
-    elif uploaded and role == "cast_age":
-        details = _detail_lines(row, _UPLOADED_AGE_KEYS)
-        age_of_life = (
-            _text(row.get("label"))
-            or _text(row.get("stage"))
-            or _text(row.get("years"))
-            or _text(row.get("name"))
-            or cid
-        )
-        lock = age_change_prompt(age_of_life)
-        body = ". ".join([*details, lock, _UPLOAD_IDENTITY_LOCK]) or lock
+    elif role == "cast_age":
+        # Age plates are the preset only, with the age label inserted.
+        # Style + preset. No height/build/face census — the base image is
+        # the person; the preset asks for a different age of life.
+        lock = age_change_prompt(_age_of_life_label(row))
+        if uploaded:
+            return sa.style_led_prompt(_UPLOAD_IDENTITY_LOCK, lead_instruction=lock)
+        return sa.style_led_prompt("", lead_instruction=lock)
     elif uploaded and role == "cast_state":
         details = _detail_lines(row, _UPLOADED_WARDROBE_KEYS)
         carried = _carried_line(sa, row)
@@ -439,6 +563,7 @@ def _node_prompt(sa: StoryAtomGraph, row: dict[str, Any], *, role: str) -> str:
             + _UPLOAD_IDENTITY_LOCK
         )
         body = ". ".join([*details, lock]) or cid
+        return sa.style_led_prompt(body, lead_instruction=outfit_change_prompt())
     elif uploaded and role in {"prop", "location"}:
         body = (
             f"{_text(row.get('name') or cid)} as pictured in the uploaded image. "
@@ -448,25 +573,13 @@ def _node_prompt(sa: StoryAtomGraph, row: dict[str, Any], *, role: str) -> str:
     elif role == "location":
         details = _detail_lines(row, _PLACE_DETAIL_KEYS)
         body = ". ".join(details) or cid
-    elif role == "cast_age":
-        details = _detail_lines(row, _AGE_DETAIL_KEYS)
-        parent = None
-        parent_fn = getattr(sa, "node", None)
-        owner = _text(row.get("cast_id")) or next(
-            (item for item in _parents(row) if item.startswith(("cast_", "xtr_"))),
-            "",
-        )
-        if callable(parent_fn) and owner:
-            parent = parent_fn(owner)
-        species = _species_line(sa, parent or row)
-        color = _color_line(parent or {})
-        body = ". ".join(part for part in (*details, species, color) if part) or cid
     elif role == "cast_state":
         details = _detail_lines(row, ("name", "label", "wardrobe", "condition"))
         carried = _carried_line(sa, row)
         if carried:
             details.append(f"carried: {carried}")
         body = ". ".join(details) or cid
+        return sa.style_led_prompt(body, lead_instruction=outfit_change_prompt())
     elif role == "prop":
         details = _detail_lines(row, ("name", "label", "description", "function", "appearance"))
         modes = _prop_modes_line(sa, row)
@@ -479,7 +592,7 @@ def _node_prompt(sa: StoryAtomGraph, row: dict[str, Any], *, role: str) -> str:
         body = ". ".join(part for part in (*details, species) if part) or cid
     else:
         details = _detail_lines(row, _GENERATED_DETAIL_KEYS)
-        species = _species_line(sa, row)
+        species = _species_line(sa, row, gender=_text(row.get("gender")))
         color = _color_line(row)
         body = ". ".join(part for part in (*details, species, color) if part) or cid
     constraints = {
@@ -490,7 +603,7 @@ def _node_prompt(sa: StoryAtomGraph, row: dict[str, Any], *, role: str) -> str:
         "crowd": "One group identity reference, many bodies as a single visual mass, no named faces, no location.",
         "location": "One empty wide establishing identity reference, landscape 16:9, no people.",
     }[role]
-    return sa.style_led_prompt(f"{body}. {constraints}")
+    return sa.style_led_prompt(body, lead_instruction=constraints)
 
 
 def _input_hash(sa: StoryAtomGraph, row: dict[str, Any], role: str) -> str:
@@ -574,7 +687,7 @@ def _tasks(sa: StoryAtomGraph) -> list[_ReferenceTask]:
             (parent for parent in parents if parent.startswith("cast_")), ""
         )
         if cid and cast_id:
-            base = root / "cast" / "variants" / f"{cast_id}_{age_id}_ref.png" if age_id else root / "cast" / "composites" / f"{cast_id}_ref.png"
+            base = _pick_state_base(root, cast_id, age_id, ages_for_cast.get(cast_id) or [])
             tasks.append(
                 _ReferenceTask(
                     cid, "cast_state", row,
@@ -588,16 +701,32 @@ def _tasks(sa: StoryAtomGraph) -> list[_ReferenceTask]:
             tasks.append(_ReferenceTask(cid, "prop", row, root / "props" / "grids" / f"{cid}.png", cid))
     for row in sa.locations():
         cid = _text(row.get("cid"))
-        if cid:
+        if not cid:
+            continue
+        children = row.get("sub_locations") or []
+        if degree_cells(row) and not children:
+            jobs = tuple(_tour_jobs(row))
+            role, _template = jobs[0]
             tasks.append(
                 _ReferenceTask(
                     cid,
-                    "location",
+                    "location_tour",
                     row,
-                    root / location_primary_path(cid),
+                    root / location_photo_grid_path(cid, view_class=role),
                     cid,
+                    grid_jobs=jobs,
                 )
             )
+            continue
+        tasks.append(
+            _ReferenceTask(
+                cid,
+                "location",
+                row,
+                root / location_primary_path(cid),
+                cid,
+            )
+        )
     for row in sa.sublocations():
         cid = _text(row.get("cid"))
         if not cid:
@@ -673,6 +802,16 @@ async def run_reference_generation(
     async with handler:
         grid_handler = _grid_handler_for(handler)
         for task in pending:
+            # A drop can land after this task was queued. Re-read production
+            # and the lock file so we do not spend on a plate the operator
+            # just claimed.
+            try:
+                sa.production = load_production_state(sa.project_dir)
+            except Exception:  # noqa: BLE001 — stale production is still safer than none
+                pass
+            if _skip_existing_upload(sa, task) or refuse_overwrite(sa.project_dir, task.target):
+                report.skipped.append(task.cid)
+                continue
             task.target.parent.mkdir(parents=True, exist_ok=True)
             try:
                 if task.role == "location_tour":
@@ -682,6 +821,16 @@ async def run_reference_generation(
                         task,
                     )
                 else:
+                    base_image = None
+                    if task.role in {"cast_age", "cast_state"}:
+                        base_image = _resolve_required_base(task)
+                        if base_image is None:
+                            raise MediaWorkflowError(
+                                "missing base image; refused to generate a "
+                                f"{task.role} from prose alone"
+                            )
+                    elif task.base is not None and task.base.is_file():
+                        base_image = task.base
                     output = await handler.generate(
                         CastImageInput(
                             cast_id=task.cast_id,
@@ -690,7 +839,7 @@ async def run_reference_generation(
                             media_style_prefix=sa.media_style_prefix,
                             output_dir=sa.project_dir,
                             output_path=task.target,
-                            base_image=task.base if task.base and task.base.is_file() else None,
+                            base_image=base_image,
                             aspect_ratio="16:9" if task.role == "location" else (
                                 PROP_REFERENCE_ASPECT_RATIO if task.role == "prop" else ""
                             ),
@@ -756,10 +905,11 @@ async def _render_location_tour(
     sa: StoryAtomGraph,
     task: _ReferenceTask,
 ) -> Path:
-    prompt = _node_prompt(sa, task.row, role="location_tour")
     jobs = task.grid_jobs or (("", "spatial_tour_2x3"),)
     first: Path | None = None
     for grid_role, template_type in jobs:
+        family = _tour_family_for_job(task.row, grid_role)
+        prompt = _node_prompt(sa, task.row, role="location_tour", tour_family=family)
         payload = LocationGridInput(
             location_id=task.cid,
             prompt=prompt,
@@ -770,6 +920,7 @@ async def _render_location_tour(
             location_seed={
                 "name": _text(task.row.get("name") or task.cid),
                 "description": _text(task.row.get("description")),
+                "degree_cells": _degree_seed_cells(task.row, family=family),
             },
             base_image=task.base if task.base and task.base.is_file() else None,
         )
@@ -794,4 +945,10 @@ async def _render_location_tour(
     return first
 
 
-__all__ = ["run_reference_generation", "_node_prompt", "_tasks", "_row_is_uploaded"]
+__all__ = [
+    "run_reference_generation",
+    "_node_prompt",
+    "_pick_state_base",
+    "_tasks",
+    "_row_is_uploaded",
+]

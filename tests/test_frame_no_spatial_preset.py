@@ -61,8 +61,9 @@ def test_storyatom_shot_prompt_uses_no_spatial_lead() -> None:
         location_description="vast open hangar",
         cast_names={"cast_a": "Ava"},
     )
-    assert prompt.startswith(frame_still_hidden_instruction())
-    assert "anime cel-shaded film still" in prompt
+    assert prompt.startswith("anime cel-shaded film still")
+    assert frame_still_hidden_instruction() in prompt
+    assert prompt.index("anime cel-shaded film still") < prompt.index(frame_still_hidden_instruction())
     assert "Shot: Wide of the hangar doors opening" in prompt
     assert "Camera: low angle; doors; 35mm" in prompt
     assert "Atmosphere: Ground crew carts rattle past the hangar mouth." in prompt

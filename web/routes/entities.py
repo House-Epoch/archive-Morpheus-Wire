@@ -243,7 +243,7 @@ async def _cancel_downstream_jobs_for_reference_upload(
         for job in active_jobs:
             target_phase = int(job.get("target_phase") or 0)
             status = str(job.get("status") or "").strip().lower()
-            if target_phase < 5 or status not in {"queued", "running"}:
+            if target_phase < 4 or status not in {"queued", "running"}:
                 continue
             try:
                 await deps.cancel_queue_job(
@@ -268,7 +268,7 @@ async def _cancel_downstream_jobs_for_reference_upload(
     for job in list(deps.ui_pipeline_jobs.values()):
         target_phase = int(job.get("targetPhase") or 0)
         status = str(job.get("status") or "").strip().lower()
-        if target_phase < 5 or status not in {"queued", "running"}:
+        if target_phase < 4 or status not in {"queued", "running"}:
             continue
         try:
             await deps.cancel_ui_pipeline_job(job, reason=reason, invalidate=False)
@@ -450,6 +450,32 @@ def create_entity_router(deps: EntityRouteDependencies) -> APIRouter:
         entity = deps.project_entity_by_id(project_id, entity_id)
 
         entity_type = str(entity["type"])
+        original_age_id = ""
+        if entity_type == "cast_age":
+            # One age lane is the base plate. A drop on Adult must occupy the
+            # parent composite, not invent props/generated/age_….png while
+            # generate draws a second person.
+            metadata = entity.get("metadata") if isinstance(entity.get("metadata"), dict) else {}
+            parent_id = str(
+                entity.get("parentId") or metadata.get("parent_cast_id") or ""
+            ).strip()
+            sibling_ages = [
+                item
+                for item in (deps.workspace_snapshot(project_id).get("entities") or [])
+                if isinstance(item, dict)
+                and str(item.get("type") or "") == "cast_age"
+                and str(
+                    item.get("parentId")
+                    or (item.get("metadata") or {}).get("parent_cast_id")
+                    or ""
+                ).strip()
+                == parent_id
+            ]
+            if parent_id and len(sibling_ages) <= 1:
+                original_age_id = entity_id
+                entity_id = parent_id
+                entity_type = "cast"
+                entity = deps.project_entity_by_id(project_id, parent_id)
         target_state_tag = str(state_tag or "").strip()
         # A drop on a top-level cast_variant row is a per-state upload against
         # its parent cast member (row id shape: "{cast_id}:{tag}").
@@ -555,6 +581,19 @@ def create_entity_router(deps: EntityRouteDependencies) -> APIRouter:
                 storage_object_path=str((asset_row or {}).get("storage_object_path") or "") or None,
                 storage_bucket=str((asset_row or {}).get("storage_bucket") or "") or None,
             )
+            if original_age_id:
+                try:
+                    deps.attach_entity_image(
+                        project_dir,
+                        "cast_age",
+                        original_age_id,
+                        target,
+                        modified_by="ui_upload",
+                        storage_object_path=str((asset_row or {}).get("storage_object_path") or "") or None,
+                        storage_bucket=str((asset_row or {}).get("storage_bucket") or "") or None,
+                    )
+                except KeyError:
+                    pass
         # Fan the same bytes out to the other states the operator ticked. This
         # runs after the primary write so a rejected fan-out target can never
         # cost them the upload they actually dropped.

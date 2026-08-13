@@ -1,8 +1,8 @@
 """Frame still prompt presets (Morpheuswire.io.md frame_handler).
 
-Spatial-off (default product path) uses a single hidden-instruction lead
-followed by media_style prefix and the authored frame slice. Spatial-on
-keeps the same still cardinality; optional act previs is image-order only.
+Every still: media style, then this hidden-instruction preset, then the
+authored frame slice. Spatial-on keeps the same still cardinality; optional
+act previs is image-order only.
 """
 
 from __future__ import annotations

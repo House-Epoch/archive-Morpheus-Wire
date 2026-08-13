@@ -230,9 +230,9 @@ def test_storyatom_shot_prompt_carries_prefix_after_hidden_instruction() -> None
     frame = SimpleNamespace(image_prompt="Ada boards the tram.")
     prompt = assemble_storyatom_shot_prompt(frame, media_style_prefix=ANIME)
     lines = prompt.splitlines()
-    # Product shape: hidden instruction leads, media-style prefix is line 2.
-    assert lines[0].startswith("[")
-    assert lines[1] == ANIME
+    # Product shape: media style, then preset, then details.
+    assert lines[0] == ANIME
+    assert lines[1].startswith("[")
 
 
 # ── shared R templates ───────────────────────────────────────────────

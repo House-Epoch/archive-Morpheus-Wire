@@ -462,6 +462,80 @@ def test_reference_generation_draws_described_location_and_subloc_grid(
     assert "21:9 2x3" in tour_prompt
 
 
+def test_state_reference_refuses_to_draw_without_the_base_still(tmp_path: Path) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "cast_lyra", "fields": {"name": "Lyra"}},
+            {
+                "cid": "age_lyra_adult",
+                "fields": {"cast_id": "cast_lyra", "band": "adult", "label": "Adult"},
+            },
+            {
+                "cid": "state_lyra_party",
+                "fields": {
+                    "cast_id": "cast_lyra",
+                    "age_id": "age_lyra_adult",
+                    "wardrobe": {"top": "woven tunic"},
+                },
+            },
+        ],
+    )
+    handler = _ReferenceHandler()
+
+    report = asyncio.run(
+        run_reference_generation(
+            project,
+            handler=handler,
+            only=["state_lyra_party"],
+            require_spend=False,
+        )
+    )
+
+    assert any("missing base image" in str(item.get("error", "")) for item in report.failed)
+    assert handler.calls == []
+    assert not (project / "cast" / "variants" / "cast_lyra_age_lyra_adult_state_lyra_party.png").exists()
+
+
+def test_state_reference_edits_the_base_composite_when_present(tmp_path: Path) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "cast_lyra", "fields": {"name": "Lyra"}},
+            {
+                "cid": "age_lyra_adult",
+                "fields": {"cast_id": "cast_lyra", "band": "adult", "label": "Adult"},
+            },
+            {
+                "cid": "state_lyra_party",
+                "fields": {
+                    "cast_id": "cast_lyra",
+                    "age_id": "age_lyra_adult",
+                    "wardrobe": {"top": "woven tunic"},
+                },
+            },
+        ],
+    )
+    base = project / "cast" / "composites" / "cast_lyra_ref.png"
+    base.parent.mkdir(parents=True)
+    base.write_bytes(b"base-still")
+    handler = _ReferenceHandler()
+
+    report = asyncio.run(
+        run_reference_generation(
+            project,
+            handler=handler,
+            only=["state_lyra_party"],
+            require_spend=False,
+        )
+    )
+
+    assert report.failed == []
+    assert len(handler.calls) == 1
+    assert Path(handler.calls[0].base_image) == base
+    assert "change the outfit of the entity" in handler.calls[0].prompt
+
+
 def test_frame_reference_ids_resolve_place_and_keep_extras(tmp_path: Path) -> None:
     project = _project(
         tmp_path,

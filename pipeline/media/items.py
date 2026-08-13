@@ -92,8 +92,11 @@ def _reference_items(sa: StoryAtomGraph, wanted: set[str] | None) -> tuple[str, 
         priced.append(f"cast:{cast_id}:base")
         if cast_id.startswith("crd_"):
             continue
-        for age_id in ages_by_cast.get(cast_id, []):
-            priced.append(f"cast:{cast_id}:{age_id}:age")
+        age_ids = ages_by_cast.get(cast_id, [])
+        # One age lane *is* the base plate. Do not bill a second image.
+        if len(age_ids) > 1:
+            for age_id in age_ids:
+                priced.append(f"cast:{cast_id}:{age_id}:age")
         for state in states_by_cast.get(cast_id, []):
             state_id = _text(state.get("cid"))
             age_id = _text(state.get("age_id"))

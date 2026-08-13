@@ -362,13 +362,24 @@ def frame_image_candidates(frame_id: str) -> list[str]:
 
 def entity_image_candidates(entity_type: str, entity_id: str) -> list[str]:
     type_norm = str(entity_type or "").strip().lower()
-    if type_norm == "cast":
+    if type_norm in {"cast", "cast_age"}:
+        # Age cards used to fall through to props/generated/{age_id}.png, so
+        # an Adult drop looked like a prop and the renderer still drew a
+        # second person. Keep those leftover files readable, but prefer cast.
+        extra = [
+            cast_composite_path(entity_id, ".*"),
+            legacy_cast_composite_path(entity_id, ".*"),
+        ]
+        if type_norm == "cast_age":
+            extra.extend(
+                [
+                    f"cast/variants/{entity_id}_ref.png",
+                    prop_image_path(entity_id),
+                    prop_image_path(entity_id, ".*"),
+                ]
+            )
         return _dedupe_media_paths(
-            cast_composite_candidates(entity_id, (".png",))
-            + [
-                cast_composite_path(entity_id, ".*"),
-                legacy_cast_composite_path(entity_id, ".*"),
-            ]
+            cast_composite_candidates(entity_id, (".png",)) + extra
         )
     if type_norm == "location":
         # Prefer the canonical primary path, then the ensemble grid composite
@@ -387,7 +398,7 @@ def entity_image_candidates(entity_type: str, entity_id: str) -> list[str]:
 
 def entity_upload_media_path(entity_type: str, entity_id: str, suffix: str = ".png") -> str:
     type_norm = str(entity_type or "").strip().lower()
-    if type_norm == "cast":
+    if type_norm in {"cast", "cast_age"}:
         return cast_composite_path(entity_id, suffix)
     if type_norm == "location":
         return location_primary_path(entity_id, suffix)

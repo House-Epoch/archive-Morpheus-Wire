@@ -55,14 +55,10 @@ def test_assemble_storyatom_shot_prompt_includes_blocking_and_camera() -> None:
         cast_names={"cast_1": "Lila Chen"},
         prop_names={"prop_1": "Brass compass"},
     )
-    # The prompt leads with the active hidden instruction, then the media style
-    # prefix, then the frame slice -- the "[hidden instruction]{media_style}
-    # {frame slice}" shape assemble_storyatom_shot_prompt documents. This used
-    # to assert the literal "cinematic still" from the retired N1F instruction;
-    # 321b2ae swapped that for the frame_handler lead and updated the classic
-    # assembler's tests but not this one.
-    assert text.startswith(frame_still_hidden_instruction())
-    assert "live action cinematic" in text
+    # Media style, then the still preset, then the frame slice.
+    assert text.startswith("live action cinematic")
+    assert frame_still_hidden_instruction() in text
+    assert text.index("live action cinematic") < text.index(frame_still_hidden_instruction())
     assert "Lila turns from the desk" in text
     assert "eye-level" in text
     assert "Lila Chen" in text
