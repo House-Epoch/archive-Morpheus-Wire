@@ -82,6 +82,12 @@ def test_withholding_them_keeps_the_graph_and_media_tools() -> None:
         "edit_frame",
         "regenerate_frame_image",
         "update_entity_reference_and_propagate",
+        "inventory_media",
+        "list_missing_media",
+        "plan_media_edit",
+        "preview_contact_tree",
+        "plan_lineage_edit",
+        "apply_lineage_edit",
     ):
         assert kept in names, kept
 

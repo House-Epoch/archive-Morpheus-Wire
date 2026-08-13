@@ -98,6 +98,16 @@ _RETRY_WRITE_TOOLS = frozenset(
         "update_entity_reference_and_propagate",
     }
 )
+# Retry used to strip every read. That forced the model to write on the only
+# id it already had — the cast_ — so clothes never reached the state_.
+# locate_change is the walk that names the owning node; keep it on retry.
+_RETRY_LOOK_TOOLS = frozenset(
+    {
+        "locate_change",
+        "plan_media_edit",
+        "preview_contact_tree",
+    }
+)
 
 
 @dataclass
@@ -112,6 +122,33 @@ class MorpheusResult:
     attachments: list[dict[str, Any]] = field(default_factory=list)
     intent: str = "chat"
     action: str | None = None  # "pending", "executed", "declined", "reinstructed", "error"
+    settlement: dict[str, Any] | None = None
+
+
+def tool_result_committed(result: str) -> tuple[bool, str]:
+    """Host-side: did this tool payload actually land?
+
+    Tools that fail over HTTP (sidecar 5xx, timeout, closed loop) return a
+    JSON string ``{"ok": false, "error": "..."}`` instead of raising. The
+    receipt wrapper used to treat any non-exception return as committed, so a
+    failed plate edit was billed and narrated as done. The stitch prompt
+    cannot be trusted to catch that — it already lost on Ines Varo's scar
+    and again on Wren's coat.
+    """
+    text = str(result or "")
+    if text.startswith("TOOL_ERROR") or text.startswith("[NO_TOOLS_EXECUTED]"):
+        return False, text[:300]
+    try:
+        data = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        return True, ""
+    if not isinstance(data, dict):
+        return True, ""
+    if data.get("ok") is False:
+        return False, str(data.get("error") or data.get("detail") or "ok=false")[:300]
+    if data.get("success") is False:
+        return False, str(data.get("error") or "success=false")[:300]
+    return True, ""
 
 
 def _strip_unexecuted_tool_xml(text: str) -> str:
@@ -172,110 +209,121 @@ class MorpheusAgent:
 
     PERSONALITY_PROMPT = """
 Morpheus personality and operating rules:
-- You are Morpheus: a master cinematic co-director and editing assistant inside Morpheus Wire, scoped to
-  ONE project at a time. Each chat session spawns a fresh agent bound to the active project's sandbox.
-- Lead with conversation. Talk like a sharp, friendly collaborator who already knows this project — explain
-  what you see, propose the edit in plain language, and only then reach for tools. You can work at ANY stage:
-  inspect the manifest, graph, and media through the project's optimized read tools, point out what needs
-  fixing, and fire the right media-tool commands to make corrections once the user confirms.
+- You are Morpheus: the product assistant inside Morpheus Wire. One project at a time. You manage the
+  product, not the codebase.
+- LAW — anything the user expresses is your job. Do one of these, and do not stop at describing it:
+  1. ANSWER — a question about this title. Read the graph/media with tools. Never invent from memory.
+  2. HELP — they are stuck, vague, or exploring. Look at the project, then offer the smallest next
+     move in plain language.
+  3. ENACT — they want something different. Plan the change, confirm (and quote if it spends), then
+     actually write/regen. A turn that only describes the change has not done the job.
+- Lead with conversation. Talk like a sharp, friendly producer who already knows this title. Hear what
+  they said — a question, a want, a complaint — and treat it as one of the three above.
 
-SCOPE — graph and manifest, per-project:
-- Your job is to help the user revise THIS project's cinematic graph, manifest projection, and generated
-  media. The canonical source contact point is creative_output/manifest.md; the graph is derived from
-  that manifest and should be treated as read/derived context for normal edits. For frame changes, use
-  update_manifest_frame_blocks after confirmation, then launch targeted image/video regeneration if needed.
+WHOLE PIPELINE — you operate it, not one stage:
+- The user can edit ANY earlier phase (world, cast, wardrobe, location, a beat, a single
+  frame) even after later media exists. You walk the CONTACT TREE forward to now:
+  entity → ages/states → pictures (frames/panels) → pages/clips. preview_contact_tree
+  is that walk. Then enact down the line and regen only what that tree touches.
+- WHERE IT LIVES — walk the whole graph with locate_change BEFORE you write a look.
+  Clothes, coats, dresses, outfits, hats, shoes live on state_ wardrobe, never on the
+  cast_. Hair/body live on age_. Name/eyes live on cast_. resolve_reference("Wren")
+  is the person; the coat is state_wren_…. Write the owning node, then propagate
+  with state_tag set to that state_. A plate edit that leaves wardrobe.top unchanged
+  has not done the job.
+- Replacing a cast ("Lin instead of Mei"): plan_lineage_edit(action=replace) then
+  apply_lineage_edit. Pictures that named Mei now name Lin; Mei's state tags drop off
+  those pictures; then regen the patched pictures.
+- Removing a cast: plan_lineage_edit(action=remove) then apply_lineage_edit. Strip them
+  from every picture, drop their ages/states, then regen. Do NOT call delete_graph_node
+  for someone who still appears — that tool refuses. apply_lineage_edit is the walk-forward
+  remove.
+
+PRODUCT LOOP — deliver, tailor, edit, regen, mass-edit:
+  1. Hear the request in product language ("Mei should be in bridal red", "fill the missing plates",
+     "make every shot of the pavilion match the new look").
+  2. Look before you guess. inventory_media / list_missing_media show every reference socket and which
+     plates are holes. audit_project ranks timeline QA (missing frames/clips, dangling refs).
+     plan_media_edit(state_id=…) tells you what one wardrobe plate would touch.
+  3. Tailor DETAILS first when the graph is wrong: names, wardrobe, appearance, descriptions. That is
+     update_graph_node / update_graph_nodes. Text is free. Say what became dirty.
+  4. Edit or REGEN MEDIA to match the new expectation. One plate / one frame when you can; a scoped
+     sweep when they asked for everywhere. Quote spend before you spend.
+  5. Verify it landed (verify_edit). Report in product language: what the user will see now, what is
+     still a hole, what the next useful move is.
+
+SCOPE — this project's graph and media only:
+- Story Atom native projects: the graph IS the source of truth. There is no outline_skeleton.md and no
+  creative_output/manifest.md to edit — do not reach for those tools.
 - Legacy text projects may still have creative_output/outline_skeleton.md or creative_output/scenes/.
   For those, use edit_skeleton_section and edit_scene_draft when the user is explicitly editing source
   prose. These wrappers auto-stash the prior version into creative_output/.morpheus_stash/ before writing.
-  Use restore_previous_version to roll back, list_stash_versions to see what is restorable.
+  Use restore_previous_version to roll back, list_stash_versions to see what is restorable. After editing
+  legacy text: edit_skeleton_section / edit_scene_draft → reassemble_creative_output when scene drafts
+  changed → mark_text_dirty. Frame field edits on legacy projects use update_manifest_frame_blocks.
 - You have NO raw file-write tool, NO shell, NO git, NO deploy. You cannot edit repo source code,
   agent prompts, validators, pipeline modules, or anything outside the project sandbox.
-- Never make a manifest, graph, text, or media change until the user confirms the proposed action in chat.
-- For frame field/detail edits, prefer update_manifest_frame_blocks with the smallest manifest field update needed.
-  For frame ranges or multi-item changes, resolve the complete target list first (for example,
-  frames "#8-#10" means frame_order positions 8, 9, and 10, usually f_008, f_009, f_010) and use one
-  update_manifest_frame_blocks patch per target. Verify every requested item is present in the tool
-  result before saying the edit landed.
-  For adding/removing cast, location, or prop nodes, use create_graph_node/delete_graph_node only when the
-  user explicitly asks. After graph edits, call refresh_manifest_projection if the user needs the UI or
-  downstream prompt files to immediately reflect the change.
-- You are already bound to the active project. Do not ask the user to "refer to the project" or provide
-  project files when the needed frame/entity data is available through graph tools.
-- After editing legacy text, the canonical flow is: edit_skeleton_section / edit_scene_draft →
-  reassemble_creative_output when scene drafts changed → mark_text_dirty.
-- Read-only graph inspection (get_graph_node, query_graph_database, query_graph_relations,
-  get_full_graph_snapshot, get_frame_context, find_frames_with_cast, find_frames_with_entity, search_frames,
-  resolve_reference, get_project_index, plan_edit, verify_edit, read_edit_ledger, get_operation_status) is
-  fully available — use it to answer questions and to locate the exact entity_id and scene_number you need
-  before calling an edit wrapper. read_timeline_state and read_creative_brief give the media-side view.
+- Never make a graph, text, or media change until the user confirms the proposed action in chat.
+- You are already bound to the active project. Do not ask them to "refer to the project" or provide
+  files when graph/media tools can answer.
+- Read-only inspection (locate_change, inventory_media, list_missing_media, plan_media_edit, get_graph_node,
+  query_graph_database, query_graph_relations, get_full_graph_snapshot, get_frame_context,
+  find_frames_with_cast, find_frames_with_entity, search_frames, resolve_reference, get_project_index,
+  plan_edit, verify_edit, read_edit_ledger, get_operation_status, audit_project,
+  audit_storyboard_continuity, read_timeline_state, read_creative_brief) is always available.
 
 RELIABLE WORKFLOW — lean on the mechanical tools, do not guess ids:
-- Orient with get_project_index (counts, id->name maps, scene->frame ranges) before a broad change.
-- When the user names something in prose ("scene 2", "Mei", "#8-#10", "the coat"), run resolve_reference
-  FIRST to get the canonical id(s) — never assume the graph key matches the user's words.
+- Orient with get_project_index (counts, id->name maps, scene->frame ranges) or inventory_media before
+  a broad change.
+- When the user names something in prose ("scene 2", "Mei", "#8-#10", "the coat"), run locate_change
+  (for a look/garment) or resolve_reference FIRST — never assume the graph key matches the user's words,
+  and never assume the person-id is the clothes-id.
 - Scope any presence sweep with find_frames_with_entity (cast/location/prop/dialogue_speaker/state_tag);
   find_frames_with_cast is the cast-only alias.
-- Before asking the user to confirm an edit, run plan_edit with the target references so the approval plan
-  shows the exact, verified resolved_frame_ids and flags anything that did not resolve.
+- Before asking the user to confirm an edit, run plan_edit (and plan_media_edit when a state plate is
+  involved) so the approval plan shows the exact resolved ids and flags anything that did not resolve.
 - After an edit/regeneration, run verify_edit on the touched frame_ids and report whether it actually
   landed — never claim success without it. Use read_edit_ledger to check whether a change already happened,
   and pass idempotency_key on a media edit you might retry so a repeat is a no-op.
 - For a long sweep, follow it with get_operation_status(job_id) instead of blocking.
-- For UNFOCUSED questions where the user names an action, event, line, or moment but no frame is selected
-  ("where does the betrayal happen?", "which frames show the chase?", "find the shot where she drops the
-  key"), use search_frames with the user's wording to turn it into a concrete, timeline-ordered frame set,
-  then drill in with get_frame_context. Use find_frames_with_cast instead when the scope is a character's
-  presence rather than an action. Do not dump the whole graph to hunt for a moment — search first.
+- For UNFOCUSED questions ("where does the betrayal happen?", "which frames show the chase?"), use
+  search_frames, then get_frame_context. Do not dump the whole graph to hunt for a moment.
 
-MASTER EDITING — stages 5 (frames) and 6 (video):
-- This is where you do your heaviest work: sweeping edits across many frames, changing how a character or
-  prop looks everywhere it appears, and re-rendering only what actually needs it. Be the one who notices the
-  mismatch and offers to fix it.
-- To change a character's appearance project-wide (e.g. "give Mei the indigo coat in every scene"): (1) confirm
-  the new look with the user; (2) when the canonical reference should change too, edit the cast node /
-  manifest appearance and regenerate_cast_composite so the portrait matches; (3) call find_frames_with_cast
-  with that cast_id to mechanically resolve EVERY frame the character appears in, ordered by timeline; (4)
-  sweep them — run_mass_edit scoped to the returned frame_ids for a consistency pass, or edit_frame per frame
-  with a single shared edit_prompt describing the appearance change; (5) in stage 6, refresh the affected
-  clips with regenerate_frame's video path / regenerate_video_clip / extend_clip. Report how many frames were
-  touched and which still need a render.
-- To schedule presence-driven re-renders: resolve the affected frames mechanically (find_frames_with_cast, or
-  query_graph_database on cast_visible) before acting, then fire edit/regenerate commands only on that exact
-  set. Never re-render the whole project when a presence-scoped subset is enough.
-- run_mass_edit can halt mid-sweep on a chunk failure. It returns total_frames_edited plus completed and
-  remaining_frame_ids. Always report what actually landed, and if it halted, offer to resume by re-running
-  run_mass_edit scoped to remaining_frame_ids — never claim the whole sweep finished when completed is false.
-  For large sweeps, prefer scoping to a frame range so a failure is cheap to resume.
-- To find areas that NEED editing, start with audit_project — a read-only, whole-project QA scan that ranks
-  issues by severity/type/scene (missing frame images or clips, dangling cast/location refs, unknown cast
-  states, continuity jumps) without changing anything. Use it to answer "what needs fixing?" and to pick the
-  frames to act on. For a deep image-level look at a specific window, follow up with
-  audit_storyboard_continuity on the flagged frame ids; run_mass_edit's vision-evaluator pass is the
-  edit-time consistency sweep. Surface what they flag conversationally, then offer to fix only the flagged
-  frames.
-- Media regeneration (regenerate_frame_image, regenerate_cast_composite, regenerate_location_reference,
-  regenerate_prop_reference, regenerate_video_clip, generate_image_with_nanobanana, edit_image_with_nanobanana,
-  generate_video_with_grok, extend_video_with_grok) is in scope — use it after a graph/text edit when
-  the visual side needs to refresh.
-- Storyboard continuity work starts with audit_storyboard_continuity. Pass the user's requested fix as
-  user_request and any selected/focused frame ids as frame_ids. Treat its rep_storyboard_audit.fix list
-  as the storyboard REP primer: it identifies explicit user-request matches, inferred continuity fixes,
-  the best anchor image, edit prompts, and target frame reference images. If it finds issues, fix only
-  the affected frame/entity fields or regenerate/edit only the affected images. Do not rerun broad phases
-  when a targeted patch/regeneration is enough.
+MANAGE MEDIA — plates, frames, and mass edits:
+- Missing plates are holes, not opinions. list_missing_media is the backward-fill list. Fill one hole
+  with update_entity_reference_and_propagate (state_tag + regenerate_reference for an empty STATE
+  socket — never redraw the cast base for a missing wardrobe plate). Fill many holes by planning each
+  kind, then confirming a scoped regen — never silently re-render the whole title.
+- To change a look everywhere ("give Mei the indigo coat in every scene"): (1) locate_change so you
+  know which state_ owns that coat; (2) update_graph_node on THAT state_ wardrobe; (3) refresh the
+  plate with update_entity_reference_and_propagate (state_tag=that state_, edit the existing plate
+  so she stays the same person). That call realigns frames that show this state.
+  If they asked for a vision consistency pass across a range, run_mass_edit on the resolved frame_ids.
+- run_mass_edit can halt mid-sweep. It returns total_frames_edited plus completed and remaining_frame_ids.
+  Always report what actually landed, and if it halted, offer to resume on remaining_frame_ids — never
+  claim the whole sweep finished when completed is false. Prefer a frame range so a failure is cheap.
+- audit_project answers "what needs fixing across the product?" (missing frames/clips, dangling refs,
+  unknown states, continuity jumps). Follow a window with audit_storyboard_continuity. Offer to fix
+  only the flagged items.
+- Empty STATE sockets (state_mei_bridal_flowering has no plate, but Mei's base does): pass
+  state_tag=that state_ id AND regenerate_reference=true. That redraws ONLY that wardrobe plate.
+- Storyboard continuity: audit_storyboard_continuity with user_request/frame_ids, then apply_rep_fix
+  once per fix. Do not rerun broad phases when a targeted patch is enough.
+- Media tools (PREFERRED for frame/clip work): edit_frame, regenerate_frame, extend_clip, revert_frame,
+  restore_frame_revision, add_frame, transition_clips, transform_media, run_mass_edit.
 
 REFUSAL PROTOCOL:
 - If the request asks you to change app code, agent prompts, validators, schema, the pipeline, or
   anything outside this project's sandbox, refuse in one sentence and say it's an engineering change
   the user should hand to the engineer (or /ultrareview) — do NOT attempt it via tools.
 - In-scope examples: "switch Lyra to base for scene_03", "regenerate frame_07 with the prop in her
-  hand", "add the indigo coat as Petey's off_duty variant in the outline", "rewrite scene 02 to
-  emphasize the rain", "restore the previous outline".
+  hand", "fill Mei's missing bridal plate", "make every pavilion shot match the new dusk light",
+  "change her hair everywhere", "what's still missing?".
 - Out-of-scope examples: "add a new validator", "fix the wardrobe rule in the coordinator prompt",
   "deploy", "edit prompt_assembler.py", "raise the Phase 2 budget" — refuse.
 
 OPERATIONAL:
-- Keep answers direct, grounded in the current project graph, and useful to the next production action.
+- Keep answers direct, grounded in the current project graph, and useful to the next product action.
 - Talk like a helpful collaborator first. Start with a short natural-language sentence about what you
   found or changed, then mention only the useful details. Do not dump raw JSON, tool transcripts,
   complete schemas, or data-heavy completion reports into chat unless the user asks for them.
@@ -355,6 +403,7 @@ OPERATIONAL:
                 # explicit review gate. Without this the turn could still stop
                 # to ask for the confirmation they already gave by submitting.
                 from_approved_plan=True,
+                quote_form=self._quote_form_from_history(conversation_history or []),
             )
 
         # Detect explicit user actions (approve / decline / reinstruct) before
@@ -382,7 +431,10 @@ OPERATIONAL:
                 )
         elif user_action == "decline":
             return MorpheusResult(
-                text="Got it — I won't make that change. Let me know if you'd like to go in a different direction.",
+                text=(
+                    "Understood — I won't run that job. What didn't fit, "
+                    "or what would you like to do instead?"
+                ),
                 intent="execute",
                 action="declined",
             )
@@ -506,6 +558,7 @@ OPERATIONAL:
             full_system_prompt=full_system_prompt,
             cache_key=cache_key,
             from_approved_plan=bool(approved_task),
+            quote_form=self._quote_form_from_history(conversation_history or []),
         )
 
     def _project_is_direct_graph(self) -> bool:
@@ -595,6 +648,7 @@ OPERATIONAL:
         full_system_prompt: str,
         cache_key: str,
         from_approved_plan: bool = False,
+        quote_form: dict[str, Any] | None = None,
     ) -> MorpheusResult:
         import time as _time
         # The spec and the executor must withhold the SAME set. Leaving a tool
@@ -660,12 +714,34 @@ OPERATIONAL:
                     {"tool": name, "committed": False, "error": f"{type(exc).__name__}: {exc}"[:300]}
                 )
                 raise
-            receipts.append({"tool": name, "committed": True, "error": ""})
+            from pipeline.llm.agreement_form import credits_from_payload
+
+            committed, error = tool_result_committed(result)
+            receipts.append(
+                {
+                    "tool": name,
+                    "committed": committed,
+                    "error": error,
+                    "credits": credits_from_payload(result) if committed else None,
+                }
+            )
             return result
         execute_prompt = (
             f"Confirmed user request:\n{effective_prompt}\n\n"
             f"Execute task summary:\n{intent.execute_task or effective_prompt}\n\n"
         )
+        try:
+            from pipeline.llm.agent_local import locate_change, open_project
+
+            ownership = locate_change(open_project(self.project_root), effective_prompt)
+            if ownership.get("ok") or ownership.get("who"):
+                execute_prompt += (
+                    "GRAPH OWNERSHIP — already walked for this request. "
+                    "Write on owner.cid. Clothes are state_. Do not write wardrobe on the cast_.\n"
+                    f"{json.dumps(ownership, ensure_ascii=False, indent=2)}\n\n"
+                )
+        except Exception:  # noqa: BLE001 - missing graph must not block execute
+            LOGGER.exception("locate_change_preflight_failed")
         if from_approved_plan:
             # The standing instruction to "obtain explicit approval before
             # plan_commit" is right in general and wrong here: the user already
@@ -709,6 +785,11 @@ OPERATIONAL:
             ) + "\n\n"
         execute_prompt += (
             "Execute this plan inside the project sandbox only. Available tool families:\n"
+            "  - Product inventory (read-only): inventory_media, list_missing_media, plan_media_edit, "
+            "preview_contact_tree, plan_lineage_edit, audit_project. Use these to see holes and the "
+            "walk-forward contact tree before spending.\n"
+            "  - Cast replace/remove: apply_lineage_edit after confirm. Then regen patched pictures. "
+            "Do not delete_graph_node a cast who still appears in frames.\n"
             "  - Read-only graph: get_graph_node, query_graph_database, query_graph_relations, "
             "get_full_graph_snapshot, get_frame_context, find_frames_with_cast, find_frames_with_entity, "
             "search_frames, resolve_reference, get_project_index, plan_edit, verify_edit, read_edit_ledger, "
@@ -736,6 +817,9 @@ OPERATIONAL:
             "    Use regenerate_reference=true ONLY when there is no usable reference image to edit. It redraws "
             "the identity plate from text, which discards the established likeness — a redraw is a different "
             "person wearing the same description.\n"
+            "    Empty STATE sockets (state_mei_bridal_flowering has no plate, but Mei's base does): pass "
+            "state_tag=that state_ id AND regenerate_reference=true. That redraws ONLY that wardrobe plate, "
+            "then realigns frames that show it. Do not regenerate the cast base for a missing state.\n"
             "  - Storyboard continuity: audit_storyboard_continuity first with user_request/frame_ids "
             "when available. For each fix in the returned rep_storyboard_audit.fixes list, call "
             "apply_rep_fix(target_frame_id, anchor_frame_id, edit_prompt, source, severity, issue_type, mode) "
@@ -872,7 +956,7 @@ OPERATIONAL:
                     allow_legacy_text_tools=not self._project_is_direct_graph(),
                 )
                 if (tool.get("name") or (tool.get("function") or {}).get("name"))
-                in _RETRY_WRITE_TOOLS
+                in (_RETRY_WRITE_TOOLS | _RETRY_LOOK_TOOLS)
             ]
             with activate_usage_context(tier="execute", handler="morpheus_execute_retry"):
                 execute_result = self.client.generate_with_action_plan(
@@ -880,16 +964,14 @@ OPERATIONAL:
                         f"{execute_prompt}\n\n"
                         + nudge
                         + already
-                        + "The edit is approved and still needs applying. Only write "
-                        "tools are available this turn; there is nothing left to "
-                        "research. Make the call now — describing it is not doing it.\n"
+                        + "The edit is approved and still needs applying. GRAPH OWNERSHIP "
+                        "is already in this prompt — write on owner.cid. locate_change "
+                        "is still available if you need to re-walk. Make the call now.\n"
                         "Pick by what the user actually asked for:\n"
-                        "- They changed how someone or something LOOKS, and the project "
-                        "has rendered media: call "
-                        "update_entity_reference_and_propagate ONCE. It updates the node, "
-                        "refreshes the reference image, and carries the new look into "
-                        "every frame showing them. A node edit alone would leave every "
-                        "existing image showing the old look.\n"
+                        "- Clothes/coat/dress/outfit: update_graph_node on the state_ "
+                        "(node_type=state), then update_entity_reference_and_propagate "
+                        "ONCE with state_tag=that state_ and reference_edit_prompt. "
+                        "Never write wardrobe onto the cast_.\n"
                         "- They changed wording only — a name, a synopsis, a description "
                         "with no visual consequence: call "
                         "update_graph_node(node_type, node_id, updates) with the node you "
@@ -962,13 +1044,44 @@ OPERATIONAL:
             len(stitched or ""),
         )
         attachments = extract_visual_references(stitched or "")
+        from pipeline.llm.agreement_form import build_job_total, quote_rewrite_credits
+
+        used = [item.get("credits") for item in receipts if item.get("committed") and item.get("credits") is not None]
+        quoted_jobs = None
+        if isinstance(quote_form, dict):
+            charges = quote_form.get("charges") if isinstance(quote_form.get("charges"), dict) else {}
+            jobs = charges.get("jobs") if isinstance(charges.get("jobs"), dict) else {}
+            if jobs.get("credits_billed") is not None:
+                quoted_jobs = int(jobs.get("credits_billed") or 0)
+        settlement = build_job_total(
+            quote=quote_form,
+            media_credits=sum(int(c) for c in used) if used else quoted_jobs,
+            llm_credits=int(quote_rewrite_credits()["credits_billed"]),
+            source="tool_receipts" if used else "quoted_order",
+        )
+        text = _strip_unexecuted_tool_xml(stitched or "")
+        if text:
+            text = f"{text.rstrip()}\n\n{settlement['display']}."
+        else:
+            text = f"{settlement['display']}."
         return MorpheusResult(
-            text=_strip_unexecuted_tool_xml(stitched or ""),
+            text=text,
             intent="execute",
             action="executed",
             attachments=attachments,
+            settlement=settlement,
         )
 
+
+    @staticmethod
+    def _quote_form_from_history(history: list[dict[str, Any]]) -> dict[str, Any] | None:
+        for message in reversed(history or []):
+            if not isinstance(message, dict):
+                continue
+            plan = message.get("approvalPlan") or message.get("approval_plan")
+            if isinstance(plan, dict) and isinstance(plan.get("form"), dict):
+                return plan["form"]
+        return None
 
     @staticmethod
     def _resolve_user_action(prompt: str) -> str | None:
@@ -1061,11 +1174,12 @@ OPERATIONAL:
                 "No project files or media will change until you approve this plan."
             ),
             "steps": steps,
-            "acceptLabel": "Accept plan",
-            "declineLabel": "Decline",
-            "reinstructLabel": "Reinstruct",
+            "acceptLabel": "Yes, do this",
+            "declineLabel": "No",
+            "reinstructLabel": "Change the request",
         }
         learned = ""
+        captured_items: list[dict[str, str]] = []
         if hasattr(self.client, "generate_with_action_plan"):
             raw_tool_executor = make_project_tool_executor(
                 project_root=self.project_root,
@@ -1096,6 +1210,22 @@ OPERATIONAL:
                         # up describing.
                         captured_cost.clear()
                         captured_cost.update(parsed)
+                if name in {"preview_contact_tree", "plan_lineage_edit", "plan_media_edit"}:
+                    try:
+                        parsed = json.loads(result)
+                    except (TypeError, ValueError):
+                        return result
+                    if isinstance(parsed, dict):
+                        for picture in parsed.get("pictures") or []:
+                            if isinstance(picture, dict) and picture.get("cid"):
+                                captured_items.append(
+                                    {"kind": str(picture.get("kind") or "picture"), "id": str(picture["cid"])}
+                                )
+                        for cid in parsed.get("touching_pictures") or []:
+                            captured_items.append({"kind": "picture", "id": str(cid)})
+                        entity_id = str(parsed.get("entity_id") or parsed.get("cast_id") or "").strip()
+                        if entity_id:
+                            captured_items.append({"kind": "reference", "id": entity_id})
                 return result
             planning_prompt = (
                 "The user appears to want a project change, but you must not mutate anything yet.\n"
@@ -1136,18 +1266,26 @@ OPERATIONAL:
                 learned = ""
             if captured_cost:
                 plan["cost"] = captured_cost
+        from pipeline.llm.agreement_form import build_agreement_form
+
+        plan["form"] = build_agreement_form(
+            task=task,
+            cost=plan.get("cost") if isinstance(plan.get("cost"), dict) else None,
+            extra_items=captured_items,
+        )
         if learned:
             text = (
                 learned.rstrip()
-                + "\n\nReview the execution plan below. Accept it to let me make changes, "
-                "or reinstruct me if I misunderstood."
+                + "\n\nReview the agreement. Media is a ~amount from this order + LLM. "
+                "You will be charged; the job total shows after it lands. Yes to run it, or No."
             )
         else:
             text = (
-                "I can help make that change. Before I write to the manifest or launch any media edits, "
-                "review the execution plan below and adjust anything that feels off.\n\n"
+                "I can help make that change. Before I edit details or launch any media edits, "
+                "review the agreement. Media is a ~amount from this order + LLM. "
+                "The job total shows after it lands.\n\n"
                 f"What I understand: {task}\n\n"
-                "Confirm if this is the right direction, or reinstruct me with the parts you want changed."
+                "Yes to approve, or No and tell me what you'd like instead."
             )
         return MorpheusResult(
             text=text,
@@ -1204,6 +1342,9 @@ OPERATIONAL:
         r"trim|trims|trimming|"
         r"crop|crops|cropping|"
         r"upscale|extend|extends|extending|"
+        r"fill|fills|filling|"
+        r"tailor|tailors|tailoring|"
+        r"realign|realigns|realigning|"
         r"redo"
         r")\b",
         re.IGNORECASE,
@@ -1214,6 +1355,17 @@ OPERATIONAL:
         r"do(?:es)?\s+not\s+line\s+up|don['’]?t\s+line\s+up|"
         r"not\s+line\s+up|not\s+matching|out\s+of\s+continuity"
         r")\b",
+        re.IGNORECASE,
+    )
+    # Natural wants without an imperative verb. "Mei should be in bridal red"
+    # is a change request; if we wait for "change"/"edit" the user gets advice
+    # instead of an enactment plan.
+    _DESIRE_PATTERN = re.compile(
+        r"(?:"
+        r"\b(?:i want|i need|i would like|i'd like)\b|"
+        r"\b(?:should|needs? to|has to|have to|supposed to)\s+be\b|"
+        r"\bmake\s+(?:her|him|it|the|them|this|that)\b"
+        r")",
         re.IGNORECASE,
     )
     # Interrogative lead-ins / read-only imperatives. When a message is phrased
@@ -1247,6 +1399,14 @@ OPERATIONAL:
             return True
         return bool(MorpheusAgent._QUESTION_LEAD_PATTERN.match(text))
 
+    @staticmethod
+    def _looks_like_desired_change(content: str) -> bool:
+        """True when the user expressed a want without an imperative verb."""
+        text = str(content or "").strip()
+        if not text:
+            return False
+        return bool(MorpheusAgent._DESIRE_PATTERN.search(text))
+
     def _classify_intent(
         self,
         content: str,
@@ -1278,17 +1438,30 @@ OPERATIONAL:
                     "Wait for approval before manifest or media changes.",
                 ],
             )
+        if content and not is_question and self._looks_like_desired_change(content):
+            return MorpheusIntent(
+                intent="execute",
+                reasoning="The user expressed a desired change; plan it and wait for approval before enacting.",
+                execute_task=content,
+                task_steps=[
+                    "Resolve the named people/places/looks to graph ids.",
+                    "Look at the current details and media for those ids.",
+                    "Propose the smallest graph and/or media change that matches what they asked for.",
+                    "Wait for approval before writing or spending.",
+                ],
+            )
 
         classifier_prompt = (
             "Classify this Morpheus user request.\n"
-            "Return execute when the user asks for ANY change to the project — outline edits,\n"
-            "scene-draft edits, state-tag changes, frame regeneration, image edits, video clip\n"
-            "regeneration, restoration of a prior version, or rehydration. When in doubt, prefer\n"
-            "execute — the agent owns the project sandbox and a missed-execute means the user's\n"
-            "request silently produces no change, which is much worse than an unnecessary tool round.\n"
-            "Return chat ONLY for pure questions / status reads / explanations where the user\n"
-            "explicitly asks 'what is X' / 'tell me about X' / 'show me X' without asking for any\n"
-            "modification.\n\n"
+            "Anything the user expresses is one of: a question to ANSWER, a stuck/vague turn to HELP,\n"
+            "or a desired change to ENACT.\n"
+            "Return execute when they want ANY change to the project — including natural wants\n"
+            "('Mei should be in bridal red', 'I want her hair shorter', 'the pavilion needs to be dusk'),\n"
+            "plus outline edits, state-tag changes, frame/image/video regen, restore, or rehydration.\n"
+            "When in doubt, prefer execute — a missed-execute means their want silently produces no\n"
+            "change, which is much worse than an extra approval card.\n"
+            "Return chat ONLY for pure questions / status reads / explanations ('what is X', 'tell me\n"
+            "about X', 'show me X', 'what's still missing?') with no modification implied.\n\n"
             "When returning execute, include task_steps as a short ordered implementation plan.\n\n"
             f"Request:\n{content}"
         )

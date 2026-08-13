@@ -678,6 +678,7 @@ export interface AgentMessage {
   focusTargets?: AgentFocusItem[];
   attachments?: AgentMessageAttachment[];
   approvalPlan?: AgentApprovalPlan;
+  settlement?: AgentJobTotal;
 }
 
 export interface AgentApprovalPlan {
@@ -696,6 +697,58 @@ export interface AgentApprovalPlan {
    * card then says so rather than implying the edit is free.
    */
   cost?: AgentEditCost;
+  /** Jobs vs LLM-rewrite split + expandable items. */
+  form?: AgentAgreementForm;
+}
+
+export interface AgentAgreementItem {
+  kind: string;
+  id: string;
+}
+
+export interface AgentAgreementCharge {
+  kind?: string;
+  label: string;
+  count?: number;
+  credits_billed?: number;
+  estimate?: boolean;
+  will_be_charged?: boolean;
+  display?: string;
+  order?: string;
+  counts?: Record<string, number>;
+  note?: string;
+  lines?: Array<{
+    stage?: string;
+    label?: string;
+    count?: number;
+    credits_billed?: number;
+  }>;
+}
+
+export interface AgentAgreementForm {
+  kind?: 'morpheus_agreement_form' | string;
+  phase?: 'quote' | 'actual' | string;
+  title?: string;
+  agreement?: string;
+  task?: string;
+  items?: AgentAgreementItem[];
+  charges?: {
+    jobs?: AgentAgreementCharge;
+    rewrites?: AgentAgreementCharge;
+    display_total?: string;
+    total_credits_billed?: number;
+  };
+}
+
+export interface AgentJobTotal {
+  kind?: 'morpheus_job_total' | string;
+  phase?: 'actual' | string;
+  media_credits?: number;
+  llm_credits?: number;
+  job_total?: number;
+  order?: string;
+  source?: string;
+  display?: string;
 }
 
 export interface AgentEditCost {

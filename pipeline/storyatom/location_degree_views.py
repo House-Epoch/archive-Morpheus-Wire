@@ -134,6 +134,32 @@ def degree_view_specs(cells: Sequence[tuple[str, str]]) -> tuple[LocationViewSpe
     return tuple(specs)
 
 
+def location_tour_grid_jobs(location: Any, *, is_sublocation: bool) -> list[tuple[str, str]]:
+    """Which 2×3 tours to draw: interior, exterior, or both.
+
+    Radial bags are the interior wrap; orbital bags are the exterior wrap.
+    A place that authored both used to get only one job, so half the tour
+    never drew. Roots without children still need a single tour so they are
+    not just a 16:9 still.
+    """
+    views = list(getattr(location, "camera_views", None) or [])
+    has_rad = any(str(getattr(view, "view_id", "") or "").startswith("rad_") for view in views)
+    has_orb = any(str(getattr(view, "view_id", "") or "").startswith("orb_") for view in views)
+    jobs: list[tuple[str, str]] = []
+    if has_rad:
+        jobs.append(("interior", "interior"))
+    if has_orb:
+        jobs.append(("exterior", "exterior"))
+    if jobs:
+        return jobs
+    space = str(getattr(location, "space_kind", "") or "").strip().lower()
+    if space not in {"interior", "exterior"}:
+        space = "interior" if is_sublocation else "spatial_tour_2x3"
+    if not is_sublocation and space == "interior":
+        space = "spatial_tour_2x3"
+    return [("", space)]
+
+
 def camera_views_from_degree_bags(
     *,
     location_id: str,

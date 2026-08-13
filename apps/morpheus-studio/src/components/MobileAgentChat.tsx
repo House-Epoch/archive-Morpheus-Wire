@@ -1,9 +1,10 @@
 import { useState, useRef, useEffect } from 'react';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
-import { Check, Film, PanelLeft, Pencil, RefreshCw, RotateCcw, XCircle } from 'lucide-react';
+import { Check, Film, PanelLeft, Pencil, RefreshCw } from 'lucide-react';
 import type { AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
+import { MorpheusAgreementForm } from './MorpheusAgreementForm';
 import { useCheckpointActions, type CheckpointAction } from '../hooks/useCheckpointActions';
 import { gateLabelForScopes } from '../lib/pipelineDisplay';
 import { useChatFocusSync } from '../hooks/useChatFocusSync';
@@ -38,6 +39,7 @@ export function MobileAgentChat() {
 
   const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
+  const [agreementOpenId, setAgreementOpenId] = useState<string | null>(null);
   const wireMode = 'suggest' as const;
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -238,15 +240,26 @@ export function MobileAgentChat() {
     );
   };
 
-  const handleApprovalAction = (action: 'accept' | 'decline' | 'reinstruct', message: AgentMessage) => {
+  const pendingAgreement = [...messages]
+    .reverse()
+    .find((message) => message.role === 'agent' && message.approvalPlan);
+
+  useEffect(() => {
+    if (pendingAgreement?.id) {
+      setAgreementOpenId(pendingAgreement.id);
+    }
+  }, [pendingAgreement?.id]);
+
+  const handleApprovalAction = (action: 'accept' | 'decline' | 'reinstruct', message: AgentMessage, reason = '') => {
     const plan = message.approvalPlan;
     if (!plan) return;
+    setAgreementOpenId(null);
     if (action === 'accept') {
       void handleSend('yes do it');
       return;
     }
     if (action === 'decline') {
-      void handleSend('Decline this plan. Do not make changes.');
+      void handleSend(reason.trim() || 'decline');
       return;
     }
     setInputValue(`Revise the plan: ${plan.task || ''}`.trim() + ' ');
@@ -256,70 +269,20 @@ export function MobileAgentChat() {
   const renderApprovalPlan = (message: AgentMessage) => {
     const plan = message.approvalPlan;
     if (!plan) return null;
-    const steps = Array.isArray(plan.steps) ? plan.steps.filter(Boolean).slice(0, 6) : [];
+    const preview = plan.form?.charges?.display_total
+      || (typeof plan.cost?.credits_billed === 'number' ? `~${plan.cost.credits_billed} credits + LLM` : '~media + LLM');
     return (
       <div className="morpheus-approval-card morpheus-approval-card-mobile">
-        <div className="morpheus-approval-kicker">Approval required</div>
-        <div className="morpheus-approval-title">{plan.title || 'Review execution plan'}</div>
-        {plan.summary && <p className="morpheus-approval-summary">{plan.summary}</p>}
-        <div className="morpheus-approval-task">{plan.task}</div>
-        {/* Same computed price as the desktop card — a mobile approval must
-            not be the cheap-looking one. */}
-        {plan.cost ? (
-          <div className="morpheus-approval-cost">
-            <span className="morpheus-approval-cost-amount">
-              {typeof (plan.cost.credits_billed ?? plan.cost.credits_exact) === 'number'
-                ? `${plan.cost.credits_billed ?? plan.cost.credits_exact} credits`
-                : 'Price unavailable'}
-            </span>
-            {(plan.cost.affected?.frames?.length || 0) > 0 && (
-              <span className="morpheus-approval-cost-scope">
-                for {plan.cost.affected?.frames?.length} frame
-                {(plan.cost.affected?.frames?.length || 0) === 1 ? '' : 's'}
-              </span>
-            )}
-          </div>
-        ) : (
-          <div className="morpheus-approval-cost is-unpriced">
-            <span className="morpheus-approval-cost-note">
-              No price yet — Morpheus could not resolve which items this affects.
-            </span>
-          </div>
-        )}
-        {steps.length > 0 && (
-          <ol className="morpheus-approval-steps">
-            {steps.map((step, index) => (
-              <li key={`${message.id}-step-${index}`}>{step}</li>
-            ))}
-          </ol>
-        )}
+        <div className="morpheus-approval-kicker">Will be charged</div>
+        <div className="morpheus-approval-title">{preview}</div>
         <div className="morpheus-approval-actions">
           <button
             type="button"
             className="morpheus-approval-action accept"
-            onClick={() => handleApprovalAction('accept', message)}
+            onClick={() => setAgreementOpenId(message.id)}
             disabled={isTyping}
           >
-            <Check size={14} />
-            {plan.acceptLabel || 'Accept plan'}
-          </button>
-          <button
-            type="button"
-            className="morpheus-approval-action decline"
-            onClick={() => handleApprovalAction('decline', message)}
-            disabled={isTyping}
-          >
-            <XCircle size={14} />
-            {plan.declineLabel || 'Decline'}
-          </button>
-          <button
-            type="button"
-            className="morpheus-approval-action reinstruct"
-            onClick={() => handleApprovalAction('reinstruct', message)}
-            disabled={isTyping}
-          >
-            <RotateCcw size={14} />
-            {plan.reinstructLabel || 'Reinstruct'}
+            Open request form
           </button>
         </div>
       </div>
@@ -446,6 +409,9 @@ export function MobileAgentChat() {
               </div>
               {message.role === 'agent' && <ChatVisualAttachments attachments={message.attachments} />}
               {message.role === 'agent' && renderApprovalPlan(message)}
+              {message.role === 'agent' && message.settlement?.display && (
+                <div className="morpheus-job-total">{message.settlement.display}</div>
+              )}
               <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
                 {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>
@@ -530,7 +496,7 @@ export function MobileAgentChat() {
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDownCapture={handleComposerKeyDown}
-            placeholder={activeCheckpoint ? 'Ask for a change before you approve…' : 'Ask for a change…'}
+            placeholder={activeCheckpoint ? 'What should we change before you approve — a look, a plate, or a sweep?' : 'What should we change — a look, a plate, or a sweep?'}
             rows={1}
             disabled={isTyping || Boolean(checkpointAction)}
             style={{
@@ -576,6 +542,16 @@ export function MobileAgentChat() {
             : 'Tip: long-press anything on the Project tab, then say what you want done with it.'}
         </p>
       </div>
+      )}
+      {pendingAgreement?.approvalPlan && (
+        <MorpheusAgreementForm
+          plan={pendingAgreement.approvalPlan}
+          open={agreementOpenId === pendingAgreement.id}
+          disabled={isTyping}
+          onClose={() => setAgreementOpenId(null)}
+          onAccept={() => handleApprovalAction('accept', pendingAgreement)}
+          onDecline={(reason) => handleApprovalAction('decline', pendingAgreement, reason)}
+        />
       )}
     </div>
   );

@@ -353,10 +353,13 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
     }
     case 'script':
     case 'cut':
-      // The cut phase writes the same scene and beat containers beats does —
-      // a movement becomes a scene, a montage run becomes a beat — so the
-      // authored text is the same signal for both.
-      return Boolean((ctx.scriptText ?? '').trim());
+      // Film: beats. Comic: page-ordered panels stuffed into the beats
+      // section. Either cards or authored script text means the tab has work.
+      return Boolean((ctx.scriptText ?? '').trim()) || Boolean(
+        ctx.skeletonPlan?.outlineSections?.some((section) =>
+          section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
+        ),
+      );
     case 'cast':
       return ctx.cast.length > 0;
     case 'locations':
