@@ -969,6 +969,41 @@ def attach_entity_image(
     return updated
 
 
+def resolve_story_atom_state_upload(
+    project_dir: Path,
+    entity_type: str,
+    entity_id: str,
+    state_tag: str,
+) -> tuple[str, str] | None:
+    """Resolve a state tag against a Story Atom graph.
+
+    The new cast card addresses states as ``state_*`` cids, optionally
+    prefixed with ``age_*:`` for the v5 resolver. SA nodes are the bare cid.
+    """
+    from media.paths import cast_state_variant_rel
+    from pipeline.storyatom.graph_handle import open_story_atom_graph
+    from web.workspace_graph_v5 import _split_state_tag
+
+    story_atom = open_story_atom_graph(project_dir)
+    if not story_atom.ready:
+        return None
+    age_part, state_part = _split_state_tag(state_tag)
+    cid = state_part or str(state_tag or "").strip()
+    node = story_atom.node(cid) if cid else None
+    if node is None and str(state_tag or "").strip():
+        node = story_atom.node(str(state_tag).strip())
+        cid = str(state_tag).strip()
+    if node is None or not cid:
+        return None
+    label = str(node.get("name") or node.get("label") or cid).strip() or cid
+    if entity_type == "cast":
+        age_id = age_part or str(node.get("age_id") or "").strip()
+        return cast_state_variant_rel(entity_id, state_id=cid, age_id=age_id), label
+    if entity_type == "prop":
+        return f"props/variants/{entity_id}_{cid}.png", label
+    return None
+
+
 def attach_entity_state_image(
     project_dir: Path,
     entity_type: str,
@@ -995,11 +1030,18 @@ def attach_entity_state_image(
 
     story_atom = open_story_atom_graph(project_dir)
     if story_atom.ready:
-        node = story_atom.node(state_tag)
+        from web.workspace_graph_v5 import _split_state_tag
+
+        lookup = str(state_tag or "").strip()
+        node = story_atom.node(lookup)
+        if node is None:
+            _age, state_part = _split_state_tag(lookup)
+            lookup = state_part or lookup
+            node = story_atom.node(lookup)
         if node is None:
             raise KeyError(f"{entity_type}:{entity_id}:{state_tag}")
         story_atom.stamp_image(
-            state_tag,
+            lookup,
             image_artifact_id=rel_path,
             status="user_uploaded" if is_user_upload else "complete",
             kind={"cast": "cast_state", "location": "location_state", "prop": "prop_state"}.get(

@@ -1,37 +1,20 @@
-// First step of every reference upload: accept a 4.5K still, keep a 2K one.
+// First step of every reference upload: keep a 2K still.
 //
-// Operators shoot at phone/camera resolution. Downstream plates, identity
-// lock, and the 10 MiB body cap do not want that. Anything longer than
-// 2048px on an edge is scaled to fit before the file leaves the browser.
-// Anything longer than 4500px is refused — that is the advertised input
-// ceiling, not a second size we try to ship.
+// Operators shoot at phone/camera resolution (often 8K). Downstream plates,
+// identity lock, and the 10 MiB body cap do not want that. Anything longer
+// than 2048px on an edge is scaled to fit before the file leaves the browser.
+// There is no refuse ceiling — a large still is resized, never blocked.
 
-export const UPLOAD_INPUT_MAX_EDGE = 4500;
 export const UPLOAD_HANDLE_MAX_EDGE = 2048;
-
-export class ImageUploadTooLargeError extends Error {
-  readonly width: number;
-  readonly height: number;
-
-  constructor(width: number, height: number) {
-    super(
-      `Images can be up to ${UPLOAD_INPUT_MAX_EDGE}px on the long edge. This one is ${width}×${height}.`,
-    );
-    this.name = 'ImageUploadTooLargeError';
-    this.width = width;
-    this.height = height;
-  }
-}
 
 export function scaledUploadSize(
   width: number,
   height: number,
-): { width: number; height: number } | 'too-large' | 'unchanged' {
+): { width: number; height: number } | 'unchanged' {
   const w = Math.max(0, Math.round(width));
   const h = Math.max(0, Math.round(height));
   if (w <= 0 || h <= 0) return 'unchanged';
   const longEdge = Math.max(w, h);
-  if (longEdge > UPLOAD_INPUT_MAX_EDGE) return 'too-large';
   if (longEdge <= UPLOAD_HANDLE_MAX_EDGE) return 'unchanged';
   const scale = UPLOAD_HANDLE_MAX_EDGE / longEdge;
   return {
@@ -66,8 +49,8 @@ async function loadBitmap(file: File): Promise<ImageBitmap> {
 /**
  * Return a file the rest of the upload path can handle.
  *
- * Non-images pass through. Images above 4.5K throw. Images above 2K are
- * redrawn to fit 2048 on the long edge and returned as a PNG File.
+ * Non-images pass through. Images above 2K are redrawn to fit 2048 on the
+ * long edge and returned as a PNG File. Larger stills are never refused.
  */
 export async function prepareImageUpload(file: File): Promise<File> {
   if (!isImageFile(file)) return file;
@@ -76,15 +59,11 @@ export async function prepareImageUpload(file: File): Promise<File> {
   try {
     bitmap = await loadBitmap(file);
   } catch (error) {
-    if (error instanceof ImageUploadTooLargeError) throw error;
     throw new Error(error instanceof Error ? error.message : 'Could not read that image.');
   }
 
   try {
     const plan = scaledUploadSize(bitmap.width, bitmap.height);
-    if (plan === 'too-large') {
-      throw new ImageUploadTooLargeError(bitmap.width, bitmap.height);
-    }
     if (plan === 'unchanged') return file;
 
     const canvas = document.createElement('canvas');

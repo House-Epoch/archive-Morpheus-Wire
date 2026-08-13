@@ -3,13 +3,10 @@ from __future__ import annotations
 from io import BytesIO
 from pathlib import Path
 
-import pytest
-from fastapi import HTTPException
 from PIL import Image
 
 from web.sidecar_upload_helpers import (
     UPLOAD_HANDLE_MAX_EDGE,
-    UPLOAD_INPUT_MAX_EDGE,
     normalize_uploaded_image,
     save_cover_upload_as_png,
     save_entity_upload_as_png,
@@ -37,12 +34,9 @@ def test_normalize_accepts_4500_and_scales_it() -> None:
     assert image.size == (UPLOAD_HANDLE_MAX_EDGE, 1365)
 
 
-def test_normalize_refuses_longer_than_4500() -> None:
-    with pytest.raises(HTTPException) as raised:
-        normalize_uploaded_image(_png_bytes(UPLOAD_INPUT_MAX_EDGE + 1, 2000))
-    assert raised.value.status_code == 415
-    assert "4500" in str(raised.value.detail)
-    assert "4501" in str(raised.value.detail)
+def test_normalize_scales_an_8k_still_instead_of_refusing_it() -> None:
+    image = normalize_uploaded_image(_png_bytes(8000, 2000))
+    assert image.size == (UPLOAD_HANDLE_MAX_EDGE, 512)
 
 
 def test_entity_upload_writes_downsized_png(tmp_path: Path) -> None:

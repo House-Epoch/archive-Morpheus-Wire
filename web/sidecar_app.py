@@ -1245,8 +1245,14 @@ def _resolve_entity_state_upload(
     entity_id: str,
     state_tag: str,
 ) -> tuple[str, str] | None:
+    from web.workspace_graph import resolve_story_atom_state_upload
     from web.workspace_graph_v5 import resolve_direct_entity_state_upload
 
+    story_atom = resolve_story_atom_state_upload(
+        project_dir, entity_type, entity_id, state_tag
+    )
+    if story_atom is not None:
+        return story_atom
     return resolve_direct_entity_state_upload(project_dir, entity_type, entity_id, state_tag)
 
 

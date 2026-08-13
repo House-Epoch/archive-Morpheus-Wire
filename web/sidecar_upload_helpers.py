@@ -19,10 +19,9 @@ from web.workspace_assets import entity_upload_path
 
 _ENTITY_UPLOAD_IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
 
-# Input ceiling / handle size for reference uploads. A 4.5K still is allowed
-# in; anything longer than 2K is scaled to fit before it is written. These
-# match apps/morpheus-studio/src/lib/prepareImageUpload.ts.
-UPLOAD_INPUT_MAX_EDGE = 4500
+# Handle size for reference uploads. Anything longer than 2K is scaled to
+# fit before it is written. Matches prepareImageUpload.ts — a large still
+# is resized, never refused.
 UPLOAD_HANDLE_MAX_EDGE = 2048
 
 
@@ -93,11 +92,11 @@ def remove_stale_entity_image_files(
 
 
 def normalize_uploaded_image(raw_bytes: bytes) -> Image.Image:
-    """Decode an upload, refuse >4.5K, and downsize anything above 2K.
+    """Decode an upload and downsize anything above 2K.
 
     This is the first handling step. The browser usually already did the
     same resize; we do it again so a direct API call cannot sneak a 4K
-    plate into the rest of the pipeline.
+    plate into the rest of the pipeline. There is no refuse ceiling.
     """
     try:
         with Image.open(BytesIO(raw_bytes)) as source:
@@ -119,14 +118,6 @@ def normalize_uploaded_image(raw_bytes: bytes) -> Image.Image:
 
     width, height = image.size
     long_edge = max(width, height)
-    if long_edge > UPLOAD_INPUT_MAX_EDGE:
-        raise HTTPException(
-            status_code=415,
-            detail=(
-                f"Images can be up to {UPLOAD_INPUT_MAX_EDGE}px on the long edge. "
-                f"This one is {width}×{height}."
-            ),
-        )
     if long_edge > UPLOAD_HANDLE_MAX_EDGE:
         scale = UPLOAD_HANDLE_MAX_EDGE / float(long_edge)
         image = image.resize(

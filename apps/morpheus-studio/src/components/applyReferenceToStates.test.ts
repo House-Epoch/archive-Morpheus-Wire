@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CastStateVariant, Entity } from '../types';
-import { ageBaseCandidates, branchApplyCandidates, variantLabel } from './applyReferenceToStates';
+import { ageBaseCandidates, applyStateTag, branchApplyCandidates, variantLabel } from './applyReferenceToStates';
 
 function variant(
   tag: string,
@@ -54,12 +54,41 @@ describe('branchApplyCandidates', () => {
     expect(byTag['age_old:ruined']).toBe(false);
   });
 
-  it('offers the first branch for a base-portrait drop with no state of its own', () => {
-    const candidates = branchApplyCandidates([...OLD_BRANCH, ...YOUNG_BRANCH], null);
+  it('offers every state on an identity-base drop so Select all can fill the card', () => {
+    const candidates = branchApplyCandidates([...OLD_BRANCH, ...YOUNG_BRANCH], null, 'base');
     expect(candidates.map((item) => item.tag)).toEqual([
       'age_old:on_duty',
       'age_old:storm',
       'age_old:ruined',
+      'age_young:cadet',
+      'age_young:first_flight',
+    ]);
+  });
+
+  it('rewrites new-card state ids into age:state tags the resolver can find', () => {
+    const live = [
+      variant('state_lyra_party', 'age_lyra_adult'),
+      variant('state_lyra_walk', 'age_lyra_adult'),
+    ];
+    expect(branchApplyCandidates(live, null, 'base').map((item) => item.tag)).toEqual([
+      'age_lyra_adult:state_lyra_party',
+      'age_lyra_adult:state_lyra_walk',
+    ]);
+    expect(applyStateTag('state_lyra_party', 'age_lyra_adult')).toBe(
+      'age_lyra_adult:state_lyra_party',
+    );
+    expect(applyStateTag('age_old:storm', 'age_old')).toBe('age_old:storm');
+  });
+
+  it('offers only the current age page when the drop is an age portrait', () => {
+    const candidates = branchApplyCandidates(
+      [...OLD_BRANCH, ...YOUNG_BRANCH],
+      null,
+      'age_young',
+    );
+    expect(candidates.map((item) => item.tag)).toEqual([
+      'age_young:cadet',
+      'age_young:first_flight',
     ]);
   });
 
