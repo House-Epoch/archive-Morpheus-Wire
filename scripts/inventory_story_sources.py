@@ -187,10 +187,16 @@ def _classify(names: list[str]) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--limit", type=int, default=100)
-    parser.add_argument("--owner-email", default="")
+    parser.add_argument(
+        "--owner-email",
+        default="thrivingnik@gmail.com",
+        help="Only this owner's projects (test proof bed). Pass empty to refuse.",
+    )
     args = parser.parse_args()
 
     _load_dotenv()
+    if not str(args.owner_email or "").strip():
+        raise SystemExit("owner-email is required — live inventory is scoped to the test proof bed")
     url, key = _credentials()
     headers = _headers(key)
     with httpx.Client() as client:

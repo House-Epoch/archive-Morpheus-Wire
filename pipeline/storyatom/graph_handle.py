@@ -259,6 +259,14 @@ class StoryAtomGraph:
             return bool(self.pages()) and bool(self.panels())
         if scope == "trailer":
             return bool(self.nodes("cut_"))
+        if scope == "short-film":
+            # Live 2026-08-12: short_story_test packaged 6 scenes + 15 chr +
+            # 40 mov + 54 dlg and zero beat_ nodes. Requiring beat_ made
+            # script_generation fail its gate after Story Atom succeeded.
+            # ``project_scope`` returns Story Atom vocabulary (short-film).
+            return bool(self.scenes()) and (
+                bool(self.beats()) or bool(self.nodes("chr_"))
+            )
         return bool(self.beats())
 
     def stage4_packaged(self) -> bool:

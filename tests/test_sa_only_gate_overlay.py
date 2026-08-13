@@ -42,6 +42,31 @@ def test_sa_ready_assigns_beats_compiled_from_story_atom(tmp_path: Path) -> None
     assert facts["beats_compiled"] is True
 
 
+def test_short_film_stage3_uses_scenes_and_chronicle(tmp_path: Path) -> None:
+    sandbox = tmp_path / "story_atom" / "proj" / "graph"
+    sandbox.mkdir(parents=True)
+    (sandbox / "project_graph.json").write_text(
+        json.dumps(
+            {
+                "nodes": [
+                    {"cid": "scene_0001", "type": "scene"},
+                    {"cid": "chr_0001", "type": "chr", "fields": {"line": "The ship sinks"}},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    onboard = tmp_path / "source_files"
+    onboard.mkdir()
+    (onboard / "onboarding_config.json").write_text(
+        json.dumps({"projectScope": "short_story"}),
+        encoding="utf-8",
+    )
+    facts = {"beats_compiled": False, "frames_rendered": False}
+    _overlay_storyatom_facts(facts, tmp_path)
+    assert facts["beats_compiled"] is True
+
+
 def test_sa_ready_does_not_keep_a_false_v5_beats_compiled(tmp_path: Path) -> None:
     _sa_sandbox(tmp_path, beats=False)
     facts = {"beats_compiled": True, "frames_rendered": False}
