@@ -139,9 +139,13 @@ def _cover_node_map(sa_graph: dict[str, Any]) -> dict[str, dict[str, Any]]:
     nodes: dict[str, dict[str, Any]] = {}
     for prefix in (
         "nar_",
+        "arc_",
+        "ke_",
+        "cfl_",
+        "thm_",
+        "dlg_",
         "chr_",
         "evt_",
-        "ke_",
         "scene_",
         "page_",
         "panel_",
@@ -154,6 +158,7 @@ def _cover_node_map(sa_graph: dict[str, Any]) -> dict[str, dict[str, Any]]:
         "loc_",
         "subloc_",
         "prop_",
+        "state_",
     ):
         for node in _nodes_by_prefix(sa_graph, prefix):
             cid = str(node.get("cid") or node.get("id") or "").strip()
@@ -162,12 +167,29 @@ def _cover_node_map(sa_graph: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return nodes
 
 
-def entities_edged_to_narrative(sa_graph: dict[str, Any], narrative_id: str) -> set[str]:
-    """Every cast/crowd/location/prop this ``nar_`` actually touches.
+def _node_cites_thread(node: dict[str, Any], target: str) -> bool:
+    cited = _cover_id_list(node.get("narratives"))
+    cited.extend(_cover_id_list(node.get("narrative_edges")))
+    cited.extend(_cover_id_list(node.get("arcs")))
+    if target in cited:
+        return True
+    for edge in node.get("edges") or []:
+        if not isinstance(edge, dict):
+            continue
+        to = str(edge.get("to") or "").strip()
+        kind = str(edge.get("type") or "").strip().lower()
+        if to == target and kind in {"", "belongs_to", "views", "serves", "of"}:
+            return True
+    return False
 
-    Edges are the SA bags, not a second cover schema: principals on the
-    narrative, participants/location on its events, and any picture or
-    container that names the same ``nar_``.
+
+def entities_edged_to_narrative(sa_graph: dict[str, Any], narrative_id: str) -> set[str]:
+    """Cast/crowd/location/prop this ``nar_`` / ``arc_`` actually edges.
+
+    ``nar_.events[]`` are source coordinate ranges, not ``chr_`` ids. The
+    associated plates come from principals, from ``ke_`` / ``cfl_`` that
+    belong to the thread, from an arc's ``cast_id`` / ``states_crossed``,
+    and from any picture that names the same thread.
     """
     target = str(narrative_id or "").strip()
     if not target:
@@ -179,40 +201,62 @@ def entities_edged_to_narrative(sa_graph: dict[str, Any], narrative_id: str) -> 
         for cid in _cover_id_list(value):
             if _cover_entity_kind(cid):
                 found.add(cid)
+            # A state plate still belongs to its cast.
+            if cid.startswith("state_"):
+                state = nodes.get(cid) or {}
+                take(state.get("of") or state.get("cast_id") or state.get("cast"))
 
-    narrative = nodes.get(target) or {}
-    take(narrative.get("principals"))
-    take(narrative.get("cast"))
-    take(narrative.get("locations"))
-    take(narrative.get("props"))
-    for event_id in _cover_id_list(narrative.get("events")):
-        event = nodes.get(event_id) or {}
-        take(event.get("participants"))
-        take(event.get("cast_present"))
-        take(event.get("props_present"))
-        take(event.get("location"))
-        take(event.get("sublocations"))
-        take(event.get("prop_state"))
-        take(event.get("cast_age_state"))
+    thread = nodes.get(target) or {}
+    take(thread.get("principals"))
+    take(thread.get("cast_id"))
+    take(thread.get("cast"))
+    take(thread.get("between"))
+    take(thread.get("over"))
+    take(thread.get("locations"))
+    take(thread.get("props"))
+    take(thread.get("states_crossed"))
+    for turn in thread.get("turns") or []:
+        if isinstance(turn, dict):
+            take(turn.get("chr_id") or turn.get("event") or turn.get("cid"))
+        else:
+            take(turn)
 
     for node in nodes.values():
-        cited = _cover_id_list(node.get("narratives"))
-        cited.extend(_cover_id_list(node.get("narrative_edges")))
-        if target not in cited:
+        cid = str(node.get("cid") or "").strip()
+        if not cid or cid == target or not _node_cites_thread(node, target):
             continue
         take(node.get("cid"))
         take(node.get("participants"))
         take(node.get("cast_present"))
-        take(node.get("visible"))
+        take(node.get("between"))
+        take(node.get("over"))
         take(node.get("location"))
         take(node.get("props_present"))
         take(node.get("sublocations"))
         take(node.get("subjects"))
+        take(node.get("speaker"))
+        take(node.get("cast_id"))
+        for dlg_id in _cover_id_list(node.get("dialogue")):
+            dlg = nodes.get(dlg_id) or {}
+            take(dlg.get("speaker") or dlg.get("cast_id"))
     return found
 
 
+def _arc_prompt_text(row: dict[str, Any]) -> str:
+    parts = [
+        str(row.get("from") or "").strip(),
+        str(row.get("to") or "").strip(),
+        str(row.get("cost") or "").strip(),
+    ]
+    shape = str(row.get("shape") or "").strip()
+    body = " ".join(part for part in parts if part)
+    if shape and body:
+        return f"{shape}. {body}"
+    return body or shape
+
+
 def load_storyatom_cover_narratives(project_dir: Path) -> list[dict[str, Any]]:
-    """Extracted ``nar_`` rows plus the entity ids each one edges."""
+    """SA-authored ``nar_`` threads and ``arc_`` person-changes, plus edged ids."""
     from pipeline.storyatom.v15_graph import (
         _nodes_by_prefix,
         find_sandbox_dir,
@@ -225,27 +269,46 @@ def load_storyatom_cover_narratives(project_dir: Path) -> list[dict[str, Any]]:
     sa_graph = load_project_graph(sandbox)
     if not isinstance(sa_graph, dict):
         return []
-    narratives: list[dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     for row in _nodes_by_prefix(sa_graph, "nar_"):
         cid = str(row.get("cid") or row.get("id") or "").strip()
         if not cid:
             continue
         title = str(row.get("title") or row.get("name") or "").strip()
-        synopsis = str(
-            row.get("description") or row.get("synopsis") or row.get("spine") or ""
-        ).strip()
-        resolution = str(row.get("resolution") or "").strip()
-        entity_ids = sorted(entities_edged_to_narrative(sa_graph, cid))
-        narratives.append(
+        spine = str(row.get("spine") or row.get("description") or row.get("synopsis") or "").strip()
+        rows.append(
             {
                 "id": cid,
+                "kind": "narrative",
                 "title": title,
-                "synopsis": synopsis,
-                "resolution": resolution,
-                "entity_ids": entity_ids,
+                "prompt": spine,
+                "synopsis": spine,
+                "resolution": str(row.get("resolution") or "").strip(),
+                "themes": list(row.get("themes") or []),
+                "entity_ids": sorted(entities_edged_to_narrative(sa_graph, cid)),
             }
         )
-    return narratives
+    for row in _nodes_by_prefix(sa_graph, "arc_"):
+        cid = str(row.get("cid") or row.get("id") or "").strip()
+        if not cid:
+            continue
+        prompt = _arc_prompt_text(row)
+        if not prompt:
+            continue
+        title = str(row.get("cast_id") or cid).strip()
+        rows.append(
+            {
+                "id": cid,
+                "kind": "arc",
+                "title": title,
+                "prompt": prompt,
+                "synopsis": prompt,
+                "resolution": str(row.get("shape") or "").strip(),
+                "themes": [],
+                "entity_ids": sorted(entities_edged_to_narrative(sa_graph, cid)),
+            }
+        )
+    return rows
 
 
 def pick_cover_narrative(
@@ -1216,18 +1279,16 @@ def build_project_cover_summary(
         )
 
     narrative_title = str((picked_narrative or {}).get("title") or "").strip()
-    narrative_synopsis = str((picked_narrative or {}).get("synopsis") or "").strip()
+    narrative_prompt = str(
+        (picked_narrative or {}).get("prompt")
+        or (picked_narrative or {}).get("synopsis")
+        or ""
+    ).strip()
+    narrative_synopsis = narrative_prompt
     narrative_resolution = str((picked_narrative or {}).get("resolution") or "").strip()
     if picked_narrative:
-        fallback_summary = " ".join(
-            part
-            for part in (
-                f"{narrative_title}." if narrative_title else "",
-                narrative_synopsis,
-                narrative_resolution,
-            )
-            if part
-        ).strip() or f"{project_name} follows {narrative_title or 'one extracted narrative'}."
+        # The cover prompt is the SA spine / arc prose. Do not rewrite it.
+        fallback_summary = narrative_prompt or narrative_title or project_name
     else:
         fallback_summary = (
             f"{project_name} centers on {', '.join(item['name'] for item in top_entities[:2])}"
@@ -1266,8 +1327,8 @@ def build_project_cover_summary(
     )
 
     summary_text = fallback_summary
-    tagline = ""
-    if not use_llm:
+    tagline = narrative_title if picked_narrative else ""
+    if picked_narrative or not use_llm:
         # Deterministic path: same shape as the LLM-failure fallback, with no
         # client construction (injected-client runs must never dial out).
         payload = {
@@ -1280,8 +1341,9 @@ def build_project_cover_summary(
         }
         if picked_narrative:
             payload["narrativeId"] = picked_narrative.get("id") or ""
+            payload["narrativeKind"] = picked_narrative.get("kind") or "narrative"
             payload["narrativeTitle"] = narrative_title
-            payload["narrativeSynopsis"] = narrative_synopsis
+            payload["narrativeSynopsis"] = narrative_prompt
         return payload
     try:
         client = SyncXAIClient()
@@ -1830,27 +1892,26 @@ def generate_project_cover_art(
         )
         narrative_title = str(payload.get("narrativeTitle") or "").strip()
         narrative_id = str(payload.get("narrativeId") or "").strip()
-        narrative_clause = ""
-        if narrative_title or narrative_id:
-            narrative_clause = (
-                f'Extracted narrative "{narrative_title or narrative_id}": '
-                f"{payload.get('narrativeSynopsis') or summary}. "
-                "Compose the poster from THIS narrative beat and the supplied "
-                "edged reference plates — not a generic group shot of the whole bible."
-            )
+        narrative_kind = str(payload.get("narrativeKind") or "narrative").strip()
+        # The story body is the SA-authored spine / arc prose. Do not paraphrase.
+        sa_prose = str(payload.get("narrativeSynopsis") or summary or "").strip()
+        story_body = ""
+        if narrative_id or narrative_title:
+            label = "Narrative thread" if narrative_kind != "arc" else "Character arc"
+            heading = narrative_title or narrative_id
+            story_body = f"{label}: {heading}. {sa_prose}".strip()
+        elif summary:
+            story_body = f"Story summary: {summary}"
         prompt_parts = [
             media_prefix.strip(),
             f'Movie poster shot, theatrical one-sheet cover art for "{project_name}".',
             f'Title centered on the poster, clearly legible: "{project_name}".',
-            narrative_clause,
-            f"Story summary: {summary}" if summary and not narrative_clause else "",
+            story_body,
             f"Featured cast / locations / props from the story (use as reference cues, not literal cast list): {focus_names}.",
             (
                 "Use the provided reference images as the visual source of truth for cast identity, appearance, and "
                 "available story-state wardrobe/condition, "
-                "locations, props, era, and palette. Prefer most-frame-appearing cast states, main location base "
-                "stills, and most-visible props. When a cast state plate is unavailable, preserve the identity from "
-                "the generated cast reference plate. "
+                "locations, props, era, and palette. These plates belong to the narrative above. "
                 "Build the poster from those references instead of inventing a new look."
                 if ref_images
                 else ""

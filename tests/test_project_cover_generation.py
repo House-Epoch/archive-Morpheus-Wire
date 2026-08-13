@@ -1308,33 +1308,41 @@ def _write_sa_sandbox(project: Path, nodes: list[dict]) -> None:
     )
 
 
-def test_cover_edges_collect_principals_and_event_participants() -> None:
+def test_cover_edges_use_principals_and_belongs_to_not_coord_ranges() -> None:
     sa = {
         "nodes": [
             {
                 "cid": "nar_the_kept_city",
                 "title": "the kept city",
-                "spine": "A child loses the clip; the adult claims the city.",
-                "principals": ["cast_lana", "cast_greycoat"],
-                "events": ["chr_0001"],
+                "spine": "The book exists from the first page and is not opened until the last quarter.",
+                "events": [[8, 12], [14, 20]],
+                "principals": ["cast_lana"],
             },
             {
-                "cid": "chr_0001",
-                "participants": ["cast_lana", "loc_city_night_market", "prop_clip"],
+                "cid": "ke_clip_taken",
+                "narratives": ["nar_the_kept_city"],
+                "edges": [{"to": "nar_the_kept_city", "type": "belongs_to"}],
             },
-            {"cid": "cast_lana", "name": "Lana"},
-            {"cid": "loc_city_night_market", "name": "market"},
+            {
+                "cid": "cfl_the_clip",
+                "between": ["cast_lana", "cast_greycoat"],
+                "over": "prop_clip",
+                "edges": [{"to": "nar_the_kept_city", "type": "belongs_to"}],
+            },
+            {
+                "cid": "chr_unrelated",
+                "participants": ["cast_extra", "loc_elsewhere"],
+            },
         ]
     }
 
     edged = entities_edged_to_narrative(sa, "nar_the_kept_city")
 
-    assert edged == {
-        "cast_lana",
-        "cast_greycoat",
-        "loc_city_night_market",
-        "prop_clip",
-    }
+    assert "cast_lana" in edged
+    assert "cast_greycoat" in edged
+    assert "prop_clip" in edged
+    assert "cast_extra" not in edged
+    assert "loc_elsewhere" not in edged
 
 
 def test_cover_pick_skips_narratives_with_no_edges() -> None:
@@ -1371,11 +1379,13 @@ def test_cover_summary_uses_a_random_narrative_and_its_edged_plates(
                 "title": "the kept city",
                 "spine": "A child loses the clip; the adult claims the city.",
                 "principals": ["cast_lana"],
-                "events": ["chr_0001"],
+                "events": [[8, 12]],
             },
             {
-                "cid": "chr_0001",
-                "participants": ["cast_lana", "loc_city_night_market", "prop_clip"],
+                "cid": "cfl_the_clip",
+                "between": ["cast_lana", "loc_city_night_market"],
+                "over": "prop_clip",
+                "edges": [{"to": "nar_the_kept_city", "type": "belongs_to"}],
             },
         ],
     )
@@ -1397,12 +1407,67 @@ def test_cover_summary_uses_a_random_narrative_and_its_edged_plates(
 
     assert summary["narrativeId"] == "nar_the_kept_city"
     assert summary["narrativeTitle"] == "the kept city"
-    assert "claims the city" in summary["summary"]
+    assert summary["summary"] == "A child loses the clip; the adult claims the city."
     shipped = {item["entityId"] for item in summary["topEntities"]}
     assert "cast_lana" in shipped
     assert "loc_city_night_market" in shipped
     assert "prop_clip" in shipped
     assert "cast_extra" not in shipped
+
+
+def test_cover_generation_prompt_is_sa_spine_plus_preset(tmp_path: Path) -> None:
+    spine = "The book exists from the first page and is not opened until the last quarter."
+    project = _cover_project(
+        tmp_path,
+        {"cast": [_cast_with_states("cast_lana", "adult")], "locations": [], "props": []},
+    )
+    _write_sa_sandbox(
+        project,
+        [
+            {
+                "cid": "nar_the_ledger",
+                "title": "the ledger",
+                "spine": spine,
+                "principals": ["cast_lana"],
+            }
+        ],
+    )
+    _touch(project, "cast/variants/cast_lana_adult.png")
+    (project / "project_manifest.json").write_text(
+        json.dumps({"projectName": "The Ledger"}), encoding="utf-8"
+    )
+    (project / "source_files").mkdir(exist_ok=True)
+    (project / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"mediaStyle": "new_digital_anime"}), encoding="utf-8"
+    )
+    seen: list[str] = []
+
+    def fake_stream(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        seen.append(cmd[cmd.index("--prompt") + 1])
+        out = Path(cmd[cmd.index("--out") + 1])
+        out.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (32, 48), (10, 10, 10)).save(out)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    generate_project_cover_art(
+        project,
+        dry_run=False,
+        context=_cover_context(
+            project,
+            fake_stream,
+            summary_builder=lambda path: build_project_cover_summary(
+                path, log_warn=lambda *_: None, use_llm=False
+            ),
+        ),
+        force_regenerate=True,
+    )
+
+    assert seen, "cover did not send a prompt"
+    prompt = seen[0]
+    assert spine in prompt
+    assert "Narrative thread: the ledger" in prompt
+    assert "movie poster like composition" in prompt
+    assert "cast_lana" in prompt or "Lana" in prompt
 
 
 def test_cover_records_the_reference_it_actually_sends(tmp_path: Path) -> None:
