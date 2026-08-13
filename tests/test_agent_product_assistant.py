@@ -39,6 +39,7 @@ def _project(tmp_path: Path) -> Path:
                         },
                     },
                     {"cid": "loc_pavilion", "fields": {"name": "Lu Xian Pavilion"}},
+                    {"cid": "cast_lin", "fields": {"name": "Lin"}},
                     {
                         "cid": "panel_0001",
                         "fields": {
@@ -64,7 +65,14 @@ def _executor(project: Path):
 
 def test_product_tools_are_read_only() -> None:
     names = {tool["name"] for tool in build_project_tools(allow_mutations=False)}
-    assert {"inventory_media", "list_missing_media", "plan_media_edit"} <= names
+    assert {
+        "inventory_media",
+        "list_missing_media",
+        "plan_media_edit",
+        "preview_contact_tree",
+        "plan_lineage_edit",
+    } <= names
+    assert "apply_lineage_edit" not in names
 
 
 def test_product_tools_stay_when_mutations_are_on() -> None:
@@ -79,6 +87,8 @@ def test_personality_is_the_product_assistant() -> None:
     assert "ANSWER" in text
     assert "HELP" in text
     assert "ENACT" in text
+    assert "CONTACT TREE" in text or "contact tree" in text.lower()
+    assert "apply_lineage_edit" in text
     assert "inventory_media" in text
     assert "list_missing_media" in text
     assert "run_mass_edit" in text
@@ -145,6 +155,83 @@ def test_plan_media_edit_by_item_id(tmp_path: Path) -> None:
     assert report["ok"] is True
     assert report["kind"] == "base"
     assert report["media_present"] is False
+
+
+def test_contact_tree_walks_mei_to_the_panel(tmp_path: Path) -> None:
+    report = json.loads(
+        _executor(_project(tmp_path))(
+            "preview_contact_tree",
+            json.dumps({"entity_id": "cast_mei"}),
+        )
+    )
+    assert report["ok"] is True
+    desc = {row["cid"] for row in report["descendants"]}
+    assert "state_mei_bridal_flowering" in desc
+    assert "age_mei_adolescent" in desc
+    pictures = {row["cid"] for row in report["pictures"]}
+    assert "panel_0001" in pictures
+
+
+def test_plan_remove_lists_the_panel_and_does_not_spend(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    report = json.loads(
+        _executor(project)(
+            "plan_lineage_edit",
+            json.dumps({"entity_id": "cast_mei", "action": "remove"}),
+        )
+    )
+    assert report["ok"] is True
+    assert report["action"] == "remove"
+    assert any(row["picture"] == "panel_0001" for row in report["rewire"])
+    assert "state_mei_bridal_flowering" in report["drop_descendants"]
+    # Plan must not have deleted her yet.
+    after = json.loads(
+        _executor(project)("preview_contact_tree", json.dumps({"entity_id": "cast_mei"}))
+    )
+    assert after["ok"] is True
+
+
+def test_apply_remove_strips_mei_and_drops_her_state(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    report = json.loads(
+        _executor(project)(
+            "apply_lineage_edit",
+            json.dumps({"entity_id": "cast_mei", "action": "remove"}),
+        )
+    )
+    assert report["ok"] is True, report
+    assert "panel_0001" in report["patched"]
+    assert "cast_mei" in report["dropped"]
+    assert "state_mei_bridal_flowering" in report["dropped"]
+    gone = json.loads(
+        _executor(project)("preview_contact_tree", json.dumps({"entity_id": "cast_mei"}))
+    )
+    assert gone["ok"] is False
+
+
+def test_apply_replace_rewires_the_panel_to_lin(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    report = json.loads(
+        _executor(project)(
+            "apply_lineage_edit",
+            json.dumps(
+                {
+                    "entity_id": "cast_mei",
+                    "action": "replace",
+                    "replacement_id": "cast_lin",
+                }
+            ),
+        )
+    )
+    assert report["ok"] is True, report
+    assert "panel_0001" in report["patched"]
+    from pipeline.llm.agent_local import open_project
+
+    panel = open_project(project).node("panel_0001")
+    assert panel is not None
+    subjects = panel.get("subjects") or (panel.get("fields") or {}).get("subjects")
+    assert "cast_lin" in subjects
+    assert "cast_mei" not in subjects
 
 
 def test_local_tools_command_lists_the_product_surface(tmp_path: Path, capsys) -> None:

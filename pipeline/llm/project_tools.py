@@ -238,6 +238,7 @@ _MUTATING_PROJECT_TOOLS = {
     "transform_media",
     # Composite workflow: entity reference refresh + frame propagation
     "update_entity_reference_and_propagate",
+    "apply_lineage_edit",
     # Graph-level dirty media workflow (inject → dirty → re-render cascade)
     "list_graph_dirty",
     "preview_dirty_cascade",
@@ -1003,6 +1004,72 @@ def build_project_tools(
                         "maximum": 200,
                     },
                 },
+            },
+        },
+        {
+            "type": "function",
+            "name": "preview_contact_tree",
+            "description": (
+                "Read-only contact tree for one entity: ages/states/sublocs, pictures (frames/panels), "
+                "and pages that name it. Use this when the user edits an earlier phase or wants to "
+                "change/remove a cast — it is the walk-forward list to current media. Never mutates."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "entity_id": {
+                        "type": "string",
+                        "description": "cast_, xtr_, loc_, subloc_, state_, or prop_ cid.",
+                    },
+                },
+                "required": ["entity_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "plan_lineage_edit",
+            "description": (
+                "Read-only plan for changing, replacing, or removing an entity down the contact tree. "
+                "replace rewires pictures to replacement_id. remove strips them and drops ages/states. "
+                "change means a look/detail edit (use update_entity_reference_and_propagate). "
+                "Does not spend. After confirm, apply_lineage_edit then regen affected pictures."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "entity_id": {"type": "string"},
+                    "action": {
+                        "type": "string",
+                        "enum": ["change", "replace", "remove"],
+                    },
+                    "replacement_id": {
+                        "type": "string",
+                        "description": "Required for replace — the cast who takes their place.",
+                    },
+                },
+                "required": ["entity_id", "action"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "apply_lineage_edit",
+            "description": (
+                "Enact a replace or remove down the contact tree: rewire or strip every picture that "
+                "names the entity, drop their ages/states on remove, then report what to regen. "
+                "Do NOT use delete_graph_node for a cast who still appears in frames — that tool refuses. "
+                "This is the walk-forward path. Confirm first. Then regen the patched pictures."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "entity_id": {"type": "string"},
+                    "action": {
+                        "type": "string",
+                        "enum": ["replace", "remove"],
+                    },
+                    "replacement_id": {"type": "string"},
+                },
+                "required": ["entity_id", "action"],
             },
         },
         {
@@ -2672,6 +2739,42 @@ def make_project_tool_executor(
                     "Empty state plates use state_tag + regenerate_reference; do not redraw the cast base.",
                 ],
             },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _preview_contact_tree(entity_id: str) -> str:
+        from pipeline.llm.agent_local import contact_tree, open_project
+
+        try:
+            sa = open_project(project_root)
+        except Exception as exc:  # noqa: BLE001
+            return json.dumps({"ok": False, "error": f"could not open project graph: {exc}"})
+        return json.dumps(contact_tree(sa, entity_id), ensure_ascii=False, indent=2)
+
+    def _plan_lineage_edit(entity_id: str, action: str, replacement_id: str = "") -> str:
+        from pipeline.llm.agent_local import open_project, plan_lineage
+
+        try:
+            sa = open_project(project_root)
+        except Exception as exc:  # noqa: BLE001
+            return json.dumps({"ok": False, "error": f"could not open project graph: {exc}"})
+        return json.dumps(
+            plan_lineage(sa, entity_id, action=action, replacement_id=replacement_id),
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _apply_lineage_edit(entity_id: str, action: str, replacement_id: str = "") -> str:
+        from pipeline.llm.agent_local import apply_lineage
+
+        return json.dumps(
+            apply_lineage(
+                project_root,
+                entity_id,
+                action=action,
+                replacement_id=replacement_id,
+            ),
             ensure_ascii=False,
             indent=2,
         )
@@ -5899,6 +6002,19 @@ def make_project_tool_executor(
             kind=kwargs.get("kind"),
             missing_only=True,
             max_rows=kwargs.get("max_rows"),
+        ),
+        "preview_contact_tree": lambda **kwargs: _preview_contact_tree(
+            kwargs.get("entity_id") or "",
+        ),
+        "plan_lineage_edit": lambda **kwargs: _plan_lineage_edit(
+            kwargs.get("entity_id") or "",
+            action=kwargs.get("action") or "",
+            replacement_id=kwargs.get("replacement_id") or "",
+        ),
+        "apply_lineage_edit": lambda **kwargs: _apply_lineage_edit(
+            kwargs.get("entity_id") or "",
+            action=kwargs.get("action") or "",
+            replacement_id=kwargs.get("replacement_id") or "",
         ),
         "plan_media_edit": lambda **kwargs: _plan_media_edit(
             state_id=kwargs.get("state_id"),

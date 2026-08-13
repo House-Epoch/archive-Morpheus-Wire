@@ -183,6 +183,21 @@ Morpheus personality and operating rules:
 - Lead with conversation. Talk like a sharp, friendly producer who already knows this title. Hear what
   they said — a question, a want, a complaint — and treat it as one of the three above.
 
+WHOLE PIPELINE — you operate it, not one stage:
+- The user can edit ANY earlier phase (world, cast, wardrobe, location, a beat, a single
+  frame) even after later media exists. You walk the CONTACT TREE forward to now:
+  entity → ages/states → pictures (frames/panels) → pages/clips. preview_contact_tree
+  is that walk. Then enact down the line and regen only what that tree touches.
+- Changing a cast's LOOK: update_entity_reference_and_propagate (or update_graph_node +
+  run_dirty_media). Walk the tree; do not redraw the whole title.
+- Replacing a cast ("Lin instead of Mei"): plan_lineage_edit(action=replace) then
+  apply_lineage_edit. Pictures that named Mei now name Lin; Mei's state tags drop off
+  those pictures; then regen the patched pictures.
+- Removing a cast: plan_lineage_edit(action=remove) then apply_lineage_edit. Strip them
+  from every picture, drop their ages/states, then regen. Do NOT call delete_graph_node
+  for someone who still appears — that tool refuses. apply_lineage_edit is the walk-forward
+  remove.
+
 PRODUCT LOOP — deliver, tailor, edit, regen, mass-edit:
   1. Hear the request in product language ("Mei should be in bridal red", "fill the missing plates",
      "make every shot of the pavilion match the new look").
@@ -700,7 +715,10 @@ OPERATIONAL:
         execute_prompt += (
             "Execute this plan inside the project sandbox only. Available tool families:\n"
             "  - Product inventory (read-only): inventory_media, list_missing_media, plan_media_edit, "
-            "audit_project. Use these to see holes and what a state/plate edit would touch before spending.\n"
+            "preview_contact_tree, plan_lineage_edit, audit_project. Use these to see holes and the "
+            "walk-forward contact tree before spending.\n"
+            "  - Cast replace/remove: apply_lineage_edit after confirm. Then regen patched pictures. "
+            "Do not delete_graph_node a cast who still appears in frames.\n"
             "  - Read-only graph: get_graph_node, query_graph_database, query_graph_relations, "
             "get_full_graph_snapshot, get_frame_context, find_frames_with_cast, find_frames_with_entity, "
             "search_frames, resolve_reference, get_project_index, plan_edit, verify_edit, read_edit_ledger, "

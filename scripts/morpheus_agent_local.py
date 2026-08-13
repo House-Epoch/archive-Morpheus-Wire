@@ -34,11 +34,14 @@ PRODUCT_READ_TOOLS = (
     "inventory_media",
     "list_missing_media",
     "plan_media_edit",
+    "preview_contact_tree",
+    "plan_lineage_edit",
     "audit_project",
 )
 PRODUCT_WRITE_TOOLS = (
     "update_graph_node",
     "update_entity_reference_and_propagate",
+    "apply_lineage_edit",
     "edit_frame",
     "run_mass_edit",
     "regenerate_frame",
@@ -133,7 +136,7 @@ def _print_tools(project: Path) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    from pipeline.llm.agent_local import inventory, missing, open_project, plan_state
+    from pipeline.llm.agent_local import inventory, missing, open_project, plan_lineage, plan_state, contact_tree
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", required=True, type=Path, help="MW project dir or SA sandbox")
@@ -150,6 +153,12 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Actually call the renderer (spends). Default is a plan only.",
     )
+    tree = sub.add_parser("tree", help="Contact tree: what this entity touches downstream")
+    tree.add_argument("--entity", required=True, help="cast_ / loc_ / state_ cid")
+    lineage = sub.add_parser("lineage", help="Plan a change/replace/remove down the contact tree")
+    lineage.add_argument("--entity", required=True)
+    lineage.add_argument("--action", required=True, choices=("change", "replace", "remove"))
+    lineage.add_argument("--replacement", default="", help="cast_ id when action=replace")
     sub.add_parser("tools", help="Confirm the product-assistant tools are bound")
     chat = sub.add_parser("chat", help="Talk to the same Morpheus agent Studio uses")
     chat.add_argument("--message", help="One-shot request. Omit for an interactive loop.")
@@ -176,6 +185,16 @@ def main(argv: list[str] | None = None) -> int:
         _print_table(rows)
         print(f"\n{len(rows)} holes")
         return 0 if not rows else 1
+    if args.cmd == "tree":
+        report = contact_tree(sa, args.entity)
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        return 0 if report.get("ok") else 2
+    if args.cmd == "lineage":
+        report = plan_lineage(
+            sa, args.entity, action=args.action, replacement_id=args.replacement
+        )
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        return 0 if report.get("ok") else 2
     if args.cmd == "plan":
         report = plan_state(sa, args.state)
         print(json.dumps(report, indent=2, ensure_ascii=False))

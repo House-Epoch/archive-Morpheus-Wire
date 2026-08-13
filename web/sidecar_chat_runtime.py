@@ -192,7 +192,8 @@ class SidecarChatRuntime:
         mode_hint = (
             "Mode: product-delivery Morpheus chat. Anything the user expresses: ANSWER questions, "
             "HELP them, ENACT desired changes. "
-            "Read and inspect freely (inventory_media, list_missing_media, plan_media_edit, audit_project). "
+            "Read and inspect freely (inventory_media, list_missing_media, preview_contact_tree, plan_lineage_edit, audit_project). "
+            "Earlier-phase edits walk the contact tree forward. Replace/remove a cast with apply_lineage_edit, then regen. "
             "If they want a change, confirm before any graph, text, or media mutation, then actually do it. "
             "Tailor details with update_graph_node. Edit or regen media with "
             "update_entity_reference_and_propagate, edit_frame, or run_mass_edit — scoped, never a silent "
