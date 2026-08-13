@@ -8,10 +8,9 @@
 // someone whose photograph was already on file — the whole point of supplying
 // one being that the pipeline should not invent them.
 //
-// Scope is ONE age branch. A cast's age branches are different physiologies of
-// the same person, so a photo of them at 40 is not a reference for their
-// teenage plate; offering to apply across branches would quietly undo the
-// distinction the age nodes exist to make.
+// A drop on one age page offers that page's states. A drop on the identity
+// base offers every state the card can show, grouped by page, so Select all
+// fills what the operator ticked.
 //
 // The dialog asks a question and nothing more: both answers close it and the
 // writes happen behind it. It used to sit there spinning through every state
@@ -71,6 +70,25 @@ export function ApplyReferenceToStatesModal({
 
   const emptyCandidates = useMemo(() => candidates.filter((item) => !item.hasImage), [candidates]);
   const occupiedCount = candidates.length - emptyCandidates.length;
+  const candidateGroups = useMemo(() => {
+    const groups: Array<{ key: string; label: string; items: StateApplyCandidate[] }> = [];
+    const indexByKey = new Map<string, number>();
+    for (const item of candidates) {
+      const key = item.ageTag || 'base';
+      const existing = indexByKey.get(key);
+      if (existing === undefined) {
+        indexByKey.set(key, groups.length);
+        groups.push({
+          key,
+          label: key === 'base' ? 'Base' : key.replace(/_/g, ' '),
+          items: [item],
+        });
+      } else {
+        groups[existing].items.push(item);
+      }
+    }
+    return groups;
+  }, [candidates]);
   const replacingCount = useMemo(
     () => candidates.filter((item) => item.hasImage && selected.has(item.tag)).length,
     [candidates, selected],
@@ -176,23 +194,33 @@ export function ApplyReferenceToStatesModal({
           {candidates.length > 0 ? (
             <div className="apply-reference-section" data-testid="apply-reference-list">
               <p className="apply-reference-section-title">Also fill these states</p>
+              <p className="apply-reference-section-hint">
+                Ticked states get this same photograph. Select all fills every state listed here.
+              </p>
               <div className="apply-reference-list">
-                {candidates.map((candidate) => (
-                  <label
-                    key={candidate.tag}
-                    className={`apply-reference-row${candidate.hasImage ? ' apply-reference-row-occupied' : ''}`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selected.has(candidate.tag)}
-                      onChange={() => toggle(candidate.tag)}
-                      data-testid={`apply-reference-check-${candidate.tag}`}
-                    />
-                    <span className="apply-reference-row-label">{candidate.label}</span>
-                    {candidate.hasImage ? (
-                      <span className="apply-reference-row-note">has image — replaces it</span>
+                {candidateGroups.map((group) => (
+                  <div key={group.key} className="apply-reference-group">
+                    {candidateGroups.length > 1 ? (
+                      <p className="apply-reference-group-label">{group.label}</p>
                     ) : null}
-                  </label>
+                    {group.items.map((candidate) => (
+                      <label
+                        key={candidate.tag}
+                        className={`apply-reference-row${candidate.hasImage ? ' apply-reference-row-occupied' : ''}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={selected.has(candidate.tag)}
+                          onChange={() => toggle(candidate.tag)}
+                          data-testid={`apply-reference-check-${candidate.tag}`}
+                        />
+                        <span className="apply-reference-row-label">{candidate.label}</span>
+                        {candidate.hasImage ? (
+                          <span className="apply-reference-row-note">has image — replaces it</span>
+                        ) : null}
+                      </label>
+                    ))}
+                  </div>
                 ))}
               </div>
             </div>

@@ -471,7 +471,21 @@ def create_entity_router(deps: EntityRouteDependencies) -> APIRouter:
 
         raw_bytes = await image.read()
         fan_out_tags = _parse_apply_state_tags(apply_state_tags)
-        if fan_out_tags and entity_type not in {"cast", "prop"}:
+        fan_out_entity_type = entity_type
+        fan_out_entity_id = entity_id
+        if entity_type == "cast_age" and fan_out_tags:
+            metadata = entity.get("metadata") if isinstance(entity.get("metadata"), dict) else {}
+            parent_id = str(
+                entity.get("parentId") or metadata.get("parent_cast_id") or ""
+            ).strip()
+            if not parent_id:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Age plate '{entity_id}' is missing its parent cast reference",
+                )
+            fan_out_entity_type = "cast"
+            fan_out_entity_id = parent_id
+        elif fan_out_tags and entity_type not in {"cast", "prop"}:
             raise HTTPException(
                 status_code=400,
                 detail=f"apply_state_tags is only supported for cast and prop entities, not '{entity_type}'",
@@ -547,8 +561,8 @@ def create_entity_router(deps: EntityRouteDependencies) -> APIRouter:
         applied_states = await _apply_upload_to_states(
             deps,
             project_dir,
-            entity_type=entity_type,
-            entity_id=entity_id,
+            entity_type=fan_out_entity_type,
+            entity_id=fan_out_entity_id,
             raw_bytes=raw_bytes,
             state_tags=fan_out_tags,
             already_applied={target_state_tag} if is_state_upload else set(),

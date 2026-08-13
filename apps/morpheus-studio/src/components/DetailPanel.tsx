@@ -32,6 +32,7 @@ import {
 import { ApplyReferenceToStatesModal } from './ApplyReferenceToStatesModal';
 import {
   ageBaseCandidates,
+  applyStateTag,
   branchApplyCandidates,
   type AgeBaseCandidate,
   type StateApplyCandidate,
@@ -805,9 +806,8 @@ export function DetailPanel() {
       return;
     }
 
-    // First step of every reference upload: refuse >4.5K, keep a 2K still.
-    // Done before the apply modal so a too-large drop never asks a question
-    // we cannot keep, and the preview the operator sees is the file we send.
+    // First step of every reference upload: keep a 2K still. Done before the
+    // apply modal so the preview the operator sees is the file we send.
     let uploadFile = file;
     try {
       uploadFile = await prepareImageUpload(file);
@@ -831,7 +831,15 @@ export function DetailPanel() {
           ? entities.find((item) => item.id === parentCastId)
           : entity;
     if (member && (member.type === 'cast' || member.type === 'prop')) {
-      const candidates = branchApplyCandidates(member.stateVariants, stateTag);
+      const pageId =
+        entity?.type === 'cast_age'
+          ? entity.id
+          : stateTag
+            ? String(
+                (member.stateVariants || []).find((item) => item.tag === stateTag)?.ageTag || '',
+              )
+            : 'base';
+      const candidates = branchApplyCandidates(member.stateVariants, stateTag, pageId);
       const ageBases =
         member.type === 'cast' ? ageBaseCandidates(member, castAges, entityId) : [];
       if (candidates.length > 0 || ageBases.length > 0) {
@@ -851,7 +859,12 @@ export function DetailPanel() {
             : entity?.type === 'cast_age'
               ? `${agePrimary} base`
               : 'identity base',
-          branchLabel: candidates[0]?.ageTag || '',
+          branchLabel:
+            entity?.type === 'cast_age'
+              ? agePrimary
+              : candidates.length > 0 && candidates.every((item) => item.ageTag === candidates[0]?.ageTag)
+                ? candidates[0]?.ageTag || ''
+                : '',
           candidates,
           ageBases,
           file: uploadFile,
@@ -893,6 +906,21 @@ export function DetailPanel() {
     // another project mid-flight now, and a late response must not write its
     // entity into whatever workspace is on screen when it lands.
     const projectId = currentProject.id;
+    const dropEntity = entities.find((item) => item.id === entityId);
+    const stateOwnerId =
+      dropEntity?.type === 'cast_age'
+        ? String(dropEntity.parentId || dropEntity.metadata?.parent_cast_id || '')
+        : entityId;
+    const ownerVariants =
+      entities.find((item) => item.id === (stateOwnerId || entityId))?.stateVariants || [];
+    const apiStateTag = stateTag
+      ? applyStateTag(
+          stateTag,
+          ownerVariants.find(
+            (item) => item.tag === stateTag || applyStateTag(item.tag, item.ageTag) === stateTag,
+          )?.ageTag,
+        )
+      : null;
     const fanOut = applyStateTags && applyStateTags.length > 0 ? applyStateTags : undefined;
     const ageBases = (applyAgeBaseIds || []).filter((id) => id && id !== entityId);
     const entityName = entities.find((item) => item.id === entityId)?.name || 'reference';
@@ -938,31 +966,42 @@ export function DetailPanel() {
       }
     };
 
-    const dropEntity = entities.find((item) => item.id === entityId);
-    const stateOwnerId =
-      dropEntity?.type === 'cast_age'
-        ? String(dropEntity.parentId || dropEntity.metadata?.parent_cast_id || '')
-        : entityId;
-
     try {
-      if (stateTag) {
+      if (apiStateTag) {
         const result = await API.entities.uploadImage(
-          projectId, entityId, uploadFile, undefined, stateTag, fanOut,
+          projectId, entityId, uploadFile, undefined, apiStateTag, fanOut,
         );
         await refreshEntity((fresh) => ({
           stateVariants: fresh.stateVariants,
           status: fresh.status,
         }));
-        void result;
+        if (result.failedStates?.length) {
+          toast.error('Some states did not take the image', {
+            description: result.failedStates
+              .map((item) => item.stateTag || item.error || 'unknown')
+              .join(', '),
+          });
+        }
       } else {
         if (stillOnProject()) {
           updateEntity(entityId, { status: 'generating' });
         }
+        // Age plates are their own entity. apply_state_tags only lives on the
+        // parent cast, so a drop on Child/Adult must not send the fan-out
+        // with the age-base write — that 400'd and dropped the whole upload.
+        const fanOutOnPrimary = stateOwnerId === entityId ? fanOut : undefined;
         const result = await API.entities.uploadImage(
-          projectId, entityId, uploadFile, undefined, undefined, fanOut,
+          projectId, entityId, uploadFile, undefined, undefined, fanOutOnPrimary,
         );
         if (stillOnProject()) {
           uploadEntityImage(entityId, result.imageUrl);
+        }
+        if (result.failedStates?.length) {
+          toast.error('Some states did not take the image', {
+            description: result.failedStates
+              .map((item) => item.stateTag || item.error || 'unknown')
+              .join(', '),
+          });
         }
         if (fanOut && stateOwnerId === entityId) {
           await refreshEntity((fresh) => ({ stateVariants: fresh.stateVariants }));

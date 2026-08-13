@@ -5,6 +5,7 @@
 // the component — the branch rule is the part of this feature that is easy to
 // get wrong and invisible when wrong.
 
+import { CAST_BASE_AGE_PAGE_ID, isBaseAgeTag } from './castAgePages';
 import type { CastStateVariant, Entity } from '../types';
 
 export interface StateApplyCandidate {
@@ -24,35 +25,61 @@ export function variantLabel(variant: CastStateVariant): string {
   return readable || raw || 'state';
 }
 
+function pageBranch(ageTag: string | undefined | null): string {
+  const tag = String(ageTag || '').trim();
+  return isBaseAgeTag(tag) ? '' : tag;
+}
+
 /**
- * Sibling states of `primaryTag`'s age branch, as apply candidates.
+ * Tag the upload endpoint understands: ``age_id:state_id`` when the card has
+ * a first-class age, otherwise the bare state id. The new cast card stores
+ * those as two fields; sending only the state id makes the resolver return
+ * "state not found" for every age-page plate.
+ */
+export function applyStateTag(tag: string, ageTag?: string | null): string {
+  const raw = String(tag || '').trim();
+  if (!raw) return raw;
+  if (raw.includes(':')) return raw;
+  const age = pageBranch(ageTag);
+  return age ? `${age}:${raw}` : raw;
+}
+
+/**
+ * States this drop may also occupy.
  *
- * Scope is ONE age branch. A cast's age branches are different physiologies of
- * the same person, so a photograph of them at 40 is not a reference for their
- * teenage plate; offering to apply across branches would quietly undo the
- * distinction the age nodes exist to make.
+ * Matches the cast card pages: a drop on one state offers siblings on that
+ * page; a drop on an age portrait offers that age's states; a drop on the
+ * identity base offers every state the card can show so Select all actually
+ * fills the rail the operator is looking at.
  */
 export function branchApplyCandidates(
   variants: CastStateVariant[] | undefined,
   primaryTag: string | null,
+  pageId?: string | null,
 ): StateApplyCandidate[] {
   const all = variants || [];
   const primary = primaryTag ? all.find((item) => item.tag === primaryTag) : undefined;
-  // A base-portrait drop has no state of its own to take a branch from, so it
-  // offers the default branch — the one whose plates a base upload would
-  // otherwise be the only source for. When a primary IS found its branch is
-  // the answer even if that branch is '': falling through to the first
-  // variant there would offer a graph mixing flat and age-tagged states a
-  // branch the dropped state does not belong to.
-  const branch = String((primary ? primary.ageTag : all[0]?.ageTag) ?? '').trim();
+
+  let scope: 'all' | 'branch' = 'all';
+  let branch = '';
+  if (primary) {
+    scope = 'branch';
+    branch = pageBranch(primary.ageTag);
+  } else if (pageId && pageId !== CAST_BASE_AGE_PAGE_ID && !isBaseAgeTag(pageId)) {
+    scope = 'branch';
+    branch = pageId;
+  }
 
   return all
-    .filter((variant) => String(variant.ageTag || '').trim() === branch)
     .filter((variant) => variant.tag && variant.tag !== primaryTag)
+    .filter((variant) => {
+      if (scope === 'all') return true;
+      return pageBranch(variant.ageTag) === branch;
+    })
     .map((variant) => ({
-      tag: variant.tag,
+      tag: applyStateTag(variant.tag, variant.ageTag),
       label: variantLabel(variant),
-      ageTag: branch,
+      ageTag: pageBranch(variant.ageTag),
       hasImage: Boolean(variant.imageUrl) || variant.status === 'ready',
     }));
 }

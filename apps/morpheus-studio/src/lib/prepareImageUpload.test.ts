@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  ImageUploadTooLargeError,
-  UPLOAD_HANDLE_MAX_EDGE,
-  UPLOAD_INPUT_MAX_EDGE,
-  scaledUploadSize,
-} from './prepareImageUpload';
+import { UPLOAD_HANDLE_MAX_EDGE, scaledUploadSize } from './prepareImageUpload';
 
 describe('scaledUploadSize', () => {
   it('leaves a 2K-or-smaller still alone', () => {
@@ -24,16 +19,14 @@ describe('scaledUploadSize', () => {
     });
   });
 
-  it('refuses anything longer than 4.5K', () => {
-    expect(scaledUploadSize(UPLOAD_INPUT_MAX_EDGE + 1, 2000)).toBe('too-large');
-    expect(scaledUploadSize(2000, 8000)).toBe('too-large');
-  });
-});
-
-describe('ImageUploadTooLargeError', () => {
-  it('names the ceiling and the actual size', () => {
-    const error = new ImageUploadTooLargeError(8000, 2000);
-    expect(error.message).toContain('4500');
-    expect(error.message).toContain('8000×2000');
+  it('scales an 8K phone still instead of refusing it', () => {
+    expect(scaledUploadSize(8064, 6048)).toEqual({
+      width: UPLOAD_HANDLE_MAX_EDGE,
+      height: 1536,
+    });
+    expect(scaledUploadSize(2000, 8000)).toEqual({
+      width: 512,
+      height: UPLOAD_HANDLE_MAX_EDGE,
+    });
   });
 });

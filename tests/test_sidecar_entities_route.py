@@ -752,6 +752,52 @@ def test_apply_state_tags_rejects_path_separators_and_overlong_lists(
     assert "maximum is 64" in over_limit.json()["detail"]
 
 
+def test_age_plate_upload_fans_states_to_the_parent_cast(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    # The new cast card drops an age portrait on the age_ entity. Select all
+    # still means the parent's state plates, not a 400 on cast_age.
+    _tag_recorder(monkeypatch)
+    saved_uploads: list[tuple[str, str, bytes]] = []
+    saved_state_uploads: list[tuple[str, bytes]] = []
+    attached: list[dict[str, Any]] = []
+    state_attached: list[dict[str, Any]] = []
+
+    response = _client_for(
+        tmp_path / "project-a",
+        entities={
+            "cast_nova": {"id": "cast_nova", "type": "cast", "name": "Nova"},
+            "age_nova_old": {
+                "id": "age_nova_old",
+                "type": "cast_age",
+                "name": "Nova · Old",
+                "parentId": "cast_nova",
+                "metadata": {"parent_cast_id": "cast_nova", "label": "Old"},
+            },
+        },
+        saved_uploads=saved_uploads,
+        saved_state_uploads=saved_state_uploads,
+        attached=attached,
+        state_attached=state_attached,
+        state_targets=_branch_state_targets(),
+    ).post(
+        "/api/projects/project-a/entities/age_nova_old/upload",
+        data={"apply_state_tags": json.dumps(["age_old:storm", "age_old:ruined"])},
+        files={"image": ("nova.jpg", b"age-bytes", "image/jpeg")},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["appliedStateCount"] == 2
+    assert saved_uploads == [("age_nova_old", "cast_age", b"age-bytes")]
+    assert [item["entity_id"] for item in attached] == ["age_nova_old", "age_nova_old"]
+    assert [item["state_tag"] for item in state_attached] == [
+        "age_old:storm",
+        "age_old:ruined",
+    ]
+    assert all(item["entity_id"] == "cast_nova" for item in state_attached)
+
+
 def test_apply_state_tags_is_rejected_for_locations(tmp_path: Path) -> None:
     response = _client_for(tmp_path / "project-a").post(
         "/api/projects/project-a/entities/loc_platform/upload",

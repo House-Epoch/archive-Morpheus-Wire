@@ -167,6 +167,8 @@ class StoryAtomGraph:
             "beat_",
             "dlg_",
             "cast_",
+            "age_",
+            "state_",
             "xtr_",
             "crd_",
             "loc_",
