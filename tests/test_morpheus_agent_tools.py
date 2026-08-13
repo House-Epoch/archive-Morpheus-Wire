@@ -41,6 +41,9 @@ def test_agent_tool_list_exposes_current_schema_actions() -> None:
     names = {tool["name"] for tool in build_project_tools()}
 
     assert "audit_storyboard_continuity" in names
+    assert "inventory_media" in names
+    assert "list_missing_media" in names
+    assert "plan_media_edit" in names
     assert "update_manifest_frame_blocks" in names
     assert "update_graph_node" in names
     assert "update_graph_nodes" in names

@@ -906,7 +906,7 @@ export function AgentChat() {
           <textarea
             ref={inputRef}
             className="agent-input"
-            placeholder={activeCheckpoint ? 'Ask for a change before you approve…' : 'Ask for a change…'}
+            placeholder={activeCheckpoint ? 'What should we change before you approve — a look, a plate, or a sweep?' : 'What should we change — a look, a plate, or a sweep?'}
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDown={handleComposerKeyDown}

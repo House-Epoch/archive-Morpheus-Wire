@@ -530,7 +530,7 @@ export function MobileAgentChat() {
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDownCapture={handleComposerKeyDown}
-            placeholder={activeCheckpoint ? 'Ask for a change before you approve…' : 'Ask for a change…'}
+            placeholder={activeCheckpoint ? 'What should we change before you approve — a look, a plate, or a sweep?' : 'What should we change — a look, a plate, or a sweep?'}
             rows={1}
             disabled={isTyping || Boolean(checkpointAction)}
             style={{

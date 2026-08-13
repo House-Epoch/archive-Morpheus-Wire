@@ -1,0 +1,136 @@
+"""Morpheus product assistant: inventory tools, personality, local CLI."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from pipeline.llm.morpheus_agent import MorpheusAgent
+from pipeline.llm.project_tools import build_project_tools, make_project_tool_executor
+from scripts.morpheus_agent_local import PRODUCT_READ_TOOLS, PRODUCT_WRITE_TOOLS, main as local_main
+
+
+def _project(tmp_path: Path) -> Path:
+    project = tmp_path / "orchid"
+    graph_dir = project / "story_atom" / "sw" / "graph"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    (graph_dir / "project_graph.json").write_text(
+        json.dumps(
+            {
+                "schema": "storyatom.graph/v1.5",
+                "nodes": [
+                    {"cid": "cast_mei", "fields": {"name": "Mei"}},
+                    {
+                        "cid": "age_mei_adolescent",
+                        "fields": {
+                            "band": "adolescent",
+                            "edges": [{"to": "cast_mei", "type": "belongs_to"}],
+                        },
+                    },
+                    {
+                        "cid": "state_mei_bridal_flowering",
+                        "fields": {
+                            "name": "bridal red at flowering",
+                            "cast_id": "cast_mei",
+                            "age_id": "age_mei_adolescent",
+                            "wardrobe": {"top": "deep red bridal robes"},
+                            "condition": "jade pin not yet set",
+                            "cause": "runs to flower shop",
+                        },
+                    },
+                    {"cid": "loc_pavilion", "fields": {"name": "Lu Xian Pavilion"}},
+                    {
+                        "cid": "panel_0001",
+                        "fields": {
+                            "subjects": ["cast_mei"],
+                            "cast_age_state": ["state_mei_bridal_flowering"],
+                        },
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return project
+
+
+def _executor(project: Path):
+    return make_project_tool_executor(
+        project_root=project,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+
+
+def test_product_tools_are_read_only() -> None:
+    names = {tool["name"] for tool in build_project_tools(allow_mutations=False)}
+    assert {"inventory_media", "list_missing_media", "plan_media_edit"} <= names
+
+
+def test_product_tools_stay_when_mutations_are_on() -> None:
+    names = {tool["name"] for tool in build_project_tools()}
+    assert set(PRODUCT_READ_TOOLS) <= names
+    assert set(PRODUCT_WRITE_TOOLS) <= names
+
+
+def test_personality_is_the_product_assistant() -> None:
+    text = MorpheusAgent.PERSONALITY_PROMPT
+    assert "product assistant" in text
+    assert "inventory_media" in text
+    assert "list_missing_media" in text
+    assert "run_mass_edit" in text
+    assert "cinematic co-director" not in text
+
+
+def test_inventory_media_lists_mei_state_hole(tmp_path: Path) -> None:
+    report = json.loads(_executor(_project(tmp_path))("inventory_media", json.dumps({})))
+    assert report["ok"] is True
+    assert report["missing"] >= 1
+    items = {row["item"] for row in report["rows"]}
+    assert "cast:cast_mei:age_mei_adolescent:state_mei_bridal_flowering" in items
+
+
+def test_list_missing_media_is_only_holes(tmp_path: Path) -> None:
+    report = json.loads(
+        _executor(_project(tmp_path))("list_missing_media", json.dumps({"kind": "state"}))
+    )
+    assert report["ok"] is True
+    assert report["present"] == 0
+    assert report["missing"] == report["total"]
+    assert all(row["kind"] == "state" for row in report["rows"])
+    assert all(row["present"] is False for row in report["rows"])
+
+
+def test_plan_media_edit_names_the_propagate_call(tmp_path: Path) -> None:
+    report = json.loads(
+        _executor(_project(tmp_path))(
+            "plan_media_edit",
+            json.dumps({"state_id": "state_mei_bridal_flowering"}),
+        )
+    )
+    assert report["ok"] is True
+    assert report["cast_id"] == "cast_mei"
+    assert report["media_present"] is False
+    assert report["regen"]["state_tag"] == "state_mei_bridal_flowering"
+    assert report["agent_tool"] == "update_entity_reference_and_propagate"
+
+
+def test_plan_media_edit_by_item_id(tmp_path: Path) -> None:
+    report = json.loads(
+        _executor(_project(tmp_path))(
+            "plan_media_edit",
+            json.dumps({"item": "cast:cast_mei:base"}),
+        )
+    )
+    assert report["ok"] is True
+    assert report["kind"] == "base"
+    assert report["media_present"] is False
+
+
+def test_local_tools_command_lists_the_product_surface(tmp_path: Path, capsys) -> None:
+    code = local_main(["--project", str(_project(tmp_path)), "tools"])
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "inventory_media" in captured.out
+    assert "run_mass_edit" in captured.out
+    assert "MISSING" not in captured.out

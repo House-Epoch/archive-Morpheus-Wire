@@ -190,10 +190,12 @@ class SidecarChatRuntime:
         # Keep this per-request prefix tight: scope rules live in
         # MorpheusAgent.PERSONALITY_PROMPT, so duplicating them here can drift.
         mode_hint = (
-            "Mode: single permission-gated Morpheus chat. Read and inspect freely. "
-            "If the user asks for a project change, ask for confirmation before any manifest, graph, text, "
-            "or media mutation. After confirmation, use creative_output/manifest.md as the canonical write "
-            "contact point for frame changes and use image/video tools only to launch targeted media edits."
+            "Mode: product-delivery Morpheus chat. You deliver and tailor THIS project. "
+            "Read and inspect freely (inventory_media, list_missing_media, plan_media_edit, audit_project). "
+            "If the user asks for a change, confirm before any graph, text, or media mutation. "
+            "Tailor details with update_graph_node. Edit or regen media with "
+            "update_entity_reference_and_propagate, edit_frame, or run_mass_edit — scoped, never a silent "
+            "whole-title redraw. Quote spend before you spend."
         )
         system_prompt = mode_hint
         system_prompt += self.focus_summary(focus_target, focus_targets)

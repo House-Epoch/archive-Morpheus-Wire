@@ -955,6 +955,81 @@ def build_project_tools(
         },
         {
             "type": "function",
+            "name": "inventory_media",
+            "description": (
+                "Read-only product inventory of every reference socket (cast base, age, state, location, "
+                "sublocation, prop) and whether its plate exists on disk. Use this to answer 'what media "
+                "does this project have?' before tailoring or regenerating. Never mutates. Prefer "
+                "list_missing_media when the user only wants holes. For one wardrobe/state plate, follow "
+                "up with plan_media_edit."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "kind": {
+                        "type": "string",
+                        "enum": ["base", "age", "state", "location", "subloc", "prop"],
+                        "description": "Optional filter to one socket kind.",
+                    },
+                    "max_rows": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 200,
+                        "description": "Cap on returned rows (default 80). The counts still cover the full set.",
+                    },
+                },
+            },
+        },
+        {
+            "type": "function",
+            "name": "list_missing_media",
+            "description": (
+                "Read-only backward-fill list: every reference socket whose plate is missing. This is the "
+                "product hole list. Empty STATE sockets (base exists, wardrobe plate does not) appear here. "
+                "Use plan_media_edit on a state_ id, then update_entity_reference_and_propagate with "
+                "state_tag + regenerate_reference to fill one hole without redrawing the cast base."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "kind": {
+                        "type": "string",
+                        "enum": ["base", "age", "state", "location", "subloc", "prop"],
+                        "description": "Optional filter to one socket kind.",
+                    },
+                    "max_rows": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 200,
+                    },
+                },
+            },
+        },
+        {
+            "type": "function",
+            "name": "plan_media_edit",
+            "description": (
+                "Read-only plan for editing or regenerating one piece of media. Pass a state_ id to see "
+                "wardrobe, whether the plate exists, which frames/panels show it, and the exact "
+                "update_entity_reference_and_propagate arguments (state_tag, regenerate_reference). "
+                "Does not spend. Confirm with the user before calling the mutating tool."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "state_id": {
+                        "type": "string",
+                        "description": "A state_ cid, e.g. state_mei_bridal_flowering.",
+                    },
+                    "item": {
+                        "type": "string",
+                        "description": "Optional spend-planner item id (cast:cast_mei:base) when not a state.",
+                    },
+                },
+            },
+        },
+        {
+            "type": "function",
             "name": "audit_project",
             "description": (
                 "Read-only whole-project QA scan. Runs the deterministic continuity/asset checks across "
@@ -2517,6 +2592,85 @@ def make_project_tool_executor(
                 "issues": issues,
                 "repair_hints": repair_hints,
                 "summary": summary,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _inventory_media(
+        kind: str | None = None,
+        *,
+        missing_only: bool = False,
+        max_rows: int | None = None,
+    ) -> str:
+        from pipeline.llm.agent_local import inventory, missing, open_project
+
+        try:
+            sa = open_project(project_root)
+        except Exception as exc:  # noqa: BLE001 - surface as a tool error
+            return json.dumps({"ok": False, "error": f"could not open project graph: {exc}"})
+        rows = missing(sa) if missing_only else inventory(sa)
+        kind_filter = str(kind or "").strip()
+        if kind_filter:
+            rows = [row for row in rows if row.get("kind") == kind_filter]
+        total = len(rows)
+        present = sum(1 for row in rows if row.get("present"))
+        holes = total - present
+        cap = int(max_rows or 80)
+        return json.dumps(
+            {
+                "ok": True,
+                "total": total,
+                "present": present,
+                "missing": holes,
+                "kind": kind_filter or None,
+                "rows": rows[:cap],
+                "truncated": total > cap,
+                "next": (
+                    "plan_media_edit on a state_ id, then "
+                    "update_entity_reference_and_propagate with state_tag + "
+                    "regenerate_reference to fill one hole."
+                ),
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _plan_media_edit(state_id: str | None = None, item: str | None = None) -> str:
+        from pipeline.llm.agent_local import inventory, open_project, plan_state
+
+        want_state = str(state_id or "").strip()
+        want_item = str(item or "").strip()
+        if not want_state and not want_item:
+            return json.dumps(
+                {
+                    "ok": False,
+                    "error": "pass state_id (state_…) or item (cast:cast_mei:base)",
+                }
+            )
+        try:
+            sa = open_project(project_root)
+        except Exception as exc:  # noqa: BLE001 - surface as a tool error
+            return json.dumps({"ok": False, "error": f"could not open project graph: {exc}"})
+        if want_state:
+            return json.dumps(plan_state(sa, want_state), ensure_ascii=False, indent=2)
+        rows = {row["item"]: row for row in inventory(sa)}
+        hit = rows.get(want_item)
+        if hit is None:
+            return json.dumps({"ok": False, "error": f"no socket named {want_item!r}"})
+        return json.dumps(
+            {
+                "ok": True,
+                "item": want_item,
+                "kind": hit.get("kind"),
+                "media": hit.get("media"),
+                "media_present": hit.get("present"),
+                "detail": hit.get("detail"),
+                "agent_tool": "update_entity_reference_and_propagate",
+                "notes": [
+                    "This is a socket plan, not a spend. Confirm before regenerating.",
+                    "Empty state plates use state_tag + regenerate_reference; do not redraw the cast base.",
+                ],
             },
             ensure_ascii=False,
             indent=2,
@@ -5735,6 +5889,20 @@ def make_project_tool_executor(
             frame_ids=kwargs.get("frame_ids") or [],
             user_request=kwargs.get("user_request") or "",
             max_frames=kwargs.get("max_frames"),
+        ),
+        "inventory_media": lambda **kwargs: _inventory_media(
+            kind=kwargs.get("kind"),
+            missing_only=False,
+            max_rows=kwargs.get("max_rows"),
+        ),
+        "list_missing_media": lambda **kwargs: _inventory_media(
+            kind=kwargs.get("kind"),
+            missing_only=True,
+            max_rows=kwargs.get("max_rows"),
+        ),
+        "plan_media_edit": lambda **kwargs: _plan_media_edit(
+            state_id=kwargs.get("state_id"),
+            item=kwargs.get("item"),
         ),
         "audit_project": lambda **kwargs: _audit_project(
             max_issues=kwargs.get("max_issues"),
