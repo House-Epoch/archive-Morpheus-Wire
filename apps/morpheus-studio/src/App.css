@@ -9181,6 +9181,67 @@ button.nav-project-spend:hover {
   z-index: 3;
 }
 
+.cast-card-age-chevron {
+  position: absolute;
+  top: 50%;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 50%;
+  background: rgba(8, 12, 18, 0.72);
+  color: rgba(255, 255, 255, 0.92);
+  cursor: pointer;
+  transform: translateY(-50%);
+  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.cast-card-age-chevron.is-prev {
+  left: 8px;
+}
+
+.cast-card-age-chevron.is-next {
+  right: 8px;
+}
+
+.cast-card-age-chevron:hover,
+.cast-card-age-chevron:focus-visible {
+  background: rgba(8, 12, 18, 0.92);
+  border-color: var(--accent-border, rgba(255, 255, 255, 0.4));
+  outline: none;
+}
+
+.cast-card-age-label {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 72px);
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(8, 12, 18, 0.72);
+  color: rgba(255, 255, 255, 0.94);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  transform: translateX(-50%);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.cast-card-age-count {
+  color: rgba(255, 255, 255, 0.62);
+  font-weight: 500;
+}
+
 .cast-card-selected-mark {
   position: absolute;
   top: 8px;

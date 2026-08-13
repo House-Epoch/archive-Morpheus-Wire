@@ -15,7 +15,12 @@ from pipeline.ensemble.edit_presets import (
 def test_catalogue_ships_the_northstar_presets() -> None:
     by_id = {preset.preset_id: preset for preset in preset_catalogue()}
 
-    assert set(by_id) == {"replace_entity", "edit_textual_difference", "reframe_outpaint"}
+    assert set(by_id) == {
+        "replace_entity",
+        "edit_textual_difference",
+        "reframe_outpaint",
+        "age_change",
+    }
     assert by_id["replace_entity"].mode == "replace"
     assert by_id["replace_entity"].requires_reference is True
     assert by_id["replace_entity"].placeholders == ("prior_description", "entity_name")
@@ -35,6 +40,16 @@ def test_replace_entity_resolves_exactly() -> None:
         "Edit the image: change only the targeted cast the woman in the red coat "
         "of image1 to the new entity Nova, exactly matching the attached reference. "
         "Change nothing else about the composition."
+    )
+
+
+def test_age_change_resolves_exactly() -> None:
+    prompt = render_preset("age_change", age_of_life="College (19)")
+
+    assert prompt == (
+        "Maintain identity of the reference image. Get a new image of a different "
+        "age of life defined here [College (19)]. Maintain identity and genotypes "
+        "but make the age difference clear."
     )
 
 

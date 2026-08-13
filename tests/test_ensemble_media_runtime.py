@@ -583,8 +583,9 @@ def test_user_reference_prompt_keeps_the_age_difference_only(tmp_path: Path) -> 
         cast, state, kind="state", age=age, user_reference=True
     )
 
-    assert "Age period: College (19)." in prompt
-    assert "Show the SAME individual at this age" in prompt
+    assert "defined here [College (19)]" in prompt
+    assert "Maintain identity of the reference image" in prompt
+    assert "genotypes" in prompt
     assert "cheer uniform" in prompt
     # The authored physiology for the age period is a re-description, not an
     # age difference — it must not reach the provider.

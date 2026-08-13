@@ -84,6 +84,22 @@ def test_state_prompt_loads_the_preset_and_drops_location_and_wave1() -> None:
     assert "Lu Xian Pavilion" not in prompt
 
 
+def test_age_prompt_uses_identity_and_genotype_preset() -> None:
+    age = SimpleNamespace(
+        label="Child",
+        years="12",
+        source_age_id="age_lana_child",
+        physiological={"stature": "shorter"},
+    )
+    prompt = _runtime()._cast_prompt(_mei(), kind="age", age=age)
+    assert "Maintain identity of the reference image" in prompt
+    assert "defined here [Child (12)]" in prompt
+    assert "genotypes" in prompt
+    assert "make the age difference clear" in prompt
+    assert "shorter" in prompt
+    assert "Late Ming" not in prompt
+
+
 def test_base_prompt_reads_ref_cast_preset() -> None:
     prompt = _runtime()._cast_prompt(_mei(), kind="base")
     assert "safe undergarments" in prompt

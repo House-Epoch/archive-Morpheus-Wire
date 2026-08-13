@@ -43,6 +43,7 @@ from pipeline.ensemble.media_plan import (
     page_panel_frame_ids,
     scoped_render_plan,
 )
+from pipeline.ensemble.edit_presets import age_change_prompt, age_of_life_label
 from pipeline.ensemble.prompt_stack import read_prompt_module
 from pipeline.storyatom.translate import dialogue_line_key
 from pipeline.ensemble.spend import (
@@ -1812,34 +1813,20 @@ class EnsembleMediaRuntime:
             return "\n".join(lines)
 
         if kind == "age":
-            age_label = ""
-            years = ""
             phys = ""
-            source_age = ""
             if age is not None:
-                age_label = str(getattr(age, "label", "") or "").strip()
-                years = str(getattr(age, "years", "") or "").strip()
-                source_age = str(
-                    getattr(age, "source_age_id", "") or getattr(age, "age_id", "") or ""
-                ).strip()
                 phys = _fields_line(dict(getattr(age, "physiological", None) or {}))
+            preset = age_change_prompt(age_of_life_label(age))
             lines = [
-                f"{style} Character age-period identity plate conditioned on the cast base.",
-                f"Subject: {subject}. Preserve facial identity and body type from the base reference.",
+                f"{style} {preset}",
+                f"Subject: {subject}.",
             ]
             if species_line:
                 lines.append(species_line)
-            if age_label or years or source_age:
-                lines.append(
-                    f"Age period: {age_label or source_age}"
-                    + (f" ({years})" if years else "")
-                    + "."
-                )
             if phys:
                 lines.append(f"Physiological traits for this age: {phys}.")
             lines.append(
                 "No costume wardrobe beyond safe neutral undergarments. "
-                "Show age-appropriate stature, face, and hair for this period only. "
                 "Neutral pose, full body, front three-quarter view, even lighting, "
                 "plain background."
             )
@@ -1982,11 +1969,7 @@ class EnsembleMediaRuntime:
             years = str(getattr(age, "years", "") or "").strip()
         if age_label or years:
             descriptor = age_label + (f" ({years})" if years else "") if age_label else years
-            lines.append(
-                f"Age period: {descriptor}. Show the SAME individual at this age — "
-                "apply only the ageing or de-ageing this age period implies, and "
-                "change nothing else about them."
-            )
+            lines.append(age_change_prompt(descriptor))
 
         if kind == "base":
             lines.append(
