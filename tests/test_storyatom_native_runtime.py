@@ -625,7 +625,7 @@ def test_state_reference_edits_the_age_plate_when_present(tmp_path: Path) -> Non
     assert "change the outfit of the entity" in handler.calls[0].prompt
 
 
-def test_generated_chain_base_then_age_then_state(tmp_path: Path) -> None:
+def test_generated_chain_base_then_state_when_there_is_one_age(tmp_path: Path) -> None:
     project = _project(
         tmp_path,
         [
@@ -661,12 +661,13 @@ def test_generated_chain_base_then_age_then_state(tmp_path: Path) -> None:
         if getattr(call, "output_path", None)
         and Path(call.output_path).name == "cast_ren_ref.png"
     )
-    age_call = next(
+    age_calls = [
         call
         for call in handler.calls
         if getattr(call, "output_path", None)
         and "age_ren_adult" in Path(call.output_path).name
-    )
+        and "state_" not in Path(call.output_path).name
+    ]
     state_call = next(
         call
         for call in handler.calls
@@ -674,11 +675,10 @@ def test_generated_chain_base_then_age_then_state(tmp_path: Path) -> None:
         and "state_ren_in_rain" in Path(call.output_path).name
     )
     assert base_call.base_image is None
-    assert Path(age_call.base_image) == project / "cast" / "composites" / "cast_ren_ref.png"
-    assert "Adult" in age_call.prompt
-    assert "change the outfit" not in (age_call.prompt or "").lower()
-    assert Path(state_call.base_image) == Path(age_call.output_path)
+    assert age_calls == []
+    assert Path(state_call.base_image) == project / "cast" / "composites" / "cast_ren_ref.png"
     assert "change the outfit of the entity" in state_call.prompt
+    assert "different age of life" not in state_call.prompt
 
 
 def test_multi_age_state_edits_the_age_plate_not_the_base(tmp_path: Path) -> None:

@@ -9,12 +9,17 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from media.paths import (
+    age_plate_is_base_alias,
     cast_age_identity_path,
     cast_composite_path,
     location_photo_grid_path,
     location_primary_path,
 )
-from pipeline.ensemble.edit_presets import age_change_prompt, outfit_change_prompt
+from pipeline.ensemble.edit_presets import (
+    age_change_prompt,
+    age_of_life_label,
+    outfit_change_prompt,
+)
 from pipeline.media.operator_lock import refuse_overwrite
 from pipeline.storyatom.production_state import load_production_state
 from pipeline.handlers.models import (
@@ -398,12 +403,9 @@ def _absorb_operator_uploads(live: dict[str, Any], project_dir: Path) -> None:
             live_arts[str(cid)] = rec
 
 
-def _age_writes_own_plate(cast_id: str, age_id: str) -> bool:
+def _age_writes_own_plate(cast_id: str, age_id: str, *, age_count: int = 2) -> bool:
     """True when this age is a distinct file, not an alias of the base."""
-    cid = _text(age_id)
-    if not cid or cid == "default":
-        return False
-    return cast_age_identity_path(cast_id, cid) != cast_composite_path(cast_id)
+    return not age_plate_is_base_alias(cast_id, age_id, age_count=age_count)
 
 
 def _skip_uploaded_base_age(
@@ -412,23 +414,23 @@ def _skip_uploaded_base_age(
     cast_id: str,
     ages: Sequence[dict[str, Any]],
 ) -> bool:
-    """Skip only when an upload already occupies this age.
+    """Skip an age plate that is the base, or that an upload already occupies.
 
-    Generated path: every real age plate is drawn from the base with the
-    age-change preset. A drop on the only age (or on the uploaded adult /
-    first lane among several) is that age — do not draw a second plate.
+    A lone age is the base — the card treats it that way. The age-change
+    preset must not run on it; states edit the base with wardrobe only.
+    With several ages, a drop on the uploaded adult / first lane is that
+    age — do not draw a second plate.
     """
-    if not _age_writes_own_plate(cast_id, _text(age_row.get("cid"))):
+    cid = _text(age_row.get("cid"))
+    if age_plate_is_base_alias(cast_id, cid, ages=ages):
         return True
     if not _row_is_uploaded(sa, age_row, "cast_age"):
         return False
-    if len(ages) <= 1:
-        return True
     band = _text(age_row.get("band")).lower()
     if band == "adult":
         return True
     first = ages[0] if ages else {}
-    return _text(first.get("cid")) == _text(age_row.get("cid"))
+    return _text(first.get("cid")) == cid
 
 
 def _cast_identity_bases(root: Path, cast_id: str, age_id: str = "") -> list[Path]:
@@ -457,11 +459,16 @@ def _pick_state_base(
 ) -> Path:
     """The still a state plate must edit.
 
-    A state belonging to an age edits that age plate. A state with no age
-    (or whose age job was skipped because an upload *is* that age) edits
+    A state belonging to a distinct age edits that age plate. A state with
+    no age, a lone age (the card's base), or a skipped upload-age edits
     the base composite. Existing files win when the named parent is on disk.
     """
-    if age_id and _age_writes_own_plate(cast_id, age_id) and not age_skipped:
+    if (
+        age_id
+        and not age_skipped
+        and _age_writes_own_plate(cast_id, age_id, age_count=len(ages))
+        and not age_plate_is_base_alias(cast_id, age_id, ages=ages)
+    ):
         for path in _cast_identity_bases(root, cast_id, age_id)[:-1]:
             if path.is_file():
                 return path
@@ -575,14 +582,7 @@ def _tour_prompt_body(sa: StoryAtomGraph, row: dict[str, Any], *, family: str = 
 
 
 def _age_of_life_label(row: dict[str, Any]) -> str:
-    return (
-        _text(row.get("label"))
-        or _text(row.get("stage"))
-        or _text(row.get("years"))
-        or _text(row.get("name"))
-        or _text(row.get("cid"))
-        or "this age of life"
-    )
+    return age_of_life_label(row)
 
 
 def _node_prompt(sa: StoryAtomGraph, row: dict[str, Any], *, role: str, tour_family: str = "") -> str:
@@ -628,7 +628,7 @@ def _node_prompt(sa: StoryAtomGraph, row: dict[str, Any], *, role: str, tour_fam
         details = _detail_lines(row, _PLACE_DETAIL_KEYS)
         body = ". ".join(details) or cid
     elif role == "cast_state":
-        details = _detail_lines(row, ("name", "label", "wardrobe", "condition"))
+        details = _detail_lines(row, ("name", "label", "wardrobe", "condition", "kind"))
         carried = _carried_line(sa, row)
         if carried:
             details.append(f"carried: {carried}")

@@ -48,14 +48,16 @@ def _states_for(rows: list[dict[str, Any]], *, age_id: str = "") -> list[Any]:
         state_id = _text(row.get("cid"))
         if not state_id:
             continue
+        condition = _text(row.get("condition"))
         states.append(
             EntityState(
                 state_id=state_id,
                 age_id=age_id,
-                label=_text(row.get("name")) or state_id,
-                description=_text(row.get("condition")) or _text(row.get("name")),
+                label=_text(row.get("name")) or _text(row.get("label")) or state_id,
+                description=condition or _text(row.get("name")),
                 trigger=_text(row.get("cause")),
                 wardrobe=_str_map(row.get("wardrobe")),
+                appearance_delta=condition,
             )
         )
     return states
@@ -68,6 +70,39 @@ def _genotype(row: dict[str, Any]) -> dict[str, str]:
     return _str_map(raw)
 
 
+def _merge_states_onto_age(age: Any, sa_rows: list[dict[str, Any]]) -> int:
+    """Attach or refresh ``states_agent`` plates without dropping media ids."""
+    incoming = _states_for(sa_rows, age_id=_text(getattr(age, "age_id", "")))
+    if not incoming:
+        return 0
+    by_id = {
+        _text(getattr(item, "state_id", "")): item
+        for item in list(getattr(age, "states", None) or [])
+        if _text(getattr(item, "state_id", ""))
+    }
+    added = 0
+    for state in incoming:
+        current = by_id.get(state.state_id)
+        if current is None:
+            by_id[state.state_id] = state
+            added += 1
+            continue
+        updates = {
+            "label": state.label or current.label,
+            "description": state.description or current.description,
+            "trigger": state.trigger or current.trigger,
+            "wardrobe": state.wardrobe or current.wardrobe,
+            "appearance_delta": state.appearance_delta or current.appearance_delta,
+        }
+        if hasattr(current, "model_copy"):
+            by_id[state.state_id] = current.model_copy(update=updates)
+        else:
+            for key, value in updates.items():
+                setattr(current, key, value)
+    age.states = list(by_id.values())
+    return added
+
+
 def _append_age(
     graph: Any,
     have_ages: set[str],
@@ -75,25 +110,38 @@ def _append_age(
     age_row: dict[str, Any],
     parent_id: str,
     states_by_age: dict[str, list[dict[str, Any]]],
+    states_by_cast: dict[str, list[dict[str, Any]]] | None = None,
 ) -> None:
     from pipeline.graph.v5.models import CastAgeNode
 
     age_id = _text(age_row.get("cid"))
-    if not age_id or age_id in have_ages:
+    if not age_id:
+        return
+    sa_states = list(states_by_age.get(age_id) or [])
+    extras = (states_by_cast or {}).get(parent_id) or []
+    if extras and not sa_states:
+        sa_states = list(extras)
+    if age_id in have_ages:
+        existing = next(
+            (item for item in (getattr(graph, "ages", None) or []) if item.age_id == age_id),
+            None,
+        )
+        if existing is not None:
+            _merge_states_onto_age(existing, sa_states)
         return
     graph.ages.append(
         CastAgeNode(
             age_id=age_id,
             cast_id=parent_id,
             source_age_id=age_id,
-            label=_text(age_row.get("band")) or age_id,
+            label=_text(age_row.get("band")) or _text(age_row.get("label")) or age_id,
             physiological=_str_map(
                 {
                     key: age_row.get(key)
                     for key in ("build", "height", "face", "hair", "marks")
                 }
             ),
-            states=_states_for(states_by_age.get(age_id, []), age_id=age_id),
+            states=_states_for(sa_states, age_id=age_id),
         )
     )
     have_ages.add(age_id)
@@ -163,57 +211,67 @@ def hydrate_entities_from_storyatom(graph: Any, project_dir: Path | str) -> dict
             ages_by_cast.setdefault(parent, []).append(row)
 
     states_by_age: dict[str, list[dict[str, Any]]] = {}
+    states_by_cast: dict[str, list[dict[str, Any]]] = {}
     for row in _nodes_by_prefix(sa, "state_"):
         age_id = _text(row.get("age_id"))
+        cast_id = _text(row.get("cast_id"))
         if age_id:
             states_by_age.setdefault(age_id, []).append(row)
+        elif cast_id:
+            states_by_cast.setdefault(cast_id, []).append(row)
 
     for row in _nodes_by_prefix(sa, "cast_"):
         cast_id = _text(row.get("cid"))
-        if not cast_id or cast_id in have_cast:
+        if not cast_id:
             continue
         age_rows = ages_by_cast.get(cast_id, [])
-        graph.cast.append(
-            CastNode(
-                cast_id=cast_id,
-                name=_text(row.get("name")) or cast_id,
-                role=_text(row.get("role")),
-                description=_text(row.get("station")),
-                genotype=_str_map(row.get("genotype")),
-                phenotype=_str_map(row.get("color")),
-                age_ids=[_text(a.get("cid")) for a in age_rows if _text(a.get("cid"))],
+        if cast_id not in have_cast:
+            graph.cast.append(
+                CastNode(
+                    cast_id=cast_id,
+                    name=_text(row.get("name")) or cast_id,
+                    role=_text(row.get("role")),
+                    description=_text(row.get("station")),
+                    genotype=_str_map(row.get("genotype")),
+                    phenotype=_str_map(row.get("color")),
+                    age_ids=[_text(a.get("cid")) for a in age_rows if _text(a.get("cid"))],
+                )
             )
-        )
-        have_cast.add(cast_id)
-        added["cast"] += 1
+            have_cast.add(cast_id)
+            added["cast"] += 1
 
         for age_row in age_rows:
-            _append_age(graph, have_ages, added, age_row, cast_id, states_by_age)
+            _append_age(
+                graph, have_ages, added, age_row, cast_id, states_by_age, states_by_cast
+            )
 
     for row in _nodes_by_prefix(sa, "xtr_"):
         extra_id = _text(row.get("cid"))
-        if not extra_id or extra_id in have_cast:
+        if not extra_id:
             continue
         appearance = _text(row.get("appearance")) or _text(row.get("description"))
         genotype = _genotype(row)
         age_rows = ages_by_cast.get(extra_id, [])
-        graph.cast.append(
-            CastNode(
-                cast_id=extra_id,
-                name=_text(row.get("label") or row.get("name")) or extra_id,
-                role=_text(row.get("role")) or "extra",
-                description=appearance,
-                tier="extra",
-                species=_text(genotype.get("species")),
-                genotype=genotype,
-                phenotype=_str_map(row.get("color")),
-                age_ids=[_text(a.get("cid")) for a in age_rows if _text(a.get("cid"))],
+        if extra_id not in have_cast:
+            graph.cast.append(
+                CastNode(
+                    cast_id=extra_id,
+                    name=_text(row.get("label") or row.get("name")) or extra_id,
+                    role=_text(row.get("role")) or "extra",
+                    description=appearance,
+                    tier="extra",
+                    species=_text(genotype.get("species")),
+                    genotype=genotype,
+                    phenotype=_str_map(row.get("color")),
+                    age_ids=[_text(a.get("cid")) for a in age_rows if _text(a.get("cid"))],
+                )
             )
-        )
-        have_cast.add(extra_id)
-        added["extras"] += 1
+            have_cast.add(extra_id)
+            added["extras"] += 1
         for age_row in age_rows:
-            _append_age(graph, have_ages, added, age_row, extra_id, states_by_age)
+            _append_age(
+                graph, have_ages, added, age_row, extra_id, states_by_age, states_by_cast
+            )
 
     for row in _nodes_by_prefix(sa, "crd_"):
         crowd_id = _text(row.get("cid"))

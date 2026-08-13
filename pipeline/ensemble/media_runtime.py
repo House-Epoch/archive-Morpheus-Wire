@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from media.paths import (
+    age_plate_is_base_alias,
     cast_age_identity_path,
     cast_composite_path,
     cast_state_variant_rel,
@@ -1825,19 +1826,26 @@ class EnsembleMediaRuntime:
         # the person; this prompt only names what they should now be wearing.
         # Cause/trigger names a place ("runs to flower shop") and used to
         # stage a location into a studio plate — leave it out.
+        # Do not restate genotype/phenotype here: the model treats those as
+        # edits and returns a different person in the new clothes.
         preset = outfit_change_prompt()
         wardrobe = (
             self._wardrobe_garments(getattr(state, "wardrobe", None))
             if state is not None
             else ""
         )
+        name = str(getattr(cast, "name", "") or getattr(cast, "cast_id", "") or "").strip()
         lines = [part for part in (style, preset) if part]
-        lines.append(f"Subject: {subject}.")
+        if name:
+            lines.append(f"Subject: {name}.")
         if state is not None:
             label = str(getattr(state, "label", "") or state.state_id).strip()
             if wardrobe:
                 lines.append(f'Wardrobe state "{label}": {wardrobe}.')
-            appearance = str(getattr(state, "appearance_delta", "") or "").strip()
+            appearance = (
+                str(getattr(state, "appearance_delta", "") or "").strip()
+                or str(getattr(state, "description", "") or "").strip()
+            )
             if appearance:
                 lines.append(f"Surface / appearance delta: {appearance}.")
         lines.append(
@@ -1931,24 +1939,14 @@ class EnsembleMediaRuntime:
             lines.append(f"Subject: {name} — exactly as pictured in the uploaded image.")
         lines.append(self._USER_REFERENCE_IDENTITY_LOCK)
 
-        # Age difference: the one physical change an upload may take, and only
-        # as an age shift of the person pictured — never as a re-description.
-        # The authored ``physiological`` fields are deliberately NOT sent; they
-        # restate hair/face/stature and are the drift this branch exists to
-        # remove.
-        age_label = ""
-        years = ""
-        if age is not None:
-            age_label = str(
-                getattr(age, "label", "")
-                or getattr(age, "source_age_id", "")
-                or getattr(age, "age_id", "")
-                or ""
-            ).strip()
-            years = str(getattr(age, "years", "") or "").strip()
-        if age_label or years:
-            descriptor = age_label + (f" ({years})" if years else "") if age_label else years
-            lines.append(age_change_prompt(descriptor))
+        # Age difference belongs only on an age plate. A state that also ran
+        # the age-change preset rewrote the person instead of the clothes
+        # (The Orchids Test / Aqiao: states shipped
+        # "different age of life [age_aqiao_child]" and skipped wardrobe).
+        if kind == "age" and age is not None:
+            descriptor = age_of_life_label(age)
+            if descriptor and descriptor != "this age of life":
+                lines.append(age_change_prompt(descriptor))
 
         if kind == "base":
             lines.append(
@@ -2247,7 +2245,10 @@ class EnsembleMediaRuntime:
         composite_rel = cast_composite_path(cast.cast_id)
         composite = self.project_dir / composite_rel
         age_rel = cast_age_identity_path(cast.cast_id, source_age)
-        age_is_base = age_rel == composite_rel
+        ages_for_cast = self._ages_for_cast(self._graph(), cast)
+        age_is_base = age_plate_is_base_alias(
+            cast.cast_id, source_age, ages=ages_for_cast
+        )
         age_path = composite if age_is_base else self.project_dir / age_rel
         if progress:
             progress.start(
@@ -2749,8 +2750,10 @@ class EnsembleMediaRuntime:
                 ).strip() or "default"
                 age_item_id = f"{cast.cast_id}:{source_age}"
                 age_rel = cast_age_identity_path(cast.cast_id, source_age)
-                # Default/legacy ages share the cast base path — do not re-render.
-                age_is_base = age_rel == composite_rel
+                # Lone / default ages share the cast base — do not age-change them.
+                age_is_base = age_plate_is_base_alias(
+                    cast.cast_id, source_age, ages=ages
+                )
                 age_path = composite if age_is_base else (self.project_dir / age_rel)
                 if progress:
                     progress.start(kind="cast_age", item_id=age_item_id, action="reference")

@@ -110,7 +110,9 @@ def test_cast_renders_are_priced_where_the_renderer_actually_finds_them() -> Non
     priced = _expected(graph, "references", multi_frame_r2v_verified=False)
 
     assert "cast:cast_lira:base" in priced, "the base plate is rendered and must be priced"
-    assert "cast:cast_lira:age_adult:age" in priced, "a named age is drawn from the base"
+    assert "cast:cast_lira:age_adult:age" not in priced, (
+        "a lone age is the base — do not price a second age-change plate"
+    )
     assert "cast:cast_lira:age_adult:state_wet" in priced
     assert "cast:cast_lira:age_adult:state_dry" in priced
     # Nothing is priced twice — a state reachable both flat and via its age is
