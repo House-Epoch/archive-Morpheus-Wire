@@ -726,6 +726,25 @@ export function ProjectWorkspace() {
     };
   }, [projectId, hasInFlightWorker, updateFrameQcStatus]);
 
+  const leaveToProjectDirectory = () => {
+    // Cancel the open. Do not history.back() — that reopens whichever
+    // project is sitting under this one on the stack.
+    for (const controller of activeControllersRef.current) {
+      controller.abort();
+    }
+    activeControllersRef.current.clear();
+    refreshInFlightRef.current = false;
+    refreshPendingRef.current = false;
+    API.ws.disconnect();
+    selectProject(null);
+    setCurrentView('home');
+    if (bridgeService.isAvailable()) {
+      void bridgeService.returnToProjects().catch((error) => {
+        console.warn('Background returnToProjects failed (non-fatal):', error);
+      });
+    }
+  };
+
   if (!currentProject) {
     return (
       <div className="workspace-empty-state">
@@ -755,6 +774,7 @@ export function ProjectWorkspace() {
           refreshPendingRef.current = false;
           void refreshWorkspace();
         }}
+        onBack={leaveToProjectDirectory}
       />
     );
   }
@@ -798,6 +818,7 @@ export function ProjectWorkspace() {
         kicker="Morpheus"
         title={`Opening ${displayName}`}
         message={workspaceHydrateMessage}
+        onBack={leaveToProjectDirectory}
       />
     );
   }

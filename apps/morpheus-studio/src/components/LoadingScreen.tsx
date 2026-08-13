@@ -165,15 +165,12 @@ export function LoadingScreen({
     ? Math.min(1, Math.max(0, controlledProgress as number))
     : progress;
 
-  const shouldShowBackButton = showBackButton ?? !compact;
+  // Only show Back when the caller named a destination. The old default
+  // (`history.back()` whenever the splash was full-bleed) reopened the
+  // previous project from the history stack instead of the directory.
+  const shouldShowBackButton = showBackButton ?? Boolean(onBack);
   const handleBack = () => {
-    if (onBack) {
-      onBack();
-      return;
-    }
-    if (window.history.length > 1) {
-      window.history.back();
-    }
+    onBack?.();
   };
 
   const loader = (
