@@ -464,20 +464,25 @@ function StudioRuntime({
         }
 
         const bridgeProjects = projectPage.items;
+        // Read the live row inside the effect. Depending on the currentProject
+        // object re-ran this reconcile on every wizard field write (Surprise
+        // me mutates currentProject.creativityLevel) and rebound the server
+        // default (`balanced`) over the pick.
+        const liveProject = useMorpheusStore.getState().currentProject;
         const isTransientOnboardingProject =
-          Boolean(currentProjectId && currentProject && currentView === 'onboarding') &&
+          Boolean(currentProjectId && liveProject && currentView === 'onboarding') &&
           ['onboarding', 'draft'].includes(String(currentProjectStatus || '').toLowerCase());
         // This fetch only covers the first page of a paginated list, so a
         // project opened from pagination page 2+ is legitimately absent here.
         // Absence proves deletion only when the page holds the complete list.
         const pageHasAllProjects = projectPage.total <= bridgeProjects.length;
         const shouldCarryCurrentProject =
-          Boolean(currentProject) &&
+          Boolean(liveProject) &&
           !bridgeProjects.some((project) => project.id === currentProjectId) &&
           (!pageHasAllProjects || isTransientOnboardingProject);
         const reconciledProjects =
-          shouldCarryCurrentProject && currentProject
-            ? [currentProject, ...bridgeProjects]
+          shouldCarryCurrentProject && liveProject
+            ? [liveProject, ...bridgeProjects]
             : bridgeProjects;
         setProjects(reconciledProjects);
 
@@ -587,7 +592,6 @@ function StudioRuntime({
       cancelled = true;
     };
   }, [
-    currentProject,
     currentProjectId,
     currentProjectStatus,
     currentView,
