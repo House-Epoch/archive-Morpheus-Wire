@@ -2484,17 +2484,27 @@ def extract_equal_2x3_location_variants(
     *,
     line_px: int = _GRID_GUIDE_LINE_PX,
     grid_role: str = "",
+    cell_keys: list[str] | tuple[str, ...] | None = None,
 ) -> dict[str, dict[str, str]]:
     """Split a 21:9 / 2×3 even-celled tour grid (northstar product path).
 
-    Cell keys are Story Atom six-dir slices: NW/N/NE / SW/S/SE (row-major).
+    Cell keys default to Story Atom six-dir slices: NW/N/NE / SW/S/SE
+    (row-major). Pass ``cell_keys`` (rad_000… / orb_000…) to cut the same
+    geometry onto degree-view names.
     Geometry matches ``ensure_location_grid_guide`` (3 cols × 2 rows).
     """
     variants_dir, contact_dir = _location_grid_project_layout(grid_path)
     variants_dir.mkdir(parents=True, exist_ok=True)
-    key_by_pos = {
-        (spec.column, spec.row): spec.key for spec in SPATIAL_TOUR_SPECS
-    }
+    if cell_keys:
+        key_by_pos = {
+            (spec.column, spec.row): str(key)
+            for spec, key in zip(SPATIAL_TOUR_SPECS, cell_keys)
+            if str(key).strip()
+        }
+    else:
+        key_by_pos = {
+            (spec.column, spec.row): spec.key for spec in SPATIAL_TOUR_SPECS
+        }
     role = str(grid_role or "").strip().lower()
     key_prefix = "exterior_" if role == "exterior" else ""
     out: dict[str, dict[str, str]] = {}
@@ -2713,6 +2723,31 @@ def build_spatial_bypass_grid_prompt(
         "for study and reference. This is a single image in a single state of time "
         "at the same location.]"
     )
+    degree_cells = seed.get("degree_cells") if isinstance(seed.get("degree_cells"), list) else []
+    if degree_cells:
+        cell_bits: list[str] = []
+        slots = (
+            "top left",
+            "top middle",
+            "top right",
+            "bottom left",
+            "bottom center",
+            "bottom right",
+        )
+        for index, item in enumerate(degree_cells[:6]):
+            if not isinstance(item, dict):
+                continue
+            key = str(item.get("key") or "").strip()
+            prose = str(item.get("prose") or "").strip()
+            slot = slots[index]
+            label = key.replace("_", " ")
+            cell_bits.append(
+                f"[{slot} image cell: {label}"
+                + (f" — {prose}" if prose else "")
+                + "]"
+            )
+        if cell_bits:
+            cells = ", ".join(cell_bits)
     seed_view = str(
         seed.get(view_kind)
         or seed.get(f"{view_kind}_description")
@@ -3149,10 +3184,20 @@ class LocationGridHandler(BaseHandler):
         # Northstar: product grids are 21:9 / 2×3 even cells (grid_guide gutters).
         # Spatial-on may use the same even 2×3 layout after the model returns.
         if grid_mode == SPATIAL_TOUR_2X3:
+            degree_keys = [
+                str(item.get("key") or "").strip()
+                for item in (
+                    (location_seed or {}).get("degree_cells")
+                    if isinstance((location_seed or {}).get("degree_cells"), list)
+                    else []
+                )
+                if isinstance(item, dict) and str(item.get("key") or "").strip()
+            ]
             variants = extract_equal_2x3_location_variants(
                 output_path,
                 inp.location_id,
                 grid_role=grid_role,
+                cell_keys=degree_keys or None,
             )
         elif not spatial_previs:
             # Legacy spectrum path only when env forces shot_spectrum_3x3.

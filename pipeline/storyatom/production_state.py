@@ -990,6 +990,18 @@ def indexed_asset_cids(
                         "close_high",
                         "close_eye",
                         "close_low",
+                        "rad_000",
+                        "rad_060",
+                        "rad_120",
+                        "rad_180",
+                        "rad_240",
+                        "rad_300",
+                        "orb_000",
+                        "orb_060",
+                        "orb_120",
+                        "orb_180",
+                        "orb_240",
+                        "orb_300",
                     )
                 ):
                     matched.append(cid)

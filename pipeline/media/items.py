@@ -108,7 +108,7 @@ def _reference_items(sa: StoryAtomGraph, wanted: set[str] | None) -> tuple[str, 
     ]
     locations = [
         f"location:{_text(row.get('cid'))}"
-        for row in sa.locations()
+        for row in [*sa.locations(), *sa.sublocations()]
         if _text(row.get("cid")) and keep(_text(row.get("cid")))
     ]
     # Order-stable and duplicate-free: a state reachable both by field and by

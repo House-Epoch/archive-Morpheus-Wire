@@ -107,14 +107,27 @@ def hydrate_entities_from_storyatom(graph: Any, project_dir: Path | str) -> dict
     graph does not are added, so re-running is safe and never discards media
     already rendered against an id.
     """
-    from pipeline.graph.v5.models import CastNode, LocationNode, PropNode
+    from pipeline.graph.v5.models import CastNode, LocationNode, PropNode, SubLocationNode
+    from pipeline.storyatom.location_degree_views import (
+        camera_views_from_degree_bags,
+        primary_degree_family,
+    )
     from pipeline.storyatom.v15_graph import (
         _nodes_by_prefix,
+        _parent_from_edges,
         find_sandbox_dir,
         load_project_graph,
     )
 
-    added = {"cast": 0, "extras": 0, "crowds": 0, "ages": 0, "locations": 0, "props": 0}
+    added = {
+        "cast": 0,
+        "extras": 0,
+        "crowds": 0,
+        "ages": 0,
+        "locations": 0,
+        "sublocations": 0,
+        "props": 0,
+    }
 
     # `_graph()` is called many times per render, so the quiet paths log at
     # DEBUG. Only an actual hydration is worth a line at INFO.
@@ -130,6 +143,9 @@ def hydrate_entities_from_storyatom(graph: Any, project_dir: Path | str) -> dict
     have_cast = {node.cast_id for node in graph.cast}
     have_ages = {node.age_id for node in (getattr(graph, "ages", None) or [])}
     have_locations = {node.location_id for node in graph.locations}
+    have_sublocations = {
+        node.location_id for node in (getattr(graph, "sublocations", None) or [])
+    }
     have_props = {node.prop_id for node in graph.props}
 
     # Ages, grouped by the cast member they belong to. The edge carries machine
@@ -241,9 +257,55 @@ def hydrate_entities_from_storyatom(graph: Any, project_dir: Path | str) -> dict
                 location_id=location_id,
                 name=_text(row.get("name")) or location_id,
                 description=_text(row.get("description")),
+                camera_views=camera_views_from_degree_bags(
+                    location_id=location_id,
+                    row=row,
+                    view_class="environment",
+                ),
             )
         )
+        have_locations.add(location_id)
         added["locations"] += 1
+
+    if getattr(graph, "sublocations", None) is None:
+        graph.sublocations = []
+
+    for row in _nodes_by_prefix(sa, "subloc_"):
+        sub_id = _text(row.get("cid"))
+        if not sub_id or sub_id in have_sublocations:
+            continue
+        parent_id = _parent_from_edges(row, sa) or _text(row.get("parent"))
+        if not parent_id.startswith("loc_"):
+            # An unattached room is still a real space. Park it under itself
+            # rather than dropping the tour.
+            parent_id = parent_id or sub_id
+        family = primary_degree_family(row)
+        if row.get("has_interior") and not row.get("has_exterior"):
+            space = "interior"
+        elif row.get("has_exterior") and not row.get("has_interior"):
+            space = "exterior"
+        elif family == "radial":
+            space = "interior"
+        elif family == "orbital":
+            space = "exterior"
+        else:
+            space = ""
+        graph.sublocations.append(
+            SubLocationNode(
+                location_id=sub_id,
+                parent_location_id=parent_id,
+                name=_text(row.get("name")) or sub_id,
+                description=_text(row.get("description")),
+                space_kind=space,
+                camera_views=camera_views_from_degree_bags(
+                    location_id=sub_id,
+                    row=row,
+                    view_class=space or "environment",
+                ),
+            )
+        )
+        have_sublocations.add(sub_id)
+        added["sublocations"] += 1
 
     for row in _nodes_by_prefix(sa, "prop_"):
         prop_id = _text(row.get("cid"))
@@ -261,13 +323,14 @@ def hydrate_entities_from_storyatom(graph: Any, project_dir: Path | str) -> dict
 
     if any(added.values()):
         logger.info(
-            "entity_hydrate_from_storyatom sandbox=%s cast=%d extras=%d crowds=%d ages=%d locations=%d props=%d",
+            "entity_hydrate_from_storyatom sandbox=%s cast=%d extras=%d crowds=%d ages=%d locations=%d sublocations=%d props=%d",
             sandbox,
             added["cast"],
             added["extras"],
             added["crowds"],
             added["ages"],
             added["locations"],
+            added["sublocations"],
             added["props"],
         )
     return added

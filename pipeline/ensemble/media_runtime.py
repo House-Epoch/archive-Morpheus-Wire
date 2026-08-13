@@ -56,6 +56,11 @@ from pipeline.ensemble.spend import (
 )
 from pipeline.agent.graph_sdk import resolve_injects
 from pipeline.storyatom.entity_hydrate import hydrate_entities_from_storyatom
+from pipeline.storyatom.location_degree_views import (
+    cells_from_camera_views,
+    degree_cell_prompt_clause,
+    is_degree_key,
+)
 
 LOGGER = logging.getLogger(__name__)
 from pipeline.graph.progress_markers import (
@@ -1359,8 +1364,16 @@ class EnsembleMediaRuntime:
             dirty_only=dirty_only,
             only=only,
         )
-        if dirty_only and not degrade and not dirty_entities:
-            return report
+        missing = self._missing_reference_ids(graph)
+        if missing:
+            report.notes.append(
+                "lightweight_recovery entities=" + ",".join(sorted(missing))
+            )
+        if dirty_only:
+            if not degrade and not dirty_entities and not missing:
+                return report
+            if missing:
+                dirty_entities = set(dirty_entities or []) | set(missing)
         only = set(dirty_entities) if dirty_entities else None
         self._check_spend("references", only=sorted(only) if only is not None else None)
         # Degrade means the legacy row declared every output stale: force the
@@ -3252,6 +3265,57 @@ class EnsembleMediaRuntime:
                 return root, False, None
         raise KeyError(f"location not found in graph: {location_id}")
 
+    def _path_is_present(self, rel: str) -> bool:
+        token = str(rel or "").strip().replace("\\", "/")
+        return bool(token) and (self.project_dir / token).is_file()
+
+    def _location_reference_present(self, location: Any, *, is_sublocation: bool) -> bool:
+        """True when the plate this node owes is actually on disk.
+
+        Graph stamps alone are not enough: heal can write a path that unlink
+        later deleted, and a socket with no file is what lightweight recovery
+        is for.
+        """
+        if is_sublocation:
+            if self._path_is_present(f"locations/{location.location_id}_grid.png"):
+                return True
+            spatial = getattr(location, "spatial", None)
+            for item in list(getattr(spatial, "grid_artifact_ids", None) or []):
+                if self._path_is_present(str(item)):
+                    return True
+            return False
+        return self._path_is_present(location_primary_path(location.location_id))
+
+    def _missing_reference_ids(self, graph: Any) -> set[str]:
+        """Story sockets that have no plate yet — regenerate just these."""
+        missing: set[str] = set()
+        for cast in list(getattr(graph, "cast", None) or []):
+            rel = str(getattr(cast, "base_reference_artifact_id", "") or "").strip()
+            if self._path_is_present(rel) or self._path_is_present(
+                cast_composite_path(cast.cast_id)
+            ):
+                continue
+            missing.add(cast.cast_id)
+        for prop in list(getattr(graph, "props", None) or []):
+            state_ids = [
+                str(getattr(state, "state_id", "") or "")
+                for state in list(getattr(prop, "states", None) or [])
+                if str(getattr(state, "state_id", "") or "")
+            ]
+            rels = [prop_image_path(prop.prop_id)]
+            if state_ids:
+                rels.append(prop_state_grid_path(prop.prop_id, state_ids))
+            if any(self._path_is_present(rel) for rel in rels):
+                continue
+            missing.add(prop.prop_id)
+        for location in list(getattr(graph, "locations", None) or []):
+            if not self._location_reference_present(location, is_sublocation=False):
+                missing.add(location.location_id)
+        for sub in list(getattr(graph, "sublocations", None) or []):
+            if not self._location_reference_present(sub, is_sublocation=True):
+                missing.add(sub.location_id)
+        return missing
+
     async def _render_location_references(
         self,
         report: MediaRenderReport,
@@ -3285,6 +3349,18 @@ class EnsembleMediaRuntime:
                 )
                 if not root_requested and not requested_children:
                     return
+                root_node = roots.get(root_id)
+                if (
+                    not root_requested
+                    and requested_children
+                    and root_node is not None
+                    and not self._location_reference_present(
+                        root_node, is_sublocation=False
+                    )
+                ):
+                    # Children condition on the parent plate. Recover the
+                    # parent first rather than silently skipping the rooms.
+                    root_requested = True
                 if root_requested:
                     await self._render_location_references(
                         report,
@@ -3371,8 +3447,8 @@ class EnsembleMediaRuntime:
             graph = self._graph()
             if progress:
                 progress.start(kind="location", item_id=location.location_id, action="reference")
-            if not force and location.camera_views and all(
-                view.asset_path for view in location.camera_views
+            if not force and self._location_reference_present(
+                location, is_sublocation=is_sublocation
             ):
                 report.skipped.append(f"location:{location.location_id}")
                 if progress:
@@ -3548,25 +3624,40 @@ class EnsembleMediaRuntime:
                 if is_sublocation and parent_location is not None
                 else f"{location.name or location.location_id} — {location.description} — "
             )
-            base_prompt = (
-                location_context
-                + f"era {graph.world.era}, {graph.world.advancements}. "
-                f"Story use: {scene_detail or 'approved location node only'} "
-                f"Required physical details: {prop_detail or 'none declared'}. "
-                + (
+            degree_cells = cells_from_camera_views(location)
+            if degree_cells:
+                tour_instruction = (
+                    "Tour this place as the authored Story Atom degree views "
+                    "on a 21:9 2x3 grid. "
+                    + degree_cell_prompt_clause(degree_cells)
+                    + ". Preserve layout identity across the cells."
+                )
+            elif not spatial_active or graph.spatial_world.status == "failed":
+                tour_instruction = (
                     "Derive six coherent directional views (northwest, north, "
                     "northeast, southwest, south, southeast) from these approved "
                     "location-node details; preserve layout identity across the "
                     "21:9 2x3 tour grid."
-                    if not spatial_active or graph.spatial_world.status == "failed"
-                    else "Preserve the supplied Spatial3D construct across all six "
+                )
+            else:
+                tour_instruction = (
+                    "Preserve the supplied Spatial3D construct across all six "
                     "21:9 2x3 tour cells."
                 )
+            base_prompt = (
+                location_context
+                + f"Story use: {scene_detail or 'approved location node only'} "
+                f"Required physical details: {prop_detail or 'none declared'}. "
+                + tour_instruction
             )
             location_seed = {
                 **location_seed,
                 "description": location.description or "",
             }
+            if degree_cells:
+                location_seed["degree_cells"] = [
+                    {"key": key, "prose": prose} for key, prose in degree_cells
+                ]
             # Northstar (Morpheuswire.io.md location_reference_handler):
             # Always launch the product 21:9 / 2×3 six-dir tour for roots and
             # graph-owned sublocations so Studio NW–SE cells fill. Root still
@@ -3659,6 +3750,8 @@ class EnsembleMediaRuntime:
             # Spatial-degrade / hydrate races can leave camera_views empty even
             # after a grid render. Seed descriptive views so asset stamps and
             # the ensemble references gate (camera_views.asset_path) can close.
+            # Prefer authored rad_/orb_ slices — do not invent compass six-dir
+            # on top of a Story Atom place that already named its degrees.
             if not location.camera_views:
                 from pipeline.spatial.location_views import build_descriptive_views
 
@@ -3673,19 +3766,17 @@ class EnsembleMediaRuntime:
                     # shots onto the wrong reference cell.
                     space_kind=str(getattr(location, "space_kind", "") or "interior"),
                 )
-            # Map each crop to the view that shares its six-dir key. The old
-            # `variants[index % len(variants)]` assigned by array position, so
-            # nine seeded views over six crops silently duplicated three cells,
-            # and the alphabetical sort order (north, northeast, northwest,
-            # south, ...) never matched the row-major grid order the cells were
-            # actually cropped in. A view then pointed at a crop from a
-            # different cell, which is exactly what frame.camera_facing_direction
-            # resolves against.
+            # Map each crop to the view that shares its cell key. Degree views
+            # (rad_000 / orb_180) replace compass six-dir when present.
             from pipeline.spatial.location_contract import SIX_DIR_VIEW_KEYS
 
             def _direction_of(rel_path: str) -> str:
                 stem = Path(rel_path).stem.lower()
-                for key in sorted(SIX_DIR_VIEW_KEYS, key=len, reverse=True):
+                tokens = [
+                    *SIX_DIR_VIEW_KEYS,
+                    *(str(cell[0]) for cell in degree_cells),
+                ]
+                for key in sorted({token.lower() for token in tokens if token}, key=len, reverse=True):
                     if stem.endswith(f"_{key}"):
                         return key
                 return ""
@@ -3702,8 +3793,11 @@ class EnsembleMediaRuntime:
                 by_dir = interior_by_dir
                 if exterior_by_dir and getattr(view, "view_class", "") == "exterior":
                     by_dir = exterior_by_dir
+                view_id = str(getattr(view, "view_id", "") or "").strip().lower()
                 direction = str(getattr(view, "role", "") or "").strip().lower()
-                if direction not in SIX_DIR_VIEW_KEYS:
+                if is_degree_key(view_id):
+                    direction = view_id
+                elif direction not in SIX_DIR_VIEW_KEYS:
                     direction = ""
                 resolved = by_dir.get(direction) if direction else None
                 if resolved is None:
@@ -4453,6 +4547,20 @@ class EnsembleMediaRuntime:
         # second renderer on the wrong side of the boundary is what let it drift
         # out of the money path in the first place.
         graph = self._graph()
+        missing_refs = self._missing_reference_ids(graph)
+        if missing_refs:
+            report.notes.append(
+                "lightweight_recovery before frames entities="
+                + ",".join(sorted(missing_refs))
+            )
+            try:
+                await self.render_references(only=sorted(missing_refs))
+            except SpendAuthorizationError:
+                LOGGER.info(
+                    "lightweight_recovery_unpriced stage=frames entities=%s",
+                    sorted(missing_refs),
+                )
+            graph = self._graph()
         dirty_frames, degrade = self._resolve_dirty_scope(
             report,
             graph,
@@ -4813,6 +4921,20 @@ class EnsembleMediaRuntime:
         """Compose approved beat frames into rendered comic pages (northstar Stage 6)."""
         report = MediaRenderReport(operation="page_generation")
         graph = self._graph()
+        missing_refs = self._missing_reference_ids(graph)
+        if missing_refs:
+            report.notes.append(
+                "lightweight_recovery before pages entities="
+                + ",".join(sorted(missing_refs))
+            )
+            try:
+                await self.render_references(only=sorted(missing_refs))
+            except SpendAuthorizationError:
+                LOGGER.info(
+                    "lightweight_recovery_unpriced stage=pages entities=%s",
+                    sorted(missing_refs),
+                )
+            graph = self._graph()
         scopes = self._active_scopes()
         planned = comic_page_render_set(graph, scopes=scopes)
         if not planned:
