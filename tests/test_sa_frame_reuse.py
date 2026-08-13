@@ -122,6 +122,71 @@ def test_reuse_image_is_not_attached_below_the_gate(tmp_path: Path) -> None:
     assert (tmp_path / prior_rel) not in refs
 
 
+def test_page_prose_names_same_page_reuse() -> None:
+    prior = SimpleNamespace(
+        frame_id="panel_page_0001_0001",
+        source_frame_id="panel_page_0001_0001",
+        image_prompt="Sett at the counter",
+        cast_blocking=[],
+        atmosphere="",
+        reuse_of_frame_id="",
+        reuse_same=0,
+        reuse_difference="",
+    )
+    later = SimpleNamespace(
+        frame_id="panel_page_0001_0003",
+        source_frame_id="panel_page_0001_0003",
+        image_prompt="Sett's hands on the ledger",
+        cast_blocking=[],
+        atmosphere="",
+        reuse_of_frame_id="panel_page_0001_0001",
+        reuse_same=80,
+        reuse_difference="closer crop on the hands",
+    )
+    page = SimpleNamespace(page_id="page_0001", frame_ids=["panel_page_0001_0001", "panel_page_0001_0003"], beat_ids=[])
+    graph = SimpleNamespace(frames=[prior, later], pages=[page], cast=[], beats=[])
+    runtime = EnsembleMediaRuntime.__new__(EnsembleMediaRuntime)
+    prose = runtime._page_panel_prose(graph, page)
+    assert "last known moment" in prose
+    assert "closer crop on the hands" in prose
+    assert runtime._page_reuse_images(graph, page) == []
+
+
+def test_later_page_attaches_the_prior_page_still(tmp_path: Path) -> None:
+    page_rel = "comic/pages/page_0001.png"
+    _png(tmp_path / page_rel)
+    prior = SimpleNamespace(
+        frame_id="panel_page_0001_0006",
+        source_frame_id="panel_page_0001_0006",
+        image_artifact_id="",
+    )
+    later = SimpleNamespace(
+        frame_id="panel_page_0002_0001",
+        source_frame_id="panel_page_0002_0001",
+        reuse_of_frame_id="panel_page_0001_0006",
+        reuse_same=80,
+        reuse_difference="same counter, he looks up",
+    )
+    page1 = SimpleNamespace(
+        page_id="page_0001",
+        frame_ids=["panel_page_0001_0006"],
+        beat_ids=[],
+        media_artifact_id=page_rel,
+    )
+    page2 = SimpleNamespace(
+        page_id="page_0002",
+        frame_ids=["panel_page_0002_0001"],
+        beat_ids=[],
+        media_artifact_id="",
+    )
+    graph = SimpleNamespace(frames=[prior, later], pages=[page1, page2], beats=[])
+    runtime = EnsembleMediaRuntime.__new__(EnsembleMediaRuntime)
+    runtime.project_dir = tmp_path
+    refs = runtime._page_reuse_images(graph, page2)
+    assert (tmp_path / page_rel) in refs
+    assert runtime._pages_need_ordered_reuse(graph, [page1, page2]) is True
+
+
 def test_prompt_names_the_difference_for_a_legal_reuse() -> None:
     frame = SimpleNamespace(
         image_prompt="knuckles on the door",
