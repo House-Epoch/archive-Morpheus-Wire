@@ -29,6 +29,11 @@ from storyatom.package.render import (
     write_report,
     write_wiki,
 )
+from storyatom.package.comic_page import (
+    LETTERING_CAP,
+    assemble_comic_pages,
+    package_comic_page,
+)
 from storyatom.package.media import (
     assemble,
     assemble_picture,
@@ -56,13 +61,16 @@ __all__ = [
     "REFERENCE",
     "REPORT_MD",
     "WIKI_PDF",
+    "LETTERING_CAP",
     "assemble",
+    "assemble_comic_pages",
     "assemble_picture",
     "attach_media_index",
     "attach_surface_summary",
     "build_resolver",
     "display_text",
     "package_all_media",
+    "package_comic_page",
     "package_frame",
     "package_panel",
     "package_picture",

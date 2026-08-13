@@ -396,6 +396,37 @@ class TestOneCallPerTarget(RunnerTestCase):
         # What it did write is still written — the flag reports, it does not undo.
         self.assertEqual(report.cid_writes, ["chr_0001"])
 
+    def test_an_abandoned_dialogue_sweep_harvests_without_a_second_llm_call(self) -> None:
+        """The live Interknotted shape: ten lines, `stop`, source still unread.
+
+        The runner must not ask the model again. It harvests leftover quotes
+        from the grid so the graph is not mute.
+        """
+        padding = "\n".join(f"They walked in silence on the path numbered {n}." for n in range(80))
+        spoken = (
+            'Kirya leaned in. "I told you the High Forest throws the best parties!"\n'
+            '"Yeah!" Lyra shouted. "You got me!"\n'
+            '"Lyra - wait!"\n'
+        )
+        self.grid = Grid(rows=reflow(spoken + padding, "pitch.md"), files=["pitch.md"])
+        runner = self.runner(
+            lambda n, user: answer([{
+                "cid": "dlg_0001",
+                "line": "I told you the High Forest throws the best parties!",
+                "extent": [1, 1],
+            }])
+        )
+        report = self.run_async(runner.run_agent(AGENTS["dialogue_agent"]))
+
+        self.assertEqual(self.client.attempts, 1)
+        self.assertTrue(report.calls[0].has_more)
+        self.assertIn("dlg_0001", report.cid_writes)
+        self.assertGreater(len(report.cid_writes), 1)
+        self.assertIn("You got me!", {
+            node.fields.get("line") for node in self.store.nodes(prefix="dlg_")
+        })
+        self.assertIn("harvested", " ".join(report.problems))
+
     def test_every_target_of_a_fanout_reports_its_own_unfinished_call(self) -> None:
         self.seed_cast("ren", "sett")
         runner = self.runner(lambda n, user: answer([{"cid": f"arc_{n}"}], has_more=True))

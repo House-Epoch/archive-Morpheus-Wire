@@ -267,6 +267,9 @@ _TABLE: tuple[Namespace, ...] = (
     Namespace("image_", NAMED, None, "package_agent", "8", DELIVERY),
     Namespace("sound_", NAMED, None, "package_agent", "8", DELIVERY),
     Namespace("video_", NAMED, None, "package_agent", "8", DELIVERY),
+    # One ready-to-read comic sheet: page claim + panels + delivered lines.
+    # Mechanical assemble, same wave as image_/video_. Id is comic_page_{page}.
+    Namespace("comic_page_", NAMED, None, "package_agent", "8", DELIVERY),
     # dlgx_ — dialogue authored under BALANCED or CREATIVE that the source never
     # contained, minted by dlgx_agent at wave 3.2 and by nobody else. The
     # separate namespace is what lets a STRICT run be checked by reading whether
