@@ -60,16 +60,74 @@ _PLACE_DETAIL_KEYS = ("name", "label", "description")
 # After an operator upload, only age and garments may still be written.
 _UPLOADED_AGE_KEYS = ("name", "label", "stage", "years")
 _UPLOADED_WARDROBE_KEYS = ("wardrobe", "condition")
+_OPERATOR_UPLOAD_MARKERS = frozenset(
+    {"user_uploaded", "user-upload", "uploaded", "ui_upload", "user_upload"}
+)
+_UPLOAD_IDENTITY_LOCK = (
+    "Identity lock: the supplied reference image is the only source of truth "
+    "for who or what this is. Do not rewrite face, build, genotype, physiology, "
+    "or species from prose."
+)
+
+
+def _artifact_record(sa: StoryAtomGraph, cid: str) -> dict[str, Any]:
+    prod = getattr(sa, "production", None) or {}
+    row = get_artifact(prod, cid)
+    if row:
+        return row
+    alt = prod.get(cid) if isinstance(prod, dict) else None
+    return dict(alt) if isinstance(alt, dict) else {}
+
+
+def _record_is_operator_upload(record: dict[str, Any]) -> bool:
+    if not record:
+        return False
+    for key in ("modified_by", "source"):
+        if _text(record.get(key)).lower() in _OPERATOR_UPLOAD_MARKERS:
+            return True
+    if record.get("user_uploaded") is True:
+        return True
+    return False
+
+
+def _owner_cid(row: dict[str, Any], role: str) -> str:
+    """The identity the upload lock belongs to (cast for ages/states, loc for tours)."""
+    cid = _text(row.get("cid"))
+    if role in {"cast_age", "cast_state"}:
+        return _text(row.get("cast_id")) or next(
+            (item for item in _parents(row) if item.startswith(("cast_", "xtr_"))),
+            cid,
+        )
+    if role == "location_tour":
+        return _text(row.get("parent") or row.get("parent_id") or row.get("loc_id")) or cid
+    return cid
 
 
 def _row_is_uploaded(sa: StoryAtomGraph, row: dict[str, Any], role: str) -> bool:
+    """True only for an operator drop — not for a plate we generated last pass.
+
+    A generated still used to get stamped as `uploaded_base_identity`, which
+    sent the next run down the upload branch and stripped every SA descriptor.
+    """
+    cid = _text(row.get("cid"))
+    owner = _owner_cid(row, role)
+    if _record_is_operator_upload(_artifact_record(sa, cid)):
+        return True
+    if owner and owner != cid and _record_is_operator_upload(_artifact_record(sa, owner)):
+        return True
+    status = _text(row.get("composite_status")).lower()
+    if status in _OPERATOR_UPLOAD_MARKERS:
+        return True
     declared = _text(row.get("uploaded_base_identity"))
-    if declared:
+    if not declared:
+        return False
+    # A generated loc/prop still can reuse this field as "we have a plate".
+    # Only treat it as an operator drop when the path says upload or the
+    # owning artifact is marked as one.
+    lowered = declared.replace("\\", "/").lower()
+    if "/uploads/" in lowered or lowered.startswith("cast/uploads") or "upload" in Path(declared).name.lower():
         return True
-    if str(row.get("composite_status") or "").strip().lower() == "user_uploaded":
-        return True
-    record = get_artifact(sa.production, _text(row.get("cid")))
-    return _text(record.get("source")) == "user_uploaded" or bool(record.get("user_uploaded"))
+    return _record_is_operator_upload(_artifact_record(sa, owner or cid))
 
 
 _WARDROBE_GARMENT_KEYS = (
@@ -268,6 +326,35 @@ def _parent_loc_id(sa: StoryAtomGraph, row: dict[str, Any]) -> str:
     return ""
 
 
+def _skip_uploaded_base_age(
+    sa: StoryAtomGraph,
+    age_row: dict[str, Any],
+    cast_id: str,
+    ages: Sequence[dict[str, Any]],
+) -> bool:
+    """Uploaded identity already *is* the base age. Extra ages still render."""
+    if not _row_is_uploaded(sa, age_row, "cast_age"):
+        return False
+    if len(ages) <= 1:
+        return True
+    band = _text(age_row.get("band")).lower()
+    if band == "adult":
+        return True
+    first = ages[0] if ages else {}
+    return _text(first.get("cid")) == _text(age_row.get("cid"))
+
+
+def _skip_existing_upload(sa: StoryAtomGraph, task: _ReferenceTask) -> bool:
+    """Do not regenerate an operator drop from prose."""
+    if task.role not in {"cast", "prop", "location"}:
+        return False
+    if not _row_is_uploaded(sa, task.row, task.role):
+        return False
+    if task.target.is_file():
+        return True
+    return bool(sa._artifact_available(task.cid, "image_artifact_id"))
+
+
 def _tour_jobs(row: dict[str, Any]) -> list[tuple[str, str]]:
     """One (grid_role, template_type) per authored wrap."""
     family = primary_degree_family(row)
@@ -319,8 +406,17 @@ def _tour_prompt_body(sa: StoryAtomGraph, row: dict[str, Any]) -> str:
 
 def _node_prompt(sa: StoryAtomGraph, row: dict[str, Any], *, role: str) -> str:
     cid = _text(row.get("cid"))
+    # Tours always take SA view text. An uploaded parent loc is the *input
+    # image*, not a reason to drop the room description.
+    if role == "location_tour":
+        return sa.style_led_prompt(_tour_prompt_body(sa, row))
     uploaded = _row_is_uploaded(sa, row, role)
-    if uploaded and role in {"cast", "cast_age"}:
+    if uploaded and role == "cast":
+        body = (
+            f"{_text(row.get('name') or cid)} as pictured in the uploaded image. "
+            f"{_UPLOAD_IDENTITY_LOCK}"
+        )
+    elif uploaded and role == "cast_age":
         details = _detail_lines(row, _UPLOADED_AGE_KEYS)
         age_of_life = (
             _text(row.get("label"))
@@ -330,23 +426,25 @@ def _node_prompt(sa: StoryAtomGraph, row: dict[str, Any], *, role: str) -> str:
             or cid
         )
         lock = age_change_prompt(age_of_life)
-        body = ". ".join([*details, lock]) or lock
+        body = ". ".join([*details, lock, _UPLOAD_IDENTITY_LOCK]) or lock
     elif uploaded and role == "cast_state":
         details = _detail_lines(row, _UPLOADED_WARDROBE_KEYS)
+        carried = _carried_line(sa, row)
+        if carried:
+            details.append(f"carried: {carried}")
         lock = (
             "Wardrobe and surface condition only. Ignore any wording that "
             "describes face, hair, build, or identity — keep those as pictured. "
-            "Do not infer personal details from the clothes."
+            "Do not infer personal details from the clothes. "
+            + _UPLOAD_IDENTITY_LOCK
         )
         body = ". ".join([*details, lock]) or cid
-    elif uploaded:
+    elif uploaded and role in {"prop", "location"}:
         body = (
             f"{_text(row.get('name') or cid)} as pictured in the uploaded image. "
-            "Do not rewrite the object or place from prose."
+            "Do not rewrite the object or place from prose. "
+            + _UPLOAD_IDENTITY_LOCK
         )
-    elif role == "location_tour":
-        body = _tour_prompt_body(sa, row)
-        return sa.style_led_prompt(body)
     elif role == "location":
         details = _detail_lines(row, _PLACE_DETAIL_KEYS)
         body = ". ".join(details) or cid
@@ -446,18 +544,26 @@ def _tasks(sa: StoryAtomGraph) -> list[_ReferenceTask]:
                     cid,
                 )
             )
+    ages_for_cast: dict[str, list[dict[str, Any]]] = {}
+    for age_id, row in ages_by_id.items():
+        owner = cast_by_age.get(age_id, "")
+        if owner:
+            ages_for_cast.setdefault(owner, []).append(row)
     for row in sa.nodes("age_"):
         cid = _text(row.get("cid"))
         cast_id = cast_by_age.get(cid, "")
-        if cid and cast_id:
-            tasks.append(
-                _ReferenceTask(
-                    cid, "cast_age", row,
-                    root / "cast" / "variants" / f"{cast_id}_{cid}_ref.png",
-                    cast_id,
-                    root / "cast" / "composites" / f"{cast_id}_ref.png",
-                )
+        if not cid or not cast_id:
+            continue
+        if _skip_uploaded_base_age(sa, row, cast_id, ages_for_cast.get(cast_id) or []):
+            continue
+        tasks.append(
+            _ReferenceTask(
+                cid, "cast_age", row,
+                root / "cast" / "variants" / f"{cast_id}_{cid}_ref.png",
+                cast_id,
+                root / "cast" / "composites" / f"{cast_id}_ref.png",
             )
+        )
     for row in sa.nodes("state_"):
         cid = _text(row.get("cid"))
         parents = _parents(row)
@@ -535,6 +641,9 @@ async def run_reference_generation(
             parent = _parent_loc_id(sa, task.row) if task.role == "location_tour" else ""
             if parent not in wanted:
                 continue
+        if _skip_existing_upload(sa, task):
+            report.skipped.append(_text(get_artifact(sa.production, task.cid).get("image_artifact_id")) or task.cid)
+            continue
         record = get_artifact(sa.production, task.cid)
         current_hash = _input_hash(sa, task.row, task.role)
         available = sa._artifact_available(task.cid, "image_artifact_id")
@@ -685,4 +794,4 @@ async def _render_location_tour(
     return first
 
 
-__all__ = ["run_reference_generation", "_node_prompt", "_tasks"]
+__all__ = ["run_reference_generation", "_node_prompt", "_tasks", "_row_is_uploaded"]

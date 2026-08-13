@@ -9,7 +9,7 @@ from pipeline.graph.prompt_assembler.core import (
     _location_world_grounding,
     _reference_world_prompt,
 )
-from pipeline.media.reference_workflow import _node_prompt, _tasks
+from pipeline.media.reference_workflow import _node_prompt, _row_is_uploaded, _tasks
 from pipeline.media_style import resolve_media_style_prefix
 
 
@@ -66,7 +66,8 @@ def test_uploaded_cast_node_prompt_omits_body_prose() -> None:
     prompt = _node_prompt(_SA(), row, role="cast")
     assert "long earth-brown hair" not in prompt
     assert "Ren" in prompt
-    assert "identity of the reference image" in prompt
+    assert "supplied reference image is the only source of truth" in prompt
+    assert "oilskin" not in prompt
 
 
 def test_uploaded_state_prompt_is_wardrobe_only() -> None:
@@ -91,6 +92,80 @@ def test_uploaded_state_prompt_is_wardrobe_only() -> None:
     assert "tarred oilskin" in prompt
     assert "hem soaked to the knee" in prompt
     assert "Wardrobe and surface condition only" in prompt
+
+
+def test_generated_location_is_not_treated_as_upload() -> None:
+    class _SA:
+        media_style_prefix = ""
+        production = {
+            "artifacts": {
+                "loc_high_forest": {
+                    "image_artifact_id": "locations/primary/loc_high_forest.png",
+                    "kind": "location",
+                }
+            }
+        }
+        graph = {"nodes": [], "edges": []}
+
+        def style_led_prompt(self, body: str) -> str:
+            return body
+
+        def locations(self):
+            return []
+
+        def node(self, cid: str):
+            return None
+
+    row = {
+        "cid": "loc_high_forest",
+        "name": "High Forest",
+        "description": "braided living branches with blue-green veins",
+        "uploaded_base_identity": "locations/primary/loc_high_forest.png",
+    }
+    assert _row_is_uploaded(_SA(), row, "location") is False
+    prompt = _node_prompt(_SA(), row, role="location")
+    assert "braided living branches" in prompt
+    assert "Do not rewrite the object or place from prose" not in prompt
+
+
+def test_subloc_tour_keeps_sa_text_when_parent_was_uploaded() -> None:
+    parent = {
+        "cid": "loc_high_forest",
+        "name": "High Forest",
+        "description": "colossal braided branches of Lyr",
+        "uploaded_base_identity": "cast/uploads/forest.png",
+        "sub_locations": ["subloc_high_forest_dance_terrace"],
+    }
+
+    class _SA:
+        media_style_prefix = ""
+        production = {
+            "artifacts": {
+                "loc_high_forest": {"modified_by": "ui_upload"},
+            }
+        }
+        graph = {"nodes": [], "edges": []}
+
+        def style_led_prompt(self, body: str) -> str:
+            return body
+
+        def locations(self):
+            return [parent]
+
+        def node(self, cid: str):
+            return parent if cid == "loc_high_forest" else None
+
+    row = {
+        "cid": "subloc_high_forest_dance_terrace",
+        "name": "dance terrace",
+        "description": "glowing bark floor with lantern globes",
+        "radial": {"000": "the descending stair", "180": "the rail"},
+        "edges": [{"to": "loc_high_forest", "type": "belongs_to"}],
+    }
+    prompt = _node_prompt(_SA(), row, role="location_tour")
+    assert "glowing bark floor" in prompt
+    assert "descending stair" in prompt
+    assert "Do not rewrite the object or place from prose" not in prompt
 
 
 def test_location_world_grounding_never_reads_wave1() -> None:
@@ -337,6 +412,94 @@ def test_reference_tasks_include_sublocation_tour_grids() -> None:
     assert tour.target.as_posix().endswith(
         "locations/subloc_high_forest_dance_terrace_interior_grid.png"
     )
+
+
+def test_uploaded_cast_skips_the_only_age_plate() -> None:
+    from pathlib import Path
+
+    class _SA:
+        project_dir = Path("/tmp/unused-project")
+        production = {"artifacts": {"cast_lyra": {"modified_by": "ui_upload"}}}
+        graph = {"nodes": [], "edges": []}
+
+        def cast(self):
+            return [{"cid": "cast_lyra", "name": "Lyra"}]
+
+        def extras(self):
+            return []
+
+        def crowds(self):
+            return []
+
+        def nodes(self, prefix: str):
+            if prefix == "age_":
+                return [{"cid": "age_lyra_adult", "cast_id": "cast_lyra", "band": "adult"}]
+            if prefix == "state_":
+                return []
+            return []
+
+        def props(self):
+            return []
+
+        def locations(self):
+            return []
+
+        def sublocations(self):
+            return []
+
+    roles = {(task.cid, task.role) for task in _tasks(_SA())}
+    assert ("cast_lyra", "cast") in roles
+    assert ("age_lyra_adult", "cast_age") not in roles
+
+
+def test_uploaded_cast_still_ages_when_a_second_age_exists() -> None:
+    from pathlib import Path
+
+    class _SA:
+        project_dir = Path("/tmp/unused-project")
+        production = {"artifacts": {"cast_lyra": {"modified_by": "ui_upload"}}}
+        graph = {"nodes": [], "edges": []}
+
+        def style_led_prompt(self, body: str) -> str:
+            return body
+
+        def cast(self):
+            return [{"cid": "cast_lyra", "name": "Lyra"}]
+
+        def extras(self):
+            return []
+
+        def crowds(self):
+            return []
+
+        def nodes(self, prefix: str):
+            if prefix == "age_":
+                return [
+                    {"cid": "age_lyra_adult", "cast_id": "cast_lyra", "band": "adult"},
+                    {"cid": "age_lyra_child", "cast_id": "cast_lyra", "band": "child", "label": "child"},
+                ]
+            return []
+
+        def props(self):
+            return []
+
+        def locations(self):
+            return []
+
+        def sublocations(self):
+            return []
+
+    roles = {(task.cid, task.role) for task in _tasks(_SA())}
+    assert ("age_lyra_adult", "cast_age") not in roles
+    assert ("age_lyra_child", "cast_age") in roles
+    prompt = _node_prompt(
+        _SA(),
+        {"cid": "age_lyra_child", "cast_id": "cast_lyra", "label": "child", "build": "short"},
+        role="cast_age",
+    )
+    assert "child" in prompt.lower()
+    assert "short" not in prompt
+    assert "supplied reference image is the only source of truth" in prompt
 
 
 def test_reference_tasks_include_extras_and_crowds() -> None:
