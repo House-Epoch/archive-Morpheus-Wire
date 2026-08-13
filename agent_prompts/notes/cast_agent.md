@@ -2,7 +2,7 @@
 aliases: [cast agent, cast_agent, cast lens, featured cast, animals as cast]
 tags: [type/agent, project/story-atom, plan/v1.5, wave/2]
 created: 2026-08-08
-updated: 2026-08-10
+updated: 2026-08-12
 wave: 2
 kind: declare
 namespace: cast_, age_
@@ -36,6 +36,8 @@ Answers **who is in this, and what they are like**. Existence, identity, permane
 | 9–10 | the slice and the ask |
 
 **What it actually needs** is the source, `cul_`, `aes_` and `spc_`. People are described *inside* an idiom and *inside* a look — bearing legible in the harbour idiom is not bearing in the wall-keepers' order, and a face written inside a look where two thirds of every room stays dark is not the face written inside one that shows everything. The register names qualities and never a way of making pictures — see [[aesthetic_agent]] — so this lens neither reads a medium out of `aes_` nor supplies one it did not state. Species is load-bearing structurally, twice over: `genotype` points at a `spc_` id, so the kind must be minted first; and an `age_` is a life stage **of a species**, so the stages a body passes through decide which ages this lens may declare at all. See [[species_agent]].
+
+**The look is worn, not labelled.** 2026-08-12: descriptions must be deep enough to mix (skin, hair grain, set of the mouth) and must already belong to the world — no *Ming aesthetic*, no modern grooming a court would not own. Wave-1 text never enters a reference prompt; the person's own fields carry the resemblance. Once a plate exists, downstream lenses name the person and stop describing them.
 
 **Images are source material.** Any image supplied with the project is part of the payload at waves 1 and 2, and this agent reads it **natively** rather than through a description of it. A photograph **of a person** is this lens's — face, build, bearing, the permanent marks an `age_` carries — while the street behind them is [[location_agent]]'s, the garment is [[cultures_agent]]'s and [[states_agent]]'s to inherit, the object in their hand is [[prop_agent]]'s, and the light and the surfaces are [[aesthetic_agent]]'s and [[visuals_agent]]'s. Nothing downstream of wave 2 sees pixels — from wave 2.5 on, an image has become nodes.
 

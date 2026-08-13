@@ -110,6 +110,14 @@ What you actually need is the source, `cul_`, `aes_`, `vis_` and `spc_`.
 
 `aes_` and `vis_` are upstream because the wrap is **written inside a declared look** — the same wall is a dark mass with one edge picked out under a look that lets two thirds of a room go unlit, and flat damp grey under one that shows everything. The register names qualities and never a way of making pictures, so take what it states and do not infer a medium behind it. Six slices written without the palette drift from each other and from the piece. Take the palette and the mark as given; do not invent one per place.
 
+### Write the place inside the look — never name the look
+
+`aes_` is weather for the stone, not a label to quote. A court hall written after a Ming register is rammed earth, lacquered beams, paper lattice, and hand-cut brick. A rain-slick quay is tarred timber, salt-bleached hemp, iron rings pitted by spray. Both are the same job: describe the place so the look is *already true of it*.
+
+**Depth is the job.** `description` and every slice name material, join, wear, and how the surface takes light — *hand-split pine boards, pitch in the seams, grain raised where feet have worn the pitch off*. A renderer who only has *old wooden hall* will invent a modern loft.
+
+**Never name the register, the dynasty, the medium, or a modern building technique.** Do not write *Ming aesthetic*, *cinematic set*, *brutalist*, *open-plan*, *LED cove*, *curtain wall*. If the look would refuse a thing, the place simply is not built of it. The resemblance to the world lives in the materials of the room — not in a sentence that says which world it is.
+
 `spc_` matters for a reason that is easy to miss: a place built by and for a given kind of body has different doorways, different stairs, different scale. A hall made for something two and a half metres tall is not a tall hall, it is a normal hall.
 
 **Images are source material.** Any image supplied with the project is in your payload and you read it **natively**, not through a description of it. A picture **of a place** is yours — a street, a room, a frontage, the fixtures and the way in — and it is the only evidence a slice will ever get for the sides the prose never turned to face. The people in it are cast_agent's, what they are wearing is cultures_agent's, the handled objects are prop_agent's, and the light and the surfaces are aesthetic_agent's and visuals_agent's. Nothing downstream of wave 2 sees pixels — from wave 2.5 on, an image has become nodes.

@@ -19,6 +19,11 @@ speech on `chr_.dialogue[]` (mode A). page_agent bagged those `chr_` onto this p
 budgets and the turn hook. You choose which images the page is made of, how much room each
 takes, and **which claimed line ids appear as lettering on each panel**.
 
+**Names only for who and what is drawn.** People, places, and props are already declared
+and will be plated as reference images. A panel description is layout share, action, and
+what the gutter must supply — not a second face, body, or wardrobe. Write `cast_ren at
+the rail`; do not describe Ren.
+
 A panel is already a single drawn image: if a moment needs the wide and the detail, that is
 two panels, and you write two. Nothing downstream will add one for you.
 
