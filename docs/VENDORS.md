@@ -110,7 +110,7 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Branch pin: **`morpheus`** @ `53c7ba2e29d479c28682891267a53096d75c085f` (**v1.5 + identity-in-descriptions #31**)
+- Branch pin: **`morpheus`** @ `f3c29a7fab875467c2d8e092762d7baa7ea4e1df` (**blocking solver #33** — shot tour + view re-emit)
   (*wave-9 fan-out* — `video_prompt_agent` writes the scene timed brief onto
   every `video_{frame}` leaf under the container so package export / MW handoff
   share one prompt; includes the prior cut-agent / beat-slot / state-provenance
