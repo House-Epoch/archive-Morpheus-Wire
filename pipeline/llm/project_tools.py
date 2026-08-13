@@ -1501,7 +1501,11 @@ def build_project_tools(
                     },
                     "state_tag": {
                         "type": "string",
-                        "description": "Only propagate to frames where the entity appears in this state variant.",
+                        "description": (
+                            "A state_ id (e.g. state_mei_bridal_flowering). "
+                            "With regenerate_reference=true this redraws THAT state plate only, "
+                            "not the cast base. Propagation then touches only frames showing this state."
+                        ),
                     },
                     "scene_id": {"type": "string", "description": "Restrict propagation to one beat/scene."},
                     "propagate": {"type": "boolean", "description": "Set false to only refresh the reference without touching frames."},
@@ -6271,18 +6275,42 @@ def make_project_tool_executor(
                 if refresh_note:
                     report["ok"] = False
         elif regenerate_reference:
-            regen = {
-                "cast": _regenerate_cast_composite,
-                "location": _regenerate_location_reference,
-                "prop": _regenerate_prop_reference,
-            }[kind]
-            regen_payload = json.loads(regen(target, force=True))
-            new_ref_rel = str(regen_payload.get("graph_image_path") or "")
-            regen_ok = bool(new_ref_rel)
-            report["steps"].append(
-                {"step": "regenerate_reference", "ok": regen_ok, "reference_path": new_ref_rel}
-            )
-            if not regen_ok:
+            state_id = str(state_tag or "").strip()
+            if kind == "cast" and state_id.startswith("state_"):
+                from pipeline.agent.render_v5 import render_cast_state
+
+                regen_payload = render_cast_state(
+                    project_root, state_id, force=True, spend_grant=None
+                )
+                new_ref_rel = str(regen_payload.get("graph_image_path") or "")
+                report["steps"].append(
+                    {
+                        "step": "regenerate_state_reference",
+                        "ok": bool(new_ref_rel),
+                        "state_id": state_id,
+                        "reference_path": new_ref_rel,
+                    }
+                )
+                if not new_ref_rel:
+                    report["ok"] = False
+                    report["detail"] = (
+                        f"cast {target} state {state_id}: regeneration produced no image. "
+                        "Nothing downstream was propagated."
+                    )
+                    return json.dumps(report, ensure_ascii=False, indent=2)
+            else:
+                regen = {
+                    "cast": _regenerate_cast_composite,
+                    "location": _regenerate_location_reference,
+                    "prop": _regenerate_prop_reference,
+                }[kind]
+                regen_payload = json.loads(regen(target, force=True))
+                new_ref_rel = str(regen_payload.get("graph_image_path") or "")
+                regen_ok = bool(new_ref_rel)
+                report["steps"].append(
+                    {"step": "regenerate_reference", "ok": regen_ok, "reference_path": new_ref_rel}
+                )
+            if not new_ref_rel:
                 # The step recorded its own failure and the report still said
                 # ok: true, because nothing carried a failed step up. Observed
                 # live: both models rejected Julie's identity plate with

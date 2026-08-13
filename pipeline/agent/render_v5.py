@@ -347,6 +347,82 @@ def render_target(
     return payload
 
 
+def _locate_cast_state(graph: NarrativeGraphV5, state_id: str) -> tuple[str, str, Any]:
+    want = str(state_id or "").strip()
+    if not want:
+        raise RenderBridgeError("state render requires a state_id")
+    for age in list(getattr(graph, "ages", None) or []):
+        for state in list(getattr(age, "states", None) or []):
+            if str(getattr(state, "state_id", "") or "") == want:
+                age_id = str(
+                    getattr(age, "source_age_id", "")
+                    or getattr(age, "age_id", "")
+                    or "default"
+                )
+                return str(age.cast_id), age_id, state
+    for cast in list(getattr(graph, "cast", None) or []):
+        for state in list(getattr(cast, "states", None) or []):
+            if str(getattr(state, "state_id", "") or "") == want:
+                age_id = str(getattr(state, "age_id", "") or "default")
+                return str(cast.cast_id), age_id, state
+    raise RenderBridgeError(
+        f"unknown state id {want!r} — nothing was marked dirty and no render was attempted"
+    )
+
+
+def render_cast_state(
+    project_root: Path,
+    state_id: str,
+    *,
+    force: bool = True,
+    spend_grant: Any = None,
+) -> dict[str, Any]:
+    """Regenerate ONE cast state plate. Does not redraw the base or other states.
+
+    A missing bridal-red plate on a cast whose base already exists is this
+    call, not ``render_target(kind='cast')`` — that one forces the whole tree.
+    """
+    from pipeline.ensemble.media_runtime import EnsembleMediaRuntime, MediaRenderReport
+    from pipeline.ensemble.runner import EnsemblePipeline
+
+    import asyncio
+
+    root = Path(project_root)
+    pipeline = EnsemblePipeline(root)
+    pipeline.load_existing()
+    runtime = EnsembleMediaRuntime(pipeline, spend_grant=spend_grant)
+    graph = runtime._graph()
+    cast_id, age_id, _state = _locate_cast_state(graph, state_id)
+    report = MediaRenderReport(operation="reference_build")
+    asyncio.run(
+        runtime._render_cast_state_reference(
+            report,
+            None,
+            cast_id=cast_id,
+            source_age_id=age_id,
+            state_id=str(state_id).strip(),
+            force=force,
+        )
+    )
+    payload = report.to_dict()
+    rel = ""
+    if report.rendered:
+        rel = report.rendered[-1]
+    elif report.skipped:
+        rel = str(report.skipped[-1]).split("#", 1)[0]
+    payload.update(
+        {
+            "ok": bool(report.complete) or bool(rel),
+            "operation": "cast_state",
+            "cast_id": cast_id,
+            "state_id": str(state_id).strip(),
+            "age_id": age_id,
+            "graph_image_path": rel,
+        }
+    )
+    return payload
+
+
 __all__ = [
     "DIRTY_KIND_BY_NODE_TYPE",
     "OPERATION_BY_KIND",
@@ -354,6 +430,7 @@ __all__ = [
     "list_dirty",
     "preview_dirty_cascade",
     "project_is_direct_v5",
+    "render_cast_state",
     "render_target",
     "run_dirty_media",
 ]

@@ -9,6 +9,8 @@ Examples (from the MW worktree):
     python scripts/morpheus_agent_local.py sockets --project tests/fixtures/storyatom_sandbox/orchid_florist_v15
     python scripts/morpheus_agent_local.py missing --project tests/fixtures/storyatom_sandbox/orchid_florist_v15
     python scripts/morpheus_agent_local.py plan --project ... --state state_mei_bridal_flowering
+    python scripts/morpheus_agent_local.py regen --project ... --state state_mei_bridal_flowering
+    python scripts/morpheus_agent_local.py regen --project ... --state state_mei_bridal_flowering --live
 """
 
 from __future__ import annotations
@@ -45,6 +47,13 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("missing", help="Sockets with no media — the backward-fill list")
     plan = sub.add_parser("plan", help="What editing one state would touch")
     plan.add_argument("--state", required=True, help="state_ cid, e.g. state_mei_bridal_flowering")
+    regen = sub.add_parser("regen", help="Regenerate one state plate (dry-run unless --live)")
+    regen.add_argument("--state", required=True, help="state_ cid")
+    regen.add_argument(
+        "--live",
+        action="store_true",
+        help="Actually call the renderer (spends). Default is a plan only.",
+    )
 
     args = parser.parse_args(argv)
     sa = open_project(args.project)
@@ -67,6 +76,21 @@ def main(argv: list[str] | None = None) -> int:
         report = plan_state(sa, args.state)
         print(json.dumps(report, indent=2, ensure_ascii=False))
         return 0 if report.get("ok") else 2
+    if args.cmd == "regen":
+        report = plan_state(sa, args.state)
+        if not report.get("ok"):
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+            return 2
+        if not args.live:
+            report["live"] = False
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+            print("\n(dry-run) pass --live to spend and generate the plate", file=sys.stderr)
+            return 0
+        from pipeline.agent.render_v5 import render_cast_state
+
+        live = render_cast_state(Path(args.project), args.state, force=True)
+        print(json.dumps({"plan": report, "render": live}, indent=2, ensure_ascii=False))
+        return 0 if live.get("ok") else 3
     return 2
 
 
