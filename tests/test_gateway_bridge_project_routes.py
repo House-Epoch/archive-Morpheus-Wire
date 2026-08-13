@@ -1142,3 +1142,60 @@ def test_bridge_list_projects_id_filter_reaches_beyond_the_first_page(tmp_path: 
     )
     assert missing["total"] == 0
     assert missing["items"] == []
+
+
+def test_bridge_get_project_notify_inherits_account_default(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+
+    async def supabase_rest_select(table: str, params: dict[str, Any] | None = None, **_kwargs: Any):
+        calls.setdefault("selects", []).append((table, params or {}))
+        if table == "morpheuswire_projects":
+            return [{"gate_notify_opt_in": None}]
+        if table == "user_profiles":
+            return [{"phase_complete_email_opt_in": True}]
+        return []
+
+    deps = _deps(tmp_path, calls, supabase_rest_select=supabase_rest_select)
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_get_project_notify("project_1", object(), deps=deps)
+    )
+    assert result == {"enabled": True, "projectOptIn": None, "accountOptIn": True}
+
+
+def test_bridge_get_project_notify_project_bell_wins(tmp_path: Path) -> None:
+    async def supabase_rest_select(table: str, params: dict[str, Any] | None = None, **_kwargs: Any):
+        if table == "morpheuswire_projects":
+            return [{"gate_notify_opt_in": False}]
+        if table == "user_profiles":
+            return [{"phase_complete_email_opt_in": True}]
+        return []
+
+    deps = _deps(tmp_path, {}, supabase_rest_select=supabase_rest_select)
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_get_project_notify("project_1", object(), deps=deps)
+    )
+    assert result["enabled"] is False
+    assert result["projectOptIn"] is False
+
+
+def test_bridge_set_project_notify_writes_project_flag(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+
+    class Request:
+        async def json(self) -> dict[str, Any]:
+            return {"enabled": False}
+
+    async def supabase_rest_write(*args: Any, **kwargs: Any):
+        calls.setdefault("writes", []).append((args, kwargs))
+        return []
+
+    deps = _deps(tmp_path, calls, supabase_rest_write=supabase_rest_write)
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_set_project_notify("project_1", Request(), deps=deps)
+    )
+    assert result == {"enabled": False, "projectOptIn": False}
+    assert calls["writes"]
+    method, table = calls["writes"][0][0][:2]
+    assert method == "PATCH"
+    assert table == "morpheuswire_projects"
+    assert calls["writes"][0][1]["body"] == {"gate_notify_opt_in": False}

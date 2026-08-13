@@ -134,6 +134,7 @@ export function ProgressButton({
     // Disambiguates the ladder's two `generating_assets` points:
     // atom_outline (phase 1) vs preproduction_build (phase 3+).
     activeTargetPhase: detailWorker?.targetPhase ?? null,
+    subProgress: detailWorker?.subProgress ?? null,
   });
 
   const scriptWaitMinutes: ScriptWaitMinutes = scriptWaitMinutesForProjectSize({

@@ -22,6 +22,8 @@ import { CreditsBadge } from './CreditsBadge';
 import { ProjectSpendTracker } from './ProjectSpendTracker';
 import { ProgressButton } from './ProgressButton';
 import { GateCostEstimate } from './GateCostEstimate';
+import { GateNotifyBell } from './GateNotifyBell';
+import { toast } from 'sonner';
 import { isStatusUnavailableWorker, workerStatusUnavailable } from './workerActivityState';
 import { getEconomyBalance, type EconomyBalance } from '../lib/economyApi';
 import type { AuthViewerState, UserProfile } from '../types/auth';
@@ -249,11 +251,56 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   // at complete). No more hiding the primary control mid-run.
   const showProgressButton = showProjectChrome && Boolean(currentProject);
   const showCreateAction = currentView === 'home' && !showProjectChrome;
+  const [notifyEnabled, setNotifyEnabled] = useState(
+    () => profile?.phase_complete_email_opt_in ?? true,
+  );
+  const [notifyReady, setNotifyReady] = useState(false);
   const continueErrorLabel =
     continueError && continueError.length > 96 ? `${continueError.slice(0, 93)}...` : continueError;
 
   const handleStartCreating = () => {
     window.dispatchEvent(new CustomEvent('morpheus:new-project'));
+  };
+
+  useEffect(() => {
+    const projectId = currentProject?.id;
+    if (!showProgressButton || !projectId || !bridgeService.isAvailable()) {
+      setNotifyReady(false);
+      return;
+    }
+    let cancelled = false;
+    setNotifyReady(false);
+    void bridgeService
+      .getProjectNotify(projectId)
+      .then((result) => {
+        if (cancelled) return;
+        setNotifyEnabled(Boolean(result.enabled));
+        setNotifyReady(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setNotifyEnabled(profile?.phase_complete_email_opt_in ?? true);
+        setNotifyReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentProject?.id, profile?.phase_complete_email_opt_in, showProgressButton]);
+
+  const handleNotifyToggle = async (next: boolean) => {
+    const projectId = currentProject?.id;
+    if (!projectId) return;
+    const previous = notifyEnabled;
+    setNotifyEnabled(next);
+    try {
+      const result = await bridgeService.setProjectNotify(projectId, next);
+      setNotifyEnabled(Boolean(result.enabled));
+    } catch (error) {
+      setNotifyEnabled(previous);
+      toast.error('Could not save email reminders', {
+        description: error instanceof Error ? error.message : 'Try again in a moment.',
+      });
+    }
   };
 
   // Refresh the wallet snapshot every time the menu opens so the balance a
@@ -656,6 +703,13 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   }
                   onClick={handleProgressButtonClick}
                   data-testid="workflow-continue-button"
+                />
+              ) : null}
+              {showProgressButton ? (
+                <GateNotifyBell
+                  enabled={notifyEnabled}
+                  disabled={!notifyReady}
+                  onToggle={handleNotifyToggle}
                 />
               ) : null}
             </>
