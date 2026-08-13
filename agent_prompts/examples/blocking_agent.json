@@ -55,7 +55,7 @@
       "cid": "frame_scene_0012_0002",
       "field": "position",
       "value": {
-        "staging": "This picture faces rad_180 of subloc_counting_house_floor — Sett on the far side of the counter, screen-left of this rectangle. He has not moved from where the frame before put him: behind the counter, the shut inner door a stride upstage of his near shoulder. He is turned three-quarters toward the near side of the counter rather than square to it, one hip against the counter's far edge, both hands still down out of shot, which keeps the ledger unclaimed. His head is dropped so he is looking at the hand on the book rather than at the man above it. cast_ren holds his place across the counter, out of this wedge behind the lens, close enough that the counter's width is the only distance in the room. prop_ledger is where he left it, shut on the near side, and nobody's hands have reached it.",
+        "staging": "This picture faces rad_180 of subloc_counting_house_floor — the counter and the shut inner door. cast_sett stands behind the counter, screen-left of this rectangle, the shut inner door a stride upstage of his near shoulder. He is turned three-quarters toward the near side of the counter rather than square to it, one hip against the counter's far edge, both hands down out of shot, which keeps the ledger unclaimed. His head is dropped so he is looking at the hand on the book rather than at the man above it. cast_ren is out of this wedge behind the lens, on the near side of the counter, weight forward on the one hand that pins prop_ledger, close enough that the counter's width is the only distance in the room. prop_ledger is shut on the near edge, squared to the wood, clasp toward the far side, under that palm. Nobody's hands have reached it from Sett's side.",
         "mark": [
           {
             "subject": "cast_sett",
@@ -67,15 +67,15 @@
           },
           {
             "subject": "cast_ren",
-            "placement": "unchanged, out of shot on the near side",
+            "placement": "out of this wedge, near side of the counter, hand flat on the ledger",
             "facing": "partial",
-            "looking": "still down at prop_ledger",
+            "looking": "down at prop_ledger",
             "mark": "attested",
             "from": "mov_chr_0031_0004 — the hand does not leave the book in this beat"
           },
           {
             "subject": "prop_ledger",
-            "placement": "unchanged, shut on the counter's near side",
+            "placement": "shut on the counter's near side, under his palm, clasp toward the far side",
             "mark": "attested",
             "from": "mov_chr_0031_0004"
           }
@@ -86,7 +86,7 @@
       "cid": "frame_scene_0012_0003",
       "field": "position",
       "value": {
-        "staging": "This picture faces rad_180 of subloc_counting_house_floor — the same counter, wider crop. The arrangement has not moved. cast_sett is square to the counter now with both hands flat on its far side, arms straight and shoulders locked, mirroring the hand across from him — the counter has two pairs of hands on it and neither is moving. xtr_clerk_2 stands two paces upstage of cast_sett toward the inner door, turned away toward it and half out of shot at the shoulder, close enough to hear and too far back to be part of it; he has been at that distance since the chunk opened. cast_ren is still on the near side out of this wedge, and prop_ledger is out of this wedge with him, under his hand on the near edge — they have not moved and the camera has.",
+        "staging": "This picture faces rad_180 of subloc_counting_house_floor — the counter and the shut inner door, wider crop. cast_sett is square to the counter with both hands flat on its far side, arms straight and shoulders locked, mirroring the hand across from him — the counter has two pairs of hands on it and neither is moving. xtr_clerk_2 stands two paces upstage of cast_sett toward the inner door, turned away toward it and half out of shot at the shoulder, close enough to hear and too far back to be part of it. cast_ren is out of this wedge on the near side of the counter, weight forward on the one hand that pins prop_ledger. prop_ledger is shut on the near edge under that hand, clasp toward the far side.",
         "mark": [
           {
             "subject": "cast_sett",
@@ -106,17 +106,17 @@
           },
           {
             "subject": "cast_ren",
-            "placement": "unchanged, out of shot on the near side",
+            "placement": "out of this wedge, near side of the counter, hand flat on the ledger",
             "facing": "partial",
             "looking": "at prop_ledger under his hand",
             "mark": "placed",
-            "from": "held from the frame before; nothing states a move"
+            "from": "nothing states a move; he remains on the near side"
           },
           {
             "subject": "prop_ledger",
-            "placement": "unchanged, out of shot under his hand",
+            "placement": "out of this wedge, shut on the near edge under his hand",
             "mark": "placed",
-            "from": "held from the frame before"
+            "from": "nothing states a move; the book stays under the palm"
           }
         ]
       }

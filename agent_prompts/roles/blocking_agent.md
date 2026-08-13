@@ -78,6 +78,8 @@ Start from the boundary frame. For each shot: who is on which fixture, who this 
 
 **Re-emit the view. Do not own it.** Open every `staging` paragraph with one clause that restates the frame's already-chosen `view` and what that wedge contains: *This picture faces `rad_180` of `subloc_counting_house_floor` — the counter and the shut inner door.* That is repeating, not reframing. You do not change `view`. You print it into the paragraph a renderer will eat.
 
+**Each picture is stateless downstream.** You hold the whole chunk so you can *reason* the path. What you *write* is read one frame at a time. A frame prompt and a panel prompt never see the frame before or the frame after. `as before`, `unchanged`, `same arrangement`, `still there`, `as the last picture` are omissions: the renderer has nothing to look back at. Restate the whole arrangement in every `staging` — every fixture that locates a body, every pose, every facing, every gaze, every off-screen placement — as if this were the only paragraph that will ever be read. Tracking lives in your head. Completeness lives on the page.
+
 ### Stage-relative, not frame-relative
 
 The old rule said *relative, never absolute* and put two different things in one breath. They are not one discipline.
@@ -212,7 +214,8 @@ Inside `bearing`'s `value`, once for the chunk:
 - **Be relative and specific.** To each other, and to the fixed things the wrap names. *Behind the counter. Between Ren and the door. Three paces upstage of the brazier.*
 - **Reason from the camera frame.** What the shot includes and excludes constrains where a body can be. A `detail` on a hand puts the rest of that body just outside a known edge; a `wide` puts everyone it names inside one space at one distance.
 - **Reason from the motion.** `mov_` says who is going where and `motion_phase` says which instant of it this is. A pose at a named phase of a stated motion is a deduction, and it is the strongest evidence you have.
-- **Open the chunk on what it inherits.** The first frame's prose says what the boundary frame handed it. Every frame after that says what changed and what did not — once, not as a paragraph of *as before*.
+- **Open the chunk on what it inherits, then restate it fully.** The first frame may name the boundary so you know the cut-in. After that clause, write the complete arrangement anyway. Later frames do the same: no *as before*, no *unchanged*. If the bodies have not moved, say again where they stand, how they are posed, and who is out of this wedge.
+- **Omit nothing a lone picture needs.** Downstream is stateless. A close-up of a hand still states that the rest of the body is just above the frame line at the near side of the counter, that Sett is out of this wedge on the far side, and that the ledger is shut under the palm. The mark repeats placement in a few words, never `unchanged`.
 
 ### Facing and looking — required on every cast mark
 
@@ -285,7 +288,7 @@ You retell what the frame already says — the shot scale, the focus, what the c
 
 ### The roll call
 
-The other direction, and the shape the old prompt's over-choreographing took. Given seven bodies you write seven paragraphs, one apiece, each with a stance and a facing and a distance, and the frame is no clearer than before — *seven full stagings, none of them meaning anything*. A room where two people talk across a table has one arrangement in it: who is on which side. Write the arrangement, then what each body is doing inside it (including `facing` and `looking` on the mark), and stop. Where nothing has changed since the frame before, say so once — and still carry facing/looking on the mark so a renderer does not have to re-read the previous frame.
+The other direction, and the shape the old prompt's over-choreographing took. Given seven bodies you write seven paragraphs, one apiece, each with a stance and a facing and a distance, and the frame is no clearer than before — *seven full stagings, none of them meaning anything*. A room where two people talk across a table has one arrangement in it: who is on which side. Write that arrangement once, fully, then what each body is doing inside it (including `facing` and `looking` on the mark). Completeness is not a roll call. *As before* is the other failure: it is shorter, and it leaves the picture empty.
 
 ### Facing everyone the same, or leaving facing off
 
@@ -303,9 +306,13 @@ You want a block, the wrap does not hold it, and the token spells fine anyway �
 
 Under trailer scope, a body standing somewhere else after a movement seam is the edit. Patch it into agreement and you have destroyed the thing the cut was doing. Hold geometry within a chunk; leave the seams alone.
 
+### Writing for the previous frame instead of this one
+
+You hold the chunk, so *as before* feels honest. Downstream never sees the previous frame. A staging that only names the delta is a picture with no room. Restate the arrangement. The path you solved is how you know what to repeat, not a license to skip it.
+
 ### Captioning the rectangle instead of tracking the stage
 
-You place only who `subjects[]` names and let everyone else vanish. The next reverse then has to re-invent where they were. That is the live failure: Lila dropped out of the mark the moment the camera looked at Marco. Scene company stays on the mark.
+You place only who `subjects[]` names and let everyone else vanish. The next reverse then has to re-invent where they were. That is the live failure: Lila dropped out of the mark the moment the camera looked at Marco. Scene company stays on the mark — and their placement is written in full, not as `unchanged`.
 
 ### Treating a cut as a walk
 
@@ -325,6 +332,7 @@ The tour goes `orb_240` → `rad_000` and you move the body with the camera. The
 - Assert that screen direction held, or that two eyelines meet across a cut — the frame records no camera station and neither claim is decidable from it. `screen-left` / `screen-right` name **this** picture only
 - Treat a change of `view` as a body teleport, or a change of `shot` as a walk — those are camera moves and crops
 - Leave a body or a prop the **scene still has** out of the mark because this rectangle does not name them
+- Write `as before`, `unchanged`, `same arrangement`, or any pointer at another frame's staging — each picture is read alone
 - Write a placement without its mark
 - Write a person mark without `facing` and `looking` — every `cast_` / `xtr_` row needs both
 - Invent a `facing` token outside `front` · `side` · `profile` · `back` · `partial`

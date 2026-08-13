@@ -19,7 +19,7 @@ Wave 7. Fan-out — one call per chunk, in parallel with the other three lenses 
 >
 > The reason is not taste. The audit was not decidable from what a frame records, and the run proves it was never being done.
 >
-> The descriptive job is not captioning. Frames are blind pictures. This lens is the solver: declared shots are the camera path, `mov_.from`/`to` is the body path, the wrap is the room. Sample both paths at each frame. Re-emit `view`. Keep scene company on the mark when they leave the rectangle. `screen-left`/`screen-right` name this picture only.
+> The descriptive job is not captioning. Frames are blind pictures. This lens is the solver: declared shots are the camera path, `mov_.from`/`to` is the body path, the wrap is the room. Sample both paths at each frame. Re-emit `view`. Keep scene company on the mark when they leave the rectangle. `screen-left`/`screen-right` name this picture only. You reason with the whole chunk; you **write** as if each picture is the only one that will be read — frame and panel prompts are stateless downstream. No *as before*.
 
 ## Why the job changed
 
@@ -179,6 +179,7 @@ Waves 5 and 6 run on **DeepSeek V4** because they elaborate a supplied list unde
 | **Enforcing geometry across a trailer's seams** | A body standing elsewhere after a movement seam is the edit |
 | **Captioning the rectangle** | Only `subjects[]` get a mark; off-screen company vanishes and the next reverse re-invents them |
 | **Treating a cut as a walk** | A `view` change moves the body with the camera. The body stays; the camera moved |
+| **Writing the delta** | `as before` / `unchanged`. Honest inside the chunk, empty downstream — each frame/panel prompt is stateless |
 
 ## Open
 

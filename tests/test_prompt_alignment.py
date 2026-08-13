@@ -173,6 +173,8 @@ class BlockingFacingLookingTests(unittest.TestCase):
         self.assertIn("screen-left", text)
         self.assertIn("screen-right", text)
         self.assertIn("Scene company stays on the mark", text)
+        self.assertIn("Each picture is stateless downstream", text)
+        self.assertIn("as before", text)
         self.assertIn("A change of `view` is a **camera move**", text)
         self.assertNotIn(
             "Use frame-left / camera-right as a substitute for `facing` — orientation is to the camera as body aspect, not image-lateral continuity",
@@ -220,8 +222,12 @@ class BlockingFacingLookingTests(unittest.TestCase):
             )
             for entry in value.get("mark") or []:
                 placement = str(entry.get("placement") or "").lower()
+                self.assertNotIn("unchanged", placement, msg=f"{patch.get('cid')} mark must not say unchanged")
                 if "out of" in placement or "still" in placement:
                     offscreen += 1
+            lower = staging.lower()
+            self.assertNotIn("as before", lower)
+            self.assertNotIn("unchanged", lower)
         self.assertGreaterEqual(len(stagings), 4)
         self.assertGreaterEqual(offscreen, 2, msg="example must keep off-screen company on the mark")
 
