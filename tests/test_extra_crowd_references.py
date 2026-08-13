@@ -65,6 +65,36 @@ def _people_nodes() -> list[dict]:
     ]
 
 
+def test_hydrate_adds_extras_even_when_featured_cast_already_exist(tmp_path: Path) -> None:
+    """Live orchid: v5 already had featured cast, so backfill used to no-op."""
+    from pipeline.graph.v5.models import CastNode
+
+    project = _sa_project(tmp_path, _people_nodes())
+    graph = SimpleNamespace(
+        cast=[
+            CastNode(
+                cast_id="cast_mei",
+                name="Mei",
+                role="protagonist",
+                description="the florist",
+            )
+        ],
+        ages=[],
+        locations=[],
+        props=[],
+    )
+
+    added = hydrate_entities_from_storyatom(graph, project)
+
+    ids = [node.cast_id for node in graph.cast]
+    assert "cast_mei" in ids
+    assert "xtr_shop_boy" in ids
+    assert "crd_market_crowd" in ids
+    assert added["extras"] == 1
+    assert added["crowds"] == 1
+    assert added["cast"] == 0
+
+
 def test_hydrate_puts_extras_and_crowds_on_graph_cast(tmp_path: Path) -> None:
     project = _sa_project(tmp_path, _people_nodes())
     graph = SimpleNamespace(cast=[], ages=[], locations=[], props=[])

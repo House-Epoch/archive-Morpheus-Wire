@@ -18,6 +18,7 @@ from pipeline.storyatom.location_degree_views import (
     cells_from_camera_views,
     degree_cell_prompt_clause,
     degree_cells,
+    location_tour_grid_jobs,
     primary_degree_family,
 )
 from pipeline.handlers.location_grid import extract_equal_2x3_location_variants
@@ -169,4 +170,25 @@ def test_cells_from_hydrated_views_keep_bearing_order(tmp_path: Path) -> None:
         "rad_180",
         "rad_240",
         "rad_300",
+    ]
+
+
+def test_tour_jobs_draw_interior_and_exterior_when_both_wraps_exist() -> None:
+    location = SimpleNamespace(
+        space_kind="interior",
+        camera_views=[
+            SimpleNamespace(view_id="rad_000"),
+            SimpleNamespace(view_id="orb_180"),
+        ],
+    )
+    assert location_tour_grid_jobs(location, is_sublocation=True) == [
+        ("interior", "interior"),
+        ("exterior", "exterior"),
+    ]
+
+
+def test_root_without_degree_bags_still_gets_a_tour_job() -> None:
+    location = SimpleNamespace(space_kind="", camera_views=[])
+    assert location_tour_grid_jobs(location, is_sublocation=False) == [
+        ("", "spatial_tour_2x3")
     ]

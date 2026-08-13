@@ -60,6 +60,7 @@ from pipeline.storyatom.location_degree_views import (
     cells_from_camera_views,
     degree_cell_prompt_clause,
     is_degree_key,
+    location_tour_grid_jobs,
 )
 
 LOGGER = logging.getLogger(__name__)
@@ -321,8 +322,10 @@ class EnsembleMediaRuntime:
         self._entities_backfilled = True
 
         authored = self.pipeline._graph()
-        if authored.cast or authored.props or authored.locations:
-            return
+        # Always fold in Story Atom sockets that translate missed. The old
+        # guard (`if authored.cast: return`) left extras/crowds/sublocs off
+        # every project that already had featured cast — live orchid film
+        # had 10 xtr_ in SA, 0 on v5, and reference never drew them.
         try:
             added = hydrate_entities_from_storyatom(authored, self.project_dir)
             if not any(added.values()):
@@ -3591,18 +3594,9 @@ class EnsembleMediaRuntime:
                 # replaces pipeline.graph and would detach further mutations.
 
             if not is_sublocation:
-                # Northstar location_reference_handler, non-spatial branch:
-                #   1. main-location primary still -> locations/primary/{id}.png
-                #   2. graph-owned SUB-location 2x3 tour grids, conditioned on
-                #      that base plate.
-                # A main location's deliverable is the single base plate; the
-                # tour belongs to its sublocations, and per the Story Atom graph
-                # a main location always has at least one. Rendering a root grid
-                # too (justified in-code as "so Studio NW-SE cells fill") cost a
-                # grid plus six crops per root -- 21 extra renders on a 3-root
-                # project measured on railway-dev 2026-07-24 -- and put a 2x3
-                # grid on the main card that looked identical to the sublocation
-                # grids stacked beneath it.
+                # Main location: 16:9 establishing still. Tour grids live on
+                # sublocations when they exist. A root with no children still
+                # needs a 2×3 tour (Wren comic: 5 loc_, 0 subloc_).
                 if not base_path.is_file():
                     report.failures.append(f"location:{location.location_id}")
                     if progress:
@@ -3614,15 +3608,6 @@ class EnsembleMediaRuntime:
                         )
                     continue
                 base_rel = self._rel(base_path)
-                # A root's only deliverable is this plate, but it still has to
-                # travel the view-stamping path before returning. The skip guard
-                # above closes on `all(view.asset_path)`, so a root that leaves
-                # camera_views unstamped reads as dirty on every subsequent
-                # references run and re-renders its plate forever -- and any
-                # frame resolving a root location by direction finds no asset.
-                # All six directions point at the one plate because that IS the
-                # only image a root has; the six distinct cells belong to its
-                # sublocations.
                 if not location.camera_views:
                     from pipeline.spatial.location_views import build_descriptive_views
 
@@ -3632,22 +3617,30 @@ class EnsembleMediaRuntime:
                         description=location.description,
                         space_kind=str(getattr(location, "space_kind", "") or "interior"),
                     )
-                for view in location.camera_views:
-                    view.asset_path = base_rel
-                if base_existed:
-                    # Reusing a plate from an earlier run is not a render.
-                    report.skipped.append(f"location:{location.location_id}")
-                else:
+                has_children = any(
+                    str(getattr(sub, "parent_location_id", "") or "")
+                    == location.location_id
+                    for sub in list(getattr(graph, "sublocations", None) or [])
+                )
+                if has_children:
+                    for view in location.camera_views:
+                        view.asset_path = base_rel
+                    if base_existed:
+                        report.skipped.append(f"location:{location.location_id}")
+                    else:
+                        report.rendered.append(base_rel)
+                    self._publish_live_media(base_rel)
+                    if progress:
+                        progress.finish(
+                            kind="location",
+                            item_id=location.location_id,
+                            status="succeeded",
+                            path=base_rel,
+                        )
+                    continue
+                if not base_existed:
                     report.rendered.append(base_rel)
-                self._publish_live_media(base_rel)
-                if progress:
-                    progress.finish(
-                        kind="location",
-                        item_id=location.location_id,
-                        status="succeeded",
-                        path=base_rel,
-                    )
-                continue
+                    self._publish_live_media(base_rel)
 
             if is_sublocation and parent_location is not None:
                 location_seed = {
@@ -3704,14 +3697,7 @@ class EnsembleMediaRuntime:
             # graph-owned sublocations so Studio NW–SE cells fill. Root still
             # owns a separate 16:9 establishing base; grids condition on it
             # when present. Spatial-on adds Media3D previs conditioning.
-            space_kind = str(getattr(location, "space_kind", "") or "").strip().lower()
-            if space_kind not in {"interior", "exterior"}:
-                space_kind = "interior"
-            grid_jobs: list[tuple[str, str]] = (
-                [("", space_kind)]
-                if is_sublocation
-                else [("", "spatial_tour_2x3")]
-            )
+            grid_jobs = location_tour_grid_jobs(location, is_sublocation=is_sublocation)
             outputs = []
             for grid_role, template_type in grid_jobs:
                 output = await self._generate_reference(
