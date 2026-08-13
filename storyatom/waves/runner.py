@@ -1286,9 +1286,51 @@ class WaveRunner:
             f"about the piece. You are blind to your siblings here as everywhere.)",
             "",
         ]
+        lines.extend(self._shot_tour_lines(frames))
         for frame in frames:
             lines.extend(self._node_lines(frame, withhold=PATCH_FIELDS))
             lines.append("")
+        return lines
+
+    def _shot_tour_lines(self, frames: list[Any]) -> list[str]:
+        """Compact camera path — the index a solver reads before the full frames.
+
+        Wave-7 blocking is told the shot list is a path, not a caption list.
+        Dumping fourteen full frames first buries `view` / `shot` / `motion_phase`
+        inside paragraphs. One line per picture puts the tour where the lens
+        starts. Atmosphere and sfx get the same index for free; it is the same
+        frames they already hold, not new data.
+        """
+        lines = [
+            "## SHOT TOUR — camera path, read this first",
+            "  order  id  place  view  shot  angle  motion_phase  | who the rectangle names",
+            "  A change of view is a camera move. A change of shot is a crop. "
+            "Bodies stay unless a mov_ or the source moved them.",
+        ]
+        for index, frame in enumerate(frames, start=1):
+            fields = getattr(frame, "fields", None) or {}
+            subjects = fields.get("subjects") or []
+            if isinstance(subjects, str):
+                who = subjects
+            else:
+                who = ", ".join(str(item) for item in subjects) or "—"
+            lines.append(
+                "  "
+                + "  ".join(
+                    [
+                        str(index),
+                        str(getattr(frame, "cid", "") or "—"),
+                        str(fields.get("location") or "—"),
+                        str(fields.get("view") or "—"),
+                        str(fields.get("shot") or "—"),
+                        str(fields.get("angle") or "—"),
+                        str(fields.get("motion_phase") or "—"),
+                        "|",
+                        who,
+                    ]
+                )
+            )
+        lines.append("")
         return lines
 
     def _video_prompt_frame_lines(self, frames: list[Any]) -> list[str]:
