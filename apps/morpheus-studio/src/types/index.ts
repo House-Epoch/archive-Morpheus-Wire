@@ -23,7 +23,7 @@ export type ProjectScope = 'film' | 'short_story' | 'comic' | 'trailer';
 
 export type BeatBudget = 'auto' | number;
 
-export type EntityType = 'cast' | 'cast_variant' | 'location' | 'prop';
+export type EntityType = 'cast' | 'cast_age' | 'cast_variant' | 'location' | 'prop';
 
 export type TabType = 'outline' | 'script' | 'cut' | 'cast' | 'locations' | 'props' | 'storyboard' | 'video' | 'pages' | 'output';
 

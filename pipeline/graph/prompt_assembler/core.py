@@ -4461,11 +4461,9 @@ def _assemble_uploaded_cast_identity_prompt(
         variant = (cast.age_variants or {}).get(age_tag)
         label = str(getattr(variant, "summary", "") or "").strip() if variant else ""
         descriptor = f"{age_tag} ({label})" if label else age_tag
-        parts.append(
-            f"Age period: {descriptor}. Show the SAME individual at this age — "
-            "apply only the ageing or de-ageing this age period implies, and "
-            "change nothing else about them."
-        )
+        from pipeline.ensemble.edit_presets import age_change_prompt
+
+        parts.append(age_change_prompt(descriptor))
 
     parts.append(
         "Identity pass only: no authored wardrobe state, costume variant, injury, "

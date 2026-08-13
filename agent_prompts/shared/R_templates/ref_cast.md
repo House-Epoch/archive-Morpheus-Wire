@@ -7,6 +7,9 @@ World: {era}; {advancements}. Species anatomy from world.species when present.
 Identity pass only — no wardrobe costume, injury dirt, carried props, or scene action.
 Single subject, head to toe, front or slight three-quarter, must read clearly at small sizes.
 
+## age change (img2img from approved base)
+Maintain identity of the reference image. Get a new image of a different age of life defined here [{age_of_life}]. Maintain identity and genotypes but make the age difference clear.
+
 ## state build (img2img from approved base)
 Character state reference conditioned on the base composite. Style: {style_token_qualities}.
 Subject: {cast.name} — preserve identity from image_input[0].

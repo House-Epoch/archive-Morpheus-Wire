@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Sequence
 
+from pipeline.ensemble.edit_presets import age_change_prompt
 from pipeline.handlers.models import CastImageInput, PROP_REFERENCE_ASPECT_RATIO
 from pipeline.media.workflow import MediaWorkflowError, SpendGrant, WorkflowReport, _authorized_plan
 from pipeline.storyatom.graph_handle import StoryAtomGraph, open_story_atom_graph
@@ -99,12 +100,15 @@ def _node_prompt(sa: StoryAtomGraph, row: dict[str, Any], *, role: str) -> str:
     uploaded = _row_is_uploaded(sa, row, role)
     if uploaded and role in {"cast", "cast_age"}:
         details = _detail_lines(row, _UPLOADED_AGE_KEYS)
-        lock = (
-            "The uploaded image is the only source of truth for this body. "
-            "Apply age-period change only. Do not restyle face, build, hair "
-            "colour, or species anatomy from any written description."
+        age_of_life = (
+            _text(row.get("label"))
+            or _text(row.get("stage"))
+            or _text(row.get("years"))
+            or _text(row.get("name"))
+            or cid
         )
-        body = ". ".join([*details, lock]) or cid
+        lock = age_change_prompt(age_of_life)
+        body = ". ".join([*details, lock]) or lock
     elif uploaded and role == "cast_state":
         details = _detail_lines(row, _UPLOADED_WARDROBE_KEYS)
         lock = (
@@ -123,7 +127,7 @@ def _node_prompt(sa: StoryAtomGraph, row: dict[str, Any], *, role: str) -> str:
         body = ". ".join(details) or cid
     constraints = {
         "cast": "One full-body identity reference, head to toe, one neutral pose, plain background.",
-        "cast_age": "One full-body age identity reference, head to toe, same person, plain background.",
+        "cast_age": "One full-body age identity reference, head to toe, same person, plain background. Age difference must be clear.",
         "cast_state": "One full-body wardrobe/state identity reference, same person and age, plain background.",
         "prop": "One clear object identity reference, square composition, no people, plain background.",
         "location": "One empty wide establishing identity reference, landscape 16:9, no people.",

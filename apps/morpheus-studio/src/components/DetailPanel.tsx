@@ -26,12 +26,15 @@ import {
   Upload,
   Image as ImageIcon,
   FileText,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { ApplyReferenceToStatesModal } from './ApplyReferenceToStatesModal';
 import {
   branchApplyCandidates,
   type StateApplyCandidate,
 } from './applyReferenceToStates';
+import { buildCastAgePages, CAST_BASE_AGE_PAGE_ID } from './castAgePages';
 import type {
   CastMember,
   DialogueCoverageReport,
@@ -318,7 +321,9 @@ export function DetailPanel() {
   // Keep this local to the panel so selecting a state does not open a modal
   // or disturb the selected/chat focus state.
   const [activeCastStateByMember, setActiveCastStateByMember] = useState<Record<string, string>>({});
+  const [activeCastAgeByMember, setActiveCastAgeByMember] = useState<Record<string, string>>({});
   const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');
+  const castAges = entities.filter((e) => e.type === 'cast_age');
   const locations = entities.filter((e): e is Entity & { type: 'location' } => e.type === 'location');
   const props = entities.filter((e): e is Entity & { type: 'prop' } => e.type === 'prop');
   // Outline items reference cast, locations and props by graph id. The
@@ -1924,25 +1929,30 @@ export function DetailPanel() {
       }
 
       case 'cast': {
-        // One card per cast member: full-size base portrait + a narrow
-        // scrollable column of state thumbnails beside it. Clicking a state
-        // swaps that image into the large in-tab viewer; the lightbox remains
-        // available from the main portrait when explicitly opened.
+        // One card per cast member. The big portrait is the current age
+        // *base* (identity first, then each age via chevrons). The side
+        // scroller only lists that page's states.
         const renderCastMemberCard = (member: Entity, index: number) => {
-          const baseUrl = member.thumbnailUrl || member.imageUrl || null;
+          const agePages = buildCastAgePages(member, castAges);
+          const activeAgeId = activeCastAgeByMember[member.id] || CAST_BASE_AGE_PAGE_ID;
+          const agePage = agePages.find((page) => page.id === activeAgeId) || agePages[0];
+          const agePageIndex = Math.max(0, agePages.findIndex((page) => page.id === agePage.id));
+          const canPageAges = agePages.length > 1;
+          const baseUrl = agePage.imageUrl;
           // The state rail stays visible during the reference-upload window:
           // each state thumb is a drop target, so the user can supply their
           // own image per state (base, wardrobe, age...) before the pipeline
           // auto-generates the ones they skipped.
-          const states = (member.stateVariants || []).filter(
-            (variant) => variant.tag && variant.tag !== 'base',
-          );
+          const states = agePage.states;
+          const ageLabel = agePage.id === CAST_BASE_AGE_PAGE_ID ? 'Base' : agePage.label;
+          const portraitUploadRef =
+            agePage.id === CAST_BASE_AGE_PAGE_ID ? member.id : agePage.id;
           const lightboxItems: LightboxItem[] = [
             {
-              id: member.id,
-              name: member.name,
+              id: `${member.id}:${agePage.id}`,
+              name: agePage.id === CAST_BASE_AGE_PAGE_ID ? member.name : `${member.name} — ${ageLabel}`,
               imageUrl: baseUrl,
-              subtitle: 'Cast',
+              subtitle: agePage.id === CAST_BASE_AGE_PAGE_ID ? 'Cast' : `Cast age · ${ageLabel}`,
             },
             ...states.map((variant) => {
               const label = variant.tag.replace(/_/g, ' ');
@@ -1955,7 +1965,9 @@ export function DetailPanel() {
             }),
           ];
           const isSelected = isItemSelected(member.id);
-          const isDragOver = dragState.isDragging && dragState.entityId === member.id;
+          const isDragOver =
+            dragState.isDragging &&
+            (dragState.entityId === member.id || dragState.entityId === portraitUploadRef);
           const summaryText = entityCardDescription(member);
           const castRole =
             (member as CastMember).role?.trim() ||
@@ -1974,16 +1986,24 @@ export function DetailPanel() {
               : castTier === 'extra'
                 ? 'Extra'
                 : 'Cast';
-          const hasStatesRail = states.length > 0 && castTier !== 'crowd';
+          const hasStatesRail =
+            castTier !== 'crowd' && agePages.some((page) => page.states.length > 0);
           const activeStateTag = activeCastStateByMember[member.id] || 'base';
           const activeState = states.find((variant) => variant.tag === activeStateTag) || null;
           const activeImageUrl = activeState?.imageUrl || baseUrl;
           const activeStateLabel = activeState
             ? activeState.tag.replace(/_/g, ' ')
-            : 'base';
+            : ageLabel.toLowerCase();
           const activeDisplayName = activeState
             ? `${member.name} — ${activeStateLabel}`
-            : member.name;
+            : agePage.id === CAST_BASE_AGE_PAGE_ID
+              ? member.name
+              : `${member.name} — ${ageLabel}`;
+          const goToAgePage = (delta: number) => {
+            const next = agePages[(agePageIndex + delta + agePages.length) % agePages.length];
+            setActiveCastAgeByMember((previous) => ({ ...previous, [member.id]: next.id }));
+            setActiveCastStateByMember((previous) => ({ ...previous, [member.id]: 'base' }));
+          };
 
           const openAt = (lightboxIndex: number) => {
             if (lightboxItems.length === 0) return;
@@ -2003,9 +2023,9 @@ export function DetailPanel() {
                     : '1px solid var(--border-subtle)',
                 boxShadow: isSelected ? '0 0 12px rgba(16, 185, 129, 0.4)' : undefined,
               }}
-              onDragOver={(e) => handleDragOver(e, member.id)}
-              onDragLeave={(e) => handleDragLeave(e, member.id)}
-              onDrop={(e) => handleDrop(e, member.id)}
+              onDragOver={(e) => handleDragOver(e, portraitUploadRef)}
+              onDragLeave={(e) => handleDragLeave(e, portraitUploadRef)}
+              onDrop={(e) => handleDrop(e, portraitUploadRef)}
             >
               <div className="cast-card-layout">
                 <div
@@ -2038,15 +2058,52 @@ export function DetailPanel() {
                       type="button"
                       className="entity-card-upload-btn"
                       data-testid={`entity-dropzone-${member.id}`}
-                      aria-label={`Upload reference image for ${member.name}`}
+                      aria-label={`Upload reference image for ${activeDisplayName}`}
                       onClick={(e) => {
                         e.stopPropagation();
-                        handleFileSelect(member.id);
+                        handleFileSelect(portraitUploadRef);
                       }}
                     >
                       <Upload size={15} />
                     </button>
                   )}
+                  {canPageAges ? (
+                    <>
+                      <button
+                        type="button"
+                        className="cast-card-age-chevron is-prev"
+                        data-testid={`cast-card-age-prev-${member.id}`}
+                        aria-label={`Previous age of ${member.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          goToAgePage(-1);
+                        }}
+                      >
+                        <ChevronLeft size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        className="cast-card-age-chevron is-next"
+                        data-testid={`cast-card-age-next-${member.id}`}
+                        aria-label={`Next age of ${member.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          goToAgePage(1);
+                        }}
+                      >
+                        <ChevronRight size={16} />
+                      </button>
+                      <span
+                        className="cast-card-age-label"
+                        data-testid={`cast-card-age-label-${member.id}`}
+                      >
+                        {ageLabel}
+                        <span className="cast-card-age-count">
+                          {agePageIndex + 1}/{agePages.length}
+                        </span>
+                      </span>
+                    </>
+                  ) : null}
                   {activeImageUrl ? (
                     <OverflowMediaImage
                       src={activeImageUrl}
@@ -2060,7 +2117,7 @@ export function DetailPanel() {
                       onClick={(e) => {
                         e.stopPropagation();
                         if (isObserver) return;
-                        handleFileSelect(member.id);
+                        handleFileSelect(portraitUploadRef);
                       }}
                     >
                       <Users size={30} style={{ color: 'var(--text-muted)' }} />
@@ -2095,7 +2152,11 @@ export function DetailPanel() {
                           {getStatusIcon(activeState?.status || member.status)}
                         </div>
                         <span className="entity-card-type entity-card-type-overlay">
-                          {activeState ? `Cast state · ${activeStateLabel}` : typeLabel}
+                          {activeState
+                            ? `Cast state · ${activeStateLabel}`
+                            : agePage.id === CAST_BASE_AGE_PAGE_ID
+                              ? typeLabel
+                              : `Cast age · ${ageLabel}`}
                         </span>
                         <p className="entity-card-story-summary entity-card-story-summary-overlay">
                           {summaryText}

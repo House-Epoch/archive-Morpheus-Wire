@@ -57,6 +57,14 @@ EDIT_PRESETS: dict[str, EditPreset] = {
             placeholders=(),
             requires_reference=False,
         ),
+        EditPreset(
+            preset_id="age_change",
+            mode="edit",
+            scope="entity_base",
+            template_path="shared/R_templates/edit_age_change.md",
+            placeholders=("age_of_life",),
+            requires_reference=True,
+        ),
     )
 }
 
@@ -115,9 +123,34 @@ def render_preset(preset_id: str, **values: str) -> str:
     return rendered.strip()
 
 
+def age_of_life_label(age: object | None) -> str:
+    """Human slot for the age-change preset: ``College (19)``."""
+    if age is None:
+        return "this age of life"
+    label = str(
+        getattr(age, "label", "")
+        or getattr(age, "source_age_id", "")
+        or getattr(age, "age_id", "")
+        or getattr(age, "band", "")
+        or ""
+    ).strip()
+    years = str(getattr(age, "years", "") or "").strip()
+    if label and years:
+        return f"{label} ({years})"
+    return label or years or "this age of life"
+
+
+def age_change_prompt(age_of_life: str) -> str:
+    """The identity-lock age-change preset, with the life-stage filled in."""
+    slot = str(age_of_life or "").strip() or "this age of life"
+    return render_preset("age_change", age_of_life=slot)
+
+
 __all__ = [
     "EDIT_PRESETS",
     "EditPreset",
+    "age_change_prompt",
+    "age_of_life_label",
     "preset_catalogue",
     "preset_hash",
     "preset_template",
