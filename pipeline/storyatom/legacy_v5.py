@@ -66,8 +66,18 @@ def is_story_atom_ready(project_dir: Path | str) -> bool:
 
 
 def has_v5_file(project_dir: Path | str) -> bool:
-    path = v5_path(project_dir)
-    return path.is_file() and path.stat().st_size > 0
+    """True when any stored legacy graph is present.
+
+    Live 2026-08-12: older titles (Miles, 1948, …) keep story in
+    ``graph/narrative_graph.json`` (schema 3), not ``narrative_graph.v5.json``.
+    Both are sealed read-only sources.
+    """
+    root = Path(project_dir)
+    for relative in (V5_RELATIVE, LEGACY_MIRROR_RELATIVE, ARCHIVE_RELATIVE):
+        path = root / relative
+        if path.is_file() and path.stat().st_size > 0:
+            return True
+    return False
 
 
 def classify_story_source(project_dir: Path | str) -> str:
@@ -124,7 +134,17 @@ def ensure_legacy_v5_frozen(project_dir: Path | str) -> dict[str, Any] | None:
     if not has_v5_file(root):
         return None
 
-    raw = v5_path(root).read_text(encoding="utf-8")
+    source_file = next(
+        (
+            root / relative
+            for relative in (V5_RELATIVE, LEGACY_MIRROR_RELATIVE, ARCHIVE_RELATIVE)
+            if (root / relative).is_file() and (root / relative).stat().st_size > 0
+        ),
+        None,
+    )
+    if source_file is None:
+        return None
+    raw = source_file.read_text(encoding="utf-8")
     checksum = _sha256_text(raw)
     archive = root / ARCHIVE_RELATIVE
     archive.parent.mkdir(parents=True, exist_ok=True)

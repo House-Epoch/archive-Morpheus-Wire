@@ -430,6 +430,7 @@ _SCAFFOLD_PREFIXES = (
     "logs/workspace/",
     "logs/pipeline/",
     "graph/",
+    "story_atom/",
     "dispatch/manifest_queue/",
 )
 # Anything under these prefixes is bulk media — skip on scaffold-only
