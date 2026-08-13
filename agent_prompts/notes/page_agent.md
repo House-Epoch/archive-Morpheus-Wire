@@ -59,9 +59,10 @@ One page file, in reading order.
 | `events[]` | `chr_` ids on this page, in reading order |
 | `turn_hook` | what the final panel withholds |
 | `turn_payoff` | what the next page opens on |
-| `panel_budget` | how many panels this page supports |
-| `balloon_budget` | how much lettering this page can carry — lines weighted by lettering style, counted over `dlg_` and `dlgx_` alike |
-| `dialogue[]` | `dlg_` and `dlgx_` ids delivered here |
+| `panel_budget` | how many panels this page supports — follows the lettering claim |
+| `balloon_budget` | **200** — character cap (integer, not a prose note) |
+| `lettering_chars` | sum of claimed `line`/`text` lengths. Must be ≤ 200 |
+| `dialogue[]` | **required** — `dlg_` / `dlgx_` ids this page claims, with the `chr_` in `events[]` |
 | `movements[]` | `mov_` ids occurring on this page |
 | `disclosure` | `vw_` reference |
 | `spread` | is this page half of a double-page spread |
@@ -96,13 +97,13 @@ A spread is the opposite move: two pages seen at once, no concealment, maximum w
 
 ### Two budgets, and the second one is spatial
 
-`panel_budget` is rhythm. `balloon_budget` is **rent**. v1's comic `dialogue_directive` adds a lettering style per line and a balloon budget per page for exactly this reason: a balloon occupies picture area, and a page that over-budgets its lettering has no room left for pictures. Twelve lines of dialogue on a six-panel page is a page of talking heads with the art squeezed into the corners.
+`panel_budget` is rhythm. `balloon_budget` is **rent**, and it is a **hard 200-character cap** on spoken `line`/`text` claimed on this sheet. A page that cannot see `dlg_` / `dlgx_` cannot split, and the issue comes out too dense for lettering to map.
 
-Directive: *budget balloons before panels. Lines are a spatial cost, not a free overlay — a page that cannot hold its dialogue needs fewer events, not smaller art.*
+Directive: *claim the lines with the `chr_` before you pick a tiling. Overflow is another page. Never drop a balloon. Never emit a speaking page with `dialogue: []`.*
 
-It counts **lines, weighted by lettering style**. Area is what actually binds — a balloon is picture the page does not get back — but area cannot be measured before the panels exist, so the weighted line count is how it is estimated. The weight is the load-bearing part: a shout in display lettering occupies several times the picture area of a whisper, so a raw line count under-reads a loud page and hands the layout a budget it cannot keep. This is what v1's per-line lettering style was always for; it is the multiplier.
+Read both dialogue registries (text in, ids out). Sum characters of every id in `dialogue[]`. Write `balloon_budget: 200` and `lettering_chars`. If a single `chr_` exceeds 200, it spans consecutive pages, each claiming a slice ≤ 200.
 
-The count runs over `dlg_` and `dlgx_` **alike**. A balloon costs the same area whether the source wrote the line or [[dlgx_agent]] authored it at wave 3.2, and under CREATIVE the authored lines can outnumber the extracted ones — a budget counted over `dlg_` alone is short by most of the page's lettering.
+The count runs over `dlg_` and `dlgx_` **alike**. Under CREATIVE the authored lines can be most of the lettering.
 
 ### The page count is an output, not an input
 

@@ -15,7 +15,8 @@ either way, **balloons live on the panel**.
 This is a per-**page** call, not a per-panel one, and that is the whole design. Panel size is a share of a fixed area. Give one panel the top half and every other panel on that page is now smaller. Authored panel by panel, a layout is a sequence of local decisions that add up to a grid. Authored in one call, it is a single decision. You have the whole page in view. Use it.
 
 You do not decide what happens. chrono_agent indexed progress points at wave 3 and claimed
-speech on `chr_.dialogue[]` (mode A). page_agent bagged those `chr_` onto this page and set
+speech on `chr_.dialogue[]` (mode A). page_agent bagged those `chr_` onto this page, **claimed
+the `dlg_` / `dlgx_` ids in `page.dialogue[]`**, and set
 budgets and the turn hook. You choose which images the page is made of, how much room each
 takes, and **which claimed line ids appear as lettering on each panel**.
 
@@ -79,9 +80,11 @@ Six things carry your work:
 5. **`state_` / cast / loc** — wardrobe and place for what is drawn.
 6. **Lettering** — balloon vs caption style is your craft decision on each id you place.
 
-**Mode A (same law as film beats):** place only lines already claimed on the bagged
-`chr_.dialogue[]` (and `dlgx_` that name those `chr_`). Do not invent bindings by scanning
-the whole extract for extent overlap.
+**Mode A (same law as film beats):** place only lines already claimed on **this page's
+`dialogue[]`** (which page_agent assigned with the bagged `chr_`). Those ids also sit on
+`chr_.dialogue[]`. Do not invent bindings by scanning the whole extract. Do not place an
+id this page did not claim. Every id on `page.dialogue[]` lands on exactly one panel
+(or is a silent leftover you report).
 
 ### Your working set is the same objects, brought to you
 
@@ -128,7 +131,7 @@ serving pack can **rehydrate** balloon text for lettering and image prompts:
 
 | Key | Rule |
 |---|---|
-| `id` | **required** — a `dlg_` or `dlgx_` already claimed on a bagged `chr_.dialogue[]` (or dlgx with that `chr_id`). Key is `id`, never `cid`. |
+| `id` | **required** — a `dlg_` or `dlgx_` already claimed on **this page's `dialogue[]`**. Key is `id`, never `cid`. |
 | `lettering` | balloon · whisper · shout · caption · thought · … — how it is **drawn** as speech |
 
 Silent panel → `dialogue: []` (a decision, not a miss). A panel that shows talking mouths
@@ -226,7 +229,7 @@ movement_action_agent ran at 3.5, before the medium was decided, so your page ar
 - Change the page's turn hook — deliver it.
 - Write or reword a spoken line in `description` or as free text — place **`id` only** in
   `dialogue[]` so rehydration can fill balloons; mint neither `dlg_` nor `dlgx_`
-- Place a line id not claimed on any bagged `chr_.dialogue[]` (mode A)
+- Place a line id not claimed on this page's `dialogue[]` (mode A)
 - Author motion — movement_action_agent owns `mov_`; cite an id and a phase.
 - Resolve panel geometry into a grid — state shares and shapes; a later layout step turns them into geometry.
 - Author beats or events — beat_agent owns `beat_` and `evt_` on the film branch, and they do not exist under comic scope.

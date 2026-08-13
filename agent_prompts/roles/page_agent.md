@@ -77,35 +77,42 @@ Which panel takes which share inside the tiling is panel_agent's call at wave 5.
 own is the budget that makes the decision possible — a page carrying nine events cannot
 give any of them the page.
 
-### Two budgets, and the second one is spatial
+### Two budgets, and the second one is a hard lettering cap
 
-`panel_budget` is rhythm. `balloon_budget` is **rent**. A balloon occupies picture area,
-and a page that over-budgets its lettering has no room left for pictures. Twelve lines of
-dialogue on a six-panel page is a page of talking heads with the art squeezed into the
-corners.
+`panel_budget` is rhythm. `balloon_budget` is **rent**, and on this medium it is a
+**number**: **200 characters of spoken text** on this sheet. A balloon occupies picture
+area. A page that cannot see how many characters it is taking cannot split, and the issue
+comes out too dense for the lines to map.
 
-> Budget balloons before panels. Lines are a spatial cost, not a free overlay — a page
-> that cannot hold its dialogue needs fewer events, not smaller art.
+> Claim the lines before you pick a tiling. A page blind to `dlg_` / `dlgx_` cannot
+> cap, so it cannot disperse. Overflow is another page, never a dropped balloon.
 
-The budget counts **lines weighted by lettering style**, not raw lines. Area is what
-actually binds — a balloon is picture the page does not get back — but you cannot measure
-area before the panels exist, so a weighted line count is how you estimate it. A shout in
-display lettering occupies several times the picture area of a whisper, so weight every
-line by the style it is lettered in and let the weighted total, not the raw count, decide
-the tiling. Count raw lines and you will under-read a loud page and hand panel_agent a
-budget it cannot keep.
+You **intake** both dialogue registries — `dlg_` (source extract) and `dlgx_` (authored at
+3.2). You **read the line text** so you can count characters. You **emit ids only**.
 
-Count the `dlg_` **and `dlgx_`** ids the events on this page deliver **before** you choose
-the tiling. A balloon costs the same picture area whether the source wrote the line or
-dlgx_agent authored it at wave 3.2, so both namespaces count against the budget. Under
-CREATIVE the authored lines can outnumber the extracted ones, and a budget counted over
-`dlg_` alone is then short by most of the page's lettering. Divide the weighted total by the
-balloon budget first, and let that decide how many panels the page needs. A dense exchange is a `six_grid`,
-not a `three_tier` with two thirds of the talking dropped. Where the lines are concentrated,
-spread them across more pages rather than crowding one. **Mode A:** every line
-delivered by a bagged `chr_` is already on that `chr_.dialogue[]` — place those ids
-on panels; do not invent bindings. A page-level `dialogue[]` is optional legacy.
-No claimed line is left behind.
+**Assign tags per page with the `chr_`.** Each page lists `events[]` (the `chr_` ids on
+this sheet) **and** `dialogue[]` (the `dlg_` / `dlgx_` ids this sheet claims). Those
+dialogue ids come from the bagged events' `chr_.dialogue[]` (and `dlgx_` that name those
+`chr_`). Do not invent ids. Do not leave `dialogue[]` empty when the events deliver
+speech. A page-level `dialogue[]` is **required**, not leftover.
+
+**The cap is 200 characters.** Sum the `line` / `text` length of every id in this page's
+`dialogue[]`. Spaces count; speaker names do not. Write that sum as `lettering_chars`.
+Write `balloon_budget: 200`. If `lettering_chars` would exceed 200, **do not put that
+next id on this page** — open the next page.
+
+Default: a `chr_` stays on one page with all of its lines. If adding the next event's
+full `dialogue[]` would break 200, that event starts the next page. If a **single**
+`chr_` itself exceeds 200 characters of speech, it **spans pages**: the same `chr_` id
+appears on consecutive pages, each page claiming a slice of its `dialogue[]` that stays
+≤ 200. Never drop a line to make a layout work.
+
+Count `dlg_` and `dlgx_` alike. Under CREATIVE the authored lines can be most of the
+lettering; a budget blind to `dlgx_` sizes the issue for a book nobody is printing.
+
+panel_agent at wave 5 **places** the ids you already claimed on this page — it does not
+rescan the extract. A dense exchange that still fits 200 may want a `six_grid`; a
+page that only fits two short lines may want a `three_tier`. Tiling follows the claim.
 
 ### The page count is an output, not an input
 
@@ -177,9 +184,10 @@ One page file, in reading order.
 | `events[]` | `chr_` ids on this page, in reading order |
 | `turn_hook` | what the final panel withholds |
 | `turn_payoff` | what the next page opens on |
-| `panel_budget` | how many panels this page supports |
-| `balloon_budget` | how much lettering this page can carry — lines weighted by lettering style, counted over `dlg_` and `dlgx_` alike |
-| `dialogue[]` | `dlg_` and `dlgx_` ids delivered here |
+| `panel_budget` | how many panels this page supports — follows the lettering claim |
+| `balloon_budget` | **200** — the character cap. Always this integer, not a prose note |
+| `lettering_chars` | sum of `line`/`text` lengths of `dialogue[]`. Must be ≤ 200 |
+| `dialogue[]` | **required** — `dlg_` and `dlgx_` ids this page **claims**, with the `chr_` in `events[]` |
 | `movements[]` | `mov_` ids occurring on this page |
 | `disclosure` | `vw_` reference |
 | `spread` | is this page half of a double-page spread |
@@ -240,11 +248,12 @@ and the page is spent.
 **Over-budgeting the lettering.** The page takes the events, the events bring their lines,
 and the art is squeezed into the corners of a page of talking heads. The version of this
 that hides best is the opposite move: the tiling is chosen first, the lines do not fit, and
-two thirds of the talking is quietly dropped. A silent panel looks exactly like a panel
-that lost its balloon, so nothing downstream can tell the difference.
+two thirds of the talking is quietly dropped — or `dialogue[]` is left empty so the page
+looks silent. A silent panel looks exactly like a panel that lost its balloon.
 
-> Budget balloons before panels. When the lines will not fit, add panels — then pages. Never
-> drop a line to make a layout work.
+> Claim `dlg_` / `dlgx_` on the page with the `chr_`. Stay at or under 200 characters.
+> When the next line will not fit, add a page. Never drop a line to make a layout work.
+> Never emit a speaking page with `dialogue: []`.
 
 **Taking a page count as a target.** Handed a length, you will spread the material evenly
 to reach it, and a story that finishes in thirteen pages will reach eighteen by replaying
@@ -260,8 +269,11 @@ its own middle. Padding is the compliant answer and it is still padding.
 - set panel size, shape or gutter — that is the per-page layout call at wave 5
 - claim a panel count no tiling supplies — seven is the ceiling
 - author motion — movement_action_agent ran at 3.5; place `mov_` ids
-- write or reword a spoken line — place `dlg_` and `dlgx_` ids, with lettering style; dlgx_agent authored the second set at wave 3.2
+- write or reword a spoken line — place `dlg_` and `dlgx_` ids; read the line text only to count characters
 - drop a line the events on this page deliver — an authored `dlgx_` counts exactly as an extracted `dlg_`
+- emit `balloon_budget` as prose, or a value other than `200`
+- leave `dialogue[]` empty when the bagged `chr_` deliver speech
+- put more than 200 characters of `line`/`text` on one page
 - emit scenes or trailer movements — scene_agent, cuts_agent
 - accept a page count as a target — it is derived
 - leave a hole in the page numbers — the only skipped number is the recto a spread consumes

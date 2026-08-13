@@ -1607,9 +1607,11 @@ SCOPES: dict[str, ScopePolicy] = {
             "(balloon | caption | thought | whisper | burst | off_panel). Cite both "
             "`dlg_` (source extract) and `dlgx_` (authored at wave 3.2 where the freedom "
             "tier allows) as ids only — never merge the two lists into one coverage "
-            "claim, and never reproduce the line text. Under STRICT, wave 3.2 is not "
-            "called and `dlgx_` is empty, so place only `dlg_`. Respect the balloon "
-            "budget of a page: if the lines will not fit, that is another page."
+            "claim, and never reproduce the line text in the page record. page_agent "
+            "reads the line text only to count characters. Under STRICT, wave 3.2 is not "
+            "called and `dlgx_` is empty, so place only `dlg_`. Each page claims the "
+            "`dlg_` / `dlgx_` ids it delivers (with its `chr_`) and stays at or under "
+            "200 characters of spoken text; overflow is another page."
         ),
         pacing_rule=(
             "Vary panels per page deliberately: a splash is one, a grid is nine. Pages of "
