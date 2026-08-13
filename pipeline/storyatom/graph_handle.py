@@ -1009,6 +1009,16 @@ class StoryAtomGraph:
             if entry["cast_id"] and entry["cast_id"] not in seen_cast:
                 seen_cast.add(entry["cast_id"])
                 cast.append(entry)
+        for raw in [
+            *(node.get("extras") or []),
+            *(node.get("crowds") or []),
+            *(leaf.get("extras") or []),
+            *(leaf.get("crowds") or []),
+        ]:
+            text = _text(raw.get("cid") or raw.get("id") if isinstance(raw, dict) else raw)
+            if text.startswith(("xtr_", "crd_")) and text not in seen_cast:
+                seen_cast.add(text)
+                cast.append({"cast_id": text, "age_id": "", "state_id": ""})
 
         # Props are plain ids on a frame (`props`) and bound to a mode on a
         # panel (`prop_state`: "prop_x in mode_y"). The mode is the prop's
@@ -1031,18 +1041,67 @@ class StoryAtomGraph:
             if isinstance(edge, dict) and _text(edge.get("type")) == "views":
                 location = _text(edge.get("to"))
                 break
+        location = (
+            self._place_cid(location)
+            or self._place_cid(_text(node.get("location") or node.get("sublocation")))
+            or self._place_cid(picture.location_id)
+        )
         return {
             "cast": cast,
             "props": props,
             "prop_modes": modes,
-            "location": location or _text(node.get("location")) or picture.location_id or "",
+            "location": location,
         }
+
+    def _place_cid(self, token: str) -> str:
+        """Resolve a views/location pointer to the loc_ / subloc_ that owns a plate."""
+        cid = _text(token)
+        if cid.startswith(("loc_", "subloc_")):
+            return cid
+        if not cid:
+            return ""
+        node = self.node(cid) or {}
+        raw = {}
+        for item in self.graph.get("nodes") or []:
+            if isinstance(item, dict) and _text(item.get("cid") or item.get("id")) == cid:
+                raw = item
+                break
+        for edge in list(node.get("edges") or []) + list(raw.get("edges") or []):
+            if not isinstance(edge, dict):
+                continue
+            dest = _text(edge.get("to") or edge.get("to_cid"))
+            if dest.startswith(("loc_", "subloc_")):
+                return dest
+        for edge in self.graph.get("edges") or []:
+            if not isinstance(edge, dict):
+                continue
+            source = _text(edge.get("from_cid") or edge.get("from"))
+            if source != cid:
+                continue
+            dest = _text(edge.get("to_cid") or edge.get("to"))
+            if dest.startswith(("loc_", "subloc_")):
+                return dest
+        owner = _text(node.get("location_id") or node.get("sublocation_id") or node.get("of"))
+        if owner.startswith(("loc_", "subloc_")):
+            return owner
+        return ""
 
     # ── costing inputs ──────────────────────────────────────────────────
 
     #: Which Story Atom node prefixes decide what a paid stage renders.
     _STAGE_AUTHORING_PREFIXES: ClassVar[dict[str, tuple[str, ...]]] = {
-        "references": ("cast_", "age_", "state_", "prop_", "loc_"),
+        "references": (
+            "cast_",
+            "xtr_",
+            "crd_",
+            "age_",
+            "state_",
+            "prop_",
+            "mode_",
+            "loc_",
+            "subloc_",
+            "spc_",
+        ),
         "frames": ("frame_", "image_"),
         "pages": ("panel_", "page_", "image_"),
         "clips": ("video_", "frame_"),
