@@ -172,10 +172,12 @@ class BlockingFacingLookingTests(unittest.TestCase):
         self.assertIn("Re-emit the view", text)
         self.assertIn("screen-left", text)
         self.assertIn("screen-right", text)
-        self.assertIn("Scene company stays on the mark", text)
+        self.assertIn("Write the camera's truth", text)
+        self.assertIn("Presence is not visibility", text)
         self.assertIn("Each picture is stateless downstream", text)
         self.assertIn("as before", text)
         self.assertIn("A change of `view` is a **camera move**", text)
+        self.assertNotIn("Scene company stays on the mark", text)
         self.assertNotIn(
             "Use frame-left / camera-right as a substitute for `facing` — orientation is to the camera as body aspect, not image-lateral continuity",
             text,
@@ -204,12 +206,11 @@ class BlockingFacingLookingTests(unittest.TestCase):
                 self.assertTrue(looking.strip(), msg=f"{sub} empty looking")
         self.assertGreaterEqual(people, 4, msg="example should show several person marks")
 
-    def test_example_staging_re_emits_view_and_keeps_offscreen_company(self) -> None:
+    def test_example_staging_re_emits_view_and_writes_only_the_visible(self) -> None:
         raw = example_document("blocking_agent")
         assert raw is not None
         doc = json.loads(raw)
         stagings = []
-        offscreen = 0
         for patch in doc.get("patches") or []:
             if patch.get("field") != "position":
                 continue
@@ -220,16 +221,16 @@ class BlockingFacingLookingTests(unittest.TestCase):
                 staging.startswith("This picture faces "),
                 msg=f"{patch.get('cid')} staging must re-emit view",
             )
-            for entry in value.get("mark") or []:
-                placement = str(entry.get("placement") or "").lower()
-                self.assertNotIn("unchanged", placement, msg=f"{patch.get('cid')} mark must not say unchanged")
-                if "out of" in placement or "still" in placement:
-                    offscreen += 1
             lower = staging.lower()
             self.assertNotIn("as before", lower)
             self.assertNotIn("unchanged", lower)
+            self.assertNotIn("out of this wedge", lower)
+            for entry in value.get("mark") or []:
+                placement = str(entry.get("placement") or "").lower()
+                self.assertNotIn("unchanged", placement)
+                self.assertNotIn("out of this wedge", placement)
+                self.assertNotIn("out of this place", placement)
         self.assertGreaterEqual(len(stagings), 4)
-        self.assertGreaterEqual(offscreen, 2, msg="example must keep off-screen company on the mark")
 
 
 class SynopsisMustNotTests(unittest.TestCase):
