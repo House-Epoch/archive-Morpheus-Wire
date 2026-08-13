@@ -13,8 +13,12 @@ from pipeline.project_cover import (
     PROJECT_COVER_REFERENCE_QUOTA,
     ProjectCoverContext,
     build_project_cover_context,
+    build_project_cover_summary,
     ensure_project_cover_art,
+    entities_edged_to_narrative,
     generate_project_cover_art,
+    load_storyatom_cover_narratives,
+    pick_cover_narrative,
     project_cover_entity_candidates,
     project_cover_reference_image_paths,
     project_cover_generation_lock_path,
@@ -1296,6 +1300,111 @@ def test_cover_picks_the_most_frame_appearing_cast_state(tmp_path: Path) -> None
     assert candidate["imagePath"] == "cast/variants/cast_ada_storm.png"
 
 
+def _write_sa_sandbox(project: Path, nodes: list[dict]) -> None:
+    graph_dir = project / "story_atom" / "run1" / "graph"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    (graph_dir / "project_graph.json").write_text(
+        json.dumps({"nodes": nodes}), encoding="utf-8"
+    )
+
+
+def test_cover_edges_collect_principals_and_event_participants() -> None:
+    sa = {
+        "nodes": [
+            {
+                "cid": "nar_the_kept_city",
+                "title": "the kept city",
+                "spine": "A child loses the clip; the adult claims the city.",
+                "principals": ["cast_lana", "cast_greycoat"],
+                "events": ["chr_0001"],
+            },
+            {
+                "cid": "chr_0001",
+                "participants": ["cast_lana", "loc_city_night_market", "prop_clip"],
+            },
+            {"cid": "cast_lana", "name": "Lana"},
+            {"cid": "loc_city_night_market", "name": "market"},
+        ]
+    }
+
+    edged = entities_edged_to_narrative(sa, "nar_the_kept_city")
+
+    assert edged == {
+        "cast_lana",
+        "cast_greycoat",
+        "loc_city_night_market",
+        "prop_clip",
+    }
+
+
+def test_cover_pick_skips_narratives_with_no_edges() -> None:
+    chosen = pick_cover_narrative(
+        [
+            {"id": "nar_empty", "entity_ids": []},
+            {"id": "nar_kept", "entity_ids": ["cast_lana"]},
+        ],
+        rng=__import__("random").Random(0),
+    )
+    assert chosen is not None
+    assert chosen["id"] == "nar_kept"
+
+
+def test_cover_summary_uses_a_random_narrative_and_its_edged_plates(
+    tmp_path: Path,
+) -> None:
+    project = _cover_project(
+        tmp_path,
+        {
+            "cast": [
+                _cast_with_states("cast_lana", "adult"),
+                _cast_with_states("cast_extra", "idle"),
+            ],
+            "locations": [{"location_id": "loc_city_night_market"}],
+            "props": [{"prop_id": "prop_clip"}],
+        },
+    )
+    _write_sa_sandbox(
+        project,
+        [
+            {
+                "cid": "nar_the_kept_city",
+                "title": "the kept city",
+                "spine": "A child loses the clip; the adult claims the city.",
+                "principals": ["cast_lana"],
+                "events": ["chr_0001"],
+            },
+            {
+                "cid": "chr_0001",
+                "participants": ["cast_lana", "loc_city_night_market", "prop_clip"],
+            },
+        ],
+    )
+    _touch(project, "cast/variants/cast_lana_adult.png")
+    _touch(project, "cast/variants/cast_extra_idle.png")
+    _touch(project, "locations/primary/loc_city_night_market.png")
+    _touch(project, "props/generated/prop_clip.png")
+    (project / "project_manifest.json").write_text(
+        json.dumps({"projectName": "Lana Two Ages Crowd"}), encoding="utf-8"
+    )
+    (project / "source_files").mkdir(exist_ok=True)
+    (project / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"mediaStyle": "new_digital_anime"}), encoding="utf-8"
+    )
+
+    loaded = load_storyatom_cover_narratives(project)
+    assert loaded and loaded[0]["id"] == "nar_the_kept_city"
+    summary = build_project_cover_summary(project, log_warn=lambda *_: None, use_llm=False)
+
+    assert summary["narrativeId"] == "nar_the_kept_city"
+    assert summary["narrativeTitle"] == "the kept city"
+    assert "claims the city" in summary["summary"]
+    shipped = {item["entityId"] for item in summary["topEntities"]}
+    assert "cast_lana" in shipped
+    assert "loc_city_night_market" in shipped
+    assert "prop_clip" in shipped
+    assert "cast_extra" not in shipped
+
+
 def test_cover_records_the_reference_it_actually_sends(tmp_path: Path) -> None:
     # Two independent random draws — one while ranking, one while collecting
     # paths — meant project_cover_summary.md named a plate the model never saw.
@@ -1307,7 +1416,7 @@ def test_cover_records_the_reference_it_actually_sends(tmp_path: Path) -> None:
         )
         recorded = [item["imagePath"] for item in selected]
         sent = [
-            str(Path(path).relative_to(project))
+            Path(path).relative_to(project).as_posix()
             for path in project_cover_reference_image_paths(project, selected)
         ]
         assert recorded == sent == ["cast/variants/cast_ada_storm.png"]
