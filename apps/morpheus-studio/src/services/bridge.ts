@@ -203,6 +203,7 @@ function toProject(summary: BridgeProjectSummary): Project {
       : null,
     coverImageUrl: withBridgeAccessToken(summary.coverImageUrl) ?? null,
     coverSummary: summary.coverSummary ?? null,
+    coverGenerationStatus: summary.coverGenerationStatus ?? null,
   };
 }
 
@@ -323,6 +324,7 @@ export const bridgeService = {
   },
 
   async regenerateProjectCover(projectId: string): Promise<{
+    accepted?: boolean;
     applied: boolean;
     projectId: string;
     path: string;
@@ -333,6 +335,7 @@ export const bridgeService = {
     bytes?: number;
   }> {
     const result = await bridgeFetch<{
+      accepted?: boolean;
       applied: boolean;
       projectId: string;
       path: string;

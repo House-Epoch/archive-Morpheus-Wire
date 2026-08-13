@@ -49,6 +49,7 @@ def _deps(tmp_path: Path, calls: dict[str, Any]) -> gateway_bridge_covers.Gatewa
         touch_user_project_row=touch_user_project_row,
         now_utc=lambda: datetime(2026, 5, 24, tzinfo=timezone.utc),
         gateway_log=lambda *_args, **_kwargs: None,
+        run_directory_jobs_inline=True,
     )
 
 
@@ -89,7 +90,8 @@ def test_bridge_regenerate_project_cover_updates_listing_metadata(tmp_path: Path
     assert calls["regenerated"][0] == "project_1"
     assert calls["touch"][0] == ("owner_1", "project_1")
     assert calls["touch"][1]["cover_image_url"] == result["coverImageUrl"]
-    assert calls["touch"][1]["manifest_summary"] == {"coverSummary": "Fresh cover."}
+    assert calls["touch"][1]["manifest_summary"]["coverSummary"] == "Fresh cover."
+    assert calls["touch"][1]["manifest_summary"]["coverGenerationStatus"] == "generated"
 
 
 def test_bridge_regenerate_project_cover_blocks_before_references_render(tmp_path: Path) -> None:
@@ -190,6 +192,45 @@ def test_bridge_upload_project_cover_persists_and_updates_listing_metadata(tmp_p
     assert calls["touch"][0] == ("owner_1", "project_1")
     assert calls["touch"][1]["cover_image_url"] == result["coverImageUrl"]
     assert calls["touch"][1]["manifest_summary"] == {"coverSummary": "User uploaded project cover."}
+
+
+def test_bridge_regenerate_returns_queued_when_not_inline(tmp_path: Path) -> None:
+    """Home-screen regen must not sit on the image model.
+
+    The card stamps queued, the HTTP call returns, and the job hydrates
+    the project graph then picks a random SA narrative in the background.
+    """
+    import asyncio
+
+    calls: dict[str, Any] = {}
+    scheduled: list[Any] = []
+
+    def schedule_background(coro):
+        scheduled.append(coro)
+        coro.close()
+        return None
+
+    deps = replace(
+        _deps(tmp_path, calls),
+        run_directory_jobs_inline=False,
+        schedule_background=schedule_background,
+    )
+    _mark_references_rendered(tmp_path)
+
+    result = asyncio.run(
+        gateway_bridge_covers.bridge_regenerate_project_cover(
+            "project_1",
+            object(),
+            deps=deps,
+        )
+    )
+
+    assert result["accepted"] is True
+    assert result["applied"] is False
+    assert result["generationStatus"] == "queued"
+    assert scheduled, "cover regen must be scheduled as a job"
+    assert "regenerated" not in calls
+    assert calls["touch"][1]["manifest_summary"]["coverGenerationStatus"] == "queued"
 
 
 def test_bridge_regenerate_project_cover_writes_fallback_when_generator_fails(tmp_path: Path) -> None:

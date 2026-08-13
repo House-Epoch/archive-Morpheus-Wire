@@ -437,6 +437,11 @@ def build_project_summary_from_dir(
         "currentGate": current_gate_for_status(phase_summary["status"]),
         "coverImageUrl": project_cover_url(project_id, cover_path),
         "coverSummary": cover_meta.get("summary") if isinstance(cover_meta.get("summary"), str) else None,
+        "coverGenerationStatus": (
+            cover_meta.get("generationStatus")
+            if isinstance(cover_meta.get("generationStatus"), str)
+            else None
+        ),
     }
 
 
