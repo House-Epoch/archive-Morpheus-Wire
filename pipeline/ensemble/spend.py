@@ -22,6 +22,7 @@ from pipeline.ensemble.media_plan import (
     scoped_render_plan,
     video_render_scope_active,
 )
+from media.paths import cast_age_identity_path, cast_composite_path
 from pipeline.graph.v5.models import NarrativeGraphV5, content_hash_payload, stamp_content_hash
 from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
 
@@ -304,11 +305,12 @@ def _expected(
                 for age in list(getattr(graph, "ages", None) or [])
                 if str(getattr(age, "cast_id", "") or "") == cast.cast_id
             ]
-            # One age lane is the base plate — do not bill a second image.
-            price_ages = len(ages) > 1
             for age in ages:
-                if price_ages:
-                    priced_cast.append(f"cast:{cast.cast_id}:{age.age_id}:age")
+                age_id = str(getattr(age, "age_id", "") or "")
+                if cast_age_identity_path(cast.cast_id, age_id) != cast_composite_path(
+                    cast.cast_id
+                ):
+                    priced_cast.append(f"cast:{cast.cast_id}:{age_id}:age")
                 for state in list(getattr(age, "states", None) or []):
                     priced_cast.append(
                         f"cast:{cast.cast_id}:{age.age_id}:{state.state_id}"

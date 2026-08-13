@@ -2240,9 +2240,6 @@ class EnsembleMediaRuntime:
         )
         if age is None:
             return False
-        # One age lane is the base plate. No second generation.
-        if len(self._ages_for_cast(self._graph(), cast)) <= 1:
-            source_age_id = "default"
         user_base = self._cast_has_user_base_reference(cast)
         media_style, _ = self._style()
         source_age = source_age_id or "default"
@@ -3687,6 +3684,16 @@ class EnsembleMediaRuntime:
             # owns a separate 16:9 establishing base; grids condition on it
             # when present. Spatial-on adds Media3D previs conditioning.
             grid_jobs = location_tour_grid_jobs(location, is_sublocation=is_sublocation)
+            if not base_path.is_file():
+                report.failures.append(f"location:{location.location_id}:missing_base")
+                if progress:
+                    progress.finish(
+                        kind="location",
+                        item_id=location.location_id,
+                        status="failed",
+                        error_type="missing_base",
+                    )
+                continue
             outputs = []
             for grid_role, template_type in grid_jobs:
                 output = await self._generate_reference(
@@ -3703,7 +3710,7 @@ class EnsembleMediaRuntime:
                         construct_env=env if spatial_active else None,
                         construct_hash=construct_hash if spatial_active else "",
                         location_seed=location_seed,
-                        base_image=base_path if base_path.is_file() else None,
+                        base_image=base_path,
                     ),
                     lane="location",
                 )

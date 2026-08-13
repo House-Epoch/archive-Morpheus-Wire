@@ -313,8 +313,9 @@ class CastImageInput(HandlerInput):
     # Empty -> resolve from ``media_style``.
     media_style_prefix: str = ""
     output_dir: Path  # Handler writes to {output_dir}/cast/composites/
-    # Approved base composite to condition this render on (img2img). Absent
-    # or missing on disk -> the text-to-image chain above, unchanged.
+    # Parent still to condition this render on (img2img). First plates leave
+    # this empty. A set path that is missing on disk fails the job — it does
+    # not fall back to text-to-image.
     base_image: Optional[Path] = None
     # Explicit render target under output_dir. State variants render straight
     # to their variant path so they never overwrite the base composite they
@@ -396,8 +397,8 @@ class LocationGridInput(HandlerInput):
     spatial_construct: Optional[dict[str, Any]] = None
     construct_env: Optional[dict[str, Any]] = None
     construct_hash: str = ""
-    # Non-spatial bypass: approved/uploaded/p-image location base still used as
-    # image_input when Media3D previs is inactive (northstar location_reference_handler).
+    # Parent establishing still. Tours must set this; a missing file fails
+    # the job instead of inventing the place from prose.
     base_image: Optional[Path] = None
     # Dual photo-tour role (spatial-off plan): ``exterior`` | ``interior`` |
     # empty for legacy single composite. Selects output path

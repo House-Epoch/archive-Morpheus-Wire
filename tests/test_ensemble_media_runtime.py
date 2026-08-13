@@ -254,11 +254,15 @@ def test_reference_render_parallelizes_independent_dependency_branches(
     ):
         assert _before(("start", left), ("finish", right))
         assert _before(("start", right), ("finish", left))
-    # One age lane: the base *is* the age plate. States wait on the composite,
-    # not a second adult generate.
-    assert ("start", "image:cast_mara_adult_ref") not in events
+    # Named age is drawn from the base, then that plate is the parent of
+    # the age's states.
+    assert ("start", "image:cast_mara_adult_ref") in events
     assert _before(
         ("finish", "image:cast_mara_ref"),
+        ("start", "image:cast_mara_adult_ref"),
+    )
+    assert _before(
+        ("finish", "image:cast_mara_adult_ref"),
         ("start", "image:cast_mara_adult_state_calm"),
     )
     # A prop is exactly ONE render — the all-states grid. No hero pass, and

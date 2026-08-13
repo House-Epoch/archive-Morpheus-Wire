@@ -3,9 +3,11 @@ Cast Image Handler — Generate cast member reference composites.
 
 Model: google/nano-banana-2-lite (fallback: google/nano-banana-pro)
 Img2img: when ``base_image`` is supplied (state variants conditioned on the
-    approved base composite) the render runs the ``cast_state_img2img`` route
-    (google/nano-banana-2-lite -> google/nano-banana-pro) with the base as
-    ``image_input``. Base absent/missing -> text-to-image chain unchanged.
+    approved parent still) the render runs the ``cast_state_img2img`` route
+    (google/nano-banana-2-lite -> google/nano-banana-pro) with the parent as
+    ``image_input``. A supplied parent that is missing or fails to upload
+    fails the job — it does not invent a new person from prose. A first
+    plate (no ``base_image``) stays text-to-image.
 Post-process: IF live-action style -> prunaai/p-image-upscale
     with enhance_realism=true, enhance_details=true, target 2 MP, output PNG.
 Aspect: 1:1 | No reference images (root asset)
@@ -171,38 +173,53 @@ class CastImageHandler(BaseHandler):
         if inp.seed is not None:
             pred_input["seed"] = inp.seed
 
-        # Img2img: condition on the approved base composite via the
-        # nano-banana chain. The base is read/uploaded BEFORE any output is
-        # written, and a missing file or failed upload degrades gracefully to
-        # the text-to-image route (never blocks the render).
+        # Img2img: condition on the approved parent still. A caller that
+        # passed base_image asked for an edit. Missing file or failed upload
+        # used to degrade to text-to-image and invent a second person — that
+        # is last night's state-without-parent error. Fail closed instead.
         ledger_assets: list[dict] = []
-        base_image = Path(inp.base_image) if inp.base_image is not None else None
-        if base_image is not None and base_image.is_file():
+        if inp.base_image is not None:
+            base_image = Path(inp.base_image)
+            if not base_image.is_file():
+                return CastImageOutput(
+                    success=False,
+                    cast_id=inp.cast_id,
+                    error=(
+                        "missing base image; refused to generate a state "
+                        "or age plate from prose alone"
+                    ),
+                    elapsed_s=time.monotonic() - t0,
+                )
             try:
                 base_uri = await self.upload_to_replicate(base_image)
-            except Exception:  # noqa: BLE001 - conditioning is additive
+            except Exception as exc:  # noqa: BLE001 - refuse, do not invent
                 logger.warning(
-                    "base image upload failed for %s — falling back to text-to-image",
+                    "base image upload failed for %s — refusing text-to-image",
                     inp.cast_id,
                     exc_info=True,
                 )
-            else:
-                route_key = "cast_state_img2img"
-                img2img_spec = RESOLUTION_SPECS[route_key]
-                pred_input["aspect_ratio"] = aspect_override or img2img_spec.aspect_ratio
-                pred_input["resolution"] = (
-                    resolution_override or img2img_spec.resolution or "1K"
+                return CastImageOutput(
+                    success=False,
+                    cast_id=inp.cast_id,
+                    error=f"base image upload failed: {exc}",
+                    elapsed_s=time.monotonic() - t0,
                 )
-                pred_input["output_format"] = inp.output_format
-                pred_input["image_input"] = [base_uri]
-                ledger_assets = [
-                    {
-                        "position": 1,
-                        "label": base_image.stem,
-                        "kind": "cast_base_composite",
-                        "source": str(base_image),
-                    }
-                ]
+            route_key = "cast_state_img2img"
+            img2img_spec = RESOLUTION_SPECS[route_key]
+            pred_input["aspect_ratio"] = aspect_override or img2img_spec.aspect_ratio
+            pred_input["resolution"] = (
+                resolution_override or img2img_spec.resolution or "1K"
+            )
+            pred_input["output_format"] = inp.output_format
+            pred_input["image_input"] = [base_uri]
+            ledger_assets = [
+                {
+                    "position": 1,
+                    "label": base_image.stem,
+                    "kind": "cast_base_composite",
+                    "source": str(base_image),
+                }
+            ]
         route = MODEL_ROUTES[route_key]
         spec = RESOLUTION_SPECS[route_key]
         request_headers = self._build_request_headers(

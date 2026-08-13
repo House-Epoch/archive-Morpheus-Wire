@@ -74,9 +74,9 @@ def test_rendering_a_crowd_plate_does_not_reopen_an_approved_plan(built_pipeline
 def test_cast_renders_are_priced_where_the_renderer_actually_finds_them() -> None:
     """Pricing must walk the same collection the renderer walks.
 
-    `render_references` draws a base plate, extra age plates only when a
-    cast has more than one age, and every state under each age — reading
-    `graph.ages[].states`. Pricing read `cast.states`,
+    `render_references` draws a base plate, a plate per named age, and
+    every state under each age — reading `graph.ages[].states`. Pricing
+    read `cast.states`,
     the flat legacy list, so on a graph whose states hang off the ages (where
     the model says they belong) the entire cast rendered as paid work that was
     never in the authorized plan. Measured on a one-cast project: 8 items
@@ -110,7 +110,7 @@ def test_cast_renders_are_priced_where_the_renderer_actually_finds_them() -> Non
     priced = _expected(graph, "references", multi_frame_r2v_verified=False)
 
     assert "cast:cast_lira:base" in priced, "the base plate is rendered and must be priced"
-    assert "cast:cast_lira:age_adult:age" not in priced, "one age lane is the base plate"
+    assert "cast:cast_lira:age_adult:age" in priced, "a named age is drawn from the base"
     assert "cast:cast_lira:age_adult:state_wet" in priced
     assert "cast:cast_lira:age_adult:state_dry" in priced
     # Nothing is priced twice — a state reachable both flat and via its age is
