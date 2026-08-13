@@ -2757,6 +2757,11 @@ def translate_stage3(
                             image_prompt = f"{image_prompt} [{geom}]"
                         elif geom:
                             image_prompt = geom
+                    from pipeline.storyatom.reuse import parse_reuse
+
+                    reuse_of, reuse_same, reuse_difference = parse_reuse(
+                        shot.get("position")
+                    )
                     beat_frames.append(
                         FrameNode(
                             frame_id=frame_id,
@@ -2794,6 +2799,9 @@ def translate_stage3(
                                 [sa_view] if sa_view.startswith(("rad_", "orb_")) else []
                             ),
                             image_prompt=image_prompt,
+                            reuse_of_frame_id=reuse_of,
+                            reuse_same=reuse_same,
+                            reuse_difference=reuse_difference,
                             # The other two wave-8 leaves for this picture. No
                             # handler spends them yet -- MW has no sound lane,
                             # and the clip path assembles timed prose from the

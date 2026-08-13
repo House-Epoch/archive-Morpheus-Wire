@@ -609,6 +609,11 @@ class FrameNode(_Strict):
     act_frame_hash: str = Field(default="", pattern=r"^$|^[a-f0-9]{64}$")
     reference_artifact_ids: list[str] = Field(default_factory=list)
     image_prompt: str = ""
+    # Story Atom blocking ``position.reuse``: piggyback the last known moment
+    # when ≥75% of the visible picture still holds. Empty means a fresh shot.
+    reuse_of_frame_id: str = ""
+    reuse_same: int = 0
+    reuse_difference: str = ""
     # Wave-8 package leaves for this picture, carried verbatim.
     #
     # `image_` already lands on image_prompt above. These two are the other

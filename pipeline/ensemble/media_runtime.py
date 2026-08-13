@@ -4303,6 +4303,19 @@ class EnsembleMediaRuntime:
                     )
                 refs.append(self.project_dir / rel)
 
+        # 5a. Story Atom reuse: the last known moment (≥75% the same picture).
+        # Not the generic previous-frame env flag — only an authored tag.
+        reuse_of = str(getattr(frame, "reuse_of_frame_id", "") or "").strip()
+        reuse_same = int(getattr(frame, "reuse_same", 0) or 0)
+        if reuse_of and reuse_same >= 75:
+            from pipeline.storyatom.reuse import resolve_reuse_frame, reuse_image_rel
+
+            matched = resolve_reuse_frame(graph, reuse_of)
+            if matched is not None:
+                rel = reuse_image_rel(matched, self.project_dir)
+                if rel:
+                    refs.append(self.project_dir / rel)
+
         # 5. Prior rendered frame (continuity). Opt-in only: canonical current
         # frame references must remain the sole image inputs by default.
         prior_enabled = os.getenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "0").strip().lower() not in {
