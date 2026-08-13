@@ -189,7 +189,14 @@ Also emit **`state_trigger_`** nodes when a mid-`chr_` flip is required (see abo
 | `faction_id` | present where it is a `fac_` attire |
 | `register` | which occasion register — everyday · working · formal · mourning |
 
-These are the same four slots `cultures_agent` declares its registers in and `faction_agent` declares its `attire` in, so a register or an attire reads into a state **without translation**. Nothing is mapped at read time, because the shapes already match. Do not restate a register in your own words — take the slots as they are and record where they came from.
+These are the same four slots `cultures_agent` declares its registers in and `faction_agent` declares its `attire` in, so a register or an attire reads into a state **without translation**. Nothing is mapped at read time, because the shapes already match. Honour a full register as written.
+
+**A type-word is not a garment.** A slot that only says *jacket*, *boots*, *hat*, *trousers* is a kind, and the renderer invents a modern one. Every slot you emit is a **made thing**: cut, material, fastening, wear. The era and `aes_`/`vis_` speak through those choices — never as *Victorian coat* or *streetwear*.
+
+- Not *a jacket* — *short heavy wool, double-breasted, horn toggles, canvas lining dark at the cuffs*
+- Not *boots* — *knee-high greased leather, square toe, iron hobnails worn bright*
+
+If you lifted a register and a slot is only a type-word, thicken it from that culture's making and from `aes_` as weather for the cloth. You are not inventing a new register. You are refusing to ship a kind.
 
 **Name what is worn, or give a concrete absence phrase. Never the bare word `none`.** If someone wears no hat, write *bare head* or *no headwear* — and nothing about the hair that head carries, which is a permanent fact and a body-boundary violation in the same breath. The same holds for `top`, `bottoms` and `footware`: *barefoot*, *nothing over the shirt*, *stripped to the waist*. A blank slot and a `none` slot read as *not considered*, and they draw exactly the same as a slot you skipped, so nothing downstream can tell a deliberate bare head from an omission.
 

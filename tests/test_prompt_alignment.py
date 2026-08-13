@@ -23,6 +23,29 @@ EXAMPLES = ROOT / "agent_prompts" / "examples"
 SCOPE = ROOT / "agent_prompts" / "scope"
 
 
+class MadeThingDescriptionTests(unittest.TestCase):
+    """Wave-2/3.5 entity prose is a made thing, not a type-word or a named era."""
+
+    def test_prop_and_location_forbid_type_words_and_named_looks(self) -> None:
+        prop = (ROLES / "prop_agent.md").read_text(encoding="utf-8")
+        loc = (ROLES / "location_agent.md").read_text(encoding="utf-8")
+        self.assertIn("A type-word is not an object", prop)
+        self.assertIn("Not *a jacket*", prop)
+        self.assertIn("A type-word is not a place", loc)
+        self.assertIn("Not *a bridge*", loc)
+        self.assertIn("never the sentence", prop)
+        self.assertIn("never the sentence", loc)
+
+    def test_wardrobe_and_culture_registers_are_made_garments(self) -> None:
+        states = (ROLES / "states_agent.md").read_text(encoding="utf-8")
+        cultures = (ROLES / "cultures_agent.md").read_text(encoding="utf-8")
+        presence = (ROLES / "presence_agent.md").read_text(encoding="utf-8")
+        self.assertIn("A type-word is not a garment", states)
+        self.assertIn("Not *a jacket*", states)
+        self.assertIn("never a type-word", cultures)
+        self.assertIn("made thing", presence)
+
+
 class DialogueDirectiveAlignmentTests(unittest.TestCase):
     def test_every_scope_dialogue_directive_cites_both_namespaces(self) -> None:
         for key in SCOPE_KEYS:
