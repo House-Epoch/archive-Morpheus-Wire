@@ -701,7 +701,36 @@ def _build_location_grid_artifact(
             break
 
     cells: list[dict[str, Any]] = []
-    for spec in location_view_specs(mode):
+    degree_keys = [
+        str(key)
+        for key in variants
+        if str(key).startswith(("rad_", "orb_"))
+    ]
+    if degree_keys:
+        from pipeline.storyatom.location_degree_views import (
+            DEGREE_BEARINGS,
+            degree_view_specs,
+            normalize_bearing,
+        )
+
+        ordered = []
+        for prefix in ("rad_", "orb_"):
+            family = [key for key in degree_keys if key.startswith(prefix)]
+            if not family:
+                continue
+            family.sort(
+                key=lambda key: (
+                    DEGREE_BEARINGS.index(normalize_bearing(key))
+                    if normalize_bearing(key) in DEGREE_BEARINGS
+                    else 99
+                )
+            )
+            ordered = [(key, "") for key in family]
+            break
+        specs = degree_view_specs(ordered) or location_view_specs(mode)
+    else:
+        specs = location_view_specs(mode)
+    for spec in specs:
         record = variants.get(spec.key) if isinstance(variants.get(spec.key), dict) else {}
         persisted_rel = str(
             (record or {}).get("media_path")

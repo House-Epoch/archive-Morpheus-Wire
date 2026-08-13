@@ -170,6 +170,7 @@ class StoryAtomGraph:
             "xtr_",
             "crd_",
             "loc_",
+            "subloc_",
             "prop_",
             "page_",
             "mov_",
@@ -197,6 +198,10 @@ class StoryAtomGraph:
 
     def locations(self) -> list[dict[str, Any]]:
         return self.nodes("loc_")
+
+    def sublocations(self) -> list[dict[str, Any]]:
+        """Rooms / courtyards / facades. Each owns its own degree-view tour."""
+        return self.nodes("subloc_")
 
     def props(self) -> list[dict[str, Any]]:
         return self.nodes("prop_")

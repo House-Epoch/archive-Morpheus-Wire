@@ -1,14 +1,9 @@
 """Authored state prose must not out-vote an edited identity field.
 
-The state plate appended `State description: {description}` verbatim. That
-description is narrative — "her loose waves catching the pool light" — and it
-embeds physical facts as sentences. When an agent edit changes hair, structured
-fields follow it and the prose cannot: substituting a phrase inside multi-fact
-narrative is brittle and wrong, and re-authoring it through Story Atom is worse
-because the vendor never receives the inject and can regenerate the same text.
-
-So the prompt asserted two hairstyles and let the renderer pick. The prose stays
-— it carries situation the structured fields do not — but it is demoted.
+State `description` / `cause` are narrative — "her loose waves catching the
+pool light", "runs to the flower shop". They embed physical facts and
+locations. The R-REF-CAST preset is a studio plate: wardrobe + surface only.
+Situation stays off the prompt so it cannot draw a second hairstyle or a set.
 """
 
 from __future__ import annotations
@@ -58,19 +53,19 @@ def state_prompt():
     return _build
 
 
-def test_the_prose_is_marked_situational(state_prompt) -> None:
+def test_the_prose_does_not_stage_a_scene(state_prompt) -> None:
     prompt = state_prompt(STALE_PROSE)
 
-    assert "State description (situational):" in prompt
-    # It must still be present — it carries scene context nothing else does.
-    assert "pool light" in prompt
+    assert "State description (situational):" not in prompt
+    assert "pool light" not in prompt
+    assert "cheer uniform" in prompt
 
 
-def test_identity_is_declared_to_win_on_physical_traits(state_prompt) -> None:
+def test_identity_is_declared_on_the_subject_line(state_prompt) -> None:
     prompt = state_prompt(STALE_PROSE)
 
-    assert "the references win" in prompt
-    assert "hair" in prompt.split("the references win")[0].rsplit("conflicts", 1)[-1]
+    assert "blunt platinum bob" in prompt
+    assert "not a location" in prompt.lower()
 
 
 def test_the_edited_hair_is_what_the_plate_asks_for(state_prompt) -> None:
