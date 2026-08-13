@@ -460,6 +460,95 @@ def test_reference_generation_draws_described_location_and_subloc_grid(
     assert "glowing bark dance floor" in tour_prompt
     assert "descending stair" in tour_prompt
     assert "21:9 2x3" in tour_prompt
+    tour_call = next(
+        call
+        for call in handler.calls
+        if getattr(call, "location_id", "") == "subloc_high_forest_dance_terrace"
+    )
+    assert Path(tour_call.base_image) == still
+
+
+def test_childless_location_tour_edits_the_primary_still(tmp_path: Path) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {
+                "cid": "loc_quay",
+                "fields": {
+                    "name": "Grey Reach quay",
+                    "description": "wooden kiosk and brass bell",
+                    "radial": {"000": "the bell", "180": "the water"},
+                },
+            }
+        ],
+    )
+    handler = _ReferenceHandler()
+
+    report = asyncio.run(
+        run_reference_generation(project, handler=handler, require_spend=False)
+    )
+
+    assert report.failed == []
+    still = project / "locations" / "primary" / "loc_quay.png"
+    assert still.is_file()
+    still_call = next(
+        call
+        for call in handler.calls
+        if getattr(call, "cast_id", "") == "loc_quay"
+    )
+    tour_call = next(
+        call
+        for call in handler.calls
+        if getattr(call, "location_id", "") == "loc_quay"
+    )
+    assert still_call.base_image is None
+    assert Path(tour_call.base_image) == still
+    assert "the bell" in tour_call.prompt
+
+
+def test_requested_subloc_draws_the_parent_still_first(tmp_path: Path) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {
+                "cid": "loc_high_forest",
+                "fields": {
+                    "name": "High Forest",
+                    "description": "braided living branches",
+                    "sub_locations": ["subloc_high_forest_dance_terrace"],
+                },
+            },
+            {
+                "cid": "subloc_high_forest_dance_terrace",
+                "fields": {
+                    "name": "dance terrace",
+                    "description": "glowing bark dance floor",
+                    "radial": {"000": "the descending stair"},
+                },
+                "edges": [{"to": "loc_high_forest", "type": "belongs_to"}],
+            },
+        ],
+    )
+    handler = _ReferenceHandler()
+
+    report = asyncio.run(
+        run_reference_generation(
+            project,
+            handler=handler,
+            only=["subloc_high_forest_dance_terrace"],
+            require_spend=False,
+        )
+    )
+
+    assert report.failed == []
+    still = project / "locations" / "primary" / "loc_high_forest.png"
+    assert still.is_file()
+    tour_call = next(
+        call
+        for call in handler.calls
+        if getattr(call, "location_id", "") == "subloc_high_forest_dance_terrace"
+    )
+    assert Path(tour_call.base_image) == still
 
 
 def test_state_reference_refuses_to_draw_without_the_base_still(tmp_path: Path) -> None:
@@ -497,7 +586,7 @@ def test_state_reference_refuses_to_draw_without_the_base_still(tmp_path: Path) 
     assert not (project / "cast" / "variants" / "cast_lyra_age_lyra_adult_state_lyra_party.png").exists()
 
 
-def test_state_reference_edits_the_base_composite_when_present(tmp_path: Path) -> None:
+def test_state_reference_edits_the_age_plate_when_present(tmp_path: Path) -> None:
     project = _project(
         tmp_path,
         [
@@ -516,9 +605,9 @@ def test_state_reference_edits_the_base_composite_when_present(tmp_path: Path) -
             },
         ],
     )
-    base = project / "cast" / "composites" / "cast_lyra_ref.png"
-    base.parent.mkdir(parents=True)
-    base.write_bytes(b"base-still")
+    age_plate = project / "cast" / "composites" / "cast_lyra_age_lyra_adult_ref.png"
+    age_plate.parent.mkdir(parents=True)
+    age_plate.write_bytes(b"age-still")
     handler = _ReferenceHandler()
 
     report = asyncio.run(
@@ -532,8 +621,108 @@ def test_state_reference_edits_the_base_composite_when_present(tmp_path: Path) -
 
     assert report.failed == []
     assert len(handler.calls) == 1
-    assert Path(handler.calls[0].base_image) == base
+    assert Path(handler.calls[0].base_image) == age_plate
     assert "change the outfit of the entity" in handler.calls[0].prompt
+
+
+def test_generated_chain_base_then_age_then_state(tmp_path: Path) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "cast_ren", "fields": {"name": "Ren"}},
+            {
+                "cid": "age_ren_adult",
+                "fields": {
+                    "cast_id": "cast_ren",
+                    "band": "adult",
+                    "label": "Adult",
+                },
+            },
+            {
+                "cid": "state_ren_in_rain",
+                "fields": {
+                    "cast_id": "cast_ren",
+                    "age_id": "age_ren_adult",
+                    "wardrobe": {"top": "green cloak"},
+                },
+            },
+        ],
+    )
+    handler = _ReferenceHandler()
+
+    report = asyncio.run(
+        run_reference_generation(project, handler=handler, require_spend=False)
+    )
+
+    assert report.failed == []
+    base_call = next(
+        call
+        for call in handler.calls
+        if getattr(call, "output_path", None)
+        and Path(call.output_path).name == "cast_ren_ref.png"
+    )
+    age_call = next(
+        call
+        for call in handler.calls
+        if getattr(call, "output_path", None)
+        and "age_ren_adult" in Path(call.output_path).name
+    )
+    state_call = next(
+        call
+        for call in handler.calls
+        if getattr(call, "output_path", None)
+        and "state_ren_in_rain" in Path(call.output_path).name
+    )
+    assert base_call.base_image is None
+    assert Path(age_call.base_image) == project / "cast" / "composites" / "cast_ren_ref.png"
+    assert "Adult" in age_call.prompt
+    assert "change the outfit" not in (age_call.prompt or "").lower()
+    assert Path(state_call.base_image) == Path(age_call.output_path)
+    assert "change the outfit of the entity" in state_call.prompt
+
+
+def test_multi_age_state_edits_the_age_plate_not_the_base(tmp_path: Path) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "cast_lyra", "fields": {"name": "Lyra"}},
+            {
+                "cid": "age_lyra_child",
+                "fields": {"cast_id": "cast_lyra", "band": "child", "label": "Child"},
+            },
+            {
+                "cid": "age_lyra_adult",
+                "fields": {"cast_id": "cast_lyra", "band": "adult", "label": "Adult"},
+            },
+            {
+                "cid": "state_lyra_party",
+                "fields": {
+                    "cast_id": "cast_lyra",
+                    "age_id": "age_lyra_child",
+                    "wardrobe": {"top": "woven tunic"},
+                },
+            },
+        ],
+    )
+    composite = project / "cast" / "composites" / "cast_lyra_ref.png"
+    age_plate = project / "cast" / "composites" / "cast_lyra_age_lyra_child_ref.png"
+    composite.parent.mkdir(parents=True)
+    composite.write_bytes(b"base-still")
+    age_plate.write_bytes(b"child-still")
+    handler = _ReferenceHandler()
+
+    report = asyncio.run(
+        run_reference_generation(
+            project,
+            handler=handler,
+            only=["state_lyra_party"],
+            require_spend=False,
+        )
+    )
+
+    assert report.failed == []
+    assert len(handler.calls) == 1
+    assert Path(handler.calls[0].base_image) == age_plate
 
 
 def test_frame_reference_ids_resolve_place_and_keep_extras(tmp_path: Path) -> None:

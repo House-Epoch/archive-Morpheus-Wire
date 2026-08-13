@@ -10,6 +10,7 @@ from typing import Any, Sequence
 
 from media.paths import (
     cast_age_identity_path,
+    cast_composite_path,
     location_photo_grid_path,
     location_primary_path,
 )
@@ -317,6 +318,17 @@ def _detail_lines(row: dict[str, Any], keys: tuple[str, ...]) -> list[str]:
     return lines
 
 
+def _location_has_children(sa: StoryAtomGraph, loc_id: str) -> bool:
+    """True when a loc_ has at least one subloc_ that belongs to it."""
+    owner = _text(loc_id)
+    if not owner:
+        return False
+    for row in sa.sublocations() if hasattr(sa, "sublocations") else []:
+        if _parent_loc_id(sa, row) == owner:
+            return True
+    return False
+
+
 def _parent_loc_id(sa: StoryAtomGraph, row: dict[str, Any]) -> str:
     for parent in _parents(row):
         if parent.startswith("loc_"):
@@ -386,21 +398,32 @@ def _absorb_operator_uploads(live: dict[str, Any], project_dir: Path) -> None:
             live_arts[str(cid)] = rec
 
 
+def _age_writes_own_plate(cast_id: str, age_id: str) -> bool:
+    """True when this age is a distinct file, not an alias of the base."""
+    cid = _text(age_id)
+    if not cid or cid == "default":
+        return False
+    return cast_age_identity_path(cast_id, cid) != cast_composite_path(cast_id)
+
+
 def _skip_uploaded_base_age(
     sa: StoryAtomGraph,
     age_row: dict[str, Any],
     cast_id: str,
     ages: Sequence[dict[str, Any]],
 ) -> bool:
-    """Skip the extra age plate when the base already *is* that age.
+    """Skip only when an upload already occupies this age.
 
-    One age lane: the base image is the age image. Two or more: skip only
-    the uploaded identity's default adult / first lane; later ages still draw.
+    Generated path: every real age plate is drawn from the base with the
+    age-change preset. A drop on the only age (or on the uploaded adult /
+    first lane among several) is that age — do not draw a second plate.
     """
-    if len(ages) <= 1:
+    if not _age_writes_own_plate(cast_id, _text(age_row.get("cid"))):
         return True
     if not _row_is_uploaded(sa, age_row, "cast_age"):
         return False
+    if len(ages) <= 1:
+        return True
     band = _text(age_row.get("band")).lower()
     if band == "adult":
         return True
@@ -409,7 +432,12 @@ def _skip_uploaded_base_age(
 
 
 def _cast_identity_bases(root: Path, cast_id: str, age_id: str = "") -> list[Path]:
-    """Age plate first (when named), then the base composite."""
+    """Closest parent first: age plate (when named), then the base composite.
+
+    The variants/{cast}_{age}_ref.png slot is a leftover lookup only. Age jobs
+    write ``cast_age_identity_path``. Nominating that missing variants file as
+    the parent was last night's miss — the state then generated from prose.
+    """
     bases: list[Path] = []
     if age_id:
         bases.append(root / cast_age_identity_path(cast_id, age_id))
@@ -424,42 +452,35 @@ def _pick_state_base(
     cast_id: str,
     age_id: str,
     ages: Sequence[dict[str, Any]],
+    *,
+    age_skipped: bool = False,
 ) -> Path:
     """The still a state plate must edit.
 
-    Single-age casts skip the age job, so the named age file is never drawn —
-    the base composite *is* that age. Multi-age keeps the age plate as the
-    intended input even before it exists on disk (the sequential loop draws
-    ages first).
+    A state belonging to an age edits that age plate. A state with no age
+    (or whose age job was skipped because an upload *is* that age) edits
+    the base composite. Existing files win when the named parent is on disk.
     """
+    if age_id and _age_writes_own_plate(cast_id, age_id) and not age_skipped:
+        for path in _cast_identity_bases(root, cast_id, age_id)[:-1]:
+            if path.is_file():
+                return path
+        return root / cast_age_identity_path(cast_id, age_id)
     for path in _cast_identity_bases(root, cast_id, age_id):
         if path.is_file():
             return path
-    if age_id and len(ages) > 1:
-        return root / "cast" / "variants" / f"{cast_id}_{age_id}_ref.png"
-    return root / "cast" / "composites" / f"{cast_id}_ref.png"
-
-
-def _project_root_from_task(task: _ReferenceTask) -> Path:
-    """`cast/variants/x.png` and `cast/composites/x.png` both sit two up from the file."""
-    if task.base is not None:
-        return task.base.parents[2]
-    return task.target.parents[2]
+    return root / cast_composite_path(cast_id)
 
 
 def _resolve_required_base(task: _ReferenceTask) -> Path | None:
-    """On-disk still a state/age job must condition on, or None."""
+    """On-disk still a state/age job must condition on, or None.
+
+    ``task.base`` is the named parent (base for an age job, age plate or
+    base for a state). Rechecked at render time so a sequential batch can
+    write the parent first. No silent fallthrough to a different still.
+    """
     if task.base is not None and task.base.is_file():
         return task.base
-    if task.role != "cast_state":
-        return None
-    age_id = _text(task.row.get("age_id")) or next(
-        (parent for parent in _parents(task.row) if parent.startswith("age_")),
-        "",
-    )
-    for path in _cast_identity_bases(_project_root_from_task(task), task.cast_id, age_id):
-        if path.is_file():
-            return path
     return None
 
 
@@ -468,11 +489,15 @@ def _skip_existing_upload(sa: StoryAtomGraph, task: _ReferenceTask) -> bool:
     if task.role in {"cast_age", "cast_state", "location_tour"}:
         # Owner-inherited upload lock is for the *prompt*, not for skip.
         # A parent-uploaded cast still needs later ages drawn as edits.
-        # A parent-uploaded location still needs its subloc tour drawn.
+        # A parent-uploaded location still needs its tour drawn.
         if not _record_is_operator_upload(_artifact_record(sa, task.cid)):
             return False
         if task.target.is_file():
             return True
+        # A loc_ tour shares the loc cid with the primary still. The
+        # primary being uploaded is not the tour.
+        if task.role == "location_tour" and _text(task.cid).startswith("loc_"):
+            return False
         return bool(sa._artifact_available(task.cid, "image_artifact_id"))
     if task.role not in {"cast", "prop", "location"}:
         return False
@@ -691,12 +716,14 @@ def _tasks(sa: StoryAtomGraph) -> list[_ReferenceTask]:
         owner = cast_by_age.get(age_id, "")
         if owner:
             ages_for_cast.setdefault(owner, []).append(row)
+    skipped_ages: set[str] = set()
     for row in sa.nodes("age_"):
         cid = _text(row.get("cid"))
         cast_id = cast_by_age.get(cid, "")
         if not cid or not cast_id:
             continue
         if _skip_uploaded_base_age(sa, row, cast_id, ages_for_cast.get(cast_id) or []):
+            skipped_ages.add(cid)
             continue
         tasks.append(
             _ReferenceTask(
@@ -716,7 +743,13 @@ def _tasks(sa: StoryAtomGraph) -> list[_ReferenceTask]:
             (parent for parent in parents if parent.startswith("cast_")), ""
         )
         if cid and cast_id:
-            base = _pick_state_base(root, cast_id, age_id, ages_for_cast.get(cast_id) or [])
+            base = _pick_state_base(
+                root,
+                cast_id,
+                age_id,
+                ages_for_cast.get(cast_id) or [],
+                age_skipped=age_id in skipped_ages,
+            )
             tasks.append(
                 _ReferenceTask(
                     cid, "cast_state", row,
@@ -732,21 +765,9 @@ def _tasks(sa: StoryAtomGraph) -> list[_ReferenceTask]:
         cid = _text(row.get("cid"))
         if not cid:
             continue
-        children = row.get("sub_locations") or []
-        if degree_cells(row) and not children:
-            jobs = tuple(_tour_jobs(row))
-            role, _template = jobs[0]
-            tasks.append(
-                _ReferenceTask(
-                    cid,
-                    "location_tour",
-                    row,
-                    root / location_photo_grid_path(cid, view_class=role),
-                    cid,
-                    grid_jobs=jobs,
-                )
-            )
-            continue
+        # Last week (1e9edd7e): always draw the 16:9 establishing still
+        # first. A loc with degree cells and no children used to skip the
+        # still and tour from prose — the same missing-parent hole as states.
         tasks.append(
             _ReferenceTask(
                 cid,
@@ -754,6 +775,23 @@ def _tasks(sa: StoryAtomGraph) -> list[_ReferenceTask]:
                 row,
                 root / location_primary_path(cid),
                 cid,
+            )
+        )
+    for row in sa.locations():
+        cid = _text(row.get("cid"))
+        if not cid or _location_has_children(sa, cid):
+            continue
+        jobs = tuple(_tour_jobs(row))
+        role, _template = jobs[0]
+        tasks.append(
+            _ReferenceTask(
+                cid,
+                "location_tour",
+                row,
+                root / location_photo_grid_path(cid, view_class=role),
+                cid,
+                base=root / location_primary_path(cid),
+                grid_jobs=jobs,
             )
         )
     for row in sa.sublocations():
@@ -793,22 +831,33 @@ async def run_reference_generation(
         raise MediaWorkflowError(f"no Story Atom graph to render from at {project_dir}")
     wanted = {_text(item) for item in (only or []) if _text(item)}
     report = WorkflowReport(kind="reference_generation", stage="references")
+    scheduled = _tasks(sa)
+    if wanted:
+        parents = {
+            _parent_loc_id(sa, task.row)
+            for task in scheduled
+            if task.cid in wanted and task.role == "location_tour"
+        }
+        wanted |= {item for item in parents if item}
     pending: list[_ReferenceTask] = []
-    for task in _tasks(sa):
+    for task in scheduled:
         if wanted and task.cid not in wanted:
-            parent = _parent_loc_id(sa, task.row) if task.role == "location_tour" else ""
-            if parent not in wanted:
-                continue
+            continue
         if _skip_existing_upload(sa, task):
             report.skipped.append(_text(get_artifact(sa.production, task.cid).get("image_artifact_id")) or task.cid)
             continue
         record = get_artifact(sa.production, task.cid)
         current_hash = _input_hash(sa, task.row, task.role)
-        available = sa._artifact_available(task.cid, "image_artifact_id")
+        if task.role == "location_tour":
+            available = task.target.is_file()
+        else:
+            available = sa._artifact_available(task.cid, "image_artifact_id")
         if available and not force and (
-            not _text(record.get("input_hash")) or record.get("input_hash") == current_hash
+            task.role == "location_tour"
+            or not _text(record.get("input_hash"))
+            or record.get("input_hash") == current_hash
         ):
-            report.skipped.append(_text(record.get("image_artifact_id")))
+            report.skipped.append(_text(record.get("image_artifact_id")) or task.cid)
             continue
         pending.append(task)
     report.planned = [task.cid for task in pending]
@@ -820,7 +869,7 @@ async def run_reference_generation(
         sa,
         project_id=sa.project_dir.name,
         stage="references",
-        items=tuple(f"reference:{task.cid}" for task in pending),
+        items=tuple(dict.fromkeys(f"reference:{task.cid}" for task in pending)),
         clip_seconds=None,
         require_spend=require_spend,
         grant=grant,
@@ -882,13 +931,17 @@ async def run_reference_generation(
                     produced = task.target
                 rel = produced.relative_to(sa.project_dir).as_posix()
                 prompt = _node_prompt(sa, task.row, role=task.role)
-                sa.stamp_image(
-                    task.cid,
-                    image_artifact_id=rel,
-                    prompt=prompt,
-                    input_hash=_input_hash(sa, task.row, task.role),
-                    kind=task.role,
-                )
+                # A childless root tour must not overwrite the primary stamp.
+                if not (
+                    task.role == "location_tour" and _text(task.cid).startswith("loc_")
+                ):
+                    sa.stamp_image(
+                        task.cid,
+                        image_artifact_id=rel,
+                        prompt=prompt,
+                        input_hash=_input_hash(sa, task.row, task.role),
+                        kind=task.role,
+                    )
                 if task.role == "prop":
                     for mode in sa.prop_modes(task.cid):
                         mode_id = _text(mode.get("cid"))
@@ -934,6 +987,12 @@ async def _render_location_tour(
     task: _ReferenceTask,
 ) -> Path:
     jobs = task.grid_jobs or (("", "spatial_tour_2x3"),)
+    parent = _resolve_required_base(task)
+    if parent is None:
+        raise MediaWorkflowError(
+            "missing location parent still; refused to generate a "
+            "tour from prose alone"
+        )
     first: Path | None = None
     for grid_role, template_type in jobs:
         family = _tour_family_for_job(task.row, grid_role)
@@ -950,7 +1009,7 @@ async def _render_location_tour(
                 "description": _text(task.row.get("description")),
                 "degree_cells": _degree_seed_cells(task.row, family=family),
             },
-            base_image=task.base if task.base and task.base.is_file() else None,
+            base_image=parent,
         )
         expected = sa.project_dir / location_photo_grid_path(task.cid, view_class=grid_role)
         expected.parent.mkdir(parents=True, exist_ok=True)

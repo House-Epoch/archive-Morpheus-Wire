@@ -22,6 +22,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Sequence
 
+from media.paths import cast_age_identity_path, cast_composite_path
 from pipeline.storyatom.graph_handle import StoryAtomGraph
 
 LOGGER = logging.getLogger(__name__)
@@ -93,10 +94,10 @@ def _reference_items(sa: StoryAtomGraph, wanted: set[str] | None) -> tuple[str, 
         if cast_id.startswith("crd_"):
             continue
         age_ids = ages_by_cast.get(cast_id, [])
-        # One age lane *is* the base plate. Do not bill a second image.
-        if len(age_ids) > 1:
-            for age_id in age_ids:
-                priced.append(f"cast:{cast_id}:{age_id}:age")
+        for age_id in age_ids:
+            if cast_age_identity_path(cast_id, age_id) == cast_composite_path(cast_id):
+                continue
+            priced.append(f"cast:{cast_id}:{age_id}:age")
         for state in states_by_cast.get(cast_id, []):
             state_id = _text(state.get("cid"))
             age_id = _text(state.get("age_id"))

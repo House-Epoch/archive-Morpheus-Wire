@@ -3062,9 +3062,21 @@ class LocationGridHandler(BaseHandler):
         #   * spatial off → location base still, then locations/grid_guide.png
         #     (4K 16:9 white + 2px equal 3×3 lines) — plan image_input order
         condition_paths: list[Path] = []
-        base_image = Path(inp.base_image) if getattr(inp, "base_image", None) else None
-        if base_image is not None and base_image.is_file() and base_image not in condition_paths:
+        if getattr(inp, "base_image", None) is not None:
+            base_image = Path(inp.base_image)
+            if not base_image.is_file():
+                return LocationGridOutput(
+                    success=False,
+                    location_id=inp.location_id,
+                    error=(
+                        "missing location parent still; refused to generate a "
+                        "tour from prose alone"
+                    ),
+                    elapsed_s=time.monotonic() - t0,
+                )
             condition_paths.append(base_image)
+        else:
+            base_image = None
         if spatial_previs and rough_grid_path is not None and rough_grid_path.exists():
             condition_paths.append(Path(rough_grid_path))
         guide_path: Path | None = None
@@ -3087,7 +3099,19 @@ class LocationGridHandler(BaseHandler):
                         [p.name for p in condition_paths],
                         spatial_previs,
                     )
-            except Exception as exc:  # noqa: BLE001 — conditioning is additive
+            except Exception as exc:  # noqa: BLE001 — parent still is required
+                if base_image is not None:
+                    logger.warning(
+                        "location parent still upload failed for %s — refusing prose tour",
+                        inp.location_id,
+                        exc_info=True,
+                    )
+                    return LocationGridOutput(
+                        success=False,
+                        location_id=inp.location_id,
+                        error=f"location parent still upload failed: {exc}",
+                        elapsed_s=time.monotonic() - t0,
+                    )
                 logger.warning(
                     "location grid conditioning upload skipped for %s: %s",
                     inp.location_id, exc,

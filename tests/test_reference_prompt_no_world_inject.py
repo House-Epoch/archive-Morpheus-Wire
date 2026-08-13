@@ -462,9 +462,59 @@ def test_reference_tasks_include_sublocation_tour_grids() -> None:
     assert tour.target.as_posix().endswith(
         "locations/subloc_high_forest_dance_terrace_interior_grid.png"
     )
+    assert tour.base is not None
+    assert tour.base.as_posix().endswith("locations/primary/loc_high_forest.png")
 
 
-def test_generated_single_age_is_skipped() -> None:
+def test_childless_location_gets_primary_then_tour_from_that_still() -> None:
+    from pathlib import Path
+
+    class _SA:
+        project_dir = Path("/tmp/unused-project")
+        graph = {"nodes": [], "edges": []}
+
+        def cast(self):
+            return []
+
+        def extras(self):
+            return []
+
+        def crowds(self):
+            return []
+
+        def nodes(self, prefix: str):
+            return []
+
+        def props(self):
+            return []
+
+        def locations(self):
+            return [
+                {
+                    "cid": "loc_quay",
+                    "name": "Grey Reach quay",
+                    "description": "wooden kiosk and brass bell",
+                    "radial": {"000": "the bell", "180": "the water"},
+                }
+            ]
+
+        def sublocations(self):
+            return []
+
+    tasks = list(_tasks(_SA()))
+    roles = [(task.cid, task.role) for task in tasks]
+    assert ("loc_quay", "location") in roles
+    assert ("loc_quay", "location_tour") in roles
+    assert [task.role for task in tasks if task.cid == "loc_quay"] == [
+        "location",
+        "location_tour",
+    ]
+    tour = next(task for task in tasks if task.role == "location_tour")
+    assert tour.base is not None
+    assert tour.base.as_posix().endswith("locations/primary/loc_quay.png")
+
+
+def test_generated_single_age_is_drawn_from_the_base() -> None:
     from pathlib import Path
 
     class _SA:
@@ -495,12 +545,16 @@ def test_generated_single_age_is_skipped() -> None:
         def sublocations(self):
             return []
 
-    roles = {(task.cid, task.role) for task in _tasks(_SA())}
+    tasks = list(_tasks(_SA()))
+    roles = {(task.cid, task.role) for task in tasks}
     assert ("cast_lyra", "cast") in roles
-    assert ("age_lyra_adult", "cast_age") not in roles
+    assert ("age_lyra_adult", "cast_age") in roles
+    age = next(task for task in tasks if task.role == "cast_age")
+    assert age.base is not None
+    assert age.base.as_posix().endswith("cast/composites/cast_lyra_ref.png")
 
 
-def test_single_age_state_points_at_the_base_composite() -> None:
+def test_single_age_state_points_at_the_age_plate() -> None:
     from pathlib import Path
 
     class _SA:
@@ -543,8 +597,9 @@ def test_single_age_state_points_at_the_base_composite() -> None:
     tasks = _tasks(_SA())
     state = next(task for task in tasks if task.role == "cast_state")
     assert state.base is not None
-    assert state.base.as_posix().endswith("cast/composites/cast_lyra_ref.png")
-    assert "age_lyra_adult" not in state.base.name
+    assert state.base.as_posix().endswith(
+        "cast/composites/cast_lyra_age_lyra_adult_ref.png"
+    )
 
 
 def test_uploaded_state_is_not_regenerated_from_prose(tmp_path: Path) -> None:
@@ -584,7 +639,43 @@ def test_pick_state_base_uses_age_plate_when_several_ages_exist(tmp_path: Path) 
         {"cid": "age_lyra_adult", "cast_id": "cast_lyra"},
     ]
     chosen = _pick_state_base(tmp_path, "cast_lyra", "age_lyra_child", ages)
-    assert chosen == tmp_path / "cast" / "variants" / "cast_lyra_age_lyra_child_ref.png"
+    assert chosen == tmp_path / "cast" / "composites" / "cast_lyra_age_lyra_child_ref.png"
+
+
+def test_pick_state_base_single_age_names_the_age_plate(tmp_path: Path) -> None:
+    ages = [{"cid": "age_ren_adult", "cast_id": "cast_ren"}]
+    composite = tmp_path / "cast" / "composites" / "cast_ren_ref.png"
+    composite.parent.mkdir(parents=True)
+    composite.write_bytes(b"base")
+    chosen = _pick_state_base(tmp_path, "cast_ren", "age_ren_adult", ages)
+    assert chosen == tmp_path / "cast" / "composites" / "cast_ren_age_ren_adult_ref.png"
+
+
+def test_pick_state_base_skipped_age_uses_composite(tmp_path: Path) -> None:
+    ages = [{"cid": "age_ren_adult", "cast_id": "cast_ren"}]
+    composite = tmp_path / "cast" / "composites" / "cast_ren_ref.png"
+    composite.parent.mkdir(parents=True)
+    composite.write_bytes(b"base")
+    chosen = _pick_state_base(
+        tmp_path, "cast_ren", "age_ren_adult", ages, age_skipped=True
+    )
+    assert chosen == composite
+
+
+def test_pick_state_base_prefers_existing_age_plate_over_composite(
+    tmp_path: Path,
+) -> None:
+    ages = [
+        {"cid": "age_lyra_child", "cast_id": "cast_lyra"},
+        {"cid": "age_lyra_adult", "cast_id": "cast_lyra"},
+    ]
+    composite = tmp_path / "cast" / "composites" / "cast_lyra_ref.png"
+    age_plate = tmp_path / "cast" / "composites" / "cast_lyra_age_lyra_child_ref.png"
+    composite.parent.mkdir(parents=True)
+    composite.write_bytes(b"base")
+    age_plate.write_bytes(b"child")
+    chosen = _pick_state_base(tmp_path, "cast_lyra", "age_lyra_child", ages)
+    assert chosen == age_plate
 
 
 def test_generated_state_prompt_leads_with_the_outfit_edit() -> None:

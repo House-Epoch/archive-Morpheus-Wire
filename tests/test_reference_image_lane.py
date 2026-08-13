@@ -188,7 +188,7 @@ def test_cast_render_without_base_keeps_text_to_image(tmp_path: Path) -> None:
     assert record["metadata"]["generation_stage"] == "base"
 
 
-def test_cast_render_with_missing_base_degrades_to_text_to_image(tmp_path: Path) -> None:
+def test_cast_render_with_missing_base_refuses_text_to_image(tmp_path: Path) -> None:
     record: dict = {}
     handler = _capture_cast_handler(record)
 
@@ -205,11 +205,10 @@ def test_cast_render_with_missing_base_degrades_to_text_to_image(tmp_path: Path)
         )
     )
 
-    assert result.success is True
-    assert record["route_key"] == "cast_image"
-    assert "image_input" not in record["pred_input"]
-    # The explicit output target still holds so the base slot is never clobbered.
-    assert result.image_path == tmp_path / "cast" / "variants" / "cast_a_storm.png"
+    assert result.success is False
+    assert "missing base image" in str(result.error)
+    assert "route_key" not in record
+    assert not (tmp_path / "cast" / "variants" / "cast_a_storm.png").exists()
 
 
 # ── media runtime: states after the base carry the base composite ───────────
