@@ -729,6 +729,17 @@ class TestWaveSevenSlice(RunnerTestCase):
         # spelled out there — see TestChunkHandoff.
         self.assertNotIn("frame_0002", self.slice_of(first))
         self.assertIn("THIS CHUNK'S FRAMES", self.slice_of(second))
+        first_tour = self.slice_of(first).split("## SHOT TOUR", 1)[-1]
+        first_tour = first_tour.split("frame_0001\n", 1)[0]
+        self.assertIn("SHOT TOUR — camera path, read this first", self.slice_of(first))
+        self.assertIn("frame_0001", first_tour)
+        self.assertIn("wide", first_tour)
+        self.assertNotIn("frame_0002", first_tour)
+        second_tour = self.slice_of(second).split("## SHOT TOUR", 1)[-1]
+        second_tour = second_tour.split("THE CHUNK BEFORE YOURS", 1)[0]
+        self.assertIn("frame_0002", second_tour)
+        self.assertIn("close", second_tour)
+        self.assertNotIn("frame_0001", second_tour)
         self.assertIn(
             "frame_0001", self.slice_of(second).split("THE CHUNK BEFORE YOURS")[-1]
         )

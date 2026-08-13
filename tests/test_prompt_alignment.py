@@ -162,6 +162,23 @@ class BlockingFacingLookingTests(unittest.TestCase):
             self.assertIn(f"`{token}`", text)
         self.assertIn("`looking`", text)
 
+    def test_role_is_a_solver_not_a_captioner(self) -> None:
+        text = (ROLES / "blocking_agent.md").read_text(encoding="utf-8")
+        self.assertIn("the shot list is a path", text)
+        self.assertIn("SHOT TOUR", text)
+        self.assertIn("Pass A", text)
+        self.assertIn("Pass B", text)
+        self.assertIn("Pass C", text)
+        self.assertIn("Re-emit the view", text)
+        self.assertIn("screen-left", text)
+        self.assertIn("screen-right", text)
+        self.assertIn("Scene company stays on the mark", text)
+        self.assertIn("A change of `view` is a **camera move**", text)
+        self.assertNotIn(
+            "Use frame-left / camera-right as a substitute for `facing` — orientation is to the camera as body aspect, not image-lateral continuity",
+            text,
+        )
+
     def test_example_person_marks_carry_facing_and_looking(self) -> None:
         raw = example_document("blocking_agent")
         assert raw is not None
@@ -184,6 +201,29 @@ class BlockingFacingLookingTests(unittest.TestCase):
                 self.assertIsInstance(looking, str)
                 self.assertTrue(looking.strip(), msg=f"{sub} empty looking")
         self.assertGreaterEqual(people, 4, msg="example should show several person marks")
+
+    def test_example_staging_re_emits_view_and_keeps_offscreen_company(self) -> None:
+        raw = example_document("blocking_agent")
+        assert raw is not None
+        doc = json.loads(raw)
+        stagings = []
+        offscreen = 0
+        for patch in doc.get("patches") or []:
+            if patch.get("field") != "position":
+                continue
+            value = patch.get("value") or {}
+            staging = str(value.get("staging") or "")
+            stagings.append(staging)
+            self.assertTrue(
+                staging.startswith("This picture faces "),
+                msg=f"{patch.get('cid')} staging must re-emit view",
+            )
+            for entry in value.get("mark") or []:
+                placement = str(entry.get("placement") or "").lower()
+                if "out of" in placement or "still" in placement:
+                    offscreen += 1
+        self.assertGreaterEqual(len(stagings), 4)
+        self.assertGreaterEqual(offscreen, 2, msg="example must keep off-screen company on the mark")
 
 
 class SynopsisMustNotTests(unittest.TestCase):
