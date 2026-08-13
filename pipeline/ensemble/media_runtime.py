@@ -1688,7 +1688,6 @@ class EnsembleMediaRuntime:
             return self._user_reference_cast_prompt(
                 cast, state, kind=kind, age=age, style=style
             )
-        world = self._graph().world
         identity = _fields_line(dict(cast.genotype or {}))
         phenotype = _fields_line(dict(cast.phenotype or {}))
         species = str(getattr(cast, "species", "") or "").strip()
@@ -1704,12 +1703,8 @@ class EnsembleMediaRuntime:
             ]
             if species_line:
                 lines.append(species_line)
-            era = str(getattr(world, "era", "") or "").strip()
-            advancements = str(getattr(world, "advancements", "") or "").strip()
-            if era:
-                lines.append(f"Era: {era}.")
-            if advancements:
-                lines.append(f"Advancements: {advancements}.")
+            # World / aes_ / wave-1 never enter a reference prompt. The
+            # authored body description already carries the world.
             lines.append(
                 "Identity pass only: no authored wardrobe state, costume variant, "
                 "injury, dirt, wetness, blood, carried prop, held object, or scene action. "
@@ -1817,7 +1812,6 @@ class EnsembleMediaRuntime:
         do) produces a line-up of individuals instead of a group.
         """
         _, style = self._style()
-        world = self._graph().world
         name = str(getattr(cast, "name", "") or cast.cast_id)
         role = str(getattr(cast, "role", "") or "").strip()
         description = str(getattr(cast, "description", "") or "").strip()
@@ -1840,9 +1834,6 @@ class EnsembleMediaRuntime:
             lines.append(f"Group traits: {identity}.")
         if appearance:
             lines.append(f"Appearance: {appearance}.")
-        era = str(getattr(world, "era", "") or "").strip()
-        if era:
-            lines.append(f"Era: {era}.")
         lines.append(
             "Show the group together in one frame at the size the text implies "
             "— overlapping, varied in height, posture and dress, faces mostly "

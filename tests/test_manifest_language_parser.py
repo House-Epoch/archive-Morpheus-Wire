@@ -1586,6 +1586,8 @@ def test_prompt_nodes_drive_reference_prompts_without_removed_fields(tmp_path, m
     location_world_fields = graph.location_prompt_nodes["loc_flower_house"].world_fields
     prop_world_fields = graph.prop_prompt_nodes["prop_white_flower"].world_fields
     frame_world_fields = graph.frame_prompt_nodes["f_001"].world_fields
+    # Parser still records world fields on prompt nodes for Studio profiles.
+    # Assembly no longer copies them into the generation prompt (see below).
     assert set(cast_world_fields) == {"era", "media_style", "style_prefix"}
     assert cast_world_fields["era"] == "Tang Dynasty China"
     assert set(location_world_fields) == {
@@ -1640,7 +1642,8 @@ def test_prompt_nodes_drive_reference_prompts_without_removed_fields(tmp_path, m
     cast_prompt_lower = cast_prompt.lower()
     location_prompt_lower = location_prompt.lower()
     prop_prompt_lower = prop_prompt.lower()
-    assert "tang dynasty china" in cast_prompt_lower
+    # The look lives in the entity description, not a world dump.
+    assert "tang dynasty china" not in cast_prompt_lower
     assert "preindustrial handcraft" not in cast_prompt_lower
     assert "carved timber screens" not in cast_prompt_lower
     assert "period courtesan drama" not in cast_prompt_lower
@@ -1648,14 +1651,16 @@ def test_prompt_nodes_drive_reference_prompts_without_removed_fields(tmp_path, m
     assert "layered silk hanfu robe" not in cast_prompt_lower
     assert "identity pass only" in cast_prompt_lower
     assert "layered silk hanfu robe" in graph.cast_prompt_nodes["cast_mei"].base_state_prompt.lower()
-    assert "preindustrial handcraft" in location_prompt_lower
-    assert "silk drapery" in location_prompt_lower
-    assert "preindustrial handcraft" in prop_prompt_lower
+    assert "preindustrial handcraft" not in location_prompt_lower
+    assert "carved screens" in location_prompt_lower
+    assert "lacquered wood" in location_prompt_lower
+    assert "preindustrial handcraft" not in prop_prompt_lower
+    assert "white blossom" in prop_prompt_lower
     assert "silk drapery" not in prop_prompt_lower
 
     combined = "\n".join([cast_prompt, location_prompt, prop_prompt]).lower()
-    assert "tang dynasty china" in combined
-    assert "carved timber screens" in combined
+    assert "tang dynasty china" not in combined
+    assert "carved screens" in combined
     assert "modern black cocktail dress" not in combined
     assert "modern stilettos" not in combined
     assert "modern neon nightclub" not in combined

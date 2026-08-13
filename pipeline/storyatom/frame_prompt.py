@@ -67,9 +67,10 @@ def assemble_storyatom_frame_slice(
     if atmosphere:
         lines.append(f"Atmosphere: {atmosphere}")
 
-    loc_bits = [bit for bit in (location_name, location_description) if bit]
-    if loc_bits:
-        lines.append("Location: " + " — ".join(loc_bits))
+    # Name only. The location plate (and loc_ description that built it)
+    # already hold materials and look. A second prose pass fights the plate.
+    if location_name:
+        lines.append(f"Location: {location_name}")
 
     cast_blocking = list(getattr(frame, "cast_blocking", None) or [])
     if cast_blocking:
@@ -83,13 +84,13 @@ def assemble_storyatom_frame_slice(
             depth = str(getattr(item, "ground_depth", "") or "").strip()
             facing = str(getattr(item, "facing", "") or "").strip()
             pose = str(getattr(item, "pose", "") or "").strip()
-            appearance = str(getattr(item, "appearance_note", "") or "").strip()
             interaction = _interaction_text(getattr(item, "interaction_with", None))
             pin = "/".join(part for part in (age, state) if part)
             detail = f"- {name}"
             if pin:
                 detail += f" [{pin}]"
-            bits = [bit for bit in (action, depth, facing, pose, appearance, interaction) if bit]
+            # Action / blocking only. Appearance stays on the plate.
+            bits = [bit for bit in (action, depth, facing, pose, interaction) if bit]
             if bits:
                 detail += ": " + "; ".join(bits)
             lines.append(detail)
@@ -150,10 +151,10 @@ def assemble_storyatom_shot_prompt(
         # their state prose the same way; this is the same rule one layer down,
         # where the references — not the caption — carry identity.
         lines.append(
-            "Where the shot text describes a character's physical appearance "
-            "and the attached canonical cast references disagree, the "
-            "references are correct: draw hair, eyes, skin and build from them "
-            "and treat the shot text as action, framing and mood only."
+            "Attached reference images are the only identity for people, "
+            "places, and props. Name them; do not describe faces, bodies, "
+            "wardrobe, or materials. Where shot text restates appearance, "
+            "ignore it and draw from the plates."
         )
     return "\n".join(lines).strip()
 
@@ -193,7 +194,7 @@ def assemble_frame_packet_sheet(
         name = cast_names.get(cast_id, cast_id)
         lines.append(
             "CAST {name} age={age} state={state} depth={depth} facing={facing} "
-            "pose={pose} action={action} look={look}".format(
+            "pose={pose} action={action}".format(
                 name=name,
                 age=getattr(item, "age_id", "") or "",
                 state=getattr(item, "state_id", "") or "",
@@ -201,7 +202,6 @@ def assemble_frame_packet_sheet(
                 facing=getattr(item, "facing", "") or "",
                 pose=getattr(item, "pose", "") or "",
                 action=getattr(item, "action", "") or "",
-                look=getattr(item, "appearance_note", "") or "",
             )
         )
     for item in list(getattr(frame, "prop_blocking", None) or []):

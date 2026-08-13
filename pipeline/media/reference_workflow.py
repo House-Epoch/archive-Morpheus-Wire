@@ -28,17 +28,75 @@ def _parents(row: dict[str, Any]) -> list[str]:
     ]
 
 
-def _node_prompt(sa: StoryAtomGraph, row: dict[str, Any], *, role: str) -> str:
-    cid = _text(row.get("cid"))
-    details = []
-    for key in (
-        "name", "label", "description", "appearance", "physical_description",
-        "wardrobe", "condition", "state", "era", "architecture", "structures",
-    ):
+# Fields that may enter a *generated* identity plate. Wave-1 / world keys
+# (era, architecture, aes register) stay out — the authored description
+# already carries the world. Genotype/phenotype stay for first plates only.
+_GENERATED_DETAIL_KEYS = (
+    "name",
+    "label",
+    "description",
+    "appearance",
+    "physical_description",
+    "wardrobe",
+    "condition",
+    "state",
+    "color",
+    "build",
+    "face",
+    "hair",
+    "marks",
+)
+# After an operator upload, only age and garments may still be written.
+_UPLOADED_AGE_KEYS = ("name", "label", "stage", "years")
+_UPLOADED_WARDROBE_KEYS = ("wardrobe", "condition", "appearance")
+
+
+def _row_is_uploaded(sa: StoryAtomGraph, row: dict[str, Any], role: str) -> bool:
+    declared = _text(row.get("uploaded_base_identity"))
+    if declared:
+        return True
+    if str(row.get("composite_status") or "").strip().lower() == "user_uploaded":
+        return True
+    record = get_artifact(sa.production, _text(row.get("cid")))
+    return _text(record.get("source")) == "user_uploaded" or bool(record.get("user_uploaded"))
+
+
+def _detail_lines(row: dict[str, Any], keys: tuple[str, ...]) -> list[str]:
+    lines: list[str] = []
+    for key in keys:
         value = row.get(key)
         if value not in (None, "", [], {}):
-            details.append(f"{key.replace('_', ' ')}: {value}")
-    body = ". ".join(details) or cid
+            lines.append(f"{key.replace('_', ' ')}: {value}")
+    return lines
+
+
+def _node_prompt(sa: StoryAtomGraph, row: dict[str, Any], *, role: str) -> str:
+    cid = _text(row.get("cid"))
+    uploaded = _row_is_uploaded(sa, row, role)
+    if uploaded and role in {"cast", "cast_age"}:
+        details = _detail_lines(row, _UPLOADED_AGE_KEYS)
+        lock = (
+            "The uploaded image is the only source of truth for this body. "
+            "Apply age-period change only. Do not restyle face, build, hair "
+            "colour, or species anatomy from any written description."
+        )
+        body = ". ".join([*details, lock]) or cid
+    elif uploaded and role == "cast_state":
+        details = _detail_lines(row, _UPLOADED_WARDROBE_KEYS)
+        lock = (
+            "Wardrobe and surface condition only. Ignore any wording that "
+            "describes face, hair, build, or identity — keep those as pictured. "
+            "Do not infer personal details from the clothes."
+        )
+        body = ". ".join([*details, lock]) or cid
+    elif uploaded:
+        body = (
+            f"{_text(row.get('name') or cid)} as pictured in the uploaded image. "
+            "Do not rewrite the object or place from prose."
+        )
+    else:
+        details = _detail_lines(row, _GENERATED_DETAIL_KEYS)
+        body = ". ".join(details) or cid
     constraints = {
         "cast": "One full-body identity reference, head to toe, one neutral pose, plain background.",
         "cast_age": "One full-body age identity reference, head to toe, same person, plain background.",
