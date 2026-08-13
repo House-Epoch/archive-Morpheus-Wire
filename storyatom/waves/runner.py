@@ -114,6 +114,7 @@ from typing import Any
 
 from storyatom import canon
 from storyatom.agents.runner import AgentResult, MintLedger, call_agent
+from storyatom.dialogue_sweep import complete_dialogue_sweep
 from storyatom.config import DEFAULT_GATE_WAVES
 from storyatom.context import assembly, working_set
 from storyatom.context.assembly import Payload, Segment
@@ -603,6 +604,12 @@ class WaveRunner:
         finish, and a container that came back over its band. Neither of them
         changes what was written or asks for anything more.
 
+        `dialogue_agent` is the one exception that is not an ask. When its last
+        extent stops far short of the source, the runner harvests leftover
+        quoted lines mechanically — same call, no second LLM payload. Asking
+        again was how seven passes reached 60%. Reading the quote marks the
+        model walked past is not asking.
+
         The result is returned rather than only recorded, because a roster call
         whose roster is a plan writes no cids and leaves no trace in
         `AgentReport` — the plan lives on the result and nowhere else, and the
@@ -733,6 +740,14 @@ class WaveRunner:
                         call=_call_label(ctx.spec, target),
                         subject=target,
                     )
+                    if ctx.spec.name == "dialogue_agent":
+                        result = complete_dialogue_sweep(
+                            store=self.store,
+                            grid=self.grid,
+                            result=result,
+                            run=self.run_id,
+                            spec=ctx.spec,
+                        )
                 finally:
                     self._in_flight = max(0, self._in_flight - 1)
         finally:

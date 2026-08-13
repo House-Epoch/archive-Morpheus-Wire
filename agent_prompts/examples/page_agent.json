@@ -17,7 +17,8 @@
       "turn_hook": "The last panel is Sett's face turned away with the door already open behind him, and the answer he has just given is not on the page.",
       "turn_payoff": "Page 22 opens on the ledger alone on the counter, from above, with nobody in frame at all.",
       "panel_budget": 3,
-      "balloon_budget": "Two balloons and one whisper — about thirty words of lettering. The three-cell tiling gives a wide bottom panel that can carry the whisper without crowding the art.",
+      "balloon_budget": 200,
+      "lettering_chars": 86,
       "dialogue": [
         "dlg_0041",
         "dlgx_chr_0031_0001",

@@ -258,18 +258,26 @@ def assemble(
             continue
         written += assemble_picture(store, pack, run=run_id)
 
+    from storyatom.package.comic_page import assemble_comic_pages
+
+    page_pack = assemble_comic_pages(store, run=run_id)
+    written += int((page_pack.get("counts") or {}).get("nodes_written") or 0)
+
     return {
         "format": "storyatom.media_package.v1",
         "by_picture": by_picture,
+        "by_page": page_pack.get("by_page") or {},
         "counts": {
             "pictures": len(by_picture),
             "nodes_written": written,
             "frames": sum(1 for n in store.nodes(prefix="frame_")),
             "panels": sum(1 for n in store.nodes(prefix="panel_")),
+            "pages": sum(1 for n in store.nodes(prefix="page_")),
             "media": sum(1 for _ in store.nodes(prefix="media_")),
             "image": sum(1 for _ in store.nodes(prefix="image_")),
             "sound": sum(1 for _ in store.nodes(prefix="sound_")),
             "video": sum(1 for _ in store.nodes(prefix="video_")),
+            "comic_page": sum(1 for n in store.nodes(prefix="comic_page_")),
         },
         "assembled": True,
     }

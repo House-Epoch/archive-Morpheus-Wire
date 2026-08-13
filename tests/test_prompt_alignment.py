@@ -46,6 +46,25 @@ class MadeThingDescriptionTests(unittest.TestCase):
         self.assertIn("made thing", presence)
 
 
+class PageLetteringCapTests(unittest.TestCase):
+    def test_page_agent_claims_dialogue_at_200_characters(self) -> None:
+        text = (ROLES / "page_agent.md").read_text(encoding="utf-8")
+        example = json.loads((EXAMPLES / "page_agent.json").read_text(encoding="utf-8"))
+        self.assertIn("200 characters", text)
+        self.assertIn("`dialogue[]` is **required**", text)
+        self.assertNotIn("optional legacy", text)
+        page = example["nodes"][0]
+        self.assertEqual(page["balloon_budget"], 200)
+        self.assertIn("lettering_chars", page)
+        self.assertTrue(page["dialogue"])
+
+    def test_comic_policy_states_the_200_character_page_claim(self) -> None:
+        text = resolve_policy("balanced", "comic").scope.dialogue_directive
+        self.assertIn("200 characters", text)
+        self.assertIn("`dlg_`", text)
+        self.assertIn("`dlgx_`", text)
+
+
 class DialogueDirectiveAlignmentTests(unittest.TestCase):
     def test_every_scope_dialogue_directive_cites_both_namespaces(self) -> None:
         for key in SCOPE_KEYS:

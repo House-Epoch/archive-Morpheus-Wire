@@ -102,6 +102,7 @@ SIX = {
     "image_": (NAMED, "package_agent", "8"),
     "sound_": (NAMED, "package_agent", "8"),
     "video_": (NAMED, "package_agent", "8"),
+    "comic_page_": (NAMED, "package_agent", "8"),
     "dlgx_": (OWNED, "dlgx_agent", "3.2"),
 }
 
