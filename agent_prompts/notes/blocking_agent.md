@@ -2,7 +2,7 @@
 aliases: [blocking agent, blocking_agent, staging lens, bearing, stage geometry]
 tags: [type/agent, project/story-atom, plan/v1.5, wave/7]
 created: 2026-08-08
-updated: 2026-08-09
+updated: 2026-08-13
 wave: 7
 kind: render
 namespace: none — patches `position` and `bearing` fields on `frame_`
@@ -18,6 +18,8 @@ Wave 7. Fan-out — one call per chunk, in parallel with the other three lenses 
 > This lens used to **audit** — screen direction across the cut, eyeline matching across a reverse. It now **describes**: per frame, in free prose, the arrangement of bodies and objects, reasoned from the camera frame as composed, from `mov_`, from the wrap and from the source. Plus one **bearing** per place the chunk visits, chosen with the whole chunk in view.
 >
 > The reason is not taste. The audit was not decidable from what a frame records, and the run proves it was never being done.
+>
+> The descriptive job is not captioning. Frames are blind pictures. This lens is the solver: declared shots are the camera path, `mov_.from`/`to` is the body path, the wrap is the room. Sample both paths at each frame. Re-emit `view`. Keep scene company on the mark when they leave the rectangle. `screen-left`/`screen-right` name this picture only.
 
 ## Why the job changed
 
@@ -139,7 +141,7 @@ Two fields, and nothing else.
 | 6 | the cut so far — the `scene_`s and `beat_`s the chunk sits among. **Not the frames** |
 | 7 | **role prompt** — the staging, the bearing, the failure modes |
 | 8 | output mandate — a patch shape, not a node shape |
-| 9 | **the chunk** — its frames in order, then **the working set**, then **the previous chunk's last frame** |
+| 9 | **the chunk** — the **SHOT TOUR**, then its frames in order, then **the working set**, then **the previous chunk's last frame** |
 | 9.5 | the role restated in a paragraph |
 | 10 | the ask — one line |
 
@@ -170,11 +172,13 @@ Waves 5 and 6 run on **DeepSeek V4** because they elaborate a supplied list unde
 | Failure | Shape |
 |---|---|
 | **Smoothing invented staging into coherent invented staging** | The characteristic one, restated for prose. Arbitrary placements arranged into a room that could exist, everyone posed, none of it from anywhere. Free prose makes coherent fiction cheaper to write than it has ever been, because nothing in a paragraph looks wrong |
-| **Describing the shot instead of the stage** | Retelling shot scale, focus and composition in longer words. `frame_agent` composed the picture and its fields are in the payload; repeating them adds no placement |
+| **Describing the shot instead of the stage** | Retelling shot scale, focus and composition in longer words. Restating `view` in one clause is required, not this failure |
 | **The roll call** | A paragraph per body that says nothing — the prose form of *"seven full stagings, none of them meaning anything"* |
 | **Choosing a bearing the place does not declare** | `rad_180` is a well-formed string for a place with no radial wrap and resolves to prose about nothing without erroring. 24 frames did exactly this |
 | **Describing the deed instead of the geometry** | The line against [[movement_action_agent]]. The deed is a `mov_`; the arrangement at the instant sampled is this lens |
 | **Enforcing geometry across a trailer's seams** | A body standing elsewhere after a movement seam is the edit |
+| **Captioning the rectangle** | Only `subjects[]` get a mark; off-screen company vanishes and the next reverse re-invents them |
+| **Treating a cut as a walk** | A `view` change moves the body with the camera. The body stays; the camera moved |
 
 ## Open
 
