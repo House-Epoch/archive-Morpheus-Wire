@@ -371,9 +371,18 @@ class _ReferenceHandler:
 
     async def generate(self, payload: Any) -> Any:
         self.calls.append(payload)
-        payload.output_path.parent.mkdir(parents=True, exist_ok=True)
-        payload.output_path.write_bytes(b"reference")
-        return type("Output", (), {"image_path": payload.output_path, "error": None})()
+        path = getattr(payload, "output_path", None)
+        if path is None:
+            from media.paths import location_photo_grid_path
+
+            path = Path(payload.output_dir) / location_photo_grid_path(
+                payload.location_id,
+                view_class=getattr(payload, "grid_role", "") or "",
+            )
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"reference")
+        return type("Output", (), {"image_path": path, "error": None})()
 
 
 def test_reference_generation_stamps_story_atom_cids_only(tmp_path: Path) -> None:
@@ -396,6 +405,61 @@ def test_reference_generation_stamps_story_atom_cids_only(tmp_path: Path) -> Non
     state = load_production_state(project)
     assert set(state["artifacts"]) == {"cast_ada", "prop_key", "loc_hall"}
     assert not (project / "graph" / "narrative_graph.v5.json").exists()
+
+
+def test_reference_generation_draws_described_location_and_subloc_grid(
+    tmp_path: Path,
+) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {
+                "cid": "loc_high_forest",
+                "fields": {
+                    "name": "High Forest",
+                    "description": "braided living branches with blue-green veins",
+                    "sub_locations": ["subloc_high_forest_dance_terrace"],
+                },
+            },
+            {
+                "cid": "subloc_high_forest_dance_terrace",
+                "fields": {
+                    "name": "dance terrace",
+                    "description": "glowing bark dance floor",
+                    "radial": {"000": "the descending stair", "180": "the rail"},
+                },
+                "edges": [{"to": "loc_high_forest", "type": "belongs_to"}],
+            },
+        ],
+    )
+    handler = _ReferenceHandler()
+
+    report = asyncio.run(
+        run_reference_generation(project, handler=handler, require_spend=False)
+    )
+
+    assert report.failed == []
+    assert set(report.planned) == {
+        "loc_high_forest",
+        "subloc_high_forest_dance_terrace",
+    }
+    still = project / "locations" / "primary" / "loc_high_forest.png"
+    grid = project / "locations" / "subloc_high_forest_dance_terrace_interior_grid.png"
+    assert still.is_file()
+    assert grid.is_file()
+    still_prompt = next(
+        call.prompt for call in handler.calls if getattr(call, "cast_id", "") == "loc_high_forest"
+    )
+    tour_prompt = next(
+        call.prompt
+        for call in handler.calls
+        if getattr(call, "location_id", "") == "subloc_high_forest_dance_terrace"
+    )
+    assert "braided living branches" in still_prompt
+    assert "High Forest" in still_prompt
+    assert "glowing bark dance floor" in tour_prompt
+    assert "descending stair" in tour_prompt
+    assert "21:9 2x3" in tour_prompt
 
 
 def test_native_restyle_keeps_still_current_and_invalidates_clip(tmp_path: Path) -> None:
