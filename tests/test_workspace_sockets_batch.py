@@ -30,3 +30,29 @@ def test_surfaces_for_project_loads_story_atom_graph_once(
     assert calls == [sandbox]
     assert surfaces["outline"]["values"]["outline.synopsis.premise"] == "A premise"
     assert all(surface["ready"] is True for surface in surfaces.values())
+
+
+def test_extras_socket_reads_xtr_not_xtra_() -> None:
+    """Story Atom mints extras as xtr_; the old xtra_ select found nothing."""
+    from web.workspace_sockets import ENTITY_SOCKETS, resolve_socket
+
+    extra_socket = next(s for s in ENTITY_SOCKETS if s.id == "entities.extras.items")
+    assert extra_socket.select == "xtr_"
+
+    graph = {
+        "nodes": [
+            {
+                "cid": "xtr_ferryman",
+                "fields": {
+                    "name": "the ferryman",
+                    "appearance": "salt-stiff oilskin",
+                    "role": "extra",
+                    "branch": "person",
+                },
+            }
+        ]
+    }
+    value, ok = resolve_socket(graph, extra_socket)
+    assert ok
+    assert value[0]["id"] == "xtr_ferryman"
+    assert value[0]["name"] == "the ferryman"

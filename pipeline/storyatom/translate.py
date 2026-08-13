@@ -804,8 +804,8 @@ def _cast_and_age_nodes(
         if not isinstance(item, dict):
             continue
         raw_id = str(item.get("id") or "").strip()
-        # Keep SA machine ids for cast_ / crd_ / xtra_ — do not rewrite crd_→cast_crd_.
-        if raw_id.startswith(("cast_", "crd_", "xtra_")):
+        # Keep SA machine ids for cast_ / crd_ / xtr_ — do not rewrite crd_→cast_crd_.
+        if raw_id.startswith(("cast_", "crd_", "xtr_")):
             cast_id = re.sub(r"[^a-z0-9_]+", "_", raw_id.lower()).strip("_")
         else:
             cast_id = _safe_id(raw_id, "cast_")
@@ -953,7 +953,7 @@ def _cast_and_age_nodes(
             tier = "crowd"
             if not role:
                 role = "crowd"
-        elif cast_id.startswith("xtra_"):
+        elif cast_id.startswith("xtr_"):
             tier = "extra"
             if not role:
                 role = "extra"

@@ -192,7 +192,8 @@ def test_an_unreadable_zone_shape_is_logged(caplog) -> None:
 
 def test_cast_shaped_ids_cover_every_tier_story_atom_mints() -> None:
     assert _is_cast_shaped_id("cast_mei")
-    assert _is_cast_shaped_id("xtra_boatman")
+    assert _is_cast_shaped_id("xtr_boatman")
+    assert not _is_cast_shaped_id("xtra_boatman")
     assert _is_cast_shaped_id("crd_patrons")
     assert not _is_cast_shaped_id("prop_fan")
     assert not _is_cast_shaped_id("loc_quay")

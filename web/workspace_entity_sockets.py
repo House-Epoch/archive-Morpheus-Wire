@@ -216,7 +216,7 @@ def entities_from_sockets(
             or _cast_description(row, appearance)
         )
         station = _text(row.get("station"))
-        tier = "crowd" if is_crowd else ("extra" if cast_id.startswith("xtra_") else "key")
+        tier = "crowd" if is_crowd else ("extra" if cast_id.startswith("xtr_") else "key")
         entities.append(
             {
                 "id": cast_id,

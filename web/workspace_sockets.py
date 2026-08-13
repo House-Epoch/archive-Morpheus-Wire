@@ -151,7 +151,7 @@ ENTITY_SOCKETS: tuple[Socket, ...] = (
     ),
     Socket(
         "entities.extras.items",
-        "xtra_",
+        "xtr_",
         many=True,
         fields=("name", "label", "appearance", "role", "station", "branch", "genotype"),
         label="Extras",
