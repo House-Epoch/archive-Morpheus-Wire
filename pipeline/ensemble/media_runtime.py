@@ -4895,15 +4895,122 @@ class EnsembleMediaRuntime:
                     refs.append(path)
         return list(dict.fromkeys(refs))
 
+    @staticmethod
+    def _is_tour_grid_rel(rel: str) -> bool:
+        """True for a 2×3 tour plate, false for a still or a single cell crop."""
+        stem = Path(str(rel or "").replace("\\", "/")).stem.lower()
+        return stem.endswith("_grid")
+
+    def _existing_tour_grids(
+        self, location: Any | None = None, *, location_id: str = ""
+    ) -> list[Path]:
+        """On-disk tour plates for one place. Never the 16:9 still or a cell."""
+        loc_id = (
+            str(location_id or "").strip()
+            or str(getattr(location, "location_id", "") or "").strip()
+        )
+        if not loc_id:
+            return []
+        candidates: list[str] = []
+        spatial = getattr(location, "spatial", None) if location is not None else None
+        for artifact in list(getattr(spatial, "grid_artifact_ids", None) or []):
+            rel = str(artifact or "").replace("\\", "/").lstrip("/")
+            if rel and self._is_tour_grid_rel(rel) and rel not in candidates:
+                candidates.append(rel)
+        for rel in (
+            f"locations/{loc_id}_interior_grid.png",
+            f"locations/{loc_id}_exterior_grid.png",
+            f"locations/{loc_id}_grid.png",
+        ):
+            if rel not in candidates:
+                candidates.append(rel)
+        paths: list[Path] = []
+        for rel in candidates:
+            path = self.project_dir / rel
+            if path.is_file() and path not in paths:
+                paths.append(path)
+        return paths
+
+    def _page_location_grids(self, graph: NarrativeGraphV5, location_id: str) -> list[Path]:
+        """Tour grid(s) for the place a page's panels sit in.
+
+        A comic page usually faces more than one `rad_`/`orb_` slice, so the
+        environment reference is the 2×3 tour — not one cell and not the
+        establishing still. Frames already pick the specific cell.
+        """
+        loc_id = str(location_id or "").strip()
+        if not loc_id:
+            return []
+        places = [
+            *list(getattr(graph, "sublocations", None) or []),
+            *list(getattr(graph, "locations", None) or []),
+        ]
+        node = next(
+            (
+                item
+                for item in places
+                if str(getattr(item, "location_id", "") or "") == loc_id
+            ),
+            None,
+        )
+        if node is not None:
+            grids = self._existing_tour_grids(node)
+            if grids:
+                return grids
+            parent_id = str(getattr(node, "parent_location_id", "") or "").strip()
+            if parent_id:
+                parent = next(
+                    (
+                        item
+                        for item in list(getattr(graph, "locations", None) or [])
+                        if str(getattr(item, "location_id", "") or "") == parent_id
+                    ),
+                    None,
+                )
+                if parent is not None:
+                    grids = self._existing_tour_grids(parent)
+                    if grids:
+                        return grids
+        # Disk-only fallback when the node is missing or unstamped.
+        return self._existing_tour_grids(location_id=loc_id)
+
+    def _page_location_still(self, graph: NarrativeGraphV5, location_id: str) -> Path | None:
+        """Last-resort establishing plate when no tour grid exists yet."""
+        loc_id = str(location_id or "").strip()
+        if not loc_id:
+            return None
+        primary = self.project_dir / f"locations/primary/{loc_id}.png"
+        if primary.is_file():
+            return primary
+        places = [
+            *list(getattr(graph, "sublocations", None) or []),
+            *list(getattr(graph, "locations", None) or []),
+        ]
+        node = next(
+            (
+                item
+                for item in places
+                if str(getattr(item, "location_id", "") or "") == loc_id
+            ),
+            None,
+        )
+        identity = str(getattr(node, "uploaded_base_identity", "") or "").strip() if node else ""
+        if identity:
+            path = self.project_dir / identity
+            if path.is_file():
+                return path
+        return None
+
     def _page_setting_references(
         self, graph: NarrativeGraphV5, frame_ids: tuple[str, ...]
     ) -> list[Path]:
-        """Location plates and prop state images the page's panels sit in.
+        """Location tour grids and prop state images the page's panels sit in.
 
-        Nothing composes a page out of rendered panels any more, so the sets
-        and objects have to reach the page render the same way the cast does —
-        as references. One plate per location the page touches (a page rarely
-        spans many) and one image per bound prop state.
+        A page is drawn in one call from several panels, and those panels
+        usually face different degree views. The set reference is therefore
+        the 2×3 tour grid for each place the page touches — not a single
+        `rad_`/`orb_` cell (that is the frame lane) and not the 16:9
+        establishing still (that is identity, used only when no grid exists).
         """
         frames = {frame.frame_id: frame for frame in graph.frames}
         props_by_id = {item.prop_id: item for item in graph.props}
@@ -4912,16 +5019,27 @@ class EnsembleMediaRuntime:
             frame = frames.get(frame_id)
             if frame is None:
                 continue
-            for location_id in (
+            place_ids = (
                 str(getattr(frame, "sublocation_id", "") or "").strip(),
                 str(getattr(frame, "location_id", "") or "").strip(),
-            ):
+            )
+            picked = False
+            for location_id in place_ids:
                 if not location_id:
                     continue
-                plate = self.project_dir / f"locations/primary/{location_id}.png"
-                if plate.exists():
-                    refs.append(plate)
+                grids = self._page_location_grids(graph, location_id)
+                if grids:
+                    refs.extend(grids)
+                    picked = True
                     break
+            if not picked:
+                for location_id in place_ids:
+                    if not location_id:
+                        continue
+                    still = self._page_location_still(graph, location_id)
+                    if still is not None:
+                        refs.append(still)
+                        break
             binding_by_entity = {
                 binding.entity_id: binding for binding in frame.bound_states
             }
