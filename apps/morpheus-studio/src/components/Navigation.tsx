@@ -16,7 +16,7 @@ import {
   UserCircle,
   Wallet,
 } from 'lucide-react';
-import { Wordmark } from './MorpheusLogo';
+import { AnimatedLogo, Wordmark } from './MorpheusLogo';
 import { HelpMenu } from './HelpMenu';
 import { CreditsBadge } from './CreditsBadge';
 import { ProjectSpendTracker } from './ProjectSpendTracker';
@@ -574,7 +574,9 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
           aria-disabled={overlayOpen}
         >
           {showProjectChrome ? (
-            <img className="nav-brand-icon-only" src="/morpheus-icon-canonical.svg" alt="" aria-hidden="true" />
+            <span className="nav-brand-icon-only" aria-hidden="true">
+              <AnimatedLogo density="high" glow size={38} />
+            </span>
           ) : (
             <Wordmark size={36} tagline="Dream · Prompt · See" />
           )}

@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, type CSSProperties } from 'react';
 import { useReducedMotion } from '../lib/reducedMotion';
+import { startImmortalRaf, wrapRibbonClock } from '../lib/ribbonLoop';
 
 const DEFAULT_ECHO_COUNT = 7;
 const DEFAULT_WRAP_COUNT = 24;
@@ -148,10 +149,8 @@ export function MorpheusRibbonAnimation({
   const bloomFilterId = `mwRibbonBloom-${instanceId}`;
 
   useEffect(() => {
-    let raf = 0;
     const t0 = performance.now();
     let phase = 0;
-    let lastNow = performance.now();
     let poseT = 0;
     let armed = true;
     let delay = 0;
@@ -169,13 +168,21 @@ export function MorpheusRibbonAnimation({
     let lastDraw = 0;
     let visible = true;
 
-    const frame = (now: number) => {
-      raf = requestAnimationFrame(frame);
-      const dtReal = Math.min(0.05, (now - lastNow) / 1000);
-      lastNow = now;
-      // Scrolled out of view or tab in the background: keep the clock honest
-      // (lastNow already advanced) but do no work.
-      if (!visible || document.hidden) return;
+    // Off-screen loaders and landing heroes should not be burning the main
+    // thread the studio needs — the ribbon is the heaviest thing on the page.
+    // Observe the HTML root, never the <svg>: IntersectionObserver on SVG
+    // under a filter/transform reports "hidden" while the graphic is on screen.
+    const observer =
+      typeof IntersectionObserver !== 'undefined' && rootRef.current
+        ? new IntersectionObserver((entries) => {
+            if (entries.length === 0) return;
+            visible = entries.some((entry) => entry.isIntersecting);
+          })
+        : null;
+    if (observer && rootRef.current) observer.observe(rootRef.current);
+
+    const stop = startImmortalRaf((now, dtReal) => {
+      if (!visible) return;
 
       // --- Simulation: cheap, runs every tick so the pose timing stays true
       const speedFactor = 0.08 + Math.pow(Math.sin(phase), 2);
@@ -209,7 +216,7 @@ export function MorpheusRibbonAnimation({
 
       const t = (now - t0) / 1000;
       const phaseToTime = baseOmega || 0.8;
-      const ribbonTime = phase / phaseToTime;
+      const ribbonTime = wrapRibbonClock(phase / phaseToTime);
       const d = generateMorpheusRibbonPath(ribbonTime, pathOptions);
       ribbonBaseRef.current?.setAttribute('d', d);
       ribbonTraceRef.current?.setAttribute('d', d);
@@ -222,7 +229,7 @@ export function MorpheusRibbonAnimation({
         const echoPath = echoRefs.current[i];
         if (!echoPath) continue;
         const echoPhase = phase + cfg.delay * phaseStep;
-        const echoTime = echoPhase / phaseToTime;
+        const echoTime = wrapRibbonClock(echoPhase / phaseToTime);
         echoPath.setAttribute('d', generateMorpheusRibbonPath(echoTime, pathOptions));
         const dist = Math.abs(cfg.delay);
         const sw = (0.45 - dist * 0.04) * (0.75 + 0.35 * breath);
@@ -249,21 +256,10 @@ export function MorpheusRibbonAnimation({
           Math.cos(t * 0.7) * 1.5
         ).toFixed(3)}px)`;
       }
-    };
+    });
 
-    // Off-screen loaders and landing heroes should not be burning the main
-    // thread the studio needs — the ribbon is the heaviest thing on the page.
-    const observer =
-      typeof IntersectionObserver !== 'undefined' && rootRef.current
-        ? new IntersectionObserver((entries) => {
-            visible = entries.some((entry) => entry.isIntersecting);
-          })
-        : null;
-    if (observer && rootRef.current) observer.observe(rootRef.current);
-
-    raf = requestAnimationFrame(frame);
     return () => {
-      cancelAnimationFrame(raf);
+      stop();
       observer?.disconnect();
     };
   }, [

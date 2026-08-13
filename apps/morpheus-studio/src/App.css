@@ -5500,9 +5500,11 @@
 }
 
 .nav-brand-icon-only {
+  display: grid;
+  place-items: center;
   width: 38px;
   height: 38px;
-  object-fit: contain;
+  flex-shrink: 0;
   filter: drop-shadow(0 12px 24px rgba(123, 92, 255, 0.34));
 }
 
