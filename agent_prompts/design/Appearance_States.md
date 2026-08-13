@@ -49,7 +49,7 @@ The four wardrobe slots are the same four [[cultures_agent]] declares its regist
 
 The narrowing that arrived with v1.5, and the argument for it is not tidiness.
 
-A `state_` holds what a person is **wearing** and what this moment did to them. It never holds the body: not build, height, face, skin, limbs, covering, scale, proportion, species traits, hair as a physical fact, or any life-stage physiology. Those are owned, and owned earlier — [[species_agent]] writes `baseline_form` at wave 1, [[cast_agent]] writes the person and their `age_` at wave 2.
+A `state_` holds what a person is **wearing** and what this moment did to them. It never holds the body: not build, height, face, skin, limbs, covering, scale, proportion, species traits, hair as a physical fact, or any life-stage physiology. Those are owned, and owned earlier — [[species_agent]] writes `general` / `male` / `female` at wave 1, [[cast_agent]] writes the person and their `age_` at wave 2.
 
 > [!warning] The third description is the one that gets drawn
 > Two lenses have already agreed on the body by the time this one runs. A state that re-describes it is a **third** description — written last, by the lens with the least authority over it, and read by [[frame_agent]], which composes from `state_`. So the third description is the one that reaches the picture. Paraphrase here does not clutter the graph; it **overrules** two lenses that already settled the question, silently, in the only place anybody renders from.
