@@ -101,7 +101,6 @@ describe('ageBaseCandidates', () => {
     name: 'Lana · Child',
     description: '',
     status: 'pending',
-    imageUrl: null,
     metadata: { label: 'Child', parent_cast_id: 'cast_lana' },
   } as Entity;
   const adult = {
