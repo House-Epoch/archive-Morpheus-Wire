@@ -378,6 +378,7 @@ function TabContent({
           teamId={teamId}
           accessToken={accessToken}
           canSeeAdminOnly={canSeeAdminOnly}
+          isSuperAdmin={viewer.isSuperAdmin}
         />
       );
     default:

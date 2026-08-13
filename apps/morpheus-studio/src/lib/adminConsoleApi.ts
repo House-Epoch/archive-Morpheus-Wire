@@ -2972,6 +2972,94 @@ export async function fetchFinanceMargins(
 
 export type FinanceReportKind = 'costs' | 'revenue' | 'margins' | 'usage';
 
+export interface ChargeRateView {
+  id: string;
+  slot: string;
+  rateKind: string;
+  unit: string;
+  usdPerCredit: number | null;
+  markup: number | null;
+  creditsPerUnit: number | null;
+  minCredits: number;
+  rounding: string;
+  belowCostAck: boolean;
+  status: string;
+  reason: string;
+  source: string;
+  effectiveAt?: string;
+  createdByEmail?: string;
+}
+
+export interface ChargeRatesResponse {
+  slots: { slot: string; label: string; unit: string; rate: ChargeRateView }[];
+  floors: Record<
+    string,
+    {
+      tierId: string;
+      floorCredits: number;
+      source: string;
+      id: string;
+      reason: string;
+      effectiveAt?: string;
+    }
+  >;
+  rateKinds: string[];
+  rounding: string[];
+}
+
+export async function fetchChargeRates(
+  teamId: string,
+  opts: AdminConsoleApiOptions,
+): Promise<ChargeRatesResponse> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/admin/rates`, opts);
+}
+
+export async function createChargeRate(
+  teamId: string,
+  body: Record<string, unknown>,
+  opts: AdminConsoleApiOptions,
+): Promise<{ rate: ChargeRateView; status: string }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/admin/rates`, opts, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+export async function activateChargeRate(
+  teamId: string,
+  rateId: string,
+  body: Record<string, unknown>,
+  opts: AdminConsoleApiOptions,
+): Promise<{ rate: ChargeRateView; status: string }> {
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/admin/rates/${encodeURIComponent(rateId)}/activate`,
+    opts,
+    { method: 'POST', body: JSON.stringify(body) },
+  );
+}
+
+export async function setOverdraftFloor(
+  teamId: string,
+  body: Record<string, unknown>,
+  opts: AdminConsoleApiOptions,
+): Promise<{ floor: Record<string, unknown> }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/admin/rates/floors`, opts, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+export async function previewChargeRate(
+  teamId: string,
+  body: Record<string, unknown>,
+  opts: AdminConsoleApiOptions,
+): Promise<{ samples: { usd: number; currentCredits: number; proposedCredits: number }[] }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/admin/rates/preview`, opts, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
 export async function downloadFinanceCsv(
   teamId: string,
   report: FinanceReportKind,
