@@ -173,7 +173,11 @@ class BlockingFacingLookingTests(unittest.TestCase):
         self.assertIn("screen-left", text)
         self.assertIn("screen-right", text)
         self.assertIn("Write the camera's truth", text)
+        self.assertIn("See the whole environment", text)
         self.assertIn("Presence is not visibility", text)
+        self.assertIn("75%", text)
+        self.assertIn("last known moment", text)
+        self.assertIn("`reuse`", text)
         self.assertIn("Each picture is stateless downstream", text)
         self.assertIn("as before", text)
         self.assertIn("A change of `view` is a **camera move**", text)
@@ -232,8 +236,30 @@ class BlockingFacingLookingTests(unittest.TestCase):
                 self.assertNotIn("out of this place", placement)
         self.assertGreaterEqual(len(stagings), 4)
 
-
-class SynopsisMustNotTests(unittest.TestCase):
+    def test_example_reuses_the_nearest_earlier_frame_above_the_gate(self) -> None:
+        raw = example_document("blocking_agent")
+        assert raw is not None
+        doc = json.loads(raw)
+        reused = False
+        seen: list[str] = []
+        for patch in doc.get("patches") or []:
+            cid = str(patch.get("cid") or "")
+            if patch.get("field") != "position":
+                continue
+            reuse = (patch.get("value") or {}).get("reuse")
+            if not reuse:
+                seen.append(cid)
+                continue
+            reused = True
+            of = str(reuse.get("of") or "")
+            same = int(reuse.get("same") or 0)
+            difference = str(reuse.get("difference") or "")
+            self.assertGreaterEqual(same, 75)
+            self.assertTrue(difference.strip())
+            self.assertIn(of, seen)
+            self.assertIn(of, str((patch.get("value") or {}).get("staging") or ""))
+            seen.append(cid)
+        self.assertTrue(reused, msg="example should show one legal reuse")
     def test_synopsis_forbids_ordered_event_lists(self) -> None:
         text = (ROLES / "synopsis_agent.md").read_text(encoding="utf-8")
         self.assertIn("List what happens in order", text)

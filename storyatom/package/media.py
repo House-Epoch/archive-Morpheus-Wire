@@ -1156,6 +1156,17 @@ def _staging_block(position: Any, resolve: Any) -> str:
             staging = resolve(staging) or staging
         parts.append(f"staging={_one_line_str(staging)}")
 
+    reuse = position.get("reuse")
+    if isinstance(reuse, dict):
+        of = str(reuse.get("of") or reuse.get("frame") or "").strip()
+        difference = str(reuse.get("difference") or "").strip()
+        same = reuse.get("same")
+        if of and difference:
+            same_bit = f"; same={same}" if same not in (None, "") else ""
+            parts.append(
+                f"reuse=of {of}{same_bit}; difference={_one_line_str(difference)}"
+            )
+
     marks = position.get("mark")
     if isinstance(marks, list):
         for m in marks:

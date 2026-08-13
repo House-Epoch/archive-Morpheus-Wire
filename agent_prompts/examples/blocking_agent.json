@@ -70,7 +70,12 @@
       "cid": "frame_scene_0012_0003",
       "field": "position",
       "value": {
-        "staging": "This picture faces rad_180 of subloc_counting_house_floor — the counter and the shut inner door, wider crop. cast_sett is square to the counter with both hands flat on its far side, arms straight and shoulders locked. xtr_clerk_2 stands two paces upstage of cast_sett toward the inner door, turned away toward it and half cropped at the shoulder. prop_ledger is shut on the near edge of the counter, clasp toward Sett.",
+        "staging": "This picture faces rad_180 of subloc_counting_house_floor — the counter and the shut inner door. reuse of frame_scene_0012_0002 — wider crop; Sett now square with both hands flat on the far side; xtr_clerk_2 now in the rectangle, two paces upstage toward the inner door. prop_ledger is shut on the near edge, clasp toward Sett.",
+        "reuse": {
+          "of": "frame_scene_0012_0002",
+          "same": 80,
+          "difference": "wider crop; Sett squared with both hands on the counter; clerk now visible two paces upstage"
+        },
         "mark": [
           {
             "subject": "cast_sett",
