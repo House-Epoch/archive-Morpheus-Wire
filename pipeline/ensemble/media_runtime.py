@@ -4303,6 +4303,19 @@ class EnsembleMediaRuntime:
                     )
                 refs.append(self.project_dir / rel)
 
+        # 5a. Story Atom reuse: the last known moment (≥75% the same picture).
+        # Not the generic previous-frame env flag — only an authored tag.
+        reuse_of = str(getattr(frame, "reuse_of_frame_id", "") or "").strip()
+        reuse_same = int(getattr(frame, "reuse_same", 0) or 0)
+        if reuse_of and reuse_same >= 75:
+            from pipeline.storyatom.reuse import resolve_reuse_frame, reuse_image_rel
+
+            matched = resolve_reuse_frame(graph, reuse_of)
+            if matched is not None:
+                rel = reuse_image_rel(matched, self.project_dir)
+                if rel:
+                    refs.append(self.project_dir / rel)
+
         # 5. Prior rendered frame (continuity). Opt-in only: canonical current
         # frame references must remain the sole image inputs by default.
         prior_enabled = os.getenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "0").strip().lower() not in {
@@ -4778,8 +4791,91 @@ class EnsembleMediaRuntime:
             atmosphere = str(frame.atmosphere or "").strip()
             if atmosphere:
                 detail += f" ({atmosphere})"
+            reuse_of = str(getattr(frame, "reuse_of_frame_id", "") or "").strip()
+            reuse_same = int(getattr(frame, "reuse_same", 0) or 0)
+            reuse_difference = str(getattr(frame, "reuse_difference", "") or "").strip()
+            if reuse_of and reuse_same >= 75 and reuse_difference:
+                detail += (
+                    f" Continues {reuse_of} (last known moment, {reuse_same}% same). "
+                    f"Change only: {reuse_difference}."
+                )
             parts.append(detail)
         return " ".join(parts)
+
+    def _page_id_for_frame(self, graph: NarrativeGraphV5, frame_id: str) -> str:
+        wanted = str(frame_id or "").strip()
+        if not wanted:
+            return ""
+        for page in list(getattr(graph, "pages", None) or []):
+            if wanted in page_panel_frame_ids(graph, page):
+                return str(getattr(page, "page_id", "") or "")
+        return ""
+
+    def _page_reuse_images(self, graph: NarrativeGraphV5, page: Any) -> list[Path]:
+        """Prior panel still or prior page plate for authored reuse tags.
+
+        Same-page reuse has no still yet (the page is drawn as one picture);
+        that case is prompt-only. Cross-page reuse attaches the last known
+        page (or a leftover panel still) so the model can piggyback.
+        """
+        from pipeline.storyatom.reuse import resolve_reuse_frame, reuse_image_rel
+
+        mine = set(page_panel_frame_ids(graph, page))
+        frames = {frame.frame_id: frame for frame in graph.frames}
+        refs: list[Path] = []
+        for frame_id in mine:
+            frame = frames.get(frame_id)
+            if frame is None:
+                continue
+            of = str(getattr(frame, "reuse_of_frame_id", "") or "").strip()
+            same = int(getattr(frame, "reuse_same", 0) or 0)
+            if not of or same < 75:
+                continue
+            matched = resolve_reuse_frame(graph, of)
+            if matched is None:
+                continue
+            matched_id = str(getattr(matched, "frame_id", "") or "")
+            if matched_id in mine:
+                continue
+            rel = reuse_image_rel(matched, self.project_dir)
+            if rel:
+                refs.append(self.project_dir / rel)
+                continue
+            owner = self._page_id_for_frame(graph, matched_id)
+            if not owner:
+                continue
+            page_rel = str(getattr(next(
+                (item for item in graph.pages if item.page_id == owner),
+                None,
+            ), "media_artifact_id", "") or "") or f"comic/pages/{owner}.png"
+            path = self.project_dir / page_rel
+            if path.is_file():
+                refs.append(path)
+        return list(dict.fromkeys(refs))
+
+    def _pages_need_ordered_reuse(
+        self, graph: NarrativeGraphV5, pages: list[Any]
+    ) -> bool:
+        """True when a later page piggybacks a panel that lives on an earlier page."""
+        from pipeline.storyatom.reuse import resolve_reuse_frame
+
+        frames = {frame.frame_id: frame for frame in graph.frames}
+        for page in pages:
+            mine = set(page_panel_frame_ids(graph, page))
+            for frame_id in mine:
+                frame = frames.get(frame_id)
+                if frame is None:
+                    continue
+                of = str(getattr(frame, "reuse_of_frame_id", "") or "").strip()
+                same = int(getattr(frame, "reuse_same", 0) or 0)
+                if not of or same < 75:
+                    continue
+                matched = resolve_reuse_frame(graph, of)
+                if matched is None:
+                    continue
+                if str(getattr(matched, "frame_id", "") or "") not in mine:
+                    return True
+        return False
 
     def _page_prompt(self, graph: NarrativeGraphV5, page: Any, panel_count: int) -> str:
         """``<lead><media style><page prose>`` plus dialogue and cues.
@@ -5106,24 +5202,24 @@ class EnsembleMediaRuntime:
         frames = {frame.frame_id: frame for frame in graph.frames}
         graph_pages = {page.page_id: page for page in graph.pages}
         progress = _RenderProgress(6, "pages", "Rendering comic pages", len(pages))
-        # The issue is drawn as a fan-out. Every input a page needs — its
-        # panel prose, its dialogue, its cast and setting plates — is settled
-        # before this lane starts, so the pages have no edges between them and
-        # nothing is gained by making page 12 wait for page 11.
-        outcomes = await asyncio.gather(
-            *(
-                self._render_one_page(
-                    graph,
-                    graph_pages,
-                    frames,
-                    page,
-                    progress,
-                    scoped=scoped,
-                    degrade=degrade,
-                )
-                for page in pages
+        # Pages are independent unless a panel piggybacks a last-known-moment
+        # on an earlier page — then page N needs page N-1's still on disk.
+        render_one = [
+            self._render_one_page(
+                graph,
+                graph_pages,
+                frames,
+                page,
+                progress,
+                scoped=scoped,
+                degrade=degrade,
             )
-        )
+            for page in pages
+        ]
+        if self._pages_need_ordered_reuse(graph, pages):
+            outcomes = [await item for item in render_one]
+        else:
+            outcomes = await asyncio.gather(*render_one)
         resolved: list[tuple[str, str]] = []
         for page, outcome in zip(pages, outcomes, strict=True):
             if outcome.failure is not None:
@@ -5213,6 +5309,7 @@ class EnsembleMediaRuntime:
                 frame_refs = [item for item in frame_refs if item.exists()]
                 references = [
                     *frame_refs,
+                    *self._page_reuse_images(graph, page),
                     *self._page_cast_references(graph, panel_frame_ids),
                     *self._page_setting_references(graph, panel_frame_ids),
                 ]

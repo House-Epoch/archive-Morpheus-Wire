@@ -48,6 +48,15 @@ def assemble_storyatom_frame_slice(
     if shot:
         lines.append(f"Shot: {shot}")
 
+    reuse_of = str(getattr(frame, "reuse_of_frame_id", "") or "").strip()
+    reuse_difference = str(getattr(frame, "reuse_difference", "") or "").strip()
+    reuse_same = int(getattr(frame, "reuse_same", 0) or 0)
+    if reuse_of and reuse_same >= 75 and reuse_difference:
+        lines.append(
+            f"Sequential from {reuse_of} (last known moment, {reuse_same}% the same picture). "
+            f"Keep that image. Change only: {reuse_difference}."
+        )
+
     cam = getattr(frame, "authored_camera", None)
     if cam is not None:
         angle = str(getattr(cam, "angle", "") or "").strip()
