@@ -621,10 +621,19 @@ _COVER_REGENERATION_ASSET_KINDS = (
     "cast_asset",
     "location_asset",
     "prop_asset",
+    "reference_asset",
+    "state_asset",
 )
 
 
 async def regenerate_project_cover_for_bridge(project_id: str, project_dir: Path) -> dict[str, Any]:
+    """Hydrate this project's graph + plates, then render a random SA narrative.
+
+    ``generate_project_cover_art`` picks one ``nar_`` / ``arc_`` from the
+    hydrated Story Atom graph and composes the usual poster preset against
+    the plates that narrative edges. The home-screen regen button is just
+    this function, run as a background job.
+    """
     persistence = get_assets_persistence(None)
     if persistence is not None:
         try:

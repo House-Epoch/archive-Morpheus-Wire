@@ -68,6 +68,8 @@ def _deps(
     media_mirror=None,
     upsert_user_project_row=None,
     http_client=None,
+    run_directory_jobs_inline=True,
+    schedule_background=None,
 ) -> gateway_bridge_projects.GatewayBridgeProjectDependencies:
     async def default_require_authenticated_user(_request):
         return {"id": "owner_1", "email": "owner@example.com"}
@@ -148,6 +150,8 @@ def _deps(
         normalize_email=lambda value: str(value or "").strip().lower(),
         super_admin_emails={"admin@example.com"},
         gateway_log=lambda *_args, **_kwargs: None,
+        run_directory_jobs_inline=run_directory_jobs_inline,
+        schedule_background=schedule_background or (lambda coro: coro),
     )
 
 
@@ -784,6 +788,49 @@ def test_bridge_project_workspace_does_not_start_runtime(tmp_path: Path, monkeyp
     )
     assert result["project"]["id"] == "project_1"
     assert calls.get("runtime_ensures") is None
+
+
+def test_bridge_delete_hides_listing_and_returns_before_purge(tmp_path: Path) -> None:
+    """The directory must lose the card immediately; the wipe is a job.
+
+    Multi-act projects used to run the whole storage/SQL cascade on the
+    DELETE request. The proxy timed out, the card came back, and the
+    operator was stuck on the page. Hide the user_projects row, 202, and
+    leave the rest for the background task.
+    """
+    calls: dict[str, Any] = {}
+    scheduled: list[Any] = []
+
+    def schedule_background(coro):
+        scheduled.append(coro)
+        coro.close()
+        return None
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        run_directory_jobs_inline=False,
+        schedule_background=schedule_background,
+    )
+
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_delete_project(
+            "project_1",
+            object(),
+            deps=deps,
+        )
+    )
+
+    assert result["deleted"] == "project_1"
+    assert result["accepted"] is True
+    assert result["hidden"] is True
+    assert result["user_projects_deleted"] is True
+    assert calls["deleted_user_rows"] == [("owner_1", "project_1")]
+    assert scheduled, "purge must be scheduled, not run on the request"
+    assert calls.get("runtime_stops") is None
+    writes = calls.get("writes") or []
+    assert writes, "audit tombstone must land before the hide"
+    assert writes[0][0][1] == gateway_bridge_projects.PROJECT_AUDIT_TABLE
 
 
 def test_bridge_delete_project_cascades_when_project_row_missing(tmp_path: Path) -> None:

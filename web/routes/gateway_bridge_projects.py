@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from core.economy import require_project_open_balance
@@ -98,6 +99,25 @@ class GatewayBridgeProjectDependencies:
     project_local_state_is_fresh: Callable[[str], bool] = field(
         default=lambda _project_id: True
     )
+    # Production schedules the storage/SQL cascade (and cover regen) on a
+    # retained task so the HTTP response can return the moment the listing
+    # row is hidden. Tests set this True to keep the old in-process assert
+    # surface: hide + cascade finish before bridge_delete_project returns.
+    run_directory_jobs_inline: bool = False
+    schedule_background: Callable[[Awaitable[Any]], Any] = field(
+        default=lambda coro: _schedule_background(coro)
+    )
+
+
+_BACKGROUND_JOBS: set[asyncio.Task[Any]] = set()
+
+
+def _schedule_background(coro: Awaitable[Any]) -> asyncio.Task[Any]:
+    """Keep a fire-and-forget job alive until it finishes or the pod dies."""
+    task = asyncio.create_task(coro)
+    _BACKGROUND_JOBS.add(task)
+    task.add_done_callback(_BACKGROUND_JOBS.discard)
+    return task
 
 
 def _storage_headers(deps: GatewayBridgeProjectDependencies) -> dict[str, str]:
@@ -195,6 +215,7 @@ def summary_from_row(
         "currentGate": row.get("current_gate") or deps.current_gate_for_status(str(row.get("status") or "")),
         "coverImageUrl": cover_image_url,
         "coverSummary": manifest_summary.get("coverSummary"),
+        "coverGenerationStatus": manifest_summary.get("coverGenerationStatus"),
     }
 
 
@@ -710,6 +731,13 @@ async def bridge_list_projects(
             row_cover = row.get("cover_image_url")
             if isinstance(row_cover, str) and row_cover.strip() and "v=remote" not in row_cover:
                 summary["coverImageUrl"] = row_cover.strip()
+        row_manifest = row.get("manifest_summary") if isinstance(row.get("manifest_summary"), dict) else {}
+        row_cover_status = row_manifest.get("coverGenerationStatus")
+        if isinstance(row_cover_status, str) and row_cover_status.strip():
+            # A queued regen lives on the row before the new poster lands on
+            # disk. Prefer it so the directory can poll without thinking the
+            # previous generated file means the job is already done.
+            summary["coverGenerationStatus"] = row_cover_status.strip()
         # The disk derivation above reads THIS pod's replica of the project. On
         # multi-pod deploys the worker runs the phases, so a replica that never
         # hydrated past an early phase keeps reporting that phase forever while
@@ -1042,8 +1070,12 @@ async def cancel_and_drain_project_jobs(
     queued_flagged = len(queued_rows) if isinstance(queued_rows, list) else 0
     running_flagged = len(running_rows) if isinstance(running_rows, list) else 0
     flagged = queued_flagged + running_flagged
-    if running_flagged == 0:
-        return {"flagged": flagged, "drained": True, "elapsed_ms": 0}
+    if running_flagged == 0 or timeout_seconds <= 0:
+        return {
+            "flagged": flagged,
+            "drained": running_flagged == 0,
+            "elapsed_ms": 0,
+        }
 
     start = time.monotonic()
     drained = False
@@ -1099,6 +1131,9 @@ async def cascade_delete_project_state(
     *,
     deps: GatewayBridgeProjectDependencies,
     audit: dict[str, Any] | None = None,
+    skip_audit: bool = False,
+    skip_user_row: bool = False,
+    cancel_timeout_seconds: float = 15.0,
 ) -> dict[str, Any]:
     """Wipe project state across jobs, storage, local disk, and SQL rows."""
     result: dict[str, Any] = {
@@ -1118,36 +1153,41 @@ async def cascade_delete_project_state(
     # to show for it. gateway_log rotates; this row does not. Blocking is
     # deliberate: an unauditable delete does not run.
     audit = audit or {}
-    try:
-        await deps.supabase_rest_write(
-            "POST",
-            PROJECT_AUDIT_TABLE,
-            body={
-                "action": "project_deleted",
-                "project_id": project_id,
-                "project_name": str(audit.get("project_name") or ""),
-                "actor_user_id": str(audit.get("actor_user_id") or owner_user_id or ""),
-                "actor_email": str(audit.get("actor_email") or ""),
-                "source": str(audit.get("source") or "unspecified"),
-                "user_agent": str(audit.get("user_agent") or ""),
-                "client_ip": str(audit.get("client_ip") or ""),
-            },
-            prefer="return=minimal",
-        )
-    except Exception as exc:
-        deps.gateway_log(
-            logging.ERROR,
-            "project_delete_audit_failed",
-            owner_user_id=owner_user_id,
-            project_id=project_id,
-            error=str(exc)[:300],
-        )
-        raise HTTPException(
-            status_code=503,
-            detail="Deletion aborted: the audit record could not be written.",
-        ) from exc
+    if not skip_audit:
+        try:
+            await deps.supabase_rest_write(
+                "POST",
+                PROJECT_AUDIT_TABLE,
+                body={
+                    "action": "project_deleted",
+                    "project_id": project_id,
+                    "project_name": str(audit.get("project_name") or ""),
+                    "actor_user_id": str(audit.get("actor_user_id") or owner_user_id or ""),
+                    "actor_email": str(audit.get("actor_email") or ""),
+                    "source": str(audit.get("source") or "unspecified"),
+                    "user_agent": str(audit.get("user_agent") or ""),
+                    "client_ip": str(audit.get("client_ip") or ""),
+                },
+                prefer="return=minimal",
+            )
+        except Exception as exc:
+            deps.gateway_log(
+                logging.ERROR,
+                "project_delete_audit_failed",
+                owner_user_id=owner_user_id,
+                project_id=project_id,
+                error=str(exc)[:300],
+            )
+            raise HTTPException(
+                status_code=503,
+                detail="Deletion aborted: the audit record could not be written.",
+            ) from exc
 
-    result["jobs_cancelled"] = await cancel_and_drain_project_jobs(project_id, deps=deps)
+    result["jobs_cancelled"] = await cancel_and_drain_project_jobs(
+        project_id,
+        timeout_seconds=cancel_timeout_seconds,
+        deps=deps,
+    )
 
     try:
         await deps.runtime_stop_project(project_id)
@@ -1253,7 +1293,7 @@ async def cascade_delete_project_state(
                 )
                 result["rows_cleared"][table] = None
 
-    if owner_user_id:
+    if owner_user_id and not skip_user_row:
         await deps.delete_user_project_row(owner_user_id, project_id)
         result["user_projects_deleted"] = True
 
@@ -1266,6 +1306,112 @@ async def cascade_delete_project_state(
         storage_objects_cleared=result["storage_objects_cleared"],
     )
     return result
+
+
+async def hide_project_listing(
+    owner_user_id: str,
+    project_id: str,
+    *,
+    deps: GatewayBridgeProjectDependencies,
+    audit: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Take the card out of the directory now; the cascade can finish later.
+
+    The listing is ``user_projects``. Once that row is gone the next page
+    fetch has a hole to refill, and the operator is not sitting on a
+    multi-act storage wipe. Audit still happens first — an unauditable
+    hide does not run. Jobs are flagged but not drained here.
+    """
+    audit = audit or {}
+    try:
+        await deps.supabase_rest_write(
+            "POST",
+            PROJECT_AUDIT_TABLE,
+            body={
+                "action": "project_deleted",
+                "project_id": project_id,
+                "project_name": str(audit.get("project_name") or ""),
+                "actor_user_id": str(audit.get("actor_user_id") or owner_user_id or ""),
+                "actor_email": str(audit.get("actor_email") or ""),
+                "source": str(audit.get("source") or "unspecified"),
+                "user_agent": str(audit.get("user_agent") or ""),
+                "client_ip": str(audit.get("client_ip") or ""),
+            },
+            prefer="return=minimal",
+        )
+    except Exception as exc:
+        deps.gateway_log(
+            logging.ERROR,
+            "project_delete_audit_failed",
+            owner_user_id=owner_user_id,
+            project_id=project_id,
+            error=str(exc)[:300],
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Deletion aborted: the audit record could not be written.",
+        ) from exc
+
+    jobs_cancelled: dict[str, Any] = {}
+    try:
+        jobs_cancelled = await cancel_and_drain_project_jobs(
+            project_id,
+            timeout_seconds=0,
+            deps=deps,
+        )
+    except Exception as exc:
+        deps.gateway_log(
+            logging.WARNING,
+            "project_delete_cancel_jobs_failed",
+            owner_user_id=owner_user_id,
+            project_id=project_id,
+            error=str(exc)[:300],
+        )
+
+    hidden = False
+    if owner_user_id:
+        await deps.delete_user_project_row(owner_user_id, project_id)
+        hidden = True
+
+    deps.gateway_log(
+        logging.INFO,
+        "project_hidden_for_delete",
+        owner_user_id=owner_user_id,
+        project_id=project_id,
+        jobs_cancelled=jobs_cancelled,
+    )
+    return {
+        "project_id": project_id,
+        "hidden": hidden,
+        "user_projects_deleted": hidden,
+        "jobs_cancelled": jobs_cancelled,
+    }
+
+
+async def _purge_hidden_project(
+    owner_user_id: str,
+    project_id: str,
+    project_dir: Path | None,
+    *,
+    deps: GatewayBridgeProjectDependencies,
+) -> None:
+    try:
+        await cascade_delete_project_state(
+            owner_user_id,
+            project_id,
+            project_dir,
+            deps=deps,
+            skip_audit=True,
+            skip_user_row=True,
+        )
+    except Exception as exc:
+        deps.gateway_log(
+            logging.ERROR,
+            "project_delete_background_purge_failed",
+            owner_user_id=owner_user_id,
+            project_id=project_id,
+            error=str(exc)[:300],
+        )
 
 
 async def bridge_delete_project(
@@ -1304,21 +1450,53 @@ async def bridge_delete_project(
             project_name = str(rows[0].get("name") or "")
     except Exception:
         pass
-    return {
+    audit = {
+        "actor_user_id": owner_user_id,
+        "actor_email": str(user.get("email") or ""),
+        "project_name": project_name,
+        "source": "bridge_delete",
+        **_request_audit_meta(request),
+    }
+    # Hide first so the directory can refill this page. Multi-act projects
+    # used to sit on this request for the whole storage/SQL cascade — the
+    # proxy timed out, the card came back, and the operator was stuck.
+    hidden = await hide_project_listing(
+        owner_user_id,
+        project_id,
+        deps=deps,
+        audit=audit,
+    )
+    accepted = {
         "deleted": project_id,
-        **await cascade_delete_project_state(
+        "accepted": True,
+        "hidden": True,
+        "user_projects_deleted": True,
+    }
+    if deps.run_directory_jobs_inline:
+        purged = await cascade_delete_project_state(
             owner_user_id,
             project_id,
             project_dir,
             deps=deps,
-            audit={
-                "actor_user_id": owner_user_id,
-                "actor_email": str(user.get("email") or ""),
-                "project_name": project_name,
-                "source": "bridge_delete",
-                **_request_audit_meta(request),
-            },
-        ),
+            skip_audit=True,
+            skip_user_row=True,
+        )
+        return {
+            **hidden,
+            **purged,
+            **accepted,
+        }
+    deps.schedule_background(
+        _purge_hidden_project(
+            owner_user_id,
+            project_id,
+            project_dir,
+            deps=deps,
+        )
+    )
+    return {
+        **accepted,
+        "jobs_cancelled": hidden.get("jobs_cancelled") or {},
     }
 
 
@@ -1475,8 +1653,9 @@ def register_gateway_bridge_project_routes(
         return await bridge_project_workspace(project_id, request, deps=deps_factory())
 
     @app.delete("/bridge/projects/{project_id}")
-    async def bridge_delete_project_route(project_id: str, request: Request) -> dict[str, Any]:
-        return await bridge_delete_project(project_id, request, deps=deps_factory())
+    async def bridge_delete_project_route(project_id: str, request: Request) -> JSONResponse:
+        result = await bridge_delete_project(project_id, request, deps=deps_factory())
+        return JSONResponse(status_code=202, content=result)
 
     @app.post("/bridge/projects/cleanup-orphans")
     async def bridge_cleanup_orphan_projects_route(request: Request) -> dict[str, Any]:

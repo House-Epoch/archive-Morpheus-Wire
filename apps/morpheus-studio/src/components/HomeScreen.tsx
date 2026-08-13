@@ -182,6 +182,13 @@ export function HomeScreen() {
   // Mirrored into a ref as well, because the refresh poll reads it from inside
   // a long-lived effect that must not restart every time the set changes.
   const deletingProjectIdsRef = useRef<string[]>(deletingProjectIds);
+  // Ids the operator has confirmed. They stay hidden even after the
+  // background DELETE settles, so a list refresh cannot put the card back
+  // while the purge job is still wiping storage.
+  const hiddenProjectIdsRef = useRef<Set<string>>(new Set());
+  const hydrateProjectsRef = useRef<(surfaceErrors: boolean) => Promise<void>>(
+    async () => undefined,
+  );
   useEffect(() => {
     return subscribeProjectDeletes((ids) => {
       deletingProjectIdsRef.current = ids;
@@ -214,45 +221,96 @@ export function HomeScreen() {
   // Project whose share modal (observer view links) is open.
   const [shareTarget, setShareTarget] = useState<Project | null>(null);
 
+  const patchListedProject = useCallback((projectId: string, patch: Partial<Project>) => {
+    const apply = (list: Project[]) =>
+      list.map((project) => (project.id === projectId ? { ...project, ...patch } : project));
+    setDisplayProjects(apply);
+    setRecentOpenedProjects(apply);
+    useMorpheusStore.setState((state) => ({
+      projects: apply(state.projects),
+      currentProject:
+        state.currentProject?.id === projectId
+          ? { ...state.currentProject, ...patch }
+          : state.currentProject,
+    }));
+  }, []);
+
   const handleRenameProject = useCallback(
-    async (projectId: string) => {
+    (projectId: string) => {
       const draft = renameDraft.trim();
+      const previous =
+        displayProjects.find((project) => project.id === projectId) ??
+        recentOpenedProjects.find((project) => project.id === projectId);
       setRenamingProjectId(null);
       setRenameDraft('');
-      if (!draft) return;
-      try {
-        await bridgeService.updateProject(projectId, { name: draft });
-        setDisplayProjects((prev) =>
-          prev.map((p) => (p.id === projectId ? { ...p, name: draft } : p)),
-        );
-      } catch (err) {
-        console.error('rename failed:', err);
-        setActionError('Could not rename this project. Try again.');
+      if (!draft || previous?.name === draft) {
+        return;
       }
+      // Optimistic: the namebar updates now. The PATCH is a background job.
+      patchListedProject(projectId, { name: draft });
+      void bridgeService.updateProject(projectId, { name: draft }).catch((err) => {
+        console.error('rename failed:', err);
+        if (previous) {
+          patchListedProject(projectId, { name: previous.name });
+        }
+        toast.error('Could not rename this project', {
+          description: err instanceof Error ? err.message : 'Try again in a moment.',
+        });
+      });
     },
-    [renameDraft],
+    [displayProjects, patchListedProject, recentOpenedProjects, renameDraft],
   );
 
-  const handleRegenerateCover = useCallback(async (projectId: string) => {
-    if (regeneratingCoverId || uploadingCoverId) return;
-    setActionError(null);
-    setRegeneratingCoverId(projectId);
-    try {
-      const result = await bridgeService.regenerateProjectCover(projectId);
+  const applyCoverResult = useCallback(
+    (projectId: string, result: { coverImageUrl?: string | null; coverSummary?: string | null }) => {
       const bustedAt = Date.now();
       setCoverCacheBusters((prev) => ({ ...prev, [projectId]: bustedAt }));
       setCoverImageFailedIds((prev) => ({ ...prev, [projectId]: false }));
-      setDisplayProjects((prev) =>
-        prev.map((p) =>
-          p.id === projectId
-            ? {
-                ...p,
-                coverImageUrl: result.coverImageUrl || p.coverImageUrl,
-                coverSummary: result.coverSummary ?? p.coverSummary,
-              }
-            : p,
-        ),
-      );
+      patchListedProject(projectId, {
+        coverImageUrl: result.coverImageUrl || undefined,
+        coverSummary: result.coverSummary ?? undefined,
+      });
+    },
+    [patchListedProject],
+  );
+
+  const handleRegenerateCover = useCallback(async (projectId: string) => {
+    if (regeneratingCoverId === projectId || uploadingCoverId === projectId) return;
+    setActionError(null);
+    setRegeneratingCoverId(projectId);
+    const previous =
+      displayProjects.find((project) => project.id === projectId) ??
+      recentOpenedProjects.find((project) => project.id === projectId);
+    const previousUrl = previous?.coverImageUrl ?? null;
+    try {
+      const result = await bridgeService.regenerateProjectCover(projectId);
+      const queued = result.generationStatus === 'queued' || (result.accepted && !result.applied);
+      if (!queued) {
+        applyCoverResult(projectId, result);
+        return;
+      }
+      const deadline = Date.now() + 180_000;
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => window.setTimeout(resolve, 2000));
+        const latest = await bridgeService.getProject(projectId);
+        if (!latest) continue;
+        const status = String(latest.coverGenerationStatus || '');
+        if (status === 'queued') continue;
+        const urlChanged = Boolean(latest.coverImageUrl && latest.coverImageUrl !== previousUrl);
+        if (
+          urlChanged ||
+          status === 'generated' ||
+          status === 'generated_with_warning' ||
+          status === 'regenerate_fallback' ||
+          status === 'error'
+        ) {
+          applyCoverResult(projectId, latest);
+          return;
+        }
+      }
+      toast('Cover is still rendering', {
+        description: 'It will refresh on the card when the job finishes.',
+      });
     } catch (err) {
       console.error('cover regenerate failed:', err);
       // The gateway refuses cover generation until reference media exists and
@@ -262,9 +320,15 @@ export function HomeScreen() {
       const detail = err instanceof Error ? err.message.trim() : '';
       setActionError(detail || 'Could not make a new cover. Try again.');
     } finally {
-      setRegeneratingCoverId(null);
+      setRegeneratingCoverId((current) => (current === projectId ? null : current));
     }
-  }, [regeneratingCoverId, uploadingCoverId]);
+  }, [
+    applyCoverResult,
+    displayProjects,
+    recentOpenedProjects,
+    regeneratingCoverId,
+    uploadingCoverId,
+  ]);
 
   const handleShareProject = useCallback((project: Project) => {
     // Opens the share modal: mint/copy/revoke observer view links. The old
@@ -378,9 +442,13 @@ export function HomeScreen() {
     // — on failure the delete's own restore path re-lists them.
     const withoutPendingDeletes = (items: Project[]) => {
       const deleting = deletingProjectIdsRef.current;
-      return deleting.length === 0
-        ? items
-        : items.filter((project) => !deleting.includes(project.id));
+      const hidden = hiddenProjectIdsRef.current;
+      if (deleting.length === 0 && hidden.size === 0) {
+        return items;
+      }
+      return items.filter(
+        (project) => !deleting.includes(project.id) && !hidden.has(project.id),
+      );
     };
 
     async function hydrateProjects(surfaceErrors: boolean) {
@@ -461,6 +529,7 @@ export function HomeScreen() {
       }, nextDelay());
     };
 
+    hydrateProjectsRef.current = (surfaceErrors: boolean) => hydrateProjects(surfaceErrors);
     void hydrateProjects(true);
     if (bridgeService.isAvailable()) {
       scheduleRefresh();
@@ -579,6 +648,9 @@ export function HomeScreen() {
       return;
     }
     const removedIds = new Set(targets.map((project) => project.id));
+    for (const id of removedIds) {
+      hiddenProjectIdsRef.current.add(id);
+    }
     setActionError(null);
     setDisplayProjects((prev) => prev.filter((project) => !removedIds.has(project.id)));
     setRecentOpenedProjects((prev) => prev.filter((project) => !removedIds.has(project.id)));
@@ -595,6 +667,10 @@ export function HomeScreen() {
     // longer exists; step back so the next hydrate lands on real rows.
     if (displayProjects.length <= targets.length && projectListPage > 0) {
       setProjectListPage((page) => Math.max(0, page - 1));
+    } else {
+      // Refill this page from the next offset so deleting one card does
+      // not leave a hole until the 20s poll.
+      void hydrateProjectsRef.current(false);
     }
 
     // Only cards that were actually on this page can be put back verbatim. A
@@ -606,6 +682,7 @@ export function HomeScreen() {
         .map((project) => [project.id, project] as const),
     );
     const restore = (outcome: ProjectDeleteOutcome) => {
+      hiddenProjectIdsRef.current.delete(outcome.target.id);
       const failed = restorable.get(outcome.target.id);
       if (!failed) return;
       setDisplayProjects((prev) =>
@@ -624,7 +701,10 @@ export function HomeScreen() {
       {
         deleteProject: (projectId) => bridgeService.deleteProject(projectId),
         onSettled: (outcome) => {
-          if (outcome.ok) return;
+          if (outcome.ok) {
+            void hydrateProjectsRef.current(false);
+            return;
+          }
           restore(outcome);
           toast.error(`Could not delete "${outcome.target.name}"`, {
             id: `project-delete:${outcome.target.id}`,
@@ -944,33 +1024,34 @@ export function HomeScreen() {
               </div>
             ) : null}
           </div>
-          {/* Bottom name strip — only the project name overlays the card,
-              matching the New Camelot reference. Phase + progress flow
-              into the outer glow ring instead. */}
-          <div className="directory-project-card-namebar">
-            {isRenaming ? (
-              <input
-                className="directory-project-card-rename-input"
-                value={renameDraft}
-                autoFocus
-                onChange={(e) => setRenameDraft(e.target.value)}
-                onClick={(e) => e.stopPropagation()}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    void handleRenameProject(project.id);
-                  } else if (e.key === 'Escape') {
-                    setRenamingProjectId(null);
-                    setRenameDraft('');
-                  }
-                }}
-                onBlur={() => void handleRenameProject(project.id)}
-              />
-            ) : (
-              <span className="directory-project-card-title">{projectDisplayName(project)}</span>
-            )}
-          </div>
         </button>
+        {/* Name strip sits outside the open-project button so the rename
+            input is not a nested interactive inside a button — that pairing
+            swallowed Enter/blur and made rename from the directory feel
+            broken. Absolute positioning still overlays the cover. */}
+        <div className="directory-project-card-namebar">
+          {isRenaming ? (
+            <input
+              className="directory-project-card-rename-input"
+              value={renameDraft}
+              autoFocus
+              onChange={(e) => setRenameDraft(e.target.value)}
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleRenameProject(project.id);
+                } else if (e.key === 'Escape') {
+                  setRenamingProjectId(null);
+                  setRenameDraft('');
+                }
+              }}
+              onBlur={() => handleRenameProject(project.id)}
+            />
+          ) : (
+            <span className="directory-project-card-title">{projectDisplayName(project)}</span>
+          )}
+        </div>
 
         {/* Manage-mode overlay — appears over each card when manage
             projects is on. Edit, Delete, Share link, Upload/regenerate cover. */}
