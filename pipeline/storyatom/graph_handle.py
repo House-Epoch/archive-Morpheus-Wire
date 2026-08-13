@@ -167,6 +167,8 @@ class StoryAtomGraph:
             "beat_",
             "dlg_",
             "cast_",
+            "xtr_",
+            "crd_",
             "loc_",
             "prop_",
             "page_",
@@ -184,6 +186,14 @@ class StoryAtomGraph:
 
     def cast(self) -> list[dict[str, Any]]:
         return self.nodes("cast_")
+
+    def extras(self) -> list[dict[str, Any]]:
+        """Walk-on bodies. Same reference path as featured cast; one appearance."""
+        return self.nodes("xtr_")
+
+    def crowds(self) -> list[dict[str, Any]]:
+        """Group plates. One p-image, no ages, no states."""
+        return self.nodes("crd_")
 
     def locations(self) -> list[dict[str, Any]]:
         return self.nodes("loc_")

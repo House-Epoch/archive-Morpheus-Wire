@@ -1697,20 +1697,42 @@ class EnsembleMediaRuntime:
         species_line = self._species_anatomy_line(cast)
 
         if kind == "base":
+            is_extra = str(getattr(cast, "tier", "") or "").strip().lower() == "extra"
+            extra_look = (
+                str(getattr(cast, "description", "") or "").strip() if is_extra else ""
+            )
+            # Extras have one authored appearance and no state tree. Their
+            # clothes live in that paragraph, so the undergarments identity
+            # pass would throw away the only look they have.
+            preset = (
+                "White gray gradient background fullbody image of this character, "
+                "neutral pose"
+                if is_extra
+                else self._CAST_BASE_PRESET
+            )
             lines = [
-                f"{style} {self._CAST_BASE_PRESET}.",
+                f"{style} {preset}.",
                 f"Subject: {subject}.",
             ]
             if species_line:
                 lines.append(species_line)
+            if extra_look:
+                lines.append(f"Appearance: {extra_look}.")
             # World / aes_ / wave-1 never enter a reference prompt. The
             # authored body description already carries the world.
-            lines.append(
-                "Identity pass only: no authored wardrobe state, costume variant, "
-                "injury, dirt, wetness, blood, carried prop, held object, or scene action. "
-                "Single subject, head-to-toe, front three-quarter view, even lighting. "
-                "Must read clearly at small sizes."
-            )
+            if is_extra:
+                lines.append(
+                    "Single subject, head-to-toe, front three-quarter view, even lighting. "
+                    "Render the authored appearance including dress. "
+                    "Must read clearly at small sizes."
+                )
+            else:
+                lines.append(
+                    "Identity pass only: no authored wardrobe state, costume variant, "
+                    "injury, dirt, wetness, blood, carried prop, held object, or scene action. "
+                    "Single subject, head-to-toe, front three-quarter view, even lighting. "
+                    "Must read clearly at small sizes."
+                )
             return "\n".join(lines)
 
         if kind == "age":

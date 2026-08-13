@@ -62,7 +62,7 @@ def _reference_items(sa: StoryAtomGraph, wanted: set[str] | None) -> tuple[str, 
         if not age_id:
             continue
         for parent in _belongs_to(row) or [_text(row.get("cast_id"))]:
-            if parent.startswith("cast_"):
+            if parent.startswith(("cast_", "xtr_")):
                 ages_by_cast.setdefault(parent, []).append(age_id)
 
     states_by_cast: dict[str, list[dict[str, Any]]] = {}
@@ -72,7 +72,7 @@ def _reference_items(sa: StoryAtomGraph, wanted: set[str] | None) -> tuple[str, 
         cast_id = _text(row.get("cast_id"))
         if not cast_id:
             for parent in _belongs_to(row):
-                if parent.startswith("cast_"):
+                if parent.startswith(("cast_", "xtr_")):
                     cast_id = parent
                     break
         if not cast_id:
@@ -83,11 +83,15 @@ def _reference_items(sa: StoryAtomGraph, wanted: set[str] | None) -> tuple[str, 
         states_by_cast.setdefault(cast_id, []).append(row)
 
     priced: list[str] = []
-    for cast_row in sa.cast():
+    # Featured cast and extras share the same cascade (base → ages → states).
+    # Crowds are one group plate — never invent a per-age tree for them.
+    for cast_row in [*sa.cast(), *sa.extras(), *sa.crowds()]:
         cast_id = _text(cast_row.get("cid")) or _text(cast_row.get("id"))
         if not cast_id or not keep(cast_id):
             continue
         priced.append(f"cast:{cast_id}:base")
+        if cast_id.startswith("crd_"):
+            continue
         for age_id in ages_by_cast.get(cast_id, []):
             priced.append(f"cast:{cast_id}:{age_id}:age")
         for state in states_by_cast.get(cast_id, []):
