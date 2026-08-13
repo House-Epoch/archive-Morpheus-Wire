@@ -1173,7 +1173,12 @@ export function DetailPanel() {
         data-variant-status={variantOverride?.status ?? undefined}
         onClick={(e) => {
           const item: SelectedItem = {
-            type: entity.type === 'cast_variant' ? 'cast' : entity.type,
+            type:
+              entity.type === 'location'
+                ? 'location'
+                : entity.type === 'prop'
+                  ? 'prop'
+                  : 'cast',
             id: entity.id,
             name: entity.name,
           };
