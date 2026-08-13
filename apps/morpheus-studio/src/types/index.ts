@@ -425,6 +425,8 @@ export interface CastMember extends Entity {
   role?: string;
   /** Story Atom station — shell summary body. */
   station?: string;
+  /** Story Atom gender — male / female / non binary. */
+  gender?: string;
   /** key | extra | crowd */
   tier?: 'key' | 'extra' | 'crowd' | string;
   appearance?: string;
@@ -1142,6 +1144,13 @@ export interface WorkflowObservabilityReport {
   links?: { json?: string; markdown?: string };
 }
 
+/** One spoken line already assigned to a chronicle moment via ``dlg_``. */
+export interface OutlineDialogueLine {
+  id: string;
+  text: string;
+  speaker: string;
+}
+
 /** One chronicle moment — the readable line Story Atom already wrote. */
 export interface OutlineMoment {
   id: string;
@@ -1150,6 +1159,8 @@ export interface OutlineMoment {
   grain: string;
   participants: string[];
   lane_seq: number | null;
+  dialogue?: string[];
+  dialogueLines?: OutlineDialogueLine[];
 }
 
 export interface OutlineNarrative {

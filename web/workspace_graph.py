@@ -855,7 +855,7 @@ def attach_entity_image(
             entity_id,
             image_artifact_id=rel_path,
             status=composite_status,
-            kind={"cast": "cast", "location": "location", "prop": "prop"}.get(
+            kind={"cast": "cast", "cast_age": "cast_age", "location": "location", "prop": "prop"}.get(
                 entity_type, "reference"
             ),
             storage_object_path=str(storage_object_path or "").strip() or None,

@@ -94,7 +94,7 @@ OUTLINE_SOCKETS: tuple[Socket, ...] = (
         "outline.items",
         "chr_",
         many=True,
-        fields=("line", "lane", "grain", "participants", "lane_seq"),
+        fields=("line", "lane", "grain", "participants", "lane_seq", "dialogue"),
         label="Moments",
     ),
 )
@@ -463,6 +463,67 @@ def resolve_socket(graph: dict[str, Any], socket: Socket) -> tuple[Any, bool]:
     return value, value not in (None, "", [], {})
 
 
+def _dialogue_catalog(graph: dict[str, Any]) -> dict[str, dict[str, str]]:
+    """``dlg_`` / ``dlgx_`` id → spoken text. The excerpt already lives on ``chr_``."""
+    from pipeline.storyatom.v15_graph import _nodes_by_prefix
+
+    catalog: dict[str, dict[str, str]] = {}
+    for row in (
+        *_nodes_by_prefix(graph, "dlg_"),
+        *_nodes_by_prefix(graph, "dlgx_"),
+    ):
+        cid = str(row.get("cid") or "").strip()
+        if not cid:
+            continue
+        text = str(
+            row.get("line")
+            or row.get("text")
+            or row.get("line_display")
+            or row.get("text_display")
+            or ""
+        ).strip()
+        speaker = str(row.get("speaker_display") or row.get("speaker") or "").strip()
+        catalog[cid] = {"id": cid, "text": text, "speaker": speaker}
+    return catalog
+
+
+def _is_spoken_line_id(token: str) -> bool:
+    return token.startswith("dlg_") or token.startswith("dlgx_")
+
+
+def _bind_outline_dialogue(graph: dict[str, Any], values: dict[str, Any]) -> None:
+    """Put spoken text on each outline moment from the ``dlg_`` ids ``chr_`` claimed.
+
+    ``chr_.dialogue[]`` is the excerpt assignment. The socket keeps those ids.
+    Display reads ``dialogueLines[].text`` so a missing rehydrate still letters.
+    """
+    from pipeline.storyatom.v15_graph import _nodes_by_prefix
+
+    items = values.get("outline.items")
+    if not isinstance(items, list):
+        return
+    catalog = _dialogue_catalog(graph)
+    by_chr = {str(row.get("cid") or ""): row for row in _nodes_by_prefix(graph, "chr_")}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        row = by_chr.get(str(item.get("id") or ""))
+        raw = (row or {}).get("dialogue") if row is not None else item.get("dialogue")
+        tokens = [str(token or "").strip() for token in (raw or []) if str(token or "").strip()]
+        lines: list[dict[str, str]] = []
+        for token in tokens:
+            if _is_spoken_line_id(token):
+                record = catalog.get(token)
+                if record and record.get("text"):
+                    lines.append(record)
+                else:
+                    lines.append({"id": token, "text": "", "speaker": ""})
+            else:
+                lines.append({"id": "", "text": token, "speaker": ""})
+        item["dialogue"] = [token for token in tokens if _is_spoken_line_id(token)]
+        item["dialogueLines"] = lines
+
+
 def resolve_surface(graph: dict[str, Any], surface: str) -> dict[str, Any]:
     """Resolve every socket for one surface.
 
@@ -492,6 +553,9 @@ def resolve_surface(graph: dict[str, Any], surface: str) -> dict[str, Any]:
             labels[socket.id] = socket.label
         if not ok:
             unresolved.append(socket.id)
+
+    if surface == "outline":
+        _bind_outline_dialogue(graph, values)
 
     if unresolved:
         LOGGER.info("socket_surface_partial surface=%s unresolved=%s", surface, unresolved)

@@ -9,6 +9,7 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from media.paths import entity_upload_media_path
 from web.routes.entities import EntityRouteDependencies, create_entity_router
 
 
@@ -82,6 +83,7 @@ def _client_for(
         entity_id: str,
         entity_type: str,
         raw_bytes: bytes,
+        **_kwargs: Any,
     ) -> tuple[Path, list[str]]:
         if saved_uploads is not None:
             saved_uploads.append((entity_id, entity_type, raw_bytes))
@@ -349,7 +351,7 @@ def test_entity_upload_tags_syncs_attaches_and_cancels_downstream_queue_jobs(
     assert response.status_code == 200
     assert response.json() == {
         "imageUrl": "/api/project/file/media/cast_nova.png",
-        "cancelledJobs": ["frame-job"],
+        "cancelledJobs": ["old-reference", "frame-job"],
     }
     assert saved_uploads == [("cast_nova", "cast", b"image-bytes")]
     assert tagged == [("cast_nova.png", "Uploaded Nova", True)]
@@ -373,10 +375,15 @@ def test_entity_upload_tags_syncs_attaches_and_cancels_downstream_queue_jobs(
     ]
     assert cancelled == [
         (
+            "old-reference",
+            "Reference image uploaded; downstream generation will restart with the latest source.",
+            False,
+        ),
+        (
             "frame-job",
             "Reference image uploaded; downstream generation will restart with the latest source.",
             False,
-        )
+        ),
     ]
     assert events == [
         (
@@ -385,7 +392,7 @@ def test_entity_upload_tags_syncs_attaches_and_cancels_downstream_queue_jobs(
                 "project_id": "project-a",
                 "entity_type": "cast",
                 "entity_id": "cast_nova",
-                "job_keys": ["frame-job"],
+                "job_keys": ["old-reference", "frame-job"],
             },
         )
     ]
@@ -752,6 +759,16 @@ def test_apply_state_tags_rejects_path_separators_and_overlong_lists(
     assert "maximum is 64" in over_limit.json()["detail"]
 
 
+def test_age_card_upload_path_is_a_cast_plate_not_a_prop() -> None:
+    assert entity_upload_media_path("cast_age", "age_lyron_adult") == (
+        "cast/composites/age_lyron_adult_ref.png"
+    )
+    assert entity_upload_media_path(
+        "cast_age", "age_lyron_adult", cast_id="cast_lyron"
+    ) == "cast/composites/cast_lyron_age_lyron_adult_ref.png"
+    assert not entity_upload_media_path("cast_age", "age_lyron_adult").startswith("props/")
+
+
 def test_age_plate_upload_fans_states_to_the_parent_cast(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
@@ -789,8 +806,13 @@ def test_age_plate_upload_fans_states_to_the_parent_cast(
     assert response.status_code == 200
     body = response.json()
     assert body["appliedStateCount"] == 2
-    assert saved_uploads == [("age_nova_old", "cast_age", b"age-bytes")]
-    assert [item["entity_id"] for item in attached] == ["age_nova_old", "age_nova_old"]
+    # Single age lane: the drop occupies the parent base, then mirrors onto the age cid.
+    assert saved_uploads == [("cast_nova", "cast", b"age-bytes")]
+    assert [item["entity_id"] for item in attached] == [
+        "cast_nova",
+        "cast_nova",
+        "age_nova_old",
+    ]
     assert [item["state_tag"] for item in state_attached] == [
         "age_old:storm",
         "age_old:ruined",

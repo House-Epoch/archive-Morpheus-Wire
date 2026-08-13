@@ -43,7 +43,11 @@ from pipeline.ensemble.media_plan import (
     page_panel_frame_ids,
     scoped_render_plan,
 )
-from pipeline.ensemble.edit_presets import age_change_prompt, age_of_life_label
+from pipeline.ensemble.edit_presets import (
+    age_change_prompt,
+    age_of_life_label,
+    outfit_change_prompt,
+)
 from pipeline.ensemble.prompt_stack import read_prompt_module
 from pipeline.storyatom.translate import dialogue_line_key
 from pipeline.ensemble.spend import (
@@ -1488,8 +1492,7 @@ class EnsembleMediaRuntime:
         "safe undergarments, neutral pose"
     )
     _CAST_STATE_PRESET = (
-        "Character state reference conditioned on the base composite. "
-        "Neutral pose, full body, plain background. Must read clearly at small sizes."
+        "Edit image: change the outfit of the entity to match this description."
     )
     _REF_CAST_TEMPLATE = "shared/R_templates/ref_cast.md"
     _WARDROBE_GARMENT_KEYS = (
@@ -1813,47 +1816,23 @@ class EnsembleMediaRuntime:
             return "\n".join(lines)
 
         if kind == "age":
-            phys = ""
-            if age is not None:
-                phys = _fields_line(dict(getattr(age, "physiological", None) or {}))
             preset = age_change_prompt(age_of_life_label(age))
-            lines = [
-                f"{style} {preset}",
-                f"Subject: {subject}.",
-            ]
-            if species_line:
-                lines.append(species_line)
-            if phys:
-                lines.append(f"Physiological traits for this age: {phys}.")
-            lines.append(
-                "No costume wardrobe beyond safe neutral undergarments. "
-                "Neutral pose, full body, front three-quarter view, even lighting, "
-                "plain background."
+            return "\n".join(
+                part for part in (style, preset, "even lighting.") if part
             )
-            return "\n".join(lines)
 
-        # State build — wardrobe/look, conditioned on the age plate.
-        # R-REF-CAST: clothes + surface deltas only. Cause/trigger names a
-        # place ("runs to flower shop") and that used to stage a location
-        # into a studio plate. Wave-1 register/era never belong here.
-        preset = self._ref_cast_preset_line(
-            "state build", self._CAST_STATE_PRESET, style
-        )
+        # State build — edit the approved still's outfit. The input image is
+        # the person; this prompt only names what they should now be wearing.
+        # Cause/trigger names a place ("runs to flower shop") and used to
+        # stage a location into a studio plate — leave it out.
+        preset = outfit_change_prompt()
         wardrobe = (
             self._wardrobe_garments(getattr(state, "wardrobe", None))
             if state is not None
             else ""
         )
-        lines = [
-            f"{style} {preset}.",
-            f"Subject: {subject}. Preserve identity and age from image_input[0] — one reference image only.",
-        ]
-        if species_line:
-            lines.append(species_line)
-        if age is not None:
-            age_label = str(getattr(age, "label", "") or getattr(age, "source_age_id", "") or "").strip()
-            if age_label:
-                lines.append(f"Age period: {age_label}.")
+        lines = [part for part in (style, preset) if part]
+        lines.append(f"Subject: {subject}.")
         if state is not None:
             label = str(getattr(state, "label", "") or state.state_id).strip()
             if wardrobe:
@@ -1861,13 +1840,10 @@ class EnsembleMediaRuntime:
             appearance = str(getattr(state, "appearance_delta", "") or "").strip()
             if appearance:
                 lines.append(f"Surface / appearance delta: {appearance}.")
-            # Condition is garment/surface wear. Cause/trigger is a story
-            # event and routinely smuggles a location — leave it out.
         lines.append(
-            "One still of one subject. Neutral pose, full body, front three-quarter "
-            "view, even lighting, plain gradient grey background. "
-            "Not a grid, not a contact sheet, not a scene, not a location. "
-            "Must read clearly at small sizes."
+            "Preserve identity and age from image_input[0] — one reference image only. "
+            "Change clothes and surface condition. Do not invent a new person. "
+            "even lighting. Not a grid, not a contact sheet, not a location."
         )
         return "\n".join(lines)
 
@@ -1947,7 +1923,10 @@ class EnsembleMediaRuntime:
         lines: list[str] = []
         if style:
             lines.append(f"{style}")
-        lines.append(self._USER_REFERENCE_EDIT_PREAMBLE)
+        if kind == "state":
+            lines.append(outfit_change_prompt())
+        else:
+            lines.append(self._USER_REFERENCE_EDIT_PREAMBLE)
         if name:
             lines.append(f"Subject: {name} — exactly as pictured in the uploaded image.")
         lines.append(self._USER_REFERENCE_IDENTITY_LOCK)
@@ -2261,6 +2240,9 @@ class EnsembleMediaRuntime:
         )
         if age is None:
             return False
+        # One age lane is the base plate. No second generation.
+        if len(self._ages_for_cast(self._graph(), cast)) <= 1:
+            source_age_id = "default"
         user_base = self._cast_has_user_base_reference(cast)
         media_style, _ = self._style()
         source_age = source_age_id or "default"
@@ -2442,9 +2424,9 @@ class EnsembleMediaRuntime:
                 for item in [age_rel, *recorded_age_refs, composite_rel]
                 if (self.project_dir / item).is_file()
             ),
-            age_rel,
+            "",
         )
-        age_path = self.project_dir / source_rel
+        age_path = self.project_dir / source_rel if source_rel else None
         wardrobe = dict(getattr(state, "wardrobe", None) or {})
         sid_norm = (
             state_id.lower().removeprefix("state_").strip("_")
@@ -2503,6 +2485,16 @@ class EnsembleMediaRuntime:
             not variant.exists()
             and variant_rel not in state.reference_artifact_ids
         ):
+            if age_path is None or not age_path.is_file():
+                report.failures.append(f"cast:{item_id}:missing_base")
+                if progress:
+                    progress.finish(
+                        kind="cast_state",
+                        item_id=item_id,
+                        status="failed",
+                        error_type="missing_base",
+                    )
+                return
             output = await self._generate_reference(
                 "cast_image",
                 CastImageInput(
@@ -2516,7 +2508,7 @@ class EnsembleMediaRuntime:
                     ),
                     media_style=media_style,
                     output_dir=self.project_dir,
-                    base_image=age_path if age_path.exists() else None,
+                    base_image=age_path,
                     output_path=variant,
                 ),
                 lane="cast",
@@ -2956,7 +2948,21 @@ class EnsembleMediaRuntime:
                         not variant.exists()
                         and variant_rel not in state.reference_artifact_ids
                     ):
-                        age_base = age_path if age_path.exists() else composite
+                        age_base = (
+                            age_path
+                            if age_path.exists()
+                            else (composite if composite.exists() else None)
+                        )
+                        if age_base is None:
+                            report.failures.append(f"cast:{item_id}:missing_base")
+                            if progress:
+                                progress.finish(
+                                    kind="cast_state",
+                                    item_id=item_id,
+                                    status="failed",
+                                    error_type="missing_base",
+                                )
+                            continue
                         output = await self._generate_reference(
                             "cast_image",
                             CastImageInput(
@@ -2970,7 +2976,7 @@ class EnsembleMediaRuntime:
                                 ),
                                 media_style=media_style,
                                 output_dir=self.project_dir,
-                                base_image=age_base if age_base.exists() else None,
+                                base_image=age_base,
                                 output_path=variant,
                             ),
                             lane="cast",
@@ -4316,36 +4322,51 @@ class EnsembleMediaRuntime:
                 if rel:
                     refs.append(self.project_dir / rel)
 
-        # 5. Prior rendered frame (continuity). Opt-in only: canonical current
-        # frame references must remain the sole image inputs by default.
-        prior_enabled = os.getenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "0").strip().lower() not in {
-            "0",
-            "false",
-            "no",
-            "off",
-        }
-        if prior_enabled:
-            previous_id = str(getattr(frame, "previous_frame_id", "") or "")
-            previous = next(
-                (item for item in graph.frames if item.frame_id == previous_id),
-                None,
-            ) if previous_id else None
-            if previous is None:
-                try:
-                    index = next(
-                        index
-                        for index, item in enumerate(graph.frames)
-                        if item.frame_id == frame.frame_id
-                    )
-                except StopIteration:
-                    index = -1
-                previous = graph.frames[index - 1] if index > 0 else None
-            if previous is not None:
-                previous_rel = previous.image_artifact_id or f"frames/composed/{previous.frame_id}_gen.png"
-                previous_path = self.project_dir / previous_rel
-                if previous_path.exists():
-                    refs.append(previous_path)
+        # 5. Closest already-rendered still in this sequence. Film frames
+        # are drawn in beat order; the nearest earlier still is the input
+        # for the next shot. Authored reuse_of (5a) wins when present.
+        closest = self._closest_sequence_still(graph, frame)
+        if closest is not None:
+            refs.append(closest)
         return [item for item in dict.fromkeys(refs) if item.exists()]
+
+    def _closest_sequence_still(self, graph: NarrativeGraphV5, frame: Any) -> Path | None:
+        """Nearest earlier sequence still on disk. Same scene first, then any prior."""
+        ordered: list[Any] = []
+        try:
+            beats = list(narrative_beat_order(graph))
+        except Exception:
+            beats = list(getattr(graph, "beats", None) or [])
+        if beats:
+            for beat in beats:
+                beat_id = str(getattr(beat, "beat_id", "") or "")
+                ordered.extend(
+                    item for item in graph.frames if str(getattr(item, "beat_id", "") or "") == beat_id
+                )
+        if not ordered:
+            ordered = list(graph.frames)
+        wanted = str(getattr(frame, "frame_id", "") or "")
+        index = next((i for i, item in enumerate(ordered) if item.frame_id == wanted), -1)
+        if index <= 0:
+            return None
+        scene_id = str(getattr(frame, "scene_id", "") or "")
+        scene_prior = [
+            item
+            for item in ordered[:index]
+            if scene_id and str(getattr(item, "scene_id", "") or "") == scene_id
+        ]
+        search = list(reversed(scene_prior or ordered[:index]))
+        for previous in search:
+            rel = str(getattr(previous, "image_artifact_id", "") or "").strip()
+            candidates = [rel] if rel else []
+            prev_id = str(getattr(previous, "frame_id", "") or "")
+            if prev_id:
+                candidates.append(f"frames/composed/{prev_id}_gen.png")
+            for candidate in candidates:
+                path = self.project_dir / candidate
+                if path.is_file() and path.stat().st_size > 32:
+                    return path
+        return None
 
     def _storyatom_frame_prompt_bundle(
         self, graph: NarrativeGraphV5, frame: Any
@@ -4878,12 +4899,9 @@ class EnsembleMediaRuntime:
         return False
 
     def _page_prompt(self, graph: NarrativeGraphV5, page: Any, panel_count: int) -> str:
-        """``<lead><media style><page prose>`` plus dialogue and cues.
+        """Media style, page preset, then panel prose, plus dialogue and cues."""
+        from pipeline.media_style import compose_generation_prompt
 
-        The media-style prefix must lead every image prompt this runtime
-        assembles (see :meth:`_style`); here it sits directly after the fixed
-        page instruction so the two read as one directive.
-        """
         _, style = self._style()
         body = self._page_panel_prose(graph, page)
         if not body:
@@ -4893,7 +4911,7 @@ class EnsembleMediaRuntime:
                 f"{panel_count} panels drawn from beats "
                 f"{', '.join(page.beat_ids) or 'on this page'}, in reading order."
             )
-        prompt = f"{self.COMIC_PAGE_LEAD}{style}{body}"
+        prompt = compose_generation_prompt(style, self.COMIC_PAGE_LEAD, body)
         lines = self._page_dialogue_lines(graph, page)
         if lines:
             prompt += (

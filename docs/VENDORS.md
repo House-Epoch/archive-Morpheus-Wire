@@ -110,7 +110,7 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Branch pin: **`morpheus`** @ `1194765af55c7f5a51321e970e444414551484fa` (**page lettering + dialogue harvest #39** — page claims `dlg_`/`dlgx_` at 200 characters; leftover quotes harvested when the extract stops early)
+- Branch pin: **`morpheus`** @ `c39ad48e1baee946d26bc832187798fa42f41c70` (**sexed species fields #41** — `spc_` emits `general` / `male` / `female`; page lettering + dialogue harvest from #39 is included)
   (*wave-9 fan-out* — `video_prompt_agent` writes the scene timed brief onto
   every `video_{frame}` leaf under the container so package export / MW handoff
   share one prompt; includes the prior cut-agent / beat-slot / state-provenance

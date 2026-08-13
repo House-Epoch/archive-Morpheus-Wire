@@ -254,13 +254,11 @@ def test_reference_render_parallelizes_independent_dependency_branches(
     ):
         assert _before(("start", left), ("finish", right))
         assert _before(("start", right), ("finish", left))
-    # Every child waits for the one material it actually consumes.
+    # One age lane: the base *is* the age plate. States wait on the composite,
+    # not a second adult generate.
+    assert ("start", "image:cast_mara_adult_ref") not in events
     assert _before(
         ("finish", "image:cast_mara_ref"),
-        ("start", "image:cast_mara_adult_ref"),
-    )
-    assert _before(
-        ("finish", "image:cast_mara_adult_ref"),
         ("start", "image:cast_mara_adult_state_calm"),
     )
     # A prop is exactly ONE render — the all-states grid. No hero pass, and
@@ -530,10 +528,7 @@ def test_user_reference_state_prompt_ships_wardrobe_and_drops_physical_descripti
     lines = prompt.splitlines()
     assert lines[0] == "cinematic live action"
     assert lines[1] == (
-        "Edit image: get a new image of this entity, maintain its identity but "
-        "replace background, outfit, pose and get new angle to set to a full "
-        "body portrait head to feet standing in front of a gradient grey "
-        "background."
+        "Edit image: change the outfit of the entity to match this description."
     )
     assert "Identity lock: the uploaded image is the ONLY source of truth" in prompt
 
@@ -593,10 +588,10 @@ def test_user_reference_prompt_keeps_the_age_difference_only(tmp_path: Path) -> 
     assert "still growing" not in prompt
 
 
-def test_non_uploaded_cast_prompt_still_carries_full_graph_description(
+def test_generated_state_prompt_is_an_outfit_edit_not_a_new_person(
     tmp_path: Path,
 ) -> None:
-    """The identity strip is upload-only; generated casts keep their prompt."""
+    """A state plate edits the still. Anatomy stays in the input image."""
     pipeline = _built_pipeline(tmp_path)
     graph = NarrativeGraphV5.model_validate_json(
         pipeline.graph_path.read_text(encoding="utf-8")
@@ -609,9 +604,11 @@ def test_non_uploaded_cast_prompt_still_carries_full_graph_description(
 
     prompt = _runtime(pipeline)._cast_prompt(cast, state, kind="state")
 
-    assert "loose and flowing" in prompt
-    assert "lean and agile" in prompt
     assert not prompt.startswith("Edit image:")
+    assert "Edit image: change the outfit of the entity to match this description." in prompt
+    assert "black silk coat" in prompt
+    assert "loose and flowing" not in prompt
+    assert "lean and agile" not in prompt
 
 
 def test_a_prop_is_one_render_one_progress_unit_and_one_artifact(

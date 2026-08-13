@@ -525,23 +525,12 @@ class StoryAtomGraph:
     # ── prompts with media_style_prefix ─────────────────────────────────
 
     def style_led_prompt(self, body: str, *, lead_instruction: str = "") -> str:
-        """Build a generation prompt with media_style_prefix inserted as lead.
+        """Build a generation prompt: media style, then preset, then details."""
+        from pipeline.media_style import compose_generation_prompt
 
-        Shape: ``[optional instruction]\\n{style_prefix} {body}``.
-        The style prefix is always present when resolved; double-application is
-        safe via :func:`lead_with_media_style_prefix`.
-        """
-        parts: list[str] = []
-        instruction = _text(lead_instruction)
-        if instruction:
-            parts.append(instruction)
-        body_text = _text(body)
-        styled = lead_with_media_style_prefix(body_text, self.media_style_prefix)
-        if styled:
-            parts.append(styled)
-        elif self.media_style_prefix:
-            parts.append(self.media_style_prefix.strip())
-        return "\n".join(parts).strip()
+        return compose_generation_prompt(
+            self.media_style_prefix, lead_instruction, body
+        )
 
     def frame_generation_prompt(self, picture: PictureUnit) -> str:
         """Prompt used to draw one still from the SA image leaf / frame node."""
@@ -584,14 +573,10 @@ class StoryAtomGraph:
         return tuple(durations)
 
     def comic_page_generation_prompt(self, page_body: str, *, page_lead: str) -> str:
-        """Page prompts: page lead first, then style, then body (no double style)."""
-        lead = _text(page_lead)
-        body = _text(page_body)
-        # Style sits second — same trap as frame stills: do not use lead_with
-        # on a string that already starts with the page lead.
-        style = _text(self.media_style_prefix)
-        chunks = [c for c in (lead, style, body) if c]
-        return "\n".join(chunks).strip()
+        """Page prompts: media style, page preset, then panel details."""
+        from pipeline.media_style import compose_generation_prompt
+
+        return compose_generation_prompt(self.media_style_prefix, page_lead, page_body)
 
     # ── production stamps ───────────────────────────────────────────────
 

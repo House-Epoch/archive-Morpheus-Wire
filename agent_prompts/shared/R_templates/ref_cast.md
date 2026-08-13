@@ -11,11 +11,9 @@ Single subject, head to toe, front or slight three-quarter, must read clearly at
 Maintain identity of the reference image. Get a new image of a different age of life defined here [{age_of_life}]. Maintain identity and genotypes but make the age difference clear.
 
 ## state build (img2img from approved base)
-Character state reference conditioned on the base composite. Style: {style_token_qualities}.
-Subject: {cast.name} — preserve identity from image_input[0].
-Wardrobe state "{state.tag}": {wardrobe fields: headware/top/bottoms/footware or faction attire}.
-Physiological / appearance deltas for this age state: {hair, stature, facial, appearance_delta}.
-Neutral pose, full body, plain background. Must read clearly at small sizes.
+Edit image: change the outfit of the entity to match this description.
+Wardrobe state "{state.tag}": {wardrobe fields: headware/top/bottoms/footware}.
+Surface / condition only: {appearance_delta}. Preserve identity from image_input[0].
 
 ## user_uploaded_base (any entity, any render kind off an operator upload)
 An uploaded reference is the identity source of truth, so the render is an EDIT

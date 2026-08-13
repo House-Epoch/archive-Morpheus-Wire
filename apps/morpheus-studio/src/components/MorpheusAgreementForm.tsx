@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Check, ChevronDown, XCircle } from 'lucide-react';
 import type { AgentApprovalPlan } from '../types';
 
@@ -48,15 +48,16 @@ export function MorpheusAgreementForm({
   const [chargesOpen, setChargesOpen] = useState(true);
   const [askingWhy, setAskingWhy] = useState(false);
   const [reason, setReason] = useState('');
-
-  useEffect(() => {
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
     if (!open) {
       setAskingWhy(false);
       setReason('');
       setItemsOpen(false);
       setChargesOpen(true);
     }
-  }, [open]);
+  }
 
   if (!open) return null;
 

@@ -22,6 +22,7 @@ import pytest
 from pipeline.ensemble.media_runtime import EnsembleMediaRuntime
 from pipeline.media_style import (
     MEDIA_STYLE_PREFIX,
+    compose_generation_prompt,
     lead_with_media_style_prefix,
     resolve_media_style_prefix,
 )
@@ -42,6 +43,17 @@ def _runtime(style_slug: str = "new_digital_anime") -> EnsembleMediaRuntime:
     prefix = resolve_media_style_prefix(None, style_slug)
     runtime._style = lambda: (style_slug, prefix)  # type: ignore[method-assign]
     return runtime
+
+
+def test_generation_prompts_are_style_then_preset_then_details() -> None:
+    style = "live action, high-contrast cinematic film aesthetic."
+    preset = "Edit image: change the outfit of the entity to match this description."
+    details = "wardrobe: iron-grey sash. condition: unsmiling."
+    prompt = compose_generation_prompt(style, preset, details)
+    lines = prompt.splitlines()
+    assert lines[0] == style
+    assert lines[1] == preset
+    assert "iron-grey sash" in lines[2]
 
 
 def test_a_prompt_that_dropped_the_style_gets_it_back() -> None:

@@ -20,7 +20,12 @@ def test_catalogue_ships_the_northstar_presets() -> None:
         "edit_textual_difference",
         "reframe_outpaint",
         "age_change",
+        "outfit_change",
     }
+    assert by_id["outfit_change"].mode == "edit"
+    assert by_id["outfit_change"].requires_reference is True
+    assert by_id["outfit_change"].scope == "entity_state"
+    assert by_id["outfit_change"].placeholders == ()
     assert by_id["replace_entity"].mode == "replace"
     assert by_id["replace_entity"].requires_reference is True
     assert by_id["replace_entity"].placeholders == ("prior_description", "entity_name")
@@ -50,6 +55,14 @@ def test_age_change_resolves_exactly() -> None:
         "Maintain identity of the reference image. Get a new image of a different "
         "age of life defined here [College (19)]. Maintain identity and genotypes "
         "but make the age difference clear."
+    )
+
+
+def test_outfit_change_resolves_exactly() -> None:
+    prompt = render_preset("outfit_change")
+
+    assert prompt == (
+        "Edit image: change the outfit of the entity to match this description."
     )
 
 

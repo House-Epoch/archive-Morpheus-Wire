@@ -133,12 +133,10 @@ def assemble_storyatom_shot_prompt(
 ) -> str:
     """Full text prompt for one SA-authored frame image.
 
-    Product shape: ``[hidden instruction]{media_style} {frame slice}``.
+    Product shape: media style, then preset, then the frame slice.
     """
-    lines: list[str] = [frame_still_hidden_instruction()]
-    style = str(media_style_prefix or "").strip()
-    if style:
-        lines.append(style)
+    from pipeline.media_style import compose_generation_prompt
+
     frame_slice = assemble_storyatom_frame_slice(
         frame,
         location_name=location_name,
@@ -146,26 +144,25 @@ def assemble_storyatom_shot_prompt(
         cast_names=cast_names,
         prop_names=prop_names,
     )
+    details = frame_slice
     if frame_slice:
-        lines.append(frame_slice)
         # The authored shot is narrative and can describe a character's physical
         # appearance in passing — "her loose waves catching the pool light".
         # That text is authored once and never revisited, so after an agent
         # identity edit the frame is handed a correct cast reference image and
         # a caption contradicting it, and the renderer picks.
-        #
-        # Only frames whose shot prose happens to mention appearance are
-        # affected (1 of 50 on Phycho Cheer), but the failure is silent and
-        # looks like the edit not working. The cast plates already subordinate
-        # their state prose the same way; this is the same rule one layer down,
-        # where the references — not the caption — carry identity.
-        lines.append(
+        details = (
+            f"{frame_slice}\n"
             "Attached reference images are the only identity for people, "
             "places, and props. Name them; do not describe faces, bodies, "
             "wardrobe, or materials. Where shot text restates appearance, "
             "ignore it and draw from the plates."
         )
-    return "\n".join(lines).strip()
+    return compose_generation_prompt(
+        media_style_prefix,
+        frame_still_hidden_instruction(),
+        details,
+    )
 
 
 def assemble_frame_packet_sheet(

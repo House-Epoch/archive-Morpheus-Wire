@@ -65,12 +65,12 @@ def test_ref_cast_template_still_holds_the_studio_preset() -> None:
     text = read_prompt_module("shared/R_templates/ref_cast.md")
     assert "White gray gradient background fullbody" in text
     assert "safe undergarments" in text
-    assert "plain background" in text
+    assert "change the outfit of the entity" in text
 
 
 def test_state_prompt_loads_the_preset_and_drops_location_and_wave1() -> None:
     prompt = _runtime()._cast_prompt(_mei(), _bridal(), kind="state")
-    assert "White gray" in prompt or "plain background" in prompt or "base composite" in prompt
+    assert "Edit image: change the outfit of the entity to match this description." in prompt
     assert "deep red bridal robes" in prompt
     assert "jade pin" in prompt
     assert "flower shop" not in prompt
@@ -79,8 +79,6 @@ def test_state_prompt_loads_the_preset_and_drops_location_and_wave1() -> None:
     assert "Late Ming" not in prompt
     assert "tallow" not in prompt
     assert "register formal" not in prompt.lower()
-    assert "one image" in prompt.lower() or "one still" in prompt.lower()
-    assert "not a grid" in prompt.lower()
     assert "Lu Xian Pavilion" not in prompt
 
 
@@ -96,7 +94,7 @@ def test_age_prompt_uses_identity_and_genotype_preset() -> None:
     assert "defined here [Child (12)]" in prompt
     assert "genotypes" in prompt
     assert "make the age difference clear" in prompt
-    assert "shorter" in prompt
+    assert "shorter" not in prompt
     assert "Late Ming" not in prompt
 
 

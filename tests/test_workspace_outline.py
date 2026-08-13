@@ -161,11 +161,24 @@ def test_comic_script_lists_panels_in_page_order(tmp_path):
                         },
                     },
                     {
+                        "cid": "dlg_0001",
+                        "fields": {
+                            "line": "I told you the High Forest throws the best parties!",
+                            "speaker": "cast_kirya",
+                            "delivery": "shouted over the music",
+                        },
+                    },
+                    {
+                        "cid": "cast_kirya",
+                        "fields": {"name": "Kirya"},
+                    },
+                    {
                         "cid": "panel_page_0001_0001",
                         "fields": {
                             "page_id": "page_0001",
                             "delivery_order": 1,
                             "description": "first panel on page one",
+                            "dialogue": [{"id": "dlg_0001", "lettering": "balloon"}],
                             "edges": [{"to": "page_0001", "type": "belongs_to"}],
                         },
                     },
@@ -193,6 +206,13 @@ def test_comic_script_lists_panels_in_page_order(tmp_path):
     assert items[0]["isPanel"] is True
     assert items[0]["description"] == "first panel on page one"
     assert items[0]["sceneId"] == "page_0001"
+    assert items[0]["hasDialogue"] is True
+    assert items[0]["dialogueLines"][0]["line"] == (
+        "I told you the High Forest throws the best parties!"
+    )
+    assert items[0]["dialogueLines"][0]["speaker"] == "Kirya"
+    assert items[1]["hasDialogue"] is False
+    assert items[1]["dialogueLines"] == []
 
     sections = workspace_outline._attach_comic_panel_beats(
         [{"title": "Beats", "kind": "beats", "items": []}],

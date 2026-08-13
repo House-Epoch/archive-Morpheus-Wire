@@ -961,6 +961,60 @@ def _outline_entity_cards(markdown: str) -> dict[str, list[dict[str, Any]]]:
     return {"cast": cast, "locations": locations, "props": props}
 
 
+def _panel_dialogue_lines(sa: Any, panel: Any) -> list[dict[str, Any]]:
+    """Replace each panel ``dlg_`` / ``dlgx_`` id with the spoken line.
+
+    The Script tab reads ``dialogueLines`` on the panel card. The page
+    node does not own lettering — the panel does.
+    """
+    by_cid = {
+        str(row.get("cid") or "").strip(): row
+        for row in sa.dialogue()
+        if str(row.get("cid") or "").strip()
+    }
+    cast_names = {
+        str(row.get("cid") or "").strip(): str(row.get("name") or row.get("display_name") or "").strip()
+        for row in sa.cast()
+        if str(row.get("cid") or "").strip()
+    }
+    lines: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for dialogue_id in panel.dialogue_ids or ():
+        token = str(dialogue_id or "").strip()
+        if not token or token in seen:
+            continue
+        seen.add(token)
+        row = by_cid.get(token) or {}
+        text = ""
+        for key in ("line", "text", "speech", "content"):
+            text = str(row.get(key) or "").strip()
+            if text:
+                break
+        if not text:
+            continue
+        speaker_id = str(
+            row.get("speaker") or row.get("speaker_id") or row.get("cast_id") or ""
+        ).strip()
+        speaker = str(
+            row.get("speaker_display")
+            or row.get("speaker_name")
+            or cast_names.get(speaker_id)
+            or ""
+        ).strip()
+        lines.append(
+            {
+                "dialogueId": token,
+                "speaker": speaker or speaker_id or "Dialogue",
+                "text": text,
+                "line": text,
+                "performanceDirection": str(
+                    row.get("delivery") or row.get("tone") or ""
+                ).strip(),
+            }
+        )
+    return lines
+
+
 def _comic_panel_outline_items(project_dir: Path) -> list[dict[str, Any]]:
     """Page → panel cards for the Script tab, same shape as scene → beat.
 
@@ -1003,6 +1057,7 @@ def _comic_panel_outline_items(project_dir: Path) -> list[dict[str, Any]]:
                 or ""
             ).strip()
             location_id = str(panel.location_id or fields.get("location") or "").strip()
+            dialogue_lines = _panel_dialogue_lines(sa, panel)
             items.append(
                 {
                     "id": panel.cid,
@@ -1018,6 +1073,13 @@ def _comic_panel_outline_items(project_dir: Path) -> list[dict[str, Any]]:
                     "locationId": location_id,
                     "cast": cast_ids,
                     "props": prop_ids,
+                    "hasDialogue": bool(dialogue_lines),
+                    "dialogue": (
+                        str(dialogue_lines[0].get("line") or dialogue_lines[0].get("text") or "")
+                        if dialogue_lines
+                        else ""
+                    ),
+                    "dialogueLines": dialogue_lines,
                     "castStates": [
                         {
                             "entityId": str(entry.get("cast_id") or ""),

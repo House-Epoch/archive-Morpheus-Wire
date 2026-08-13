@@ -44,6 +44,95 @@ def _text(value: Any) -> str:
     return str(value).strip()
 
 
+def _is_protagonist(row: dict[str, Any]) -> bool:
+    role = _text(row.get("role")).lower().replace("_", " ").replace("-", " ")
+    return role == "protagonist" or role.startswith("protagonist ")
+
+
+def _cast_ref_ids(value: Any) -> list[str]:
+    """Pull `cast_` / `xtr_` / `crd_` ids out of a participants or tags bag."""
+    items = value if isinstance(value, list) else [value] if value not in (None, "", [], {}) else []
+    found: list[str] = []
+    for item in items:
+        if isinstance(item, dict):
+            token = _text(
+                item.get("cid")
+                or item.get("id")
+                or item.get("cast_id")
+                or item.get("to")
+            )
+        else:
+            token = _text(item)
+        if token.startswith(("cast_", "xtr_", "crd_")):
+            found.append(token)
+    return found
+
+
+def _tag_cast_ids(tags: Any) -> list[str]:
+    if isinstance(tags, dict):
+        tokens: list[Any] = []
+        for key, item in tags.items():
+            tokens.append(key)
+            if isinstance(item, (list, dict)):
+                tokens.append(item)
+            else:
+                tokens.append(item)
+        return _cast_ref_ids(tokens)
+    return _cast_ref_ids(tags)
+
+
+def outline_appearance_counts(project_dir: Path | None) -> dict[str, int]:
+    """How many outline moments (`chr_`) tag each cast member.
+
+    One moment counts once even if the same id is both a participant and a tag.
+    """
+    if project_dir is None:
+        return {}
+    try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        sa = open_story_atom_graph(project_dir)
+    except Exception:
+        return {}
+    if not getattr(sa, "ready", False):
+        return {}
+    counts: dict[str, int] = {}
+    # Walk raw nodes so `tags` (meta on the package node) still count.
+    for node in (getattr(sa, "graph", {}) or {}).get("nodes") or []:
+        if not isinstance(node, dict):
+            continue
+        if not _text(node.get("cid") or node.get("id")).startswith("chr_"):
+            continue
+        fields = node.get("fields") if isinstance(node.get("fields"), dict) else {}
+        tagged = {
+            *_cast_ref_ids(fields.get("participants") or node.get("participants")),
+            *_tag_cast_ids(node.get("tags") or fields.get("tags")),
+        }
+        for cid in tagged:
+            counts[cid] = counts.get(cid, 0) + 1
+    return counts
+
+
+def _cast_row_sort_key(
+    row: dict[str, Any],
+    counts: dict[str, int],
+) -> tuple[int, int, int, str, str]:
+    cid = _text(row.get("id"))
+    if cid.startswith("crd_"):
+        group = 2
+    elif cid.startswith("xtr_"):
+        group = 1
+    else:
+        group = 0
+    return (
+        0 if _is_protagonist(row) else 1,
+        group,
+        -int(counts.get(cid, 0)),
+        _text(row.get("name") or row.get("label")).lower(),
+        cid,
+    )
+
+
 def _first_sentence(value: str, *, limit: int = 220) -> str:
     text = _text(value)
     if len(text) <= limit:
@@ -106,6 +195,7 @@ def entities_from_sockets(
     *,
     project_dir: Path | None = None,
     production: dict[str, Any] | None = None,
+    appearance_counts: dict[str, int] | None = None,
 ) -> list[dict[str, Any]]:
     """Build the Studio's ``Entity[]`` from a resolved ``entities`` surface.
 
@@ -117,6 +207,11 @@ def entities_from_sockets(
 
     production = production if isinstance(production, dict) else {"artifacts": {}}
     root = Path(project_dir) if project_dir is not None else None
+    mentions = (
+        dict(appearance_counts)
+        if appearance_counts is not None
+        else outline_appearance_counts(root)
+    )
     cast_rows = _rows(surface, "entities.cast.items")
     appearance_by_id = {
         _text(row.get("id")): row for row in _rows(surface, "entities.cast.appearance")
@@ -155,11 +250,16 @@ def entities_from_sockets(
 
     entities: list[dict[str, Any]] = []
 
-    for row in [
+    # Cast tab order: protagonist first, then how often outline moments tag
+    # them, then extras, then crowds. Variants stay under their parent.
+    people_rows = [
         *cast_rows,
         *_rows(surface, "entities.extras.items"),
         *_rows(surface, "entities.crowds.items"),
-    ]:
+    ]
+    people_rows.sort(key=lambda row: _cast_row_sort_key(row, mentions))
+
+    for row in people_rows:
         cast_id = _text(row.get("id"))
         if not cast_id:
             continue
@@ -229,6 +329,7 @@ def entities_from_sockets(
                 "stateVariants": [] if is_crowd else variants,
                 "role": _text(row.get("role")),
                 "station": station,
+                "gender": _text(row.get("gender")),
                 "tier": tier,
                 "metadata": {
                     "source": "story_atom",
@@ -472,4 +573,4 @@ def entities_from_sockets(
     return entities
 
 
-__all__ = ["entities_from_sockets"]
+__all__ = ["entities_from_sockets", "outline_appearance_counts"]
