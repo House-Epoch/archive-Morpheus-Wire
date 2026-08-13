@@ -5,7 +5,7 @@
 // the component — the branch rule is the part of this feature that is easy to
 // get wrong and invisible when wrong.
 
-import type { CastStateVariant } from '../types';
+import type { CastStateVariant, Entity } from '../types';
 
 export interface StateApplyCandidate {
   /** Composite tag the upload endpoint addresses ("age_id:state_id"). */
@@ -55,4 +55,56 @@ export function branchApplyCandidates(
       ageTag: branch,
       hasImage: Boolean(variant.imageUrl) || variant.status === 'ready',
     }));
+}
+
+/** One age plate this photograph can become the base of. */
+export interface AgeBaseCandidate {
+  /** Entity id to upload as a base portrait (`cast_…` or `age_…`). */
+  id: string;
+  label: string;
+  hasImage: boolean;
+}
+
+function ageEntityLabel(entity: Entity): string {
+  const band = entity.metadata?.band;
+  const label = entity.metadata?.label;
+  const named = [band, label].find((value) => typeof value === 'string' && String(value).trim());
+  if (named) {
+    return String(named).replace(/_/g, ' ').trim();
+  }
+  const tail = entity.name.split('·').pop()?.trim();
+  return (tail || entity.id).replace(/_/g, ' ');
+}
+
+/**
+ * Age-base plates this upload may also occupy, excluding the card already
+ * targeted. Identity first, then each first-class age of this person.
+ *
+ * A photograph of one age is not a default for another — these start
+ * unchecked. The operator opts in.
+ */
+export function ageBaseCandidates(
+  member: Entity,
+  ageEntities: Entity[] | undefined,
+  primaryEntityId: string,
+): AgeBaseCandidate[] {
+  const children = (ageEntities || []).filter((entity) => {
+    const parent =
+      entity.parentId ||
+      (typeof entity.metadata?.parent_cast_id === 'string' ? entity.metadata.parent_cast_id : '');
+    return parent === member.id;
+  });
+  const options: AgeBaseCandidate[] = [
+    {
+      id: member.id,
+      label: 'Identity (base)',
+      hasImage: Boolean(member.imageUrl || member.thumbnailUrl),
+    },
+    ...children.map((age) => ({
+      id: age.id,
+      label: ageEntityLabel(age),
+      hasImage: Boolean(age.imageUrl || age.thumbnailUrl),
+    })),
+  ];
+  return options.filter((option) => option.id !== primaryEntityId);
 }

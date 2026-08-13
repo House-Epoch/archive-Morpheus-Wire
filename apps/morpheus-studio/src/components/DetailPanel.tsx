@@ -31,9 +31,12 @@ import {
 } from 'lucide-react';
 import { ApplyReferenceToStatesModal } from './ApplyReferenceToStatesModal';
 import {
+  ageBaseCandidates,
   branchApplyCandidates,
+  type AgeBaseCandidate,
   type StateApplyCandidate,
 } from './applyReferenceToStates';
+import { prepareImageUpload } from '../lib/prepareImageUpload';
 import { buildCastAgePages, CAST_BASE_AGE_PAGE_ID } from './castAgePages';
 import type {
   CastMember,
@@ -293,6 +296,7 @@ export function DetailPanel() {
     primaryLabel: string;
     branchLabel: string;
     candidates: StateApplyCandidate[];
+    ageBases: AgeBaseCandidate[];
     file: File;
     previewUrl: string;
   } | null>(null);
@@ -801,33 +805,63 @@ export function DetailPanel() {
       return;
     }
 
+    // First step of every reference upload: refuse >4.5K, keep a 2K still.
+    // Done before the apply modal so a too-large drop never asks a question
+    // we cannot keep, and the preview the operator sees is the file we send.
+    let uploadFile = file;
+    try {
+      uploadFile = await prepareImageUpload(file);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not read that image.');
+      return;
+    }
+
     // Offer to occupy the rest of this age branch with the same image before
     // uploading. Cast and prop only; a location's cells are six views of one
     // place, not interchangeable plates of one subject.
     const entity = entities.find((item) => item.id === entityId);
-    if (entity && (entity.type === 'cast' || entity.type === 'prop')) {
-      const candidates = branchApplyCandidates(entity.stateVariants, stateTag);
-      if (candidates.length > 0) {
+    const parentCastId =
+      entity?.type === 'cast_age'
+        ? String(entity.parentId || entity.metadata?.parent_cast_id || '')
+        : '';
+    const member =
+      entity?.type === 'cast'
+        ? entity
+        : entity?.type === 'cast_age'
+          ? entities.find((item) => item.id === parentCastId)
+          : entity;
+    if (member && (member.type === 'cast' || member.type === 'prop')) {
+      const candidates = branchApplyCandidates(member.stateVariants, stateTag);
+      const ageBases =
+        member.type === 'cast' ? ageBaseCandidates(member, castAges, entityId) : [];
+      if (candidates.length > 0 || ageBases.length > 0) {
         const primary = stateTag
-          ? (entity.stateVariants || []).find((item) => item.tag === stateTag)
+          ? (member.stateVariants || []).find((item) => item.tag === stateTag)
           : undefined;
+        const agePrimary =
+          entity?.type === 'cast_age'
+            ? String(entity.metadata?.label || entity.metadata?.band || entity.name.split('·').pop() || 'age').replace(/_/g, ' ').trim()
+            : '';
         setPendingStateApply({
           entityId,
-          entityName: entity.name,
+          entityName: member.name,
           stateTag,
           primaryLabel: stateTag
             ? String(primary?.stateTag || stateTag).replace(/^.*:/, '').replace(/_/g, ' ')
-            : 'base portrait',
+            : entity?.type === 'cast_age'
+              ? `${agePrimary} base`
+              : 'identity base',
           branchLabel: candidates[0]?.ageTag || '',
           candidates,
-          file,
-          previewUrl: URL.createObjectURL(file),
+          ageBases,
+          file: uploadFile,
+          previewUrl: URL.createObjectURL(uploadFile),
         });
         return;
       }
     }
 
-    await runImageUpload(entityId, stateTag, file);
+    await runImageUpload(entityId, stateTag, uploadFile);
   };
 
   /**
@@ -845,13 +879,22 @@ export function DetailPanel() {
     stateTag: string | null,
     file: File,
     applyStateTags?: string[],
+    applyAgeBaseIds?: string[],
   ) => {
     if (!currentProject) return;
+    let uploadFile = file;
+    try {
+      uploadFile = await prepareImageUpload(file);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not read that image.');
+      return;
+    }
     // Pin the project this upload belongs to. The operator can leave for
     // another project mid-flight now, and a late response must not write its
     // entity into whatever workspace is on screen when it lands.
     const projectId = currentProject.id;
     const fanOut = applyStateTags && applyStateTags.length > 0 ? applyStateTags : undefined;
+    const ageBases = (applyAgeBaseIds || []).filter((id) => id && id !== entityId);
     const entityName = entities.find((item) => item.id === entityId)?.name || 'reference';
     const stateLabel = stateTag ? stateTag.replace(/_/g, ' ').replace(':', ' / ') : '';
     // Unique per upload, not per card: re-dropping on a card that is still
@@ -863,7 +906,7 @@ export function DetailPanel() {
     // State cards this upload writes. A drop on a state card counts itself; a
     // drop on the base portrait does not, because the portrait is not one of
     // the states — it only ever reaches them through the fan-out.
-    const stateWrites = (stateTag ? 1 : 0) + (fanOut?.length ?? 0);
+    const stateWrites = (stateTag ? 1 : 0) + (fanOut?.length ?? 0) + ageBases.length;
     /** Store writes are skipped once the workspace has moved on. */
     const stillOnProject = () => useMorpheusStore.getState().currentProject?.id === projectId;
 
@@ -874,38 +917,6 @@ export function DetailPanel() {
       label: uploadLabel,
       stateCount: stateWrites,
     });
-    // The toast is the only in-flight signal now that the modal exits on
-    // apply — without it a slow fan-out looks like a dead drop and invites
-    // duplicate re-drops. Keyed to the queue entry so the same toast becomes
-    // this upload's result rather than a second card appearing beneath it.
-    toast.loading(
-      fanOut
-        ? `Uploading ${uploadLabel} to ${stateWrites} state${stateWrites === 1 ? '' : 's'}...`
-        : `Uploading ${uploadLabel}...`,
-      { id: uploadId },
-    );
-
-    /** Report a partial apply precisely — a count alone would read as success. */
-    const reportFanOut = (result: Awaited<ReturnType<typeof API.entities.uploadImage>>) => {
-      if (!fanOut) {
-        toast.success(`${uploadLabel} uploaded`, { id: uploadId });
-        return;
-      }
-      const applied = result.appliedStateCount ?? 0;
-      const failed = result.failedStates || [];
-      if (failed.length > 0) {
-        toast.warning(`Applied to ${applied} of ${fanOut.length} states`, {
-          id: uploadId,
-          description: `${failed.map((item) => item.stateTag).join(', ')} could not be written — those cards still generate.`,
-        });
-      } else {
-        // The dropped card counts only when it is itself a state.
-        const total = applied + (stateTag ? 1 : 0);
-        toast.success(`Reference applied to ${total} state${total === 1 ? '' : 's'}`, {
-          id: uploadId,
-        });
-      }
-    };
 
     /**
      * Pull the entity back after a committed write.
@@ -927,37 +938,55 @@ export function DetailPanel() {
       }
     };
 
+    const dropEntity = entities.find((item) => item.id === entityId);
+    const stateOwnerId =
+      dropEntity?.type === 'cast_age'
+        ? String(dropEntity.parentId || dropEntity.metadata?.parent_cast_id || '')
+        : entityId;
+
     try {
       if (stateTag) {
         const result = await API.entities.uploadImage(
-          projectId, entityId, file, undefined, stateTag, fanOut,
+          projectId, entityId, uploadFile, undefined, stateTag, fanOut,
         );
-        reportFanOut(result);
-        // The uploaded image belongs to one state card, not the base
-        // portrait — refresh the entity so its stateVariants pick up the
-        // new variant imageUrl.
         await refreshEntity((fresh) => ({
           stateVariants: fresh.stateVariants,
           status: fresh.status,
         }));
-        return;
+        void result;
+      } else {
+        if (stillOnProject()) {
+          updateEntity(entityId, { status: 'generating' });
+        }
+        const result = await API.entities.uploadImage(
+          projectId, entityId, uploadFile, undefined, undefined, fanOut,
+        );
+        if (stillOnProject()) {
+          uploadEntityImage(entityId, result.imageUrl);
+        }
+        if (fanOut && stateOwnerId === entityId) {
+          await refreshEntity((fresh) => ({ stateVariants: fresh.stateVariants }));
+        }
       }
-      updateEntity(entityId, { status: 'generating' });
-      const result = await API.entities.uploadImage(
-        projectId, entityId, file, undefined, undefined, fanOut,
-      );
-      if (stillOnProject()) {
-        uploadEntityImage(entityId, result.imageUrl);
+      if (fanOut && stateOwnerId && stateOwnerId !== entityId) {
+        const [first, ...rest] = fanOut;
+        await API.entities.uploadImage(
+          projectId, stateOwnerId, uploadFile, undefined, first, rest,
+        );
+        const fresh = await API.entities.get(projectId, stateOwnerId);
+        if (stillOnProject()) {
+          updateEntity(stateOwnerId, { stateVariants: fresh.stateVariants });
+        }
       }
-      reportFanOut(result);
-      if (fanOut) {
-        // The fan-out wrote state cards the base upload does not refresh.
-        await refreshEntity((fresh) => ({ stateVariants: fresh.stateVariants }));
+      for (const ageId of ageBases) {
+        const result = await API.entities.uploadImage(projectId, ageId, uploadFile);
+        if (stillOnProject()) {
+          uploadEntityImage(ageId, result.imageUrl);
+        }
       }
     } catch (error) {
       console.error('Failed to upload entity reference:', error);
       toast.error(`${uploadLabel} upload failed`, {
-        id: uploadId,
         description:
           error instanceof Error
             ? `${error.message} — the card remains uncommitted until you retry.`
@@ -2893,8 +2922,9 @@ export function DetailPanel() {
           primaryLabel={pendingStateApply.primaryLabel}
           branchLabel={pendingStateApply.branchLabel}
           candidates={pendingStateApply.candidates}
+          ageBases={pendingStateApply.ageBases}
           previewUrl={pendingStateApply.previewUrl}
-          onApply={(tags) => {
+          onApply={(choice) => {
             const pending = pendingStateApply;
             // Close first, upload after. The question the modal existed to ask
             // has been answered; holding the operator here through eight file
@@ -2904,7 +2934,13 @@ export function DetailPanel() {
             // it. Clearing pendingStateApply also revokes the preview blob via
             // the effect above — no manual revoke needed on either path.
             setPendingStateApply(null);
-            void runImageUpload(pending.entityId, pending.stateTag, pending.file, tags);
+            void runImageUpload(
+              pending.entityId,
+              pending.stateTag,
+              pending.file,
+              choice.stateTags,
+              choice.ageBaseIds,
+            );
           }}
           onSkip={() => {
             const pending = pendingStateApply;

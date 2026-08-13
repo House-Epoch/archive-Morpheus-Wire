@@ -22,8 +22,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Image as ImageIcon, X } from 'lucide-react';
 
-import type { StateApplyCandidate } from './applyReferenceToStates';
+import type { AgeBaseCandidate, StateApplyCandidate } from './applyReferenceToStates';
 import { useOverlayLock } from '../hooks/useOverlayLock';
+
+export interface ApplyReferenceChoice {
+  stateTags: string[];
+  ageBaseIds: string[];
+}
 
 interface Props {
   entityName: string;
@@ -32,13 +37,15 @@ interface Props {
   /** Age branch being offered, '' when the entity has no first-class ages. */
   branchLabel: string;
   candidates: StateApplyCandidate[];
+  /** Other age plates this photograph may become the base of. */
+  ageBases?: AgeBaseCandidate[];
   previewUrl: string | null;
   /**
    * Answering closes the modal and the upload continues in the background —
    * this never waits on the network, so there is no busy state to render. The
    * approve gate is what holds for the writes, not the operator.
    */
-  onApply: (tags: string[]) => void;
+  onApply: (choice: ApplyReferenceChoice) => void;
   onSkip: () => void;
 }
 
@@ -47,6 +54,7 @@ export function ApplyReferenceToStatesModal({
   primaryLabel,
   branchLabel,
   candidates,
+  ageBases = [],
   previewUrl,
   onApply,
   onSkip,
@@ -58,6 +66,8 @@ export function ApplyReferenceToStatesModal({
   const [selected, setSelected] = useState<Set<string>>(
     () => new Set(candidates.filter((item) => !item.hasImage).map((item) => item.tag)),
   );
+  // Age bases start unchecked. A photo of one age is not a default for another.
+  const [selectedAges, setSelectedAges] = useState<Set<string>>(() => new Set());
 
   const emptyCandidates = useMemo(() => candidates.filter((item) => !item.hasImage), [candidates]);
   const occupiedCount = candidates.length - emptyCandidates.length;
@@ -74,6 +84,17 @@ export function ApplyReferenceToStatesModal({
       return next;
     });
   };
+
+  const toggleAge = (id: string) => {
+    setSelectedAges((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const applyDisabled = selected.size === 0 && selectedAges.size === 0;
 
   // The portal renders outside the panel's focus order, so without this the
   // keyboard stays on whatever was behind it and Escape does nothing — the
@@ -124,26 +145,60 @@ export function ApplyReferenceToStatesModal({
             </div>
           </div>
 
-          <div className="apply-reference-list" data-testid="apply-reference-list">
-            {candidates.map((candidate) => (
-              <label
-                key={candidate.tag}
-                className={`apply-reference-row${candidate.hasImage ? ' apply-reference-row-occupied' : ''}`}
-              >
-                <input
-                  type="checkbox"
-                  checked={selected.has(candidate.tag)}
-                  onChange={() => toggle(candidate.tag)}
-                  data-testid={`apply-reference-check-${candidate.tag}`}
-                />
-                <span className="apply-reference-row-label">{candidate.label}</span>
-                {candidate.hasImage ? (
-                  <span className="apply-reference-row-note">has image — replaces it</span>
-                ) : null}
-              </label>
-            ))}
-          </div>
+          {ageBases.length > 0 ? (
+            <div className="apply-reference-section" data-testid="apply-reference-age-bases">
+              <p className="apply-reference-section-title">Set as age base</p>
+              <p className="apply-reference-section-hint">
+                Use this photograph as the identity plate for a life stage. Other ages stay as they are unless you tick them.
+              </p>
+              <div className="apply-reference-list">
+                {ageBases.map((age) => (
+                  <label
+                    key={age.id}
+                    className={`apply-reference-row${age.hasImage ? ' apply-reference-row-occupied' : ''}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selectedAges.has(age.id)}
+                      onChange={() => toggleAge(age.id)}
+                      data-testid={`apply-reference-age-${age.id}`}
+                    />
+                    <span className="apply-reference-row-label">{age.label}</span>
+                    {age.hasImage ? (
+                      <span className="apply-reference-row-note">has image — replaces it</span>
+                    ) : null}
+                  </label>
+                ))}
+              </div>
+            </div>
+          ) : null}
 
+          {candidates.length > 0 ? (
+            <div className="apply-reference-section" data-testid="apply-reference-list">
+              <p className="apply-reference-section-title">Also fill these states</p>
+              <div className="apply-reference-list">
+                {candidates.map((candidate) => (
+                  <label
+                    key={candidate.tag}
+                    className={`apply-reference-row${candidate.hasImage ? ' apply-reference-row-occupied' : ''}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selected.has(candidate.tag)}
+                      onChange={() => toggle(candidate.tag)}
+                      data-testid={`apply-reference-check-${candidate.tag}`}
+                    />
+                    <span className="apply-reference-row-label">{candidate.label}</span>
+                    {candidate.hasImage ? (
+                      <span className="apply-reference-row-note">has image — replaces it</span>
+                    ) : null}
+                  </label>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {candidates.length > 0 ? (
           <div className="apply-reference-bulk">
             <button
               type="button"
@@ -167,6 +222,7 @@ export function ApplyReferenceToStatesModal({
               data-testid="apply-reference-clear"
             >Clear</button>
           </div>
+          ) : null}
 
           {/* The modal closes the moment either answer is given, so say where
               the work goes — otherwise a dismissed dialog and a card that has
@@ -180,7 +236,8 @@ export function ApplyReferenceToStatesModal({
         <div className="edit-media-modal-footer">
           <span className="edit-media-reference-submit-summary">
             <Check size={13} />
-            {selected.size} of {candidates.length} selected
+            {selected.size + selectedAges.size} selected
+            {selectedAges.size > 0 ? ` · ${selectedAges.size} age base${selectedAges.size === 1 ? '' : 's'}` : ''}
             {/* Replacement is the one outcome worth naming before the click:
                 it is the only irreversible-looking part, and the superseded
                 file being versioned aside is not visible from here. */}
@@ -197,10 +254,15 @@ export function ApplyReferenceToStatesModal({
             type="button"
             ref={applyRef}
             className="edit-media-modal-apply"
-            onClick={() => onApply(Array.from(selected))}
-            disabled={selected.size === 0}
+            onClick={() =>
+              onApply({
+                stateTags: Array.from(selected),
+                ageBaseIds: Array.from(selectedAges),
+              })
+            }
+            disabled={applyDisabled}
             data-testid="apply-reference-apply"
-          >{`Apply to ${selected.size}`}</button>
+          >{applyDisabled ? 'Apply' : `Apply to ${selected.size + selectedAges.size}`}</button>
         </div>
       </div>
     </div>

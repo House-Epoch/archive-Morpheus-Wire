@@ -22943,6 +22943,28 @@ button.outline-section-item {
   color: var(--text-primary);
   font-weight: 500;
 }
+.apply-reference-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.apply-reference-section-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-secondary, #9bb0c0);
+}
+
+.apply-reference-section-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary, #9bb0c0);
+}
+
 .apply-reference-list {
   display: flex;
   flex-direction: column;
