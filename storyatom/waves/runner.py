@@ -1305,7 +1305,9 @@ class WaveRunner:
             "## SHOT TOUR — camera path, read this first",
             "  order  id  place  view  shot  angle  motion_phase  | who the rectangle names",
             "  A change of view is a camera move. A change of shot is a crop. "
-            "Bodies stay unless a mov_ or the source moved them.",
+            "Bodies stay unless a mov_ or the source moved them. "
+            "The wrap line under each shot is what that view actually faces — "
+            "ground the visible story in that slice, do not invent a generic room.",
         ]
         for index, frame in enumerate(frames, start=1):
             fields = getattr(frame, "fields", None) or {}
@@ -1314,14 +1316,16 @@ class WaveRunner:
                 who = subjects
             else:
                 who = ", ".join(str(item) for item in subjects) or "—"
+            place = str(fields.get("location") or "—")
+            view = str(fields.get("view") or "—")
             lines.append(
                 "  "
                 + "  ".join(
                     [
                         str(index),
                         str(getattr(frame, "cid", "") or "—"),
-                        str(fields.get("location") or "—"),
-                        str(fields.get("view") or "—"),
+                        place,
+                        view,
                         str(fields.get("shot") or "—"),
                         str(fields.get("angle") or "—"),
                         str(fields.get("motion_phase") or "—"),
@@ -1330,8 +1334,52 @@ class WaveRunner:
                     ]
                 )
             )
+            wrap_line = self._wrap_slice_for_view(place, view)
+            if wrap_line:
+                lines.append(f"     wrap: {wrap_line}")
         lines.append("")
         return lines
+
+    def _wrap_slice_for_view(self, place: str, view: str) -> str:
+        """The wrap prose this view faces — the environment in front of the lens.
+
+        Blocking has to *see* the whole room so what it writes about this crop
+        is that room, not a generic interior. The tour carries the facing slice
+        next to the shot so the agent does not have to hunt the working set.
+        Missing place, missing wrap, or a token the place does not declare
+        returns empty — nothing is invented to fill the line.
+        """
+        token = (view or "").strip().lower()
+        if token.startswith("orb_"):
+            family, degrees = "orbital", token[4:]
+        elif token.startswith("rad_"):
+            family, degrees = "radial", token[4:]
+        else:
+            return ""
+        cid = (place or "").strip()
+        if not cid or cid == "—":
+            return ""
+        scope = getattr(getattr(self, "policy", None), "scope", None)
+        scope_name = getattr(scope, "name", None)
+        node = None
+        if scope_name:
+            node = self.store.node(cid, scope=scope_name)
+        if node is None:
+            node = self.store.node(cid)
+        if node is None:
+            return ""
+        wrap = (getattr(node, "fields", None) or {}).get(family)
+        if isinstance(wrap, str):
+            try:
+                wrap = json.loads(wrap)
+            except json.JSONDecodeError:
+                return ""
+        if not isinstance(wrap, dict):
+            return ""
+        prose = wrap.get(degrees) or wrap.get(degrees.zfill(3))
+        if not prose:
+            return ""
+        return f"{family} {degrees} — {prose}"
 
     def _video_prompt_frame_lines(self, frames: list[Any]) -> list[str]:
         """Wave 9: container frames with atmosphere/sound still on them.

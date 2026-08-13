@@ -19,7 +19,7 @@ Wave 7. Fan-out — one call per chunk, in parallel with the other three lenses 
 >
 > The reason is not taste. The audit was not decidable from what a frame records, and the run proves it was never being done.
 >
-> The descriptive job is not captioning. Frames are blind pictures. This lens is the solver: declared shots are the camera path, `mov_.from`/`to` is the body path, the wrap is the room. Sample both paths at each frame. Re-emit `view`. Keep scene company on the mark when they leave the rectangle. `screen-left`/`screen-right` name this picture only.
+> The descriptive job is not captioning. Frames are blind pictures. This lens is the solver: declared shots are the camera path, `mov_.from`/`to` is the body path, the wrap is the room. **See the whole environment** so what this camera sees is grounded — the true cut of a true room. **Write only who this camera sees** — frame level is the camera's truth, not the roster. `screen-left`/`screen-right` name this picture only. You reason with the whole chunk; you write as if each picture is the only one that will be read. No *as before*. No off-screen company in the prose. No generic door when the wrap named this one.
 
 ## Why the job changed
 
@@ -177,8 +177,10 @@ Waves 5 and 6 run on **DeepSeek V4** because they elaborate a supplied list unde
 | **Choosing a bearing the place does not declare** | `rad_180` is a well-formed string for a place with no radial wrap and resolves to prose about nothing without erroring. 24 frames did exactly this |
 | **Describing the deed instead of the geometry** | The line against [[movement_action_agent]]. The deed is a `mov_`; the arrangement at the instant sampled is this lens |
 | **Enforcing geometry across a trailer's seams** | A body standing elsewhere after a movement seam is the edit |
-| **Captioning the rectangle** | Only `subjects[]` get a mark; off-screen company vanishes and the next reverse re-invents them |
+| **Writing presence instead of visibility** | Staging the person the lens cannot see. Frame level is the camera's truth |
 | **Treating a cut as a walk** | A `view` change moves the body with the camera. The body stays; the camera moved |
+| **Writing the delta** | `as before` / `unchanged` on a **visible** body. Honest inside the chunk, empty downstream — each frame/panel prompt is stateless |
+| **Reuse below 75%, or the wrong earlier frame** | Piggyback is only the **nearest earlier** frame that still is this picture (last known moment). A first-match or a later id is a miss |
 
 ## Open
 
