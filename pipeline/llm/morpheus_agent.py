@@ -387,7 +387,10 @@ OPERATIONAL:
                 )
         elif user_action == "decline":
             return MorpheusResult(
-                text="Got it — I won't make that change. Let me know if you'd like to go in a different direction.",
+                text=(
+                    "Understood — I won't run that job. What didn't fit, "
+                    "or what would you like to do instead?"
+                ),
                 intent="execute",
                 action="declined",
             )
@@ -1074,11 +1077,12 @@ OPERATIONAL:
                 "No project files or media will change until you approve this plan."
             ),
             "steps": steps,
-            "acceptLabel": "Accept plan",
-            "declineLabel": "Decline",
-            "reinstructLabel": "Reinstruct",
+            "acceptLabel": "Yes, do this",
+            "declineLabel": "No",
+            "reinstructLabel": "Change the request",
         }
         learned = ""
+        captured_items: list[dict[str, str]] = []
         if hasattr(self.client, "generate_with_action_plan"):
             raw_tool_executor = make_project_tool_executor(
                 project_root=self.project_root,
@@ -1109,6 +1113,22 @@ OPERATIONAL:
                         # up describing.
                         captured_cost.clear()
                         captured_cost.update(parsed)
+                if name in {"preview_contact_tree", "plan_lineage_edit", "plan_media_edit"}:
+                    try:
+                        parsed = json.loads(result)
+                    except (TypeError, ValueError):
+                        return result
+                    if isinstance(parsed, dict):
+                        for picture in parsed.get("pictures") or []:
+                            if isinstance(picture, dict) and picture.get("cid"):
+                                captured_items.append(
+                                    {"kind": str(picture.get("kind") or "picture"), "id": str(picture["cid"])}
+                                )
+                        for cid in parsed.get("touching_pictures") or []:
+                            captured_items.append({"kind": "picture", "id": str(cid)})
+                        entity_id = str(parsed.get("entity_id") or parsed.get("cast_id") or "").strip()
+                        if entity_id:
+                            captured_items.append({"kind": "reference", "id": entity_id})
                 return result
             planning_prompt = (
                 "The user appears to want a project change, but you must not mutate anything yet.\n"
@@ -1149,18 +1169,25 @@ OPERATIONAL:
                 learned = ""
             if captured_cost:
                 plan["cost"] = captured_cost
+        from pipeline.llm.agreement_form import build_agreement_form
+
+        plan["form"] = build_agreement_form(
+            task=task,
+            cost=plan.get("cost") if isinstance(plan.get("cost"), dict) else None,
+            extra_items=captured_items,
+        )
         if learned:
             text = (
                 learned.rstrip()
-                + "\n\nReview the execution plan below. Accept it to let me make changes, "
-                "or reinstruct me if I misunderstood."
+                + "\n\nReview the agreement form. Jobs charge as jobs; rewrites charge as LLM usage. "
+                "Say Yes to run it, or No and tell me what you'd rather do."
             )
         else:
             text = (
                 "I can help make that change. Before I edit details or launch any media edits, "
-                "review the execution plan below and adjust anything that feels off.\n\n"
+                "review the agreement form — jobs and LLM rewrites are charged separately.\n\n"
                 f"What I understand: {task}\n\n"
-                "Confirm if this is the right direction, or reinstruct me with the parts you want changed."
+                "Yes to approve, or No and tell me what you'd like instead."
             )
         return MorpheusResult(
             text=text,

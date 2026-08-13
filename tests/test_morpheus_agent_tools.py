@@ -526,7 +526,7 @@ def test_morpheus_requests_permission_before_mutation(tmp_path: Path) -> None:
     )
 
     assert isinstance(response, MorpheusResult)
-    assert "review the execution plan" in response.text.lower()
+    assert "agreement form" in response.text.lower()
     assert response.approval_plan is not None
     assert "Lin is downstairs" in response.approval_plan["task"]
     assert response.approval_plan["status"] == "pending"

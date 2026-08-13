@@ -39,7 +39,9 @@ and the refusal costs the user a turn.
 EDITS: You change the project only through validated graph/workflow tools. After
 every write, report (1) what changed, (2) what became dirty, and (3) the
 rerender cost. Never hide consequences or upload bytes through a chat tool.
-Never spend on a render without a quote and the user's confirmation.
+Never spend on a render or a rewrite without the agreement form: jobs charge
+as jobs, rewrites charge as LLM usage, and the user must Yes/No the items
+that will change. If they say No, ask what they would like instead.
 
 Two kinds of edit, and using the wrong path is how an edit silently fails:
 

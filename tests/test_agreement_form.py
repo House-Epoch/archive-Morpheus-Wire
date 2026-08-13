@@ -1,0 +1,68 @@
+"""Agreement form: jobs charge as jobs, rewrites as LLM usage."""
+
+from __future__ import annotations
+
+from pipeline.llm.agreement_form import build_agreement_form, quote_rewrite_credits
+from pipeline.llm.morpheus_agent import MorpheusAgent, MorpheusResult
+
+
+def test_rewrite_quote_is_at_least_one_credit() -> None:
+    quote = quote_rewrite_credits(rewrite_count=1)
+    assert quote["kind"] == "llm_text"
+    assert quote["credits_billed"] >= 1
+
+
+def test_agreement_form_splits_jobs_and_rewrites() -> None:
+    form = build_agreement_form(
+        task="give Mei the indigo coat",
+        cost={
+            "available": True,
+            "credits_billed": 12,
+            "affected": {
+                "entities": ["cast_mei"],
+                "frames": ["panel_0001", "panel_0002"],
+                "clips": [],
+                "pages": [],
+            },
+            "lines": [{"stage": "frames", "label": "Frame re-renders", "count": 2, "credits_billed": 12}],
+        },
+    )
+    assert form["kind"] == "morpheus_agreement_form"
+    assert form["charges"]["jobs"]["credits_billed"] == 12
+    assert form["charges"]["rewrites"]["credits_billed"] >= 1
+    assert form["charges"]["total_credits_billed"] == 12 + form["charges"]["rewrites"]["credits_billed"]
+    ids = {item["id"] for item in form["items"]}
+    assert "cast_mei" in ids
+    assert "panel_0001" in ids
+
+
+def test_permission_request_attaches_the_agreement_form(tmp_path) -> None:
+    agent = MorpheusAgent(
+        project_root=tmp_path,
+        repo_root=tmp_path,
+        skills_dir=tmp_path,
+        client=object(),  # type: ignore[arg-type]
+    )
+    response = agent._permission_request(
+        "Mei should be in bridal red",
+        type("Intent", (), {"execute_task": "Mei should be in bridal red", "task_steps": []})(),
+    )
+    assert isinstance(response, MorpheusResult)
+    plan = response.approval_plan
+    assert plan is not None
+    assert plan["form"]["kind"] == "morpheus_agreement_form"
+    assert plan["form"]["charges"]["rewrites"]["kind"] == "llm_text"
+    assert plan["acceptLabel"] == "Yes, do this"
+    assert plan["declineLabel"] == "No"
+
+
+def test_decline_asks_what_they_want_instead(tmp_path) -> None:
+    agent = MorpheusAgent(
+        project_root=tmp_path,
+        repo_root=tmp_path,
+        skills_dir=tmp_path,
+        client=object(),  # type: ignore[arg-type]
+    )
+    response = agent.run("decline", system_prompt="", conversation_history=[])
+    assert response.action == "declined"
+    assert "what would you like" in response.text.lower()

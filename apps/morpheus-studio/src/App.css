@@ -14530,6 +14530,125 @@ button.outline-section-item {
   background: rgba(101, 211, 255, 0.1);
 }
 
+.morpheus-agreement-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.morpheus-agreement-modal {
+  width: min(100%, 480px);
+  max-height: min(88vh, 720px);
+  overflow: auto;
+  padding: 16px 16px 14px;
+  border: 1px solid rgba(245, 177, 71, 0.4);
+  border-radius: 10px;
+  background: var(--surface-elevated, #1a1a1c);
+  color: var(--text-primary);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+}
+
+.morpheus-agreement-charges {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.morpheus-agreement-charge {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.18);
+  font-size: 12px;
+}
+
+.morpheus-agreement-charge.is-total {
+  border-color: rgba(120, 190, 255, 0.28);
+  background: rgba(70, 140, 220, 0.12);
+  font-weight: 600;
+}
+
+.morpheus-agreement-charge-label {
+  color: var(--text-secondary);
+}
+
+.morpheus-agreement-expand {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  padding: 8px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.morpheus-agreement-expand svg {
+  transition: transform 120ms ease;
+}
+
+.morpheus-agreement-expand svg.is-open {
+  transform: rotate(180deg);
+}
+
+.morpheus-agreement-detail,
+.morpheus-agreement-items ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.morpheus-agreement-item-group + .morpheus-agreement-item-group {
+  margin-top: 8px;
+}
+
+.morpheus-agreement-item-kind {
+  margin-bottom: 2px;
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.morpheus-agreement-why {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.morpheus-agreement-why label {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.morpheus-agreement-why textarea {
+  width: 100%;
+  min-height: 72px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.22);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  resize: vertical;
+}
+
 .chat-bubble {
   max-width: min(86%, 460px);
   display: flex;

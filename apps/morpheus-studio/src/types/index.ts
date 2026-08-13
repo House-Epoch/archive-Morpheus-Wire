@@ -696,6 +696,40 @@ export interface AgentApprovalPlan {
    * card then says so rather than implying the edit is free.
    */
   cost?: AgentEditCost;
+  /** Jobs vs LLM-rewrite split + expandable items. */
+  form?: AgentAgreementForm;
+}
+
+export interface AgentAgreementItem {
+  kind: string;
+  id: string;
+}
+
+export interface AgentAgreementCharge {
+  kind?: string;
+  label: string;
+  count?: number;
+  credits_billed?: number;
+  note?: string;
+  lines?: Array<{
+    stage?: string;
+    label?: string;
+    count?: number;
+    credits_billed?: number;
+  }>;
+}
+
+export interface AgentAgreementForm {
+  kind?: 'morpheus_agreement_form' | string;
+  title?: string;
+  agreement?: string;
+  task?: string;
+  items?: AgentAgreementItem[];
+  charges?: {
+    jobs?: AgentAgreementCharge;
+    rewrites?: AgentAgreementCharge;
+    total_credits_billed?: number;
+  };
 }
 
 export interface AgentEditCost {
