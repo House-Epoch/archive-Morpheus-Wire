@@ -34,12 +34,10 @@ def _parents(row: dict[str, Any]) -> list[str]:
 _GENERATED_DETAIL_KEYS = (
     "name",
     "label",
-    "description",
     "appearance",
     "physical_description",
     "wardrobe",
     "condition",
-    "state",
     "color",
     "build",
     "face",
@@ -48,7 +46,7 @@ _GENERATED_DETAIL_KEYS = (
 )
 # After an operator upload, only age and garments may still be written.
 _UPLOADED_AGE_KEYS = ("name", "label", "stage", "years")
-_UPLOADED_WARDROBE_KEYS = ("wardrobe", "condition", "appearance")
+_UPLOADED_WARDROBE_KEYS = ("wardrobe", "condition")
 
 
 def _row_is_uploaded(sa: StoryAtomGraph, row: dict[str, Any], role: str) -> bool:
@@ -61,10 +59,36 @@ def _row_is_uploaded(sa: StoryAtomGraph, row: dict[str, Any], role: str) -> bool
     return _text(record.get("source")) == "user_uploaded" or bool(record.get("user_uploaded"))
 
 
+_WARDROBE_GARMENT_KEYS = (
+    "headware",
+    "headwear",
+    "top",
+    "bottoms",
+    "footware",
+    "footwear",
+)
+
+
+def _wardrobe_line(value: Any) -> str:
+    if isinstance(value, dict):
+        worn = ", ".join(
+            f"{key}: {value[key]}"
+            for key in _WARDROBE_GARMENT_KEYS
+            if str(value.get(key) or "").strip()
+        )
+        return worn
+    return str(value or "").strip()
+
+
 def _detail_lines(row: dict[str, Any], keys: tuple[str, ...]) -> list[str]:
     lines: list[str] = []
     for key in keys:
         value = row.get(key)
+        if key == "wardrobe":
+            worn = _wardrobe_line(value)
+            if worn:
+                lines.append(f"wardrobe: {worn}")
+            continue
         if value not in (None, "", [], {}):
             lines.append(f"{key.replace('_', ' ')}: {value}")
     return lines

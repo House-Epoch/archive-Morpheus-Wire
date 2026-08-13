@@ -339,16 +339,16 @@ def test_uploaded_cast_prompt_leads_with_the_onboarding_prefix() -> None:
 
 
 def test_uploaded_cast_prompt_keeps_authored_state_content() -> None:
-    # An upload drops PHYSICAL descriptors, never the state's own content: the
-    # wardrobe, what happened to the subject, and why. Dropping these shipped
-    # the same clean studio plate for every state a cast had.
+    # An upload drops PHYSICAL descriptors, never the garments or surface wear.
+    # Cause / scene-action used to sneak a location into the plate.
     prompt = _uploaded_cast_runtime()._cast_prompt(
         _stub_cast(), _storm_state(), kind="state", user_reference=True
     )
     assert "rain coat" in prompt
     assert "soaked through, mud to the hem" in prompt
-    assert "fleeing the flooded quarter" in prompt
-    assert "after the levee breaks" in prompt
+    # Cause / scene-action used to sneak a location into a studio plate.
+    assert "fleeing the flooded quarter" not in prompt
+    assert "after the levee breaks" not in prompt
 
 
 def test_uploaded_cast_prompt_still_omits_physical_descriptors() -> None:

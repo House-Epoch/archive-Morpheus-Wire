@@ -1477,9 +1477,24 @@ class EnsembleMediaRuntime:
         return report
 
     # Northstar cast_reference_handler base preset (Morpheuswire.io.md).
+    # Live copy lives in agent_prompts/shared/R_templates/ref_cast.md — this
+    # string is only the fallback if that file cannot be read.
     _CAST_BASE_PRESET = (
         "White gray gradient background fullbody image of this character in "
         "safe undergarments, neutral pose"
+    )
+    _CAST_STATE_PRESET = (
+        "Character state reference conditioned on the base composite. "
+        "Neutral pose, full body, plain background. Must read clearly at small sizes."
+    )
+    _REF_CAST_TEMPLATE = "shared/R_templates/ref_cast.md"
+    _WARDROBE_GARMENT_KEYS = (
+        "headware",
+        "headwear",
+        "top",
+        "bottoms",
+        "footware",
+        "footwear",
     )
 
     # An operator-uploaded reference is the identity source of truth, so every
@@ -1677,6 +1692,48 @@ class EnsembleMediaRuntime:
         best_key = max(counts.items(), key=lambda item: (item[1], item[0]))[0]
         return by_key.get(best_key, states[0])
 
+    def _ref_cast_section(self, heading: str) -> str:
+        """The live R-REF-CAST preset block, or empty if the file is missing."""
+        try:
+            text = read_prompt_module(self._REF_CAST_TEMPLATE)
+        except Exception:  # noqa: BLE001 — fall back to the hardcoded preset
+            return ""
+        for chunk in text.split("## "):
+            first, _, rest = chunk.partition("\n")
+            if heading.lower() in first.lower():
+                return rest.strip()
+        return ""
+
+    def _ref_cast_preset_line(self, heading: str, fallback: str, style: str) -> str:
+        """First sentence of a ref_cast.md section, style already leading."""
+        body = self._ref_cast_section(heading)
+        line = ""
+        for raw in body.splitlines():
+            token = raw.strip()
+            if not token or token.startswith("#"):
+                continue
+            line = token
+            break
+        line = (line or fallback).replace("{style_token_qualities}", style).strip()
+        if line.lower().startswith("style:"):
+            line = line.split(":", 1)[1].strip()
+        # The runtime already leads with the media-style prefix. A trailing
+        # "Style: {token}" on the preset would state the envelope twice.
+        if ". Style:" in line:
+            line = line.split(". Style:", 1)[0].strip()
+        return line.rstrip(".")
+
+    def _wardrobe_garments(self, wardrobe: Any) -> str:
+        """Clothes only. `register` is dress-occasion / wave-1, not a garment."""
+        raw = dict(wardrobe or {}) if isinstance(wardrobe, dict) else {}
+        garments = {
+            key: value
+            for key, value in raw.items()
+            if str(key).strip().lower() in self._WARDROBE_GARMENT_KEYS
+            and str(value or "").strip()
+        }
+        return _fields_line(garments)
+
     def _cast_prompt(
         self,
         cast: Any,
@@ -1721,7 +1778,9 @@ class EnsembleMediaRuntime:
                 "White gray gradient background fullbody image of this character, "
                 "neutral pose"
                 if is_extra
-                else self._CAST_BASE_PRESET
+                else self._ref_cast_preset_line(
+                    "base_cast_build", self._CAST_BASE_PRESET, style
+                )
             )
             lines = [
                 f"{style} {preset}.",
@@ -1735,15 +1794,16 @@ class EnsembleMediaRuntime:
             # authored body description already carries the world.
             if is_extra:
                 lines.append(
-                    "Single subject, head-to-toe, front three-quarter view, even lighting. "
+                    "Single subject, one image, head-to-toe, front three-quarter view, even lighting. "
                     "Render the authored appearance including dress. "
-                    "Must read clearly at small sizes."
+                    "Not a grid, not a contact sheet, not a scene. Must read clearly at small sizes."
                 )
             else:
                 lines.append(
                     "Identity pass only: no authored wardrobe state, costume variant, "
                     "injury, dirt, wetness, blood, carried prop, held object, or scene action. "
-                    "Single subject, head-to-toe, front three-quarter view, even lighting. "
+                    "Single subject, one image, head-to-toe, front three-quarter view, even lighting. "
+                    "Not a grid, not a contact sheet, not a location. "
                     "Must read clearly at small sizes."
                 )
             return "\n".join(lines)
@@ -1783,10 +1843,20 @@ class EnsembleMediaRuntime:
             return "\n".join(lines)
 
         # State build — wardrobe/look, conditioned on the age plate.
-        wardrobe = _fields_line(dict(state.wardrobe)) if state is not None else ""
+        # R-REF-CAST: clothes + surface deltas only. Cause/trigger names a
+        # place ("runs to flower shop") and that used to stage a location
+        # into a studio plate. Wave-1 register/era never belong here.
+        preset = self._ref_cast_preset_line(
+            "state build", self._CAST_STATE_PRESET, style
+        )
+        wardrobe = (
+            self._wardrobe_garments(getattr(state, "wardrobe", None))
+            if state is not None
+            else ""
+        )
         lines = [
-            f"{style} Character state reference conditioned on the age identity plate.",
-            f"Subject: {subject}. Preserve identity and age from the provided age reference image.",
+            f"{style} {preset}.",
+            f"Subject: {subject}. Preserve identity and age from image_input[0] — one reference image only.",
         ]
         if species_line:
             lines.append(species_line)
@@ -1796,39 +1866,18 @@ class EnsembleMediaRuntime:
                 lines.append(f"Age period: {age_label}.")
         if state is not None:
             label = str(getattr(state, "label", "") or state.state_id).strip()
-            age_id = str(getattr(state, "age_id", "") or "").strip()
-            if age_id:
-                lines.append(f"Age pin: {age_id}.")
             if wardrobe:
                 lines.append(f'Wardrobe state "{label}": {wardrobe}.')
             appearance = str(getattr(state, "appearance_delta", "") or "").strip()
             if appearance:
-                lines.append(f"Physiological / appearance delta: {appearance}.")
-            description = str(getattr(state, "description", "") or "").strip()
-            if description:
-                # Authored narrative prose, and it embeds physical facts as
-                # sentences ("her loose waves catching the pool light"). When an
-                # agent edit changes identity, structured fields follow it and
-                # this prose cannot — it is multi-fact narrative, so
-                # substituting a phrase inside it is both brittle and wrong.
-                #
-                # It stays, because it carries situation the structured fields
-                # do not, but it is explicitly demoted below identity. Without
-                # this the prompt asserted two hairstyles and let the renderer
-                # choose.
-                lines.append(f"State description (situational): {description}.")
-                lines.append(
-                    "Where that description conflicts with the identity and age "
-                    "references above on any physical trait — hair, eyes, skin, "
-                    "build — the references win; treat the description as scene "
-                    "context only."
-                )
-            trigger = str(getattr(state, "trigger", "") or "").strip()
-            if trigger:
-                lines.append(f"State trigger: {trigger}.")
+                lines.append(f"Surface / appearance delta: {appearance}.")
+            # Condition is garment/surface wear. Cause/trigger is a story
+            # event and routinely smuggles a location — leave it out.
         lines.append(
-            "Neutral pose, full body, front three-quarter view, even lighting, "
-            "plain neutral background. Must read clearly at small sizes."
+            "One still of one subject. Neutral pose, full body, front three-quarter "
+            "view, even lighting, plain gradient grey background. "
+            "Not a grid, not a contact sheet, not a scene, not a location. "
+            "Must read clearly at small sizes."
         )
         return "\n".join(lines)
 
@@ -1945,24 +1994,16 @@ class EnsembleMediaRuntime:
             label = str(
                 getattr(state, "label", "") or getattr(state, "state_id", "") or ""
             ).strip()
-            wardrobe = _fields_line(dict(getattr(state, "wardrobe", None) or {}))
+            wardrobe = self._wardrobe_garments(getattr(state, "wardrobe", None))
             state_lines: list[str] = []
             if wardrobe:
                 state_lines.append(f'Wardrobe state "{label}": {wardrobe}.')
                 state_lines.append(self._USER_REFERENCE_WARDROBE_GUARD)
-            # Authored state CONTENT. These are what happened to the subject,
-            # not a description of the subject, so an upload keeps them: without
-            # them every state of an uploaded cast rendered as the same clean
-            # studio plate in a different outfit.
+            # Surface wear only. Cause/trigger and situational description
+            # name places and actions; they turn a studio plate into a scene.
             appearance = str(getattr(state, "appearance_delta", "") or "").strip()
             if appearance:
                 state_lines.append(f"Condition / appearance delta: {appearance}.")
-            description = str(getattr(state, "description", "") or "").strip()
-            if description:
-                state_lines.append(f"State description: {description}.")
-            trigger = str(getattr(state, "trigger", "") or "").strip()
-            if trigger:
-                state_lines.append(f"State trigger: {trigger}.")
             if state_lines:
                 lines.extend(state_lines)
                 lines.append(self._USER_REFERENCE_STATE_GUARD)
