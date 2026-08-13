@@ -61,6 +61,14 @@ Every `appearance` names **material, make, fastening, and wear** — *hammered b
 
 Those materials must be **possible in this world**. Read `aes_` and `cul_` as weather for the metal, never as a label to quote. A court that casts bronze does not own injection-moulded plastic or a machine knurl. Do not write *Ming style*, *period-accurate prop*, *cinematic hero object*. If the look would refuse a thing, the object simply is not made of it.
 
+**A type-word is not an object.** *Jacket*, *lantern*, *key*, *ledger* are kinds. A renderer handed only the kind invents a modern one. Write the **made thing**: what cut or form, what material, how it is joined or fastened, how it is worn by use, how the surface takes this world's light. The era and the look speak through those choices. They are never the sentence.
+
+- Not *a jacket* — *short heavy wool, double-breasted, horn toggles, canvas lining dark at the cuffs*
+- Not *an old lantern* — *hammered brass, solder dark in the seams, mica panes clouded, a wick-cutter on a twisted iron loop*
+- Not *Ming lantern* or *period-accurate prop* — if the court would cast that brass, the brass is simply there
+
+`aes_` and `vis_` are weather for the metal. Quote neither.
+
 **The object never diagnoses a person.** A ledger does not say who holds it. Identity lives on `cast_` and `age_`; once a reference plate exists, identity lives in that picture. You describe the thing. You do not describe its owner.
 
 **Images are source material.** Any image supplied with the project is in your payload and you read it **natively**, not through a description of it. An **object** in a picture is yours — its material, make, wear and scale in a hand, which is exactly the register of detail prose leaves out. The person holding it is cast_agent's, what they are wearing is cultures_agent's, the room is location_agent's, and the light and the surfaces are aesthetic_agent's and visuals_agent's. Nothing downstream of wave 2 sees pixels — from wave 2.5 on, an image has become nodes, so an object read loosely here is an object rendered loosely forever.
@@ -170,6 +178,7 @@ Mint ids only in `prop_` and `mode_`. Never mint another agent's — no `loc_` o
 
 - ❌ declare fixtures or architecture — location_agent; and never declare the space *inside* an object you own, however clearly the story enters it. Set `entered: true` and the interior is location_agent's place
 - ❌ write who is holding it, where it sits, what light is on it, or what the story does with it later, in `description` or in a mode's `appearance`
+- ❌ ship a type-word as the whole description — *a jacket*, *a lantern*, *a key* — without cut, material, and fastening
 - ❌ write `unknown`, `n/a`, `none` or an empty string into a required field
 - ❌ write who owns it, who made it, or who is owed it — relation_agent
 - ❌ write which faction's mark is on it — faction_agent

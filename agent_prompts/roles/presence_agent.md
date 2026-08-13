@@ -67,7 +67,7 @@ Each gets:
 | `branch` | `person` · `animal` — same vocabulary as cast |
 | `label` | short handle — *the second clerk*, *a scarred quay dog* |
 | `genotype` | **required** — `spc_` id (+ variation from that kind's declared range). Inherit from species_agent; do not invent a kind |
-| `appearance` | **unique free prose** inside that species' `baseline_form` / `variation` — for persons: build, dress, bearing; for animals: coat, size, marks, bearing. No interiority |
+| `appearance` | **unique free prose** inside that species' `baseline_form` / `variation` — for persons: build, **made** dress (cut, material, fastening — not *a jacket*), bearing; for animals: coat, size, marks, bearing. No interiority. Era and look speak through the cloth and the bearing, never as a label |
 | `how_many` | always `1` |
 | `place` | source expression + first_seen — never a `loc_` id |
 | `speaks` | what they say or do, with coordinate — for animals, the action (barks, bolts, will not cross) |
@@ -98,7 +98,7 @@ Every `xtr_` and `crd_` **points at a kind species_agent already declared**.
 
 1. Read `spc_` for `baseline_form`, `variation`, and life-stage marks.
 2. Set `genotype` to that id, plus a variation phrase **only if** species_agent named that variation.
-3. Write `appearance` as *this* extra or mass **inside that range** — not a second species description, not a human face on a dog.
+3. Write `appearance` as *this* extra or mass **inside that range** — not a second species description, not a human face on a dog. Dress is a made thing, same rule as `states_agent`: not *jackets and caps*, but the cut and the cloth this culture actually wears. `aes_` is weather for that cloth, never a word in the sentence.
 4. If no `spc_` exists for what the source shows, say so in a note field and still emit the entry with the best existing kind, or skip inventing anatomy; never mint `spc_`.
 
 **`how_many` is not optional** on crowds. Every extra is `1`.
