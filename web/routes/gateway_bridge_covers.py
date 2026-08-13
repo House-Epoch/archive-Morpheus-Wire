@@ -28,6 +28,20 @@ class GatewayBridgeCoverDependencies:
     touch_user_project_row: Callable[..., Awaitable[None]]
     now_utc: Callable[[], datetime]
     gateway_log: Callable[..., None]
+    # Tests set True so regenerate finishes before the HTTP handler returns.
+    # Production returns 202 the moment the job is queued.
+    run_directory_jobs_inline: bool = False
+    schedule_background: Callable[[Awaitable[Any]], Any] | None = None
+
+
+_COVER_JOBS: set[asyncio.Task[Any]] = set()
+
+
+def _schedule_cover_job(coro: Awaitable[Any]) -> asyncio.Task[Any]:
+    task = asyncio.create_task(coro)
+    _COVER_JOBS.add(task)
+    task.add_done_callback(_COVER_JOBS.discard)
+    return task
 
 
 COVER_REDIRECT_CACHE_CONTROL = "private, max-age=3300"
@@ -466,13 +480,19 @@ async def touch_bridge_project_cover_row(
     image_url: str,
     *,
     cover_summary: str | None = None,
+    cover_generation_status: str | None = None,
     deps: GatewayBridgeCoverDependencies,
     event_name: str,
 ) -> None:
     try:
         kwargs: dict[str, Any] = {"cover_image_url": image_url}
+        summary: dict[str, Any] = {}
         if cover_summary is not None:
-            kwargs["manifest_summary"] = {"coverSummary": cover_summary}
+            summary["coverSummary"] = cover_summary
+        if cover_generation_status:
+            summary["coverGenerationStatus"] = cover_generation_status
+        if summary:
+            kwargs["manifest_summary"] = summary
         await deps.touch_user_project_row(
             owner_user_id,
             project_id,
@@ -679,33 +699,14 @@ async def bridge_upload_project_cover(
     return response
 
 
-async def bridge_regenerate_project_cover(
+async def _finish_project_cover_regenerate(
+    owner_user_id: str,
     project_id: str,
-    request: Request,
+    project_dir: Path,
     *,
     deps: GatewayBridgeCoverDependencies,
 ) -> dict[str, Any]:
-    user = await deps.require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
-
-    # Cover art is built FROM the project's reference media -- the poster prompt
-    # feeds on approved cast states, location plates and props (see
-    # pipeline/project_cover.project_cover_reference_image_paths). Before
-    # references render there is nothing to compose from, so a "regenerate"
-    # could only ever produce the generic fallback poster and would bill the
-    # user for it. Refuse with a reason the studio can show verbatim instead of
-    # silently handing back the same placeholder.
-    if not bridge_cover_heal_allowed(project_dir, deps=deps):
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                "Cover art needs your project's reference images. "
-                "Progress the project further to unlock cover generation — "
-                "once entity references finish rendering you can generate a cover."
-            ),
-        )
-
+    """Hydrate project data, pick a random SA narrative, render the poster."""
     result: dict[str, Any] = {}
     fallback_reason = ""
     try:
@@ -739,6 +740,7 @@ async def bridge_regenerate_project_cover(
         project_id,
         str(response["coverImageUrl"]),
         cover_summary=response.get("coverSummary"),
+        cover_generation_status=str(response.get("generationStatus") or status),
         deps=deps,
         event_name="bridge_cover_regenerate_project_row_patch_failed",
     )
@@ -748,8 +750,92 @@ async def bridge_regenerate_project_cover(
         "bridge_cover_regenerated",
         project_id=project_id,
         status=str(response.get("generationStatus") or result.get("generationStatus") or ""),
+        narrative_id=str(result.get("narrativeId") or ""),
     )
     return response
+
+
+async def bridge_regenerate_project_cover(
+    project_id: str,
+    request: Request,
+    *,
+    deps: GatewayBridgeCoverDependencies,
+) -> dict[str, Any]:
+    user = await deps.require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+
+    # Cover art is built FROM the project's reference media -- the poster prompt
+    # feeds on approved cast states, location plates and props (see
+    # pipeline/project_cover.project_cover_reference_image_paths). Before
+    # references render there is nothing to compose from, so a "regenerate"
+    # could only ever produce the generic fallback poster and would bill the
+    # user for it. Refuse with a reason the studio can show verbatim instead of
+    # silently handing back the same placeholder.
+    if not bridge_cover_heal_allowed(project_dir, deps=deps):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Cover art needs your project's reference images. "
+                "Progress the project further to unlock cover generation — "
+                "once entity references finish rendering you can generate a cover."
+            ),
+        )
+
+    existing_meta = deps.read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
+    existing_summary = None
+    if isinstance(existing_meta, dict):
+        existing_summary = str(existing_meta.get("summary") or "").strip() or None
+    existing_url = f"/bridge/projects/{project_id}/cover"
+    cover_file = project_dir / "reports" / "project_cover.png"
+    if cover_file.exists():
+        existing_url = f"{existing_url}?v={cover_file.stat().st_mtime_ns}"
+
+    await touch_bridge_project_cover_row(
+        owner_user_id,
+        project_id,
+        existing_url,
+        cover_summary=existing_summary,
+        cover_generation_status="queued",
+        deps=deps,
+        event_name="bridge_cover_regenerate_queued_row_patch_failed",
+    )
+
+    queued = {
+        "accepted": True,
+        "applied": False,
+        "projectId": project_id,
+        "path": "reports/project_cover.png",
+        "imageUrl": existing_url,
+        "coverImageUrl": existing_url,
+        "coverSummary": existing_summary,
+        "generationStatus": "queued",
+    }
+
+    if deps.run_directory_jobs_inline:
+        finished = await _finish_project_cover_regenerate(
+            owner_user_id,
+            project_id,
+            project_dir,
+            deps=deps,
+        )
+        return {**finished, "accepted": True}
+
+    scheduler = deps.schedule_background or _schedule_cover_job
+    scheduler(
+        _finish_project_cover_regenerate(
+            owner_user_id,
+            project_id,
+            project_dir,
+            deps=deps,
+        )
+    )
+    deps.gateway_log(
+        logging.INFO,
+        "bridge_cover_regenerate_queued",
+        project_id=project_id,
+    )
+    return queued
 
 
 def register_gateway_bridge_cover_routes(
@@ -769,5 +855,9 @@ def register_gateway_bridge_cover_routes(
         return await bridge_upload_project_cover(project_id, request, file, deps=deps_factory())
 
     @app.post("/bridge/projects/{project_id}/cover/regenerate")
-    async def bridge_regenerate_project_cover_route(project_id: str, request: Request) -> dict[str, Any]:
-        return await bridge_regenerate_project_cover(project_id, request, deps=deps_factory())
+    async def bridge_regenerate_project_cover_route(project_id: str, request: Request):
+        from fastapi.responses import JSONResponse
+
+        result = await bridge_regenerate_project_cover(project_id, request, deps=deps_factory())
+        status_code = 202 if result.get("generationStatus") == "queued" else 200
+        return JSONResponse(status_code=status_code, content=result)

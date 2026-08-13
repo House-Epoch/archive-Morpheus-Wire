@@ -13,8 +13,12 @@ from pipeline.project_cover import (
     PROJECT_COVER_REFERENCE_QUOTA,
     ProjectCoverContext,
     build_project_cover_context,
+    build_project_cover_summary,
     ensure_project_cover_art,
+    entities_edged_to_narrative,
     generate_project_cover_art,
+    load_storyatom_cover_narratives,
+    pick_cover_narrative,
     project_cover_entity_candidates,
     project_cover_reference_image_paths,
     project_cover_generation_lock_path,
@@ -1296,6 +1300,176 @@ def test_cover_picks_the_most_frame_appearing_cast_state(tmp_path: Path) -> None
     assert candidate["imagePath"] == "cast/variants/cast_ada_storm.png"
 
 
+def _write_sa_sandbox(project: Path, nodes: list[dict]) -> None:
+    graph_dir = project / "story_atom" / "run1" / "graph"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    (graph_dir / "project_graph.json").write_text(
+        json.dumps({"nodes": nodes}), encoding="utf-8"
+    )
+
+
+def test_cover_edges_use_principals_and_belongs_to_not_coord_ranges() -> None:
+    sa = {
+        "nodes": [
+            {
+                "cid": "nar_the_kept_city",
+                "title": "the kept city",
+                "spine": "The book exists from the first page and is not opened until the last quarter.",
+                "events": [[8, 12], [14, 20]],
+                "principals": ["cast_lana"],
+            },
+            {
+                "cid": "ke_clip_taken",
+                "narratives": ["nar_the_kept_city"],
+                "edges": [{"to": "nar_the_kept_city", "type": "belongs_to"}],
+            },
+            {
+                "cid": "cfl_the_clip",
+                "between": ["cast_lana", "cast_greycoat"],
+                "over": "prop_clip",
+                "edges": [{"to": "nar_the_kept_city", "type": "belongs_to"}],
+            },
+            {
+                "cid": "chr_unrelated",
+                "participants": ["cast_extra", "loc_elsewhere"],
+            },
+        ]
+    }
+
+    edged = entities_edged_to_narrative(sa, "nar_the_kept_city")
+
+    assert "cast_lana" in edged
+    assert "cast_greycoat" in edged
+    assert "prop_clip" in edged
+    assert "cast_extra" not in edged
+    assert "loc_elsewhere" not in edged
+
+
+def test_cover_pick_skips_narratives_with_no_edges() -> None:
+    chosen = pick_cover_narrative(
+        [
+            {"id": "nar_empty", "entity_ids": []},
+            {"id": "nar_kept", "entity_ids": ["cast_lana"]},
+        ],
+        rng=__import__("random").Random(0),
+    )
+    assert chosen is not None
+    assert chosen["id"] == "nar_kept"
+
+
+def test_cover_summary_uses_a_random_narrative_and_its_edged_plates(
+    tmp_path: Path,
+) -> None:
+    project = _cover_project(
+        tmp_path,
+        {
+            "cast": [
+                _cast_with_states("cast_lana", "adult"),
+                _cast_with_states("cast_extra", "idle"),
+            ],
+            "locations": [{"location_id": "loc_city_night_market"}],
+            "props": [{"prop_id": "prop_clip"}],
+        },
+    )
+    _write_sa_sandbox(
+        project,
+        [
+            {
+                "cid": "nar_the_kept_city",
+                "title": "the kept city",
+                "spine": "A child loses the clip; the adult claims the city.",
+                "principals": ["cast_lana"],
+                "events": [[8, 12]],
+            },
+            {
+                "cid": "cfl_the_clip",
+                "between": ["cast_lana", "loc_city_night_market"],
+                "over": "prop_clip",
+                "edges": [{"to": "nar_the_kept_city", "type": "belongs_to"}],
+            },
+        ],
+    )
+    _touch(project, "cast/variants/cast_lana_adult.png")
+    _touch(project, "cast/variants/cast_extra_idle.png")
+    _touch(project, "locations/primary/loc_city_night_market.png")
+    _touch(project, "props/generated/prop_clip.png")
+    (project / "project_manifest.json").write_text(
+        json.dumps({"projectName": "Lana Two Ages Crowd"}), encoding="utf-8"
+    )
+    (project / "source_files").mkdir(exist_ok=True)
+    (project / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"mediaStyle": "new_digital_anime"}), encoding="utf-8"
+    )
+
+    loaded = load_storyatom_cover_narratives(project)
+    assert loaded and loaded[0]["id"] == "nar_the_kept_city"
+    summary = build_project_cover_summary(project, log_warn=lambda *_: None, use_llm=False)
+
+    assert summary["narrativeId"] == "nar_the_kept_city"
+    assert summary["narrativeTitle"] == "the kept city"
+    assert summary["summary"] == "A child loses the clip; the adult claims the city."
+    shipped = {item["entityId"] for item in summary["topEntities"]}
+    assert "cast_lana" in shipped
+    assert "loc_city_night_market" in shipped
+    assert "prop_clip" in shipped
+    assert "cast_extra" not in shipped
+
+
+def test_cover_generation_prompt_is_sa_spine_plus_preset(tmp_path: Path) -> None:
+    spine = "The book exists from the first page and is not opened until the last quarter."
+    project = _cover_project(
+        tmp_path,
+        {"cast": [_cast_with_states("cast_lana", "adult")], "locations": [], "props": []},
+    )
+    _write_sa_sandbox(
+        project,
+        [
+            {
+                "cid": "nar_the_ledger",
+                "title": "the ledger",
+                "spine": spine,
+                "principals": ["cast_lana"],
+            }
+        ],
+    )
+    _touch(project, "cast/variants/cast_lana_adult.png")
+    (project / "project_manifest.json").write_text(
+        json.dumps({"projectName": "The Ledger"}), encoding="utf-8"
+    )
+    (project / "source_files").mkdir(exist_ok=True)
+    (project / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"mediaStyle": "new_digital_anime"}), encoding="utf-8"
+    )
+    seen: list[str] = []
+
+    def fake_stream(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        seen.append(cmd[cmd.index("--prompt") + 1])
+        out = Path(cmd[cmd.index("--out") + 1])
+        out.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (32, 48), (10, 10, 10)).save(out)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    generate_project_cover_art(
+        project,
+        dry_run=False,
+        context=_cover_context(
+            project,
+            fake_stream,
+            summary_builder=lambda path: build_project_cover_summary(
+                path, log_warn=lambda *_: None, use_llm=False
+            ),
+        ),
+        force_regenerate=True,
+    )
+
+    assert seen, "cover did not send a prompt"
+    prompt = seen[0]
+    assert spine in prompt
+    assert "Narrative thread: the ledger" in prompt
+    assert "movie poster like composition" in prompt
+    assert "cast_lana" in prompt or "Lana" in prompt
+
+
 def test_cover_records_the_reference_it_actually_sends(tmp_path: Path) -> None:
     # Two independent random draws — one while ranking, one while collecting
     # paths — meant project_cover_summary.md named a plate the model never saw.
@@ -1307,7 +1481,7 @@ def test_cover_records_the_reference_it_actually_sends(tmp_path: Path) -> None:
         )
         recorded = [item["imagePath"] for item in selected]
         sent = [
-            str(Path(path).relative_to(project))
+            Path(path).relative_to(project).as_posix()
             for path in project_cover_reference_image_paths(project, selected)
         ]
         assert recorded == sent == ["cast/variants/cast_ada_storm.png"]

@@ -103,6 +103,7 @@ export interface Project {
   pipelineJob?: ProjectPipelineJobSummary | null;
   coverImageUrl?: string | null;
   coverSummary?: string | null;
+  coverGenerationStatus?: string | null;
   /** How this project stores story: Story Atom, sealed v5, or empty. */
   storySource?: 'story_atom' | 'legacy_v5' | 'empty' | 'unknown' | string;
   /** True when a sealed v5 snapshot can be taken over by an unbilled SA run. */

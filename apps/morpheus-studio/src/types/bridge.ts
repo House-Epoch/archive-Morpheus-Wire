@@ -22,6 +22,7 @@ export interface BridgeProjectSummary {
   } | null;
   coverImageUrl?: string | null;
   coverSummary?: string | null;
+  coverGenerationStatus?: string | null;
 }
 
 export interface BridgeCreateProjectRequest {

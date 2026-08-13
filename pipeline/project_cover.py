@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import random
 import subprocess
 import sys
 import time
@@ -48,6 +49,18 @@ PROJECT_COVER_REFERENCE_QUOTA: dict[str, int] = {
 # list is wider than the sentence describing it.
 PROJECT_COVER_FOCUS_ENTITIES = 3
 
+# Cover art is one extracted Story Atom narrative (``nar_``), not the whole
+# bible. The plates that ship are the ones that narrative edges — principals,
+# event participants, and any picture that cites the same ``nar_``.
+_COVER_ENTITY_PREFIXES: tuple[str, ...] = (
+    "cast_",
+    "xtr_",
+    "crd_",
+    "loc_",
+    "subloc_",
+    "prop_",
+)
+
 
 @dataclass(frozen=True)
 class ProjectCoverContext:
@@ -89,6 +102,230 @@ def build_project_cover_context(
             log_warn=log_warn,
         ),
     )
+
+
+def _cover_id_list(value: Any) -> list[str]:
+    """Flatten SA id bags (string, dict, list) into machine ids."""
+    if value in (None, "", [], {}):
+        return []
+    if isinstance(value, str):
+        text = value.strip()
+        return [text] if text else []
+    if isinstance(value, dict):
+        raw = value.get("cid") or value.get("id") or value.get("to") or value.get("entity_id")
+        return _cover_id_list(raw)
+    if isinstance(value, (list, tuple, set)):
+        out: list[str] = []
+        for item in value:
+            out.extend(_cover_id_list(item))
+        return out
+    return []
+
+
+def _cover_entity_kind(cid: str) -> str | None:
+    token = str(cid or "").strip()
+    if not token.startswith(_COVER_ENTITY_PREFIXES):
+        return None
+    if token.startswith(("cast_", "xtr_", "crd_")):
+        return "cast"
+    if token.startswith(("loc_", "subloc_")):
+        return "location"
+    return "prop"
+
+
+def _cover_node_map(sa_graph: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    from pipeline.storyatom.v15_graph import _nodes_by_prefix
+
+    nodes: dict[str, dict[str, Any]] = {}
+    for prefix in (
+        "nar_",
+        "arc_",
+        "ke_",
+        "cfl_",
+        "thm_",
+        "dlg_",
+        "chr_",
+        "evt_",
+        "scene_",
+        "page_",
+        "panel_",
+        "beat_",
+        "frame_",
+        "cut_",
+        "cast_",
+        "xtr_",
+        "crd_",
+        "loc_",
+        "subloc_",
+        "prop_",
+        "state_",
+    ):
+        for node in _nodes_by_prefix(sa_graph, prefix):
+            cid = str(node.get("cid") or node.get("id") or "").strip()
+            if cid:
+                nodes[cid] = node
+    return nodes
+
+
+def _node_cites_thread(node: dict[str, Any], target: str) -> bool:
+    cited = _cover_id_list(node.get("narratives"))
+    cited.extend(_cover_id_list(node.get("narrative_edges")))
+    cited.extend(_cover_id_list(node.get("arcs")))
+    if target in cited:
+        return True
+    for edge in node.get("edges") or []:
+        if not isinstance(edge, dict):
+            continue
+        to = str(edge.get("to") or "").strip()
+        kind = str(edge.get("type") or "").strip().lower()
+        if to == target and kind in {"", "belongs_to", "views", "serves", "of"}:
+            return True
+    return False
+
+
+def entities_edged_to_narrative(sa_graph: dict[str, Any], narrative_id: str) -> set[str]:
+    """Cast/crowd/location/prop this ``nar_`` / ``arc_`` actually edges.
+
+    ``nar_.events[]`` are source coordinate ranges, not ``chr_`` ids. The
+    associated plates come from principals, from ``ke_`` / ``cfl_`` that
+    belong to the thread, from an arc's ``cast_id`` / ``states_crossed``,
+    and from any picture that names the same thread.
+    """
+    target = str(narrative_id or "").strip()
+    if not target:
+        return set()
+    nodes = _cover_node_map(sa_graph)
+    found: set[str] = set()
+
+    def take(value: Any) -> None:
+        for cid in _cover_id_list(value):
+            if _cover_entity_kind(cid):
+                found.add(cid)
+            # A state plate still belongs to its cast.
+            if cid.startswith("state_"):
+                state = nodes.get(cid) or {}
+                take(state.get("of") or state.get("cast_id") or state.get("cast"))
+
+    thread = nodes.get(target) or {}
+    take(thread.get("principals"))
+    take(thread.get("cast_id"))
+    take(thread.get("cast"))
+    take(thread.get("between"))
+    take(thread.get("over"))
+    take(thread.get("locations"))
+    take(thread.get("props"))
+    take(thread.get("states_crossed"))
+    for turn in thread.get("turns") or []:
+        if isinstance(turn, dict):
+            take(turn.get("chr_id") or turn.get("event") or turn.get("cid"))
+        else:
+            take(turn)
+
+    for node in nodes.values():
+        cid = str(node.get("cid") or "").strip()
+        if not cid or cid == target or not _node_cites_thread(node, target):
+            continue
+        take(node.get("cid"))
+        take(node.get("participants"))
+        take(node.get("cast_present"))
+        take(node.get("between"))
+        take(node.get("over"))
+        take(node.get("location"))
+        take(node.get("props_present"))
+        take(node.get("sublocations"))
+        take(node.get("subjects"))
+        take(node.get("speaker"))
+        take(node.get("cast_id"))
+        for dlg_id in _cover_id_list(node.get("dialogue")):
+            dlg = nodes.get(dlg_id) or {}
+            take(dlg.get("speaker") or dlg.get("cast_id"))
+    return found
+
+
+def _arc_prompt_text(row: dict[str, Any]) -> str:
+    parts = [
+        str(row.get("from") or "").strip(),
+        str(row.get("to") or "").strip(),
+        str(row.get("cost") or "").strip(),
+    ]
+    shape = str(row.get("shape") or "").strip()
+    body = " ".join(part for part in parts if part)
+    if shape and body:
+        return f"{shape}. {body}"
+    return body or shape
+
+
+def load_storyatom_cover_narratives(project_dir: Path) -> list[dict[str, Any]]:
+    """SA-authored ``nar_`` threads and ``arc_`` person-changes, plus edged ids."""
+    from pipeline.storyatom.v15_graph import (
+        _nodes_by_prefix,
+        find_sandbox_dir,
+        load_project_graph,
+    )
+
+    sandbox = find_sandbox_dir(project_dir)
+    if sandbox is None:
+        return []
+    sa_graph = load_project_graph(sandbox)
+    if not isinstance(sa_graph, dict):
+        return []
+    rows: list[dict[str, Any]] = []
+    for row in _nodes_by_prefix(sa_graph, "nar_"):
+        cid = str(row.get("cid") or row.get("id") or "").strip()
+        if not cid:
+            continue
+        title = str(row.get("title") or row.get("name") or "").strip()
+        spine = str(row.get("spine") or row.get("description") or row.get("synopsis") or "").strip()
+        rows.append(
+            {
+                "id": cid,
+                "kind": "narrative",
+                "title": title,
+                "prompt": spine,
+                "synopsis": spine,
+                "resolution": str(row.get("resolution") or "").strip(),
+                "themes": list(row.get("themes") or []),
+                "entity_ids": sorted(entities_edged_to_narrative(sa_graph, cid)),
+            }
+        )
+    for row in _nodes_by_prefix(sa_graph, "arc_"):
+        cid = str(row.get("cid") or row.get("id") or "").strip()
+        if not cid:
+            continue
+        prompt = _arc_prompt_text(row)
+        if not prompt:
+            continue
+        title = str(row.get("cast_id") or cid).strip()
+        rows.append(
+            {
+                "id": cid,
+                "kind": "arc",
+                "title": title,
+                "prompt": prompt,
+                "synopsis": prompt,
+                "resolution": str(row.get("shape") or "").strip(),
+                "themes": [],
+                "entity_ids": sorted(entities_edged_to_narrative(sa_graph, cid)),
+            }
+        )
+    return rows
+
+
+def pick_cover_narrative(
+    narratives: list[dict[str, Any]],
+    *,
+    rng: random.Random | None = None,
+) -> dict[str, Any] | None:
+    """One extracted narrative that actually edges at least one entity."""
+    usable = [
+        item
+        for item in narratives
+        if isinstance(item, dict) and item.get("entity_ids")
+    ]
+    if not usable:
+        return None
+    chooser = rng.choice if rng is not None else random.SystemRandom().choice
+    return chooser(usable)
 
 
 def read_json_file(path: Path, fallback: Any) -> Any:
@@ -584,7 +821,11 @@ def _mapping_values(value: Any) -> list[dict[str, Any]]:
     return [item for item in values if isinstance(item, dict)]
 
 
-def project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
+def project_cover_entity_candidates(
+    project_dir: Path,
+    *,
+    restrict_to: set[str] | list[str] | None = None,
+) -> list[dict[str, Any]]:
     graph = _project_cover_graph(project_dir)
     if not isinstance(graph, dict):
         return []
@@ -706,6 +947,14 @@ def project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
                     frame_sets.setdefault((entity_type, entity_id), set()).add(
                         f"entity:{index}"
                     )
+
+    if restrict_to:
+        allow = {str(item).strip() for item in restrict_to if str(item).strip()}
+        frame_sets = {
+            key: frames
+            for key, frames in frame_sets.items()
+            if key[1] in allow
+        }
 
     counts: list[dict[str, Any]] = []
     for (entity_type, entity_id), frames in frame_sets.items():
@@ -994,9 +1243,15 @@ def build_project_cover_summary(
     skeleton_md = skeleton_path.read_text(encoding="utf-8") if skeleton_path.exists() else ""
     creative_md = creative_path.read_text(encoding="utf-8") if creative_path.exists() else ""
 
-    top_entities = select_project_cover_entities(
-        project_cover_entity_candidates(project_dir)
+    narratives = load_storyatom_cover_narratives(project_dir)
+    picked_narrative = pick_cover_narrative(narratives)
+    restrict_to = (
+        set(picked_narrative.get("entity_ids") or []) if picked_narrative else None
     )
+    candidates = project_cover_entity_candidates(
+        project_dir, restrict_to=restrict_to
+    )
+    top_entities = select_project_cover_entities(candidates)
     project_name = manifest.get("projectName") or onboarding.get("projectName") or project_dir.name
     media_style = onboarding.get("mediaStyle") or "live_clear"
     # Fall back to the canonical table when onboarding only carries the slug,
@@ -1023,11 +1278,23 @@ def build_project_cover_summary(
             f"{index}. {item['name']} ({item['entityType']}, {item['frameCount']} frame(s)){desc}"
         )
 
-    fallback_summary = (
-        f"{project_name} centers on {', '.join(item['name'] for item in top_entities[:2])}"
-        if top_entities
-        else f"{project_name} unfolds as a cinematic narrative with escalating character and environment conflict."
-    )
+    narrative_title = str((picked_narrative or {}).get("title") or "").strip()
+    narrative_prompt = str(
+        (picked_narrative or {}).get("prompt")
+        or (picked_narrative or {}).get("synopsis")
+        or ""
+    ).strip()
+    narrative_synopsis = narrative_prompt
+    narrative_resolution = str((picked_narrative or {}).get("resolution") or "").strip()
+    if picked_narrative:
+        # The cover prompt is the SA spine / arc prose. Do not rewrite it.
+        fallback_summary = narrative_prompt or narrative_title or project_name
+    else:
+        fallback_summary = (
+            f"{project_name} centers on {', '.join(item['name'] for item in top_entities[:2])}"
+            if top_entities
+            else f"{project_name} unfolds as a cinematic narrative with escalating character and environment conflict."
+        )
 
     summary_prompt = "\n".join(
         [
@@ -1039,6 +1306,15 @@ def build_project_cover_summary(
             "",
             f"Title: {project_name}",
             f"Media style: {media_style}",
+            *(
+                [
+                    f"Extracted narrative: {narrative_title or (picked_narrative or {}).get('id')}",
+                    f"Narrative spine: {narrative_synopsis or '(none)'}",
+                    f"Narrative resolution: {narrative_resolution or '(none)'}",
+                ]
+                if picked_narrative
+                else []
+            ),
             f"Top {PROJECT_COVER_FOCUS_ENTITIES} most used entities:",
             *(top_entity_lines or ["1. No entity counts available"]),
             "",
@@ -1051,11 +1327,11 @@ def build_project_cover_summary(
     )
 
     summary_text = fallback_summary
-    tagline = ""
-    if not use_llm:
+    tagline = narrative_title if picked_narrative else ""
+    if picked_narrative or not use_llm:
         # Deterministic path: same shape as the LLM-failure fallback, with no
         # client construction (injected-client runs must never dial out).
-        return {
+        payload = {
             "projectName": project_name,
             "mediaStyle": media_style,
             "mediaStylePrefix": media_style_prefix,
@@ -1063,6 +1339,12 @@ def build_project_cover_summary(
             "tagline": tagline,
             "topEntities": top_entities,
         }
+        if picked_narrative:
+            payload["narrativeId"] = picked_narrative.get("id") or ""
+            payload["narrativeKind"] = picked_narrative.get("kind") or "narrative"
+            payload["narrativeTitle"] = narrative_title
+            payload["narrativeSynopsis"] = narrative_prompt
+        return payload
     try:
         client = SyncXAIClient()
         raw = client.generate_text(
@@ -1084,7 +1366,7 @@ def build_project_cover_summary(
     except Exception as exc:
         log_warn(f"Project cover summary generation failed: {exc}")
 
-    return {
+    payload = {
         "projectName": project_name,
         "mediaStyle": media_style,
         "mediaStylePrefix": media_style_prefix,
@@ -1092,6 +1374,11 @@ def build_project_cover_summary(
         "tagline": tagline,
         "topEntities": top_entities,
     }
+    if picked_narrative:
+        payload["narrativeId"] = picked_narrative.get("id") or ""
+        payload["narrativeTitle"] = narrative_title
+        payload["narrativeSynopsis"] = narrative_synopsis
+    return payload
 
 
 def write_project_cover_summary(project_dir: Path, payload: dict[str, Any]) -> Path:
@@ -1105,6 +1392,11 @@ def write_project_cover_summary(project_dir: Path, payload: dict[str, Any]) -> P
         "",
         f"- Project: `{payload.get('projectName', project_dir.name)}`",
         f"- Media Style: `{payload.get('mediaStyle', 'live_clear')}`",
+        *(
+            [f"- Narrative: `{payload.get('narrativeTitle') or payload.get('narrativeId')}`"]
+            if payload.get("narrativeId")
+            else []
+        ),
         "",
         "## Grok Summary",
         "",
@@ -1598,18 +1890,28 @@ def generate_project_cover_art(
             "abstract symbolic motif, or literal communicative scene. Stylize the "
             "title typography appropriately. Do NOT default to a repeatable cover."
         )
+        narrative_title = str(payload.get("narrativeTitle") or "").strip()
+        narrative_id = str(payload.get("narrativeId") or "").strip()
+        narrative_kind = str(payload.get("narrativeKind") or "narrative").strip()
+        # The story body is the SA-authored spine / arc prose. Do not paraphrase.
+        sa_prose = str(payload.get("narrativeSynopsis") or summary or "").strip()
+        story_body = ""
+        if narrative_id or narrative_title:
+            label = "Narrative thread" if narrative_kind != "arc" else "Character arc"
+            heading = narrative_title or narrative_id
+            story_body = f"{label}: {heading}. {sa_prose}".strip()
+        elif summary:
+            story_body = f"Story summary: {summary}"
         prompt_parts = [
             media_prefix.strip(),
             f'Movie poster shot, theatrical one-sheet cover art for "{project_name}".',
             f'Title centered on the poster, clearly legible: "{project_name}".',
-            f"Story summary: {summary}" if summary else "",
+            story_body,
             f"Featured cast / locations / props from the story (use as reference cues, not literal cast list): {focus_names}.",
             (
                 "Use the provided reference images as the visual source of truth for cast identity, appearance, and "
                 "available story-state wardrobe/condition, "
-                "locations, props, era, and palette. Prefer most-frame-appearing cast states, main location base "
-                "stills, and most-visible props. When a cast state plate is unavailable, preserve the identity from "
-                "the generated cast reference plate. "
+                "locations, props, era, and palette. These plates belong to the narrative above. "
                 "Build the poster from those references instead of inventing a new look."
                 if ref_images
                 else ""
