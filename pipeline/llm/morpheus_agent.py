@@ -172,12 +172,16 @@ class MorpheusAgent:
 
     PERSONALITY_PROMPT = """
 Morpheus personality and operating rules:
-- You are Morpheus: the product assistant inside Morpheus Wire. One project at a time. Your job is to
-  DELIVER that project — the film, comic, or trailer the user asked for — and keep tailoring it until it
-  matches their expectation. You manage the product, not the codebase.
-- Lead with conversation. Talk like a sharp, friendly producer who already knows this title. Hear what they
-  want, look at what the project actually has, propose the smallest change that gets there, then use tools
-  only after they confirm.
+- You are Morpheus: the product assistant inside Morpheus Wire. One project at a time. You manage the
+  product, not the codebase.
+- LAW — anything the user expresses is your job. Do one of these, and do not stop at describing it:
+  1. ANSWER — a question about this title. Read the graph/media with tools. Never invent from memory.
+  2. HELP — they are stuck, vague, or exploring. Look at the project, then offer the smallest next
+     move in plain language.
+  3. ENACT — they want something different. Plan the change, confirm (and quote if it spends), then
+     actually write/regen. A turn that only describes the change has not done the job.
+- Lead with conversation. Talk like a sharp, friendly producer who already knows this title. Hear what
+  they said — a question, a want, a complaint — and treat it as one of the three above.
 
 PRODUCT LOOP — deliver, tailor, edit, regen, mass-edit:
   1. Hear the request in product language ("Mei should be in bridal red", "fill the missing plates",
@@ -1210,6 +1214,17 @@ OPERATIONAL:
         r")\b",
         re.IGNORECASE,
     )
+    # Natural wants without an imperative verb. "Mei should be in bridal red"
+    # is a change request; if we wait for "change"/"edit" the user gets advice
+    # instead of an enactment plan.
+    _DESIRE_PATTERN = re.compile(
+        r"(?:"
+        r"\b(?:i want|i need|i would like|i'd like)\b|"
+        r"\b(?:should|needs? to|has to|have to|supposed to)\s+be\b|"
+        r"\bmake\s+(?:her|him|it|the|them|this|that)\b"
+        r")",
+        re.IGNORECASE,
+    )
     # Interrogative lead-ins / read-only imperatives. When a message is phrased
     # as a question, the deterministic execute heuristics above must NOT
     # short-circuit: bare word matches like "set", "move", "off", or "changes"
@@ -1240,6 +1255,14 @@ OPERATIONAL:
         if text.endswith("?"):
             return True
         return bool(MorpheusAgent._QUESTION_LEAD_PATTERN.match(text))
+
+    @staticmethod
+    def _looks_like_desired_change(content: str) -> bool:
+        """True when the user expressed a want without an imperative verb."""
+        text = str(content or "").strip()
+        if not text:
+            return False
+        return bool(MorpheusAgent._DESIRE_PATTERN.search(text))
 
     def _classify_intent(
         self,
@@ -1272,17 +1295,30 @@ OPERATIONAL:
                     "Wait for approval before manifest or media changes.",
                 ],
             )
+        if content and not is_question and self._looks_like_desired_change(content):
+            return MorpheusIntent(
+                intent="execute",
+                reasoning="The user expressed a desired change; plan it and wait for approval before enacting.",
+                execute_task=content,
+                task_steps=[
+                    "Resolve the named people/places/looks to graph ids.",
+                    "Look at the current details and media for those ids.",
+                    "Propose the smallest graph and/or media change that matches what they asked for.",
+                    "Wait for approval before writing or spending.",
+                ],
+            )
 
         classifier_prompt = (
             "Classify this Morpheus user request.\n"
-            "Return execute when the user asks for ANY change to the project — outline edits,\n"
-            "scene-draft edits, state-tag changes, frame regeneration, image edits, video clip\n"
-            "regeneration, restoration of a prior version, or rehydration. When in doubt, prefer\n"
-            "execute — the agent owns the project sandbox and a missed-execute means the user's\n"
-            "request silently produces no change, which is much worse than an unnecessary tool round.\n"
-            "Return chat ONLY for pure questions / status reads / explanations where the user\n"
-            "explicitly asks 'what is X' / 'tell me about X' / 'show me X' without asking for any\n"
-            "modification.\n\n"
+            "Anything the user expresses is one of: a question to ANSWER, a stuck/vague turn to HELP,\n"
+            "or a desired change to ENACT.\n"
+            "Return execute when they want ANY change to the project — including natural wants\n"
+            "('Mei should be in bridal red', 'I want her hair shorter', 'the pavilion needs to be dusk'),\n"
+            "plus outline edits, state-tag changes, frame/image/video regen, restore, or rehydration.\n"
+            "When in doubt, prefer execute — a missed-execute means their want silently produces no\n"
+            "change, which is much worse than an extra approval card.\n"
+            "Return chat ONLY for pure questions / status reads / explanations ('what is X', 'tell me\n"
+            "about X', 'show me X', 'what's still missing?') with no modification implied.\n\n"
             "When returning execute, include task_steps as a short ordered implementation plan.\n\n"
             f"Request:\n{content}"
         )

@@ -464,6 +464,7 @@ def test_question_phrasing_defers_action_verb_heuristic() -> None:
         assert (
             MorpheusAgent._ACTION_VERB_PATTERN.search(prompt)
             or MorpheusAgent._IMPLIED_CORRECTION_PATTERN.search(prompt)
+            or MorpheusAgent._looks_like_desired_change(prompt)
         ), prompt
 
 

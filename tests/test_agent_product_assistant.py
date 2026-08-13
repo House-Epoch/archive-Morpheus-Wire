@@ -76,10 +76,30 @@ def test_product_tools_stay_when_mutations_are_on() -> None:
 def test_personality_is_the_product_assistant() -> None:
     text = MorpheusAgent.PERSONALITY_PROMPT
     assert "product assistant" in text
+    assert "ANSWER" in text
+    assert "HELP" in text
+    assert "ENACT" in text
     assert "inventory_media" in text
     assert "list_missing_media" in text
     assert "run_mass_edit" in text
     assert "cinematic co-director" not in text
+
+
+def test_natural_wants_are_changes_not_questions() -> None:
+    wants = [
+        "Mei should be in bridal red",
+        "I want her hair shorter",
+        "I'd like her hair shorter",
+        "the pavilion needs to be dusk",
+        "make her coat indigo",
+    ]
+    for prompt in wants:
+        assert not MorpheusAgent._looks_like_question(prompt), prompt
+        assert MorpheusAgent._looks_like_desired_change(prompt), prompt
+
+    # Questions that mention a want-word stay questions.
+    assert MorpheusAgent._looks_like_question("what should her coat be?")
+    assert MorpheusAgent._looks_like_question("What does the set look like?")
 
 
 def test_inventory_media_lists_mei_state_hole(tmp_path: Path) -> None:
