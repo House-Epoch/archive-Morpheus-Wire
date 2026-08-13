@@ -11688,6 +11688,100 @@ button.nav-project-spend:hover {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+.comic-pages-lettering {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.comic-page-lettering-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 28%) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.comic-page-lettering-row.is-selected {
+  border-color: var(--accent-border);
+}
+
+.comic-page-lettering-art {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.comic-page-lettering-art img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+
+.comic-page-lettering-pending {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 3 / 4;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.comic-page-dialogue {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.comic-page-dialogue-empty {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.comic-page-dialogue-line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 2px;
+}
+
+.comic-page-dialogue-panel {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  padding-top: 2px;
+}
+
+.comic-page-dialogue-speaker {
+  grid-column: 2;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.comic-page-dialogue-text {
+  grid-column: 2;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
 /* One line, the page number, as short as it can be.
    `.detail-content` is 360px tall while the page image alone is 360px, so the
    caption is the whole difference between seeing a page and seeing most of

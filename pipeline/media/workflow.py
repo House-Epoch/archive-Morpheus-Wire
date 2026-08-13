@@ -46,7 +46,12 @@ from pipeline.ensemble.spend import (
     require_spend_authorization,
     spend_authorization_required,
 )
-from pipeline.storyatom.graph_handle import PictureUnit, StoryAtomGraph, open_story_atom_graph
+from pipeline.storyatom.graph_handle import (
+    PictureUnit,
+    StoryAtomGraph,
+    _is_spoken_line_id,
+    open_story_atom_graph,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -257,6 +262,39 @@ def _authorized_plan(
     return plan
 
 
+def _dialogue_row_words(row: dict[str, Any]) -> tuple[str, str, str]:
+    """Resolve one ``dlg_`` / ``dlgx_`` node to (speaker_id, speaker_name, text).
+
+    Story Atom authors the panel as an id. The spoken line lives on the
+    dialogue node (``line`` on extracted ``dlg_``, ``text`` on authored
+    ``dlgx_``). Rehydration never mutates that id — it adds a display
+    companion — so the map is always id → node → words.
+    """
+    fields = row.get("fields") if isinstance(row.get("fields"), dict) else {}
+    words = ""
+    for key in ("line", "text", "speech", "content"):
+        words = str(row.get(key) or fields.get(key) or "").strip()
+        if words:
+            break
+    speaker_id = str(
+        row.get("speaker")
+        or row.get("speaker_id")
+        or row.get("cast_id")
+        or fields.get("speaker")
+        or fields.get("speaker_id")
+        or fields.get("cast_id")
+        or ""
+    ).strip()
+    speaker = str(
+        row.get("speaker_display")
+        or row.get("speaker_name")
+        or fields.get("speaker_display")
+        or fields.get("speaker_name")
+        or ""
+    ).strip()
+    return speaker_id, speaker, words
+
+
 def _dialogue_text(sa: StoryAtomGraph, unit: PictureUnit) -> str:
     """The lines spoken in this picture, in delivery order.
 
@@ -278,31 +316,11 @@ def _dialogue_text(sa: StoryAtomGraph, unit: PictureUnit) -> str:
         row = by_cid.get(cid)
         if not isinstance(row, dict):
             continue
-        fields = row.get("fields") if isinstance(row.get("fields"), dict) else {}
-        text = ""
-        for key in ("line", "text", "speech", "content"):
-            text = str(row.get(key) or (fields or {}).get(key) or "").strip()
-            if text:
-                break
-        if text:
-            speaker_id = str(
-                row.get("speaker")
-                or row.get("speaker_id")
-                or row.get("cast_id")
-                or (fields or {}).get("speaker")
-                or (fields or {}).get("speaker_id")
-                or (fields or {}).get("cast_id")
-                or ""
-            ).strip()
-            speaker = str(
-                row.get("speaker_display")
-                or row.get("speaker_name")
-                or (fields or {}).get("speaker_display")
-                or (fields or {}).get("speaker_name")
-                or cast_names.get(speaker_id)
-                or ""
-            ).strip()
-            lines.append(f"{speaker}: {text}" if speaker else text)
+        speaker_id, speaker, text = _dialogue_row_words(row)
+        if not text:
+            continue
+        name = speaker or cast_names.get(speaker_id) or ""
+        lines.append(f"{name}: {text}" if name else text)
     return "\n".join(lines)
 
 
@@ -312,7 +330,13 @@ _COMIC_PAGE_LEAD = (
 
 
 def _page_prompt(sa: StoryAtomGraph, page: dict[str, Any], panels: Sequence[PictureUnit]) -> str:
-    """The authored page and panels, without rebuilding their story."""
+    """The authored page and panels, without rebuilding their story.
+
+    Lettering is *not* a page-level rollup. Each panel claims ``dlg_`` /
+    ``dlgx_`` ids; this replaces every id with the spoken line on that
+    dialogue node so the page image is drawn with the balloons that panel
+    actually holds.
+    """
     page_id = str(page.get("cid") or "").strip()
     parts: list[str] = []
     dialogue_by_cid = {
@@ -335,27 +359,30 @@ def _page_prompt(sa: StoryAtomGraph, page: dict[str, Any], panels: Sequence[Pict
         parts.append(
             f"Panel {position}{f' ({layout})' if layout else ''}: {body or panel.cid}"
         )
+        seen_ids: set[str] = set()
+        placements: list[tuple[str, str]] = []
         for placement in fields.get("dialogue") or []:
             if isinstance(placement, dict):
                 dialogue_id = str(placement.get("id") or placement.get("cid") or "").strip()
-                style = str(placement.get("lettering") or "balloon").strip()
+                style = str(placement.get("lettering") or "balloon").strip() or "balloon"
             else:
                 dialogue_id = str(placement or "").strip()
                 style = "balloon"
+            if _is_spoken_line_id(dialogue_id) and dialogue_id not in seen_ids:
+                seen_ids.add(dialogue_id)
+                placements.append((dialogue_id, style))
+        for dialogue_id in panel.dialogue_ids or ():
+            token = str(dialogue_id or "").strip()
+            if _is_spoken_line_id(token) and token not in seen_ids:
+                seen_ids.add(token)
+                placements.append((token, "balloon"))
+        for dialogue_id, style in placements:
             row = dialogue_by_cid.get(dialogue_id) or {}
-            words = next(
-                (
-                    str(row.get(key) or "").strip()
-                    for key in ("line", "text", "speech", "content")
-                    if str(row.get(key) or "").strip()
-                ),
-                "",
-            )
+            speaker_id, speaker, words = _dialogue_row_words(row)
             if not words:
                 continue
-            speaker_id = str(row.get("speaker") or row.get("speaker_id") or "").strip()
-            speaker = cast_names.get(speaker_id) or str(row.get("speaker_name") or "").strip()
-            direction = f"{speaker}, {style}" if speaker else style
+            name = speaker or cast_names.get(speaker_id) or ""
+            direction = f"{name}, {style}" if name else style
             lettering.append(f"Panel {position} — {direction}: {words}")
         for cue in fields.get("sfx_lettering") or []:
             if str(cue or "").strip():
