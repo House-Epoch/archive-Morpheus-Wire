@@ -70,6 +70,10 @@ def test_assemble_storyatom_shot_prompt_includes_blocking_and_camera() -> None:
     assert "Brass compass" in text
     assert "dusk" in text
     assert "Atmosphere: Rain against the window; distant harbor horns." in text
+    assert "Location: Pier office" in text
+    assert "rain-streaked window" not in text
+    # Wardrobe / look stay on the plate. Blocking is action only.
+    assert "olive coat" not in text
 
 
 def test_frame_packet_sheet_is_compact_and_structured() -> None:

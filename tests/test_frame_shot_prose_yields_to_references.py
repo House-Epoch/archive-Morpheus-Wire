@@ -44,8 +44,8 @@ def _frame(image_prompt: str) -> SimpleNamespace:
 def test_the_references_are_declared_to_win_on_appearance() -> None:
     prompt = assemble_storyatom_shot_prompt(_frame(STALE_SHOT))
 
-    assert "the references are correct" in prompt
-    assert "hair" in prompt
+    assert "reference images are the only identity" in prompt
+    assert "do not describe" in prompt
 
 
 def test_the_authored_shot_is_still_sent() -> None:
@@ -60,10 +60,10 @@ def test_a_frame_with_no_shot_text_gets_no_clause() -> None:
     """Nothing to subordinate means nothing to say about it."""
     prompt = assemble_storyatom_shot_prompt(_frame(""))
 
-    assert "the references are correct" not in prompt
+    assert "reference images are the only identity" not in prompt
 
 
 def test_the_clause_follows_the_shot_it_qualifies() -> None:
     prompt = assemble_storyatom_shot_prompt(_frame(STALE_SHOT))
 
-    assert prompt.index("pool light") < prompt.index("the references are correct")
+    assert prompt.index("pool light") < prompt.index("reference images are the only identity")

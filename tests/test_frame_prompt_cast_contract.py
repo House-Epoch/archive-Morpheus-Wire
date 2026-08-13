@@ -529,10 +529,10 @@ def test_frame_prompt_uses_narrow_world_visual_context_and_omits_prior_hints(tmp
     image_prompt = assemble_image_prompt(graph, "f_002", project_dir=tmp_path)
     prompt = image_prompt["prompt"]
 
-    assert "WORLD VISUAL CONTEXT:" in prompt
-    assert "visuals: rain-slick high contrast realism" in prompt
-    assert "technology level: analog relay electronics" in prompt
-    assert "architecture style: brutalist rooftop utility" in prompt
+    assert "WORLD VISUAL CONTEXT:" not in prompt
+    assert "rain-slick high contrast realism" not in prompt
+    assert "analog relay electronics" not in prompt
+    assert "brutalist rooftop utility" not in prompt
     assert "CONTINUITY HINT FROM PRIOR FRAME" not in prompt
     assert "forbidden prior-frame camera nudge" not in prompt
     assert "forbidden broad era" not in prompt

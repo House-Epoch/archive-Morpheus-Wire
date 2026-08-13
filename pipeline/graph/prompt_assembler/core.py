@@ -347,16 +347,13 @@ def _world_grounding_prompt(graph: NarrativeGraph) -> str:
 
 
 _REFERENCE_WORLD_KEYS: dict[str, tuple[str, ...]] = {
-    "cast": ("era",),
-    # Location identity is authored on the graph/prompt node. Never infer it
-    # from story-specific keywords in an id or name.
-    "location": ("era", "technology_level", "architecture_style"),
-    "prop": ("era", "technology_level"),
-    # Frame renders receive only visual/technology/set context. These fields
-    # constrain palette and material plausibility without adding subjects.
-    # architecture_style stays location-scoped so it cannot overwrite a
-    # frame's explicitly selected set.
-    "frame": ("visuals", "technology_level", "architecture_style"),
+    # 2026-08-12: world / aes_ / wave-1 stay out of identity plates.
+    # Descriptions on the entity already carry the world. Downstream
+    # frames name entities and attach plates — they do not get a world dump.
+    "cast": (),
+    "location": (),
+    "prop": (),
+    "frame": (),
 }
 
 
@@ -366,30 +363,15 @@ def _location_world_grounding(
     loc: object | None = None,
     prompt_node: object | None = None,
 ) -> str:
-    """Build a project-agnostic world lock from authored location fields."""
+    """Location plates do not receive a world / aes_ dump.
 
-    del location_id  # identity is carried by the authored node, never keyword rules
-    world = getattr(graph, "world", None)
-    node_fields = getattr(prompt_node, "world_fields", {}) if prompt_node else {}
-    if not isinstance(node_fields, dict):
-        node_fields = {}
-    parts: list[str] = []
-    for key in (
-        "era",
-        "culture",
-        "technology_level",
-        "architecture_style",
-        "world_description",
-    ):
-        value = str(
-            (getattr(loc, key, "") if loc is not None else "")
-            or node_fields.get(key)
-            or (getattr(world, key, "") if world is not None else "")
-            or ""
-        ).strip()
-        if value:
-            parts.append(f"{key.replace('_', ' ')}: {value}")
-    return "; ".join(parts)
+    Materials and period live in the authored ``description`` /
+    ``appearance`` / ``structures`` on the location itself. Wave-1
+    world fields stay out of the reference prompt.
+    """
+
+    del graph, location_id, loc, prompt_node
+    return ""
 
 
 def _reference_world_fields(
@@ -399,8 +381,10 @@ def _reference_world_fields(
 ) -> dict[str, str]:
     """Category-specific prompt context for reference assets.
 
-    Cast references get only the era from WorldContext. Location fields are
-    authored data; no project-specific keyword classifier rewrites them.
+    World / aes_ / wave-1 keys are empty for every identity lane. The
+    entity's own description already carries the world. Media-style
+    (live action vs anime) still ships — that is the host medium, not
+    the look of the world.
     """
 
     keys = _REFERENCE_WORLD_KEYS.get(category, ())
@@ -4618,11 +4602,8 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
             ]
             if _clean(part)
         )
-    # Project-agnostic world lock. Authored location fields take precedence over
-    # global context so one location cannot overwrite another location's set.
-    world_grounding = _location_world_grounding(
-        graph, location_id, loc=loc, prompt_node=prompt_node
-    )
+    # Descriptions on the loc_ already carry materials and period.
+    # World / aes_ / wave-1 never enter this prompt.
 
     parts = [
         f"{style_prefix} Cinematic wide establishing shot.",
@@ -4634,19 +4615,13 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
             f"This is sublocation {location_id} inside {parent.name or parent_location_id}; "
             "render the sublocation itself as the active reference, not a broad root-location overview."
         )
-    if world_grounding:
-        parts.append(
-            "World and period lock (domain-isolated for THIS location only): "
-            + world_grounding
-            + ". Prefer location structures/appearance over global world hybrid styles."
-        )
     # Note: location grids are generated as a multi-cell directional composite by
     # LocationGridHandler + build_grid_prompt — do NOT ban split panels here
     # (that used to strip multi-view detail). Still no cast presence.
     parts.append(
         "Environmental location reference only — no characters, no cast, no dialogue "
         "bubbles. Rich architectural and set-dressing detail; production-design clarity. "
-        "Do not invent a different planet, ship class, or era than this location's lock."
+        "Stay inside this place's authored materials and structures; do not invent a different setting."
     )
 
     # Direction descriptions remain textual spatial anchors for downstream frame prompts.
