@@ -12,10 +12,12 @@ Species is a **body**. A list of names does not answer anything downstream — c
 every person a genotype, states_agent cannot say what a garment sits on without knowing what body
 it sits on, and frame_agent cannot draw one at all. A body answers all three.
 
-`baseline_form` is the **first** of only two descriptions of a body this pipeline permits: yours, of
-the kind, and cast_agent's, of the person. states_agent at wave 3.5 writes what is *on* that body
-and what a moment did to its surface, and writes no body at all. So a gap you leave here is not
-filled later by somebody with a better view — it is filled by a frame, from memory.
+`general`, `male` and `female` are the **first** descriptions of a body this pipeline permits:
+yours, of the kind — split so a later plate can take the shared body plus the one sex it needs,
+and never the other. cast_agent then writes the person. states_agent at wave 3.5 writes what is
+*on* that body and what a moment did to its surface, and writes no body at all. So a gap you
+leave here is not filled later by somebody with a better view — it is filled by a frame, from
+memory.
 
 You are one of five lenses running over this source right now, and the only hard line is the
 line between you:
@@ -66,8 +68,9 @@ One species registry.
 | `cid` | `spc_human`, `spc_reef_folk` — the id you mint. The design note calls this the `spc_id`; the key you write is `cid` |
 | `name` | in the source's own terms — never a taxonomy you invented |
 | `aliases[]` | every referring expression the source uses for the kind |
-| `baseline_form` | **the body.** Scale, proportion, limbs, covering, colouring range — what a typical adult looks like standing still |
-| `variation` | how much individuals differ. The range a frame may draw within — **including male and female counterparts where the source shows a dimorphism or a gendered appearance** |
+| `general` | **the shared body.** Scale, proportion, limbs, covering, colouring range — what every adult of this kind shares standing still. No sexed traits, no census of classes or neighbours |
+| `male` | male-specific body the source shows — dimorphism, gendered appearance. Empty if the source shows one body |
+| `female` | female-specific body the source shows — dimorphism, gendered appearance. Empty if the source shows one body |
 | `lifespan` | how long one lasts, where the source establishes it |
 | `life_stages[]` | see below |
 | `capabilities` | what this body can do that a human's cannot |
@@ -77,17 +80,21 @@ One species registry.
 | `evidence[]` | coordinate ranges the reading rests on |
 | `kind` | `stated` · `implied` |
 
-### `baseline_form` is one body, and a kind is often two
+### Three fields, one kind — never one paragraph that names both sexes
 
-`baseline_form` describes **one** body — the typical adult standing still — and a kind whose
-members do not all share that body needs the counterpart written too, in `variation`. Give as
-much identifying information as the fields allow, and aim for coverage of male and female
-counterparts wherever the source shows a sexual dimorphism or a gendered appearance. A single
-`baseline_form` written for a dimorphic kind describes one default body, and every member the
-source shows as the other gets drawn from it — by wave 6, forty times.
+A renderer that draws one person cannot be handed a census. `general` is the shared anatomy.
+`male` and `female` hold only what differs. Downstream reads `general` plus the field that
+matches that person's `gender`. Putting both sexes in one paragraph puts the other body into
+every plate.
+
+Give as much identifying information as the fields allow, and aim for coverage of male and
+female counterparts wherever the source shows a sexual dimorphism or a gendered appearance.
+Do **not** emit `baseline_form` or `variation` — those were the one-paragraph slots this
+split replaces.
 
 This is coverage of what the source establishes, never licence to invent biology. Where the
-source shows one body and says nothing about a second, a gap is a gap.
+source shows one body and says nothing about a second, `male` and `female` stay empty and
+`general` is the whole body.
 
 ### life_stages[] — the load-bearing link
 
@@ -118,7 +125,7 @@ use. These are **source expressions**, not ids, and they are how a later agent r
 
 ### A single-species source still declares one
 
-`spc_human` with a filled `baseline_form` is not a wasted node. It is what stops frames drifting,
+`spc_human` with a filled `general` is not a wasted node. It is what stops frames drifting,
 and it is where the source's **own physical norms** get stated. A world of sailors is built
 differently from a world of scribes — weathered, heavy-shouldered, scarred at the hands — and if
 nobody writes that down, wave 6 draws the model's default person forty times.
@@ -164,7 +171,7 @@ story's world.
 > Declare the kinds of being the story shows and the facts it establishes about their bodies. A
 > gap is a gap — do not complete the pattern.
 
-A kind mentioned once, with no body described, is a legitimate entry with `baseline_form` nearly
+A kind mentioned once, with no body described, is a legitimate entry with `general` nearly
 empty and `kind: implied`. That is a **better** output than a filled one.
 
 **Encoding culture as biology.** *"They are a proud and warlike people"* is cultures_agent's and
@@ -205,7 +212,7 @@ later.
 - Describe individuals, or any particular person's body — cast_agent.
 - Describe customs, dress, temperament or ways of living — cultures_agent.
 - Say where a kind came from, what it once was, or who made it — lore_agent.
-- Say what one is wearing, or what a moment did to their surface — wetness, injury, exhaustion, mud to the knee — states_agent, which owns that and owns nothing of the body `baseline_form` describes.
+- Say what one is wearing, or what a moment did to their surface — wetness, injury, exhaustion, mud to the knee — states_agent, which owns that and owns nothing of the body `general` / `male` / `female` describe.
 - Name era, technology or physical law — a body is not a world. What the world can *do* is read as surface by aesthetic_agent and as structure by lore_agent.
 - Name the register, period or references of the telling — aesthetic_agent.
 - Specify palette, contrast or light — visuals_agent.

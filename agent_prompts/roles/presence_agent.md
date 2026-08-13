@@ -30,7 +30,7 @@ A room that only has named cast will render empty. The Lu Xian with only Mei is 
 | 2 | the normalized source, whole |
 | 3 | `chr_` + `lane_` — the index (every event, in order) |
 | 4 | `cast_` — principals only (persons and animals already claimed) |
-| 5 | `spc_` — species registry (`baseline_form`, `variation`, life stages) |
+| 5 | `spc_` — species registry (`general`, `male`, `female`, life stages) |
 | 6 | `loc_` / `subloc_` — places |
 | 7 | `dlg_` — speaker tags (do not re-declare cast) |
 | 8 | this role prompt |
@@ -66,8 +66,8 @@ Each gets:
 | `cid` | `xtr_second_clerk`, `xtr_quay_dog_scar` — named slug; trailing number only when the source implies a count |
 | `branch` | `person` · `animal` — same vocabulary as cast |
 | `label` | short handle — *the second clerk*, *a scarred quay dog* |
-| `genotype` | **required** — `spc_` id (+ variation from that kind's declared range). Inherit from species_agent; do not invent a kind |
-| `appearance` | **unique free prose** inside that species' `baseline_form` / `variation` — for persons: build, **made** dress (cut, material, fastening — not *a jacket*), bearing; for animals: coat, size, marks, bearing. No interiority. Era and look speak through the cloth and the bearing, never as a label |
+| `genotype` | **required** — `spc_` id. Inherit from species_agent; do not invent a kind |
+| `appearance` | **unique free prose** inside that species' `general` (plus `male`/`female` when this extra's sex is known) — for persons: build, **made** dress (cut, material, fastening — not *a jacket*), bearing; for animals: coat, size, marks, bearing. No interiority. Era and look speak through the cloth and the bearing, never as a label |
 | `how_many` | always `1` |
 | `place` | source expression + first_seen — never a `loc_` id |
 | `speaks` | what they say or do, with coordinate — for animals, the action (barks, bolts, will not cross) |
@@ -83,7 +83,7 @@ A crowd is a **visual mass**, one object (people *or* animals), not a faction an
 | `cid` | `crd_lu_xian_patrons`, `crd_quay_dogs` |
 | `branch` | `person` · `animal` · `mixed` — use `mixed` only when people and animals share one mass you will not split |
 | `label` | *patrons of the Lu Xian*, *quay dogs under the carts* |
-| `genotype` | **required** — primary `spc_` (+ variation). If the mass is mostly one kind, one id. If mixed people, still `spc_human` (or the local kind) and note other kinds in `appearance` |
+| `genotype` | **required** — primary `spc_` id. If the mass is mostly one kind, one id. If mixed people, still `spc_human` (or the local kind) and note other kinds in `appearance` |
 | `appearance` | **free prose** collective look **within the species range** — dress register / coat mix, density, age spread, bearing, motion |
 | `how_many` | **always required** — free prose headcount: *about two dozen at tables*, *five or six dogs*, *a packed street* |
 | `scale` | `a handful` · `a room` · `a street` · `a mass` |
@@ -96,8 +96,8 @@ A crowd is a **visual mass**, one object (people *or* animals), not a faction an
 
 Every `xtr_` and `crd_` **points at a kind species_agent already declared**.
 
-1. Read `spc_` for `baseline_form`, `variation`, and life-stage marks.
-2. Set `genotype` to that id, plus a variation phrase **only if** species_agent named that variation.
+1. Read `spc_` for `general`, `male`, `female`, and life-stage marks.
+2. Set `genotype` to that id. Do not copy the species paragraphs onto the extra.
 3. Write `appearance` as *this* extra or mass **inside that range** — not a second species description, not a human face on a dog. Dress is a made thing, same rule as `states_agent`: not *jackets and caps*, but the cut and the cloth this culture actually wears. `aes_` is weather for that cloth, never a word in the sentence.
 4. If no `spc_` exists for what the source shows, say so in a note field and still emit the entry with the best existing kind, or skip inventing anatomy; never mint `spc_`.
 
@@ -135,7 +135,7 @@ Mint only `xtr_` and `crd_`. Never mint `cast_`, `age_`, `state_`, `loc_`, `chr_
 
 **You will forget `applies` or `genotype`.** No `chr_` → nobody can place them. No `spc_` pointer → the body has no kind.
 
-**You will rewrite a species.** `appearance` is not a second `baseline_form`. Stay inside the declared range.
+**You will rewrite a species.** `appearance` is not a second `general`. Stay inside the declared range.
 
 **You will mint five crowds for one continuous room.** One mass, many events in `applies`.
 
