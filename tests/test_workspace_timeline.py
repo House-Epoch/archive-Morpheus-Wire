@@ -501,3 +501,32 @@ def test_story_atom_socket_page_includes_its_native_panels(tmp_path):
         "panel_page_0001_0002",
     ]
     assert pages[0]["beatIds"] == ["beat_0001"]
+
+
+def test_comic_pages_fall_back_to_durable_production_when_graph_is_unreadable(tmp_path):
+    """Paid page images remain visible on a cold replica without sockets."""
+    state = empty_state()
+    state["artifacts"] = {
+        "page_010": {
+            "kind": "comic_page",
+            "status": "complete",
+            "image_artifact_id": "comic/pages/page_010.png",
+        },
+        "page_002": {
+            "kind": "comic_page",
+            "status": "complete",
+            "image_artifact_id": "comic/pages/page_002.png",
+        },
+    }
+    save_production_state(tmp_path, state)
+
+    pages = workspace_timeline._build_comic_pages(
+        tmp_path,
+        media_surface={"ready": False, "values": {}},
+    )
+
+    assert [page["id"] for page in pages] == ["page_002", "page_010"]
+    assert [page["number"] for page in pages] == [2, 10]
+    assert pages[0]["imageUrl"].endswith("/file/comic/pages/page_002.png")
+    assert "w=240" in pages[0]["thumbnailUrl"]
+    assert "h=320" in pages[0]["thumbnailUrl"]
