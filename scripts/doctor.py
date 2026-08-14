@@ -187,9 +187,8 @@ def print_budget(cfg, *, project: str | None, frame_budget: int | None) -> None:
     print(f"  beats       {band.beats_total} for the whole piece "
           f"— divided by the scenes wave 4 makes, and that share is the only cap")
     print(f"  chr_        about {band.story_events} story events at "
-          f"{band.events_per_story_event} beats each (expected, never capped)")
-    print(f"  frames      about {band.frames_expected} at one per beat plus the "
-          f"earned second")
+          f"{band.events_per_story_event} beat each (aimed when a budget is set)")
+    print(f"  frames      about {band.frames_expected} at one image prompt per leaf")
     if rows > 0:
         print(f"  grain       one beat every {band.rows_per_beat(rows):.1f} rows, "
               f"over {rows:,} rows")

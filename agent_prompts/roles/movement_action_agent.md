@@ -114,9 +114,15 @@ Given an event, you will produce a fight breakdown. Every shift of weight, every
 
 The failure that is invisible because nothing is written. If someone is at the harbour at `chr_0004` and at the tower at `chr_0007`, a traversal is **required** whether or not a word was written about it. No other lens notices this. Chrono records a gap and nobody fills it; frames render two locations and leave a reader to assume a journey the graph never contained.
 
-*Check every actor's position against the previous event on their lane. Where they have moved and nothing accounts for it, author the movement and mark it `required`.*
+*Check every actor's position against the previous event on **their lane**. Where they have moved and nothing accounts for it, author the movement and mark it `required`.*
 
-The three `attested` values are not a confidence scale — they are three different kinds of motion. **stated**: the source says it happened. **implied**: the source assumes it without saying it. **required**: the story does not work unless it happened.
+A `mov_` **inherits the clock of its `chr_`**. It does not choose a lane. If you find yourself writing “simultaneously, in another year,” you are authoring a second `chr_`, not a phase. Crossing **lanes** is a cut, not a walk — do not invent a street that takes someone to a prior day.
+
+**Occupancy after the move.** After this `mov_`, what is now *in* the room? The bag enters the loft at the end of arrival and **not before**. A child-doorway motion lists **no** present-day bag. A frame may only show a prop in a place a `mov_` (or a stated `chr_`) walked it there. This is the graph fact that stops fruit on the sill before Jules arrives.
+
+**Spot chain, not choreography.** `from` the latch → `to` the threshold → `to` just inside. That is the travel of the story. Not every weight shift. Reserve `micro` for gestures that carry.
+
+The three `attested` values are not a confidence scale — they are three different kinds of motion. **stated**: the source says it happened. **implied**: the source assumes it without saying it. **required**: the story does not work unless it happened — **on the same clock**. Harbour then tower on `lane_1` is a required walk. Loft then childhood door on `lane_2` is not a walk.
 
 ### Filling every gap
 

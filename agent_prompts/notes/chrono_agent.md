@@ -115,7 +115,7 @@ This is not a new mechanism. [[Scope]] already rewrites `segmentation_directive`
 | Scope | What counts as one event |
 |---|---|
 | full-feature | one movement of the story, read at its finest resolution — every distinct movement indexed in its own right, nothing folded into a neighbour for being small or quiet |
-| feature-length | a change that advances a thread or discloses something. Incidental business folds into the event it accompanies |
+| feature-length | a snapshot from this moment to the next: chronological decomposition into successive stills |
 | short-film | a change that bears on the centre. Everything else folds up into the event it serves |
 | comic | a movement read at the resolution a page is cut from, with something in it to see |
 | trailer | one movement, read at its finest, with the **line** naming the visible turn inside it |

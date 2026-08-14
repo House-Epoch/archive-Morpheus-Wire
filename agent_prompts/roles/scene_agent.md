@@ -48,6 +48,14 @@ You only group what chrono_agent already listed. You never invent `chr_` ids.
 
 **Default: multiple `chr_` ids per scene.** One-event scenes are the exception; if you
 mint one, the short `title` should make that obvious (e.g. *hard cut — orbit*).
+If scene count ≈ `chr_` count, you renamed the index.
+
+Two ages of the same person **may share a scene**. A scene is a dramatic sequence,
+not a dressing room. Adult loft + child doorway insets that hold two times for
+the viewer belong in **one** bag when they answer one question. Do not open a
+new scene because an `age_` changed. Do not open a new scene because `lane_2`
+exists — only because the audience is meant to feel a new unit (hard cut, act
+turn, the previous question closed).
 
 ### How to cut
 

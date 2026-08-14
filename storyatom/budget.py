@@ -4,31 +4,28 @@
 no model is asked what the numbers should be, because nothing here is a
 judgment. The mechanical layer may move; it may not judge. Deriving a cap from
 a budget is moving. Deciding which moment deserves a second picture is judging,
-and that stays with `frame_agent` where it belongs.
+and that stays with `beat_agent`, which templates the leaves.
 
 THE FOUR TIERS, and which of them the budget actually governs:
 
-    chr_    wave 3   the MOTION of the story. Coarse on purpose — "they dance"
-                     over twenty-nine rows. It says what happened, not how it
-                     played. Loosely budgeted; it tracks the story's shape and
-                     the story's shape is not a function of how many pictures
-                     were ordered.
+    chr_    wave 3   one-line happenings of the story. Aimed at the frame
+                     budget when one was submitted (auto = full fidelity).
+                     Freedom says what may be invented; the budget says how
+                     big the spine is. Dialogue may run the count long.
     scene_  wave 4   groups the motion. Its count is not derived here — the
                      agent decides how the story divides — but it is the
                      DIVISOR everything below uses, so it is read back at
                      wave 5 rather than predicted.
-    beat_   wave 5   the grain, per scene, in parallel. **This is where the
-                     budget bites**, and it is the only tier whose cap an agent
-                     can actually hold itself to, because a per-scene cap is
-                     visible inside the one call that spends it. A global cap on
-                     an index the agent cannot see the end of is a number it can
-                     only guess against.
-    frame_  wave 6   one per beat, plus a second where an emphasis condition is
-                     met. Never capped.
+    beat_   wave 5   one beat per chr_, then 1–2 happening-leaves. **This is
+                     where the budget bites**, and it is the only tier whose
+                     cap an agent can actually hold itself to, because a
+                     per-scene cap is visible inside the one call that spends
+                     it. The 1-or-2 picture decision lives here.
+    frame_  wave 6   one image prompt per leaf. Never decides count.
 
     beats_total     =  frame_budget x BEAT_SHARE          (3/4)
     beats_per_scene =  beats_total / <scenes wave 4 made>
-    chr_            ~  beats_total / EVENTS_PER_STORY_EVENT
+    chr_            ~  beats_total / EVENTS_PER_STORY_EVENT   (1 beat per chr_)
     frames          ~  beats_total x (1 + 1/3)  ==  frame_budget
 
 The three-quarters and the extra third are the same fact stated from both ends:
@@ -36,15 +33,12 @@ if three quarters of the budget buys beats and a third of those beats earn a
 second picture, the frames land on the budget. Both constants are named so a
 single run's measured emphasis rate can correct them.
 
-    frame_budget 150  ->  113 beats, ~28 story events, ~150 frames
-    frame_budget 400  ->  300 beats, ~75 story events, ~400 frames
+    frame_budget 150  ->  113 beats, ~113 story events, ~150 frames
+    frame_budget 400  ->  300 beats, ~300 story events, ~400 frames
 
-MEASURED, and this is why the cap moved off chrono. Three live runs of the
-story-flow grain returned 22, 27 and 18 events on the same 1,503-row source —
-a 1.5x spread where the prior panel-granularity prompt had swung 6 to 288. The
-motion of a story is stable and small. It does not scale with how many pictures
-somebody ordered, so capping it against a frame budget was asking the wrong
-tier to absorb the number.
+One beat per `chr_`. A third of those beats mint a second leaf. Wave 6 writes
+one prompt per leaf. That is how the frames land on the budget without
+`chr_ × 4 beats` blowing a 24-picture job into 70 stills.
 
 Nothing here fails a run, truncates a list or renumbers anything. A cap is a
 number an agent is told; missing it is reported, never repaired.
@@ -67,16 +61,13 @@ __all__ = [
 #: earning a second frame, and the total lands back on the budget.
 BEAT_SHARE = 0.75
 
-#: The fraction of beats expected to earn a second frame. **The one constant
-#: here with no evidence behind it** — the live run's realised rate is 0.0, 377
-#: frames over 378 events, not one moment judged worth a second look under a
-#: band that allowed three. It is a named number, not an expression, so one run
-#: that actually spends emphasis frames can correct it.
+#: The fraction of beats expected to mint a second leaf. Named so a run that
+#: actually spends second leaves can correct it.
 EMPHASIS_SHARE = 1.0 / 3.0
 
-#: How many beats one `chr_` expands into. The author's reading of the run; the
-#: run itself measured 4.7 at feature-length.
-EVENTS_PER_STORY_EVENT = 4
+#: How many beats one `chr_` expands into. One: the beat templates 1–2 frame
+#: leaves; it does not multiply the index.
+EVENTS_PER_STORY_EVENT = 1
 
 
 @dataclass(frozen=True)

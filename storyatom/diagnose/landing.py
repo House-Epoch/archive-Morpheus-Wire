@@ -95,11 +95,12 @@ UNMEASURED = "not measured — no budget was submitted"
 #: beats and this scope authors none — the comic's wave-5 unit is the drawn image
 #: and the trailer has no wave 5. "No budget was submitted" would be false.
 UNCAPPED = "not capped — this budget buys no beats on this scope"
-#: A sixth, for the two tiers nothing bands at all. `chr_` has no ceiling by
-#: design and no band states a whole-piece `evt_` count, so on a BUDGETED run
-#: neither has a side to have fallen on — and printing "no budget was submitted"
-#: beside a run that submitted four hundred frames is simply a false sentence in
-#: an artifact somebody reads afterwards.
+#: A sixth, for the two tiers nothing bands at all. `chr_` is aimed by the
+#: prompt when a budget is submitted, but no band states a floor or ceiling
+#: on it, and no band states a whole-piece `evt_` count, so neither has a
+#: side to have fallen on — and printing "no budget was submitted" beside a
+#: run that submitted four hundred frames is simply a false sentence in an
+#: artifact somebody reads afterwards.
 UNBANDED = "not banded — nothing caps this tier"
 
 
@@ -142,11 +143,11 @@ class Landing:
 
     frame_budget: int = 0
     # Zero on every run, budgeted or not, and that is the finding rather than a
-    # gap. The budget stopped capping the index when the cap moved to wave 5:
-    # `chrono_agent` has no floor and no ceiling, the wave-5 unit is bounded per
-    # scene rather than for the piece, and a band printed at either tier would be
-    # a contract nobody was given. `_placed` reads 0/0 as UNMEASURED, which is the
-    # true answer to "which side of the band did it fall".
+    # gap. The hard cap sits at wave 5. Chrono is *aimed* at the piece by the
+    # prompt when a budget exists, but it has no banded floor or ceiling, so a
+    # band printed here would be a contract nobody was given. `_placed` reads
+    # 0/0 as UNMEASURED, which is the true answer to "which side of the band
+    # did it fall".
     chr_floor: int = 0
     chr_ceiling: int = 0
     evt_floor: int = 0

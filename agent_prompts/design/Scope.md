@@ -80,7 +80,7 @@ Trailer states its own version: "A trailer selects rather than covers — but it
 | Scope | One event is |
 |---|---|
 | full-feature | one movement of the story, read at its finest resolution — every distinct movement indexed in its own right, nothing folded into a neighbour for being small or quiet |
-| feature-length | a change that advances a thread or discloses something; incidental business folds into the event it accompanies |
+| feature-length | a snapshot from this moment to the next; chronological decomposition into successive stills |
 | short-film | a change that bears on the centre; everything else folds into the event it serves |
 | comic | a movement read at the resolution a page is cut from, told so there is something in it to see |
 | trailer | one movement read at its finest, with the line naming the visible turn inside it; selection proper happens later, in the cut |

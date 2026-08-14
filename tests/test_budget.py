@@ -26,20 +26,16 @@ class TheChain(unittest.TestCase):
                 self.assertLessEqual(abs(b.frames_expected - f), 2, f"budget {f}")
 
     def test_the_authors_case(self) -> None:
-        """150 frames -> 112 beats, ~28 story events, ~150 frames."""
+        """150 frames -> 112 beats, 112 story events (1 beat per chr_), ~150 frames."""
         b = derive(150)
         self.assertEqual(b.beats_total, 112)
-        self.assertEqual(b.story_events, 28)
+        self.assertEqual(b.story_events, 112)
         self.assertAlmostEqual(b.frames_expected, 150, delta=2)
 
-    def test_it_predicts_what_the_story_flow_grain_actually_produced(self) -> None:
-        """Three live runs of the new chrono grain made 22, 27 and 18 events.
-
-        A 150-frame budget derives 28. Chrono is not capped to that figure — the
-        motion of a story is what it is — but if the arithmetic and the observed
-        grain disagreed wildly, one of them would be wrong.
-        """
-        self.assertLessEqual(abs(derive(150).story_events - 22), 12)
+    def test_story_events_match_beats_under_one_beat_per_chr(self) -> None:
+        """The index is 1:1 with beats. Second pictures are extra leaves, not extra beats."""
+        b = derive(150)
+        self.assertEqual(b.story_events, b.beats_total)
 
     def test_it_reproduces_the_live_runs_beat_count(self) -> None:
         """19 scenes at a 150-frame budget gives ~6 beats each, ~114 total.
@@ -52,7 +48,7 @@ class TheChain(unittest.TestCase):
         self.assertAlmostEqual(b.beats_per_scene(19), 6.0, delta=0.5)
         self.assertAlmostEqual(b.beats_total, 107, delta=10)
 
-    def test_beats_are_three_quarters_and_events_are_a_quarter_of_those(self) -> None:
+    def test_beats_are_three_quarters_and_one_beat_per_chr(self) -> None:
         for f in (200, 400, 800):
             with self.subTest(frame_budget=f):
                 b = derive(f)
@@ -126,7 +122,7 @@ class TheConstants(unittest.TestCase):
         """Pinned so a change is a deliberate edit with a test to update."""
         self.assertEqual(BEAT_SHARE, 0.75)
         self.assertAlmostEqual(EMPHASIS_SHARE, 1 / 3)
-        self.assertEqual(EVENTS_PER_STORY_EVENT, 4)
+        self.assertEqual(EVENTS_PER_STORY_EVENT, 1)
 
     def test_the_two_shares_are_the_same_fact_from_both_ends(self) -> None:
         """3/4 in beats and 1/3 of those earning a second returns the budget."""
@@ -140,7 +136,7 @@ class TheConstants(unittest.TestCase):
         d = derive(150).as_dict()
         self.assertEqual(d["frame_budget"], 150)
         self.assertEqual(d["beats_total"], 112)
-        self.assertEqual(d["story_events"], 28)
+        self.assertEqual(d["story_events"], 112)
         self.assertEqual(d["events_per_story_event"], EVENTS_PER_STORY_EVENT)
         self.assertIsInstance(derive(150), Budget)
 

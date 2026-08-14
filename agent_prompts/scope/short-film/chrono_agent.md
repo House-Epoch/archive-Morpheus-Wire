@@ -13,13 +13,12 @@ bullets — this heading, lifted — and the file then recorded a resolution nob
   candidates, and you have only the source. So the directive reaches you as a **unit**, not as a
   filter. The only thing you could filter on is your own guess at an answer the next wave has not
   given yet, and a guess applied as a filter deletes the alternatives without recording that it did.
-- **So read *bears on the centre* as *could bear on a centre*, and read *folds up* as *detail folds
-  up*.** Index every change that could plausibly turn out to be what this short is about, and let
-  wave 4 pick one. What folds into an event is its detail — the gesture, the weather, the business in
-  the room. **A second change never folds into the first**, because folding says one of them merely
-  serves the other, and which serves which is decided by a centre that does not exist yet. A
-  candidate you leave out is not one wave 4 weighed and rejected; it is one wave 4 never saw, and
-  nothing downstream opens the source again to find it.
+- **So read *bears on the centre* as *could bear on a centre*, and read *folds up* as *texture
+  folds*.** Index every **snapshot** that could plausibly turn out to be what this short is
+  about — a happening that could be its own still — and let wave 4 pick. What folds is
+  weather, gesture noise, the business in the room. **A second still never folds into the
+  first.** A candidate you leave out is not one wave 4 weighed and rejected; it is one
+  wave 4 never saw, and nothing downstream opens the source again to find it.
 - **Concentration is a selection made later, and it has to have something to select from.** Fewer
   containers with more inside them, the bridge cut, the audience trusted across the gap — every one
   of those is a cut, and every one happens after you. The live short-film branch handed wave 4 thirty

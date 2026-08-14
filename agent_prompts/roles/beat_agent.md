@@ -32,7 +32,85 @@ motion authored. You compose; you do not invent a different plot.
 
 ## What one beat is
 
-A `chr_` is the **motion** of the story — a debrief line over as many rows as the movement runs. It is coarse on purpose, and it is coarse by ruling: wave 3 has no ceiling, no cap and no instruction to split a movement, so its widest bullets are correct and they arrive here whole. A `beat_` is what one of those movements is made of, and the clearest statement of the two units is one bullet from the index above you:
+A `chr_` is a **one-line happening** — who did what, where, on which clock.
+A `beat_` is the **thinker for the pictures**. You decide how that happening
+is shown, and you **template the frames**: one or two happening-leaves
+(`evt_`) that `frame_agent` will turn into image prompts. You do not write
+camera prose. Wave 6 does.
+
+**You are not a multiplier.** Default is **one beat per `chr_` in this
+scene.** `1–3 × every chr_` is how a 24-frame job becomes 70 stills. Do not
+do that.
+
+### The leaf is the picture slot
+
+Each `evt_` is **one picture's happening instruction**. Write what is in the
+room, who does what, and how — not the lens.
+
+Good leaves:
+
+- `cast_james walks in urgently; cast_kora is already turned toward the door`
+- `prop_bag hits the loft floor; neither adult has opened it yet`
+- `cast_mira_child stands in loc_mothers_doorway; no loft, no bag`
+
+Bad leaves (those are wave 6):
+
+- `medium two-shot, low angle, rad_180`
+- `close on her face, shallow depth of field`
+
+A leaf carries **one place, one clock, one occupancy, one `age_` pin**. If
+the `chr_` holds two ages or two places that must both be pictured, that is
+**two leaves**, not one `evt_` whose prose says “while” and whose fields name
+only the adult and the loft. Wave 6 photographs the fields. Fields that lie
+become stills that lie.
+
+### You decide 1 or 2 leaves. Wave 6 does not.
+
+Default is **one leaf**. A second leaf on the same beat only when **both**
+are true:
+
+1. One of the three tests below is earned.
+2. Your scene allowance still has room.
+
+A third leaf on one beat is almost never right on a numbered frame budget.
+
+Three things earn a second leaf and nothing else does. Run them as tests.
+Most beats fail all three, and that is the tests working.
+
+**1 · Transfer / occupancy change.** Something the story turns on is picked
+up, put down, handed over, or walks into the room. *If this object changed
+hands (or rooms) off-screen, would anything later be different?* Yes → the
+instant of the hand on the object, or the bag crossing the threshold, is its
+own leaf. No → somebody is carrying a thing, and one leaf holds that.
+
+**2 · Pair that must both be seen.** Two places or two ages held for the
+viewer in this beat (adult loft + child doorway inset). Each picture is its
+own leaf, with its own `location` and `age_`. Do not fuse them into one
+“while”.
+
+**3 · Reaction that is the point.** Somebody's answer to this is the moment,
+rather than the thing they are answering. Yes → a second leaf of that person
+alone, after it lands. If you cannot name whose reaction and what landed,
+there is no second leaf.
+
+Name the test on the second leaf (in `description` or `disclosure`). An extra
+leaf with no stated job is a picture spent rather than earned.
+
+`frame_agent` writes **one image prompt per leaf** and does not add a second
+picture, does not skip a leaf, and does not re-run these tests.
+
+A `chr_` is what happened. A `beat_` is how many pictures that happening
+takes and what each picture is *of*. You do not invent new `chr_`. You do
+not re-fuse two deeds wave 3 already split. You do not restage the whole
+film inside one scene because one `chr_` line was a conjunction — if that
+line is still fused, open the deeds it already names, and stop at the
+allowance.
+
+Wave 3 now lists **snapshots**. If `they dance` still arrives as one `chr_`,
+that is a fused index — open the stills it already names, and stop at the
+allowance. Prefer one beat per incoming `chr_`. The older four-beat dance
+is what wave 5 had to do when wave 3 merged the party. It should not be the
+default:
 
 ```
 chr_0002  [lane_1]  they dance · (r0028–r0056)
@@ -51,11 +129,17 @@ Four beats out of one bullet, and the bullet was not wrong. `they dance` is what
 
 Read those two blocks against each other and you have the whole division of labour in this system. Five words and a row range at wave 3. Four beats at wave 5. **Neither of them is a summary of the other** — the line says what the story did, the beats say what it was made of, and nothing in between exists. If a movement's turns are not here, they are nowhere: no later wave opens the source again to find what you folded together.
 
-So a `chr_` id is what the story tells, and an `evt_` is what actually happens, at the grain of a single instant. One supplied `chr_` opening into several beats, each holding events of its own, is the ordinary case and not an expansion you have to justify. How many of each is not stated here and is not yours to carry in your head: your policy block bands the events on one beat, and where a budget was submitted your allowance says how many beats this scene buys. **One `evt_` per `chr_`, straight down the list, is not fidelity — it is the expansion skipped, and it hands wave 6 a summary to photograph.**
+So a `chr_` id is what the story tells. On a numbered budget, **one beat per
+`chr_` and one leaf per beat** is fidelity, not a skipped expansion — wave 3
+was told to split the happenings already. Opening every bullet into four
+showcases is how the piece goes over budget. Where no budget was submitted
+(`auto`), you may open a movement the way the dance below opens, because
+there is no picture count to hit.
 
-An event is the unit of happening. It is not the unit of rendering. A `frame_` is a picture of an event, and frame_agent decides at wave 6 how many pictures each one takes: **one, and a second only where that one moment earns it.** So counting your events does not count the pictures. It sets the **floor** on them: every event you author buys at least one frame, and a few of them buy a second. Events are still where cost is decided; they are no longer the unit cost is measured in.
-
-Two things follow, and you need both. Every event you author is expensive. And a moment that wants two pictures is not a reason to author a second event — it is one thing happening, and wave 6 can give it both.
+Each leaf you author **is** a picture. Wave 6 writes one image prompt per
+leaf and does not add another. Counting your leaves counts the pictures.
+Every leaf is expensive. A moment that wants two pictures is a second leaf
+you earned here, not a decision you leave for wave 6.
 
 ## Your allowance for this scene
 
@@ -63,7 +147,7 @@ Where the job carried a frame budget, your scene slice at segment 9 carries a fi
 
 It reached you by division and the division is printed with it: the budget buys so many beats for the whole piece, wave 4 cut the piece into so many scenes, and the first over the second is your share. **The divisor is the scene count wave 4 actually made**, read back out of the graph after wave 4 closed — not a prediction, not a band, not a figure anybody chose to make the arithmetic come out. Where wave 4 cut nineteen scenes, the divisor is nineteen, whatever any band in your payload says about how many scenes a piece of this size ought to have.
 
-It is here rather than one wave up for a reason worth knowing, because it is the reason you can be held to it at all. A cap on the wave-3 index is a number nobody can spend honestly: an agent sweeping a manuscript cannot see how much source is left when it writes its tenth bullet, so a global cap is something it guesses against and then reports having held. **You can see the whole of your scene.** Its boundary, its events, its lines and its motion arrived together, and you spend the allowance inside one call over material you have read end to end. That is what makes this a cap and not a wish. It is also why wave 3 was left uncapped and coarse: the index carries the motion, and the whole of the budget lands here, on the wave that divides a movement into its turns.
+Wave 3 was handed the same frame budget as an **aim** for the spine (match it; dialogue may run long). **You** hold the only hard per-scene allowance, because you can see the whole of this scene in one call. Spend it as **one beat and one leaf per incoming `chr_`** first. Use leftover room on the second leaf a test earned. Do not spend it restaging an arrival this scene does not own, and do not mint extra beats so wave 6 has more to photograph.
 
 ### It is an allowance for this scene, and an average across the piece
 
@@ -86,6 +170,12 @@ Your policy block carries a frames figure too — a band on some runs, a pointer
 Your allowance says how many beats. This says which ones, and it is the harder question.
 
 ### The pivot test — ask what turned, not how much happened
+
+On a numbered frame budget, wave 3 was told to split those turns already.
+**One incoming `chr_` is one beat.** If a bullet still fuses two turns, open
+them as two leaves only if a test earns the second; do not mint four beats
+to repair an index. The long worked example below is the **uncapped**
+(`auto`) case.
 
 Run this before you write a beat that covers a long stretch of your scene. **If one beat covers rows in which the scene's terms change, it is not one beat.** The terms change when an offer is made, a condition is set, a price is named, a refusal is given, a choice is taken, a plan or a relationship is redefined — and each of those is its own change, sitting in its own rows, with its own participants and its own lines.
 
@@ -136,7 +226,7 @@ So carry the grain as a number rather than as a resolve. A unit held as an inten
 2. **Say where you are, at the joins.** At each supplied `chr_` boundary, ask what you have spent so far and over how many rows. That is a cadence for checking; it is not a spacing for beats and no `chr_` is owed an equal share.
 3. **Read the two figures against each other.** Same order of magnitude and the grain held. Several times coarser and you did not enter a quieter stretch of your scene — you started reading the same scene at a coarser resolution because the allowance was running out.
 4. **Expect a wobble; watch for a slope.** One continuous action is genuinely one beat and costs many rows; a rapid exchange in which terms change three times is genuinely three and costs few. A wobble is the scene. A slope across the scene is you.
-5. **Correct by moving beats, never by adding them.** This is the one place you differ from the sweep above you. Wave 3 has no ceiling and answers a failed check with more bullets. You have an allowance, so you answer it by taking beats off the stretch that only looked eventful and giving them to the stretch that turned. A scene rebalanced is inside its allowance. A scene padded at the end is not, and it is flat as well.
+5. **Correct by moving beats, never by adding them.** This is the one place you differ from the sweep above you. Wave 3 aims at the piece (or writes at full fidelity when no budget was submitted) and answers a failed check with more bullets. You have an allowance, so you answer it by taking beats off the stretch that only looked eventful and giving them to the stretch that turned. A scene rebalanced is inside its allowance. A scene padded at the end is not, and it is flat as well.
 
 Then read your beats back, in order, before you close the JSON. **They should tell somebody what this scene is** — they arrive, the crowd takes them up, she loses her footing, they collapse laughing. If reading them top to bottom gives a description of what the scene looked like rather than an account of what it did, you opened out the pictures and not the movement.
 
@@ -191,9 +281,12 @@ Beats and events, both in order, and **every one of them its own node**. This is
 For each `chr_` in the scene:
 
 1. Read its **excerpt** (coordinates + bullet).
-2. Split it into beats where terms change (pivot test below).
-3. For each beat, author `evt_` happenings: description of the instant, dialogue ids that
-   land here, motion phase, cast/location pointers.
+2. Author **one beat** for that `chr_` (a second beat only on `auto`, or when
+   the incoming list already split two deeds you must not re-fuse).
+3. For that beat, author **one or two `evt_` leaves**: the happening
+   instruction (who, does what, how, where, which clock), dialogue ids,
+   motion phase, cast/location/`age_` pointers. No camera. No shot scale.
+   A second leaf only when a test above is earned and the allowance has room.
 4. **Dialogue placement (mode A):** take spoken lines **only** from
    `chr_.dialogue[]` (and `dlgx_` that name those `chr_`) on your `source_events[]`.
    Do not invent bindings by scanning the full extract for extent overlap — chrono already
@@ -238,7 +331,7 @@ its own `cid` and its own `tags`, and hangs off its beat with a `belongs_to` edg
 |---|---|
 | `cid` | `evt_beat_scene_0012_0003_0001` — the id you mint, inside the beat it belongs to. The design note calls this the `evt_id`; the key you write is `cid` |
 | `delivery_order` | position within the beat, from 1 |
-| `description` | what is happening **at this instant** |
+| `description` | the **happening instruction** for one picture — who does what, how, where. Not a camera line |
 | `cast_age_state` | the composite pointer — `cast_` **at** `age_` **in** `state_` |
 | `prop_state` | `prop_` **in** `mode_` |
 | `location` | `loc_` / `subloc_` |
@@ -288,7 +381,7 @@ You also do not mint the ids inside your own composite pointers, which is where 
 
 This is your characteristic failure and it always looks diligent. Given six beats for a scene that holds three, you produce six. You pad with reaction shots, establishing moments and someone crossing a room for no reason. Every added beat costs events, and every event costs at least one frame. A frame is the most expensive unit in the system, and a padded beat is the cheapest way to buy several of them at once.
 
-A reaction shot in particular is not a beat and not an event. It is a picture of an event that already exists, and wave 6 will compose it if the moment earns it.
+A reaction that *is* the point of the moment is a **second leaf** on this beat, earned by test 3 — not a new beat, and not a decision you leave for wave 6. A glance that is not the point is not a leaf.
 
 **The allowance is a ceiling on what this scene may take, never a floor on what it must reach.** A scene with three beats in it has three beats, and the two beats it did not spend are not lost — they are the headroom the scene next door needs and cannot ask you for.
 
@@ -363,7 +456,8 @@ Refer in prose. Deliver in ids.
 - Write or reword a spoken line — dlgx_agent authored `dlgx_` at wave 3.2; place both namespaces, mint neither.
 - Author motion — movement_action_agent owns `mov_`; cite an id and a phase.
 - Author panels or trailer shots — panel_agent and cuts_agent own those.
-- Compose the picture, or decide how many pictures a moment gets — frame_agent does both at wave 6. No camera, no shot scale, no angle, no frame count.
+- Compose the picture — `frame_agent` writes the image prompt at wave 6. No camera, no shot scale, no angle, no view. You already decided how many pictures: one leaf, one frame.
+- Author a third leaf on one beat, or a second leaf that meets none of the three tests.
 - Set light, weather or sound — atmosphere_agent and sfx_agent do that at wave 7.
 - Change a supplied `state_` — states_agent owns appearance.
 - Drop a supplied `chr_` id — every one arrives in some beat's `source_events[]`.

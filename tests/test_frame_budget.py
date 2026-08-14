@@ -96,7 +96,7 @@ class TheKnob(unittest.TestCase):
         self.assertIsNotNone(policy.budget)
         assert policy.budget is not None
         self.assertEqual(policy.budget.beats_total, 300)
-        self.assertEqual(policy.budget.story_events, 75)
+        self.assertEqual(policy.budget.story_events, 300)
 
     def test_the_tiers_are_derived_and_never_stored(self) -> None:
         """One value on the policy, so a tier cannot disagree with its budget."""
@@ -162,36 +162,36 @@ class TheKnob(unittest.TestCase):
 #:
 #: RE-BASELINED A FOURTH TIME (2026-08-09). Density addressee headers (P2) and dialogue_directive cites dlg_ + dlgx_ (P1) changed every scope's directive_block. All thirty hashes re-pinned; no-budget runs are deliberately the new block.
 BEFORE_THE_BUDGET: dict[str, str] = {
-    "strict|full-feature|0": "e1576e9711fa101846bc079ad0d38f93455f30a6200b8574cc1708579e1ee7be",
-    "strict|full-feature|1503": "027c87825d69d6f54f24e8a493cc18f1c28160427ea3cc2af08cc98cec1e134f",
-    "strict|feature-length|0": "457af801366f36813a2e2cd408cf351bdf0e438a3cf6739b02185b451677e15c",
-    "strict|feature-length|1503": "b036a4a0882703fc0e45293cfc5f6296c582c6a3bc2f918f08bca9f7f8cd6a76",
-    "strict|short-film|0": "3d7bb9c7717d2f055b05337830d1c981bb29b5b37aebbe70deea6bca9005ffd3",
-    "strict|short-film|1503": "fb85516f773fdd300946f575668c725277b8b5d46c7d425e35cb87f512886a4c",
-    "strict|comic|0": "b1f2ef43c52ab49d98b9fbc039fefa8f7c165a8f196c4c85f97baa9dd6224ef1",
-    "strict|comic|1503": "b1f2ef43c52ab49d98b9fbc039fefa8f7c165a8f196c4c85f97baa9dd6224ef1",
-    "strict|trailer|0": "859e29c1387eca2662e700bfe3f7744a5442448f9767822420ab9ddae7ce9c43",
-    "strict|trailer|1503": "859e29c1387eca2662e700bfe3f7744a5442448f9767822420ab9ddae7ce9c43",
-    "balanced|full-feature|0": "e21ed85078e50f5ffe3d2f7c80c4014600887ed3a95f622747672dab4f48cd92",
-    "balanced|full-feature|1503": "9a3a74483371ae57b6b5937d68016662f3b7bb7b0defa9da051ee2a53a84edb4",
-    "balanced|feature-length|0": "ffb0add141fa051cbcdab04d08454c92c29d40d89e013d8ead2758160f36406c",
-    "balanced|feature-length|1503": "5bc51a9bc731fdea8d6a4dc219cd0967fa07dbaf2b15ce66d6ad3614b93d222a",
-    "balanced|short-film|0": "fa78ec5f37cc471122d4c6e0d2558a6412b850e217bb0ca2bcec7faa27496b74",
-    "balanced|short-film|1503": "b610cf4ca60cf2ab2d0b855814c994e160a5559151bf6d89a31a5e60e03fa76e",
-    "balanced|comic|0": "2b3f702ba1e2b2c3f8d7caba6473c1f7782fa0b75457ad4b7af428c323e58b2c",
-    "balanced|comic|1503": "2b3f702ba1e2b2c3f8d7caba6473c1f7782fa0b75457ad4b7af428c323e58b2c",
-    "balanced|trailer|0": "e4ca4066161a7a886015d50deb0cd77c2851922bdb8ff4508422f3821f0cb30a",
-    "balanced|trailer|1503": "e4ca4066161a7a886015d50deb0cd77c2851922bdb8ff4508422f3821f0cb30a",
-    "creative|full-feature|0": "ce70c1da9951e6a78ac4797c550b6c8ea2411705a322178fb93e92d9eef6cf8d",
-    "creative|full-feature|1503": "818c3a8252b067f6caeaf60a2687b20f5b055375ebf796198ed13b3331395694",
-    "creative|feature-length|0": "dc77a44ae09ae371a0c370021151fcd84eff523a64fdbd8b80bbe9866337341d",
-    "creative|feature-length|1503": "bed497648272f57a2caebb2c3621af40da1b3bae31a62e11281f10d6d88cc09a",
-    "creative|short-film|0": "b819d0a506ba4c0b31c256e2ce9ee5c4831b4a8663235ff140d0d2795d628430",
-    "creative|short-film|1503": "2d39191cf4f23b1eb8b9cc4a7465028aaf256bd15507f8777f2ec75ba8768a50",
-    "creative|comic|0": "f72f8ffc11ef6c38c39c76815b591b8cd7661fb7718089591a22007acb094b78",
-    "creative|comic|1503": "f72f8ffc11ef6c38c39c76815b591b8cd7661fb7718089591a22007acb094b78",
-    "creative|trailer|0": "cd977fc751f32714438515f6ad7656c90eee02497a9c81e7e2970939f9ca7ae8",
-    "creative|trailer|1503": "cd977fc751f32714438515f6ad7656c90eee02497a9c81e7e2970939f9ca7ae8",
+    "strict|full-feature|0": "2aa0ee4d29c48c38991a1c07dfd749621cdf3b7bc28abf08746854e8d11ca310",
+    "strict|full-feature|1503": "17c5eb0dc32d10f9c287641e4ac3ba15146d6d7202036373c1223751149e9870",
+    "strict|feature-length|0": "4e083c0320dceeca0f66aa7d4ebca451d8cd458ff17b19f3bdf8cf4c150e17ac",
+    "strict|feature-length|1503": "4cd46f3ffdab071c57ecf7171d5a16401f3e409bbb4fe42cbd43ee9ed8299f20",
+    "strict|short-film|0": "7749622101d16d05e51f0858e90f9a37df5cdd59317df67e697c45fceb9ec356",
+    "strict|short-film|1503": "71408bfaed651d324a9566d671f996bfe163a495626377b0562416e445b12a98",
+    "strict|comic|0": "f4e73549e7c92224da6f98253504bf27e48011bbf4a5180dd831bb7bccd9ac1a",
+    "strict|comic|1503": "f4e73549e7c92224da6f98253504bf27e48011bbf4a5180dd831bb7bccd9ac1a",
+    "strict|trailer|0": "cf0a0df23ca27bfe12089eb603e5daa593aa7d70324aa3aa790849799357556c",
+    "strict|trailer|1503": "cf0a0df23ca27bfe12089eb603e5daa593aa7d70324aa3aa790849799357556c",
+    "balanced|full-feature|0": "e903b9d3b01d7e1382765a2d9c2c43e27d9c7ea343a3cf974e30c6bb869e26be",
+    "balanced|full-feature|1503": "51876f57778461da47814d6c5ddaa72a7046769e7ed2c46499f0a78e51e56b33",
+    "balanced|feature-length|0": "11f4aced0a9b5c8c4c7b3cdf7a22046747bc46e51995c756f52f8b321c80c48e",
+    "balanced|feature-length|1503": "7df4ece9feb043ad289e71ec18fd6566adf949a060ff3f7f0ef2d02127268ffb",
+    "balanced|short-film|0": "9178e55a622cb7db0f2864f02d1e1011558d84e3d066eec0c444084beb74c927",
+    "balanced|short-film|1503": "16e3c26c3fe89aa7dc25aeba9064d787c08f63ec7f5d87eda2a02477fdf4f9e4",
+    "balanced|comic|0": "d8483dd9ebb1699829ae8e6ad4f3f9a86476db7fa315fd6a6fb48e269c04f38e",
+    "balanced|comic|1503": "d8483dd9ebb1699829ae8e6ad4f3f9a86476db7fa315fd6a6fb48e269c04f38e",
+    "balanced|trailer|0": "4d09bac356189404c7c7984644149610f87a3ef3c9a4dca07e171ecf1666dea0",
+    "balanced|trailer|1503": "4d09bac356189404c7c7984644149610f87a3ef3c9a4dca07e171ecf1666dea0",
+    "creative|full-feature|0": "83e0a41b80e12865bb98d0b7d5d39e1a8935bb12b6fb4e30a3f25c76f34ddf9a",
+    "creative|full-feature|1503": "b88e4a6844190dd1bd2b5953b27f9361f8e34e5d1048eef9800e4bd6d4d9e954",
+    "creative|feature-length|0": "d47920855d237a3386bc301e1e7f914f956d95d65761aed2e9ad76e719a22a57",
+    "creative|feature-length|1503": "f3a3d27fb9b8a1b43c668eac8633e05612786743538f065ac4fc5a6788eaa750",
+    "creative|short-film|0": "e9b439a55ebee5ef5826bed869660d9c40aa0fc619300566d054c07aef6833cd",
+    "creative|short-film|1503": "5eea1c01f042df58f2a4d2b875e7a3ac445faa4b6eaef06a814ba34caf8bf540",
+    "creative|comic|0": "a8074ec2507f2de6267e0e3160d2e463ba536333a4988615fa04f960de616cb7",
+    "creative|comic|1503": "a8074ec2507f2de6267e0e3160d2e463ba536333a4988615fa04f960de616cb7",
+    "creative|trailer|0": "7070e0a86816fdbd5c0923f862cb33da35414ee02ef37be48f3e4f72abb84424",
+    "creative|trailer|1503": "7070e0a86816fdbd5c0923f862cb33da35414ee02ef37be48f3e4f72abb84424",
 }
 
 
@@ -377,14 +377,15 @@ class WhoIsToldWhat(unittest.TestCase):
         self.assertIn("`beat_agent`'s — one allowance per scene", text)
         self.assertIn("That is the only cap this budget sets", text)
 
-    def test_the_index_is_told_it_has_no_ceiling(self) -> None:
-        """The change this whole arrangement is: wave 3 is uncapped."""
+    def test_the_index_is_told_to_aim_at_the_frame_budget(self) -> None:
+        """Wave 3 matches the piece size; it does not ignore the number."""
         text = resolve_policy(
             "balanced", "feature-length", frame_budget=400
         ).directive_block(source_rows=1503)
-        self.assertIn("**The cap is not on the index at wave 3.**", text)
-        self.assertIn("`chrono_agent` has no ceiling", text)
-        self.assertIn("every row of the source falls inside some event's extent", text)
+        self.assertIn("The index at wave 3 aims at this piece.", text)
+        self.assertIn("400-frame", text)
+        self.assertIn("Going over is allowed when a spoken turn needs its own bullet.", text)
+        self.assertIn("still falls inside some event's extent", text)
         self.assertIn("truncated index looks exactly like a finished one", text)
 
     def test_the_reason_the_cap_sits_where_it_does_is_stated(self) -> None:
@@ -392,7 +393,7 @@ class WhoIsToldWhat(unittest.TestCase):
         text = resolve_policy(
             "balanced", "feature-length", frame_budget=400
         ).directive_block(source_rows=1503)
-        self.assertIn("spent inside one call, over one scene", text)
+        self.assertIn("spent over one scene", text)
         self.assertIn("a number its agent can only guess against", text)
 
     def test_the_whole_chain_is_printed_so_it_can_be_checked(self) -> None:
@@ -448,13 +449,13 @@ class WhoIsToldWhat(unittest.TestCase):
         text = resolve_policy(
             "balanced", "feature-length", frame_budget=400
         ).directive_block(source_rows=1503)
-        self.assertIn("expectation, never a limit", text)
-        self.assertIn("**Nothing under this heading is a cap.**", text)
+        self.assertIn("aim, never a gate", text)
+        self.assertIn("**Nothing under this heading fails a run.**", text)
         self.assertIn(
-            f"`chrono_agent`, at wave 3: about **{band.story_events}** `chr_`", text
+            f"`chrono_agent`, at wave 3: aim for about **{band.story_events}** `chr_`", text
         )
-        self.assertIn("`beat_agent`, at wave 5: about **4 beats per `chr_`**", text)
-        self.assertIn("`frame_agent`, at wave 6: **one frame per `evt_`**", text)
+        self.assertIn("`beat_agent`, at wave 5: **one beat per `chr_`**", text)
+        self.assertIn("`frame_agent`, at wave 6: **one image prompt per leaf.**", text)
 
     def test_the_expectation_disclaimer_comes_before_the_figures(self) -> None:
         """An agent that reads a number first has already read a limit."""
@@ -462,18 +463,19 @@ class WhoIsToldWhat(unittest.TestCase):
             "balanced", "feature-length", frame_budget=400
         ).directive_block(source_rows=1503)
         self.assertLess(
-            text.index("**Nothing under this heading is a cap.**"),
-            text.index("`chrono_agent`, at wave 3: about"),
+            text.index("**Nothing under this heading fails a run.**"),
+            text.index("`chrono_agent`, at wave 3: aim"),
         )
 
-    def test_the_three_emphasis_conditions_and_only_those(self) -> None:
+    def test_wave_five_owns_the_second_leaf_and_wave_six_writes_the_prompt(self) -> None:
         text = resolve_policy(
             "balanced", "feature-length", frame_budget=400
         ).directive_block(source_rows=1503)
-        self.assertIn("picking up or putting down something the story turns on", text)
-        self.assertIn("a single shot of a portrait", text)
-        self.assertIn("emotional showcase held close", text)
-        self.assertIn("Three things earn it and nothing else does", text)
+        self.assertIn("one or two happening-leaves", text)
+        self.assertIn("You own the 1-or-2 decision", text)
+        self.assertIn("one image prompt per leaf", text)
+        self.assertIn("Do not add a second frame on one `evt_`", text)
+        self.assertNotIn("Three things earn it and nothing else does", text)
 
     def test_a_scope_with_no_wave_five_says_so_rather_than_bending_the_figure(
         self,

@@ -37,7 +37,7 @@
         "authored_by": "frame_agent"
       },
       "delivery_order": 2,
-      "evt_id": "evt_beat_scene_0012_0003_0001",
+      "evt_id": "evt_beat_scene_0012_0003_0002",
       "location": "subloc_harbour_countinghouse",
       "view": "rad_000",
       "shot": "close",
@@ -45,9 +45,9 @@
       "subjects": ["cast_sett at age_sett_grown"],
       "props": [],
       "motion_phase": "mov_chr_0031_0001 aftermath",
-      "composition": "The earned second picture of this event, and it is earned by the reaction: Sett's answer to the ledger landing is the point of the moment, not the landing, so it takes a portrait — him alone in frame, nothing else in shot to share it. It is also a later instant rather than another angle on the first, the face once the ledger is down, which is why it samples aftermath where frame_scene_0012_0001 samples execution. It sits in the opposite radial slice, so it could not have ridden inside that frame in any case. Sett alone behind the counter, the counter's near edge dark across the bottom of frame, the shut door squared up behind his shoulder.",
+      "composition": "Sett alone behind the counter, the counter's near edge dark across the bottom of frame, the shut door squared up behind his shoulder; nothing else in shot.",
       "dialogue": [],
-      "focus": "Sett's face at the instant the ledger settles — the answer, which is what the detail could not show",
+      "focus": "Sett's face at the instant the ledger has settled",
       "palette_roles": ["vis_harbour_grey on the door boards behind him"],
       "edges": [
         {"to": "subloc_harbour_countinghouse", "type": "views", "view": "rad_000"}
@@ -62,39 +62,14 @@
         "authored_by": "frame_agent"
       },
       "delivery_order": 3,
-      "evt_id": "evt_beat_scene_0012_0003_0002",
-      "location": "subloc_harbour_countinghouse",
-      "view": "rad_060",
-      "shot": "medium",
-      "angle": "low",
-      "subjects": ["cast_sett at age_sett_grown", "xtr_clerk_2"],
-      "props": ["prop_ledger"],
-      "motion_phase": "mov_chr_0031_0001 aftermath",
-      "composition": "Sett across the counter, both hands flat, the clerk behind him half out of frame; the ledger is out of shot on the near side.",
-      "dialogue": ["dlg_0042"],
-      "focus": "the hands, not the face",
-      "palette_roles": ["vis_harbour_grey through the window behind him"],
-      "edges": [
-        {"to": "subloc_harbour_countinghouse", "type": "views", "view": "rad_060"}
-      ]
-    },
-    {
-      "cid": "frame_scene_0012_0004",
-      "tags": {
-        "wave": "6",
-        "kind": "render",
-        "scope": "full-feature",
-        "authored_by": "frame_agent"
-      },
-      "delivery_order": 4,
-      "evt_id": "evt_beat_scene_0012_0003_0003",
+      "evt_id": "evt_beat_scene_0012_0002_0001",
       "location": "loc_harbour_front",
       "view": "orb_240",
       "shot": "wide",
       "angle": "high",
       "subjects": ["cast_ren at age_ren_grown"],
       "props": ["prop_ledger"],
-      "motion_phase": "mov_chr_0033_0001 execution",
+      "motion_phase": "mov_chr_0030_0001 execution",
       "composition": "Ren small against the run of the sea wall, ledger clamped under the near arm, the counting house shuttered at the far right of frame; the steps carry the eye down and out of shot.",
       "dialogue": [],
       "focus": "the distance still to walk",
