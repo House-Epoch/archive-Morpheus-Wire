@@ -334,6 +334,40 @@ def test_stage3_film_accepts_beats_still_only_in_the_store(tmp_path: Path) -> No
     assert any(str(node.get("cid") or "") == "beat_0001" for node in rewritten["nodes"])
 
 
+def test_store_node_cids_does_not_load_large_node_payloads(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sqlite3
+
+    from pipeline.storyatom import v15_graph
+
+    con = sqlite3.connect(tmp_path / "store.db")
+    con.execute(
+        "CREATE TABLE nodes (cid TEXT, type TEXT, is_current INTEGER, fields TEXT, body TEXT)"
+    )
+    con.execute(
+        "INSERT INTO nodes VALUES (?, ?, ?, ?, ?)",
+        ("frame_0001", "frame", 1, "{large fields are irrelevant here}", "large body"),
+    )
+    con.execute(
+        "INSERT INTO nodes VALUES (?, ?, ?, ?, ?)",
+        ("frame_stale", "frame", 0, "{stale}", "stale body"),
+    )
+    con.commit()
+    con.close()
+
+    monkeypatch.setattr(
+        v15_graph,
+        "store_current_nodes",
+        lambda _sandbox: (_ for _ in ()).throw(
+            AssertionError("CID freshness must not decode node payloads")
+        ),
+    )
+
+    assert v15_graph.store_node_cids(tmp_path) == {"frame_0001"}
+
+
 def test_stage3_offline_fallback_rejects_empty_artifact_files(tmp_path: Path) -> None:
     from pipeline.storyatom.adapter import stage3_complete
 

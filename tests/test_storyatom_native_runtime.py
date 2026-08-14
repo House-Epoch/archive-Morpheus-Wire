@@ -215,6 +215,33 @@ def test_film_stage3_opens_when_beats_are_only_in_the_store(tmp_path: Path) -> N
     assert graph.gate_facts()["beats_compiled"] is True
 
 
+def test_gate_facts_count_the_graph_already_loaded_on_the_handle(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "scene_0001", "fields": {"title": "Scene"}},
+            {"cid": "chr_0001", "fields": {"line": "A moment"}},
+            {"cid": "cast_ada", "fields": {"name": "Ada"}},
+        ],
+        scope="short_story",
+    )
+    graph = open_story_atom_graph(project)
+
+    monkeypatch.setattr(
+        "pipeline.storyatom.v15_graph.load_project_graph",
+        lambda _sandbox: (_ for _ in ()).throw(
+            AssertionError("gate facts must reuse the handle's loaded graph")
+        ),
+    )
+
+    facts = graph.gate_facts()
+    assert facts["has_story"] is True
+    assert facts["has_cast"] is True
+
+
 def test_evt_nodes_are_film_frames_when_wave_six_did_not_write_frame_cids(
     tmp_path: Path,
 ) -> None:

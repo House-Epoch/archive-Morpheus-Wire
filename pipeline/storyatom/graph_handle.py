@@ -29,7 +29,6 @@ from pipeline.storyatom.v15_graph import (
     _nodes_by_prefix,
     find_sandbox_dir,
     load_project_graph,
-    story_counts,
 )
 
 LOGGER = logging.getLogger(__name__)
@@ -149,7 +148,20 @@ class StoryAtomGraph:
         return bool(self.sandbox_dir and (self.graph.get("nodes") or []))
 
     def counts(self) -> dict[str, int]:
-        return story_counts(self.project_dir)
+        # The handle already owns the package selected against store.db.
+        # Reopening it here repeated the checkpoint freshness query during
+        # every gate/status read and made large projects time out in Studio.
+        def _count(prefix: str) -> int:
+            return len(self.nodes(prefix))
+
+        return {
+            "scenes": _count("scene_"),
+            "cast": _count("cast_"),
+            "locations": _count("loc_"),
+            "props": _count("prop_"),
+            "moments": _count("chr_"),
+            "nodes": len(self.graph.get("nodes") or []),
+        }
 
     def nodes(self, prefix: str) -> list[dict[str, Any]]:
         return _nodes_by_prefix(self.graph, prefix)

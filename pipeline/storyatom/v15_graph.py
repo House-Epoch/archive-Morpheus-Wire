@@ -127,7 +127,32 @@ def store_is_ahead(
 
 def store_node_cids(sandbox_dir: Path | str) -> set[str]:
     """Current node cids in ``store.db``, or empty when the file is unreadable."""
-    return {str(node.get("cid") or "").strip() for node in store_current_nodes(sandbox_dir)}
+    import sqlite3
+
+    path = Path(sandbox_dir) / "store.db"
+    if not path.is_file() or path.stat().st_size <= 0:
+        return set()
+    uri = path.resolve().as_posix()
+    try:
+        con = sqlite3.connect(f"file:{uri}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return set()
+    try:
+        try:
+            rows = con.execute(
+                "SELECT cid FROM nodes "
+                "WHERE COALESCE(is_current, 1) = 1 AND cid IS NOT NULL"
+            ).fetchall()
+        except sqlite3.Error:
+            try:
+                rows = con.execute(
+                    "SELECT cid FROM nodes WHERE cid IS NOT NULL"
+                ).fetchall()
+            except sqlite3.Error:
+                return set()
+    finally:
+        con.close()
+    return {str(row[0] or "").strip() for row in rows if str(row[0] or "").strip()}
 
 
 def store_current_nodes(sandbox_dir: Path | str) -> list[dict[str, Any]]:
@@ -267,14 +292,14 @@ def refresh_project_graph_if_store_ahead(sandbox_dir: Path | str) -> dict[str, A
     """Rewrite ``project_graph.json`` when ``store.db`` holds more authored nodes."""
     sandbox = Path(sandbox_dir)
     packaged = _load_packaged_graph_files(sandbox)
-    store_nodes = store_current_nodes(sandbox)
-    store_cids = {
-        str(node.get("cid") or "").strip()
-        for node in store_nodes
-        if str(node.get("cid") or "").strip()
-    }
+    # Freshness needs identities only. Loading every current row also decodes
+    # large ``fields``/``body`` payloads; on a 215 MB production checkpoint,
+    # doing that for every workspace reader cost ~7.5 seconds per call. Read
+    # full rows only on the uncommon self-heal path where the store is ahead.
+    store_cids = store_node_cids(sandbox)
     if not store_is_ahead(packaged, store_cids):
         return packaged
+    store_nodes = store_current_nodes(sandbox)
     packaged_counts = authored_prefix_counts(_node_cids(packaged))
     store_counts = authored_prefix_counts(store_cids)
     if (
