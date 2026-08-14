@@ -390,6 +390,46 @@ def test_artifact_progress_observes_authored_comic_pages_before_their_stamp(
     assert progress["latestMtimeNs"] == first_page.stat().st_mtime_ns
 
 
+def test_artifact_progress_observes_authored_video_clip_before_its_stamp(
+    tmp_path: Path,
+) -> None:
+    story_graph = tmp_path / "story_atom" / "sa" / "graph" / "project_graph.json"
+    story_graph.parent.mkdir(parents=True)
+    story_graph.write_text(
+        json.dumps(
+            {
+                "nodes": [
+                    {
+                        "cid": "frame_scene_0001_0001",
+                        "fields": {"composition": "Orchids catch the dawn light."},
+                    },
+                    {
+                        "cid": "video_frame_scene_0001_0001",
+                        "fields": {
+                            "of": "frame_scene_0001_0001",
+                            "video_prompt": "A slow push toward the orchids.",
+                        },
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    first_clip = (
+        tmp_path / "video" / "clips" / "frame_scene_0001_0001.mp4"
+    )
+    first_clip.parent.mkdir(parents=True)
+    first_clip.write_bytes(b"paid-video")
+
+    progress = worker._artifact_progress(tmp_path, 6)
+
+    assert progress["expected"] == 1
+    assert progress["done"] == 1
+    assert progress["fileCount"] == 1
+    assert progress["bytes"] == len(b"paid-video")
+    assert progress["latestMtimeNs"] == first_clip.stat().st_mtime_ns
+
+
 def test_stuck_progress_watchdog_ignores_disabled_phases() -> None:
     watchdog = worker.StuckProgressWatchdog(
         target_phase=1,

@@ -1831,6 +1831,19 @@ def _artifact_progress(project_dir: Path, target_phase: int) -> dict[str, Any]:
                 )
             else:
                 clip_units = [unit for unit in story_atom.frames() if unit.video_prompt]
+                # A base clip is written before the provider handler stamps
+                # production_state.json.  Phase 6 can spend minutes on the
+                # remaining clips (and on dialogue extensions) after that
+                # first durable MP4 lands.  Looking only at the production
+                # stamp therefore reports 0/N throughout a healthy render,
+                # which lets the stuck watchdog kill and requeue paid work.
+                # Observe the exact authored base-clip path just as the comic
+                # branch below observes each authored page before its stamp.
+                clip_paths = {
+                    unit.cid: project_dir / "video" / "clips" / f"{unit.cid}.mp4"
+                    for unit in clip_units
+                    if Path(unit.cid).name == unit.cid
+                }
                 page_ids = [
                     str(page.get("cid") or "").strip()
                     for page in story_atom.pages()
@@ -1840,8 +1853,11 @@ def _artifact_progress(project_dir: Path, target_phase: int) -> dict[str, Any]:
                 done = sum(
                     1
                     for unit in clip_units
-                    if story_atom.video_available(unit.cid)
-                    and story_atom.unit_is_current(unit, video=True)
+                    if (
+                        story_atom.video_available(unit.cid)
+                        and story_atom.unit_is_current(unit, video=True)
+                    )
+                    or (unit.cid in clip_paths and clip_paths[unit.cid].is_file())
                 )
                 # The page workflow writes the exact authored page path before
                 # its production-state checkpoint.  Observe that bounded path
@@ -1861,7 +1877,11 @@ def _artifact_progress(project_dir: Path, target_phase: int) -> dict[str, Any]:
                 )
             state_path = project_dir / "graph" / "production_state.json"
             observed_files = (
-                [path for path in page_paths.values() if path.is_file()]
+                [
+                    path
+                    for path in [*clip_paths.values(), *page_paths.values()]
+                    if path.is_file()
+                ]
                 if target_phase > 5
                 else []
             )
