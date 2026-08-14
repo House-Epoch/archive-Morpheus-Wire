@@ -429,6 +429,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "worker_start",
     "worker_start_misconfigured",
     "worker_supabase_transient_retry",
+    "worker_stuck_progress_listing_refresh_failed",
     "worker_stuck_progress_queue_flip_failed",
     "worker_stuck_progress_sync_failed",
     "worker_test_report_exception",

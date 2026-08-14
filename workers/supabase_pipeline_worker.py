@@ -5729,6 +5729,35 @@ async def _run_claimed_job_body(
                         job_key=job_key,
                         target_phase=target_phase,
                     )
+                if stuck_recovery_exhausted:
+                    # The job row is ``error`` now, but the Studio directory
+                    # renders from ``user_projects`` -- and until this line the
+                    # *completion* path was the only thing that ever refreshed
+                    # it. A job that died here therefore left the project
+                    # advertising ``generating_frames`` forever: no error to
+                    # read, no retry affordance, and a progress bar frozen
+                    # mid-run. Three projects sat in exactly that state, one of
+                    # them for eleven days. Re-derive the listing from what is
+                    # actually on disk so a failed run stops masquerading as a
+                    # running one. Best-effort: the job row already carries the
+                    # authoritative error, and a listing refresh that raises
+                    # must not bury it.
+                    try:
+                        await _sync_completed_project_listing(
+                            persistence,
+                            project_id,
+                            project_dir,
+                        )
+                    except Exception as listing_exc:
+                        log_exception(
+                            LOGGER,
+                            "worker_stuck_progress_listing_refresh_failed",
+                            listing_exc,
+                            level=logging.WARNING,
+                            project_id=project_id,
+                            job_key=job_key,
+                            target_phase=target_phase,
+                        )
                 try:
                     # Once another worker claims the released row, stop
                     # touching it entirely — the old unconditional

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -11,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from core.vendor_pins import STORY_SUBMODULE, vendors_root
+from pipeline.storyatom import adapter as sa_adapter
 from pipeline.storyatom.adapter import (
     STAGE1_WAVES,
     STAGE3_WAVES,
@@ -101,7 +103,10 @@ class _RunRecorder:
         self.calls.append({"command": list(command), **kwargs})
         if self.on_call is not None:
             self.on_call(command, kwargs)
-        return SimpleNamespace(returncode=0, stdout=self.stdout, stderr="")
+        # ``_spawn_streaming`` returns (returncode, stdout, stderr) rather than
+        # a CompletedProcess: the adapter streams the vendor child now instead
+        # of capturing it, so a stalled stage is visible while it is stalling.
+        return 0, self.stdout, ""
 
 
 def test_scope_and_freedom_vocabulary_mapping() -> None:
@@ -129,7 +134,7 @@ def test_wave_9_is_produce_only_not_stage4() -> None:
 def test_run_stage1_subprocess_contract(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = _make_project(tmp_path)
     recorder = _RunRecorder()
-    monkeypatch.setattr(subprocess, "run", recorder)
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
 
     result = run_stage1(project, SubprocessStoryAtomEngine())
 
@@ -181,7 +186,7 @@ def test_run_stage1_skips_intake_when_source_grid_exists(
     grid.parent.mkdir(parents=True)
     grid.write_text("{}", encoding="utf-8")
     recorder = _RunRecorder()
-    monkeypatch.setattr(subprocess, "run", recorder)
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
 
     result = run_stage1(project, SubprocessStoryAtomEngine())
 
@@ -194,7 +199,7 @@ def test_run_stage3_requires_stage1_sandbox(
 ) -> None:
     project = _make_project(tmp_path)
     recorder = _RunRecorder()
-    monkeypatch.setattr(subprocess, "run", recorder)
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
     engine = SubprocessStoryAtomEngine()
 
     with pytest.raises(StoryAtomStageError, match="run stage 1 first"):
@@ -241,7 +246,7 @@ def test_run_stage3_rejects_success_without_authored_output(
         '{"nodes": [{"cid": "scene_0001", "type": "scene"}]}',
         encoding="utf-8",
     )
-    monkeypatch.setattr(subprocess, "run", _RunRecorder())
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", _RunRecorder())
 
     with pytest.raises(StoryAtomStageError, match="returned success without"):
         run_stage3(project, SubprocessStoryAtomEngine())
@@ -368,7 +373,7 @@ def test_run_stage_video_invokes_wave_9_only(
     (sandbox / "graph" / "scenes.json").write_text('{"scenes": []}', encoding="utf-8")
     (sandbox / "store.db").write_bytes(b"closed-storyatom-checkpoint")
     recorder = _RunRecorder()
-    monkeypatch.setattr(subprocess, "run", recorder)
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
 
     # Stage-1 only is not enough for wave 9 — package media leaves required.
     with pytest.raises(StoryAtomStageError, match="stage-4 package"):
@@ -418,7 +423,7 @@ def test_run_stage4_comic_requires_stage3_pages(
     (sandbox / "graph" / "scenes.json").write_text('{"scenes": []}', encoding="utf-8")
     (sandbox / "store.db").write_bytes(b"closed-storyatom-checkpoint")
     recorder = _RunRecorder()
-    monkeypatch.setattr(subprocess, "run", recorder)
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
 
     with pytest.raises(StoryAtomStageError, match="stage-3 atoms"):
         run_stage4(project, SubprocessStoryAtomEngine())
@@ -492,7 +497,7 @@ def test_stdout_and_stderr_tails_are_capped(
 ) -> None:
     project = _make_project(tmp_path)
     recorder = _RunRecorder(stdout=("x" * 11996) + "TAIL")
-    monkeypatch.setattr(subprocess, "run", recorder)
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
 
     result = SubprocessStoryAtomEngine().run_phases(
         sandbox_root=sandbox_root(project), project_id="p1", phases=("world",)
@@ -512,7 +517,7 @@ def test_package_wiki_harvests_pdf_into_reports(
         wiki.write_bytes(b"%PDF-1.4 fixture")
 
     recorder = _RunRecorder(on_call=_write_wiki)
-    monkeypatch.setattr(subprocess, "run", recorder)
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
 
     result = package_wiki(project, SubprocessStoryAtomEngine())
 
@@ -527,7 +532,7 @@ def test_custom_timeout_reaches_subprocess(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     recorder = _RunRecorder()
-    monkeypatch.setattr(subprocess, "run", recorder)
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
     SubprocessStoryAtomEngine(timeout_seconds=42.0).package(
         sandbox_root=tmp_path / "sb", project_id="p1"
     )
@@ -540,7 +545,10 @@ def test_fixture_engine_supports_both_stages_without_subprocess(
     def _no_subprocess(*args, **kwargs):  # pragma: no cover - guard only
         raise AssertionError("fixture engine must not spawn subprocesses")
 
+    # Popen as well as run: the live engine streams the vendor child now, so
+    # guarding only ``run`` would let a real spawn slip past this assertion.
     monkeypatch.setattr(subprocess, "run", _no_subprocess)
+    monkeypatch.setattr(subprocess, "Popen", _no_subprocess)
     project = _make_project(tmp_path)
     engine = FixtureStoryAtomEngine()
 
@@ -590,3 +598,193 @@ def test_fixture_engine_packages_scope_specific_stage3_nodes(
     cids = {node["cid"] for node in payload["nodes"]}
     assert required_cids <= cids
     assert stage3_complete(stage3.sandbox_dir, scope) is True
+
+
+def _stage4_ready_sandbox(project: Path, *, beats: bool = True) -> Path:
+    """A sandbox that satisfies every stage-4 precondition except stage 4."""
+    sandbox = sandbox_root(project) / "blue_door_001"
+    (sandbox / "source").mkdir(parents=True)
+    (sandbox / "source" / "grid.json").write_text("{}", encoding="utf-8")
+    (sandbox / "graph").mkdir(parents=True)
+    (sandbox / "store.db").write_bytes(b"closed-storyatom-checkpoint")
+    nodes = [{"cid": "beat_0001", "type": "beat"}] if beats else []
+    (sandbox / "graph" / "project_graph.json").write_text(
+        json.dumps({"nodes": nodes}), encoding="utf-8"
+    )
+    return sandbox
+
+
+def _write_graph_nodes(sandbox: Path, cids: list[str]) -> None:
+    (sandbox / "graph" / "project_graph.json").write_text(
+        json.dumps({"nodes": [{"cid": cid} for cid in cids]}), encoding="utf-8"
+    )
+
+
+def test_stage4_complete_requires_an_image_leaf_for_every_picture(
+    tmp_path: Path,
+) -> None:
+    """Half-authored stage 4 must still re-run, or the render draws from nothing."""
+    from pipeline.storyatom.adapter import stage4_complete
+
+    project = _make_project(tmp_path)
+    sandbox = _stage4_ready_sandbox(project)
+
+    # No pictures at all: stage 4 has not run.
+    _write_graph_nodes(sandbox, ["beat_0001"])
+    assert stage4_complete(sandbox, "film") is False
+
+    # Pictures without their image leaves: still incomplete.
+    _write_graph_nodes(sandbox, ["beat_0001", "frame_0001", "frame_0002"])
+    assert stage4_complete(sandbox, "film") is False
+
+    # Only one of the two pictures drew an image leaf -- ``all``, not ``any``.
+    _write_graph_nodes(
+        sandbox, ["beat_0001", "frame_0001", "frame_0002", "image_frame_0001"]
+    )
+    assert stage4_complete(sandbox, "film") is False
+
+    # Every picture carries its leaf.
+    _write_graph_nodes(
+        sandbox,
+        [
+            "beat_0001",
+            "frame_0001",
+            "frame_0002",
+            "image_frame_0001",
+            "image_frame_0002",
+        ],
+    )
+    assert stage4_complete(sandbox, "film") is True
+
+
+def test_stage4_complete_reads_events_when_no_frame_cids_exist(tmp_path: Path) -> None:
+    """SA v1.5 packages ``evt_`` on some scopes; the guard follows graph_handle."""
+    from pipeline.storyatom.adapter import stage4_complete
+
+    project = _make_project(tmp_path, scope="short_story")
+    sandbox = _stage4_ready_sandbox(project)
+
+    _write_graph_nodes(sandbox, ["beat_0001", "evt_0001"])
+    assert stage4_complete(sandbox, "short_story") is False
+
+    _write_graph_nodes(sandbox, ["beat_0001", "evt_0001", "image_evt_0001"])
+    assert stage4_complete(sandbox, "short_story") is True
+
+
+def test_stage4_complete_uses_panels_for_comic(tmp_path: Path) -> None:
+    from pipeline.storyatom.adapter import stage4_complete
+
+    project = _make_project(tmp_path, scope="comic")
+    sandbox = _stage4_ready_sandbox(project)
+
+    _write_graph_nodes(sandbox, ["page_0001", "panel_0001"])
+    assert stage4_complete(sandbox, "comic") is False
+
+    _write_graph_nodes(sandbox, ["page_0001", "panel_0001", "image_panel_0001"])
+    assert stage4_complete(sandbox, "comic") is True
+
+
+def test_run_stage4_skips_waves_when_the_pictures_are_already_authored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The regression: re-running an already-complete stage 4 stalled the render.
+
+    ``frame_generation`` is authoring *then* render, and only the render calls
+    the image provider. When stage 4 re-ran work it had already done and hung,
+    the render was never reached and Replicate received nothing at all.
+    """
+    project = _make_project(tmp_path)
+    sandbox = _stage4_ready_sandbox(project)
+    _write_graph_nodes(sandbox, ["beat_0001", "frame_0001", "image_frame_0001"])
+    recorder = _RunRecorder()
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
+
+    result = run_stage4(project, SubprocessStoryAtomEngine())
+
+    assert result.ok is True
+    assert result.phases == ()
+    assert "already complete" in result.stdout_tail
+    assert recorder.calls == [], "a complete stage 4 must not spawn the vendor"
+
+
+def test_run_stage4_still_runs_when_a_picture_has_no_image_leaf(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A story edit mints new pictures; the guard must let stage 4 author them."""
+    project = _make_project(tmp_path)
+    sandbox = _stage4_ready_sandbox(project)
+    _write_graph_nodes(
+        sandbox, ["beat_0001", "frame_0001", "image_frame_0001", "frame_0002"]
+    )
+    recorder = _RunRecorder()
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
+
+    result = run_stage4(project, SubprocessStoryAtomEngine())
+
+    assert result.ok is True
+    run_calls = [c for c in recorder.calls if c["command"][3] == "run"]
+    assert run_calls, "an incomplete stage 4 must still author the missing pictures"
+
+
+def test_spawn_streaming_mirrors_child_output_instead_of_capturing_it(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """Output must reach this process's stdio while the child is still running.
+
+    The worker's stalled-progress watchdog reads liveness off these lines. When
+    the adapter captured them instead, a healthy long run and a wedged one were
+    indistinguishable, so the watchdog reaped the healthy ones too.
+    """
+    from pipeline.storyatom.adapter import _spawn_streaming
+
+    script = tmp_path / "chatty.py"
+    script.write_text(
+        "\n".join(
+            [
+                "import sys",
+                "print('[SUBSTAGE] phase=4 stage=4 label=waves', flush=True)",
+                "print('a warning', file=sys.stderr, flush=True)",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    returncode, out, err = _spawn_streaming(
+        [sys.executable, str(script)],
+        cwd=str(tmp_path),
+        env=dict(os.environ),
+        timeout=60.0,
+    )
+
+    assert returncode == 0
+    assert "[SUBSTAGE]" in out
+    assert "a warning" in err
+    # Mirrored, not swallowed: the worker parses these off our own stdio.
+    captured = capfd.readouterr()
+    assert "[SUBSTAGE]" in captured.out
+    assert "a warning" in captured.err
+
+
+def test_spawn_streaming_kills_and_reports_a_child_that_outruns_its_timeout(
+    tmp_path: Path,
+) -> None:
+    """TimeoutExpired stays the contract, but now carries what the child said."""
+    from pipeline.storyatom.adapter import _spawn_streaming
+
+    script = tmp_path / "sleepy.py"
+    script.write_text(
+        "import sys, time\n"
+        "print('starting', flush=True)\n"
+        "time.sleep(30)\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(subprocess.TimeoutExpired) as excinfo:
+        _spawn_streaming(
+            [sys.executable, str(script)],
+            cwd=str(tmp_path),
+            env=dict(os.environ),
+            timeout=2.0,
+        )
+    assert "starting" in (excinfo.value.output or "")

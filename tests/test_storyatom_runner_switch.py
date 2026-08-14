@@ -26,6 +26,7 @@ from pipeline.project_runtime_config import (
     story_engine_from_config,
 )
 from pipeline.spatial.spatiallang.registry import load_registry
+from pipeline.storyatom import adapter as sa_adapter
 from pipeline.storyatom.adapter import (
     STAGE1_PHASES,
     STAGE3_PHASES,
@@ -49,7 +50,12 @@ def _no_subprocess_spawn(monkeypatch: pytest.MonkeyPatch) -> None:
     def _forbidden(*args, **kwargs):  # pragma: no cover - guard only
         raise AssertionError("story-atom fixture lanes must not spawn subprocesses")
 
+    # Guards the vendor spawn specifically. Not ``subprocess.Popen`` at large:
+    # these lanes drive the real ensemble runner, which spawns unrelated
+    # children of its own, so a blanket Popen ban fails them for the wrong
+    # reason. ``_spawn_streaming`` is the seam the live engine actually uses.
     monkeypatch.setattr(subprocess, "run", _forbidden)
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", _forbidden)
 
 
 def _project(tmp_path: Path, *, story_engine: str | None = STORY_ENGINE_STORYATOM) -> Path:
