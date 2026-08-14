@@ -72,6 +72,7 @@ def test_atom_outline_operation_runs_phases_zero_through_one() -> None:
     assert label == "Story_Atom_authoring_stage_1"
     assert command[1:3] == ["-m", "pipeline.storyatom"]
     assert _flag_value(command, "--stage") == "1"
+    assert "--package-wiki" in command
 
 
 def test_legacy_skeleton_generation_alias_maps_to_atom_outline() -> None:
@@ -95,6 +96,7 @@ def test_script_operation_runs_phase_three_per_scene_beats() -> None:
     plan = build_command_plan(_args("script_generation"))
     assert [label for label, _ in plan] == ["Story_Atom_authoring_stage_3"]
     assert _flag_value(plan[0][1], "--stage") == "3"
+    assert "--package-wiki" in plan[0][1]
 
 
 def test_frame_operation_runs_mechanical_phase_four_then_native_render() -> None:
@@ -104,6 +106,7 @@ def test_frame_operation_runs_mechanical_phase_four_then_native_render() -> None
         "Native_media_render_frames",
     ]
     assert _flag_value(plan[0][1], "--stage") == "4"
+    assert "--package-wiki" not in plan[0][1]
     assert _flag_value(plan[1][1], "--render") == "frames"
 
 
@@ -129,6 +132,7 @@ def test_video_operation_runs_phase_five_then_native_clips() -> None:
         "Story_Atom_authoring_stage_5",
         "Native_media_render_clips",
     ]
+    assert "--package-wiki" not in plan[0][1]
     assert _flag_value(plan[1][1], "--render") == "clips"
 
 
