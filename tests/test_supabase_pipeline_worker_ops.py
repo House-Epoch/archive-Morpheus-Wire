@@ -12,6 +12,84 @@ import pytest
 from workers import supabase_pipeline_worker as worker
 
 
+def _write_storyatom_comic(project_dir: Path) -> None:
+    config = project_dir / "source_files" / "onboarding_config.json"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(
+        json.dumps({"projectScope": "comic", "projectScopes": ["comic"]}),
+        encoding="utf-8",
+    )
+    graph = project_dir / "story_atom" / "comic" / "graph" / "project_graph.json"
+    graph.parent.mkdir(parents=True, exist_ok=True)
+    graph.write_text(
+        json.dumps(
+            {
+                "schema": "storyatom.graph/v1.5",
+                "nodes": [
+                    {"cid": "page_0001", "fields": {"number": 1}},
+                    {
+                        "cid": "panel_page_0001_0001",
+                        "fields": {"page_id": "page_0001", "description": "Panel"},
+                    },
+                    {
+                        "cid": "image_panel_page_0001_0001",
+                        "fields": {
+                            "of": "panel_page_0001_0001",
+                            "prompt": "Draw the panel",
+                        },
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+class _ProducerRows:
+    def __init__(self, statuses: dict[str, str]) -> None:
+        self.statuses = statuses
+
+    async def get_pipeline_job(self, _project_id: str, job_key: str):
+        status = self.statuses.get(job_key)
+        return {"job_key": job_key, "status": status} if status else None
+
+
+@pytest.mark.asyncio
+async def test_video_worker_refuses_to_overlap_a_running_script_author(
+    tmp_path: Path,
+) -> None:
+    _write_storyatom_comic(tmp_path)
+
+    issues = await worker._storyatom_job_prerequisite_issues(
+        _ProducerRows(
+            {"script_generation": "running", "frame_generation": "complete"}
+        ),
+        "comic",
+        "video_generation",
+        tmp_path,
+    )
+
+    assert issues == ["script_generation status is running"]
+
+
+@pytest.mark.asyncio
+async def test_video_worker_accepts_a_current_comic_after_both_producers_finish(
+    tmp_path: Path,
+) -> None:
+    _write_storyatom_comic(tmp_path)
+
+    issues = await worker._storyatom_job_prerequisite_issues(
+        _ProducerRows(
+            {"script_generation": "complete", "frame_generation": "complete"}
+        ),
+        "comic",
+        "video_generation",
+        tmp_path,
+    )
+
+    assert issues == []
+
+
 @pytest.mark.asyncio
 async def test_cancelled_job_settles_durable_output_and_releases_unused_hold(
     monkeypatch: pytest.MonkeyPatch,

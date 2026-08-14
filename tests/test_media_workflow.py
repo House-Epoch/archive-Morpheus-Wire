@@ -168,6 +168,53 @@ def test_comic_page_renders_from_story_atom_panels_and_records_page(tmp_path: Pa
     assert second.calls == []
 
 
+def test_comic_page_does_not_call_provider_when_mapped_cast_plate_is_missing(
+    tmp_path: Path,
+) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "cast_wren", "fields": {"name": "Wren"}},
+            {"cid": "page_0001", "fields": {"number": 1}},
+            {
+                "cid": "panel_page_0001_0001",
+                "fields": {
+                    "page_id": "page_0001",
+                    "delivery_order": 1,
+                    "description": "Wren reaches the brass door.",
+                    "cast_age_state": [
+                        "cast_wren at age_wren_adult in state_wren_raincoat"
+                    ],
+                },
+            },
+            {
+                "cid": "image_panel_page_0001_0001",
+                "fields": {
+                    "of": "panel_page_0001_0001",
+                    "prompt": "Wren reaches the brass door in the rain.",
+                },
+            },
+        ],
+    )
+    handler = RecordingHandler()
+
+    report = asyncio.run(
+        run_page_generation(project, handler=handler, require_spend=False)
+    )
+
+    assert handler.calls == []
+    assert report.rendered == []
+    assert report.failed == [
+        {
+            "id": "page_0001",
+            "error": (
+                "MissingCastReferenceError: declared cast references are "
+                "unavailable locally: state_wren_raincoat"
+            ),
+        }
+    ]
+
+
 def test_page_prompt_letters_the_resolved_panel_lines(tmp_path: Path) -> None:
     """Panel refs are ids. The page prompt must carry the spoken words.
 

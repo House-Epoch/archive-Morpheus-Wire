@@ -4735,6 +4735,64 @@ async def _hydrate_workspace_state_from_user_projects(
     )
 
 
+async def _storyatom_job_prerequisite_issues(
+    persistence: Any,
+    project_id: str,
+    job_key: str,
+    project_dir: Path,
+) -> list[str]:
+    """Fail paid/downstream jobs closed while an upstream author is active.
+
+    Approval timestamps can be written before the worker started by that
+    approval has reached its terminal sync.  Queue concurrency then lets two
+    jobs mutate and compact the same project tree at once.  Check both halves
+    of readiness: the durable producer row must not be active/failed, and the
+    current Story Atom checkpoint must carry the fact that producer owes.
+    Projects retained without historical queue rows are accepted when their
+    graph fact is current.
+    """
+    from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+    story_atom = open_story_atom_graph(project_dir)
+    if not story_atom.ready:
+        return []
+
+    producer_keys: tuple[str, ...]
+    required_fact: str
+    if job_key == "script_generation":
+        producer_keys = ("reference_build",)
+        required_fact = "references_complete"
+    elif job_key == "frame_generation":
+        producer_keys = ("script_generation",)
+        required_fact = "beats_compiled"
+    elif job_key == "video_generation":
+        producer_keys = ("script_generation", "frame_generation")
+        from pipeline.storyatom.adapter import storyatom_authors_pages
+
+        required_fact = (
+            "stage4_packaged"
+            if storyatom_authors_pages(project_dir)
+            else "frames_rendered"
+        )
+    else:
+        return []
+
+    issues: list[str] = []
+    get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
+    if get_pipeline_job is not None:
+        for producer_key in producer_keys:
+            row = await get_pipeline_job(project_id, producer_key)
+            if row is None:
+                continue
+            status = str(row.get("status") or "").strip().lower()
+            if status != "complete":
+                issues.append(f"{producer_key} status is {status or 'unknown'}")
+
+    if not bool(story_atom.gate_facts().get(required_fact)):
+        issues.append(f"current Story Atom fact {required_fact} is false")
+    return issues
+
+
 async def _run_claimed_job_body(
     job: dict,
     persistence,
@@ -4989,6 +5047,42 @@ async def _run_claimed_job_body(
             exc,
             project_id=project_id,
             job_key=job_key,
+        )
+    prerequisite_issues = await _storyatom_job_prerequisite_issues(
+        persistence,
+        project_id,
+        job_key,
+        project_dir,
+    )
+    if prerequisite_issues:
+        with suppress(Exception):
+            await persistence.append_pipeline_event(
+                project_id=project_id,
+                event="worker_prerequisite_incomplete",
+                level="error",
+                job_key=job_key,
+                message=(
+                    "Worker refused to start against an incomplete or active "
+                    "upstream Story Atom stage."
+                ),
+                details={
+                    "issues": prerequisite_issues,
+                    "target_phase": target_phase,
+                    "worker_name": WORKER_NAME,
+                },
+            )
+        if usage_handle is not None and tracker is not None:
+            with suppress(Exception):
+                await tracker.complete_job(
+                    usage_handle,
+                    status="failed",
+                    metadata={
+                        "reason": "worker_prerequisite_incomplete",
+                        "issues": prerequisite_issues,
+                    },
+                )
+        raise RuntimeError(
+            "worker_prerequisite_incomplete: " + "; ".join(prerequisite_issues)
         )
     # Clear stale pipeline invalidations for phases this job will rebuild.
     # Without this, `pipeline_runtime_progress` snaps `active_phase` back to
@@ -7256,6 +7350,8 @@ async def main() -> None:
             supervisor_failure_cause = "worker_exception"
             if "worker_hydrate_incomplete" in str(exc):
                 supervisor_failure_cause = "worker_hydrate_incomplete"
+            elif "worker_prerequisite_incomplete" in str(exc):
+                supervisor_failure_cause = "worker_prerequisite_incomplete"
             # Preserve existing payload keys (correlation_id, phaseNumbers,
             # prior_failure_cause, dead_lettered context, trace ids, etc.)
             # so supervisor-level failure metadata enriches rather than

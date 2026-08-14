@@ -20,7 +20,13 @@ from pathlib import Path
 
 import json
 
-from pipeline.media.references import cast_reference_index, frame_reference_paths
+import pytest
+
+from pipeline.media.references import (
+    MissingCastReferenceError,
+    cast_reference_index,
+    frame_reference_paths,
+)
 from pipeline.storyatom.graph_handle import open_story_atom_graph
 from pipeline.storyatom.production_state import empty_state, save_production_state
 
@@ -148,6 +154,29 @@ def test_an_unrendered_state_sends_nothing_rather_than_the_wrong_clothes(
         },
     )
     assert paths == [], "an unrendered state must send no cast reference at all"
+
+
+def test_strict_cast_resolution_fails_before_a_paid_page_can_render(
+    tmp_path: Path,
+) -> None:
+    project = _project(
+        tmp_path, variants=[KEEPER_STATE], composites=[KEEPER_AGE, KEEPER_BASE]
+    )
+
+    with pytest.raises(MissingCastReferenceError, match="state_keeper_coat_lent"):
+        frame_reference_paths(
+            project,
+            {
+                "cast": [
+                    {
+                        "cast_id": "cast_keeper",
+                        "age_id": "age_keeper_adult",
+                        "state_id": "state_keeper_coat_lent",
+                    }
+                ]
+            },
+            strict_cast=True,
+        )
 
 
 def test_the_base_and_age_plates_are_still_indexed(tmp_path: Path) -> None:

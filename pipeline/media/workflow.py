@@ -119,17 +119,29 @@ def _dialogue_safe_clip_seconds(
     return max(authored, dialogue_floor)
 
 
-def _reference_paths(sa: StoryAtomGraph, unit: PictureUnit) -> list[Path]:
+def _reference_paths(
+    sa: StoryAtomGraph,
+    unit: PictureUnit,
+    *,
+    strict_cast: bool = False,
+) -> list[Path]:
     """Rendered references for the people, props and places in this picture.
 
     Story Atom names the subjects; it does not own their pictures. The image a
     reference points at is production state, so it is read back out of
-    ``production_state.json`` rather than off the graph. A subject with nothing
-    rendered yet simply contributes no reference — the shot still draws.
+    ``production_state.json``. Paid comic pages pass ``strict_cast=True``
+    and refuse the provider call when mapped identity plates are unavailable.
+    Ordinary frame work retains the soft-missing behavior described below.
+    A subject with nothing rendered yet simply contributes no reference; the
+    ordinary frame shot still draws.
     """
     from pipeline.media.references import frame_reference_paths
 
-    return frame_reference_paths(sa.project_dir, sa.frame_reference_ids(unit))
+    return frame_reference_paths(
+        sa.project_dir,
+        sa.frame_reference_ids(unit),
+        strict_cast=strict_cast,
+    )
 
 
 class MediaWorkflowError(RuntimeError):
@@ -410,7 +422,13 @@ def _page_references(sa: StoryAtomGraph, panels: Sequence[PictureUnit]) -> list[
     paths: list[Path] = []
     seen: set[str] = set()
     for panel in panels:
-        for path in _reference_paths(sa, panel):
+        # A comic page is the paid deliverable.  If Story Atom mapped cast to
+        # a panel but the corresponding plate vanished from the local worker
+        # tree, rendering from prose alone permanently changes the faces while
+        # still charging for the page.  Fail before the provider call instead;
+        # the media CLI's targeted hydrate can restore the durable plates and
+        # a retry will then carry the exact mapped references.
+        for path in _reference_paths(sa, panel, strict_cast=True):
             key = str(path.resolve())
             if key not in seen:
                 seen.add(key)
