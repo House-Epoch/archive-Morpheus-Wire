@@ -513,6 +513,64 @@ def test_location_grid_reads_production_state_degree_crops(tmp_path):
     assert crop in rad["relPath"]
 
 
+def test_socket_entity_does_not_expose_declared_image_without_durable_evidence(
+    tmp_path,
+):
+    from web.workspace_entity_sockets import _production_view
+
+    rel = "locations/primary/subloc_missing_room.png"
+    production = {
+        "artifacts": {
+            "subloc_missing_room": {
+                "image_artifact_id": rel,
+                "status": "complete",
+            }
+        }
+    }
+
+    media_path, image_url, status = _production_view(
+        production,
+        "subloc_missing_room",
+        tmp_path,
+    )
+
+    assert media_path == ""
+    assert image_url is None
+    assert status == "pending"
+
+
+def test_socket_entity_exposes_exact_indexed_storage_image_without_local_file(
+    tmp_path,
+):
+    from web.workspace_entity_sockets import _production_view
+
+    rel = "locations/primary/subloc_ready_room.png"
+    production = {
+        "artifacts": {
+            "subloc_ready_room": {
+                "image_artifact_id": rel,
+                "status": "complete",
+                "storage_objects": {
+                    rel: {
+                        "storage_bucket": "project-assets",
+                        "storage_object_path": f"project_1/{rel}",
+                    }
+                },
+            }
+        }
+    }
+
+    media_path, image_url, status = _production_view(
+        production,
+        "subloc_ready_room",
+        tmp_path,
+    )
+
+    assert media_path == rel
+    assert image_url and image_url.endswith(f"/file/{rel}")
+    assert status == "complete"
+
+
 def test_location_grid_reads_storage_objects_when_views_were_not_declared(tmp_path):
     """Live runs often have crops only in storage_objects, not direction_variants."""
     location_id = "loc_loft_studio"

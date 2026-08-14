@@ -163,7 +163,53 @@ def _production_view(
 ) -> tuple[str, str | None, str]:
     row = get_artifact(production, cid)
     rel = _text(row.get("image_artifact_id"))
-    status = _text(row.get("status")) or ("complete" if rel else "pending")
+    available = False
+    if rel and project_dir is not None:
+        try:
+            available = (project_dir / rel).is_file()
+        except OSError:
+            available = False
+    if rel and not available:
+        normalized_rel = Path(rel).as_posix().lstrip("./")
+        object_path = (
+            Path(_text(row.get("storage_object_path")))
+            .as_posix()
+            .lstrip("./")
+        )
+        available = bool(
+            object_path
+            and (
+                object_path == normalized_rel
+                or object_path.endswith(f"/{normalized_rel}")
+            )
+        )
+        storage_objects = row.get("storage_objects")
+        indexed = (
+            storage_objects.get(normalized_rel)
+            if isinstance(storage_objects, dict)
+            else None
+        )
+        if isinstance(indexed, dict):
+            indexed_path = Path(
+                _text(indexed.get("storage_object_path"))
+            ).as_posix().lstrip("./")
+            available = available or bool(
+                indexed_path
+                and (
+                    indexed_path == normalized_rel
+                    or indexed_path.endswith(f"/{normalized_rel}")
+                )
+            )
+
+    # A declared production path is not durable media evidence. Older runs
+    # stamped expected sublocation primary paths complete even though only
+    # their tour grid reached Storage; pre-caching those phantom primaries
+    # issued a 404 on every workspace open. Keep the authored card, but expose
+    # no image URL until the exact path exists locally or has an indexed
+    # Storage object. The location grid below can still surface its real tour.
+    if not available:
+        rel = ""
+    status = (_text(row.get("status")) or "complete") if rel else "pending"
     image_url = project_file_url(project_dir, rel) if project_dir is not None and rel else None
     return rel, image_url, status
 
