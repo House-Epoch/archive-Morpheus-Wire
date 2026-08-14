@@ -853,6 +853,76 @@ def test_workspace_refresh_coalesces_select_and_workspace_requests(tmp_path: Pat
     assert calls["hydrate"] == 1
 
 
+def test_workspace_refresh_overlays_new_storage_clip_before_worker_checkpoint(
+    tmp_path: Path,
+) -> None:
+    calls: dict[str, Any] = {}
+    project_id = "project_1"
+    project_dir = tmp_path / "owner_1" / project_id
+    (project_dir / "story_atom" / "sa" / "graph").mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+    (project_dir / "story_atom" / "sa" / "graph" / "project_graph.json").write_text(
+        json.dumps(
+            {
+                "nodes": [
+                    {
+                        "cid": "frame_scene_0001_0001",
+                        "fields": {"composition": "Orchids at dawn."},
+                    },
+                    {
+                        "cid": "video_frame_scene_0001_0001",
+                        "fields": {
+                            "of": "frame_scene_0001_0001",
+                            "video_prompt": "A slow push toward the orchids.",
+                        },
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    class AssetPersistence:
+        async def list_project_assets(self, requested_project_id: str, **_kwargs: Any):
+            assert requested_project_id == project_id
+            return [
+                {
+                    "asset_kind": "video_clip",
+                    "logical_path": "video/clips/frame_scene_0001_0001.mp4",
+                    "storage_bucket": "project-assets",
+                    "storage_object_path": f"{project_id}/video/clips/frame_scene_0001_0001.mp4",
+                }
+            ]
+
+        async def ensure_asset_synced(self, *_args: Any, **_kwargs: Any) -> None:
+            calls["production_syncs"] = calls.get("production_syncs", 0) + 1
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        get_assets_persistence=lambda _client: AssetPersistence(),
+    )
+    gateway_bridge_projects._workspace_refreshed_at.clear()
+    gateway_bridge_projects._workspace_refresh_locks.clear()
+
+    asyncio.run(
+        gateway_bridge_projects.ensure_project_workspace_ready(
+            project_id,
+            project_dir,
+            "owner_1",
+            deps=deps,
+        )
+    )
+
+    from pipeline.storyatom.production_state import get_artifact, load_production_state
+
+    production = load_production_state(project_dir)
+    clip = get_artifact(production, "video_frame_scene_0001_0001")
+    assert clip["video_artifact_id"] == "video/clips/frame_scene_0001_0001.mp4"
+    assert clip["storage_bucket"] == "project-assets"
+    assert calls["production_syncs"] == 1
+
+
 def test_bridge_project_workspace_does_not_start_runtime(tmp_path: Path, monkeypatch) -> None:
     calls: dict[str, Any] = {}
     project_dir = tmp_path / "owner_1" / "project_1"

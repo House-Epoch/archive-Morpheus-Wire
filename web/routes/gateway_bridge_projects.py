@@ -42,6 +42,10 @@ _WORKSPACE_REFRESH_TTL_SECONDS = max(
     1.0,
     float(os.getenv("MORPHEUSWIRE_WORKSPACE_REFRESH_TTL_SECONDS") or "30"),
 )
+_WORKSPACE_ASSET_OVERLAY_TIMEOUT_SECONDS = max(
+    1.0,
+    float(os.getenv("MORPHEUSWIRE_WORKSPACE_ASSET_OVERLAY_TIMEOUT_SECONDS") or "10"),
+)
 _WORKSPACE_REFRESH_STATE_MAX_SIZE = 200
 _workspace_refresh_locks: dict[str, asyncio.Lock] = {}
 _workspace_refreshed_at: dict[str, float] = {}
@@ -1127,6 +1131,46 @@ async def ensure_project_workspace_ready(
                 project_dir,
                 force=manifest_missing,
             )
+            # The gateway workspace deliberately hydrates scaffold files only;
+            # large MP4s stay in Supabase and the browser streams them from a
+            # signed CDN URL.  That means a newly uploaded clip can be durable
+            # in the asset index while the worker's production-state checkpoint
+            # is still minutes away.  Overlay those indexed storage pointers
+            # onto the small local production state before assembling the
+            # snapshot, so each 30-second Studio refresh exposes the clip
+            # immediately without downloading its bytes onto the web replica.
+            persistence = deps.get_assets_persistence(deps.http_client)
+            if persistence is not None:
+                from web.sidecar_asset_overlay import (
+                    overlay_asset_index_onto_local_graph,
+                )
+
+                try:
+                    await asyncio.wait_for(
+                        overlay_asset_index_onto_local_graph(
+                            project_id,
+                            persistence,
+                            project_dir.parent,
+                        ),
+                        timeout=_WORKSPACE_ASSET_OVERLAY_TIMEOUT_SECONDS,
+                    )
+                except asyncio.TimeoutError:
+                    deps.gateway_log(
+                        logging.WARNING,
+                        "workspace_asset_overlay_timeout",
+                        project_id=project_id,
+                        timeout_seconds=_WORKSPACE_ASSET_OVERLAY_TIMEOUT_SECONDS,
+                    )
+                except Exception as exc:
+                    # Best-effort freshness layer: the existing scaffold is
+                    # still a valid (possibly slightly stale) workspace.
+                    deps.gateway_log(
+                        logging.WARNING,
+                        "workspace_asset_overlay_failed",
+                        project_id=project_id,
+                        error_type=type(exc).__name__,
+                        error=str(exc)[:300],
+                    )
         finally:
             # This also serves as a retry cooldown after a bounded hydrate
             # failure. Immediate followers can render the existing scaffold;
