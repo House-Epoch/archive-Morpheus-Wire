@@ -1097,7 +1097,20 @@ def run_stage4(
         waves=waves,
         frame_budget=project_frame_budget_int(root, config),
     )
-    if result.ok:
+    # Wave 8 IS package. When it is in the wave list the graph projection has
+    # already been written, and calling `storyatom package` again repeats the
+    # single most expensive step in the stage for no new output.
+    #
+    # Measured on the live Orchids Gambit worker (2026-08-14): waves 6-8 ran
+    # 06:02 -> 06:53 and wrote project_graph.json (13.6 MB), video_prompts.json
+    # (3.9 MB) and REPORT.md; the redundant second package was then still
+    # running six minutes later. That is spent against a stalled-progress
+    # watchdog whose phase-5 threshold is 2100s, so the duplicate pass can be
+    # the difference between finishing stage 4 and being reaped short of the
+    # render -- and the render is the only step that reaches the provider.
+    #
+    # Stage 3 (waves ("5",)) has no package wave, so it still needs this.
+    if result.ok and "8" not in {str(wave) for wave in waves}:
         try:
             export = engine.package(sandbox_root=sandbox, project_id=project_id)
         except StoryAtomError as exc:
@@ -1108,6 +1121,12 @@ def run_stage4(
                     "storyatom graph export after stage 4 failed: %s",
                     export.stderr_tail or export.stdout_tail,
                 )
+    elif result.ok:
+        logger.info(
+            "storyatom stage 4 waves %s already include package (wave 8); "
+            "skipping the duplicate graph export",
+            ",".join(str(wave) for wave in waves),
+        )
     return result
 
 

@@ -788,3 +788,57 @@ def test_spawn_streaming_kills_and_reports_a_child_that_outruns_its_timeout(
             timeout=2.0,
         )
     assert "starting" in (excinfo.value.output or "")
+
+
+def test_stage4_does_not_package_twice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Wave 8 IS package; running `storyatom package` after it repeats the
+    single most expensive step in the stage.
+
+    Measured live 2026-08-14: waves 6-8 took 51 minutes, then the duplicate
+    export was still going six minutes later -- against a stalled-progress
+    watchdog that reaps at 2100s. The duplicate can be the difference between
+    reaching the render and being killed short of it.
+    """
+    project = _make_project(tmp_path)
+    sandbox = _stage4_ready_sandbox(project)
+    # Incomplete stage 4, so the waves actually run.
+    _write_graph_nodes(sandbox, ["beat_0001", "frame_0001"])
+    recorder = _RunRecorder()
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
+
+    result = run_stage4(project, SubprocessStoryAtomEngine())
+
+    assert result.ok is True
+    run_calls = [c for c in recorder.calls if c["command"][3] == "run"]
+    package_calls = [c for c in recorder.calls if c["command"][3] == "package"]
+    assert run_calls, "stage 4 must still run its waves"
+    assert "8" in run_calls[-1]["command"], "wave 8 (package) is part of stage 4"
+    assert package_calls == [], "wave 8 already packaged; no second export"
+
+
+def test_stage3_still_exports_because_it_has_no_package_wave(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stage 3's waves are ("5",) -- no package -- so its export must survive."""
+    project = _make_project(tmp_path)
+    sandbox = sandbox_root(project) / "blue_door_001"
+    (sandbox / "source").mkdir(parents=True)
+    (sandbox / "source" / "grid.json").write_text("{}", encoding="utf-8")
+    (sandbox / "graph").mkdir(parents=True)
+    (sandbox / "store.db").write_bytes(b"closed-storyatom-checkpoint")
+    # Stage 3 verifies its own scope output after the run, so the packaged
+    # graph has to carry the beats a film stage 3 is expected to author.
+    (sandbox / "graph" / "project_graph.json").write_text(
+        json.dumps({"nodes": [{"cid": "scene_0001"}, {"cid": "beat_0001"}]}),
+        encoding="utf-8",
+    )
+    recorder = _RunRecorder()
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
+
+    run_stage3(project, SubprocessStoryAtomEngine())
+
+    assert any(c["command"][3] == "package" for c in recorder.calls), (
+        "stage 3 has no package wave and still needs the graph export"
+    )
