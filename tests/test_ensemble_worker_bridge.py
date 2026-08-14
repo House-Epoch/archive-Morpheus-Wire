@@ -165,6 +165,18 @@ def test_comic_only_renders_pages_then_export_without_clips() -> None:
     assert _flag_value(plan[1][1], "--render") == "pages"
 
 
+def test_phase6_retry_forces_native_clip_and_page_regeneration(monkeypatch) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_FORCE_PHASE6_REGEN", "1")
+
+    film = build_command_plan(_args("video_generation", target_phase=6))
+    comic = build_command_plan(
+        _args("video_generation", target_phase=6, comic_pages=True)
+    )
+
+    assert "--force" in film[1][1]
+    assert "--force" in comic[1][1]
+
+
 def test_ui_target_phase_fallback_maps_to_operations() -> None:
     plan = build_command_plan(_args(None, target_phase=4))
     assert [label for label, _ in plan] == ["Native_media_render_references"]
