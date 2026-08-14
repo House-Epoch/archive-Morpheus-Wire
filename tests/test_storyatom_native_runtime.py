@@ -215,6 +215,45 @@ def test_film_stage3_opens_when_beats_are_only_in_the_store(tmp_path: Path) -> N
     assert graph.gate_facts()["beats_compiled"] is True
 
 
+def test_evt_nodes_are_film_frames_when_wave_six_did_not_write_frame_cids(
+    tmp_path: Path,
+) -> None:
+    """SA v1.5 packages events. The still renderer must not look only for frame_.
+
+    Live: The Orchids Gambit finished waves 6–8 with 54 evt_ and 0 frame_,
+    so run_image_generation planned an empty set and Replicate was never called.
+    """
+    from pipeline.media.items import expected_items
+
+    project = _project(
+        tmp_path,
+        [
+            {
+                "cid": "beat_scene_0001_0001",
+                "fields": {"ordinal": 1, "summary": "Mei watches."},
+            },
+            {
+                "cid": "evt_0001",
+                "fields": {
+                    "shot_description": "Mei watches Lin from the balcony.",
+                    "beat_id": "beat_scene_0001_0001",
+                },
+            },
+            {
+                "cid": "evt_0002",
+                "fields": {
+                    "shot_description": "Lin moves an orchid pot.",
+                    "beat_id": "beat_scene_0001_0001",
+                },
+            },
+        ],
+        scope="short_story",
+    )
+    sa = open_story_atom_graph(project)
+    assert [unit.cid for unit in sa.frames()] == ["evt_0001", "evt_0002"]
+    assert expected_items(sa, "frames") == ("frame:evt_0001", "frame:evt_0002")
+
+
 def test_comic_layout_and_package_open_their_review_gates_in_order(
     tmp_path: Path,
 ) -> None:
