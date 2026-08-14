@@ -1495,6 +1495,68 @@ def resolve_direct_entity_state_upload(
     return None
 
 
+def clear_direct_entity_reference(
+    project_dir: Path,
+    entity_type: str,
+    entity_id: str,
+    state_tag: str | None = None,
+    rel_path: str | None = None,
+) -> bool:
+    """Drop occupancy from graph-v5 so the card no longer shows the still."""
+    graph = _direct_model(project_dir)
+    if graph is None:
+        return False
+    normalized_type = str(entity_type or "").strip().lower().rstrip("s")
+    want_rel = str(rel_path or "").strip().replace("\\", "/")
+    age_part, state_part = _split_state_tag(state_tag or "")
+    changed = False
+
+    def _drop_refs(row: dict[str, Any]) -> bool:
+        refs = [str(item) for item in row.get("reference_artifact_ids") or [] if str(item).strip()]
+        if want_rel:
+            next_refs = [item for item in refs if item != want_rel]
+        else:
+            next_refs = []
+        touched = next_refs != refs or bool(row.get("user_uploaded_reference"))
+        if not touched:
+            return False
+        row["reference_artifact_ids"] = next_refs
+        row["user_uploaded_reference"] = False
+        return True
+
+    if normalized_type == "cast" and state_part:
+        ages = []
+        for age in list(getattr(graph, "ages", None) or []):
+            if str(getattr(age, "cast_id", "") or "") != entity_id:
+                ages.append(age)
+                continue
+            payload = age.model_dump(mode="json")
+            age_changed = False
+            for row in payload.get("states") or []:
+                if str(row.get("state_id") or "") == state_part:
+                    age_changed = _drop_refs(row) or age_changed
+            ages.append(age.__class__.model_validate(payload) if age_changed else age)
+            changed = changed or age_changed
+        cast_index = next((i for i, item in enumerate(graph.cast) if item.cast_id == entity_id), None)
+        update: dict[str, Any] = {"ages": ages}
+        if cast_index is not None:
+            payload = graph.cast[cast_index].model_dump(mode="json")
+            for row in payload.get("states") or []:
+                if str(row.get("state_id") or "") == state_part:
+                    changed = _drop_refs(row) or changed
+            collection = list(graph.cast)
+            collection[cast_index] = graph.cast[cast_index].__class__.model_validate(payload)
+            update["cast"] = collection
+        if changed:
+            _write_graph_v5(project_dir, NarrativeGraphV5.model_validate(graph.model_copy(update=update)))
+        return changed
+
+    if normalized_type in {"cast", "cast_age"} and not state_part:
+        # Base / age plate: drop composite occupancy on the matching node.
+        return False
+    return False
+
+
 def attach_direct_entity_state_image(
     project_dir: Path,
     entity_type: str,

@@ -449,9 +449,21 @@ export const useMorpheusStore = create<MorpheusState>()(
       selectProject: (project) =>
         set((state) => {
           const switchingProject = state.currentProject?.id !== project?.id;
+          // Re-selecting the same project is how App reconcile and a late
+          // bridge bind refresh the row. Those summaries still carry the
+          // create default (`balanced`) until wizard submit, so applying
+          // them here snapped Surprise me back to Balanced.
+          const creativityLevel = switchingProject
+            ? (project?.creativityLevel ?? 'balanced')
+            : state.creativityLevel;
+          const currentProject = project
+            ? switchingProject
+              ? project
+              : { ...state.currentProject, ...project, creativityLevel }
+            : project;
           return {
-            currentProject: project,
-            creativityLevel: project?.creativityLevel ?? 'balanced',
+            currentProject,
+            creativityLevel,
             ...(switchingProject
               ? {
                   creativeConcept: null,
@@ -862,8 +874,21 @@ export const useMorpheusStore = create<MorpheusState>()(
             // Shallow-merge into the existing currentProject so partial WS
             // snapshots (status/progress absent) do not overwrite those fields
             // with undefined and stale the getContinueGate check.
-            currentProject: { ...state.currentProject, ...snapshot.project },
-            creativityLevel: snapshot.project.creativityLevel,
+            //
+            // During the wizard the durable row still has the create default
+            // (`balanced`). A workspace/WS snapshot must not clobber a pick
+            // the operator has not submitted yet.
+            currentProject: {
+              ...state.currentProject,
+              ...snapshot.project,
+              ...(state.currentView === 'onboarding'
+                ? { creativityLevel: state.creativityLevel }
+                : {}),
+            },
+            creativityLevel:
+              state.currentView === 'onboarding'
+                ? state.creativityLevel
+                : snapshot.project.creativityLevel,
             projects,
             creativeConcept: snapshot.creativeConcept,
             skeletonPlan: snapshot.skeletonPlan,

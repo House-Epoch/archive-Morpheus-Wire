@@ -313,8 +313,14 @@ async def sync_project_asset_if_needed(
     persistence = deps.get_assets_persistence(deps.http_client)
     if persistence is None:
         return None
+    from persistence.assets.core import _path_exists, _path_is_file
+
     target = (project_dir / normalized).resolve()
-    if not target.exists() or not target.is_file():
+    # Path.exists() is false at the Windows 260-char MAX_PATH ceiling, which
+    # spend-auth files hit (owner uuid + project id + 64-char plan hash).
+    # The local write already uses a long-path prefix; the publish check
+    # must too, or the voucher never reaches Storage.
+    if not _path_exists(target) or not _path_is_file(target):
         return None
     try:
         return await persistence.ensure_asset_synced(project_dir, normalized, local_path=target)

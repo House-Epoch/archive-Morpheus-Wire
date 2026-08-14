@@ -22,7 +22,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Sequence
 
-from media.paths import cast_age_identity_path, cast_composite_path
+from media.paths import age_plate_is_base_alias
 from pipeline.storyatom.graph_handle import StoryAtomGraph
 
 LOGGER = logging.getLogger(__name__)
@@ -57,14 +57,14 @@ def _reference_items(sa: StoryAtomGraph, wanted: set[str] | None) -> tuple[str, 
     def keep(item_id: str) -> bool:
         return wanted is None or item_id in wanted
 
-    ages_by_cast: dict[str, list[str]] = {}
+    ages_by_cast: dict[str, list[dict[str, Any]]] = {}
     for row in sa.nodes("age_"):
         age_id = _text(row.get("cid"))
         if not age_id:
             continue
         for parent in _belongs_to(row) or [_text(row.get("cast_id"))]:
             if parent.startswith(("cast_", "xtr_")):
-                ages_by_cast.setdefault(parent, []).append(age_id)
+                ages_by_cast.setdefault(parent, []).append(row)
 
     states_by_cast: dict[str, list[dict[str, Any]]] = {}
     for row in sa.nodes("state_"):
@@ -93,9 +93,10 @@ def _reference_items(sa: StoryAtomGraph, wanted: set[str] | None) -> tuple[str, 
         priced.append(f"cast:{cast_id}:base")
         if cast_id.startswith("crd_"):
             continue
-        age_ids = ages_by_cast.get(cast_id, [])
-        for age_id in age_ids:
-            if cast_age_identity_path(cast_id, age_id) == cast_composite_path(cast_id):
+        age_rows = ages_by_cast.get(cast_id, [])
+        for age_row in age_rows:
+            age_id = _text(age_row.get("cid"))
+            if age_plate_is_base_alias(cast_id, age_id, ages=age_rows):
                 continue
             priced.append(f"cast:{cast_id}:{age_id}:age")
         for state in states_by_cast.get(cast_id, []):

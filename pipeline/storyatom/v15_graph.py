@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 
 def find_sandbox_dir(project_dir: Path | str) -> Path | None:
@@ -73,25 +73,228 @@ def is_v15_sandbox(sandbox_dir: Path | str) -> bool:
     ).is_file()
 
 
-def load_project_graph(sandbox_dir: Path | str) -> dict[str, Any] | None:
-    """Load the sandbox package, falling back to a scope-suffixed export.
+# Stage-3/4 authorship the packaged JSON can lag behind ``store.db``.
+# Live 2026-08-13 (Ages Upload): wave 5 wrote 11 ``beat_`` rows into the
+# store while both ``project_graph.json`` siblings stayed at the outline
+# export. The script gate reads this projection, so it failed after a
+# successful Story Atom run.
+_AUTHORED_CID_PREFIXES = (
+    "beat_",
+    "page_",
+    "panel_",
+    "cut_",
+    "frame_",
+    "evt_",
+    "image_",
+)
 
-    Story Atom writes ``project_graph.json`` and a scoped sibling
-    (``project_graph.short-film.json`` / ``.comic.json`` / ``.trailer.json``).
-    The scoped export is the completed package: it alone carries the wave-8
-    media leaves, and ``image_`` is where the assembled render prompt lives.
-    The base file stops at the authored nodes, so reading it meant every frame
-    was rendered from a prompt Morpheus re-composed rather than the one Story
-    Atom packaged.
 
-    Prefer whichever candidate carries those leaves; otherwise take the first
-    that parses, so a sandbox that has only ever written the base file (or only
-    the scoped one) still loads.
+def _cid_of(node: Any) -> str:
+    if not isinstance(node, dict):
+        return ""
+    return str(node.get("cid") or node.get("id") or "").strip()
+
+
+def _node_cids(payload: dict[str, Any] | None) -> set[str]:
+    if not isinstance(payload, dict):
+        return set()
+    return {
+        cid
+        for cid in (_cid_of(node) for node in (payload.get("nodes") or []))
+        if cid
+    }
+
+
+def authored_prefix_counts(cids: Iterable[str]) -> dict[str, int]:
+    counts = {prefix: 0 for prefix in _AUTHORED_CID_PREFIXES}
+    for cid in cids:
+        token = str(cid or "").strip()
+        for prefix in _AUTHORED_CID_PREFIXES:
+            if token.startswith(prefix):
+                counts[prefix] += 1
+                break
+    return counts
+
+
+def store_is_ahead(
+    packaged: dict[str, Any] | None, store_cids: Iterable[str]
+) -> bool:
+    """True when the SQLite checkpoint holds authored nodes the JSON lacks."""
+    packaged_counts = authored_prefix_counts(_node_cids(packaged))
+    store_counts = authored_prefix_counts(store_cids)
+    return any(store_counts[prefix] > packaged_counts[prefix] for prefix in store_counts)
+
+
+def store_node_cids(sandbox_dir: Path | str) -> set[str]:
+    """Current node cids in ``store.db``, or empty when the file is unreadable."""
+    return {str(node.get("cid") or "").strip() for node in store_current_nodes(sandbox_dir)}
+
+
+def store_current_nodes(sandbox_dir: Path | str) -> list[dict[str, Any]]:
+    """Project current ``store.db`` rows without importing the vendor package.
+
+    Runtime code must not import ``vendors/story_atom``. The checkpoint schema
+    is stable (cid/type/fields/body/is_current); a dummy or locked file
+    returns an empty list so callers stay on the packaged JSON.
     """
+    import sqlite3
+
+    path = Path(sandbox_dir) / "store.db"
+    if not path.is_file() or path.stat().st_size <= 0:
+        return []
+    uri = path.resolve().as_posix()
+    try:
+        con = sqlite3.connect(f"file:{uri}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return []
+    try:
+        con.row_factory = sqlite3.Row
+        try:
+            rows = con.execute(
+                "SELECT guid, cid, type, wave, scope, authored_by, run, version, "
+                "fields, body, locked, stale, stale_reason, cid_history "
+                "FROM nodes WHERE COALESCE(is_current, 1) = 1"
+            ).fetchall()
+        except sqlite3.Error:
+            try:
+                rows = con.execute(
+                    "SELECT cid FROM nodes WHERE cid IS NOT NULL"
+                ).fetchall()
+            except sqlite3.Error:
+                return []
+            return [
+                {"cid": str(row[0]).strip()}
+                for row in rows
+                if str(row[0] or "").strip()
+            ]
+    finally:
+        con.close()
+
+    nodes: list[dict[str, Any]] = []
+    for row in rows:
+        mapping = dict(row)
+        cid = str(mapping.get("cid") or "").strip()
+        if not cid:
+            continue
+        fields = mapping.get("fields")
+        if isinstance(fields, str):
+            try:
+                fields = json.loads(fields)
+            except json.JSONDecodeError:
+                fields = {}
+        if not isinstance(fields, dict):
+            fields = {}
+        locked = mapping.get("locked")
+        if isinstance(locked, str):
+            try:
+                locked = json.loads(locked)
+            except json.JSONDecodeError:
+                locked = []
+        history = mapping.get("cid_history")
+        if isinstance(history, str):
+            try:
+                history = json.loads(history)
+            except json.JSONDecodeError:
+                history = []
+        nodes.append(
+            {
+                "guid": mapping.get("guid") or "",
+                "cid": cid,
+                "type": mapping.get("type") or "",
+                "wave": mapping.get("wave") or "",
+                "scope": mapping.get("scope"),
+                "authored_by": mapping.get("authored_by") or "",
+                "run": mapping.get("run") or "",
+                "version": mapping.get("version") or 1,
+                "fields": fields,
+                "body": mapping.get("body") or "",
+                "locked": locked if isinstance(locked, list) else [],
+                "stale": bool(mapping.get("stale")),
+                "stale_reason": mapping.get("stale_reason") or "",
+                "cid_history": history if isinstance(history, list) else [],
+            }
+        )
+    return nodes
+
+
+def graph_from_store_nodes(nodes: list[dict[str, Any]]) -> dict[str, Any]:
+    by_type: dict[str, int] = {}
+    for node in nodes:
+        kind = str(node.get("type") or "").strip() or (
+            str(node.get("cid") or "").split("_", 1)[0]
+        )
+        if kind:
+            by_type[kind] = by_type.get(kind, 0) + 1
+    return {
+        "format": "storyatom.graph/v1.5",
+        "counts": {"nodes": len(nodes), "by_type": by_type},
+        "nodes": nodes,
+        "edges": [],
+    }
+
+
+def write_project_graph(sandbox_dir: Path | str, payload: dict[str, Any]) -> Path:
+    dest = Path(sandbox_dir) / "graph" / "project_graph.json"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(".json.tmp")
+    tmp.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    tmp.replace(dest)
+    return dest
+
+
+def _merge_missing_store_nodes(
+    packaged: dict[str, Any], store_nodes: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Keep packaged leaves and append store nodes the export never received."""
+    existing = _node_cids(packaged)
+    extra = [
+        node
+        for node in store_nodes
+        if str(node.get("cid") or "").strip()
+        and str(node.get("cid") or "").strip() not in existing
+    ]
+    if not extra:
+        return packaged
+    merged = dict(packaged)
+    merged["nodes"] = list(packaged.get("nodes") or []) + extra
+    return merged
+
+
+def refresh_project_graph_if_store_ahead(sandbox_dir: Path | str) -> dict[str, Any] | None:
+    """Rewrite ``project_graph.json`` when ``store.db`` holds more authored nodes."""
+    sandbox = Path(sandbox_dir)
+    packaged = _load_packaged_graph_files(sandbox)
+    store_nodes = store_current_nodes(sandbox)
+    store_cids = {
+        str(node.get("cid") or "").strip()
+        for node in store_nodes
+        if str(node.get("cid") or "").strip()
+    }
+    if not store_is_ahead(packaged, store_cids):
+        return packaged
+    packaged_counts = authored_prefix_counts(_node_cids(packaged))
+    store_counts = authored_prefix_counts(store_cids)
+    if (
+        packaged is not None
+        and packaged_counts["image_"] > store_counts["image_"]
+    ):
+        projected = _merge_missing_store_nodes(packaged, store_nodes)
+    else:
+        projected = graph_from_store_nodes(store_nodes)
+    write_project_graph(sandbox, projected)
+    return projected
+
+
+def _load_packaged_graph_files(sandbox_dir: Path | str) -> dict[str, Any] | None:
+    """Pick the richest packaged JSON: media leaves, else most authored nodes."""
     graph_dir = Path(sandbox_dir) / "graph"
     candidates = [graph_dir / "project_graph.json"]
     candidates.extend(sorted(graph_dir.glob("project_graph.*.json")))
     fallback: dict[str, Any] | None = None
+    fallback_score = -1
     for path in candidates:
         if not path.is_file():
             continue
@@ -107,9 +310,33 @@ def load_project_graph(sandbox_dir: Path | str) -> dict[str, Any] | None:
             if isinstance(node, dict)
         ):
             return payload
-        if fallback is None:
+        score = sum(authored_prefix_counts(_node_cids(payload)).values())
+        if fallback is None or score > fallback_score:
             fallback = payload
+            fallback_score = score
     return fallback
+
+
+def load_project_graph(sandbox_dir: Path | str) -> dict[str, Any] | None:
+    """Load the sandbox package, falling back to a scope-suffixed export.
+
+    Story Atom writes ``project_graph.json`` and a scoped sibling
+    (``project_graph.short-film.json`` / ``.comic.json`` / ``.trailer.json``).
+    The scoped export is the completed package: it alone carries the wave-8
+    media leaves, and ``image_`` is where the assembled render prompt lives.
+    The base file stops at the authored nodes, so reading it meant every frame
+    was rendered from a prompt Morpheus re-composed rather than the one Story
+    Atom packaged.
+
+    Prefer whichever candidate carries those leaves; otherwise the file with
+    the most stage-3/4 authored nodes. When ``store.db`` is still ahead of
+    every JSON sibling, project the checkpoint over the lagging export so
+    gates cannot fail a wave that already landed.
+    """
+    refreshed = refresh_project_graph_if_store_ahead(sandbox_dir)
+    if refreshed is not None:
+        return refreshed
+    return _load_packaged_graph_files(sandbox_dir)
 
 
 # Keys that carry machine ids / structural refs. Rehydration must NEVER overwrite

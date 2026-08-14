@@ -254,15 +254,11 @@ def test_reference_render_parallelizes_independent_dependency_branches(
     ):
         assert _before(("start", left), ("finish", right))
         assert _before(("start", right), ("finish", left))
-    # Named age is drawn from the base, then that plate is the parent of
-    # the age's states.
-    assert ("start", "image:cast_mara_adult_ref") in events
+    # A lone named age aliases the base. States edit that base still —
+    # there is no second age-change plate to wait on.
+    assert ("start", "image:cast_mara_adult_ref") not in events
     assert _before(
         ("finish", "image:cast_mara_ref"),
-        ("start", "image:cast_mara_adult_ref"),
-    )
-    assert _before(
-        ("finish", "image:cast_mara_adult_ref"),
         ("start", "image:cast_mara_adult_state_calm"),
     )
     # A prop is exactly ONE render — the all-states grid. No hero pass, and
@@ -560,7 +556,7 @@ def test_user_reference_state_prompt_ships_wardrobe_and_drops_physical_descripti
         assert leaked not in prompt, leaked
 
 
-def test_user_reference_prompt_keeps_the_age_difference_only(tmp_path: Path) -> None:
+def test_user_reference_state_prompt_does_not_age_change(tmp_path: Path) -> None:
     pipeline = _built_pipeline(tmp_path)
     graph = NarrativeGraphV5.model_validate_json(
         pipeline.graph_path.read_text(encoding="utf-8")
@@ -568,10 +564,10 @@ def test_user_reference_prompt_keeps_the_age_difference_only(tmp_path: Path) -> 
     cast = _uploaded_identity_cast(graph)
     pipeline.graph = graph.model_copy(update={"cast": [cast, *graph.cast[1:]]})
     age = SimpleNamespace(
-        age_id="age_college",
-        source_age_id="age_college",
-        label="College",
-        years="19",
+        age_id="age_aqiao_child",
+        source_age_id="age_aqiao_child",
+        label="",
+        years="",
         physiological={"hair": "dyed platinum", "stature": "still growing"},
     )
     state = cast.states[0].model_copy(
@@ -582,14 +578,37 @@ def test_user_reference_prompt_keeps_the_age_difference_only(tmp_path: Path) -> 
         cast, state, kind="state", age=age, user_reference=True
     )
 
-    assert "defined here [College (19)]" in prompt
-    assert "Maintain identity of the reference image" in prompt
-    assert "genotypes" in prompt
+    assert "change the outfit of the entity" in prompt
     assert "cheer uniform" in prompt
-    # The authored physiology for the age period is a re-description, not an
-    # age difference — it must not reach the provider.
+    assert "different age of life" not in prompt
+    assert "age_aqiao_child" not in prompt
     assert "dyed platinum" not in prompt
     assert "still growing" not in prompt
+
+
+def test_user_reference_age_prompt_humanizes_the_life_stage(tmp_path: Path) -> None:
+    pipeline = _built_pipeline(tmp_path)
+    graph = NarrativeGraphV5.model_validate_json(
+        pipeline.graph_path.read_text(encoding="utf-8")
+    )
+    cast = _uploaded_identity_cast(graph)
+    pipeline.graph = graph.model_copy(update={"cast": [cast, *graph.cast[1:]]})
+    age = SimpleNamespace(
+        age_id="age_aqiao_child",
+        source_age_id="age_aqiao_child",
+        label="",
+        years="13",
+        physiological={"hair": "dyed platinum"},
+    )
+
+    prompt = _runtime(pipeline)._cast_prompt(
+        cast, kind="age", age=age, user_reference=True
+    )
+
+    assert "defined here [child (13)]" in prompt
+    assert "age_aqiao_child" not in prompt
+    assert "change the outfit" not in prompt
+    assert "dyed platinum" not in prompt
 
 
 def test_generated_state_prompt_is_an_outfit_edit_not_a_new_person(

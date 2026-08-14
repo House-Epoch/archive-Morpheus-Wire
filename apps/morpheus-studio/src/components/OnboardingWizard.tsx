@@ -157,6 +157,11 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
   const [mediaStyleTouched, setMediaStyleTouched] = useState(false);
   // Produce target for Story Atom --frame-budget / ensemble frameBudget.
   const [frameBudget, setFrameBudget] = useState<'auto' | number>('auto');
+  // Local like scope/style: the store row still says `balanced` until submit,
+  // and a same-project rebind used to snap Surprise me back to Balanced.
+  const [selectedCreativity, setSelectedCreativity] = useState<CreativityLevel>(
+    () => currentProject?.creativityLevel ?? creativityLevel,
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const uploadedFilesRef = useRef<UploadedFile[]>([]);
@@ -183,6 +188,18 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
     }
     setIdeaText((current) => (current.trim() ? current : currentProject.description ?? ''));
   }, [currentProject?.id, currentProject?.description]);
+
+  useEffect(() => {
+    const live = useMorpheusStore.getState();
+    setSelectedCreativity(
+      live.currentProject?.creativityLevel ?? live.creativityLevel,
+    );
+  }, [currentProject?.id]);
+
+  const chooseCreativity = (level: CreativityLevel) => {
+    setSelectedCreativity(level);
+    setCreativityLevel(level);
+  };
   
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const handleDragOver = useCallback((e: React.DragEvent) => {
@@ -365,7 +382,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
           projectScopes,
           // Still-frame target for SA wave budget + ensemble readers.
           frameBudget,
-          creativityLevel,
+          creativityLevel: selectedCreativity,
           visualReferences,
         });
         setCreativeConcept(savedConcept);
@@ -781,7 +798,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
               >
                 {creativityLevels.map((level) => {
                   const Icon = level.icon;
-                  const isSelected = creativityLevel === level.level;
+                  const isSelected = selectedCreativity === level.level;
 
                   return (
                     <button
@@ -791,7 +808,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
                       role="radio"
                       aria-checked={isSelected}
                       data-testid={`onboarding-creativity-${level.level}`}
-                      onClick={() => setCreativityLevel(level.level)}
+                      onClick={() => chooseCreativity(level.level)}
                     >
                       <span className="creativity-card-icon">
                         <Icon size={17} />

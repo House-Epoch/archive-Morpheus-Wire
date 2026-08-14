@@ -28,8 +28,11 @@ import {
   FileText,
   ChevronLeft,
   ChevronRight,
+  MoreHorizontal,
 } from 'lucide-react';
 import { ApplyReferenceToStatesModal } from './ApplyReferenceToStatesModal';
+import { CastContextMenu, type CastMenuAction, type CastMenuTarget } from './CastContextMenu';
+import { CharacterEditorModal, type EditorSlot } from './CharacterEditorModal';
 import {
   ageBaseCandidates,
   applyStateTag,
@@ -328,6 +331,15 @@ export function DetailPanel() {
   // or disturb the selected/chat focus state.
   const [activeCastStateByMember, setActiveCastStateByMember] = useState<Record<string, string>>({});
   const [activeCastAgeByMember, setActiveCastAgeByMember] = useState<Record<string, string>>({});
+  const [castMenu, setCastMenu] = useState<{
+    position: { x: number; y: number };
+    target: CastMenuTarget;
+  } | null>(null);
+  const [characterEditor, setCharacterEditor] = useState<{
+    memberId: string;
+    ageId: string;
+    stateTag: string | null;
+  } | null>(null);
   const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');
   const castAges = entities.filter((e) => e.type === 'cast_age');
   const locations = entities.filter((e): e is Entity & { type: 'location' } => e.type === 'location');
@@ -1043,6 +1055,86 @@ export function DetailPanel() {
   const handleFileSelect = (entityId: string) => {
     setUploadTargetEntity(entityId);
     fileInputRef.current?.click();
+  };
+
+  const castSlotUploadRef = (memberId: string, ageId: string, stateTag: string | null) => {
+    if (stateTag) return `${memberId}::${stateTag}`;
+    return ageId === CAST_BASE_AGE_PAGE_ID ? memberId : ageId;
+  };
+
+  const refreshCastMember = async (memberId: string) => {
+    if (!currentProject) return;
+    try {
+      const fresh = await API.entities.get(currentProject.id, memberId);
+      updateEntity(memberId, {
+        imageUrl: fresh.imageUrl,
+        thumbnailUrl: fresh.thumbnailUrl,
+        stateVariants: fresh.stateVariants,
+        status: fresh.status,
+      });
+    } catch (error) {
+      console.warn('Could not refresh cast after plate change:', error);
+    }
+  };
+
+  const clearCastPlate = async (memberId: string, ageId: string, stateTag: string | null) => {
+    if (!currentProject) return;
+    const member = entities.find((item) => item.id === memberId);
+    const variant = (member?.stateVariants || []).find((item) => item.tag === stateTag);
+    const apiState = stateTag ? applyStateTag(stateTag, variant?.ageTag || (ageId !== CAST_BASE_AGE_PAGE_ID ? ageId : '')) : undefined;
+    const entityId = !stateTag && ageId !== CAST_BASE_AGE_PAGE_ID ? ageId : memberId;
+    try {
+      await API.entities.clearImage(currentProject.id, entityId, apiState);
+      if (entityId !== memberId) {
+        updateEntity(entityId, { imageUrl: undefined, thumbnailUrl: undefined, status: 'pending' });
+      }
+      await refreshCastMember(memberId);
+      toast.success('Image cleared. The next generate will use the parent still.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not clear that image.');
+    }
+  };
+
+  const placeCastPlate = async (memberId: string, source: EditorSlot, dest: EditorSlot) => {
+    if (!source.imageUrl || (source.ageId === dest.ageId && source.stateTag === dest.stateTag)) {
+      return;
+    }
+    try {
+      const response = await fetch(source.imageUrl);
+      const blob = await response.blob();
+      const file = new File([blob], `${dest.label || 'plate'}.png`, { type: blob.type || 'image/png' });
+      await handleImageUpload(castSlotUploadRef(memberId, dest.ageId, dest.stateTag), file);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not copy that plate.');
+    }
+  };
+
+  const openCastMenu = (
+    event: React.MouseEvent,
+    target: CastMenuTarget,
+  ) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setCastMenu({ position: { x: event.clientX, y: event.clientY }, target });
+  };
+
+  const handleCastMenuAction = (action: CastMenuAction, target: CastMenuTarget) => {
+    setCastMenu(null);
+    if (action === 'editor') {
+      setCharacterEditor({
+        memberId: target.memberId,
+        ageId: target.ageId,
+        stateTag: target.stateTag,
+      });
+      return;
+    }
+    if (action === 'replace') {
+      handleFileSelect(castSlotUploadRef(target.memberId, target.ageId, target.stateTag));
+      return;
+    }
+    if (action === 'clear') {
+      void clearCastPlate(target.memberId, target.ageId, target.stateTag);
+    }
   };
 
   const handlePlayVideoPreview = () => {
@@ -2115,6 +2207,15 @@ export function DetailPanel() {
                   tabIndex={0}
                   data-testid={`cast-card-base-${member.id}`}
                   aria-label={`Preview ${member.name}`}
+                  onContextMenu={(e) => {
+                    if (isObserver) return;
+                    openCastMenu(e, {
+                      memberId: member.id,
+                      ageId: agePage.id,
+                      stateTag: activeStateTag === 'base' ? null : activeStateTag,
+                      hasImage: Boolean(activeImageUrl),
+                    });
+                  }}
                   onClick={(e) => {
                     const item: SelectedItem = {
                       type: 'cast',
@@ -2135,18 +2236,36 @@ export function DetailPanel() {
                   }}
                 >
                   {!isObserver && (
-                    <button
-                      type="button"
-                      className="entity-card-upload-btn"
-                      data-testid={`entity-dropzone-${member.id}`}
-                      aria-label={`Upload reference image for ${activeDisplayName}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleFileSelect(portraitUploadRef);
-                      }}
-                    >
-                      <Upload size={15} />
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className="entity-card-upload-btn"
+                        data-testid={`entity-dropzone-${member.id}`}
+                        aria-label={`Upload reference image for ${activeDisplayName}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleFileSelect(portraitUploadRef);
+                        }}
+                      >
+                        <Upload size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        className="entity-card-menu-btn"
+                        data-testid={`cast-card-menu-${member.id}`}
+                        aria-label={`Options for ${activeDisplayName}`}
+                        onClick={(e) => {
+                          openCastMenu(e, {
+                            memberId: member.id,
+                            ageId: agePage.id,
+                            stateTag: activeStateTag === 'base' ? null : activeStateTag,
+                            hasImage: Boolean(activeImageUrl),
+                          });
+                        }}
+                      >
+                        <MoreHorizontal size={15} />
+                      </button>
+                    </>
                   )}
                   {canPageAges ? (
                     <>
@@ -2304,6 +2423,15 @@ export function DetailPanel() {
                           onDragOver={(e) => handleDragOver(e, stateUploadRef)}
                           onDragLeave={(e) => handleDragLeave(e, stateUploadRef)}
                           onDrop={(e) => handleDrop(e, stateUploadRef)}
+                          onContextMenu={(e) => {
+                            if (isObserver) return;
+                            openCastMenu(e, {
+                              memberId: member.id,
+                              ageId: agePage.id,
+                              stateTag: variant.tag,
+                              hasImage: Boolean(variant.imageUrl),
+                            });
+                          }}
                           onClick={(e) => {
                             e.stopPropagation();
                             // During the reference-upload window an empty
@@ -2442,16 +2570,28 @@ export function DetailPanel() {
               </div>
             ) : (
               <div className="location-photo-list" data-testid="location-photo-list">
-                {[...rootLocations, ...orphanSublocations].map((location, index) => (
+                {[...rootLocations, ...orphanSublocations].map((location, index) => {
+                  const children = sublocationsByParent.get(location.id) ?? [];
+                  const showOwnViews = children.length === 0 && Boolean(
+                    location.locationGrid?.cells?.length
+                    || location.locationGrid?.grids?.interior?.available
+                    || location.locationGrid?.grids?.exterior?.available
+                  );
+                  return (
                   <section className="location-group" key={location.id} data-testid={`location-group-${location.id}`}>
                     {renderLocationMainCard(location, index)}
-                    {(sublocationsByParent.get(location.id) ?? []).length > 0 ? (
+                    {children.length > 0 ? (
                       <div className="location-sublocation-list" data-testid={`location-sublocations-${location.id}`}>
-                        {(sublocationsByParent.get(location.id) ?? []).map((sublocation, subIndex) => renderSublocationGrid(sublocation, index + subIndex))}
+                        {children.map((sublocation, subIndex) => renderSublocationGrid(sublocation, index + subIndex))}
+                      </div>
+                    ) : showOwnViews ? (
+                      <div className="location-sublocation-list" data-testid={`location-views-${location.id}`}>
+                        {renderSublocationGrid(location, index)}
                       </div>
                     ) : null}
                   </section>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -2989,6 +3129,39 @@ export function DetailPanel() {
 
       {/* Reference drop landed; ask which of this age branch's other states
           the same image should occupy before sending it. */}
+      {castMenu ? (
+        <CastContextMenu
+          position={castMenu.position}
+          target={castMenu.target}
+          onChoose={handleCastMenuAction}
+          onDismiss={() => setCastMenu(null)}
+        />
+      ) : null}
+
+      {characterEditor ? (() => {
+        const editorMember = entities.find((item) => item.id === characterEditor.memberId);
+        if (!editorMember) return null;
+        const editorPages = buildCastAgePages(editorMember, castAges);
+        return (
+          <CharacterEditorModal
+            member={editorMember}
+            agePages={editorPages}
+            initialAgeId={characterEditor.ageId}
+            initialStateTag={characterEditor.stateTag}
+            onClose={() => setCharacterEditor(null)}
+            onReplace={(ageId, stateTag) => {
+              handleFileSelect(castSlotUploadRef(editorMember.id, ageId, stateTag));
+            }}
+            onClear={(ageId, stateTag) => {
+              void clearCastPlate(editorMember.id, ageId, stateTag);
+            }}
+            onPlace={(source, dest) => {
+              void placeCastPlate(editorMember.id, source, dest);
+            }}
+          />
+        );
+      })() : null}
+
       {pendingStateApply ? (
         <ApplyReferenceToStatesModal
           entityName={pendingStateApply.entityName}

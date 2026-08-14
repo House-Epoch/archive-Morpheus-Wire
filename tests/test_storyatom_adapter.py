@@ -296,6 +296,39 @@ def test_stage3_film_and_trailer_require_scope_authored_package_nodes(
     assert stage3_complete(sandbox, scope) is True
 
 
+def test_stage3_film_accepts_beats_still_only_in_the_store(tmp_path: Path) -> None:
+    import sqlite3
+
+    from pipeline.storyatom.adapter import stage3_complete
+    from pipeline.storyatom.v15_graph import load_project_graph
+
+    sandbox = tmp_path / "story_atom" / "film"
+    graph = sandbox / "graph" / "project_graph.json"
+    graph.parent.mkdir(parents=True)
+    graph.write_text(
+        json.dumps({"nodes": [{"cid": "scene_0001", "fields": {"title": "Outline"}}]}),
+        encoding="utf-8",
+    )
+    con = sqlite3.connect(sandbox / "store.db")
+    con.execute(
+        "CREATE TABLE nodes (cid TEXT, type TEXT, is_current INTEGER, fields TEXT)"
+    )
+    con.execute(
+        "INSERT INTO nodes VALUES ('beat_0001', 'beat', 1, '{\"summary\":\"A turn.\"}')"
+    )
+    con.commit()
+    con.close()
+
+    assert stage3_complete(sandbox, "film") is True
+    loaded = load_project_graph(sandbox)
+    assert loaded is not None
+    assert any(
+        str(node.get("cid") or "") == "beat_0001" for node in (loaded.get("nodes") or [])
+    )
+    rewritten = json.loads(graph.read_text(encoding="utf-8"))
+    assert any(str(node.get("cid") or "") == "beat_0001" for node in rewritten["nodes"])
+
+
 def test_stage3_offline_fallback_rejects_empty_artifact_files(tmp_path: Path) -> None:
     from pipeline.storyatom.adapter import stage3_complete
 

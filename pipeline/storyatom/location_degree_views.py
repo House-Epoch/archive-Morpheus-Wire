@@ -90,6 +90,62 @@ def primary_degree_family(row: dict[str, Any]) -> str:
     return ""
 
 
+def _wrap_family(row: dict[str, Any]) -> str:
+    """Family implied by Story Atom's wrap option when bags are empty."""
+    wrap = _text(row.get("wrap")).lower()
+    if "orbital" in wrap:
+        return "orbital"
+    if "radial" in wrap or "six" in wrap:
+        return "radial"
+    return ""
+
+
+def location_has_multiview(row: dict[str, Any]) -> bool:
+    """True when this place authored a 2×3 wrap (bags, wrap option, or views)."""
+    return bool(view_cells_for_row(row))
+
+
+def _camera_view_cells(row: dict[str, Any], *, family: str = "") -> list[tuple[str, str]]:
+    views = row.get("camera_views")
+    if not isinstance(views, list):
+        return []
+    recovered: list[tuple[str, str]] = []
+    for view in views:
+        if isinstance(view, dict):
+            key = _text(view.get("view_id"))
+            prose = _text(view.get("label"))
+        else:
+            key = _text(getattr(view, "view_id", ""))
+            prose = _text(getattr(view, "label", ""))
+        if not is_degree_key(key):
+            continue
+        if family == "radial" and not key.startswith("rad_"):
+            continue
+        if family == "orbital" and not key.startswith("orb_"):
+            continue
+        recovered.append((key, prose or key))
+    return recovered[:6]
+
+
+def view_cells_for_row(row: dict[str, Any], *, family: str = "") -> list[tuple[str, str]]:
+    """Degree cells to generate, split, and assign.
+
+    Prefer authored radial/orbital bags. A wrap option without bags still
+    means six views (rad_000… or orb_000…). Camera views already on the
+    row recover the same keys after hydrate.
+    """
+    cells = degree_cells(row, family=family)
+    if cells:
+        return cells
+    implied = primary_degree_family(row) or _wrap_family(row)
+    if family and implied and family != implied:
+        return []
+    chosen = family or implied
+    if chosen in {"radial", "orbital"} and implied:
+        return [(view_id_for(chosen, bearing), "") for bearing in DEGREE_BEARINGS]
+    return _camera_view_cells(row, family=family)
+
+
 def degree_cells(row: dict[str, Any], *, family: str = "") -> list[tuple[str, str]]:
     """``(view_id, prose)`` in 2×3 row-major order for one wrap family."""
     chosen = family or primary_degree_family(row)
@@ -263,7 +319,9 @@ __all__ = [
     "degree_keys_from",
     "degree_view_specs",
     "is_degree_key",
+    "location_has_multiview",
     "normalize_bearing",
     "primary_degree_family",
+    "view_cells_for_row",
     "view_id_for",
 ]

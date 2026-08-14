@@ -153,3 +153,87 @@ async def test_a_row_without_a_timestamp_is_skipped_unless_forced(
 
     await client.hydrate_project_tree("proj", tmp_path, scaffold_only=True, force_refresh=True)
     assert downloads == ["p/graph/narrative_graph.v5.json"]
+
+
+def _sa_client(monkeypatch: pytest.MonkeyPatch, downloads: list[str]) -> SupabasePersistence:
+    import asyncio
+
+    client = SupabasePersistence.__new__(SupabasePersistence)
+    client._hydrate_locks = {}
+    client._hydrate_registry_lock = asyncio.Lock()
+
+    async def _list(_project_id, asset_kinds=None):
+        return [
+            {
+                "logical_path": "story_atom/sa/graph/project_graph.json",
+                "storage_bucket": "project-assets",
+                "storage_object_path": "p/story_atom/sa/graph/project_graph.json",
+                "updated_at": REMOTE_ISO,
+            }
+        ]
+
+    async def _download(_bucket, object_path):
+        downloads.append(object_path)
+        return b'{"nodes":[{"cid":"scene_0001"}]}'
+
+    client.list_project_assets = _list  # type: ignore[method-assign]
+    client.download_storage_object = _download  # type: ignore[method-assign]
+    return client
+
+
+@pytest.mark.asyncio
+async def test_force_refresh_does_not_roll_back_a_newer_local_story_atom_graph(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A shared-tree sidecar poll must not restore the outline over wave 5."""
+    downloads: list[str] = []
+    client = _sa_client(monkeypatch, downloads)
+    target = tmp_path / "proj" / "story_atom" / "sa" / "graph" / "project_graph.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        '{"nodes":[{"cid":"beat_0001","fields":{"summary":"A turn."}}]}',
+        encoding="utf-8",
+    )
+    os.utime(target, (REMOTE_EPOCH + 86_400, REMOTE_EPOCH + 86_400))
+
+    await client.hydrate_project_tree("proj", tmp_path, scaffold_only=True, force_refresh=True)
+
+    assert downloads == []
+    assert "beat_0001" in target.read_text(encoding="utf-8")
+
+
+@pytest.mark.asyncio
+async def test_force_refresh_still_takes_a_newer_remote_story_atom_graph(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    downloads: list[str] = []
+    client = _sa_client(monkeypatch, downloads)
+    target = tmp_path / "proj" / "story_atom" / "sa" / "graph" / "project_graph.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text('{"nodes":[{"cid":"scene_0001"}]}', encoding="utf-8")
+    os.utime(target, (REMOTE_EPOCH - 3600, REMOTE_EPOCH - 3600))
+
+    await client.hydrate_project_tree("proj", tmp_path, scaffold_only=True, force_refresh=True)
+
+    assert downloads == ["p/story_atom/sa/graph/project_graph.json"]
+
+
+@pytest.mark.asyncio
+async def test_force_refresh_keeps_a_richer_local_story_atom_graph_after_download(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Even if Storage is fetched, an outline must not replace authored beats."""
+    downloads: list[str] = []
+    client = _sa_client(monkeypatch, downloads)
+    target = tmp_path / "proj" / "story_atom" / "sa" / "graph" / "project_graph.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        '{"nodes":[{"cid":"beat_0001","fields":{"summary":"A turn."}}]}',
+        encoding="utf-8",
+    )
+    os.utime(target, (REMOTE_EPOCH - 3600, REMOTE_EPOCH - 3600))
+
+    await client.hydrate_project_tree("proj", tmp_path, scaffold_only=True, force_refresh=True)
+
+    assert downloads == ["p/story_atom/sa/graph/project_graph.json"]
+    assert "beat_0001" in target.read_text(encoding="utf-8")

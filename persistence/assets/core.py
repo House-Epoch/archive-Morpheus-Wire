@@ -109,6 +109,59 @@ def _is_story_atom_graph_asset_path(rel_path: str | Path) -> bool:
     )
 
 
+_SA_AUTHORED_PREFIXES = (
+    "beat_",
+    "page_",
+    "panel_",
+    "cut_",
+    "frame_",
+    "evt_",
+    "image_",
+)
+
+
+def _authored_counts_from_graph_bytes(raw: bytes) -> dict[str, int]:
+    counts = {prefix: 0 for prefix in _SA_AUTHORED_PREFIXES}
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError):
+        return counts
+    nodes = payload.get("nodes") if isinstance(payload, dict) else None
+    if not isinstance(nodes, list):
+        return counts
+    for node in nodes:
+        if not isinstance(node, dict):
+            continue
+        cid = str(node.get("cid") or node.get("id") or "").strip()
+        for prefix in _SA_AUTHORED_PREFIXES:
+            if cid.startswith(prefix):
+                counts[prefix] += 1
+                break
+    return counts
+
+
+def _local_story_atom_graph_is_ahead(target: Path, remote: bytes) -> bool:
+    """True when the on-disk SA package has authored nodes Storage lacks."""
+    try:
+        local = _read_bytes(target) if _path_is_file(target) else b""
+    except OSError:
+        return False
+    if not local:
+        return False
+    local_counts = _authored_counts_from_graph_bytes(local)
+    remote_counts = _authored_counts_from_graph_bytes(remote)
+    return any(local_counts[prefix] > remote_counts[prefix] for prefix in local_counts)
+
+
+def _is_story_atom_graph_file(target: Path) -> bool:
+    return (
+        target.name.startswith("project_graph")
+        and target.name.endswith(".json")
+        and target.parent.name == "graph"
+        and "story_atom" in target.parts
+    )
+
+
 def _is_story_atom_store_asset_path(rel_path: str | Path) -> bool:
     """Whether ``rel_path`` is Story Atom's canonical SQLite checkpoint.
 
@@ -282,6 +335,18 @@ def _path_is_file(path: Path | str) -> bool:
         return os.path.isfile(_win_long_path(raw))
     except OSError:
         return False
+
+
+def _read_bytes(path: Path | str) -> bytes:
+    """Read a local file, including Windows paths past legacy MAX_PATH."""
+    raw = str(path)
+    try:
+        return Path(raw).read_bytes()
+    except OSError:
+        if os.name != "nt":
+            raise
+        with open(_win_long_path(raw), "rb") as handle:
+            return handle.read()
 
 
 def _path_stat_mtime(path: Path | str) -> float | None:
@@ -1262,12 +1327,12 @@ class Assets(Economy):
             _lift_world_lock_pre_persist(project_dir)
         row = await self.get_asset_by_rel_path(project_dir.name, normalized_rel)
         resolved_local = local_path or (project_dir / normalized_rel)
-        if not resolved_local.exists():
+        if not _path_exists(resolved_local):
             if row is not None:
                 return row
             raise FileNotFoundError(f"Local asset not found and no remote row exists for {normalized_rel}")
 
-        content = resolved_local.read_bytes()
+        content = _read_bytes(resolved_local)
         checksum = hashlib.sha256(content).hexdigest()
         byte_size = len(content)
 
@@ -1315,7 +1380,7 @@ class Assets(Economy):
                 attempt=2,
                 error=str(exc)[:300],
             )
-            content = resolved_local.read_bytes()
+            content = _read_bytes(resolved_local)
             checksum = hashlib.sha256(content).hexdigest()
             byte_size = len(content)
             await self._upload_storage_object(
@@ -2330,7 +2395,30 @@ class Assets(Economy):
                     # panelled pages. Every reader gates on the canonical file,
                     # so the comic could never advance past `generating_frames`
                     # no matter how often phase 5 re-ran.
-                    if force_refresh:
+                    if (
+                        _is_story_atom_graph_asset_path(rel)
+                        or _is_story_atom_store_asset_path(rel)
+                    ):
+                        # Story Atom's checkpoint can be locally ahead of the
+                        # last uploaded row. On a shared local-dev tree the
+                        # sidecar's force_refresh poll restored the outline
+                        # ``project_graph.json`` over a wave-5 store that had
+                        # just authored beats (Ages Upload, 2026-08-13), and
+                        # the worker gate then read the smashed projection.
+                        # A newer remote row still wins; force_refresh does
+                        # not roll a newer local SA graph/store backwards.
+                        if updated_at_raw:
+                            local_mtime = _path_stat_mtime(target)
+                            remote_ts = _parse_iso_timestamp_seconds(updated_at_raw)
+                            if (
+                                local_mtime is not None
+                                and remote_ts is not None
+                                and local_mtime >= remote_ts
+                            ):
+                                continue
+                        else:
+                            continue
+                    elif force_refresh:
                         pass  # the caller wants the producer's copy; take it
                     elif updated_at_raw:
                         local_mtime = _path_stat_mtime(target)
@@ -2440,6 +2528,15 @@ class Assets(Economy):
                                     target, content
                                 )
                                 _write_bytes_atomic(target, merged)
+                        elif (
+                            _is_story_atom_graph_file(target)
+                            and _local_story_atom_graph_is_ahead(target, content)
+                        ):
+                            # The packaged JSON is a projection of store.db.
+                            # Replacing a richer local export with the last
+                            # uploaded outline is the live 2026-08-13 failure:
+                            # 11 beats on disk, 0 beats after sidecar hydrate.
+                            merged = _read_bytes(target)
                         else:
                             merged = content
                             _write_bytes_atomic(target, merged)

@@ -76,6 +76,86 @@ def cast_age_identity_path(cast_id: str, age_tag: str, suffix: str = ".png") -> 
     return f"cast/composites/{cast_id}_{age}_ref{suffix}"
 
 
+def _age_row_id(age: Any) -> str:
+    if isinstance(age, dict):
+        return str(age.get("cid") or age.get("age_id") or age.get("source_age_id") or "").strip()
+    return str(
+        getattr(age, "age_id", "")
+        or getattr(age, "source_age_id", "")
+        or getattr(age, "cid", "")
+        or ""
+    ).strip()
+
+
+def _age_row_life_token(age: Any) -> str:
+    if isinstance(age, dict):
+        raw = str(
+            age.get("label") or age.get("band") or age.get("stage") or age.get("name") or ""
+        ).strip()
+    else:
+        raw = str(
+            getattr(age, "label", "")
+            or getattr(age, "band", "")
+            or getattr(age, "stage", "")
+            or getattr(age, "name", "")
+            or ""
+        ).strip()
+    token = raw or _age_row_id(age)
+    token = token[4:] if token.lower().startswith("age_") else token
+    return token.replace("-", "_").replace(" ", "_").strip("_").lower()
+
+
+def select_main_age_id(ages: Any) -> str:
+    """The age that *is* the base look.
+
+    Young-adult, then adult, then the first authored age. Other ages are the
+    ones that get the age-change preset.
+    """
+    rows = list(ages or [])
+    ids = [_age_row_id(age) for age in rows]
+    ids = [item for item in ids if item]
+    if not ids:
+        return ""
+    if len(ids) == 1:
+        return ids[0]
+    tokens = [_age_row_life_token(age) for age in rows]
+    for want in ("young_adult", "adult"):
+        for index, token in enumerate(tokens):
+            parts = set(token.split("_"))
+            if want == "young_adult" and (
+                token == "young_adult" or {"young", "adult"} <= parts
+            ):
+                return ids[index]
+            if want == "adult" and "adult" in parts and "young" not in parts:
+                return ids[index]
+    return ids[0]
+
+
+def age_plate_is_base_alias(
+    cast_id: str,
+    age_id: str,
+    *,
+    age_count: int | None = None,
+    ages: Any = None,
+) -> bool:
+    """True when this age must not be a separate age-change render.
+
+    The studio card treats the main age as the base. Drawing that age with
+    the age-change preset rewrites the person instead of sending
+    ``states_agent`` plates through the wardrobe edit of the parent still.
+    """
+    rows = list(ages or [])
+    count = len(rows) if rows else int(age_count or 0)
+    cid = str(age_id or "").strip()
+    if count <= 1:
+        return True
+    if not cid or cid == "default":
+        return True
+    if rows and cid == select_main_age_id(rows):
+        return True
+    return cast_age_identity_path(cast_id, cid) == cast_composite_path(cast_id)
+
+
 def legacy_cast_composite_path(cast_id: str, suffix: str = ".png") -> str:
     return f"cast/composites/{cast_id}{suffix}"
 

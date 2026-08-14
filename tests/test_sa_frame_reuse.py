@@ -82,6 +82,17 @@ def test_reuse_image_is_attached_when_the_prior_still_exists(tmp_path: Path) -> 
     assert (tmp_path / prior_rel) in refs
 
 
+def test_reuse_waves_keep_linked_shots_behind_their_parent() -> None:
+    a = SimpleNamespace(frame_id="frame_a", reuse_of_frame_id="", reuse_same=0)
+    b = SimpleNamespace(frame_id="frame_b", reuse_of_frame_id="frame_a", reuse_same=80)
+    c = SimpleNamespace(frame_id="frame_c", reuse_of_frame_id="", reuse_same=0)
+    graph = SimpleNamespace(frames=[a, b, c])
+    runtime = EnsembleMediaRuntime.__new__(EnsembleMediaRuntime)
+    waves = runtime._frame_reuse_waves(graph, [a, b, c])
+    assert [frame.frame_id for frame in waves[0]] == ["frame_a", "frame_c"]
+    assert [frame.frame_id for frame in waves[1]] == ["frame_b"]
+
+
 def test_reuse_image_is_not_attached_below_the_gate(tmp_path: Path) -> None:
     prior_rel = "frames/composed/frame_a_gen.png"
     _png(tmp_path / prior_rel)

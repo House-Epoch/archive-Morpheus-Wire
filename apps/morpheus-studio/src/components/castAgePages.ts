@@ -28,6 +28,38 @@ function metadataAges(member: Entity): string[] {
   return raw.map((item) => String(item || '').trim()).filter(Boolean);
 }
 
+function lifeToken(ageId: string): string {
+  return String(ageId || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^age_[^_]+_/, '')
+    .replace(/-/g, '_');
+}
+
+/** The age that *is* the identity base — not a separate age-change plate. */
+export function isMainAgeId(ageId: string, allIds: string[]): boolean {
+  const cleaned = String(ageId || '').trim();
+  const ids = allIds.map((item) => String(item || '').trim()).filter(Boolean);
+  if (!cleaned || ids.length <= 1) {
+    return true;
+  }
+  const young = ids.find((id) => {
+    const token = lifeToken(id);
+    return token === 'young_adult' || (token.includes('young') && token.includes('adult'));
+  });
+  if (young) {
+    return cleaned === young;
+  }
+  const adult = ids.find((id) => {
+    const parts = new Set(lifeToken(id).split('_'));
+    return parts.has('adult') && !parts.has('young');
+  });
+  if (adult) {
+    return cleaned === adult;
+  }
+  return cleaned === ids[0];
+}
+
 function ageEntityLabel(entity: Entity): string {
   const band = entity.metadata?.band;
   const label = entity.metadata?.label;
@@ -88,12 +120,17 @@ export function buildCastAgePages(member: Entity, ageEntities: Entity[] = []): C
     },
   ];
   for (const ageId of order) {
+    const ageStates = allStates.filter((variant) => String(variant.ageTag || '').trim() === ageId);
+    if (isMainAgeId(ageId, order)) {
+      pages[0].states = [...pages[0].states, ...ageStates];
+      continue;
+    }
     const child = childById.get(ageId);
     pages.push({
       id: ageId,
       label: child ? ageEntityLabel(child) : ageId.replace(/_/g, ' '),
       imageUrl: child?.thumbnailUrl || child?.imageUrl || null,
-      states: allStates.filter((variant) => String(variant.ageTag || '').trim() === ageId),
+      states: ageStates,
     });
   }
   return pages;

@@ -48,6 +48,18 @@ def test_replace_entity_resolves_exactly() -> None:
     )
 
 
+def test_age_of_life_label_does_not_ship_a_raw_cid() -> None:
+    from types import SimpleNamespace
+
+    from pipeline.ensemble.edit_presets import age_of_life_label, humanize_age_of_life
+
+    assert humanize_age_of_life("age_aqiao_child") == "child"
+    assert age_of_life_label(
+        SimpleNamespace(source_age_id="age_aqiao_child", label="", years="13")
+    ) == "child (13)"
+    assert age_of_life_label({"cid": "age_mei_adult", "label": "adult"}) == "adult"
+
+
 def test_age_change_resolves_exactly() -> None:
     prompt = render_preset("age_change", age_of_life="College (19)")
 

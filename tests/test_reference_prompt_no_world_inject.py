@@ -548,13 +548,11 @@ def test_generated_single_age_is_drawn_from_the_base() -> None:
     tasks = list(_tasks(_SA()))
     roles = {(task.cid, task.role) for task in tasks}
     assert ("cast_lyra", "cast") in roles
-    assert ("age_lyra_adult", "cast_age") in roles
-    age = next(task for task in tasks if task.role == "cast_age")
-    assert age.base is not None
-    assert age.base.as_posix().endswith("cast/composites/cast_lyra_ref.png")
+    # One age is the base. Do not age-change it.
+    assert ("age_lyra_adult", "cast_age") not in roles
 
 
-def test_single_age_state_points_at_the_age_plate() -> None:
+def test_single_age_state_points_at_the_base() -> None:
     from pathlib import Path
 
     class _SA:
@@ -597,9 +595,7 @@ def test_single_age_state_points_at_the_age_plate() -> None:
     tasks = _tasks(_SA())
     state = next(task for task in tasks if task.role == "cast_state")
     assert state.base is not None
-    assert state.base.as_posix().endswith(
-        "cast/composites/cast_lyra_age_lyra_adult_ref.png"
-    )
+    assert state.base.as_posix().endswith("cast/composites/cast_lyra_ref.png")
 
 
 def test_uploaded_state_is_not_regenerated_from_prose(tmp_path: Path) -> None:
@@ -633,6 +629,78 @@ def test_uploaded_state_is_not_regenerated_from_prose(tmp_path: Path) -> None:
     assert _skip_existing_upload(_SA(), task) is True
 
 
+def test_main_adult_among_two_ages_aliases_the_base() -> None:
+    from pathlib import Path
+
+    from media.paths import select_main_age_id
+
+    class _SA:
+        project_dir = Path("/tmp/unused-project")
+        production = {}
+        graph = {"nodes": [], "edges": []}
+
+        def cast(self):
+            return [{"cid": "cast_zhao", "name": "Zhao"}]
+
+        def extras(self):
+            return []
+
+        def crowds(self):
+            return []
+
+        def nodes(self, prefix: str):
+            if prefix == "age_":
+                return [
+                    {"cid": "age_commander_zhao_adult", "cast_id": "cast_zhao", "band": "adult"},
+                    {"cid": "age_commander_zhao_child", "cast_id": "cast_zhao", "band": "child"},
+                ]
+            if prefix == "state_":
+                return [
+                    {
+                        "cid": "state_zhao_booth",
+                        "cast_id": "cast_zhao",
+                        "age_id": "age_commander_zhao_adult",
+                        "name": "iron-grey booth",
+                        "wardrobe": {"top": "iron-grey coat"},
+                    }
+                ]
+            return []
+
+        def props(self):
+            return []
+
+        def locations(self):
+            return []
+
+        def sublocations(self):
+            return []
+
+    ages = _SA().nodes("age_")
+    assert select_main_age_id(ages) == "age_commander_zhao_adult"
+    roles = {(task.cid, task.role) for task in _tasks(_SA())}
+    assert ("age_commander_zhao_adult", "cast_age") not in roles
+    assert ("age_commander_zhao_child", "cast_age") in roles
+    state = next(task for task in _tasks(_SA()) if task.role == "cast_state")
+    assert state.base is not None
+    assert state.base.as_posix().endswith("cast/composites/cast_zhao_ref.png")
+    prompt = _node_prompt(
+        type("_SA", (), {"media_style_prefix": "live action.", "style_led_prompt": staticmethod(
+            lambda body, lead_instruction="": f"{lead_instruction}\n{body}".strip()
+        )})(),
+        {
+            "cid": "state_zhao_booth",
+            "name": "iron-grey booth",
+            "wardrobe": {"top": "iron-grey coat"},
+            "condition": "upright, unsmiling",
+        },
+        role="cast_state",
+    )
+    assert prompt.startswith("Edit image: change the outfit of the entity")
+    assert "iron-grey coat" in prompt
+    assert "upright, unsmiling" in prompt
+    assert "different age of life" not in prompt
+
+
 def test_pick_state_base_uses_age_plate_when_several_ages_exist(tmp_path: Path) -> None:
     ages = [
         {"cid": "age_lyra_child", "cast_id": "cast_lyra"},
@@ -642,13 +710,13 @@ def test_pick_state_base_uses_age_plate_when_several_ages_exist(tmp_path: Path) 
     assert chosen == tmp_path / "cast" / "composites" / "cast_lyra_age_lyra_child_ref.png"
 
 
-def test_pick_state_base_single_age_names_the_age_plate(tmp_path: Path) -> None:
+def test_pick_state_base_single_age_uses_the_base(tmp_path: Path) -> None:
     ages = [{"cid": "age_ren_adult", "cast_id": "cast_ren"}]
     composite = tmp_path / "cast" / "composites" / "cast_ren_ref.png"
     composite.parent.mkdir(parents=True)
     composite.write_bytes(b"base")
     chosen = _pick_state_base(tmp_path, "cast_ren", "age_ren_adult", ages)
-    assert chosen == tmp_path / "cast" / "composites" / "cast_ren_age_ren_adult_ref.png"
+    assert chosen == composite
 
 
 def test_pick_state_base_skipped_age_uses_composite(tmp_path: Path) -> None:

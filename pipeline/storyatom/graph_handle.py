@@ -154,6 +154,17 @@ class StoryAtomGraph:
     def nodes(self, prefix: str) -> list[dict[str, Any]]:
         return _nodes_by_prefix(self.graph, prefix)
 
+    def _store_has_prefix(self, prefix: str) -> bool:
+        if self.sandbox_dir is None:
+            return False
+        try:
+            from pipeline.storyatom.v15_graph import store_node_cids
+
+            needle = str(prefix or "").strip()
+            return any(cid.startswith(needle) for cid in store_node_cids(self.sandbox_dir))
+        except Exception:  # noqa: BLE001 - store is evidence, never a crash
+            return False
+
     def node(self, cid: str) -> dict[str, Any] | None:
         want = _text(cid)
         if not want:
@@ -295,7 +306,11 @@ class StoryAtomGraph:
             return bool(self.scenes()) and (
                 bool(self.beats()) or bool(self.nodes("chr_"))
             )
-        return bool(self.beats())
+        if self.beats():
+            return True
+        # Packaged JSON can lag ``store.db`` after wave 5. The checkpoint is
+        # the authored record; do not fail the script gate on a stale export.
+        return self._store_has_prefix("beat_")
 
     def stage4_packaged(self) -> bool:
         """Whether every primary-scope picture has its Wave-8 image leaf.
@@ -1404,12 +1419,30 @@ class StoryAtomGraph:
         clips_started = bool(rendered_clip_units)
         clips_complete = bool(clip_units) and len(rendered_clip_units) == len(clip_units)
 
-        reference_cids = {
-            _text(row.get("cid"))
-            for prefix in ("cast_", "age_", "state_", "prop_", "loc_")
-            for row in self.nodes(prefix)
-            if _text(row.get("cid"))
-        }
+        from media.paths import age_plate_is_base_alias
+
+        reference_cids: set[str] = set()
+        seen_ages: set[str] = set()
+        for prefix in ("cast_", "state_", "prop_", "loc_"):
+            for row in self.nodes(prefix):
+                cid = _text(row.get("cid"))
+                if cid:
+                    reference_cids.add(cid)
+        for cast_row in self.nodes("cast_"):
+            cast_id = _text(cast_row.get("cid"))
+            siblings = self.ages_for_cast(cast_id)
+            for age in siblings:
+                age_id = _text(age.get("cid"))
+                if not age_id:
+                    continue
+                seen_ages.add(age_id)
+                if age_plate_is_base_alias(cast_id, age_id, ages=siblings):
+                    continue
+                reference_cids.add(age_id)
+        for age in self.nodes("age_"):
+            age_id = _text(age.get("cid"))
+            if age_id and age_id not in seen_ages:
+                reference_cids.add(age_id)
         rendered_reference_cids = {
             cid for cid in reference_cids if self._artifact_available(cid, "image_artifact_id")
         }

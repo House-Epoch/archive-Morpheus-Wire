@@ -22,7 +22,7 @@ from pipeline.ensemble.media_plan import (
     scoped_render_plan,
     video_render_scope_active,
 )
-from media.paths import cast_age_identity_path, cast_composite_path
+from media.paths import age_plate_is_base_alias
 from pipeline.graph.v5.models import NarrativeGraphV5, content_hash_payload, stamp_content_hash
 from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
 
@@ -307,8 +307,8 @@ def _expected(
             ]
             for age in ages:
                 age_id = str(getattr(age, "age_id", "") or "")
-                if cast_age_identity_path(cast.cast_id, age_id) != cast_composite_path(
-                    cast.cast_id
+                if not age_plate_is_base_alias(
+                    cast.cast_id, age_id, ages=ages
                 ):
                     priced_cast.append(f"cast:{cast.cast_id}:{age_id}:age")
                 for state in list(getattr(age, "states", None) or []):
