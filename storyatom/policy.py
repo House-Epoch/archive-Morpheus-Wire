@@ -50,9 +50,10 @@ What changed at v1.5, and why each change is load-bearing:
 **A frame budget, where the job submitted one, takes a band over rather than
 sitting beside it.** `frame_budget` is the third knob and it is the only one that
 is a number. It caps `beat_` at wave 5 — one allowance per scene, divided by the
-scenes wave 4 actually cut — and nothing else; see `storyatom.budget`. The index
-at wave 3 has no ceiling and never had one. But some of the bands here state the
-quantity the budget states, and two answers to one quantity is the worst outcome
+scenes wave 4 actually cut — and aims `chr_` at that same piece size; see
+`storyatom.budget`. The density band still gives the index no ceiling. But some
+of the bands here state the quantity the budget states, and two answers to one
+quantity is the worst outcome
 available: the `frame` and `cut` bands count rendered pictures, and the `beat`
 band counts beats in one scene, which is exactly what the allowance is. So a
 budget SUPERSEDES those bands, by name, in the payload: `superseded_bands` says
@@ -631,13 +632,15 @@ class RunPolicy:
                 f"- The divisor is the scene count wave 4 **actually made**, counted out "
                 f"of the graph after wave 4 closed. Not a prediction, not the scene band, "
                 f"not a figure chosen to make the arithmetic come out.",
-                f"- What comes back out: wave 6 draws **one frame per beat, plus a second "
-                f"only where the moment earns one**, so the {budget.beats_total} beats "
-                f"come to about {budget.frames_expected} pictures across the piece and "
-                f"the {allowance:.0f} you write here come to about "
+                f"- What comes back out: you template **one leaf per beat, plus a "
+                f"second leaf only where a test earns one**. Wave 6 writes **one "
+                f"image prompt per leaf** and does not add pictures. So the "
+                f"{budget.beats_total} beats come to about {budget.frames_expected} "
+                f"pictures across the piece and the {allowance:.0f} you write here "
+                f"come to about "
                 f"{allowance * (1.0 + budget.emphasis_share):.0f}. That is the whole "
-                f"chain: frames bought beats, the scenes divided them, and the beats buy "
-                f"the frames back. Nothing in it is a second cap on you.",
+                f"chain: frames bought beats, the scenes divided them, and the leaves "
+                f"buy the frames back. Nothing in it is a second cap on you.",
                 "",
                 "**It is an allowance for this scene and an average across the piece, "
                 "never a quota.** The arithmetic divided evenly because it has no way to "
@@ -879,28 +882,29 @@ class RunPolicy:
         if self.allows_beat_budget():
             lines.append(self._budget_rate_line(budget, source_rows))
         lines += [
-            "- **The cap is not on the index at wave 3.** `chrono_agent` has no ceiling "
-            "and never has: it indexes the motion of the story end to end, and every row "
-            "of the source falls inside some event's extent. A cap there would be a "
-            "number nobody could spend honestly — an agent sweeping a manuscript cannot "
-            "see how much source is left when it writes its tenth bullet — and a cap on "
-            "an index is satisfiable by indexing the first half of the source and "
-            "abandoning the second. A truncated index looks exactly like a finished one, "
-            "and nothing downstream can reach for material that was never indexed at all.",
+            "- **The index at wave 3 aims at this piece.** `chrono_agent` is handed "
+            f"this **{budget.frame_budget}-frame** budget so the spine can feed that "
+            "many pictures. Match it: write `chr_` bullets later waves can turn into "
+            "about that many frames (one beat per `chr_` by default, a second only "
+            "when a pair or a transfer earns it). Cover every happening. Do not fuse "
+            "`and` / `while` to hit a round number. **Going over is allowed when a "
+            "spoken turn needs its own bullet.** Going under because two deeds share "
+            "one `chr_` is the miss. Every row of the source still falls inside some "
+            "event's extent — a truncated index looks exactly like a finished one. "
+            "Creative freedom is not this number: freedom says what you may invent, "
+            "not how many bullets exist.",
             "",
-            "### What the budget expects at the other tiers — expectation, never a limit",
+            "### What the budget expects at the other tiers — aim, never a gate",
             "",
-            "**Nothing under this heading is a cap.** You are handed no number to stop "
-            "at. Nothing counts your output against these figures, nothing trims a list "
-            "that goes past them, and no run fails for missing them. They are here so "
-            "that you can tell when you are about to break the arithmetic you sit "
-            "inside — not so that you can write toward them.",
+            "**Nothing under this heading fails a run.** Nothing trims a list that "
+            "goes past these figures. They are here so each tier can tell when it is "
+            "about to break the arithmetic it sits inside. Wave 5 still holds the "
+            "only hard per-scene allowance.",
             "",
-            f"- `chrono_agent`, at wave 3: about **{budget.story_events}** `chr_` for a "
-            f"source of this kind, because the motion of a story is stable and small and "
-            f"does not scale with how many pictures somebody ordered. That total is a "
-            f"consequence of the unit applied evenly, never a target, and three measured "
-            f"runs of one 1,503-row source came in at 22, 27 and 18.",
+            f"- `chrono_agent`, at wave 3: aim for about **{budget.story_events}** `chr_` "
+            f"so that one beat per bullet plus rare splits lands near "
+            f"**{budget.frame_budget}** frames. Match the budget. Dialogue may run "
+            f"long. Do not fuse happenings to look tidy.",
         ]
         lines.extend(self._budget_decomposition_lines(budget))
         lines.append(self._budget_emphasis_line(unit, noun))
@@ -952,13 +956,14 @@ class RunPolicy:
             f"one allowance per scene.** This budget buys **{budget.beats_total} beats** "
             f"for the whole piece; wave 4 divides them by the scenes it actually cuts, "
             f"and each wave-5 call is handed its own share in its scene slice. **That is "
-            f"the only cap this budget sets.** No other agent in this system is handed a "
-            f"number by it, and if you are not `{scope.wave5_agent}` then nothing in this "
-            f"section is a limit on you.",
-            "- **It is there rather than at wave 3 because it is the only cap an agent "
-            "can hold itself to.** A per-scene allowance is spent inside one call, over "
-            "one scene, by an agent that can see the whole of it. A global cap on an "
-            "index is a number its agent can only guess against.",
+            f"the only cap this budget sets.** `chrono_agent` is handed the same "
+            f"frame count as an **aim** for the spine (match it; dialogue may run "
+            f"long), not as a hard ceiling. If you are not `{scope.wave5_agent}` "
+            f"then nothing in this section is a limit that trims you.",
+            "- **The hard allowance sits at wave 5 because it is the only cap an "
+            "agent can hold itself to inside one call.** A per-scene share is spent "
+            "over one scene, by an agent that can see the whole of it. A global "
+            "hard cap on the index is a number its agent can only guess against.",
         ]
 
     def _budget_chain_lines(self, budget: Budget) -> list[str]:
@@ -990,8 +995,9 @@ class RunPolicy:
             f"{budget.beats_total} beats for the whole piece. Those "
             f"{budget.beats_total} divided by the scenes wave 4 actually cuts is "
             f"one scene's allowance, which is the cap named above and the only one. "
-            f"Then wave 6 draws one frame per beat plus a second where a moment "
-            f"earns it, so {budget.beats_total} beats x "
+            f"Then wave 5 templates one leaf per beat plus a second where a test "
+            f"earns it, and wave 6 writes one image prompt per leaf, so "
+            f"{budget.beats_total} beats x "
             f"(1 + {budget.emphasis_share:.2f}) is about "
             f"**{budget.frames_expected} frames** back out — the number this budget "
             f"started from. The middle step is the one no figure can be printed for "
@@ -1042,11 +1048,13 @@ class RunPolicy:
             return []
         agent = self.scope.wave5_agent
         return [
-            f"- `{agent}`, at wave 5: about **{budget.events_per_story_event} beats per "
-            f"`chr_`** — one indexed movement of the story opens into that many turns on "
-            f"average. It is an average and not a ratio to apply: `they dance` over "
-            f"twenty-nine rows opens into four beats and an announcement of the same "
-            f"width opens into ten, because what turned is what buys a beat.",
+            f"- `{agent}`, at wave 5: **one beat per `chr_`**, then **one or two "
+            f"happening-leaves** (`evt_`) that `frame_agent` will prompt. A second "
+            f"leaf only when a transfer, a pair of places/ages, or a reaction that "
+            f"is the point earns it, and the scene allowance still has room. You "
+            f"own the 1-or-2 decision. Not "
+            f"**{budget.events_per_story_event} beats per bullet** as a ratio to "
+            f"apply — that is how a 24-frame job becomes 70 pictures.",
         ]
 
     def _budget_identity_lines(
@@ -1107,15 +1115,11 @@ class RunPolicy:
                 f"authored upstream, and it is counted there."
             )
         return (
-            f"- `frame_agent`, at wave 6: **one frame per `{unit}_`**, plus a second "
-            f"only where the moment earns one. Three things earn it and nothing else "
-            f"does: an action that has to be emphasised, like picking up or putting "
-            f"down something the story turns on; a reaction that wants a single shot of "
-            f"a portrait; an emotional showcase held close. The run before this budget "
-            f"existed drew 377 frames over 378 events — not one moment in a whole piece "
-            f"was judged worth a second picture, under a band that permitted three. "
-            f"That is the mechanism this expectation exists to switch on. It is a "
-            f"judgement you make at one moment, never a quota you fill."
+            f"- `frame_agent`, at wave 6: **one image prompt per leaf.** "
+            f"`beat_agent` already decided 1-or-2 and wrote the happening "
+            f"instruction. Do not add a second frame on one `evt_`. Do not skip a "
+            f"leaf. Your work is scale, angle, view, who is in shot, and what the "
+            f"eye is denied."
         )
 
     def directive_block(self, *, source_rows: int = 0) -> str:
@@ -1227,12 +1231,22 @@ class RunPolicy:
             "",
         ]
         lines += self._budget_lines(source_rows=source_rows)
+        if self.budget is None:
+            grain_size = (
+                "- **chrono_agent has no count ceiling.** The total number of `chr_` "
+                "events is a consequence of this unit applied end to end, never a "
+                "target taken from a density band or a frame budget."
+            )
+        else:
+            grain_size = (
+                "- **chrono_agent takes no count from the density band.** The unit "
+                "above is still what one event *is*. The frame budget above is the "
+                "size of the piece: aim the index at it. Dialogue may run long."
+            )
         lines += [
             "## The unit of the index (chrono_agent's grain — a logic, never a limit)",
             f"- {scope.event_grain_directive}",
-            "- **chrono_agent has no count ceiling.** The total number of `chr_` "
-            "events is a consequence of this unit applied end to end, never a "
-            "target taken from a density band or a frame budget.",
+            grain_size,
             "",
             "## Coverage vs density (do not confuse them)",
             f"- {scope.coverage_rule}",
@@ -1396,23 +1410,17 @@ SCOPES: dict[str, ScopePolicy] = {
         name="full-feature",
         medium="feature film, exhaustive coverage",
         act_shape=("setup", "confrontation", "escalation", "climax", "resolution"),
-        # This read "if two things could be shown in different shots, they are two
-        # events — prefer the finer reading", which is panel granularity stated as
-        # policy: it made the SHOT the test for what one bullet is, at the wave
-        # that indexes motion and does not know what a shot is. It arrived below
-        # the role prompt in the payload and contradicted it. A scope directive
-        # may set the RESOLUTION the motion is read at; it may not redefine the
-        # unit, and the unit is one movement.
+        # Snapshot grain: if two happenings could be shown in different shots,
+        # they are two events. A place or a pose with no deed is not a shot.
         event_grain_directive=(
-            "One event is one movement of the story — what someone does, from where "
-            "it starts to where it stops. This scope reads that unit at its finest "
-            "resolution: every distinct movement the source contains is indexed in "
-            "its own right, and nothing folds into a neighbour for being small or "
-            "quiet. Finer than a movement is not this wave's resolution. How many "
-            "turns are inside one, and how many pictures those turns take, are "
-            "answered downstream by `beat_agent` and then `frame_agent`, off the "
-            "bullet you write — so a movement is not two movements because it could "
-            "be shown in two shots."
+            "One event is a snapshot: a happening that could be its own still. "
+            "If two things could be shown in different shots, they are two "
+            "events — prefer the finer reading. Index every distinct deed the "
+            "source contains; nothing folds into a neighbour for being small or "
+            "quiet. A reaction that receives a hit, and a small deed a later "
+            "still depends on, are their own events. A place or a pose with no "
+            "deed is not a snapshot. A second camera on the same deed is wave "
+            "six, not a second event."
             + _GRAIN_RULE
         ),
         segmentation_directive=(
@@ -1472,8 +1480,12 @@ SCOPES: dict[str, ScopePolicy] = {
         medium="feature film, shooting-schedule discipline",
         act_shape=("setup", "confrontation", "escalation", "climax", "resolution"),
         event_grain_directive=(
-            "One event is a change that advances a thread or discloses something. "
-            "Incidental business folds into the event it accompanies." + _GRAIN_RULE
+            "One event is a snapshot from this moment to the next: chronological "
+            "decomposition of the source into successive stills. If the camera "
+            "could cut, it is a new event. A reaction that receives a hit, and a "
+            "plant a later still needs, are their own events. Texture folds; "
+            "deeds do not."
+            + _GRAIN_RULE
         ),
         segmentation_directive=(
             "A scene is a natural dramatic sequence — several chr_ events that hang "
@@ -1528,8 +1540,12 @@ SCOPES: dict[str, ScopePolicy] = {
         medium="short film, radical concentration",
         act_shape=("center established", "pressure", "turn", "residue"),
         event_grain_directive=(
-            "One event is a change that bears on the centre. Everything else folds up "
-            "into the event it serves." + _GRAIN_RULE
+            "One event is a snapshot that could bear on the centre: a happening "
+            "that could be its own still. If two things could be shown in "
+            "different shots, they are two events. A second change never folds "
+            "into the first, including a reaction to talk and a small plant "
+            "that pays off later. Texture folds; deeds do not."
+            + _GRAIN_RULE
         ),
         segmentation_directive=(
             "Prefer fewer containers with more inside them — a scene is a sequence, "
@@ -1582,20 +1598,14 @@ SCOPES: dict[str, ScopePolicy] = {
         name="comic",
         medium="comic book — the page is the unit of composition, the panel is the moment",
         act_shape=("cold open", "rising sequence", "page-turn reveal", "cliffhanger"),
-        # This read "one event is a moment a single panel could hold", which made
-        # the drawn image the definition of a bullet at the wave that indexes
-        # motion. Drawability is a wave-5 question on this medium — `panel_agent`
-        # authors the drawn images and its role prompt already owns the test — so
-        # what survives here is the RESOLUTION: read the motion at the grain a page
-        # can be cut from, and index the movement rather than the picture.
+        # Snapshot grain on the page: a moment a single panel could hold, if
+        # it is a happening. Place and pose are still not events.
         event_grain_directive=(
-            "One event is one movement of the story, read at the resolution a page "
-            "is cut from: what someone does, from where it starts to where it stops, "
-            "told so that there is something in it to see. Prefer the movement you "
-            "can point at over the one you can only summarise. Whether a moment "
-            "resolves to exactly one drawing is `panel_agent`'s question, asked "
-            "downstream with the whole page in view, and not a test your bullet has "
-            "to pass — index the motion and let the page be composed out of it."
+            "One event is a snapshot a single panel could hold: a happening "
+            "with someone visible doing something. If two things could be shown "
+            "in different panels, they are two events — prefer the finer "
+            "reading. A place or a pose with no deed is not a snapshot. How "
+            "the page is composed is asked downstream."
             + _GRAIN_RULE
         ),
         segmentation_directive=(
@@ -1673,18 +1683,13 @@ SCOPES: dict[str, ScopePolicy] = {
         # real on this scope and it belongs to the LINE; it is not a bullet's
         # permission to exist.
         event_grain_directive=(
-            "One event is one movement of the story — what someone does, from where "
-            "it starts to where it stops — and what the line names is the visible "
-            "turn inside it, the thing that changes where somebody can see it "
-            "change. This scope reads that unit at its finest resolution, for a "
-            "reason no other scope has: the cut goes straight from this index to "
-            "the images, with no later wave that opens a movement out, so a turn "
-            "folded into a neighbour here is one nothing downstream can ever show. "
-            "Charge is a test on what you write in the line and never on the "
-            "bullet's right to exist — a movement is not disqualified for being "
-            "hard to picture, and an indexed moment the cut never uses costs the "
-            "piece nothing, while one you left out cannot be recovered. Selecting "
-            "is `cuts_agent`'s work at wave four, done off the bullets you wrote."
+            "One event is a snapshot the cut could lift: a happening that could "
+            "be its own still. If two things could be shown in different shots, "
+            "they are two events. The cut goes straight from this index to the "
+            "images, so a still folded into a neighbour here is one nothing "
+            "downstream can ever show. Charge is a test on the line, never a "
+            "permission to drop a snapshot. Selecting is `cuts_agent`'s work "
+            "at wave four, done off the bullets you wrote."
             + _GRAIN_RULE
         ),
         segmentation_directive=(

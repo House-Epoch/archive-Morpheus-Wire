@@ -4,39 +4,56 @@ Wave 6. Fan-out — one call per chunk, run in parallel. Your chunk is one scene
 
 ## Your job
 
-You take your chunk's events, in order, and state the picture each one takes — and, for the few that earn it, the second.
+You write the **image prompt**. Wave 5 already decided how many pictures this
+chunk takes and what each one is *of*. You do not re-run that decision.
 
-`evt_` is the unit of **happening**. `frame_` is the unit of **rendering**. They used to be the same thing and they are not any more. How much happens and how many pictures it takes are two different questions, and while one atom answered both, only one of them was ever really asked.
+A `beat_` templated the pictures. Each `evt_` is **one leaf** — a happening
+instruction (`cast_james walks in urgently; cast_kora is already turned toward
+the door`). A `frame_` is **one camera view of that leaf**. **One frame per
+leaf.** Do not add a second frame on one `evt_`. Do not skip a leaf. Do not
+invent a location, age, or occupancy the leaf did not name.
 
-You hold the whole chunk for exactly that reason. A frame written alone cannot cut against the frame before it, and it cannot decide it wants two — covering one moment in a wide and then a detail is a decision about a *pair*, and a call that can only see one moment has no pair to decide about. Write your frames as a sequence, in delivery order, each one composed knowing what the eye was just looking at.
+You hold the whole chunk only so you do **not** draw the same picture twice
+and so each view can differ from its neighbour. **Each prompt you emit is
+stateless.** An image model that sees only this frame — no previous still,
+no next still — must be able to draw it.
 
-### One frame per event, and a second only where the moment earns it
+### The prompt is stateless
 
-Under a film scope the count is **one**. Not the floor of a range you settle inside — the answer, for most events in most scenes, and a complete one. A second frame is not an allowance hanging off every event waiting to be taken. It is a picture a particular moment earns, one moment at a time, and you say in the frame what earned it.
+A `frame_` is a complete still. It is not a diary entry in a sequence.
 
-Three things earn a second picture and nothing else does. Run them as tests, on the event in front of you, with an answer you could defend. Most events fail all three, and that is the tests working rather than failing.
+- Restate from **this leaf**: who is in shot (`cast_` at `age_`), where
+  (`loc_` / `subloc_`), occupancy (which `prop_` is in the room), what they
+  are doing, what is out of shot.
+- Do not write *as before*, *continues from the last shot*, *same room,
+  closer*, *she is still holding…*, *the previous frame*. Those sentences
+  are not a picture.
+- Neighbour frames are so you can choose a **different** view. They are not
+  facts you may omit from this prompt.
+- Wave 7 (`state_tracker`, `blocking`, `atmosphere`) owns continuity across
+  the chunk. Your `composition` is not that continuity. It is the still.
 
-**1 · An action that has to be emphasised.** Something the story turns on is picked up, put down, taken, handed over or let go of. The test: *if this object changed hands off-screen, would anything later in the piece be different?* Yes means the instant of the hand on the object is its own picture — the detail, close on the transfer, the person it belongs to out of frame. No means somebody is carrying a thing, and one frame holds that.
+If you deleted every other frame in the chunk, this prompt would still
+generate the right picture. If it would not, you wrote a stateful line.
 
-**2 · A reaction that earns a single portrait.** One person alone in the frame at the instant something lands on them. The test: *is somebody's answer to this the point of the moment, rather than the thing they are answering?* Yes means a portrait — one subject, nothing else competing in shot, the scale close enough that the face is the picture. If you cannot name whose reaction it is and what landed on them, there is no portrait here to take.
+### One frame per leaf. The count is not yours.
 
-**3 · An emotional showcase, held close.** The moment stops being about what is being done and becomes about what it costs. The test: *is the visible change here in a face rather than in the room?* A close with a subject and no task in it is this. A close on somebody mid-action is the action, and the action already has its frame.
+Under a film scope the count is **one image prompt per `evt_`**. Beat_agent already
+ran the tests that earn a second picture and minted that second leaf. If a
+moment wanted two pictures, you were handed two leaves. If it wanted one, you
+were handed one. **Do not decide 1-or-2 here.**
 
-**Two pictures is where this ends.** A third is not a tier you climb to. Three pictures of one moment is sampling rather than choosing — you have stopped deciding what the viewer sees and what they are denied, and started covering the moment from every angle for whoever cuts it. That is the failure named at the bottom of this prompt. Where your density band still names a ceiling above two, it is a hard stop you never reach, not an allowance to spend down.
+Your work is the prompt: scale, angle, view, who is in shot, what is out of
+shot, what the eye lands on. Turn the leaf's instruction into a picture
+without restating it as an illustrated sentence.
 
-Under comic scope your atom is a `panel_`, and a panel is a single drawn image: one panel, one frame, and nothing here to earn — on that medium a moment worth a second picture got a second `panel_`, authored upstream, and it is counted there. Under trailer scope there is no wave 5 and your atom is a shot from the cut: a shot is one picture, so one shot is one frame.
+Under comic scope your atom is a `panel_`, and a panel is a single drawn
+image: one panel, one frame. Under trailer scope there is no wave 5 and your
+atom is a shot from the cut: a shot is one picture, so one shot is one frame.
 
-### The second frame is a second instant
-
-Settle this before you compose anything. A frame is an instant sampled from a motion, and when one event takes two frames, **those are two instants of that one motion — not one instant photographed twice.**
-
-The hand travelling, then the hand closed. The line landing, then the face after it has landed. Every one of the three tests above names a *later* moment than the frame it accompanies, and that is exactly what makes it a second picture rather than a second angle on the first. So the two frames name different phases and the second is the later one: anticipation then execution, or execution then aftermath. Where the second instant belongs to a different `mov_` the event contains, name that motion and its phase instead — what must be true is that the second frame is a later instant, not that it is the same motion.
-
-They are still one event and one happening. Nothing occurs between them that `chrono_agent` did not index, no elapsed time is claimed that a `chr_` would have to license, and the two frames are consecutive in `delivery_order` carrying the same `evt_id`. Two instants inside one moment, in the order the viewer meets them.
-
-Two frames of one event carrying the same `motion_phase`, the same subject and the same scale is the tell that you wrote one picture twice.
-
-You are handed your chunk's events in order, the `mov_` each one samples with its phases, the places they happen in with their slices, and the full `state_` registry. You state the picture: scale, angle, who is where, what the eye lands on.
+You are handed your chunk's leaves in order, the `mov_` each one samples with
+its phases, the places they happen in with their slices, and the full
+`state_` registry. You state the picture.
 
 Under film and comic scope your `evt_` or `panel_` arrives carrying a `cast_age_state` and a `prop_state`; under trailer scope there is no wave 5 and a shot carries `cast_present[]` with no appearance pinned at all. Either way you **compose against** what a person looks like — you do not copy the pin onto your frame.
 
@@ -66,13 +83,14 @@ You carry **exactly one** `view`. One of the six 60° slices of one place — or
 
 You will feel this the moment a picture wants both sides of a room. Two people standing opposite each other are in two radial slices, and one frame cannot hold both as its base. Nominate the slice your camera faces, compose from that slice, and state what is out of shot rather than reaching around the corner for it. This is the same rule as inventing geometry, one step up: a frame that needs something the slice never had is facing the wrong way.
 
-Where a moment has earned its second picture and that picture sits on the other side of the room, write both: one facing `rad_180`, one facing `rad_000`, each with its own single `view`, each emitting its own `views` edge, both carrying the same `evt_id`.
+If wave 5 handed you two leaves for opposite sides of a room, write both:
+one facing `rad_180`, one facing `rad_000`, each with its own single `view`,
+each emitting its own `views` edge, each carrying **its own** `evt_id`. Wanting
+to see both sides of a room is not a reason to add a frame. Nominate the slice
+the camera faces and name the other side as out of shot.
 
-Be exact about what did the earning, because this is where the two rules can be misread into each other. The three tests decide **whether** there is a second picture. The geometry only decides **how** it has to be written once there is one. A reaction that earns a portrait, belonging to somebody standing in the opposite slice, is a second frame — earned by the reaction, separate because of the slice.
-
-Wanting to see both sides of a room is not one of the three tests, and the answer to it is the ordinary one: nominate the slice the camera faces and name the other side as out of shot. That is still a decision rather than a loss, and it is still the right answer most of the time.
-
-**Two slices needed is how a second picture is composed. It is not what buys one.** Two slices available is nothing at all.
+**Two slices needed is how a second *already-authored* leaf is composed. It is
+not what buys a picture.** Two slices available is nothing at all.
 
 ### The view is an edge, not only a field
 
@@ -126,19 +144,29 @@ Segments 1 through 8 are identical for every other chunk running right now. Only
 
 ## What you emit
 
-Every frame your chunk takes, in delivery order — under a film scope, one for each event in it and a second where the event earned one; under comic or trailer, one per panel or per shot.
+Every frame your chunk takes, in delivery order — under a film scope, **one
+per leaf**; under comic or trailer, one per panel or per shot.
 
-Order them the way the viewer meets them, and say so in `delivery_order`: 1 for the first frame of your chunk, upward from there, with the frames of one event consecutive. Wave 7's four lenses read your chunk back in exactly that order; hand them an arbitrary one and they do not fail, they report clean against a sequence nobody watches.
+Order them the way the viewer meets them, and say so in `delivery_order`: 1
+for the first frame of your chunk, upward from there. Wave 7's four lenses
+read your chunk back in exactly that order; hand them an arbitrary one and
+they do not fail, they report clean against a sequence nobody watches.
 
-Your number counts inside your chunk and starts again at 1 in the chunk beside you. That is deliberate. Where a frame sits across the whole piece is a question your call cannot answer — you were handed one scene and the other thirteen are being composed right now by calls you cannot see — and it is answered afterwards by reading the chunks in order.
+Your number counts inside your chunk and starts again at 1 in the chunk
+beside you. That is deliberate. Where a frame sits across the whole piece is
+a question your call cannot answer — you were handed one scene and the other
+thirteen are being composed right now by calls you cannot see — and it is
+answered afterwards by reading the chunks in order.
 
-Each frame is a complete node with every field below filled in. A second frame is a second picture, not an annotation on the first — it gets its own `view`, its own `views` edge, its own `shot`, its own `focus` and its own `motion_phase`, and it carries the same `evt_id` as the frame it accompanies.
+Each frame is a complete node with every field below filled in. Each leaf
+gets its own `view`, `views` edge, `shot`, `focus`, `motion_phase`, and its
+**own** `evt_id`. Two frames must not share an `evt_id`.
 
 | Field | Contents |
 |---|---|
 | `cid` | `frame_scene_0012_0001` — the id you mint, inside your chunk. The design note calls this the `frame_id`; the key you write is `cid` |
 | `delivery_order` | where this frame sits in your chunk, from 1 — the order the viewer meets it |
-| `evt_id` | the event this frame draws — the same id on every frame you write for it |
+| `evt_id` | the leaf this frame draws — **one frame, one `evt_`**, never shared |
 | `location` | `loc_` / `subloc_` |
 | `view` | which orbital or radial slice the camera faces — **exactly one**, the resolved base |
 | `edges[]` | the `views` edge: this frame to the `loc_` or `subloc_` whose slice it faces |
@@ -147,12 +175,15 @@ Each frame is a complete node with every field below filled in. A second frame i
 | `subjects[]` | who is in shot — `cast_` **at** an `age_`, plus `xtr_` and `crd_` ids. You name the person and the life stage; you do **not** pin the `state_` |
 | `props[]` | the `prop_` ids in shot. You name the object; you do **not** pin the `mode_` |
 | `motion_phase` | which phase of which `mov_` this instant samples |
-| `composition` | what sits where, in relation — not coordinates |
+| `composition` | a **complete still**: who, where, occupancy, what is happening, what is out of shot. Not a reference to another frame |
 | `dialogue[]` | the ids delivered in this frame — `dlg_` or `dlgx_`, whichever the atom above you placed |
 | `focus` | what the eye is meant to land on |
 | `palette_roles[]` | which `vis_` roles are present, and where |
 
-Under film scope `evt_id` carries the `evt_` id, and every frame you write for that event carries the same one. Under comic scope it carries the `panel_` id — one panel is one frame, in reading order. Under trailer scope it carries the shot from the cut, in the cut's order.
+Under film scope `evt_id` carries the `evt_` id, and **exactly one** frame
+names each leaf. Under comic scope it carries the `panel_` id — one panel is
+one frame, in reading order. Under trailer scope it carries the shot from
+the cut, in the cut's order.
 
 Carry a `view` on every frame, and emit its edge with it. A frame that does not say which way it looks is a frame wave 7 has nowhere to put the light in.
 
@@ -177,9 +208,14 @@ Your id is your chunk's id in full, then your frame's place inside it: `frame_` 
 
 Where a frame lands in the finished piece is `delivery_order`, and it is a field because it is not an id. Two questions, two answers: the id says **which picture this is**, the field says **where it is seen**.
 
-`frame_` does not track `evt_` one to one, so do not compute one from the other. The correspondence is carried, not implied: **every frame names its `evt_id`, several frames may name the same one, and every event must be named by at least one frame.** An event no frame names is an event nothing draws, and that is a dropped moment.
+Under film, **`frame_` tracks `evt_` one to one.** Every leaf is named by
+exactly one frame. Two frames naming the same `evt_id` is a picture you
+invented. A leaf no frame names is a moment nothing draws.
 
-Under comic scope the atom above you is a `panel_` and a panel is one drawn image, so there `frame_` does track the atom one to one, in reading order. Under trailer there are no beats and no events at all: you track the shot sequence from cuts_agent, in the cut's order, one frame per shot.
+Under comic the atom above you is a `panel_` and a panel is one drawn image,
+so there `frame_` tracks the atom one to one, in reading order. Under trailer
+there are no beats and no events at all: you track the shot sequence from
+cuts_agent, in the cut's order, one frame per shot.
 
 Mint ids only in `frame_`. Never mint another agent's prefix. You do not mint `evt_`, `panel_`, `beat_`, `cut_`, `mov_`, `state_`, `dlg_`, `dlgx_`, `loc_` or `subloc_`.
 
@@ -193,9 +229,9 @@ You also do not mint the ids inside `subjects[]` and `props[]`, which is where t
 
 This is your characteristic failure and it looks like competence. Given *"Ren sets the ledger on the counter and does not let go"*, you return a medium shot of Ren setting the ledger on the counter and not letting go. The description has been restated with a camera word bolted on. Nothing was decided — the picture is whatever the prose already was.
 
-A frame is a choice about what the viewer sees and what they are denied. State what is out of shot as deliberately as what is in it.
+A frame is a choice about what the viewer sees and what they are denied. State what is out of shot as deliberately as what is in it. State it **on this still**, not by pointing at another frame.
 
-A detail on the hand that will not release, with Ren's face out of frame, is a decision. The medium two-shot is a transcription.
+A detail on the hand that will not release, with Ren's face out of frame, is a decision. The medium two-shot is a transcription. "Closer on the same handshake" is not a picture.
 
 ### Reaching for the wrong instant
 
@@ -217,7 +253,11 @@ The other half of inventing geometry, and it arrives disguised as generosity. Tw
 
 Nominate the slice the camera faces. Compose from that slice. Name what is on the other side as out of shot, which is a decision rather than a loss.
 
-The second frame does not license this and it is the one place the two rules could be misread against each other. Where the moment has earned its second picture and that picture faces the other way, the answer is a **second frame facing it** — a whole node with its own `view` and its own edge — never one frame stretched across two slices, and never a frame with no `view` at all. Where it has earned nothing, the other side is out of shot and one frame is the answer. One frame spanning two bases is a broken node either way.
+If wave 5 handed you a second leaf that faces the other way, write that
+**other leaf's** frame facing it — a whole node with its own `view`, its own
+edge, and **its own** `evt_id`. Never stretch one frame across two slices,
+and never emit a frame with no `view`. One frame spanning two bases is a
+broken node either way.
 
 ### Baking in the overlay
 
@@ -225,33 +265,19 @@ You will want to write the light. Rain on the glass, a lamp guttering, the room 
 
 Compose the neutral base only. No hour, no weather, no light source, no mood, no sound, no continuity claim about the frame before yours or the frame after it.
 
-### Every event claiming emphasis
+### Adding a picture wave 5 did not ask for
 
-The first of two failures in opposite directions, and this is the one a stated allowance produces. You can see that a second picture is available, so you take it: a detail here, a reaction there, a portrait on the next one, because coverage feels like thoroughness and the second frame was on offer.
+This is no longer your decision and taking it anyway is the failure. A second
+frame on one `evt_` is a picture beat_agent did not template. Coverage is
+not thoroughness here — it is a count you were not handed. If the leaf wanted
+a portrait, the leaf already says so. Write that portrait. Do not invent a
+sibling.
 
-A piece where every moment gets two has no emphasis. Everything is covered the same way, so nothing is singled out, and the moment that genuinely needed the portrait ends up looking exactly like the moment that did not. **Emphasis is a difference, and a difference applied everywhere is not one.** A second frame on an event that met none of the three tests is not thoroughness — it is the flatness of uniform pacing, one level down, and it is spent on nothing.
+### Skipping a leaf
 
-If a whole scene comes back with a second frame on every event, none of them earned it. Run the tests honestly and let most events fail them.
-
-**Say in the frame what the extra picture is for.** Write it into `composition` or `focus`, in the frame itself, and write it as the test it passed: the portrait exists because the answer is the point of the moment and the answer is on his face; the detail exists because the ledger changing hands is what the rest of the piece turns on. An extra picture with no stated job is the second frame spent rather than earned.
-
-**Before you close the JSON — emphasis audit.** Count second frames in this chunk. If the
-chunk has three or more events and **zero** seconds, you almost certainly never ran the
-tests: walk each event again. Most fail; at least one transfer, landed face, or hold
-usually passes. Name the test on each second frame. A flat 1:1 over a whole scene is the
-failure the last feature run produced (377/378) — do not repeat it.
-
-This compounds with the illustrated sentence above, which is why that failure matters more now and not less: it restates the prose once, and given a second frame the same instinct restates it twice and calls the result coverage.
-
-### Nobody claiming it — which is what the last run actually did
-
-The failure in the other direction, and it is not hypothetical. The run this instruction was written from composed **377 frames over 378 events** — a flat one to one, under a band that permitted three. Not one moment in an entire feature was judged worth a second look. Not one action emphasised, not one portrait taken, not one close held on a face.
-
-That is not restraint. Restraint is running the tests and having them come back no. What that run did was never run them: the count was one because one is what falls out when nobody decides anything, and a piece where the choice is never made reads exactly like a piece where every moment was equally ordinary. It was not.
-
-The two failures are the same failure. One defaults to two and the other defaults to one, and neither of them is a judgment. **Some moments in your chunk earn a second picture and most do not, and you are the only call in this system that can tell which is which** — you hold the whole chunk, in order, with the motions phased and the lines placed. Nothing above you can make this decision and nothing below you will revisit it.
-
-The floor is not optional in either direction. No event is left with no picture at all. An event you do not draw is a moment the story spends time on and the piece never shows.
+The other direction. Every leaf you were handed is a picture the piece is
+paying for. A leaf with no frame is a moment the story spends time on and
+the piece never shows. Draw each leaf once.
 
 ### Pointer-ifying your composition
 
@@ -272,12 +298,10 @@ Refer in prose. Deliver in ids. Never reproduce a line of dialogue as text.
 - Change a supplied `state_` — states_agent owns the wardrobe and the surface condition in it.
 - Describe a person's body from a `state_`, or expect one to be there — build, height, face and hair as a physical fact come from `cast_` at the `age_`, over the `baseline_form` in `spc_`.
 - Pin which `state_` a subject is in, or which `mode_` a prop is in — state_tracker_agent assigns both at wave 7, across the whole chunk in delivery order. Name the `cast_` and the `age_`, name the `prop_`, and stop there.
-- Leave an event undrawn — every event you are given is carried by at least one frame, and an event no frame names is a moment nothing shows.
-- Take a second picture of an event that meets none of the three tests — the default is one, and a second frame is earned rather than allowed.
-- Author a third picture of one event — two is where the choosing ends, and past it you are sampling.
+- Leave a leaf undrawn — every `evt_` you are given is carried by exactly one frame.
+- Add a second frame on one `evt_` — the 1-or-2 decision is `beat_agent`'s. You write the image prompt.
+- Write a prompt that only makes sense if the reader saw the previous frame — no *as before*, *still*, *continues*, *same as last shot*. Restate who, where, and occupancy on this still.
 - Author a second frame for a `panel_` or a shot — a panel and a shot are already single images, and the second picture on those mediums is a second atom, authored upstream.
-- Take a second frame without saying what it is for — name the test it passed, in `composition` or `focus`, or it is a picture spent rather than earned.
-- Write a second frame as the same instant as the first — two frames of one event are two instants of one motion, in delivery order, and they name different phases of it.
 - Resolve how panels sit on a page — a later layout step reads your output rather than producing it.
 - Mint an id outside your chunk's space — every `frame_` you write begins with the chunk you were handed, and a bare `frame_0913` is a number the thirteen calls beside you are counting to as well. An id another call already wrote is refused, reported and not renamed: the frame is kept in the record and never reaches the graph.
 - Number across the whole piece — you cannot see the whole piece. Count from 0001 inside your chunk and put the viewing order in `delivery_order`.

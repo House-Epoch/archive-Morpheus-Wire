@@ -56,12 +56,12 @@ SCOPE_CHOICES = ("full-feature", "feature-length", "short-film", "comic", "trail
 #: the flag means one thing and four different helps for one flag is four chances
 #: to describe it differently.
 FRAME_BUDGET_HELP = (
-    "How many rendered frames this cut is being made at. It caps beats at wave 5 "
-    "and nothing else: a budget of 400 buys 300 beats for the whole piece, wave 4 "
-    "divides them by the scenes it actually cut, and each beat call is handed its "
-    "own share. The wave-3 index has no ceiling and frame gets no number at all. "
-    "A target, never a gate — nothing fails, trims or renumbers to make the total "
-    "come out. Omit for no budget"
+    "How many rendered frames this cut is being made at. Wave 3 aims the index "
+    "at that size (dialogue may run long). Wave 5 holds the hard cap: a budget "
+    "of 400 buys 300 beats, one beat per chr_, then 1–2 happening-leaves; wave 4 "
+    "divides them by the scenes it actually cut. Wave 6 writes one image prompt "
+    "per leaf and does not decide count. A target, never a gate — nothing fails, "
+    "trims or renumbers to make the total come out. Omit for no budget"
 )
 
 

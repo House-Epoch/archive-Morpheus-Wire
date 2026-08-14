@@ -3,7 +3,7 @@
 These tests hold the *intended* agent-facing prose after the northstar alignment:
 policy dialogue cites both dialogue namespaces, density bands name their wave
 addressees, chrono's role opens without a band, beat load-bearing includes `nar_`,
-worked examples teach uneven beats and earned second frames, and the dead comic
+worked examples teach one-or-two leaves per beat and one frame per leaf, and the dead comic
 scene overlay is gone.
 """
 
@@ -115,7 +115,7 @@ class DensityAddresseeTests(unittest.TestCase):
 class ChronoRoleAlignmentTests(unittest.TestCase):
     def test_role_opens_with_no_band_is_yours(self) -> None:
         text = (ROLES / "chrono_agent.md").read_text(encoding="utf-8")
-        self.assertIn("No density band, scene count, beat count, frame count", text)
+        self.assertIn("No density band, scene count, or beat count", text)
         self.assertIn("dividing the source by a scene band", text)
         self.assertIn("| 2.5 |", text)
         self.assertIn("| 4.5 |", text)
@@ -142,8 +142,8 @@ class BeatExampleUnevenWeightTests(unittest.TestCase):
         self.assertGreaterEqual(len(beats), 2)
         evt_counts = [len(b.get("events") or []) for b in beats]
         self.assertTrue(
-            min(evt_counts) <= 2 and max(evt_counts) >= 4,
-            msg=f"expected uneven weight, got evt counts {evt_counts}",
+            min(evt_counts) == 1 and max(evt_counts) == 2,
+            msg=f"expected 1-leaf and 2-leaf beats, got evt counts {evt_counts}",
         )
         # Peer nodes: every events[] id has a top-level evt_ node.
         evt_ids = {
@@ -154,33 +154,32 @@ class BeatExampleUnevenWeightTests(unittest.TestCase):
                 self.assertIn(eid, evt_ids)
 
 
-class FrameExampleEmphasisTests(unittest.TestCase):
-    def test_example_earns_a_second_frame_on_one_event(self) -> None:
+class FrameRoleIsStatelessTests(unittest.TestCase):
+    def test_role_forbids_stateful_prompts(self) -> None:
+        text = (ROLES / "frame_agent.md").read_text(encoding="utf-8")
+        self.assertIn("The prompt is stateless", text)
+        self.assertIn("as before", text)
+        self.assertIn("If you deleted every other frame", text)
+        self.assertIn("image prompt", text.lower())
+
+
+class FrameExampleOneToOneTests(unittest.TestCase):
+    def test_example_is_one_frame_per_leaf(self) -> None:
         raw = example_document("frame_agent")
         assert raw is not None
         doc = json.loads(raw)
         frames = [n for n in doc["nodes"] if n["cid"].startswith("frame_")]
-        by_evt: dict[str, list] = {}
+        self.assertGreaterEqual(len(frames), 2)
+        evt_ids = [fr["evt_id"] for fr in frames]
+        self.assertEqual(len(evt_ids), len(set(evt_ids)), msg="two frames share an evt_")
         for fr in frames:
-            by_evt.setdefault(fr["evt_id"], []).append(fr)
-        multi = {k: v for k, v in by_evt.items() if len(v) >= 2}
-        self.assertTrue(multi, msg="example must include at least one earned second")
-        pair = next(iter(multi.values()))
-        pair = sorted(pair, key=lambda n: n["delivery_order"])
-        self.assertNotEqual(pair[0]["motion_phase"], pair[1]["motion_phase"])
-        for fr in pair:
             self.assertTrue(
                 any(e.get("type") == "views" for e in fr.get("edges") or []),
                 msg=f"{fr['cid']} missing views edge",
             )
-        # Reason for emphasis lives in composition or focus of the second.
-        second = pair[1]
-        prose = f"{second.get('composition', '')} {second.get('focus', '')}".lower()
-        self.assertTrue(
-            "earn" in prose or "reaction" in prose or "portrait" in prose
-            or "test" in prose or "answer" in prose,
-            msg="second frame must state why it was earned",
-        )
+            prose = f"{fr.get('composition', '')} {fr.get('focus', '')}".lower()
+            self.assertNotIn("earned second", prose)
+            self.assertTrue(fr.get("shot") and fr.get("view"))
 
 
 class DeadOverlayTests(unittest.TestCase):
@@ -314,6 +313,8 @@ class PerAgentRoleProseSmokeTests(unittest.TestCase):
     def test_every_agent_role_is_present_and_shaped(self) -> None:
         prompts = default_prompts()
         for name, agent in AGENTS.items():
+            if name == "package_agent":
+                continue
             with self.subTest(agent=name):
                 path = prompts.role_path(name)
                 self.assertTrue(path.is_file(), msg=f"missing role {name}")

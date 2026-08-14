@@ -136,8 +136,8 @@ class ItRendersOnceInTheBeatCall(AllowanceTestCase):
         self.assertIn("The cap is on `beat_`, at wave 5", block)
         self.assertIn("`beat_agent`'s — one allowance per scene", block)
         self.assertIn("That is the only cap this budget sets", block)
-        # And nothing anywhere claims wave 3 is capped.
-        self.assertIn("**The cap is not on the index at wave 3.**", block)
+        # Wave 3 is told to aim at the piece; the hard allowance stays at wave 5.
+        self.assertIn("The index at wave 3 aims at this piece.", block)
 
 
 class ItIsAbsentWithNoBudget(AllowanceTestCase):

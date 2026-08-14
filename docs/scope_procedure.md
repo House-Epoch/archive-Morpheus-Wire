@@ -306,8 +306,7 @@ bullet has no balloons.
 Everything above still holds. What changes is that the index is measured, not just applied.
 ```
 
-This is the scope with no medium-specific unit worth redefining — `policy.py` says *"a change that
-advances a thread or discloses something"* and that is right. What the feature needs from its
+This is the scope with no medium-specific unit worth redefining — `policy.py` says *"a snapshot from this moment to the next"* and that is right. What the feature needs from its
 overlay is **evenness**, because it is the only scope whose wave 4 segments a full three-act arc
 out of the index (`scene` band 24–70, floor 1.4 scenes per 100 rows) and therefore the only scope
 where a grain slope re-weights the acts against each other.

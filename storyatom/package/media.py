@@ -786,7 +786,12 @@ def _format_image_prompt(
     palette: str,
     comic: list[str],
 ) -> str:
-    """Gen prompt: composition → focus → blocking first, then tags and rest."""
+    """Gen prompt: composition → focus → blocking first, then tags and rest.
+
+    One still, one prompt. Neighbour frames are not folded in — a frame
+    prompt is stateless by design. Continuity across stills is wave 7 and
+    reference plates, not this string.
+    """
     lines: list[str] = []
 
     # 1 · composition  2 · focus  3 · blocking — lead the prompt for image models
