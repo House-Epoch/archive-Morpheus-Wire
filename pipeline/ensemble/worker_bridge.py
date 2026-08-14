@@ -116,7 +116,7 @@ def _base_command(args: argparse.Namespace) -> list[str]:
 def _phase_command(args: argparse.Namespace, phase: int) -> list[str]:
     story_atom_stage = {1: 1, 3: 3, 4: 4, 5: 5}.get(phase)
     if story_atom_stage is not None:
-        return [
+        command = [
             sys.executable,
             "-m",
             "pipeline.storyatom",
@@ -124,8 +124,15 @@ def _phase_command(args: argparse.Namespace, phase: int) -> list[str]:
             str(args.project_dir),
             "--stage",
             str(story_atom_stage),
-            "--package-wiki",
         ]
+        # The wiki is a story/script deliverable. Media authoring stages 4 and
+        # 5 must reach their renderer immediately: stage 4's wave 8 already
+        # packages the graph, and running `storyatom package` again here can
+        # consume minutes and gigabytes before the first image-provider call.
+        # Keep the existing wiki harvest on outline/script authoring only.
+        if story_atom_stage in {1, 3}:
+            command.append("--package-wiki")
+        return command
     return [
         *_base_command(args),
         "--from-phase",
