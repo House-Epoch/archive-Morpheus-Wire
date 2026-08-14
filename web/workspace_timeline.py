@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +52,63 @@ def _socket_ids(value: Any, *keys: str) -> list[str]:
         if text and text not in out:
             out.append(text)
     return out
+
+
+def _production_comic_pages(
+    project_dir: Path,
+    production: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Recover durable comic pages when the authored graph is unavailable.
+
+    The asset-index overlay stamps canonical ``page_*`` rows into production
+    state. That state is intentionally the durable media truth, so a cold
+    Studio replica must still show paid pages even if its Story Atom socket
+    projection cannot be decoded yet. Panel/beat enrichment stays empty until
+    the authored graph returns; the page image itself must not disappear.
+    """
+    recovered: list[tuple[int, str, str, dict[str, Any]]] = []
+    for cid, row in (production.get("artifacts") or {}).items():
+        if not isinstance(row, dict):
+            continue
+        rel = str(row.get("image_artifact_id") or "").strip()
+        if str(row.get("kind") or "") != "comic_page" and not rel.startswith(
+            "comic/pages/"
+        ):
+            continue
+        if not rel:
+            continue
+        page_id = str(cid or Path(rel).stem).strip() or Path(rel).stem
+        match = re.search(r"page_(\d+)", page_id) or re.search(
+            r"page_(\d+)", Path(rel).stem
+        )
+        number = int(match.group(1)) if match else len(recovered) + 1
+        recovered.append((number, page_id, rel, row))
+
+    built: list[dict[str, Any]] = []
+    for sequence, (number, page_id, rel, row) in enumerate(
+        sorted(recovered, key=lambda item: (item[0], item[1])),
+        start=1,
+    ):
+        built.append(
+            {
+                "id": page_id,
+                "sceneId": "",
+                "number": number,
+                "sequence": sequence,
+                "frameIds": [],
+                "beatIds": [],
+                "imageUrl": _project_file_url(project_dir, rel),
+                "thumbnailUrl": _project_thumbnail_url(
+                    project_dir,
+                    rel,
+                    width=240,
+                    height=320,
+                ),
+                "imagePath": rel,
+                "status": str(row.get("status") or "complete"),
+            }
+        )
+    return built
 
 
 def _materialized_socket_frames(
@@ -879,8 +937,8 @@ def _build_comic_pages(
     reads timelineFrames[].videoUrl, which a comic-only project never
     populates because it renders no clips.
     """
+    production = load_production_state(project_dir)
     if (media_surface or {}).get("ready"):
-        production = load_production_state(project_dir)
         pages = _surface_rows(media_surface, "media.pages")
         try:
             from pipeline.storyatom.graph_handle import open_story_atom_graph
@@ -949,14 +1007,14 @@ def _build_comic_pages(
                     "status": str(production_row.get("status") or "pending"),
                 }
             )
-        return built
+        return built or _production_comic_pages(project_dir, production)
 
     from web.workspace_progress_v5 import _page_panel_ids
 
     graph = _load_graph_data(project_dir)
     pages = graph.get("pages") if isinstance(graph, dict) else None
     if not isinstance(pages, list):
-        return []
+        return _production_comic_pages(project_dir, production)
     beats = [item for item in (graph.get("beats") or []) if isinstance(item, dict)]
 
     def _order(item: dict[str, Any]) -> tuple[str, int]:
@@ -1000,4 +1058,4 @@ def _build_comic_pages(
                 "status": str(page.get("render_status") or "pending"),
             }
         )
-    return built
+    return built or _production_comic_pages(project_dir, production)

@@ -834,11 +834,20 @@ def indexed_asset_cids(
         logical.startswith("comic/pages/")
         and Path(logical).suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
     ):
+        # ``comic_page`` rows are already a typed, durable claim for the
+        # canonical page id encoded in their filename. A cold web replica can
+        # have the Storage/index rows while its large Story Atom projection is
+        # temporarily unreadable; requiring that graph merely to accept
+        # ``comic/pages/page_001.png`` discarded paid pages from production
+        # state and left Studio's Pages tab empty. Keep graph validation for
+        # ambiguous/legacy rows, but let the typed canonical row self-identify.
+        page_id = Path(logical).stem
+        if kind_norm == "comic_page" and page_id.startswith("page_"):
+            return [page_id]
         try:
             from pipeline.storyatom.v15_graph import _nodes_by_prefix
 
             graph = _graph()
-            page_id = Path(logical).stem
             if isinstance(graph, dict) and any(
                 str(page.get("cid") or page.get("id") or "").strip() == page_id
                 for page in _nodes_by_prefix(graph, "page_")

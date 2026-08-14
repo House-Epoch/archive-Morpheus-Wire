@@ -319,6 +319,36 @@ async def test_story_atom_overlay_recovers_comic_pages_for_pending_spend(
 
 
 @pytest.mark.asyncio
+async def test_story_atom_overlay_recovers_typed_comic_page_when_graph_is_unreadable(
+    tmp_path: Path,
+) -> None:
+    """A durable canonical comic row does not depend on graph decode."""
+    project_id = "project_sa_comic_cold"
+    project_dir = tmp_path / project_id
+    graph_path = project_dir / "story_atom" / "sw_test" / "graph" / "project_graph.json"
+    graph_path.parent.mkdir(parents=True)
+    graph_path.write_text("not-json", encoding="utf-8")
+    save_production_state(project_dir, empty_state())
+    durable_page = {
+        "asset_kind": "comic_page",
+        "logical_path": "comic/pages/page_001.png",
+        "storage_bucket": "project-assets",
+        "storage_object_path": f"{project_id}/comic/pages/page_001.png",
+    }
+
+    await overlay_asset_index_onto_local_graph(
+        project_id,
+        FakeAssetPersistence([durable_page]),
+        tmp_path,
+    )
+
+    page = load_production_state(project_dir)["artifacts"]["page_001"]
+    assert page["kind"] == "comic_page"
+    assert page["image_artifact_id"] == durable_page["logical_path"]
+    assert page["storage_object_path"] == durable_page["storage_object_path"]
+
+
+@pytest.mark.asyncio
 async def test_story_atom_overlay_recovers_native_age_and_prop_reference_cids(
     tmp_path: Path,
 ) -> None:
