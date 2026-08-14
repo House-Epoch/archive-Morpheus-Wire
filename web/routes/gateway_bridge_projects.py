@@ -29,6 +29,10 @@ from pipeline.project_runtime_config import project_scopes_from_config
 # slow ones degrade to row summaries, and the pool stays available for the
 # open path. Overridable for tuning without a redeploy.
 _LIST_HYDRATE_CONCURRENCY = max(1, int(os.getenv("MORPHEUSWIRE_LIST_HYDRATE_CONCURRENCY") or "4"))
+_LIST_PIPELINE_JOB_LOOKUP_TIMEOUT_SECONDS = max(
+    0.25,
+    float(os.getenv("MORPHEUSWIRE_LIST_JOB_LOOKUP_TIMEOUT_SECONDS") or "2.5"),
+)
 
 # Studio asks for select and workspace back-to-back. In cloud-first mode both
 # used to recursively walk the same Storage scaffold; retries multiplied the
@@ -273,16 +277,19 @@ async def _latest_pipeline_jobs_for_projects(
     if not safe_ids:
         return {}
     try:
-        rows = await deps.supabase_rest_select(
-            "morpheuswire_pipeline_jobs",
-            params={
-                "project_id": "in.(" + ",".join(safe_ids) + ")",
-                "select": (
-                    "project_id,job_key,status,progress,message,cancel_requested,updated_at"
-                ),
-                "order": "updated_at.desc",
-                "limit": str(max(200, len(safe_ids) * 20)),
-            },
+        rows = await asyncio.wait_for(
+            deps.supabase_rest_select(
+                "morpheuswire_pipeline_jobs",
+                params={
+                    "project_id": "in.(" + ",".join(safe_ids) + ")",
+                    "select": (
+                        "project_id,job_key,status,progress,message,cancel_requested,updated_at"
+                    ),
+                    "order": "updated_at.desc",
+                    "limit": str(max(200, len(safe_ids) * 20)),
+                },
+            ),
+            timeout=_LIST_PIPELINE_JOB_LOOKUP_TIMEOUT_SECONDS,
         )
     except Exception as exc:
         deps.gateway_log(

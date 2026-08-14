@@ -736,6 +736,39 @@ def test_bridge_list_projects_includes_latest_pipeline_job_health(tmp_path: Path
     }
 
 
+def test_bridge_list_projects_bounds_optional_pipeline_job_lookup(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    calls: dict[str, Any] = {}
+
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return [{"id": "project_1", "name": "Project One", "status": "ready"}]
+
+    async def slow_select(_table: str, *, params: dict[str, Any]):
+        assert params["project_id"] == "in.(project_1)"
+        await asyncio.sleep(0.1)
+        return []
+
+    monkeypatch.setattr(
+        gateway_bridge_projects,
+        "_LIST_PIPELINE_JOB_LOOKUP_TIMEOUT_SECONDS",
+        0.01,
+    )
+    deps = _deps(
+        tmp_path,
+        calls,
+        fetch_user_projects_rows=fetch_user_projects_rows,
+        supabase_rest_select=slow_select,
+    )
+
+    result = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), deps=deps))
+
+    assert result["total"] == 1
+    assert result["items"][0]["id"] == "project_1"
+    assert "pipelineJob" not in result["items"][0]
+
+
 def test_bridge_select_project_hydrates_without_starting_runtime(tmp_path: Path) -> None:
     calls: dict[str, Any] = {}
     project_dir = tmp_path / "owner_1" / "project_1"

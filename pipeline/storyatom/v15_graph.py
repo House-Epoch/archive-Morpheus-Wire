@@ -10,8 +10,34 @@ from __future__ import annotations
 
 import json
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Iterator
+
+
+# A workspace snapshot consults Story Atom through several focused read-model
+# helpers. They all need the same immutable packaged graph, which can be
+# hundreds of megabytes on a mature title. Keep that decoded object only for
+# the current synchronous read scope: no cross-request staleness and no repeated
+# JSON parse / store freshness query inside one response.
+_GRAPH_READ_SCOPE_CACHE: ContextVar[dict[str, dict[str, Any] | None] | None] = (
+    ContextVar("story_atom_graph_read_scope_cache", default=None)
+)
+
+
+@contextmanager
+def story_atom_graph_read_scope() -> Iterator[None]:
+    """Reuse decoded Story Atom graphs within one composite read operation."""
+    active = _GRAPH_READ_SCOPE_CACHE.get()
+    if active is not None:
+        yield
+        return
+    token = _GRAPH_READ_SCOPE_CACHE.set({})
+    try:
+        yield
+    finally:
+        _GRAPH_READ_SCOPE_CACHE.reset(token)
 
 
 def find_sandbox_dir(project_dir: Path | str) -> Path | None:
@@ -358,10 +384,17 @@ def load_project_graph(sandbox_dir: Path | str) -> dict[str, Any] | None:
     every JSON sibling, project the checkpoint over the lagging export so
     gates cannot fail a wave that already landed.
     """
-    refreshed = refresh_project_graph_if_store_ahead(sandbox_dir)
-    if refreshed is not None:
-        return refreshed
-    return _load_packaged_graph_files(sandbox_dir)
+    sandbox = Path(sandbox_dir)
+    cache = _GRAPH_READ_SCOPE_CACHE.get()
+    cache_key = str(sandbox.resolve())
+    if cache is not None and cache_key in cache:
+        return cache[cache_key]
+
+    refreshed = refresh_project_graph_if_store_ahead(sandbox)
+    graph = refreshed if refreshed is not None else _load_packaged_graph_files(sandbox)
+    if cache is not None:
+        cache[cache_key] = graph
+    return graph
 
 
 # Keys that carry machine ids / structural refs. Rehydration must NEVER overwrite
