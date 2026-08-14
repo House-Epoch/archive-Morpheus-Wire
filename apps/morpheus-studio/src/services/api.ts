@@ -559,7 +559,7 @@ function parseProjectMediaSource(url: string): { projectId: string; kind: Resolv
 export interface MediaTransformOptions {
   width?: number;
   height?: number;
-  resize?: 'cover' | 'contain' | 'fill';
+  resize?: 'cover' | 'contain' | 'fill' | 'inside';
   quality?: number;
   format?: 'jpeg' | 'png' | 'webp';
 }
@@ -637,7 +637,12 @@ function mediaTransformPayload(transform?: MediaTransformOptions): Record<string
   const payload: Record<string, unknown> = {};
   if (transform?.width) payload.width = Math.round(transform.width);
   if (transform?.height) payload.height = Math.round(transform.height);
-  if (transform?.resize) payload.resize = transform.resize;
+  if (transform?.resize) {
+    // Supabase supports `contain` but not the gateway's stricter `inside`
+    // mode. Both preserve aspect ratio; the local proxy additionally avoids
+    // upscaling an already-small source.
+    payload.resize = transform.resize === 'inside' ? 'contain' : transform.resize;
+  }
   if (transform?.quality) payload.quality = Math.round(transform.quality);
   if (transform?.format) payload.format = transform.format;
   return payload;
@@ -795,28 +800,30 @@ async function resolveProjectMediaUrl(
 // stores the right variant for the place it'll actually be drawn. A CDN can
 // cache these immutable responses in front of the gateway without changing
 // the URL contract.
-// 16:9 for timeline frames (matches Replicate's default landscape
-// output, no letterbox crop). Square for cast/location/prop cards
-// (the existing card grid). 960px wide is roughly 2x the largest
-// detail-panel slot at standard zoom.
+// These dimensions are maximum bounding boxes, not target aspect ratios.
+// Generated media can be portrait, landscape, or square depending on its
+// authored surface. `inside` keeps that shape, never crops, and avoids
+// upscaling an already-small source. The card layout may still size its own
+// viewport independently. 960px is roughly 2x the largest detail-panel slot
+// at standard zoom.
 export const MEDIA_THUMBNAIL_TRANSFORM: MediaTransformOptions = {
   width: 320,
   height: 180,
-  resize: 'cover',
+  resize: 'inside',
   quality: 70,
   format: 'webp',
 };
 export const MEDIA_ENTITY_THUMBNAIL_TRANSFORM: MediaTransformOptions = {
   width: 320,
   height: 320,
-  resize: 'cover',
+  resize: 'inside',
   quality: 75,
   format: 'webp',
 };
 export const MEDIA_PREVIEW_TRANSFORM: MediaTransformOptions = {
   width: 960,
   height: 540,
-  resize: 'contain',
+  resize: 'inside',
   quality: 80,
   format: 'webp',
 };
@@ -829,7 +836,7 @@ export const MEDIA_PREVIEW_TRANSFORM: MediaTransformOptions = {
 export const MEDIA_ENTITY_PREVIEW_TRANSFORM: MediaTransformOptions = {
   width: 640,
   height: 640,
-  resize: 'cover',
+  resize: 'inside',
   quality: 80,
   format: 'webp',
 };

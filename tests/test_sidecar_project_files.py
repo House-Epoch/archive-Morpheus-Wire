@@ -122,3 +122,22 @@ def test_thumbnail_response_renders_cached_webp(tmp_path: Path) -> None:
     assert tmp_path / ".cache" / "thumbnails" in thumb_path.parents
     with Image.open(thumb_path) as image:
         assert image.size == (128, 72)
+
+
+def test_thumbnail_inside_preserves_source_aspect_ratio_without_upscaling(tmp_path: Path) -> None:
+    source = tmp_path / "cast" / "hero.png"
+    source.parent.mkdir(parents=True)
+    Image.new("RGB", (300, 600), (20, 40, 60)).save(source, format="PNG")
+
+    response = thumbnail_response(
+        tmp_path,
+        "cast/hero.png",
+        width=320,
+        height=320,
+        fit="inside",
+        fmt="webp",
+        quality=75,
+    )
+
+    with Image.open(Path(response.path)) as image:
+        assert image.size == (160, 320)

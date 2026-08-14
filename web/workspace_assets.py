@@ -40,7 +40,7 @@ def project_thumbnail_url(
     *,
     width: int = 200,
     height: int = 113,
-    fit: str = "cover",
+    fit: str = "inside",
     fmt: str = "webp",
     quality: int = 82,
 ) -> str | None:
@@ -53,8 +53,9 @@ def project_thumbnail_url(
     route (web/routes/project_files.py) already resizes + caches
     (Cache-Control: immutable) — this just points frame tiles at it,
     same pattern as media_tools.py:_reference_asset_thumbnail_url.
-    Defaults match the timeline-tile sizing policy documented in
-    apps/morpheus-studio/src/services/api.ts (200x113, 16:9 cap).
+    Defaults are a 200x113 maximum bounding box. ``inside`` keeps the source
+    aspect ratio and never upscales; the dimensions size the download rather
+    than imposing a crop on the authored media.
     """
     if not rel_path:
         return None

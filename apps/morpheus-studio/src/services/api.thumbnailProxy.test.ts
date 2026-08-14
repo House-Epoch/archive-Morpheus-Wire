@@ -20,7 +20,7 @@ describe('project thumbnail proxy routing', () => {
       v: '42',
       w: '960',
       h: '540',
-      fit: 'contain',
+      fit: 'inside',
       format: 'webp',
       q: '80',
     });
@@ -36,6 +36,7 @@ describe('project thumbnail proxy routing', () => {
     expect(parsed.pathname).toContain('/thumbnail/cast/hero.png');
     expect(parsed.searchParams.get('w')).toBe('320');
     expect(parsed.searchParams.get('h')).toBe('320');
+    expect(parsed.searchParams.get('fit')).toBe('inside');
     expect(parsed.searchParams.get('q')).toBe('75');
   });
 

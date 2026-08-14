@@ -95,7 +95,7 @@ def create_project_file_router(deps: ProjectFileRouteDependencies) -> APIRouter:
         requested_path: str,
         w: int | None = Query(default=None),
         h: int | None = Query(default=None),
-        fit: str = Query(default="cover"),
+        fit: str = Query(default="inside"),
         format: str = Query(default="webp"),
         q: int | None = Query(default=None),
     ) -> Any:
@@ -125,7 +125,7 @@ def create_project_file_router(deps: ProjectFileRouteDependencies) -> APIRouter:
         requested_path: str,
         w: int | None = Query(default=None),
         h: int | None = Query(default=None),
-        fit: str = Query(default="cover"),
+        fit: str = Query(default="inside"),
         format: str = Query(default="webp"),
         q: int | None = Query(default=None),
     ) -> Any:

@@ -1042,13 +1042,11 @@ def _build_comic_pages(
                 "frameIds": list(_page_panel_ids(page, beats)),
                 "beatIds": [str(value) for value in (page.get("beat_ids") or [])],
                 "imageUrl": _project_file_url(project_dir, rel) if rel else None,
-                # Portrait, because a page is not a frame. project_thumbnail_url
-                # defaults to the 200x113 16:9 timeline-tile policy, and a
-                # `cover` fit at that aspect crops the top and bottom off a page
-                # drawn 3:4 (RESOLUTION_SPECS "comic_page") -- the strip sizes
-                # its tiles from the page aspect, so the thumbnail has to match
-                # or every page is a letterboxed middle band. ~2x the expanded
-                # strip tile (156px tall) for retina.
+                # Portrait, because a page is not a frame. These values are a
+                # maximum bounding box: project_thumbnail_url uses `inside`,
+                # so a 2:3 or other authored page shape stays 2:3 rather than
+                # being cropped to 3:4. ~2x the expanded strip tile (156px
+                # tall) for retina.
                 "thumbnailUrl": (
                     _project_thumbnail_url(project_dir, rel, width=240, height=320)
                     if rel
