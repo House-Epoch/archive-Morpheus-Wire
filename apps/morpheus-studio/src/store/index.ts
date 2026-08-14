@@ -283,8 +283,8 @@ interface MorpheusState {
   schemaUpdate: import('../types').SchemaUpdateRecord | null;
   hydrateWorkspace: (snapshot: {
     project: Project;
-    creativeConcept: CreativeConcept;
-    skeletonPlan: SkeletonPlan;
+    creativeConcept: CreativeConcept | null;
+    skeletonPlan: SkeletonPlan | null;
     outlineSockets?: OutlineSockets | null;
     entitySockets?: SocketSurface | null;
     scriptSockets?: SocketSurface | null;
