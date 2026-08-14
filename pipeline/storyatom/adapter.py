@@ -388,20 +388,20 @@ def store_checkpoint_complete(sandbox_dir: Path | str) -> bool:
 
 
 def _packaged_node_cids(sandbox_dir: Path | str) -> set[str]:
-    """CIDs in the canonical Story Atom package, or an empty set."""
-    graph_path = Path(sandbox_dir) / "graph" / "project_graph.json"
-    try:
-        payload = json.loads(graph_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        return set()
-    nodes = payload.get("nodes") if isinstance(payload, dict) else None
-    if not isinstance(nodes, list):
-        return set()
-    return {
-        str(node.get("cid") or "").strip()
-        for node in nodes
-        if isinstance(node, dict) and str(node.get("cid") or "").strip()
-    }
+    """CIDs in the packaged JSON siblings plus current ``store.db`` rows.
+
+    The JSON export is a projection. Wave 5 can land beats in the store
+    while ``project_graph.json`` still holds the outline package — that is
+    the live 2026-08-13 script-gate failure. The checkpoint is the contract.
+    """
+    from pipeline.storyatom.v15_graph import (
+        _load_packaged_graph_files,
+        _node_cids,
+        store_node_cids,
+    )
+
+    packaged = _load_packaged_graph_files(sandbox_dir)
+    return _node_cids(packaged) | store_node_cids(sandbox_dir)
 
 
 def _json_has_nonempty_rows(path: Path, *keys: str) -> bool:
@@ -864,6 +864,17 @@ def run_stage3(
             raise StoryAtomStageError(
                 "story-atom canonical package after stage 3 failed: "
                 f"{export.stderr_tail or export.stdout_tail or 'no vendor detail'}"
+            )
+    if result.ok and not _stage3_package_complete(sandbox_dir, scope):
+        try:
+            from pipeline.storyatom.v15_graph import refresh_project_graph_if_store_ahead
+
+            refresh_project_graph_if_store_ahead(sandbox_dir)
+        except Exception:  # noqa: BLE001 - the completeness check below is the contract
+            logger.warning(
+                "stage3_store_projection_refresh_failed sandbox=%s",
+                sandbox_dir,
+                exc_info=True,
             )
     if result.ok and not _stage3_package_complete(sandbox_dir, scope):
         raise StoryAtomStageError(

@@ -18,8 +18,10 @@ from pipeline.storyatom.location_degree_views import (
     cells_from_camera_views,
     degree_cell_prompt_clause,
     degree_cells,
+    location_has_multiview,
     location_tour_grid_jobs,
     primary_degree_family,
+    view_cells_for_row,
 )
 from pipeline.handlers.location_grid import extract_equal_2x3_location_variants
 
@@ -95,6 +97,21 @@ def test_spend_prices_sublocations(tmp_path: Path) -> None:
     assert "location:subloc_first_courtyard" in items
 
 
+def test_location_has_multiview_from_bags_or_wrap() -> None:
+    assert location_has_multiview({"radial": {"000": "gate"}})
+    assert location_has_multiview({"wrap": "six radial slices"})
+    assert location_has_multiview({"wrap": "six orbital slices"})
+    assert not location_has_multiview({"name": "Hall", "description": "no wrap"})
+    assert [key for key, _ in view_cells_for_row({"wrap": "six radial slices"})] == [
+        "rad_000",
+        "rad_060",
+        "rad_120",
+        "rad_180",
+        "rad_240",
+        "rad_300",
+    ]
+
+
 def test_primary_family_prefers_radial_for_interior() -> None:
     row = {
         "has_interior": True,
@@ -135,6 +152,42 @@ def test_extract_2x3_can_cut_degree_keys(tmp_path: Path) -> None:
         "rad_300",
     }
     assert "northwest" not in cells
+
+
+def test_extract_2x3_cuts_using_created_guide_dimensions(tmp_path: Path) -> None:
+    from PIL import Image, ImageDraw
+
+    from pipeline.handlers.location_grid import ensure_location_grid_guide
+
+    locations = tmp_path / "locations"
+    locations.mkdir(parents=True, exist_ok=True)
+    guide = ensure_location_grid_guide(tmp_path)
+    generated = locations / "loc_studio_interior_grid.png"
+    with Image.open(guide) as guide_img:
+        sheet = Image.new("RGB", guide_img.size, (10, 10, 10))
+    draw = ImageDraw.Draw(sheet)
+    colors = [
+        (255, 0, 0),
+        (0, 255, 0),
+        (0, 0, 255),
+        (255, 255, 0),
+        (0, 255, 255),
+        (255, 0, 255),
+    ]
+    from pipeline.handlers.location_grid import _cell_boxes_from_guide
+
+    boxes = _cell_boxes_from_guide(guide, *sheet.size)
+    for index, (_c, _r, left, top, right, bottom) in enumerate(boxes):
+        draw.rectangle([left, top, right - 1, bottom - 1], fill=colors[index])
+    sheet.save(generated)
+    cells = extract_equal_2x3_location_variants(
+        generated,
+        "loc_studio",
+        cell_keys=["rad_000", "rad_060", "rad_120", "rad_180", "rad_240", "rad_300"],
+        guide_path=guide,
+    )
+    first = Image.open(cells["rad_000"]["path"]).convert("RGB").getpixel((4, 4))
+    assert first[0] > 200 and first[1] < 40
 
 
 def test_missing_reference_ids_see_a_socket_without_a_plate(tmp_path: Path) -> None:

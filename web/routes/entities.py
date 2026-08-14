@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, Field
 
 # An operator uploading one photograph usually means it for more than one card:
@@ -433,6 +433,63 @@ def create_entity_router(deps: EntityRouteDependencies) -> APIRouter:
         await deps.sync_context_review_if_needed()
         await deps.ensure_pipeline_catchup(project_id)
         return {"ok": True}
+
+    @router.delete("/api/projects/{project_id}/entities/{entity_id}/reference")
+    async def clear_project_entity_reference(
+        project_id: str,
+        entity_id: str,
+        state_tag: str | None = Query(None),
+    ) -> dict[str, Any]:
+        """Unoccupy a base or state plate. The story node stays."""
+        from web.workspace_graph import clear_entity_reference
+
+        project_dir = deps.assert_project(project_id)
+        entity = deps.project_entity_by_id(project_id, entity_id)
+        entity_type = str(entity.get("type") or "cast")
+        target_id = entity_id
+        target_state = str(state_tag or "").strip() or None
+        if entity_type == "cast_age" and not target_state:
+            metadata = entity.get("metadata") if isinstance(entity.get("metadata"), dict) else {}
+            parent_id = str(
+                entity.get("parentId") or metadata.get("parent_cast_id") or ""
+            ).strip()
+            sibling_ages = [
+                item
+                for item in (deps.workspace_snapshot(project_id).get("entities") or [])
+                if isinstance(item, dict)
+                and str(item.get("type") or "") == "cast_age"
+                and str(
+                    item.get("parentId")
+                    or (item.get("metadata") or {}).get("parent_cast_id")
+                    or ""
+                ).strip()
+                == parent_id
+            ]
+            if parent_id and len(sibling_ages) <= 1:
+                target_id = parent_id
+                entity_type = "cast"
+        elif entity_type == "cast_variant":
+            metadata = entity.get("metadata") if isinstance(entity.get("metadata"), dict) else {}
+            parent_id = str(
+                entity.get("parentId") or metadata.get("parent_cast_id") or ""
+            ).strip()
+            variant_tag = str(entity.get("tag") or "").strip()
+            if not parent_id:
+                raise HTTPException(status_code=400, detail="Cast state card is missing its parent")
+            target_id = parent_id
+            entity_type = "cast"
+            target_state = target_state or variant_tag
+        try:
+            result = clear_entity_reference(
+                project_dir, entity_type, target_id, target_state
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        await deps.sync_context_review_if_needed()
+        await deps.ensure_pipeline_catchup(project_id)
+        return result
 
     @router.post("/api/projects/{project_id}/entities/{entity_id}/upload")
     async def upload_entity_image(

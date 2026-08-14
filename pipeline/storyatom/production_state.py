@@ -588,6 +588,13 @@ def save_production_state(project_dir: Path | str, state: dict[str, Any]) -> Pat
             merged = dict(merged_artifacts.get(str(cid)) or {})
             if isinstance(row, dict):
                 merged.update(row)
+                if _occupancy_explicitly_cleared(row):
+                    # Keep empty occupancy keys. Hydrate unions remote then
+                    # local; a missing key lets the remote path come back.
+                    for name in _OCCUPANCY_FIELDS:
+                        merged[name] = ""
+                    merged["storage_objects"] = {}
+                    merged["status"] = "pending"
             merged_artifacts[str(cid)] = merged
 
         payload = dict(incoming)
@@ -616,10 +623,54 @@ def save_production_state(project_dir: Path | str, state: dict[str, Any]) -> Pat
     return path
 
 
+_OCCUPANCY_FIELDS = (
+    "image_artifact_id",
+    "storage_object_path",
+    "storage_bucket",
+    "user_uploaded",
+    "modified_by",
+    "source",
+)
+
+
 def get_artifact(state: dict[str, Any], cid: str) -> dict[str, Any]:
     artifacts = state.get("artifacts") if isinstance(state.get("artifacts"), dict) else {}
     row = artifacts.get(str(cid or "").strip())
     return dict(row) if isinstance(row, dict) else {}
+
+
+def _occupancy_explicitly_cleared(row: dict[str, Any]) -> bool:
+    """True when the live row asked to drop the still, not merely omitted it.
+
+    ``save_production_state`` unions disk into live so a stale worker cannot
+    erase occupancy it never observed. That means ``pop`` is not a clear:
+    the disk path comes back. An explicit empty ``image_artifact_id`` is the
+    signal that this write intends to unoccupy.
+    """
+    return "image_artifact_id" in row and not str(row.get("image_artifact_id") or "").strip()
+
+
+def clear_image_artifact(state: dict[str, Any], cid: str) -> dict[str, Any]:
+    """Unoccupy a still so the next generate may draw it again.
+
+    The story node stays. Only the image occupancy and upload lock leave.
+    Occupancy keys are set to empty (not popped) so a later production-state
+    merge cannot revive the disk path.
+    """
+    key = str(cid or "").strip()
+    if not key:
+        return {}
+    artifacts = state.get("artifacts") if isinstance(state.get("artifacts"), dict) else {}
+    row = artifacts.get(key)
+    if not isinstance(row, dict):
+        return {}
+    for name in _OCCUPANCY_FIELDS:
+        row[name] = ""
+    row["storage_objects"] = {}
+    row["status"] = "pending"
+    artifacts[key] = row
+    state["artifacts"] = artifacts
+    return dict(row)
 
 
 def stamp_artifact(

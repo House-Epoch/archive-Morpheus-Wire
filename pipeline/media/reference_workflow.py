@@ -14,6 +14,7 @@ from media.paths import (
     cast_composite_path,
     location_photo_grid_path,
     location_primary_path,
+    location_variant_path,
 )
 from pipeline.ensemble.edit_presets import (
     age_change_prompt,
@@ -21,7 +22,6 @@ from pipeline.ensemble.edit_presets import (
     outfit_change_prompt,
 )
 from pipeline.media.operator_lock import refuse_overwrite
-from pipeline.storyatom.production_state import load_production_state
 from pipeline.handlers.models import (
     CastImageInput,
     LocationGridInput,
@@ -31,10 +31,15 @@ from pipeline.media.workflow import MediaWorkflowError, SpendGrant, WorkflowRepo
 from pipeline.storyatom.graph_handle import StoryAtomGraph, open_story_atom_graph
 from pipeline.storyatom.location_degree_views import (
     degree_cell_prompt_clause,
-    degree_cells,
+    location_has_multiview,
     primary_degree_family,
+    view_cells_for_row,
 )
-from pipeline.storyatom.production_state import get_artifact
+from pipeline.storyatom.production_state import (
+    get_artifact,
+    load_production_state,
+    stamp_artifact,
+)
 
 
 def _text(value: Any) -> str:
@@ -515,13 +520,18 @@ def _skip_existing_upload(sa: StoryAtomGraph, task: _ReferenceTask) -> bool:
     return bool(sa._artifact_available(task.cid, "image_artifact_id"))
 
 
+def _location_has_multiview(row: dict[str, Any]) -> bool:
+    """True when Story Atom authored a multi-view wrap for this place."""
+    return location_has_multiview(row)
+
+
 def _tour_jobs(row: dict[str, Any]) -> list[tuple[str, str]]:
     """One (grid_role, template_type) per authored wrap."""
     family = primary_degree_family(row)
     jobs: list[tuple[str, str]] = []
-    if family == "radial" or degree_cells(row, family="radial"):
+    if family == "radial" or view_cells_for_row(row, family="radial"):
         jobs.append(("interior", "interior"))
-    if family == "orbital" or degree_cells(row, family="orbital"):
+    if family == "orbital" or view_cells_for_row(row, family="orbital"):
         jobs.append(("exterior", "exterior"))
     # Dedup while keeping interior-first if both wraps exist.
     seen: set[str] = set()
@@ -539,14 +549,16 @@ def _tour_jobs(row: dict[str, Any]) -> list[tuple[str, str]]:
 def _tour_family_for_job(row: dict[str, Any], grid_role: str) -> str:
     role = _text(grid_role).lower()
     if role == "exterior" or (role == "" and primary_degree_family(row) == "orbital"):
-        return "orbital" if degree_cells(row, family="orbital") else primary_degree_family(row)
+        return "orbital" if view_cells_for_row(row, family="orbital") else primary_degree_family(row)
     if role == "interior":
-        return "radial" if degree_cells(row, family="radial") else primary_degree_family(row)
-    return primary_degree_family(row)
+        return "radial" if view_cells_for_row(row, family="radial") else primary_degree_family(row)
+    return primary_degree_family(row) or (
+        "orbital" if view_cells_for_row(row, family="orbital") else "radial"
+    )
 
 
 def _degree_seed_cells(row: dict[str, Any], *, family: str = "") -> list[dict[str, str]]:
-    cells = degree_cells(row, family=family)
+    cells = view_cells_for_row(row, family=family)
     return [{"key": key, "prose": prose} for key, prose in cells]
 
 
@@ -563,7 +575,7 @@ def _tour_prompt_body(sa: StoryAtomGraph, row: dict[str, Any], *, family: str = 
             lead = f"{lead} — {parent_desc}"
         parts.insert(0, lead)
     chosen = family or primary_degree_family(row)
-    cells = degree_cells(row, family=chosen) if chosen else degree_cells(row)
+    cells = view_cells_for_row(row, family=chosen) if chosen else view_cells_for_row(row)
     if cells:
         wrap = "orbital (from outside looking in)" if chosen == "orbital" else "radial (from the centre looking out)"
         parts.append(
@@ -779,7 +791,7 @@ def _tasks(sa: StoryAtomGraph) -> list[_ReferenceTask]:
         )
     for row in sa.locations():
         cid = _text(row.get("cid"))
-        if not cid or _location_has_children(sa, cid):
+        if not cid or _location_has_children(sa, cid) or not _location_has_multiview(row):
             continue
         jobs = tuple(_tour_jobs(row))
         role, _template = jobs[0]
@@ -796,7 +808,7 @@ def _tasks(sa: StoryAtomGraph) -> list[_ReferenceTask]:
         )
     for row in sa.sublocations():
         cid = _text(row.get("cid"))
-        if not cid:
+        if not cid or not _location_has_multiview(row):
             continue
         jobs = tuple(_tour_jobs(row))
         role, _template = jobs[0]
@@ -891,7 +903,7 @@ async def run_reference_generation(
             task.target.parent.mkdir(parents=True, exist_ok=True)
             try:
                 if task.role == "location_tour":
-                    produced = await _render_location_tour(
+                    produced, segments = await _render_location_tour(
                         grid_handler,
                         sa,
                         task,
@@ -931,10 +943,11 @@ async def run_reference_generation(
                     produced = task.target
                 rel = produced.relative_to(sa.project_dir).as_posix()
                 prompt = _node_prompt(sa, task.row, role=task.role)
-                # A childless root tour must not overwrite the primary stamp.
-                if not (
-                    task.role == "location_tour" and _text(task.cid).startswith("loc_")
-                ):
+                if task.role == "location_tour":
+                    _stamp_location_tour(
+                        sa, task, grid_rel=rel, prompt=prompt, segments=segments
+                    )
+                else:
                     sa.stamp_image(
                         task.cid,
                         image_artifact_id=rel,
@@ -961,10 +974,135 @@ async def run_reference_generation(
     return report
 
 
+def _project_rel(sa: StoryAtomGraph, value: Path | str) -> str:
+    path = Path(value)
+    try:
+        return path.relative_to(sa.project_dir).as_posix()
+    except ValueError:
+        return path.as_posix().replace("\\", "/").lstrip("./")
+
+
+def _split_tour_grid(
+    sa: StoryAtomGraph,
+    task: _ReferenceTask,
+    grid_path: Path,
+    *,
+    family: str,
+    grid_role: str,
+) -> dict[str, str]:
+    """Cut the generated sheet using the created guide and name each cell."""
+    keys = [key for key, _prose in view_cells_for_row(task.row, family=family)]
+    try:
+        from pipeline.handlers.location_grid import (
+            ensure_location_grid_guide,
+            extract_equal_2x3_location_variants,
+        )
+
+        guide_path = None
+        try:
+            guide_path = ensure_location_grid_guide(sa.project_dir)
+        except Exception:
+            guide_path = None
+        extracted = extract_equal_2x3_location_variants(
+            grid_path,
+            task.cid,
+            grid_role=grid_role,
+            cell_keys=keys or None,
+            guide_path=guide_path,
+        )
+    except Exception:
+        return {}
+    segments: dict[str, str] = {}
+    for key, info in extracted.items():
+        if not isinstance(info, dict) or not info.get("path"):
+            continue
+        path = Path(str(info["path"]))
+        if path.is_file():
+            segments[_text(key)] = _project_rel(sa, path)
+    return segments
+
+
+def _stamp_location_tour(
+    sa: StoryAtomGraph,
+    task: _ReferenceTask,
+    *,
+    grid_rel: str,
+    prompt: str,
+    segments: dict[str, str] | None = None,
+) -> None:
+    """Keep the 16:9 still as the loc primary; assign each crop to its view."""
+    record = get_artifact(sa.production, task.cid)
+    primary = _text(record.get("image_artifact_id"))
+    if not primary or _text(Path(primary).name).endswith("_grid.png"):
+        primary = location_primary_path(task.cid)
+    grids = [
+        _text(item)
+        for item in (record.get("grid_artifact_ids") or [])
+        if _text(item)
+    ]
+    if grid_rel and grid_rel not in grids:
+        grids.append(grid_rel)
+    family = _tour_family_for_job(task.row, (task.grid_jobs or (("", ""),))[0][0])
+    variants: dict[str, dict[str, str]] = {}
+    existing = record.get("direction_variants")
+    if isinstance(existing, dict):
+        variants.update(
+            {
+                _text(key): dict(value)
+                for key, value in existing.items()
+                if _text(key) and isinstance(value, dict)
+            }
+        )
+    variants_dir = sa.project_dir / "locations" / "variants"
+    prefix = f"{task.cid}_"
+    if variants_dir.is_dir():
+        for path in variants_dir.iterdir():
+            if not path.is_file() or path.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"}:
+                continue
+            if not path.stem.startswith(prefix):
+                continue
+            key = path.stem[len(prefix) :]
+            if not key.startswith(("rad_", "orb_")):
+                continue
+            variants[key] = {"media_path": path.relative_to(sa.project_dir).as_posix()}
+    for view_id, rel in (segments or {}).items():
+        cleaned = _text(rel)
+        if view_id and cleaned:
+            variants[_text(view_id)] = {"media_path": cleaned}
+    camera_views: list[dict[str, str]] = []
+    for view_id, prose in view_cells_for_row(task.row, family=family):
+        cell = variants_dir / Path(location_variant_path(task.cid, view_id)).name
+        if cell.is_file():
+            variants[view_id] = {"media_path": cell.relative_to(sa.project_dir).as_posix()}
+        assigned = _text((variants.get(view_id) or {}).get("media_path"))
+        camera_views.append(
+            {
+                "view_id": view_id,
+                "location_id": task.cid,
+                "asset_path": assigned,
+                "untagged_asset_path": grid_rel,
+                "label": prose or view_id,
+                "role": family or ("radial" if view_id.startswith("rad_") else "orbital"),
+            }
+        )
+    stamp_artifact(
+        sa.production,
+        task.cid,
+        image_artifact_id=primary,
+        status="complete",
+        kind="location",
+        prompt=prompt or None,
+        input_hash=_input_hash(sa, task.row, "location_tour"),
+        grid_artifact_ids=grids,
+        direction_variants=variants,
+        camera_views=camera_views,
+    )
+
+
 def _grid_handler_for(handler: Any) -> Any:
     """Prefer a real location_grid handler; tests can reuse the dummy."""
     name = type(handler).__name__
-    if name in {"LocationGridHandler", "_ReferenceHandler"}:
+    if name == "LocationGridHandler" or name.startswith("_"):
         return handler
     try:
         import os
@@ -985,7 +1123,7 @@ async def _render_location_tour(
     handler: Any,
     sa: StoryAtomGraph,
     task: _ReferenceTask,
-) -> Path:
+) -> tuple[Path, dict[str, str]]:
     jobs = task.grid_jobs or (("", "spatial_tour_2x3"),)
     parent = _resolve_required_base(task)
     if parent is None:
@@ -994,6 +1132,7 @@ async def _render_location_tour(
             "tour from prose alone"
         )
     first: Path | None = None
+    segments: dict[str, str] = {}
     for grid_role, template_type in jobs:
         family = _tour_family_for_job(task.row, grid_role)
         prompt = _node_prompt(sa, task.row, role="location_tour", tour_family=family)
@@ -1025,11 +1164,23 @@ async def _render_location_tour(
         if produced != expected:
             produced.replace(expected)
             produced = expected
+        produced_segments = getattr(output, "variant_paths", None) or {}
+        if isinstance(produced_segments, dict):
+            for key, value in produced_segments.items():
+                cleaned_key = _text(key)
+                if cleaned_key and value:
+                    segments[cleaned_key] = _project_rel(sa, value)
+        if not any(key.startswith(("rad_", "orb_")) for key in segments):
+            segments.update(
+                _split_tour_grid(
+                    sa, task, produced, family=family, grid_role=grid_role
+                )
+            )
         if first is None:
             first = produced
     if first is None:
         raise MediaWorkflowError("location tour produced no grid")
-    return first
+    return first, segments
 
 
 __all__ = [

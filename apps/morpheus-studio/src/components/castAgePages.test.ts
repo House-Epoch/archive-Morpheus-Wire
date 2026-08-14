@@ -24,7 +24,29 @@ describe('buildCastAgePages', () => {
     expect(pages[0]?.id).toBe(CAST_BASE_AGE_PAGE_ID);
     expect(pages[0]?.label).toBe('Base');
     expect(pages[0]?.imageUrl).toBe('/cast/lana_base.png');
-    expect(pages[0]?.states).toEqual([]);
+    expect(pages[0]?.states.map((item) => item.tag)).toEqual(['school']);
+  });
+
+  it('folds a lone age onto the base instead of an empty sibling plate', () => {
+    const pages = buildCastAgePages(
+      cast({
+        metadata: { ages: ['age_lana_adult'] },
+        stateVariants: [variant('apron', 'age_lana_adult', '/apron.png')],
+      }),
+      [
+        {
+          id: 'age_lana_adult',
+          type: 'cast_age',
+          parentId: 'cast_lana',
+          name: 'Lana · Adult',
+          description: '',
+          status: 'pending',
+          metadata: { band: 'Adult', parent_cast_id: 'cast_lana' },
+        },
+      ],
+    );
+    expect(pages.map((page) => page.id)).toEqual([CAST_BASE_AGE_PAGE_ID]);
+    expect(pages[0]?.states.map((item) => item.tag)).toEqual(['apron']);
   });
 
   it('puts default/empty-age states on the base page and later ages on their own pages', () => {
@@ -64,14 +86,11 @@ describe('buildCastAgePages', () => {
     expect(pages.map((page) => page.id)).toEqual([
       CAST_BASE_AGE_PAGE_ID,
       'age_lana_child',
-      'age_lana_adult',
     ]);
-    expect(pages[0]?.states.map((item) => item.tag)).toEqual(['daywear']);
+    expect(pages[0]?.states.map((item) => item.tag)).toEqual(['daywear', 'night']);
     expect(pages[1]?.label).toBe('Child');
     expect(pages[1]?.imageUrl).toBe('/ages/child.png');
     expect(pages[1]?.states.map((item) => item.tag)).toEqual(['school']);
-    expect(pages[2]?.label).toBe('Adult');
-    expect(pages[2]?.states.map((item) => item.tag)).toEqual(['night']);
   });
 
   it('ignores other casts age rows', () => {

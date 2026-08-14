@@ -1910,6 +1910,20 @@ export const EntitiesAPI = {
   // POST /api/projects/:id/entities/generate-all - Generate all entity images
   generateAll: (projectId: string): Promise<void> =>
     fetchApi(`/api/projects/${projectId}/entities/generate-all`, { method: 'POST' }),
+
+  /** Unoccupy a base or state plate. The story node stays. */
+  clearImage: (
+    projectId: string,
+    entityId: string,
+    stateTag?: string,
+  ): Promise<{ ok: boolean; cid?: string; cleared?: string | null }> => {
+    const query = stateTag?.trim()
+      ? `?state_tag=${encodeURIComponent(stateTag.trim())}`
+      : '';
+    return fetchApi(`/api/projects/${projectId}/entities/${entityId}/reference${query}`, {
+      method: 'DELETE',
+    });
+  },
 };
 
 export const GraphAPI = {

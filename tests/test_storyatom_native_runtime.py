@@ -148,6 +148,30 @@ def test_trailer_stage3_requires_authored_cuts_not_outline_scenes(
     assert open_story_atom_graph(project).stage3_authored() is True
 
 
+def test_film_stage3_opens_when_beats_are_only_in_the_store(tmp_path: Path) -> None:
+    import sqlite3
+
+    project = _project(
+        tmp_path,
+        [{"cid": "scene_0001", "fields": {"title": "Outline container"}}],
+        scope="film",
+    )
+    sandbox = project / "story_atom" / "sa_project"
+    con = sqlite3.connect(sandbox / "store.db")
+    con.execute(
+        "CREATE TABLE nodes (cid TEXT, type TEXT, is_current INTEGER, fields TEXT)"
+    )
+    con.execute(
+        "INSERT INTO nodes VALUES ('beat_scene_0001_0001', 'beat', 1, '{\"ordinal\":1}')"
+    )
+    con.commit()
+    con.close()
+
+    graph = open_story_atom_graph(project)
+    assert graph.stage3_authored() is True
+    assert graph.gate_facts()["beats_compiled"] is True
+
+
 def test_comic_layout_and_package_open_their_review_gates_in_order(
     tmp_path: Path,
 ) -> None:
@@ -504,6 +528,112 @@ def test_childless_location_tour_edits_the_primary_still(tmp_path: Path) -> None
     assert still_call.base_image is None
     assert Path(tour_call.base_image) == still
     assert "the bell" in tour_call.prompt
+
+
+def test_location_without_multiview_skips_the_tour(tmp_path: Path) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {
+                "cid": "loc_hall",
+                "fields": {"name": "Hall", "description": "a corridor with no wrap"},
+            }
+        ],
+    )
+    handler = _ReferenceHandler()
+    report = asyncio.run(
+        run_reference_generation(project, handler=handler, require_spend=False)
+    )
+    assert report.failed == []
+    assert [getattr(call, "location_id", "") for call in handler.calls] == [""]
+    still = project / "locations" / "primary" / "loc_hall.png"
+    assert still.is_file()
+    assert not list((project / "locations").glob("*_grid.png"))
+
+
+def test_wrap_option_without_bags_still_tours(tmp_path: Path) -> None:
+    project = _project(
+        tmp_path,
+        [
+            {
+                "cid": "loc_plaza",
+                "fields": {"name": "Plaza", "wrap": "six radial slices"},
+            }
+        ],
+    )
+    handler = _ReferenceHandler()
+    report = asyncio.run(
+        run_reference_generation(project, handler=handler, require_spend=False)
+    )
+    assert report.failed == []
+    assert any(getattr(call, "location_id", "") == "loc_plaza" for call in handler.calls)
+    assert (project / "locations" / "loc_plaza_interior_grid.png").is_file()
+
+
+def test_multiview_splits_grid_and_assigns_segments_to_views(tmp_path: Path) -> None:
+    from PIL import Image
+
+    from media.paths import location_photo_grid_path
+    from pipeline.handlers.location_grid import ensure_location_grid_guide
+
+    class _GridHandler(_ReferenceHandler):
+        async def generate(self, payload: Any) -> Any:
+            self.calls.append(payload)
+            if getattr(payload, "location_id", ""):
+                path = Path(payload.output_dir) / location_photo_grid_path(
+                    payload.location_id,
+                    view_class=getattr(payload, "grid_role", "") or "",
+                )
+                path.parent.mkdir(parents=True, exist_ok=True)
+                guide = ensure_location_grid_guide(payload.output_dir)
+                with Image.open(guide) as img:
+                    Image.new("RGB", img.size, (40, 40, 40)).save(path)
+                return type("Output", (), {"image_path": path, "error": None, "variant_paths": {}})()
+            return await super().generate(payload)
+
+    project = _project(
+        tmp_path,
+        [
+            {
+                "cid": "loc_loft",
+                "fields": {
+                    "name": "Loft",
+                    "description": "a photography studio",
+                    "radial": {
+                        "000": "the door",
+                        "060": "the side wall",
+                        "120": "the far corner",
+                        "180": "the window",
+                        "240": "the return wall",
+                        "300": "the entrance wall",
+                    },
+                },
+            }
+        ],
+    )
+    report = asyncio.run(
+        run_reference_generation(project, handler=_GridHandler(), require_spend=False)
+    )
+    assert report.failed == []
+    still = project / "locations" / "primary" / "loc_loft.png"
+    assert still.is_file()
+    state = load_production_state(project)
+    row = state["artifacts"]["loc_loft"]
+    assert row["image_artifact_id"] == "locations/primary/loc_loft.png"
+    assert "locations/loc_loft_interior_grid.png" in row["grid_artifact_ids"]
+    views = [item["view_id"] for item in row["camera_views"]]
+    assert views == [
+        "rad_000",
+        "rad_060",
+        "rad_120",
+        "rad_180",
+        "rad_240",
+        "rad_300",
+    ]
+    assert row["direction_variants"]["rad_000"]["media_path"].endswith("loc_loft_rad_000.png")
+    assert row["camera_views"][0]["asset_path"].endswith("loc_loft_rad_000.png")
+    assert row["camera_views"][0]["label"] == "the door"
+    assert (project / "locations" / "variants" / "loc_loft_rad_000.png").is_file()
 
 
 def test_requested_subloc_draws_the_parent_still_first(tmp_path: Path) -> None:

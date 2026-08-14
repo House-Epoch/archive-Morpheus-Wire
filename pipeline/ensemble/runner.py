@@ -1003,6 +1003,16 @@ class EnsemblePipeline:
         graph_path = sandbox / "graph" / "project_graph.json"
         store_path = sandbox / "store.db"
         if graph_path.is_file() and graph_path.stat().st_size > 2:
+            try:
+                from pipeline.storyatom.v15_graph import refresh_project_graph_if_store_ahead
+
+                refresh_project_graph_if_store_ahead(sandbox)
+            except Exception:  # noqa: BLE001 - translate still reads whatever is on disk
+                logger.warning(
+                    "storyatom_store_projection_refresh_failed sandbox=%s",
+                    sandbox,
+                    exc_info=True,
+                )
             return
         # Legacy / fixture sandboxes ship coalesced v1 JSON (world/entities/scenes)
         # without project_graph.json or store.db. Translate still prefers those

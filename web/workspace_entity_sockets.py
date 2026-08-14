@@ -451,8 +451,14 @@ def entities_from_sockets(
             "directionalCells": [],
         }
         if root is not None:
-            from web.workspace_entities import _location_grid_entity_fields
+            from web.workspace_entities import (
+                _location_grid_entity_fields,
+                _production_location_grid,
+            )
 
+            prod_grids, prod_variants = _production_location_grid(
+                root, location_id, production
+            )
             camera_views = [
                 item
                 for item in production_row.get("camera_views") or []
@@ -463,13 +469,14 @@ def entities_from_sockets(
                 location_id,
                 primary_rel_path=media_path,
                 primary_storage_path=_text(production_row.get("storage_object_path")),
-                direction_variants=production_row.get("direction_variants"),
+                direction_variants=prod_variants,
                 untagged_asset_hints=[
                     _text(item.get("untagged_asset_path"))
                     for item in camera_views
                     if _text(item.get("untagged_asset_path"))
                 ],
-                declared_grid_artifacts=[
+                declared_grid_artifacts=prod_grids
+                or [
                     _text(item)
                     for item in production_row.get("grid_artifact_ids") or []
                     if _text(item)

@@ -1004,6 +1004,81 @@ def resolve_story_atom_state_upload(
     return None
 
 
+def _version_aside_plate(target: Path) -> str:
+    if not target.is_file():
+        return ""
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+    sibling = target.with_name(f"{target.stem}_cleared_{stamp}{target.suffix}")
+    counter = 1
+    while sibling.exists():
+        sibling = target.with_name(
+            f"{target.stem}_cleared_{stamp}_{counter}{target.suffix}"
+        )
+        counter += 1
+    target.rename(sibling)
+    return sibling.name
+
+
+def clear_entity_reference(
+    project_dir: Path,
+    entity_type: str,
+    entity_id: str,
+    state_tag: str | None = None,
+) -> dict[str, Any]:
+    """Version-aside a plate and drop the occupancy stamp.
+
+    The cast / state node remains. The next generate may draw the slot from
+    its parent still.
+    """
+    from pipeline.storyatom.graph_handle import open_story_atom_graph
+    from pipeline.storyatom.production_state import clear_image_artifact, get_artifact
+
+    lookup = str(state_tag or "").strip()
+    story_atom = open_story_atom_graph(project_dir)
+    if not story_atom.ready:
+        raise ValueError("Clearing a reference requires a Story Atom project")
+
+    cid = entity_id
+    if lookup:
+        from web.workspace_graph_v5 import _split_state_tag
+
+        node = story_atom.node(lookup)
+        if node is None:
+            _age, state_part = _split_state_tag(lookup)
+            lookup = state_part or lookup
+            node = story_atom.node(lookup)
+        if node is None:
+            raise KeyError(f"{entity_type}:{entity_id}:{state_tag}")
+        cid = str(node.get("cid") or lookup)
+    elif story_atom.node(entity_id) is None:
+        raise KeyError(entity_id)
+
+    rel_path = str(get_artifact(story_atom.production, cid).get("image_artifact_id") or "").strip()
+    if rel_path:
+        _version_aside_plate(project_dir / rel_path)
+    clear_image_artifact(story_atom.production, cid)
+    story_atom.save_production()
+    try:
+        from persistence.runtime import schedule_graph_snapshot_sync
+
+        schedule_graph_snapshot_sync(project_dir, reason="image_cleared")
+    except Exception:
+        pass
+    try:
+        from web.workspace_graph_v5 import clear_direct_entity_reference
+
+        clear_direct_entity_reference(
+            project_dir, entity_type, entity_id, state_tag=lookup or None, rel_path=rel_path
+        )
+    except Exception:
+        pass
+    invalidate_workspace_snapshot_cache(project_dir)
+    record_review_entity_change(
+        project_dir, entity_type, entity_id, action="image_cleared", image_path=rel_path
+    )
+    return {"ok": True, "cid": cid, "cleared": rel_path or None}
+
+
 def attach_entity_state_image(
     project_dir: Path,
     entity_type: str,

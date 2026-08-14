@@ -4319,8 +4319,9 @@ class EnsembleMediaRuntime:
                     )
                 refs.append(self.project_dir / rel)
 
-        # 5a. Story Atom reuse: the last known moment (≥75% the same picture).
-        # Not the generic previous-frame env flag — only an authored tag.
+        # 5. Story Atom blocking reuse: the last known moment (≥75% the same
+        # picture). Unlinked shots generate from plates only — no invented
+        # previous-frame attach.
         reuse_of = str(getattr(frame, "reuse_of_frame_id", "") or "").strip()
         reuse_same = int(getattr(frame, "reuse_same", 0) or 0)
         if reuse_of and reuse_same >= 75:
@@ -4331,13 +4332,6 @@ class EnsembleMediaRuntime:
                 rel = reuse_image_rel(matched, self.project_dir)
                 if rel:
                     refs.append(self.project_dir / rel)
-
-        # 5. Closest already-rendered still in this sequence. Film frames
-        # are drawn in beat order; the nearest earlier still is the input
-        # for the next shot. Authored reuse_of (5a) wins when present.
-        closest = self._closest_sequence_still(graph, frame)
-        if closest is not None:
-            refs.append(closest)
         return [item for item in dict.fromkeys(refs) if item.exists()]
 
     def _closest_sequence_still(self, graph: NarrativeGraphV5, frame: Any) -> Path | None:
@@ -4457,6 +4451,120 @@ class EnsembleMediaRuntime:
         # Some tagger outputs keep the same path after in-place stamp.
         return path
 
+    def _reuse_parent_frame_id(self, graph: NarrativeGraphV5, frame: Any) -> str:
+        """The earlier frame this shot piggybacks, or empty if unlinked."""
+        of = str(getattr(frame, "reuse_of_frame_id", "") or "").strip()
+        same = int(getattr(frame, "reuse_same", 0) or 0)
+        if not of or same < 75:
+            return ""
+        from pipeline.storyatom.reuse import resolve_reuse_frame
+
+        matched = resolve_reuse_frame(graph, of)
+        if matched is None:
+            return ""
+        return str(getattr(matched, "frame_id", "") or "")
+
+    def _frame_reuse_waves(
+        self, graph: NarrativeGraphV5, frames: list[Any]
+    ) -> list[list[Any]]:
+        """Independent shots together; reuse children after their tagged parent."""
+        batch = {str(frame.frame_id) for frame in frames}
+        parent = {
+            str(frame.frame_id): self._reuse_parent_frame_id(graph, frame)
+            for frame in frames
+        }
+        remaining = list(frames)
+        waves: list[list[Any]] = []
+        done: set[str] = set()
+        while remaining:
+            wave = [
+                frame
+                for frame in remaining
+                if parent.get(str(frame.frame_id), "") not in batch
+                or parent.get(str(frame.frame_id), "") in done
+                or parent.get(str(frame.frame_id), "") == str(frame.frame_id)
+            ]
+            if not wave:
+                waves.append(remaining)
+                break
+            waves.append(wave)
+            done.update(str(frame.frame_id) for frame in wave)
+            remaining = [frame for frame in remaining if str(frame.frame_id) not in done]
+        return waves
+
+    async def _render_one_storyatom_frame(
+        self,
+        graph: NarrativeGraphV5,
+        frame: Any,
+        progress: _RenderProgress,
+        scoped: bool,
+        degrade: bool,
+    ) -> dict[str, Any]:
+        """One still. Linked reuse waits in the wave planner, not here."""
+        progress.start(kind="frame", item_id=frame.frame_id, action="generate")
+        output_path = self.project_dir / f"frames/composed/{frame.frame_id}_gen.png"
+        try:
+            if output_path.exists() and not (scoped or degrade):
+                frame.image_artifact_id = self._rel(output_path)
+                progress.finish(
+                    kind="frame",
+                    item_id=frame.frame_id,
+                    status="succeeded",
+                    path=frame.image_artifact_id,
+                )
+                return {"skipped": frame.image_artifact_id, "completed": True}
+            if output_path.exists():
+                self._version_aside(output_path)
+            prompt, packet = self._storyatom_frame_prompt_bundle(graph, frame)
+            if not str(frame.image_prompt or "").strip() and not prompt:
+                raise MediaRuntimeError(
+                    f"frame {frame.frame_id} has no Story Atom shot description"
+                )
+            ref_paths = [
+                self._prefer_tagged_reference(path)
+                for path in self._frame_reference_images(graph, frame)
+            ]
+            handler = self._handler("frame")
+            async with handler:
+                output = await handler.generate(
+                    FrameInput(
+                        frame_id=frame.frame_id,
+                        prompt=prompt,
+                        prompt_sheet_nodes_text=packet,
+                        reference_images=ref_paths,
+                        output_dir=self.project_dir,
+                        reference_mode="frame",
+                    )
+                )
+            if not output.image_path:
+                raise MediaRuntimeError(
+                    f"frame {frame.frame_id} image provider returned no image"
+                )
+            if Path(output.image_path) != output_path:
+                self._relocate(Path(output.image_path), output_path)
+            frame.image_artifact_id = self._rel(output_path)
+            frame.image_prompt = str(frame.image_prompt or "").strip() or prompt
+            if output.refs_used:
+                frame.reference_artifact_ids = [
+                    str(item) for item in output.refs_used if item
+                ][:24]
+            self._publish_live_media(frame.image_artifact_id)
+            progress.finish(
+                kind="frame",
+                item_id=frame.frame_id,
+                status="succeeded",
+                path=frame.image_artifact_id,
+            )
+            return {"rendered": frame.image_artifact_id, "completed": True}
+        except (MediaRuntimeError, OSError, ValueError) as exc:
+            progress.finish(
+                kind="frame",
+                item_id=frame.frame_id,
+                status="failed",
+                error_type="frame_contract",
+            )
+            return {"failure": (f"frame:{frame.frame_id}", str(exc))}
+
     async def _render_storyatom_frames_direct(
         self,
         graph: NarrativeGraphV5,
@@ -4492,80 +4600,31 @@ class EnsembleMediaRuntime:
         report.expected = [f"frame:{frame.frame_id}" for frame in frames]
         progress = _RenderProgress(5, "frames", "Rendering Story Atom frame images", len(frames))
         resolved: list[tuple[str, str]] = []
-        handler = self._handler("frame")
-        async with handler:
-            for frame in frames:
-                progress.start(kind="frame", item_id=frame.frame_id, action="generate")
-                output_path = self.project_dir / f"frames/composed/{frame.frame_id}_gen.png"
-                try:
-                    if output_path.exists() and not (scoped or degrade):
-                        frame.image_artifact_id = self._rel(output_path)
-                        report.skipped.append(frame.image_artifact_id)
-                    else:
-                        if output_path.exists():
-                            self._version_aside(output_path)
-                        prompt, packet = self._storyatom_frame_prompt_bundle(graph, frame)
-                        if not str(frame.image_prompt or "").strip() and not prompt:
-                            raise MediaRuntimeError(
-                                f"frame {frame.frame_id} has no Story Atom shot description"
-                            )
-                        ref_paths = [
-                            self._prefer_tagged_reference(path)
-                            for path in self._frame_reference_images(graph, frame)
-                        ]
-                        # Always attach structured frame packet as prompt_sheet nodes
-                        # so overflow / blocking / camera survive nano-banana packing.
-                        # No style lead here on purpose. `assemble_storyatom_shot_prompt`
-                        # already places the style — second, directly after the
-                        # still instruction that has to open a frame prompt.
-                        # `_with_media_style_lead` only checks whether a prompt
-                        # STARTS with the prefix, so applying it here would not
-                        # be a no-op: it would prepend a second copy and render
-                        # the style envelope twice.
-                        output = await handler.generate(
-                            FrameInput(
-                                frame_id=frame.frame_id,
-                                prompt=prompt,
-                                prompt_sheet_nodes_text=packet,
-                                reference_images=ref_paths,
-                                output_dir=self.project_dir,
-                                reference_mode="frame",
-                            )
-                        )
-                        if not output.image_path:
-                            raise MediaRuntimeError(
-                                f"frame {frame.frame_id} image provider returned no image"
-                            )
-                        if Path(output.image_path) != output_path:
-                            self._relocate(Path(output.image_path), output_path)
-                        frame.image_artifact_id = self._rel(output_path)
-                        # Persist assembled prompt for Studio timeline/detail.
-                        frame.image_prompt = str(frame.image_prompt or "").strip() or prompt
-                        if output.refs_used:
-                            frame.reference_artifact_ids = [
-                                str(item) for item in output.refs_used if item
-                            ][:24]
-                        report.rendered.append(frame.image_artifact_id)
+        # Blocking reuse (≥75% the same picture) is the only parent/child
+        # edge. Those children wait for the tagged still. Everything else
+        # in a wave is independent and draws in parallel.
+        for wave in self._frame_reuse_waves(graph, frames):
+            if len(wave) == 1:
+                outcomes = [await self._render_one_storyatom_frame(graph, wave[0], progress, scoped, degrade)]
+            else:
+                outcomes = await asyncio.gather(
+                    *(
+                        self._render_one_storyatom_frame(graph, frame, progress, scoped, degrade)
+                        for frame in wave
+                    )
+                )
+            for frame, outcome in zip(wave, outcomes, strict=True):
+                if outcome.get("failure"):
+                    report.fail(*outcome["failure"])
+                    continue
+                if outcome.get("skipped"):
+                    report.skipped.append(outcome["skipped"])
+                if outcome.get("rendered"):
+                    report.rendered.append(outcome["rendered"])
+                if outcome.get("completed"):
                     report.completed.append(f"frame:{frame.frame_id}")
                     if scoped:
                         resolved.append(("frame", frame.frame_id))
-                    # Live Studio: each still appears on timeline as it finishes.
-                    self._publish_live_media(frame.image_artifact_id)
-                    progress.finish(
-                        kind="frame",
-                        item_id=frame.frame_id,
-                        status="succeeded",
-                        path=frame.image_artifact_id,
-                    )
-                except (MediaRuntimeError, OSError, ValueError) as exc:
-                    item_id = f"frame:{frame.frame_id}"
-                    report.fail(item_id, str(exc))
-                    progress.finish(
-                        kind="frame",
-                        item_id=frame.frame_id,
-                        status="failed",
-                        error_type="frame_contract",
-                    )
         self._finalize_dirty_ledger(report, graph, resolved)
         # Single-frame SA path never authors 2x4 contact grids.
         graph.frame_grids = []

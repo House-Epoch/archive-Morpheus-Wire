@@ -2478,6 +2478,64 @@ def panels_from_cardinal_views(cardinal_views: dict | None) -> list[PanelDesc] |
     return panels
 
 
+def _guide_layout(guide_path: Path | None) -> tuple[int, int, int]:
+    """Pixel size and gutter width of the written ``grid_guide.png``."""
+    if guide_path is not None and guide_path.is_file():
+        try:
+            with Image.open(guide_path) as img:
+                rgb = img.convert("RGB")
+                width, height = rgb.size
+                pixels = rgb.load()
+                line_px = _GRID_GUIDE_LINE_PX
+                run = 0
+                seen_field = False
+                for x in range(width):
+                    dark = pixels[x, 0][0] < 32 and pixels[x, 0][1] < 32 and pixels[x, 0][2] < 32
+                    if dark:
+                        if seen_field:
+                            run += 1
+                    elif run:
+                        line_px = max(1, run)
+                        break
+                    else:
+                        seen_field = True
+                return width, height, line_px
+        except Exception:  # noqa: BLE001 - fall back to the canonical guide
+            pass
+    return _GRID_GUIDE_W, _GRID_GUIDE_H, _GRID_GUIDE_LINE_PX
+
+
+def _cell_boxes_from_guide(
+    guide_path: Path | None,
+    target_w: int,
+    target_h: int,
+) -> list[tuple[int, int, int, int, int, int]]:
+    """Scale the created guide's 3×2 boxes onto the generated sheet."""
+    guide_w, guide_h, line_px = _guide_layout(guide_path)
+    source = equal_grid_cell_boxes(
+        guide_w,
+        guide_h,
+        cols=_GRID_GUIDE_COLS,
+        rows=_GRID_GUIDE_ROWS,
+        line_px=line_px,
+    )
+    scale_x = target_w / float(guide_w)
+    scale_y = target_h / float(guide_h)
+    boxes: list[tuple[int, int, int, int, int, int]] = []
+    for col, row, left, top, right, bottom in source:
+        boxes.append(
+            (
+                col,
+                row,
+                max(0, min(target_w, int(round(left * scale_x)))),
+                max(0, min(target_h, int(round(top * scale_y)))),
+                max(0, min(target_w, int(round(right * scale_x)))),
+                max(0, min(target_h, int(round(bottom * scale_y)))),
+            )
+        )
+    return boxes
+
+
 def extract_equal_2x3_location_variants(
     grid_path: Path,
     location_id: str,
@@ -2485,13 +2543,15 @@ def extract_equal_2x3_location_variants(
     line_px: int = _GRID_GUIDE_LINE_PX,
     grid_role: str = "",
     cell_keys: list[str] | tuple[str, ...] | None = None,
+    guide_path: Path | None = None,
 ) -> dict[str, dict[str, str]]:
     """Split a 21:9 / 2×3 even-celled tour grid (northstar product path).
 
     Cell keys default to Story Atom six-dir slices: NW/N/NE / SW/S/SE
     (row-major). Pass ``cell_keys`` (rad_000… / orb_000…) to cut the same
     geometry onto degree-view names.
-    Geometry matches ``ensure_location_grid_guide`` (3 cols × 2 rows).
+    Cell boxes come from the created ``grid_guide.png`` (same gutters the
+    model was told not to move), scaled onto the generated sheet.
     """
     variants_dir, contact_dir = _location_grid_project_layout(grid_path)
     variants_dir.mkdir(parents=True, exist_ok=True)
@@ -2508,12 +2568,19 @@ def extract_equal_2x3_location_variants(
     role = str(grid_role or "").strip().lower()
     key_prefix = "exterior_" if role == "exterior" else ""
     out: dict[str, dict[str, str]] = {}
+    resolved_guide = guide_path
+    if resolved_guide is None:
+        candidate = grid_path.parent / Path(location_grid_guide_path()).name
+        if candidate.is_file():
+            resolved_guide = candidate
     with Image.open(grid_path) as grid:
         width, height = grid.size
-        scaled_line = max(1, round(line_px * (width / float(_GRID_GUIDE_W))))
-        boxes = equal_grid_cell_boxes(
-            width, height, cols=3, rows=2, line_px=scaled_line
-        )
+        boxes = _cell_boxes_from_guide(resolved_guide, width, height)
+        if not boxes:
+            scaled_line = max(1, round(line_px * (width / float(_GRID_GUIDE_W))))
+            boxes = equal_grid_cell_boxes(
+                width, height, cols=3, rows=2, line_px=scaled_line
+            )
         for col, row, left, top, right, bottom in boxes:
             base_key = key_by_pos.get((col, row))
             if not base_key:
@@ -3234,6 +3301,7 @@ class LocationGridHandler(BaseHandler):
                 inp.location_id,
                 grid_role=grid_role,
                 cell_keys=degree_keys or None,
+                guide_path=guide_path,
             )
         elif not spatial_previs:
             # Legacy spectrum path only when env forces shot_spectrum_3x3.

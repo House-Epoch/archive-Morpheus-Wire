@@ -25,6 +25,57 @@ from web.workspace_graph_data import load_workspace_graph_data as _load_graph_da
 from web.workspace_utils import _graph_registry, _sentence_limited_summary
 
 
+def _production_location_grid(
+    project_dir: Path,
+    location_id: str,
+    production: dict[str, Any] | None = None,
+) -> tuple[list[str], dict[str, dict[str, Any]]]:
+    """Grid sheet + view crops stamped on the production-state loc row."""
+    try:
+        from pipeline.storyatom.production_state import get_artifact, load_production_state
+
+        row = get_artifact(
+            production if isinstance(production, dict) else load_production_state(project_dir),
+            location_id,
+        )
+    except Exception:
+        return [], {}
+    grids: list[str] = []
+    for item in row.get("grid_artifact_ids") or []:
+        rel = str(item or "").replace("\\", "/").lstrip("./")
+        if rel and rel not in grids:
+            grids.append(rel)
+    variants: dict[str, dict[str, Any]] = {}
+    declared = row.get("direction_variants")
+    if isinstance(declared, dict):
+        for key, value in declared.items():
+            cell = str(key or "").strip()
+            if cell and isinstance(value, dict):
+                variants[cell] = dict(value)
+    for view in row.get("camera_views") or []:
+        if not isinstance(view, dict):
+            continue
+        cell = str(view.get("view_id") or "").strip()
+        rel = str(view.get("asset_path") or "").replace("\\", "/").lstrip("./")
+        if cell.startswith(("rad_", "orb_")) and rel:
+            variants.setdefault(cell, {"media_path": rel})
+    objects = row.get("storage_objects") if isinstance(row.get("storage_objects"), dict) else {}
+    prefix = f"{location_id}_"
+    for rel in objects:
+        cleaned = str(rel or "").replace("\\", "/").lstrip("./")
+        if not cleaned:
+            continue
+        if _is_photo_grid_rel(cleaned) and cleaned not in grids:
+            grids.append(cleaned)
+        stem = Path(cleaned).stem
+        if not stem.startswith(prefix):
+            continue
+        key = stem[len(prefix) :]
+        if key.startswith(("rad_", "orb_")):
+            variants.setdefault(key, {"media_path": cleaned})
+    return grids, variants
+
+
 def _state_variant_image_path(raw: dict[str, Any]) -> str | None:
     """Resolve a state-variant image path for Studio cards.
 
@@ -805,6 +856,37 @@ def _build_location_grid_artifact(
     }
 
 
+def _merged_location_grid_inputs(
+    project_dir: Path,
+    location_id: str,
+    graph_item: dict[str, Any],
+) -> tuple[dict[str, Any], list[str] | None]:
+    """Prefer graph pointers, then production-state grid + rad_/orb_ crops."""
+    prod_grids, prod_variants = _production_location_grid(project_dir, location_id)
+    graph_variants = (
+        graph_item.get("direction_variants")
+        if isinstance(graph_item.get("direction_variants"), dict)
+        else {}
+    )
+    variants = {**prod_variants, **graph_variants}
+    spatial = graph_item.get("spatial") if isinstance(graph_item.get("spatial"), dict) else None
+    if spatial is None:
+        graph_grids = None
+    else:
+        graph_grids = [
+            str(item).replace("\\", "/").lstrip("./")
+            for item in spatial.get("grid_artifact_ids") or []
+            if str(item or "").strip()
+        ]
+    if graph_grids:
+        declared = list(dict.fromkeys([*graph_grids, *prod_grids]))
+    elif prod_grids:
+        declared = list(prod_grids)
+    else:
+        declared = graph_grids
+    return variants, declared
+
+
 def _location_grid_entity_fields(
     project_dir: Path,
     location_id: str,
@@ -1132,6 +1214,9 @@ def _build_entities(
             for view in (graph_item.get("camera_views") or [])
             if isinstance(view, dict)
         ]
+        merged_variants, merged_grids = _merged_location_grid_inputs(
+            project_dir, location_id, graph_item
+        )
         entities.append(
             {
                 "id": location_id,
@@ -1146,13 +1231,9 @@ def _build_entities(
                     location_id,
                     primary_rel_path=ready_rel_path or str(graph_item.get("primary_image_path") or graph_item.get("storage_object_path") or ""),
                     primary_storage_path=str(graph_item.get("storage_object_path") or graph_item.get("primary_image_path") or ""),
-                    direction_variants=graph_item.get("direction_variants"),
+                    direction_variants=merged_variants,
                     untagged_asset_hints=untagged_hints,
-                    declared_grid_artifacts=(
-                        [str(value) for value in (graph_item.get("spatial") or {}).get("grid_artifact_ids") or []]
-                        if isinstance(graph_item.get("spatial"), dict)
-                        else None
-                    ),
+                    declared_grid_artifacts=merged_grids,
                 ),
                 "metadata": graph_item,
             }
@@ -1181,6 +1262,9 @@ def _build_entities(
             for view in (graph_item.get("camera_views") or [])
             if isinstance(view, dict)
         ]
+        merged_variants, merged_grids = _merged_location_grid_inputs(
+            project_dir, location_id, graph_item
+        )
         entities.append(
             {
                 "id": location_id,
@@ -1195,13 +1279,9 @@ def _build_entities(
                     location_id,
                     primary_rel_path=ready_rel_path or str(graph_item.get("primary_image_path") or graph_item.get("storage_object_path") or ""),
                     primary_storage_path=str(graph_item.get("storage_object_path") or graph_item.get("primary_image_path") or ""),
-                    direction_variants=graph_item.get("direction_variants"),
+                    direction_variants=merged_variants,
                     untagged_asset_hints=untagged_hints,
-                    declared_grid_artifacts=(
-                        [str(value) for value in (graph_item.get("spatial") or {}).get("grid_artifact_ids") or []]
-                        if isinstance(graph_item.get("spatial"), dict)
-                        else None
-                    ),
+                    declared_grid_artifacts=merged_grids,
                 ),
                 "metadata": graph_item,
             }
@@ -1232,6 +1312,9 @@ def _build_entities(
         metadata = dict(graph_item)
         metadata.setdefault("parent_location_id", parent_id)
         metadata.setdefault("is_sublocation", True)
+        merged_variants, merged_grids = _merged_location_grid_inputs(
+            project_dir, sublocation_id, graph_item
+        )
         entities.append(
             {
                 "id": sublocation_id,
@@ -1248,17 +1331,13 @@ def _build_entities(
                     sublocation_id,
                     primary_rel_path=ready_rel_path or str(graph_item.get("primary_image_path") or graph_item.get("storage_object_path") or ""),
                     primary_storage_path=str(graph_item.get("storage_object_path") or graph_item.get("primary_image_path") or ""),
-                    direction_variants=graph_item.get("direction_variants"),
+                    direction_variants=merged_variants,
                     untagged_asset_hints=[
                         str(view.get("untagged_asset_path") or "").strip()
                         for view in (graph_item.get("camera_views") or [])
                         if isinstance(view, dict)
                     ],
-                    declared_grid_artifacts=(
-                        [str(value) for value in (graph_item.get("spatial") or {}).get("grid_artifact_ids") or []]
-                        if isinstance(graph_item.get("spatial"), dict)
-                        else None
-                    ),
+                    declared_grid_artifacts=merged_grids,
                 ),
                 "metadata": metadata,
             }

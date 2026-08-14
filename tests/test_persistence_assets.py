@@ -453,6 +453,48 @@ def test_story_atom_asset_path_detection_is_scoped_to_authored_package() -> None
     assert is_scaffold_hydrate_path("story_atom/sa/graph/project_graph.json") is True
 
 
+def _max_path_spend_auth(tmp_path: Path) -> tuple[Path, str]:
+    """Build the owner/project/hash layout that lands on Windows MAX_PATH."""
+    owner = "9835f239-5a5d-4797-a1b2-b3f8915e6e44"
+    project = "cast_cascade_0813_1786661718335_01kzyncj9zt5zfevsa4c9byk9f"
+    rel = "reports/media_spend_authorizations/" + "references_" + ("ab" * 32) + ".json"
+    project_dir = tmp_path / owner / project
+    target = project_dir / rel
+    _write_bytes_atomic(target, b'{"status":"authorized"}\n')
+    return project_dir, rel
+
+
+def test_path_exists_sees_windows_max_path_spend_auth(tmp_path: Path) -> None:
+    from persistence.assets.core import _path_exists, _path_is_file, _read_bytes
+
+    project_dir, rel = _max_path_spend_auth(tmp_path)
+    target = project_dir / rel
+    if os.name == "nt" and len(str(target)) >= 260:
+        assert target.exists() is False
+    assert _path_exists(target) is True
+    assert _path_is_file(target) is True
+    assert _read_bytes(target).startswith(b"{")
+
+
+def test_sync_project_asset_publishes_windows_max_path_spend_auth(tmp_path: Path) -> None:
+    from web.sidecar_upload_helpers import AssetPersistenceDependencies, sync_project_asset_if_needed
+
+    project_dir, rel = _max_path_spend_auth(tmp_path)
+
+    class _Assets:
+        async def ensure_asset_synced(self, *_args, **_kwargs):
+            return {"ok": True, "logical_path": rel}
+
+    deps = AssetPersistenceDependencies(
+        get_assets_persistence=lambda _http: _Assets(),
+        http_client=None,
+        should_persist_rel_path=lambda _rel: True,
+        log_exception=lambda *_args, **_kwargs: None,
+    )
+    result = asyncio.run(sync_project_asset_if_needed(project_dir, rel, deps=deps))
+    assert result == {"ok": True, "logical_path": rel}
+
+
 def test_story_atom_hydrate_does_not_recreate_narrative_v5(tmp_path: Path) -> None:
     client = _client()
     rows = [

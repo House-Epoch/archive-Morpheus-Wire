@@ -169,6 +169,44 @@ def test_production_state_stamp_and_gate_facts(tmp_path: Path) -> None:
     assert facts["frames_rendered"] is True
 
 
+def test_gate_facts_do_not_require_aliased_lone_age_plates(tmp_path: Path) -> None:
+    """A lone adult/child age is the base. It must not hold the references gate."""
+    project = tmp_path / "proj"
+    project.mkdir()
+    _write_sa_sandbox(
+        project,
+        [
+            {"cid": "cast_ren", "fields": {"name": "Ren"}},
+            {
+                "cid": "age_ren_adult",
+                "fields": {
+                    "band": "adult",
+                    "edges": [{"type": "belongs_to", "to": "cast_ren"}],
+                },
+            },
+            {"cid": "state_ren_apron", "fields": {"cast_id": "cast_ren"}},
+            {"cid": "loc_bakery", "fields": {"name": "bakery"}},
+        ],
+    )
+    sa = open_story_atom_graph(project)
+    plates = {
+        "cast_ren": "cast/composites/cast_ren_ref.png",
+        "state_ren_apron": "cast/variants/apron.png",
+        "loc_bakery": "locations/primary/loc_bakery.png",
+    }
+    for cid, rel in plates.items():
+        path = project / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"img")
+        sa.stamp_image(cid, image_artifact_id=rel)
+    sa.save_production()
+
+    facts = open_story_atom_graph(project).gate_facts()
+    assert facts["expected_reference_count"] == 3
+    assert facts["rendered_reference_count"] == 3
+    assert facts["references_complete"] is True
+
+
 def test_export_retry_failure_clears_previous_deliverable(tmp_path: Path) -> None:
     project = tmp_path / "proj"
     project.mkdir()

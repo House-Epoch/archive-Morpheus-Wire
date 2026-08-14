@@ -467,3 +467,152 @@ def test_empty_grid_artifact_ids_still_recover_single_tour_and_cells(tmp_path):
     nw = next(cell for cell in artifact["cells"] if cell["key"] == "northwest")
     assert nw["available"] is True
     assert cell_rel in nw["relPath"] or nw["relPath"].endswith("northwest.png")
+
+
+def test_location_grid_reads_production_state_degree_crops(tmp_path):
+    location_id = "loc_loft_studio"
+    still = f"locations/primary/{location_id}.png"
+    tour = f"locations/{location_id}_interior_grid.png"
+    crop = f"locations/variants/{location_id}_rad_000.png"
+    _write_graph(tmp_path, {"locations": {location_id: {"name": "Loft"}}})
+    state_path = tmp_path / "graph" / "production_state.json"
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text(
+        json.dumps(
+            {
+                "schema": "morpheus.production_state/v1",
+                "artifacts": {
+                    location_id: {
+                        "image_artifact_id": still,
+                        "kind": "location",
+                        "status": "complete",
+                        "grid_artifact_ids": [tour],
+                        "direction_variants": {"rad_000": {"media_path": crop}},
+                        "storage_objects": {
+                            still: {"storage_bucket": "project-assets", "storage_object_path": still},
+                            tour: {"storage_bucket": "project-assets", "storage_object_path": tour},
+                            crop: {"storage_bucket": "project-assets", "storage_object_path": crop},
+                        },
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    location = next(
+        item
+        for item in workspace_entities._build_entities(tmp_path, {"locations": []})
+        if item["id"] == location_id
+    )
+    artifact = location["locationGrid"]
+    assert artifact["grids"]["interior"]["available"] is True
+    assert artifact["grids"]["interior"]["relPath"] == tour
+    rad = next(cell for cell in artifact["cells"] if cell["key"] == "rad_000")
+    assert rad["available"] is True
+    assert crop in rad["relPath"]
+
+
+def test_location_grid_reads_storage_objects_when_views_were_not_declared(tmp_path):
+    """Live runs often have crops only in storage_objects, not direction_variants."""
+    location_id = "loc_loft_studio"
+    still = f"locations/primary/{location_id}.png"
+    tour = f"locations/{location_id}_interior_grid.png"
+    crop = f"locations/variants/{location_id}_rad_000.png"
+    _write_graph(tmp_path, {"locations": {location_id: {"name": "Loft"}}})
+    state_path = tmp_path / "graph" / "production_state.json"
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text(
+        json.dumps(
+            {
+                "schema": "morpheus.production_state/v1",
+                "artifacts": {
+                    location_id: {
+                        "image_artifact_id": still,
+                        "kind": "location",
+                        "status": "complete",
+                        "storage_objects": {
+                            still: {"storage_bucket": "project-assets", "storage_object_path": still},
+                            tour: {"storage_bucket": "project-assets", "storage_object_path": tour},
+                            crop: {"storage_bucket": "project-assets", "storage_object_path": crop},
+                            f"locations/variants/{location_id}_rad_060.png": {
+                                "storage_object_path": f"locations/variants/{location_id}_rad_060.png"
+                            },
+                        },
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    artifact = next(
+        item
+        for item in workspace_entities._build_entities(tmp_path, {"locations": []})
+        if item["id"] == location_id
+    )["locationGrid"]
+    assert artifact["grids"]["interior"]["available"] is True
+    assert artifact["grids"]["interior"]["relPath"] == tour
+    keys = [cell["key"] for cell in artifact["cells"]]
+    assert "rad_000" in keys
+    assert "northwest" not in keys
+    rad = next(cell for cell in artifact["cells"] if cell["key"] == "rad_000")
+    assert rad["available"] is True
+    assert crop in rad["relPath"]
+
+
+def test_socket_entities_assign_storage_object_crops_to_views(tmp_path):
+    from web.workspace_entity_sockets import entities_from_sockets
+
+    location_id = "loc_loft_studio"
+    still = f"locations/primary/{location_id}.png"
+    tour = f"locations/{location_id}_interior_grid.png"
+    crop = f"locations/variants/{location_id}_rad_000.png"
+    production = {
+        "schema": "morpheus.production_state/v1",
+        "artifacts": {
+            location_id: {
+                "image_artifact_id": still,
+                "kind": "location",
+                "status": "complete",
+                "storage_objects": {
+                    still: {"storage_object_path": still},
+                    tour: {"storage_object_path": tour},
+                    crop: {"storage_object_path": crop},
+                },
+            }
+        },
+    }
+    surface = {
+        "ready": True,
+        "values": {
+            "entities.cast.items": [],
+            "entities.cast.appearance": [],
+            "entities.ages.items": [],
+            "entities.ages.belongsTo": [],
+            "entities.states.items": [],
+            "entities.states.labels": [],
+            "entities.states.wardrobe": [],
+            "entities.extras.items": [],
+            "entities.crowds.items": [],
+            "entities.locations.items": [{"id": location_id, "name": "Loft", "scale": "room"}],
+            "entities.locations.structure": [],
+            "entities.sublocations.items": [],
+            "entities.props.items": [],
+            "entities.props.modes": [],
+            "entities.modes.items": [],
+        },
+    }
+    location = next(
+        item
+        for item in entities_from_sockets(surface, project_dir=tmp_path, production=production)
+        if item["id"] == location_id
+    )
+    artifact = location["locationGrid"]
+    assert artifact["grids"]["interior"]["relPath"] == tour
+    assert artifact["grids"]["interior"]["available"] is True
+    keys = [cell["key"] for cell in artifact["cells"]]
+    assert "rad_000" in keys
+    assert "northwest" not in keys
+    rad = next(cell for cell in artifact["cells"] if cell["key"] == "rad_000")
+    assert rad["available"] is True
