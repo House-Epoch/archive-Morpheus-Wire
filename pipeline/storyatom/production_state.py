@@ -798,6 +798,7 @@ def indexed_asset_cids(
     *,
     asset_kind: str,
     logical_path: str,
+    story_atom_graph: dict[str, Any] | None = None,
 ) -> list[str]:
     """Resolve an indexed media row to Story Atom cids.
 
@@ -806,6 +807,20 @@ def indexed_asset_cids(
     overlay works without a v5 graph.
     """
     logical = Path(str(logical_path or "")).as_posix().lstrip("./")
+    graph = story_atom_graph
+    graph_load_attempted = graph is not None
+
+    def _graph() -> dict[str, Any] | None:
+        """Load Story Atom at most once while resolving this asset row."""
+        nonlocal graph, graph_load_attempted
+        if graph_load_attempted:
+            return graph
+        graph_load_attempted = True
+        from pipeline.storyatom.v15_graph import find_sandbox_dir, load_project_graph
+
+        sandbox = find_sandbox_dir(project_dir)
+        graph = load_project_graph(sandbox) if sandbox is not None else None
+        return graph
 
     # The retired renderer prefixed a frame's authoritative Story Atom cid
     # with its translated beat/frame id, for example
@@ -820,14 +835,9 @@ def indexed_asset_cids(
         and Path(logical).suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
     ):
         try:
-            from pipeline.storyatom.v15_graph import (
-                _nodes_by_prefix,
-                find_sandbox_dir,
-                load_project_graph,
-            )
+            from pipeline.storyatom.v15_graph import _nodes_by_prefix
 
-            sandbox = find_sandbox_dir(project_dir)
-            graph = load_project_graph(sandbox) if sandbox is not None else None
+            graph = _graph()
             page_id = Path(logical).stem
             if isinstance(graph, dict) and any(
                 str(page.get("cid") or page.get("id") or "").strip() == page_id
@@ -849,14 +859,9 @@ def indexed_asset_cids(
         return []
     if kind_norm in {"frame_image", "video_clip"}:
         try:
-            from pipeline.storyatom.v15_graph import (
-                _nodes_by_prefix,
-                find_sandbox_dir,
-                load_project_graph,
-            )
+            from pipeline.storyatom.v15_graph import _nodes_by_prefix
 
-            sandbox = find_sandbox_dir(project_dir)
-            graph = load_project_graph(sandbox) if sandbox is not None else None
+            graph = _graph()
             if isinstance(graph, dict):
                 stem = Path(logical).stem
                 if kind_norm == "frame_image" and stem.endswith("_gen"):
@@ -962,14 +967,9 @@ def indexed_asset_cids(
         return [cid]
 
     try:
-        from pipeline.storyatom.v15_graph import (
-            _nodes_by_prefix,
-            find_sandbox_dir,
-            load_project_graph,
-        )
+        from pipeline.storyatom.v15_graph import _nodes_by_prefix
 
-        sandbox = find_sandbox_dir(project_dir)
-        graph = load_project_graph(sandbox) if sandbox is not None else None
+        graph = _graph()
         if not isinstance(graph, dict):
             return []
 
