@@ -898,17 +898,77 @@ def resolve_project_dir(project_id: str, owner_user_id: str | None = None) -> Pa
 # ---------------------------------------------------------------------------
 
 
+_PROJECT_ROWS_CACHE_TTL_SECONDS = 5.0
+_PROJECT_ROWS_STALE_FALLBACK_SECONDS = 120.0
+_PROJECT_ROWS_CACHE_MAX_SIZE = 200
+_project_rows_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+_project_rows_locks: dict[str, asyncio.Lock] = {}
+_project_rows_locks_guard = asyncio.Lock()
+
+
+async def _project_rows_lock(owner_user_id: str) -> asyncio.Lock:
+    async with _project_rows_locks_guard:
+        lock = _project_rows_locks.get(owner_user_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            _project_rows_locks[owner_user_id] = lock
+        return lock
+
+
 async def fetch_user_projects_rows(owner_user_id: str) -> list[dict[str, Any]]:
+    """Fetch one owner's directory rows without duplicating concurrent reads.
+
+    Home requests created-order and recent-order views together, but both are
+    sorted in this gateway after the same Supabase query. Serializing a miss
+    prevents those reads from competing with project hydration for the shared
+    HTTP pool. A recently successful value is an availability fallback only
+    when the upstream read fails.
+    """
     if not owner_user_id:
         return []
-    return await supabase_rest_select(
-        "user_projects",
-        {
-            "select": USER_PROJECT_SELECT_COLUMNS,
-            "owner_user_id": f"eq.{owner_user_id}",
-            "order": "created_at.desc",
-        },
-    )
+    lock = await _project_rows_lock(owner_user_id)
+    async with lock:
+        now = time.monotonic()
+        cached = _project_rows_cache.get(owner_user_id)
+        if cached is not None and now - cached[0] < _PROJECT_ROWS_CACHE_TTL_SECONDS:
+            return [dict(row) for row in cached[1]]
+
+        try:
+            rows = await supabase_rest_select(
+                "user_projects",
+                {
+                    "select": USER_PROJECT_SELECT_COLUMNS,
+                    "owner_user_id": f"eq.{owner_user_id}",
+                    "order": "created_at.desc",
+                },
+                cache_ttl=_PROJECT_ROWS_CACHE_TTL_SECONDS,
+            )
+        except Exception as exc:
+            if (
+                cached is not None
+                and now - cached[0] < _PROJECT_ROWS_STALE_FALLBACK_SECONDS
+            ):
+                gateway_log(
+                    logging.WARNING,
+                    "project_list_served_from_stale_cache",
+                    owner_user_id=owner_user_id,
+                    cache_age_seconds=round(now - cached[0], 2),
+                    error_type=type(exc).__name__,
+                )
+                return [dict(row) for row in cached[1]]
+            raise
+
+        stored_rows = [dict(row) for row in rows]
+        _project_rows_cache[owner_user_id] = (time.monotonic(), stored_rows)
+        if len(_project_rows_cache) > _PROJECT_ROWS_CACHE_MAX_SIZE:
+            oldest = sorted(_project_rows_cache, key=lambda key: _project_rows_cache[key][0])
+            trim = len(_project_rows_cache) - _PROJECT_ROWS_CACHE_MAX_SIZE
+            for key in oldest[:trim]:
+                _project_rows_cache.pop(key, None)
+                lock_for_key = _project_rows_locks.get(key)
+                if lock_for_key is not None and not lock_for_key.locked():
+                    _project_rows_locks.pop(key, None)
+        return [dict(row) for row in stored_rows]
 
 
 async def fetch_user_project_row(owner_user_id: str, project_id: str) -> dict[str, Any] | None:
@@ -1449,6 +1509,8 @@ class RuntimeManager:
 _HYDRATE_TTL_SECONDS = 30.0
 _HYDRATE_LAST_RUN_MAX_SIZE = 200
 _hydrate_last_run: dict[str, float] = {}
+_hydrate_tasks: dict[str, asyncio.Task[None]] = {}
+_hydrate_tasks_guard = asyncio.Lock()
 
 
 def _hydrate_timeout_seconds() -> float:
@@ -1504,7 +1566,7 @@ _RUNTIME_MAX_BACKENDS = max(
 )
 
 
-async def _hydrate_project_assets_for_replica(
+async def _hydrate_project_assets_for_replica_once(
     project_id: str,
     owner_user_id: str,
     project_dir: Path,
@@ -1586,7 +1648,9 @@ async def _hydrate_project_assets_for_replica(
             )
         await asyncio.wait_for(hydrate_coro, timeout=_HYDRATE_TIMEOUT_SECONDS)
         if not targeted:
-            _hydrate_last_run[project_id] = now
+            # Cooldown begins when the work finishes. Stamping at entry meant
+            # a slow hydrate could already be expired when it returned.
+            _hydrate_last_run[project_id] = time.monotonic()
             if len(_hydrate_last_run) > _HYDRATE_LAST_RUN_MAX_SIZE:
                 oldest = sorted(_hydrate_last_run, key=lambda k: _hydrate_last_run[k])
                 for k in oldest[: len(_hydrate_last_run) - _HYDRATE_LAST_RUN_MAX_SIZE]:
@@ -1612,6 +1676,48 @@ async def _hydrate_project_assets_for_replica(
             error_type=type(exc).__name__,
             error=str(exc),
         )
+
+
+async def _hydrate_project_assets_for_replica(
+    project_id: str,
+    owner_user_id: str,
+    project_dir: Path,
+    *,
+    force: bool = False,
+    asset_kinds: tuple[str, ...] | None = None,
+) -> None:
+    """Single-flight wrapper around the replica asset hydrate.
+
+    The lower persistence layer serializes downloads, but followers still
+    performed another force-refresh after acquiring its lock. Joining the
+    active task here means concurrent list/select/workspace requests share the
+    result instead of repeating the Storage and PostgREST pass.
+    """
+    key = project_id
+    if asset_kinds is not None:
+        key = f"{project_id}::{'|'.join(sorted(asset_kinds))}"
+    async with _hydrate_tasks_guard:
+        task = _hydrate_tasks.get(key)
+        if task is None or task.done():
+            task = asyncio.create_task(
+                _hydrate_project_assets_for_replica_once(
+                    project_id,
+                    owner_user_id,
+                    project_dir,
+                    force=force,
+                    asset_kinds=asset_kinds,
+                )
+            )
+            _hydrate_tasks[key] = task
+    try:
+        # A disconnected browser request must not cancel the shared refresh
+        # that another live request is already awaiting.
+        await asyncio.shield(task)
+    finally:
+        if task.done():
+            async with _hydrate_tasks_guard:
+                if _hydrate_tasks.get(key) is task:
+                    _hydrate_tasks.pop(key, None)
 
 
 async def ensure_runtime_backend(

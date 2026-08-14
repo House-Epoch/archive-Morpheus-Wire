@@ -764,6 +764,62 @@ def test_bridge_select_project_hydrates_without_starting_runtime(tmp_path: Path)
     ]
 
 
+def test_workspace_refresh_coalesces_select_and_workspace_requests(tmp_path: Path) -> None:
+    import dataclasses
+
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+
+    class TrackingMirror:
+        MediaMirrorUnavailable = RuntimeError
+
+        def is_available(self) -> bool:
+            return True
+
+        async def download_project_tree(self, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
+            calls["mirror"] = calls.get("mirror", 0) + 1
+            await asyncio.sleep(0.02)
+            return {
+                "downloaded": 0,
+                "missing": 0,
+                "skipped_media": 0,
+                "skipped_stale": 1,
+                "failed": [],
+                "bytes": 0,
+            }
+
+    async def hydrate(*_args: Any, **_kwargs: Any) -> None:
+        calls["hydrate"] = calls.get("hydrate", 0) + 1
+        await asyncio.sleep(0.02)
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        media_mirror=TrackingMirror(),
+        should_force_cloud_scaffold=lambda: True,
+    )
+    deps = dataclasses.replace(deps, hydrate_project_assets_for_replica=hydrate)
+    gateway_bridge_projects._workspace_refreshed_at.clear()
+    gateway_bridge_projects._workspace_refresh_locks.clear()
+
+    async def run() -> None:
+        await asyncio.gather(
+            gateway_bridge_projects.ensure_project_workspace_ready(
+                "project_1", project_dir, "owner_1", deps=deps
+            ),
+            gateway_bridge_projects.ensure_project_workspace_ready(
+                "project_1", project_dir, "owner_1", deps=deps
+            ),
+        )
+
+    asyncio.run(run())
+
+    assert calls["mirror"] == 1
+    assert calls["hydrate"] == 1
+
+
 def test_bridge_project_workspace_does_not_start_runtime(tmp_path: Path, monkeypatch) -> None:
     calls: dict[str, Any] = {}
     project_dir = tmp_path / "owner_1" / "project_1"

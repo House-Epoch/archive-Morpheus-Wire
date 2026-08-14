@@ -30,6 +30,28 @@ from pipeline.project_runtime_config import project_scopes_from_config
 # open path. Overridable for tuning without a redeploy.
 _LIST_HYDRATE_CONCURRENCY = max(1, int(os.getenv("MORPHEUSWIRE_LIST_HYDRATE_CONCURRENCY") or "4"))
 
+# Studio asks for select and workspace back-to-back. In cloud-first mode both
+# used to recursively walk the same Storage scaffold; retries multiplied the
+# work until unrelated directory reads timed out. Serialize the complete
+# refresh per owner/project and let followers reuse a just-completed pass.
+_WORKSPACE_REFRESH_TTL_SECONDS = max(
+    1.0,
+    float(os.getenv("MORPHEUSWIRE_WORKSPACE_REFRESH_TTL_SECONDS") or "30"),
+)
+_WORKSPACE_REFRESH_STATE_MAX_SIZE = 200
+_workspace_refresh_locks: dict[str, asyncio.Lock] = {}
+_workspace_refreshed_at: dict[str, float] = {}
+_workspace_refresh_guard = asyncio.Lock()
+
+
+async def _workspace_refresh_lock(refresh_key: str) -> asyncio.Lock:
+    async with _workspace_refresh_guard:
+        lock = _workspace_refresh_locks.get(refresh_key)
+        if lock is None:
+            lock = asyncio.Lock()
+            _workspace_refresh_locks[refresh_key] = lock
+        return lock
+
 
 class BridgeCreateProjectRequest(BaseModel):
     name: str
@@ -1005,86 +1027,116 @@ async def ensure_project_workspace_ready(
     reads the workspace from the gateway; chat/mutate can still start a
     runtime later.
     """
-    manifest_path = project_dir / "project_manifest.json"
-    manifest_missing = not manifest_path.exists()
-    force_cloud_refresh = deps.should_force_cloud_scaffold()
-    if manifest_missing or force_cloud_refresh:
-        if deps.media_mirror.is_available():
-            try:
-                project_dir.mkdir(parents=True, exist_ok=True)
-                result = await deps.media_mirror.download_project_tree(
-                    owner_user_id,
-                    project_id,
-                    project_dir,
-                    scaffold_only=True,
-                    skip_if_local_newer=(force_cloud_refresh and not manifest_missing),
-                )
-                deps.gateway_log(
-                    logging.INFO,
-                    "mirror_rehydrate_complete",
-                    project_id=project_id,
-                    downloaded=result["downloaded"],
-                    missing=result["missing"],
-                    skipped_media=result.get("skipped_media", 0),
-                    skipped_stale=result.get("skipped_stale", 0),
-                    failed=len(result["failed"]),
-                    bytes=result["bytes"],
-                    scaffold_only=True,
-                    forced=force_cloud_refresh,
-                    manifest_missing=manifest_missing,
-                )
-            except deps.media_mirror.MediaMirrorUnavailable as exc:
-                cid = deps.current_correlation_id()
-                deps.gateway_log(
-                    logging.ERROR if manifest_missing else logging.WARNING,
-                    "mirror_rehydrate_unavailable",
-                    project_id=project_id,
-                    error_type=type(exc).__name__,
-                    error=str(exc)[:500],
-                    correlation_id=cid,
-                    forced=force_cloud_refresh,
-                    manifest_missing=manifest_missing,
-                )
-                if manifest_missing:
-                    raise HTTPException(
-                        status_code=503,
-                        detail="Storage rehydration unavailable.",
-                        headers={"x-correlation-id": cid},
-                    )
-            except Exception as exc:
-                cid = deps.current_correlation_id()
-                deps.gateway_log(
-                    logging.ERROR if manifest_missing else logging.WARNING,
-                    "mirror_rehydrate_failed",
-                    project_id=project_id,
-                    error_type=type(exc).__name__,
-                    error=str(exc)[:500],
-                    correlation_id=cid,
-                    forced=force_cloud_refresh,
-                    manifest_missing=manifest_missing,
-                )
-                if manifest_missing:
-                    raise HTTPException(
-                        status_code=502,
-                        detail="Storage rehydration failed.",
-                        headers={"x-correlation-id": cid},
-                    )
-        if not manifest_path.exists():
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    "Project artifacts are not present on this replica and "
-                    "no Storage mirror exists yet. Wait a few seconds for "
-                    "initial files to be written, then retry."
-                ),
-            )
+    refresh_key = f"{owner_user_id}:{project_id}"
+    refresh_lock = await _workspace_refresh_lock(refresh_key)
+    async with refresh_lock:
+        manifest_path = project_dir / "project_manifest.json"
+        manifest_missing = not manifest_path.exists()
+        now = time.monotonic()
+        last_refresh = _workspace_refreshed_at.get(refresh_key)
+        if (
+            not manifest_missing
+            and last_refresh is not None
+            and now - last_refresh < _WORKSPACE_REFRESH_TTL_SECONDS
+        ):
+            return
 
-    await deps.hydrate_project_assets_for_replica(
-        project_id,
-        owner_user_id,
-        project_dir,
-        force=manifest_missing,
-    )
+        force_cloud_refresh = deps.should_force_cloud_scaffold()
+        if manifest_missing or force_cloud_refresh:
+            if deps.media_mirror.is_available():
+                try:
+                    project_dir.mkdir(parents=True, exist_ok=True)
+                    result = await deps.media_mirror.download_project_tree(
+                        owner_user_id,
+                        project_id,
+                        project_dir,
+                        scaffold_only=True,
+                        skip_if_local_newer=(force_cloud_refresh and not manifest_missing),
+                    )
+                    deps.gateway_log(
+                        logging.INFO,
+                        "mirror_rehydrate_complete",
+                        project_id=project_id,
+                        downloaded=result["downloaded"],
+                        missing=result["missing"],
+                        skipped_media=result.get("skipped_media", 0),
+                        skipped_stale=result.get("skipped_stale", 0),
+                        failed=len(result["failed"]),
+                        bytes=result["bytes"],
+                        scaffold_only=True,
+                        forced=force_cloud_refresh,
+                        manifest_missing=manifest_missing,
+                    )
+                except deps.media_mirror.MediaMirrorUnavailable as exc:
+                    cid = deps.current_correlation_id()
+                    deps.gateway_log(
+                        logging.ERROR if manifest_missing else logging.WARNING,
+                        "mirror_rehydrate_unavailable",
+                        project_id=project_id,
+                        error_type=type(exc).__name__,
+                        error=str(exc)[:500],
+                        correlation_id=cid,
+                        forced=force_cloud_refresh,
+                        manifest_missing=manifest_missing,
+                    )
+                    if manifest_missing:
+                        raise HTTPException(
+                            status_code=503,
+                            detail="Storage rehydration unavailable.",
+                            headers={"x-correlation-id": cid},
+                        )
+                except Exception as exc:
+                    cid = deps.current_correlation_id()
+                    deps.gateway_log(
+                        logging.ERROR if manifest_missing else logging.WARNING,
+                        "mirror_rehydrate_failed",
+                        project_id=project_id,
+                        error_type=type(exc).__name__,
+                        error=str(exc)[:500],
+                        correlation_id=cid,
+                        forced=force_cloud_refresh,
+                        manifest_missing=manifest_missing,
+                    )
+                    if manifest_missing:
+                        raise HTTPException(
+                            status_code=502,
+                            detail="Storage rehydration failed.",
+                            headers={"x-correlation-id": cid},
+                        )
+            if not manifest_path.exists():
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        "Project artifacts are not present on this replica and "
+                        "no Storage mirror exists yet. Wait a few seconds for "
+                        "initial files to be written, then retry."
+                    ),
+                )
+
+        try:
+            await deps.hydrate_project_assets_for_replica(
+                project_id,
+                owner_user_id,
+                project_dir,
+                force=manifest_missing,
+            )
+        finally:
+            # This also serves as a retry cooldown after a bounded hydrate
+            # failure. Immediate followers can render the existing scaffold;
+            # the next refresh retries after the TTL instead of stampeding.
+            if manifest_path.exists():
+                _workspace_refreshed_at[refresh_key] = time.monotonic()
+                if len(_workspace_refreshed_at) > _WORKSPACE_REFRESH_STATE_MAX_SIZE:
+                    oldest = sorted(
+                        _workspace_refreshed_at,
+                        key=lambda key: _workspace_refreshed_at[key],
+                    )
+                    trim = len(_workspace_refreshed_at) - _WORKSPACE_REFRESH_STATE_MAX_SIZE
+                    for key in oldest[:trim]:
+                        _workspace_refreshed_at.pop(key, None)
+                        lock_for_key = _workspace_refresh_locks.get(key)
+                        if lock_for_key is not None and not lock_for_key.locked():
+                            _workspace_refresh_locks.pop(key, None)
 
 
 async def bridge_select_project(
