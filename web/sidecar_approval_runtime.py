@@ -29,6 +29,13 @@ class SidecarApprovalRuntime:
     def implied_approval_keys(self, gate: str) -> tuple[str, ...]:
         return _approval_gates.implied_approval_keys(gate)
 
+    def missing_prior_approval_keys(
+        self,
+        gate: str,
+        approvals: dict[str, Any] | None,
+    ) -> tuple[str, ...]:
+        return _approval_gates.missing_prior_approval_keys(gate, approvals)
+
     def approval_keys_to_revoke(self, gate: str) -> tuple[str, ...]:
         keys = _approval_gates.approval_keys_to_revoke(gate)
         if not keys:
@@ -47,6 +54,49 @@ class SidecarApprovalRuntime:
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    async def refresh_checkpoint_state_from_supabase(
+        self,
+        project_id: str,
+        state: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Replace the local approval cache with the durable project row.
+
+        Runtime ``logs/`` files are intentionally excluded from Storage, so a
+        hydrated web pod can carry historical approvals after a revocation.
+        Active Story Atom gates must reconcile from ``user_projects`` before
+        validating or applying the next approval, including when the durable
+        approval mapping is empty.
+        """
+        persistence = self.get_projects_persistence(self.get_http_client())
+        fetch = getattr(persistence, "fetch_user_project_approvals", None)
+        if fetch is None:
+            raise HTTPException(
+                status_code=503,
+                detail="Durable approval state is unavailable; retry shortly.",
+            )
+        try:
+            approvals = await fetch(project_id)
+        except Exception as exc:
+            self.log_exception(
+                "SupabasePersistence",
+                "checkpoint_state_refresh_failed",
+                exc,
+                project_id=project_id,
+            )
+            raise HTTPException(
+                status_code=503,
+                detail="Durable approval state is unavailable; retry shortly.",
+            ) from exc
+        if approvals is None:
+            raise HTTPException(
+                status_code=503,
+                detail="Durable approval state is unavailable; retry shortly.",
+            )
+        refreshed = dict(state)
+        refreshed["approvals"] = dict(approvals)
+        self.save_workspace_state_file(refreshed)
+        return refreshed
 
     async def sync_checkpoint_state_to_supabase(
         self,

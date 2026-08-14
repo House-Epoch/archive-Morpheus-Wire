@@ -14,6 +14,10 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "account_delete_step_failed",
     "account_export_table_failed",
     "active_queue_job_lookup_failed",
+    # Same contract as active_queue_job_lookup_failed: fails closed to None so a
+    # Supabase blip cannot permanently freeze catch-up for a project. The pair
+    # was split across modules and only one half was ever registered.
+    "paused_queue_job_lookup_failed",
     "artifact_complete_manifest_heal_check_failed",
     "artifact_complete_manifest_heal_sync_failed",
     "approval_ladder_revoked",
@@ -28,6 +32,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "asset_generation_failed",
     "asset_index_graph_object_resync_failed",
     "asset_index_graph_snapshot_sync_failed",
+    "asset_index_legacy_media_adopted",
     "asset_index_overlay_failed",
     "asset_index_overlay_graph_fetch_failed",
     "asset_index_overlay_graph_hydrated_from_snapshot",
@@ -35,9 +40,16 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "asset_index_overlay_graph_parse_failed",
     "asset_index_overlay_iteration_summary",
     "asset_index_overlay_no_rows",
+    "asset_index_overlay_production_state_only",
     "asset_index_overlay_self_heal_check",
     "asset_index_overlay_self_heal_completed",
     "asset_index_overlay_self_heal_no_persistence",
+    "asset_index_overlay_timeout",
+    "asset_index_production_state_summary",
+    "asset_index_production_state_sync_failed",
+    # NarrativeGraphV5 re-validation after the overlay stamps storage paths.
+    # Failing it aborts the write, so the graph keeps the stale stamps.
+    "asset_index_overlay_direct_graph_validation_failed",
     "asset_sync_failed",
     "assets_hydrate_on_spawn_failed",
     "auth_bootstrap_profile_fetch_failed",
@@ -74,6 +86,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "bridge_cover_upload_project_row_patch_failed",
     "bridge_cover_uploaded",
     "bridge_list_projects_cloud_lookup_failed",
+    "bridge_list_projects_pipeline_jobs_lookup_failed",
     "bridge_project_update_failed",
     "bridge_project_updated",
     "bridge_return_cloud_lookup_failed",
@@ -85,15 +98,17 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "circuit_breaker_quarantine_event_emit_failed",
     "chat_graph_snapshot_sync_failed",
     "checkpoint_sync_failed",
+    "checkpoint_state_refresh_failed",
     "checkpoint_state_sync_failed",
     "completed_queue_job_lookup_failed",
     "concept_project_ensure_failed",
     "concept_update_catchup_failed",
+    "concept_user_project_row_update_failed",
     "contact_request_persist_failed",
     # Emitted by web/routes/gateway_auth.py for the combined signup-bonus +
     # trial-credit grant. The code was renamed from trial_credit_grant_failed
-    # (still listed below) without the registry following, so a failed credit
-    # grant at sign-in reached no dashboard.
+    # (now in RETIRED_EVENT_NAMES) without the registry following, so a failed
+    # credit grant at sign-in reached no dashboard.
     "credit_grant_failed",
     "delete_project_backend_stop_failed",
     # Cross-tenant delete guard: the probe failing is why a delete was refused,
@@ -119,6 +134,40 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "gateway_startup",
     "gateway_unhandled_exception",
     "graph_persistence_failed",
+    # Scope restore from the durable project row. The lookup failing leaves
+    # onboarding_config.json on disk as-is; the restore firing means the local
+    # scaffold had drifted from the row and was rewritten.
+    "onboarding_selection_restore_lookup_failed",
+    "onboarding_selection_restored_from_row",
+    # A paid job could not be queued because the wallet balance is short. The
+    # preflight raises 402 and creates NO job row, so without this event the
+    # Studio has nothing to show -- and on the automatic catch-up path there is
+    # no HTTP caller to receive the 402 at all, so the project simply stops.
+    "pipeline_job_blocked_insufficient_credits",
+    # Same contract for the team-quota refusal, which is also a 402 and is also
+    # absorbed by catch-up. Without its own event a quota stall was reported as
+    # an insufficient-credits pause, or as nothing at all.
+    "pipeline_job_blocked_team_quota",
+    # The economy preflight can also refuse for reasons that are NOT about the
+    # balance -- `hold_failed` is a persistence fault. Reporting that as
+    # "insufficient credits" sends a user with a healthy wallet to top it up.
+    "pipeline_job_blocked_economy_preflight",
+    # The preflight itself could not complete (wallet read denied by RLS,
+    # schema drift after a migration). Distinct from the refusal above, which
+    # is a decision; this is the absence of one. Previously swallowed, which
+    # queued the paid job with no hold and rendered it free of charge.
+    "pipeline_job_blocked_economy_preflight_error",
+    # `next_pipeline_target` only names a job whose gate fact is still false, so
+    # a `complete` queue row for that same job is a contradiction: the job
+    # claimed success without delivering what it exists to deliver. Catch-up
+    # used to read it as "target already covered" and idle there forever, with
+    # no job, no gate and no failed row for the Studio to offer a retry against.
+    "pipeline_catchup_timeout",
+    "pipeline_completion_did_not_satisfy_gate",
+    "project_workers_read_timeout",
+    "proxy_runtime_chat_focus_deferred",
+    "proxy_runtime_http_upstream_timeout",
+    "proxy_runtime_timeout_recycle_failed",
     "graph_snapshot_sync_failed",
     "handler_model_http_retry_exhausted",
     "handler_model_retries_exhausted",
@@ -130,14 +179,13 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "handler_replicate_prediction_safety_retry",
     "handler_replicate_prediction_status",
     "http_request_failed",
-    "hosted_stage2_transaction_committed",
-    "hosted_stage2_transaction_failed",
     "hydrate_asset_failed",
     "hydrate_partial_success",
     "hydrate_mkdir_failed",
     "hydrate_rehydrate_download_failed",
     "hydrate_rehydrate_mkdir_failed",
     "hydrate_rehydrate_lookup_failed",
+    "hydrate_skipped_story_atom_scratch",
     "idempotency_cache_startup_prune",
     "idempotency_cache_startup_prune_failed",
     "infra_cost_end_failed",
@@ -146,6 +194,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "improvement_capture_decision_failed",
     "improvement_preference_projection_failed",
     "job_sync_failed",
+    "local_dev_auth_user_granted",
     "local_pipeline_job_failed",
     "location_generated",
     "location_generation_failed",
@@ -189,6 +238,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "prediction_failure",
     "profile_update_returned_no_rows",
     "project_access_cloud_lookup_failed",
+    "project_delete_audit_failed",
     "project_deleted",
     "project_file_sync_then_sign_failed",
     "project_script_failed",
@@ -223,6 +273,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "required_env_missing",
     "scaffold_refresh_failed",
     "scaffold_refresh_missing_owner",
+    "scaffold_refresh_timeout",
     "schema_refresh_persist_failed",
     "schema_refresh_snapshot_upsert_failed",
     "server_identity_unverified",
@@ -256,6 +307,8 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     # the Studio keeps showing "in progress" with no error and no retry.
     "worker_project_listing_contract_failed",
     "supabase_readiness_probe_unreachable",
+    "supabase_resumable_upload_completed",
+    "supabase_resumable_upload_started",
     "supabase_request",
     "supabase_request_failed",
     "supabase_request_pool_exhausted",
@@ -264,6 +317,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "supabase_request_transport_failed",
     "supabase_rest_select_failed",
     "supabase_rest_write_failed",
+    "sync_project_tree_empty_file_skipped",
     "sync_project_tree_file_vanished",
     "sync_project_tree_heartbeat_failed",
     "sync_project_tree_nonessential_upload_failed",
@@ -272,7 +326,6 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "admin_console_team_lookup_failed",
     "touch_user_project_row_failed",
     "tree_sync_graph_object_resync_failed",
-    "trial_credit_grant_failed",
     "trial_invite_redeem_email_mismatch",
     "trial_invite_redeem_missing",
     "trial_invite_redeemed",
@@ -318,6 +371,9 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "worker_gate_contract_import_failed",
     "worker_gate_contract_eval_failed",
     "worker_gate_contract_scope_lookup_failed",
+    "worker_storyatom_gate_contract_failed",
+    "worker_storyatom_usage_contract_error",
+    "worker_storyatom_usage_contract_failed",
     "worker_job_cancel_finalized",
     "ws_feed_poll_failed",
     "worker_job_cancelled",
@@ -368,14 +424,12 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "worker_sidecar_ready",
     "worker_sidecar_unreachable",
     "worker_claim_released_stale_revision",
-    "worker_stage2_reference_auto_chain_failed",
-    "worker_stage2_reference_auto_chained",
-    "worker_stage2_soft_entity_stamp_failed",
     "worker_stale_revision_claim_released",
     "worker_stale_revision_release_failed",
     "worker_start",
     "worker_start_misconfigured",
     "worker_supabase_transient_retry",
+    "worker_stuck_progress_listing_refresh_failed",
     "worker_stuck_progress_queue_flip_failed",
     "worker_stuck_progress_sync_failed",
     "worker_test_report_exception",
@@ -407,3 +461,17 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
 )
 
 KNOWN_EVENT_NAMES = frozenset(KNOWN_EVENT_NAMES_LIST)
+
+# Emitters removed by earlier refactors; the names are kept so historical
+# morpheuswire_pipeline_events rows stay decodable. Deliberately NOT in
+# KNOWN_EVENT_NAMES -- anything that wants to emit one of these again has to
+# re-register it above, which is how the catalog stays honest about what the
+# product actually emits today.
+RETIRED_EVENT_NAMES: tuple[str, ...] = (
+    "hosted_stage2_transaction_committed",
+    "hosted_stage2_transaction_failed",
+    "trial_credit_grant_failed",
+    "worker_stage2_reference_auto_chain_failed",
+    "worker_stage2_reference_auto_chained",
+    "worker_stage2_soft_entity_stamp_failed",
+)

@@ -58,6 +58,8 @@ def test_harvested_call_is_recorded_with_its_token_breakdown(monkeypatch):
         },
         identity="WORLD|grok-4.3|7133|1367",
         stage="stage1",
+        project_id="project-a",
+        output_asset_path="reports/agent_outputs/storyatom_stage1_001_world.json",
     )
 
     assert len(recorded) == 1
@@ -69,8 +71,12 @@ def test_harvested_call_is_recorded_with_its_token_breakdown(monkeypatch):
     assert row["reasoning_tokens"] == 120
     assert row["cached_input_tokens"] == 4096
     assert row["request_id"] == "WORLD|grok-4.3|7133|1367"
+    assert row["project_id"] == "project-a"
     assert row["metadata"]["source"] == "storyatom_harvest"
     assert row["metadata"]["stage"] == "stage1"
+    assert row["metadata"]["output_asset_path"] == (
+        "reports/agent_outputs/storyatom_stage1_001_world.json"
+    )
 
 
 def test_a_row_without_a_model_is_not_billed(monkeypatch):

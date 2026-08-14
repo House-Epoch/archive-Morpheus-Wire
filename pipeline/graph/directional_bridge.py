@@ -1015,7 +1015,15 @@ def solve_frame_geometry(
 
     An optional identity ``registry`` is threaded through so the solved entities
     carry ``color``/``label`` for the renderer. Fail-safe when ``registry`` is None.
+
+    Returns ``None`` outright when the directional engine is not enabled, so a
+    default (spatial-off) run keeps the Story Atom camera facing and staging
+    blocking instead of having them re-solved.
     """
+    from pipeline.graph.directional import directional_engine_enabled
+
+    if not directional_engine_enabled():
+        return None
     inputs = build_engine_inputs(location, frame, registry=registry)
     if inputs is None:
         return None
@@ -1073,6 +1081,19 @@ def render_frame_blocking(
     input or render error returns ``{}`` and never breaks the run.
     """
     from pathlib import Path as _Path
+
+    # The blocking diagrams are engine artifacts; on a default (spatial-off) run
+    # there is no solve to render and the frame prompt uses the Story Atom
+    # sub_location view reference instead. MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE
+    # is a documented standalone opt-in for the POV guide, so it re-enables the
+    # render on its own without turning the graph projection back on.
+    from pipeline.graph.directional import (
+        directional_engine_enabled,
+        frame_blocking_reference_enabled,
+    )
+
+    if not (directional_engine_enabled() or frame_blocking_reference_enabled()):
+        return {}
 
     frame = getattr(graph, "frames", {}).get(frame_id) if graph is not None else None
     if frame is None or getattr(frame, "scene_intent", None) is None:
@@ -1340,17 +1361,20 @@ def apply_frame_geometry(
 
     Additive + fail-safe by contract:
 
-      * Returns ``None`` (mutating nothing) when the frame carries no
-        ``scene_intent``/``camera`` or the location has no ``floorplan`` — the
-        legacy LLM screen-space path then applies unchanged.
+      * Returns ``None`` (mutating nothing) when the directional engine is not
+        enabled (default; see ``directional_engine_enabled``), when the frame
+        carries no ``scene_intent``/``camera``, or when the location has no
+        ``floorplan``. A ``None`` therefore does NOT imply missing intent — on a
+        default run it means the Story Atom camera facing and staging blocking
+        were left standing on purpose.
       * The directional engine and the observability ledger are each wrapped so
         a failure in either NEVER breaks a pipeline run.
 
     Returns the engine solve dict (so callers can reuse it), or ``None``.
     """
-    from pipeline.graph.directional import scene_construction_bypassed
+    from pipeline.graph.directional import directional_engine_enabled
 
-    if scene_construction_bypassed():
+    if not directional_engine_enabled():
         return None
     frame = getattr(graph, "frames", {}).get(frame_id) if graph is not None else None
     # The prompt assembler builds from prompt_node.frame — a STAGE-2 SNAPSHOT

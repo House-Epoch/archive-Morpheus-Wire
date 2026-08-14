@@ -42,6 +42,7 @@ def _frame() -> FrameNode:
             FramePropBlocking(prop_id="prop_1", state_id="state_2", note="compass in hand")
         ],
         time_of_day_note="dusk",
+        atmosphere="Rain against the window; distant harbor horns.",
     )
 
 
@@ -54,20 +55,21 @@ def test_assemble_storyatom_shot_prompt_includes_blocking_and_camera() -> None:
         cast_names={"cast_1": "Lila Chen"},
         prop_names={"prop_1": "Brass compass"},
     )
-    # The prompt leads with the active hidden instruction, then the media style
-    # prefix, then the frame slice -- the "[hidden instruction]{media_style}
-    # {frame slice}" shape assemble_storyatom_shot_prompt documents. This used
-    # to assert the literal "cinematic still" from the retired N1F instruction;
-    # 321b2ae swapped that for the frame_handler lead and updated the classic
-    # assembler's tests but not this one.
-    assert text.startswith(frame_still_hidden_instruction())
-    assert "live action cinematic" in text
+    # Media style, then the still preset, then the frame slice.
+    assert text.startswith("live action cinematic")
+    assert frame_still_hidden_instruction() in text
+    assert text.index("live action cinematic") < text.index(frame_still_hidden_instruction())
     assert "Lila turns from the desk" in text
     assert "eye-level" in text
     assert "Lila Chen" in text
     assert "midground" in text
     assert "Brass compass" in text
     assert "dusk" in text
+    assert "Atmosphere: Rain against the window; distant harbor horns." in text
+    assert "Location: Pier office" in text
+    assert "rain-streaked window" not in text
+    # Wardrobe / look stay on the plate. Blocking is action only.
+    assert "olive coat" not in text
 
 
 def test_frame_packet_sheet_is_compact_and_structured() -> None:
@@ -78,5 +80,7 @@ def test_frame_packet_sheet_is_compact_and_structured() -> None:
     )
     assert "FRAME frame_beat_scene_1_01_evt_1" in sheet
     assert "ANGLE: eye-level" in sheet
+    assert "TOD: dusk" in sheet
+    assert "ATMOSPHERE: Rain against the window; distant harbor horns." in sheet
     assert "CAST Lila Chen" in sheet
     assert "PROP Brass compass" in sheet

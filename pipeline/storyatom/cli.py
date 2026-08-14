@@ -1,7 +1,8 @@
-"""Thin CLI for the story-atom execution spine.
+"""Thin CLI for the Story Atom execution spine.
 
-Runs one wire stage against a project directory, translates the sandbox into
-the strict graph-v5 checkpoint, and prints a JSON result::
+Runs one wire stage against a project directory and leaves Story Atom's
+``graph/project_graph*.json`` package as the authored graph. Morpheus render
+state is deliberately separate in ``graph/production_state.json``::
 
     py -3 -m pipeline.storyatom --project-dir <dir> --stage 1
     py -3 -m pipeline.storyatom --project-dir <dir> --stage 3 --package-wiki
@@ -14,7 +15,6 @@ import json
 import sys
 from pathlib import Path
 
-from pipeline.graph.v5.models import NarrativeGraphV5
 from pipeline.project_runtime_config import read_onboarding_config
 from pipeline.storyatom.adapter import (
     DEFAULT_TIMEOUT_SECONDS,
@@ -26,20 +26,10 @@ from pipeline.storyatom.adapter import (
     run_stage1,
     run_stage3,
     run_stage4,
+    run_stage_video,
     sandbox_root,
     storyatom_project_id,
 )
-from pipeline.storyatom.translate import (
-    translate_stage1,
-    translate_stage3,
-    translate_stage4,
-    write_graph,
-    write_spatial_degraded_report,
-)
-
-
-_WIRE_SCOPES = {"film", "comic", "trailer", "music_video"}
-_WIRE_FREEDOMS = {"strict", "balanced", "creative"}
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -48,7 +38,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         description="Run the vendored story-atom stages against one wire project",
     )
     parser.add_argument("--project-dir", required=True, type=Path)
-    parser.add_argument("--stage", required=True, type=int, choices=(1, 3, 4))
+    parser.add_argument("--stage", required=True, type=int, choices=(1, 3, 4, 5))
     parser.add_argument(
         "--engine",
         choices=("subprocess", "fixture"),
@@ -71,13 +61,6 @@ def _build_engine(args: argparse.Namespace) -> StoryAtomEngine:
     return SubprocessStoryAtomEngine(timeout_seconds=args.timeout)
 
 
-def _load_existing_graph(project_dir: Path) -> NarrativeGraphV5 | None:
-    graph_path = project_dir / "graph" / "narrative_graph.v5.json"
-    if not graph_path.is_file():
-        return None
-    return NarrativeGraphV5.model_validate_json(graph_path.read_text(encoding="utf-8"))
-
-
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     project_dir = args.project_dir.resolve()
@@ -88,9 +71,14 @@ def main(argv: list[str] | None = None) -> int:
         "engine": args.engine,
         "projectDir": str(project_dir),
     }
+    project_id = ""
+    usage_before: set[str] = set()
     try:
         config = read_onboarding_config(project_dir)
         project_id = storyatom_project_id(project_dir, config)
+        from pipeline.storyatom.observability import usage_call_identities
+
+        usage_before = usage_call_identities(project_dir, project_id=project_id)
         payload["projectId"] = project_id
         payload["sandboxDir"] = str(sandbox_root(project_dir) / project_id)
 
@@ -98,8 +86,10 @@ def main(argv: list[str] | None = None) -> int:
             result = run_stage1(project_dir, engine)
         elif args.stage == 3:
             result = run_stage3(project_dir, engine)
-        else:
+        elif args.stage == 4:
             result = run_stage4(project_dir, engine)
+        else:
+            result = run_stage_video(project_dir, engine)
         payload.update(
             {
                 "returncode": result.returncode,
@@ -113,45 +103,18 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
         sandbox_dir = result.sandbox_dir
-        existing = _load_existing_graph(project_dir)
-        if args.stage == 1:
-            scope = str(config.get("projectScope") or "film")
-            freedom = str(config.get("creativeFreedom") or "balanced")
-            graph = translate_stage1(
-                sandbox_dir,
-                project_name=str(config.get("projectName") or project_dir.name),
-                project_id=str(config.get("projectId") or project_dir.name),
-                scope=scope if scope in _WIRE_SCOPES else "film",
-                creative_freedom=freedom if freedom in _WIRE_FREEDOMS else "balanced",
-                media_style=str(config.get("mediaStyle") or ""),
-                media_style_prefix=str(config.get("mediaStylePrefix") or ""),
-                existing_graph=existing,
+        graph_candidates = [
+            sandbox_dir / "graph" / "project_graph.json",
+            *sorted((sandbox_dir / "graph").glob("project_graph.*.json")),
+        ]
+        graph_path = next((path for path in graph_candidates if path.is_file()), None)
+        if graph_path is None:
+            raise StoryAtomStageError(
+                f"Story Atom stage {args.stage} completed without a packaged project graph "
+                f"under {sandbox_dir / 'graph'}"
             )
-        elif args.stage == 3:
-            if existing is None:
-                raise StoryAtomStageError(
-                    "stage 3 translation requires the stage-1 graph checkpoint at "
-                    f"{project_dir / 'graph' / 'narrative_graph.v5.json'}"
-                )
-            graph = translate_stage3(sandbox_dir, existing)
-        else:
-            if existing is None:
-                raise StoryAtomStageError(
-                    "stage 4 translation requires the stage-3 graph checkpoint at "
-                    f"{project_dir / 'graph' / 'narrative_graph.v5.json'}"
-                )
-            graph = translate_stage4(sandbox_dir, existing)
-        graph_path = write_graph(project_dir, graph)
         payload["graphPath"] = str(graph_path)
-        payload["contentHash"] = graph.content_hash
-        if args.stage in {3, 4}:
-            payload["spatialDegradedReport"] = str(
-                write_spatial_degraded_report(
-                    project_dir,
-                    graph,
-                    failed_at=f"storyatom_stage{args.stage}",
-                )
-            )
+        payload["graphAuthority"] = "story_atom"
 
         if args.package_wiki:
             wiki_result = package_wiki(project_dir, engine)
@@ -167,6 +130,28 @@ def main(argv: list[str] | None = None) -> int:
         payload["error"] = str(exc)
         print(json.dumps(payload, indent=2), file=sys.stderr)
         return 2
+    finally:
+        # Native worker operations bypass EnsemblePipeline, so its historical
+        # Story Atom observability hook never runs. Harvest the cumulative
+        # usage file's invocation-local delta here on both success and failure:
+        # a provider charge must not disappear merely because the authored
+        # output contract rejected the call.
+        if project_id:
+            try:
+                from pipeline.storyatom.observability import harvest_storyatom_usage
+
+                harvest_storyatom_usage(
+                    project_dir,
+                    stage=f"stage{args.stage}",
+                    next_sequence=0,
+                    project_id=project_id,
+                    already_response_ids=usage_before,
+                )
+            except Exception as exc:  # noqa: BLE001, bare-except-ok - preserve result
+                print(
+                    f"warning: Story Atom usage harvest failed: {type(exc).__name__}: {exc}",
+                    file=sys.stderr,
+                )
 
 
 __all__ = ["main", "parse_args"]

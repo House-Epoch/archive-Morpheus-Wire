@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from web import admin_console_api
-from web.admin_console import api, auth, content, infra, members, news_posts, ops, postgrest, projects, state, trials
+from web.admin_console import api, auth, content, infra, members, news_posts, ops, postgrest, projects, rates, state, trials
 
 
 def test_admin_console_api_uses_admin_console_router() -> None:
@@ -47,6 +47,14 @@ def test_admin_console_import_registers_packaged_news_post_routes() -> None:
     assert ("/api/team/{team_id}/news-posts", frozenset({"POST"})) in routes
     assert ("/api/team/{team_id}/news-posts/{post_id}", frozenset({"PATCH"})) in routes
     assert ("/api/team/{team_id}/news-posts/{post_id}", frozenset({"DELETE"})) in routes
+
+
+def test_admin_console_import_registers_charge_rate_routes() -> None:
+    paths = {getattr(route, "path", "") for route in admin_console_api.router.routes}
+    assert "/api/team/{team_id}/admin/rates" in paths
+    assert "/api/team/{team_id}/admin/rates/{rate_id}/activate" in paths
+    assert "/api/team/{team_id}/admin/rates/floors" in paths
+    assert rates.list_charge_rates is not None
 
 
 def test_pipeline_report_download_resolves_owner_scoped_local_pdf(monkeypatch, tmp_path: Path) -> None:

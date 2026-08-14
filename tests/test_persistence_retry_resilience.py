@@ -407,6 +407,51 @@ def test_sync_tree_nonessential_upload_failure_warns_and_completes(
     assert warnings[0]["asset_kind"] == "frame_prompt"
 
 
+def test_sync_tree_empty_file_skipped_not_fatal(monkeypatch, tmp_path: Path) -> None:
+    """A 0-byte file (the normalized artifact for a binary source) is skipped.
+
+    _upload_storage_object refuses empty content, and before this skip the
+    ValueError aborted the whole tree sync — live 2026-07-28, an intake image
+    reference produced an empty source_files/.normalized/lyra_*.txt and
+    atom_outline died at 99%.
+    """
+    project_dir = tmp_path / "proj_f"
+    empty_norm = project_dir / "source_files" / ".normalized" / "lyra_8ac3371c.txt"
+    empty_norm.parent.mkdir(parents=True)
+    empty_norm.write_bytes(b"")
+    essential = project_dir / "creative_output" / "notes.json"
+    essential.parent.mkdir(parents=True)
+    essential.write_bytes(b'{"a": 1}')
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.method == "GET" and path.startswith("/rest/v1/morpheuswire_project_assets"):
+            return httpx.Response(200, json=[], request=request)
+        if request.method == "PUT" and path.startswith("/storage/v1/object/assets/"):
+            assert "normalized" not in path, "empty file must never reach storage"
+            return httpx.Response(200, json={"Key": "ok"}, request=request)
+        if request.method == "GET" and path.startswith("/storage/v1/object/info/"):
+            return httpx.Response(200, json={"metadata": {}}, request=request)
+        if request.method == "POST" and path.startswith("/rest/v1/morpheuswire_project_assets"):
+            return _asset_upsert_response(request)
+        raise AssertionError(f"unexpected request {request.method} {path}")
+
+    client = _sync_tree_client(monkeypatch, handler)
+    events = _capture_log_events(monkeypatch, "persistence.assets.core")
+
+    stats = asyncio.run(client.sync_project_tree(project_dir))
+    asyncio.run(client.aclose())
+
+    assert stats["synced"] == 1  # the essential file still landed
+    skips = [
+        fields
+        for name, fields in events
+        if name == "sync_project_tree_empty_file_skipped"
+    ]
+    assert len(skips) == 1
+    assert skips[0]["rel"] == "source_files/.normalized/lyra_8ac3371c.txt"
+
+
 def test_sync_tree_essential_upload_failure_still_raises(
     monkeypatch, tmp_path: Path
 ) -> None:

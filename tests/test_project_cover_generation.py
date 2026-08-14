@@ -10,12 +10,19 @@ from PIL import Image
 from pipeline import project_cover as project_cover_module
 from pipeline.project_cover import (
     MIN_VALID_SIZE,
+    PROJECT_COVER_REFERENCE_QUOTA,
     ProjectCoverContext,
     build_project_cover_context,
+    build_project_cover_summary,
     ensure_project_cover_art,
+    entities_edged_to_narrative,
     generate_project_cover_art,
+    load_storyatom_cover_narratives,
+    pick_cover_narrative,
     project_cover_entity_candidates,
+    project_cover_reference_image_paths,
     project_cover_generation_lock_path,
+    select_project_cover_entities,
 )
 import web.sidecar_app as server
 import web.gateway_app as web_gateway
@@ -518,7 +525,7 @@ def test_project_cover_generation_rejects_stale_payload_state_from_other_cast(tm
     assert meta["topEntities"][0]["stateTag"] == "ceremony"
 
 
-def test_project_cover_generation_drops_cast_identity_when_no_state_reference_exists(tmp_path: Path) -> None:
+def test_project_cover_generation_uses_cast_identity_when_no_state_reference_exists(tmp_path: Path) -> None:
     identity_path = tmp_path / "cast" / "composites" / "cast_mei_ref.png"
     identity_path.parent.mkdir(parents=True)
     identity_path.write_bytes(b"identity image")
@@ -538,7 +545,8 @@ def test_project_cover_generation_drops_cast_identity_when_no_state_reference_ex
     )
 
     def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
-        assert "--ref-images" not in cmd
+        assert "--ref-images" in cmd
+        assert str(identity_path) in cmd[cmd.index("--ref-images") + 1]
         out_path = Path(cmd[cmd.index("--out") + 1])
         Image.new("RGB", (1536, 2048), (20, 30, 40)).save(out_path, format="PNG")
         with out_path.open("ab") as handle:
@@ -567,9 +575,244 @@ def test_project_cover_generation_drops_cast_identity_when_no_state_reference_ex
     )
 
     meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
-    assert meta["referenceImagePaths"] == []
-    assert "imagePath" not in meta["topEntities"][0]
-    assert meta["topEntities"][0].get("imageKind") != "cast_state"
+    assert meta["referenceImagePaths"] == ["cast/composites/cast_mei_ref.png"]
+    assert meta["topEntities"][0]["imagePath"] == "cast/composites/cast_mei_ref.png"
+    assert meta["topEntities"][0]["imageKind"] == "cast_identity"
+
+
+def test_project_cover_v5_pre_frame_beats_select_generated_cast_reference(tmp_path: Path) -> None:
+    identity_path = tmp_path / "cast" / "composites" / "cast_mara_ref.png"
+    identity_path.parent.mkdir(parents=True)
+    identity_path.write_bytes(b"identity image")
+    (tmp_path / "graph").mkdir()
+    # Current projects mirror schema-v5 into narrative_graph.json as well as
+    # narrative_graph.v5.json; the cover loader must detect by schema, not name.
+    (tmp_path / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 5,
+                "cast": [{"cast_id": "cast_mara", "name": "Mara"}],
+                "locations": [{"location_id": "loc_pier", "name": "Pier"}],
+                "props": [],
+                "scenes": [{"scene_id": "scene_1"}],
+                "beats": [
+                    {
+                        "beat_id": "beat_1",
+                        "scene_id": "scene_1",
+                        "location_id": "loc_pier",
+                        "performance": [{"cast_id": "cast_mara", "note": "holds the line"}],
+                        "cast_states": [{"entity_id": "cast_mara", "state_id": "base"}],
+                    },
+                    {
+                        "beat_id": "beat_2",
+                        "scene_id": "scene_1",
+                        "location_id": "loc_pier",
+                        "cast_states": [{"entity_id": "cast_mara", "state_id": "base"}],
+                    },
+                ],
+                "frames": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    candidates = project_cover_entity_candidates(tmp_path)
+    mara = next(item for item in candidates if item["entityId"] == "cast_mara")
+
+    assert mara["frameCount"] == 2
+    assert mara["imagePath"] == "cast/composites/cast_mara_ref.png"
+    assert mara["imageKind"] == "cast_identity"
+
+
+def test_project_cover_v5_pre_beat_entity_rung_selects_generated_cast_reference(
+    tmp_path: Path,
+) -> None:
+    identity_path = tmp_path / "cast" / "composites" / "cast_mara_ref.png"
+    identity_path.parent.mkdir(parents=True)
+    identity_path.write_bytes(b"identity image")
+    (tmp_path / "graph").mkdir()
+    (tmp_path / "graph" / "narrative_graph.v5.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 5,
+                "cast": [{"cast_id": "cast_mara", "name": "Mara", "tier": "key"}],
+                "locations": [],
+                "props": [],
+                "scenes": [],
+                "beats": [],
+                "frames": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    candidates = project_cover_entity_candidates(tmp_path)
+
+    assert candidates == [
+        {
+            "entityType": "cast",
+            "entityId": "cast_mara",
+            "name": "Mara",
+            "description": "",
+            "frameCount": 1,
+            "imagePath": "cast/composites/cast_mara_ref.png",
+            "imageKind": "cast_identity",
+            "ageTag": "default",
+        }
+    ]
+
+
+def test_project_cover_reference_paths_include_uploaded_v5_entity_images(
+    tmp_path: Path,
+) -> None:
+    location_path = tmp_path / "uploads" / "location-pier.png"
+    prop_path = tmp_path / "uploads" / "prop-locket.png"
+    location_path.parent.mkdir(parents=True)
+    location_path.write_bytes(b"location image")
+    prop_path.write_bytes(b"prop image")
+    (tmp_path / "graph").mkdir()
+    (tmp_path / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 5,
+                "cast": [],
+                "locations": [
+                    {
+                        "location_id": "loc_pier",
+                        "name": "Pier",
+                        "uploaded_base_identity": "uploads/location-pier.png",
+                    }
+                ],
+                "props": [
+                    {
+                        "prop_id": "prop_locket",
+                        "name": "Locket",
+                        "uploaded_base_identity": "uploads/prop-locket.png",
+                    }
+                ],
+                "frames": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    paths = project_cover_reference_image_paths(
+        tmp_path,
+        [
+            {
+                "entityType": "location",
+                "entityId": "loc_pier",
+                "imagePath": "missing/location.png",
+            },
+            {
+                "entityType": "prop",
+                "entityId": "prop_locket",
+                "imagePath": "missing/prop.png",
+            },
+        ],
+    )
+
+    assert paths == [str(location_path), str(prop_path)]
+
+
+def test_generated_cover_refreshes_when_cast_reference_arrives(tmp_path: Path) -> None:
+    cover_path = tmp_path / "reports" / "project_cover.png"
+    cover_path.parent.mkdir(parents=True)
+    cover_path.write_bytes(b"old" * MIN_VALID_SIZE)
+    (tmp_path / "reports" / "project_cover_meta.json").write_text(
+        json.dumps(
+            {
+                "generationStatus": "generated",
+                "model": "google/nano-banana-2",
+                "referenceImagePaths": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    identity_path = tmp_path / "cast" / "composites" / "cast_mei_ref.png"
+    identity_path.parent.mkdir(parents=True)
+    identity_path.write_bytes(b"identity image")
+    (tmp_path / "graph").mkdir()
+    (tmp_path / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "frames": {
+                    "f_001": {"cast_visible": [{"cast_id": "cast_mei"}]}
+                },
+                "cast": {
+                    "cast_mei": {
+                        "display_name": "Mei",
+                        "composite_path": "cast/composites/cast_mei_ref.png",
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    calls: list[list[str]] = []
+
+    def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        calls.append(cmd)
+        assert str(identity_path) in cmd[cmd.index("--ref-images") + 1]
+        out_path = Path(cmd[cmd.index("--out") + 1])
+        Image.new("RGB", (1536, 2048), (20, 30, 40)).save(out_path, format="PNG")
+        with out_path.open("ab") as handle:
+            handle.write(b"\0" * MIN_VALID_SIZE)
+        return subprocess.CompletedProcess(cmd, returncode=0, stdout="ok", stderr="")
+
+    payload = {
+        "projectName": "Reference Refresh",
+        "summary": "Mei holds the signal.",
+        "topEntities": [
+            {
+                "name": "Mei",
+                "entityType": "cast",
+                "entityId": "cast_mei",
+                "frameCount": 1,
+                "imagePath": "cast/composites/cast_mei_ref.png",
+            }
+        ],
+    }
+    generate_project_cover_art(
+        tmp_path,
+        dry_run=False,
+        force_reference_refresh=True,
+        context=_cover_context(tmp_path, fake_stream_subprocess, summary=payload),
+    )
+
+    meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+    assert len(calls) == 1
+    assert meta["referenceImagePaths"] == ["cast/composites/cast_mei_ref.png"]
+
+
+def test_generated_with_warning_cover_is_also_reference_refreshable(tmp_path: Path) -> None:
+    cover_path = tmp_path / "reports" / "project_cover.png"
+    cover_path.parent.mkdir(parents=True)
+    cover_path.write_bytes(b"old" * MIN_VALID_SIZE)
+    (tmp_path / "reports" / "project_cover_meta.json").write_text(
+        json.dumps(
+            {
+                "generationStatus": "generated_with_warning",
+                "referenceImagePaths": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    identity_path = tmp_path / "cast" / "composites" / "cast_mei_ref.png"
+    identity_path.parent.mkdir(parents=True)
+    identity_path.write_bytes(b"identity image")
+    (tmp_path / "graph").mkdir()
+    (tmp_path / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "frames": {"f_001": {"cast_visible": [{"cast_id": "cast_mei"}]}},
+                "cast": {"cast_mei": {"display_name": "Mei"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert project_cover_module.project_cover_needs_reference_refresh(tmp_path)
 
 
 def test_project_cover_entity_candidates_read_frame_state_key_for_cast_variants(tmp_path: Path) -> None:
@@ -908,3 +1151,337 @@ def test_workspace_counts_cloud_prompt_artifacts_after_phase_three(tmp_path: Pat
     assert stats["frameCount"] == 2
     assert stats["imagePromptCount"] == 2
     assert stats["videoPromptCount"] == 2
+
+
+# ── reference-image selection ────────────────────────────────────────
+#
+# The poster used to take `candidates[:3]` BEFORE checking whether any of
+# those three had artwork on disk, and picked cast plates with an unseeded
+# `random.choice` that ran twice per cover. Three failures fell out of that:
+# slots went to entities that could never fill them, the plate recorded in the
+# summary was not the plate sent to the model, and "prefer most-frame-appearing
+# cast states" — which the prompt promises in so many words — was untrue.
+
+
+def _cover_project(tmp_path: Path, graph: dict) -> Path:
+    (tmp_path / "graph").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "graph" / "narrative_graph.v5.json").write_text(
+        json.dumps({"schema_version": 5, **graph}), encoding="utf-8"
+    )
+    return tmp_path
+
+
+def _touch(project_dir: Path, rel: str) -> None:
+    path = project_dir / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"reference image bytes")
+
+
+def _cast_with_states(cast_id: str, *state_ids: str) -> dict:
+    return {
+        "cast_id": cast_id,
+        "name": cast_id.replace("cast_", "").title(),
+        "identity": {},
+        "states": [
+            {
+                "state_id": state_id,
+                "reference_artifact_ids": [f"cast/variants/{cast_id}_{state_id}.png"],
+            }
+            for state_id in state_ids
+        ],
+    }
+
+
+def test_cover_candidates_skip_entities_with_no_artwork(tmp_path: Path) -> None:
+    project = _cover_project(
+        tmp_path,
+        {
+            "cast": [_cast_with_states("cast_ada", "storm")],
+            # Two locations outrank the cast on frame count and neither has
+            # rendered. They used to claim two of the three slots and then drop
+            # out, shipping a one-reference cover.
+            "locations": [{"location_id": "loc_dock"}, {"location_id": "loc_hall"}],
+            "props": [{"prop_id": "prop_lantern"}],
+            "frames": [
+                {
+                    "frame_id": f"f{index}",
+                    "location_id": "loc_dock" if index <= 6 else "loc_hall",
+                    "visible_entity_ids": ["cast_ada", "prop_lantern"],
+                    "bound_states": [{"entity_id": "cast_ada", "state_id": "storm"}],
+                }
+                for index in range(1, 11)
+            ],
+        },
+    )
+    _touch(project, "cast/variants/cast_ada_storm.png")
+    _touch(project, "props/generated/prop_lantern.png")
+
+    candidates = project_cover_entity_candidates(project)
+
+    assert [item["entityId"] for item in candidates] == ["cast_ada", "prop_lantern"]
+    assert all(item["imagePath"] for item in candidates)
+
+
+def test_cover_selection_honours_the_per_kind_quota(tmp_path: Path) -> None:
+    cast = [_cast_with_states(f"cast_{n}", "storm") for n in range(7)]
+    project = _cover_project(
+        tmp_path,
+        {
+            "cast": cast,
+            "locations": [{"location_id": f"loc_{n}"} for n in range(3)],
+            "props": [{"prop_id": f"prop_{n}"} for n in range(3)],
+            "frames": [
+                {
+                    "frame_id": f"f{n}",
+                    "location_id": f"loc_{n % 3}",
+                    "visible_entity_ids": [f"cast_{n % 7}", f"prop_{n % 3}"],
+                    "bound_states": [
+                        {"entity_id": f"cast_{n % 7}", "state_id": "storm"}
+                    ],
+                }
+                for n in range(21)
+            ],
+        },
+    )
+    for n in range(7):
+        _touch(project, f"cast/variants/cast_{n}_storm.png")
+    for n in range(3):
+        _touch(project, f"locations/primary/loc_{n}.png")
+        _touch(project, f"props/generated/prop_{n}.png")
+
+    selected = select_project_cover_entities(project_cover_entity_candidates(project))
+
+    kinds = [item["entityType"] for item in selected]
+    assert kinds.count("cast") == PROJECT_COVER_REFERENCE_QUOTA["cast"] == 5
+    assert kinds.count("location") == PROJECT_COVER_REFERENCE_QUOTA["location"] == 2
+    assert kinds.count("prop") == PROJECT_COVER_REFERENCE_QUOTA["prop"] == 2
+    # One image per cast member — never two plates of the same character.
+    cast_ids = [item["entityId"] for item in selected if item["entityType"] == "cast"]
+    assert len(cast_ids) == len(set(cast_ids))
+    assert len(project_cover_reference_image_paths(project, selected)) == 9
+
+
+def _weighted_state_project(tmp_path: Path) -> Path:
+    project = _cover_project(
+        tmp_path,
+        {
+            "cast": [_cast_with_states("cast_ada", "calm", "storm", "ruined")],
+            "locations": [],
+            "props": [],
+            "frames": [
+                {
+                    "frame_id": f"f{index}",
+                    "visible_entity_ids": ["cast_ada"],
+                    "bound_states": [
+                        {
+                            "entity_id": "cast_ada",
+                            # storm 5 frames, calm 2, ruined 0.
+                            "state_id": "calm" if index <= 2 else "storm",
+                        }
+                    ],
+                }
+                for index in range(1, 8)
+            ],
+        },
+    )
+    for state_id in ("calm", "storm", "ruined"):
+        _touch(project, f"cast/variants/cast_ada_{state_id}.png")
+    return project
+
+
+def test_cover_picks_the_most_frame_appearing_cast_state(tmp_path: Path) -> None:
+    # The poster prompt tells the model to "prefer most-frame-appearing cast
+    # states". Selection was a uniform random draw, so it did not.
+    project = _weighted_state_project(tmp_path)
+
+    candidate = project_cover_entity_candidates(project)[0]
+
+    assert candidate["stateTag"] == "storm"
+    assert candidate["imagePath"] == "cast/variants/cast_ada_storm.png"
+
+
+def _write_sa_sandbox(project: Path, nodes: list[dict]) -> None:
+    graph_dir = project / "story_atom" / "run1" / "graph"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    (graph_dir / "project_graph.json").write_text(
+        json.dumps({"nodes": nodes}), encoding="utf-8"
+    )
+
+
+def test_cover_edges_use_principals_and_belongs_to_not_coord_ranges() -> None:
+    sa = {
+        "nodes": [
+            {
+                "cid": "nar_the_kept_city",
+                "title": "the kept city",
+                "spine": "The book exists from the first page and is not opened until the last quarter.",
+                "events": [[8, 12], [14, 20]],
+                "principals": ["cast_lana"],
+            },
+            {
+                "cid": "ke_clip_taken",
+                "narratives": ["nar_the_kept_city"],
+                "edges": [{"to": "nar_the_kept_city", "type": "belongs_to"}],
+            },
+            {
+                "cid": "cfl_the_clip",
+                "between": ["cast_lana", "cast_greycoat"],
+                "over": "prop_clip",
+                "edges": [{"to": "nar_the_kept_city", "type": "belongs_to"}],
+            },
+            {
+                "cid": "chr_unrelated",
+                "participants": ["cast_extra", "loc_elsewhere"],
+            },
+        ]
+    }
+
+    edged = entities_edged_to_narrative(sa, "nar_the_kept_city")
+
+    assert "cast_lana" in edged
+    assert "cast_greycoat" in edged
+    assert "prop_clip" in edged
+    assert "cast_extra" not in edged
+    assert "loc_elsewhere" not in edged
+
+
+def test_cover_pick_skips_narratives_with_no_edges() -> None:
+    chosen = pick_cover_narrative(
+        [
+            {"id": "nar_empty", "entity_ids": []},
+            {"id": "nar_kept", "entity_ids": ["cast_lana"]},
+        ],
+        rng=__import__("random").Random(0),
+    )
+    assert chosen is not None
+    assert chosen["id"] == "nar_kept"
+
+
+def test_cover_summary_uses_a_random_narrative_and_its_edged_plates(
+    tmp_path: Path,
+) -> None:
+    project = _cover_project(
+        tmp_path,
+        {
+            "cast": [
+                _cast_with_states("cast_lana", "adult"),
+                _cast_with_states("cast_extra", "idle"),
+            ],
+            "locations": [{"location_id": "loc_city_night_market"}],
+            "props": [{"prop_id": "prop_clip"}],
+        },
+    )
+    _write_sa_sandbox(
+        project,
+        [
+            {
+                "cid": "nar_the_kept_city",
+                "title": "the kept city",
+                "spine": "A child loses the clip; the adult claims the city.",
+                "principals": ["cast_lana"],
+                "events": [[8, 12]],
+            },
+            {
+                "cid": "cfl_the_clip",
+                "between": ["cast_lana", "loc_city_night_market"],
+                "over": "prop_clip",
+                "edges": [{"to": "nar_the_kept_city", "type": "belongs_to"}],
+            },
+        ],
+    )
+    _touch(project, "cast/variants/cast_lana_adult.png")
+    _touch(project, "cast/variants/cast_extra_idle.png")
+    _touch(project, "locations/primary/loc_city_night_market.png")
+    _touch(project, "props/generated/prop_clip.png")
+    (project / "project_manifest.json").write_text(
+        json.dumps({"projectName": "Lana Two Ages Crowd"}), encoding="utf-8"
+    )
+    (project / "source_files").mkdir(exist_ok=True)
+    (project / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"mediaStyle": "new_digital_anime"}), encoding="utf-8"
+    )
+
+    loaded = load_storyatom_cover_narratives(project)
+    assert loaded and loaded[0]["id"] == "nar_the_kept_city"
+    summary = build_project_cover_summary(project, log_warn=lambda *_: None, use_llm=False)
+
+    assert summary["narrativeId"] == "nar_the_kept_city"
+    assert summary["narrativeTitle"] == "the kept city"
+    assert summary["summary"] == "A child loses the clip; the adult claims the city."
+    shipped = {item["entityId"] for item in summary["topEntities"]}
+    assert "cast_lana" in shipped
+    assert "loc_city_night_market" in shipped
+    assert "prop_clip" in shipped
+    assert "cast_extra" not in shipped
+
+
+def test_cover_generation_prompt_is_sa_spine_plus_preset(tmp_path: Path) -> None:
+    spine = "The book exists from the first page and is not opened until the last quarter."
+    project = _cover_project(
+        tmp_path,
+        {"cast": [_cast_with_states("cast_lana", "adult")], "locations": [], "props": []},
+    )
+    _write_sa_sandbox(
+        project,
+        [
+            {
+                "cid": "nar_the_ledger",
+                "title": "the ledger",
+                "spine": spine,
+                "principals": ["cast_lana"],
+            }
+        ],
+    )
+    _touch(project, "cast/variants/cast_lana_adult.png")
+    (project / "project_manifest.json").write_text(
+        json.dumps({"projectName": "The Ledger"}), encoding="utf-8"
+    )
+    (project / "source_files").mkdir(exist_ok=True)
+    (project / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"mediaStyle": "new_digital_anime"}), encoding="utf-8"
+    )
+    seen: list[str] = []
+
+    def fake_stream(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        seen.append(cmd[cmd.index("--prompt") + 1])
+        out = Path(cmd[cmd.index("--out") + 1])
+        out.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (32, 48), (10, 10, 10)).save(out)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    generate_project_cover_art(
+        project,
+        dry_run=False,
+        context=_cover_context(
+            project,
+            fake_stream,
+            summary_builder=lambda path: build_project_cover_summary(
+                path, log_warn=lambda *_: None, use_llm=False
+            ),
+        ),
+        force_regenerate=True,
+    )
+
+    assert seen, "cover did not send a prompt"
+    prompt = seen[0]
+    assert spine in prompt
+    assert "Narrative thread: the ledger" in prompt
+    assert "movie poster like composition" in prompt
+    assert "cast_lana" in prompt or "Lana" in prompt
+
+
+def test_cover_records_the_reference_it_actually_sends(tmp_path: Path) -> None:
+    # Two independent random draws — one while ranking, one while collecting
+    # paths — meant project_cover_summary.md named a plate the model never saw.
+    project = _weighted_state_project(tmp_path)
+
+    for _ in range(5):
+        selected = select_project_cover_entities(
+            project_cover_entity_candidates(project)
+        )
+        recorded = [item["imagePath"] for item in selected]
+        sent = [
+            Path(path).relative_to(project).as_posix()
+            for path in project_cover_reference_image_paths(project, selected)
+        ]
+        assert recorded == sent == ["cast/variants/cast_ada_storm.png"]

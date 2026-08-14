@@ -11,7 +11,10 @@
     {
       "name": "gateway",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["-m", "web.gateway"],
+      "runtimeArgs": [
+        "-m", "uvicorn", "web.gateway_app:app",
+        "--host", "127.0.0.1", "--port", "3000"
+      ],
       "port": 3000
     }
   ]

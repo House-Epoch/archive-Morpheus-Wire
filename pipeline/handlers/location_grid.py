@@ -240,7 +240,7 @@ def slim_location_base_prompt(
     if world_lock_snip:
         bits.append(world_lock_snip[:220])
     bits.append(
-        "Photoreal empty set only. Materials and domain from text; "
+        "Finished empty set only. Materials and domain from text; "
         "spatial placement from the attached 3D skeleton when present."
     )
     return ". ".join(b for b in bits if b)
@@ -1996,7 +1996,7 @@ def build_spectrum_grid_prompt(
         if orbit_skel:
             skeleton_note = (
                 "IMAGE-TO-IMAGE: upgrade the attached 3x3 SOLID-LIT ORBIT SKELETON into "
-                "photoreal production design. The skeleton shows nine DIRECTION-FACING "
+                "finished production design in the selected media style. The skeleton shows nine DIRECTION-FACING "
                 "massing views (NW/N/NE · W/top/E · SW/S/SE) of the SAME location — "
                 "it is the SPATIAL AUTHORITY for architecture, buildings, furniture "
                 "masses, and landmark placement. The FINAL sheet is a SHOT SPECTRUM "
@@ -2010,7 +2010,7 @@ def build_spectrum_grid_prompt(
         else:
             skeleton_note = (
                 "IMAGE-TO-IMAGE: upgrade the attached 3x3 SOLID-LIT SKELETON into "
-                "photoreal production design. The skeleton is the SPATIAL AUTHORITY — "
+                "finished production design in the selected media style. The skeleton is the SPATIAL AUTHORITY — "
                 "copy furniture positions, wall spans, landmark placement, and each "
                 "cell's orbiting camera facing + scale/height. Text only supplies "
                 "materials and domain."
@@ -2074,7 +2074,7 @@ def build_spectrum_grid_prompt(
             f"Location definition (TEXT FORM — obey for every cell): {text_form}"
         ),
         "",
-        f"Photoreal production design of: {base_prompt}",
+        f"Finished production design in the selected media style: {base_prompt}",
         _SPECTRUM_CONTINUITY_RULE,
         _ORBIT_ANGLE_RULE,
         "",
@@ -2106,11 +2106,11 @@ def build_spectrum_grid_prompt(
             "shot-key corner labels, yellow landmark labels, and a bottom text strip "
             "defining the location. Match the spatial layout, furniture massing, "
             "landmark positions, and camera facing of each cell — the skeleton defines "
-            "geometry and angle; you upgrade materials to photoreal live-action with "
+            "geometry and angle; you upgrade materials using the selected media style with "
             "FULL set-dressing density. "
             "CRITICAL — RETURN a 3x3 grid that PRESERVES the skeleton structure: "
             "same nine cells, same positions, same bold separators, same rotating "
-            "facings. Re-render only photographic content INSIDE each cell. The result "
+            "facings. Re-render only image content INSIDE each cell. The result "
             "is mechanically cut along those separators, so no landmark may cross a "
             "cell boundary. Do not paint yellow glyphs or the "
             "bottom text strip into final art."
@@ -2478,32 +2478,109 @@ def panels_from_cardinal_views(cardinal_views: dict | None) -> list[PanelDesc] |
     return panels
 
 
+def _guide_layout(guide_path: Path | None) -> tuple[int, int, int]:
+    """Pixel size and gutter width of the written ``grid_guide.png``."""
+    if guide_path is not None and guide_path.is_file():
+        try:
+            with Image.open(guide_path) as img:
+                rgb = img.convert("RGB")
+                width, height = rgb.size
+                pixels = rgb.load()
+                line_px = _GRID_GUIDE_LINE_PX
+                run = 0
+                seen_field = False
+                for x in range(width):
+                    dark = pixels[x, 0][0] < 32 and pixels[x, 0][1] < 32 and pixels[x, 0][2] < 32
+                    if dark:
+                        if seen_field:
+                            run += 1
+                    elif run:
+                        line_px = max(1, run)
+                        break
+                    else:
+                        seen_field = True
+                return width, height, line_px
+        except Exception:  # noqa: BLE001 - fall back to the canonical guide
+            pass
+    return _GRID_GUIDE_W, _GRID_GUIDE_H, _GRID_GUIDE_LINE_PX
+
+
+def _cell_boxes_from_guide(
+    guide_path: Path | None,
+    target_w: int,
+    target_h: int,
+) -> list[tuple[int, int, int, int, int, int]]:
+    """Scale the created guide's 3×2 boxes onto the generated sheet."""
+    guide_w, guide_h, line_px = _guide_layout(guide_path)
+    source = equal_grid_cell_boxes(
+        guide_w,
+        guide_h,
+        cols=_GRID_GUIDE_COLS,
+        rows=_GRID_GUIDE_ROWS,
+        line_px=line_px,
+    )
+    scale_x = target_w / float(guide_w)
+    scale_y = target_h / float(guide_h)
+    boxes: list[tuple[int, int, int, int, int, int]] = []
+    for col, row, left, top, right, bottom in source:
+        boxes.append(
+            (
+                col,
+                row,
+                max(0, min(target_w, int(round(left * scale_x)))),
+                max(0, min(target_h, int(round(top * scale_y)))),
+                max(0, min(target_w, int(round(right * scale_x)))),
+                max(0, min(target_h, int(round(bottom * scale_y)))),
+            )
+        )
+    return boxes
+
+
 def extract_equal_2x3_location_variants(
     grid_path: Path,
     location_id: str,
     *,
     line_px: int = _GRID_GUIDE_LINE_PX,
     grid_role: str = "",
+    cell_keys: list[str] | tuple[str, ...] | None = None,
+    guide_path: Path | None = None,
 ) -> dict[str, dict[str, str]]:
     """Split a 21:9 / 2×3 even-celled tour grid (northstar product path).
 
-    Cell keys are Story Atom six-dir slices: NW/N/NE / SW/S/SE (row-major).
-    Geometry matches ``ensure_location_grid_guide`` (3 cols × 2 rows).
+    Cell keys default to Story Atom six-dir slices: NW/N/NE / SW/S/SE
+    (row-major). Pass ``cell_keys`` (rad_000… / orb_000…) to cut the same
+    geometry onto degree-view names.
+    Cell boxes come from the created ``grid_guide.png`` (same gutters the
+    model was told not to move), scaled onto the generated sheet.
     """
     variants_dir, contact_dir = _location_grid_project_layout(grid_path)
     variants_dir.mkdir(parents=True, exist_ok=True)
-    key_by_pos = {
-        (spec.column, spec.row): spec.key for spec in SPATIAL_TOUR_SPECS
-    }
+    if cell_keys:
+        key_by_pos = {
+            (spec.column, spec.row): str(key)
+            for spec, key in zip(SPATIAL_TOUR_SPECS, cell_keys)
+            if str(key).strip()
+        }
+    else:
+        key_by_pos = {
+            (spec.column, spec.row): spec.key for spec in SPATIAL_TOUR_SPECS
+        }
     role = str(grid_role or "").strip().lower()
     key_prefix = "exterior_" if role == "exterior" else ""
     out: dict[str, dict[str, str]] = {}
+    resolved_guide = guide_path
+    if resolved_guide is None:
+        candidate = grid_path.parent / Path(location_grid_guide_path()).name
+        if candidate.is_file():
+            resolved_guide = candidate
     with Image.open(grid_path) as grid:
         width, height = grid.size
-        scaled_line = max(1, round(line_px * (width / float(_GRID_GUIDE_W))))
-        boxes = equal_grid_cell_boxes(
-            width, height, cols=3, rows=2, line_px=scaled_line
-        )
+        boxes = _cell_boxes_from_guide(resolved_guide, width, height)
+        if not boxes:
+            scaled_line = max(1, round(line_px * (width / float(_GRID_GUIDE_W))))
+            boxes = equal_grid_cell_boxes(
+                width, height, cols=3, rows=2, line_px=scaled_line
+            )
         for col, row, left, top, right, bottom in boxes:
             base_key = key_by_pos.get((col, row))
             if not base_key:
@@ -2663,7 +2740,7 @@ def build_spatial_tour_grid_prompt(
         "view right must match what is seen in east identity, southern view left "
         "must also match eastern identity.] "
         "If a white grid-guide or previs grid is attached, preserve its 21:9 2x3 "
-        "even cell layout exactly; only generate photographic content inside the "
+        "even cell layout exactly; only generate image content inside the "
         "cells. Empty of people."
     )
 
@@ -2705,14 +2782,51 @@ def build_spatial_bypass_grid_prompt(
         "[bottom right: get southeast view, wide angle]"
     )
     # Verbatim continuity / topology mandates from Morpheuswire.io.md.
-    mandates = (
-        "[Mandates: never label cells, never change grid guidelines or move them, "
-        "only generate inside the grid cells, the environment must share lighting "
-        "sources and shadows consistently through the environment, the purpose of "
-        "this image is to craft a topology guide for all areas of this environment "
-        "for study and reference. This is a single image in a single state of time "
-        "at the same location.]"
-    )
+    degree_cells = seed.get("degree_cells") if isinstance(seed.get("degree_cells"), list) else []
+    if degree_cells:
+        mandates = (
+            "[Mandates: segment the six cells with the existing grid guidelines, "
+            "paint a small corner label on each cell using its degree key "
+            "(rad_000 / orb_000 …), never change grid guidelines or move them, "
+            "only generate inside the grid cells, the environment must share lighting "
+            "sources and shadows consistently through the environment, the purpose of "
+            "this image is to craft a topology guide for all areas of this environment "
+            "for study and reference. This is a single image in a single state of time "
+            "at the same location.]"
+        )
+    else:
+        mandates = (
+            "[Mandates: never label cells, never change grid guidelines or move them, "
+            "only generate inside the grid cells, the environment must share lighting "
+            "sources and shadows consistently through the environment, the purpose of "
+            "this image is to craft a topology guide for all areas of this environment "
+            "for study and reference. This is a single image in a single state of time "
+            "at the same location.]"
+        )
+    if degree_cells:
+        cell_bits: list[str] = []
+        slots = (
+            "top left",
+            "top middle",
+            "top right",
+            "bottom left",
+            "bottom center",
+            "bottom right",
+        )
+        for index, item in enumerate(degree_cells[:6]):
+            if not isinstance(item, dict):
+                continue
+            key = str(item.get("key") or "").strip()
+            prose = str(item.get("prose") or "").strip()
+            slot = slots[index]
+            label = key.replace("_", " ")
+            cell_bits.append(
+                f"[{slot} image cell: {label}"
+                + (f" — {prose}" if prose else "")
+                + "]"
+            )
+        if cell_bits:
+            cells = ", ".join(cell_bits)
     seed_view = str(
         seed.get(view_kind)
         or seed.get(f"{view_kind}_description")
@@ -2735,7 +2849,7 @@ def build_spatial_bypass_grid_prompt(
         f"{mandates} "
         "If a white grid-guide image is attached, it is the FIXED layout template: "
         "preserve its 21:9 aspect and even 2x3 (3 columns × 2 rows) cell positions "
-        "exactly; only generate photographic content inside the cells. Empty of people."
+        "exactly; only generate image content inside the cells. Empty of people."
     )
 
 
@@ -2838,14 +2952,14 @@ def build_grid_prompt(
             "carrying a small N/E/W/S corner label. Yellow labels name landmarks "
             "(workstations, tables, racks, doors, windows). Match the spatial layout, "
             "wall-to-wall relationships, furniture massing, and landmark positions of "
-            "each cell — the skeleton defines geometry; you upgrade materials to "
-            "photoreal live-action production design with FULL set-dressing density "
+            "each cell — the skeleton defines geometry; you upgrade materials using "
+            "the selected media style with FULL set-dressing density "
             "(surfaces, props, lighting, materials). Do not invent a different room "
             "layout. Do not simplify away labeled structures. "
             "CRITICAL — you MUST RETURN a 2x2 grid that PRESERVES the skeleton's "
             "exact structure: the same four cells in the same positions, the same "
             "BOLD separator bars between and around the cells at the same locations, "
-            "and the same N/E/W/S corner labels. Re-render only the photographic "
+            "and the same N/E/W/S corner labels. Re-render only the image "
             "content INSIDE each cell. The returned grid is mechanically cut along "
             "those separator bars, so no subject or landmark may cross a boundary. "
             "Do not paint the yellow label glyphs into "
@@ -3015,9 +3129,21 @@ class LocationGridHandler(BaseHandler):
         #   * spatial off → location base still, then locations/grid_guide.png
         #     (4K 16:9 white + 2px equal 3×3 lines) — plan image_input order
         condition_paths: list[Path] = []
-        base_image = Path(inp.base_image) if getattr(inp, "base_image", None) else None
-        if base_image is not None and base_image.is_file() and base_image not in condition_paths:
+        if getattr(inp, "base_image", None) is not None:
+            base_image = Path(inp.base_image)
+            if not base_image.is_file():
+                return LocationGridOutput(
+                    success=False,
+                    location_id=inp.location_id,
+                    error=(
+                        "missing location parent still; refused to generate a "
+                        "tour from prose alone"
+                    ),
+                    elapsed_s=time.monotonic() - t0,
+                )
             condition_paths.append(base_image)
+        else:
+            base_image = None
         if spatial_previs and rough_grid_path is not None and rough_grid_path.exists():
             condition_paths.append(Path(rough_grid_path))
         guide_path: Path | None = None
@@ -3040,7 +3166,19 @@ class LocationGridHandler(BaseHandler):
                         [p.name for p in condition_paths],
                         spatial_previs,
                     )
-            except Exception as exc:  # noqa: BLE001 — conditioning is additive
+            except Exception as exc:  # noqa: BLE001 — parent still is required
+                if base_image is not None:
+                    logger.warning(
+                        "location parent still upload failed for %s — refusing prose tour",
+                        inp.location_id,
+                        exc_info=True,
+                    )
+                    return LocationGridOutput(
+                        success=False,
+                        location_id=inp.location_id,
+                        error=f"location parent still upload failed: {exc}",
+                        elapsed_s=time.monotonic() - t0,
+                    )
                 logger.warning(
                     "location grid conditioning upload skipped for %s: %s",
                     inp.location_id, exc,
@@ -3149,10 +3287,21 @@ class LocationGridHandler(BaseHandler):
         # Northstar: product grids are 21:9 / 2×3 even cells (grid_guide gutters).
         # Spatial-on may use the same even 2×3 layout after the model returns.
         if grid_mode == SPATIAL_TOUR_2X3:
+            degree_keys = [
+                str(item.get("key") or "").strip()
+                for item in (
+                    (location_seed or {}).get("degree_cells")
+                    if isinstance((location_seed or {}).get("degree_cells"), list)
+                    else []
+                )
+                if isinstance(item, dict) and str(item.get("key") or "").strip()
+            ]
             variants = extract_equal_2x3_location_variants(
                 output_path,
                 inp.location_id,
                 grid_role=grid_role,
+                cell_keys=degree_keys or None,
+                guide_path=guide_path,
             )
         elif not spatial_previs:
             # Legacy spectrum path only when env forces shot_spectrum_3x3.

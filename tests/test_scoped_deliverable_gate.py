@@ -35,6 +35,18 @@ RENDERED_PAGE = {
     "media_artifact_id": "comic/pages/page_scene_1_01.png",
 }
 
+# The same page before phase 6 draws it. A comic-only graph cannot reach the
+# timeline gate without one: `pages` authors PageNodes at stage 3 and phase 5
+# wires their panels on, and that is the fact the phase-5 gate now asserts (a
+# comic renders no frame images, so the old frame-stamp question had no answer
+# it could give). A comic fixture with no pages at all describes a state the
+# scope cannot be in.
+AUTHORED_PAGE = {
+    **RENDERED_PAGE,
+    "render_status": "pending",
+    "media_artifact_id": "",
+}
+
 
 def _rendered_graph(scope: str, *, complete_clips: tuple[str, ...]) -> dict[str, Any]:
     """A graph past the timeline gate: everything rendered except most clips."""
@@ -216,6 +228,9 @@ def test_comic_only_mix_is_unchanged_by_the_trailer_narrowing(tmp_path: Path) ->
     # gated even though clips stay pending forever.
     root = _workspace(tmp_path, scopes=["comic"], cut=None)
     graph = _rendered_graph("comic", complete_clips=())
+    # Authored but undrawn: phase 5 is closed (the panels are wired), phase 6
+    # is not (no page carries a media artifact).
+    graph["pages"] = [dict(AUTHORED_PAGE)]
 
     assert _status(root, graph)[0] == "generating_video"
     graph["pages"] = [dict(RENDERED_PAGE)]

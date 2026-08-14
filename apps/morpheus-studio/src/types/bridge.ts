@@ -7,13 +7,22 @@ export interface BridgeProjectSummary {
   updatedAt: string;
   lastOpenedAt?: string | null;
   creativityLevel: 'strict' | 'balanced' | 'creative';
-  projectScope?: 'film' | 'comic' | 'trailer';
-  projectScopes?: ('film' | 'comic' | 'trailer')[];
+  projectScope?: 'film' | 'short_story' | 'comic' | 'trailer';
+  projectScopes?: ('film' | 'short_story' | 'comic' | 'trailer')[];
   beatBudget?: 'auto' | number;
   generationMode: 'guided' | 'assisted' | 'open';
   progress: number;
+  pipelineJob?: {
+    key: string;
+    status: string;
+    progress: number;
+    message?: string | null;
+    cancelRequested?: boolean;
+    updatedAt?: string | null;
+  } | null;
   coverImageUrl?: string | null;
   coverSummary?: string | null;
+  coverGenerationStatus?: string | null;
 }
 
 export interface BridgeCreateProjectRequest {
@@ -21,8 +30,8 @@ export interface BridgeCreateProjectRequest {
   description?: string;
   creativityLevel?: 'strict' | 'balanced' | 'creative';
   // Legacy single-scope mirror; projectScopes wins on the backend when present.
-  projectScope?: 'film' | 'comic' | 'trailer';
-  projectScopes?: ('film' | 'comic' | 'trailer')[];
+  projectScope?: 'film' | 'short_story' | 'comic' | 'trailer';
+  projectScopes?: ('film' | 'short_story' | 'comic' | 'trailer')[];
   beatBudget?: 'auto' | number;
   mediaStyle?: string;
   seedFile?: string;

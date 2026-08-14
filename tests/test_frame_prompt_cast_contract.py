@@ -262,15 +262,15 @@ def test_frame_prompt_uses_no_spatial_hidden_generation_template(tmp_path: Path)
     prompt_data = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)
 
     prompt = prompt_data["prompt"]
-    # Product contract (Morpheuswire.io.md frame_handler / spatial-off):
-    # hidden instruction + media_style + frame slice. Anti-grid + single still.
-    assert prompt.startswith(
-        "[get a new image existing in the world defined and showcased in the images provided"
-    )
+    # Product contract: media style, then still preset, then the frame slice.
+    assert not prompt.startswith("[")
+    assert "[get a new image existing in the world defined and showcased in the images provided" in prompt
+    assert prompt.index("[get a new image") > 0
     assert "image1 is the location this story takes place" in prompt
     assert "NEVER reproduce multi-panel grid layout from location refs" in prompt
     assert "never generate a gridded image only single still image snapshot" in prompt
-    assert "prior frame as low confidence guidance" in prompt
+    assert "canonical cast_state references" in prompt
+    assert "prior frame as low confidence guidance" not in prompt
     assert "always get a new angle according to the instruction" in prompt
     # Retired N1F numbered rules must not reappear.
     for banned in (
@@ -528,10 +528,10 @@ def test_frame_prompt_uses_narrow_world_visual_context_and_omits_prior_hints(tmp
     image_prompt = assemble_image_prompt(graph, "f_002", project_dir=tmp_path)
     prompt = image_prompt["prompt"]
 
-    assert "WORLD VISUAL CONTEXT:" in prompt
-    assert "visuals: rain-slick high contrast realism" in prompt
-    assert "technology level: analog relay electronics" in prompt
-    assert "architecture style: brutalist rooftop utility" in prompt
+    assert "WORLD VISUAL CONTEXT:" not in prompt
+    assert "rain-slick high contrast realism" not in prompt
+    assert "analog relay electronics" not in prompt
+    assert "brutalist rooftop utility" not in prompt
     assert "CONTINUITY HINT FROM PRIOR FRAME" not in prompt
     assert "forbidden prior-frame camera nudge" not in prompt
     assert "forbidden broad era" not in prompt

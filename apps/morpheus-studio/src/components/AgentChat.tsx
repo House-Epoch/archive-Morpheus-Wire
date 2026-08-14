@@ -2,11 +2,13 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
-import { Check, ChevronDown, Focus, MessageSquarePlus, Pencil, RefreshCw, RotateCcw, SendHorizontal, Sparkles, Trash2, XCircle } from 'lucide-react';
-import type { AgentMessage } from '../types';
+import { Check, ChevronDown, Focus, MessageSquarePlus, Pencil, RefreshCw, SendHorizontal, Sparkles, Trash2 } from 'lucide-react';
+import type { AgentEditCost, AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
+import { MorpheusAgreementForm } from './MorpheusAgreementForm';
 import { useCheckpointActions, type CheckpointAction } from '../hooks/useCheckpointActions';
-import { checkpointLabelForGate } from '../lib/pipelineDisplay';
+import { gateLabelForScopes } from '../lib/pipelineDisplay';
+import { useChatFocusSync } from '../hooks/useChatFocusSync';
 
 const ACTIVE_CONV_STORAGE_PREFIX = 'morpheus:active-conv:';
 
@@ -105,6 +107,7 @@ export function AgentChat() {
 
   const [inputValue, setInputValue] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const [agreementOpenId, setAgreementOpenId] = useState<string | null>(null);
   // Single permission-gated Morpheus mode. The backend asks for confirmation
   // before any write/regeneration, so the composer no longer needs a
   // conversate/execute switch.
@@ -124,17 +127,17 @@ export function AgentChat() {
     scrollToBottom();
   }, [messages]);
 
-  const { activeCheckpoint, checkpointError, checkpointAction, handleCheckpointAction } =
-    useCheckpointActions(inputValue, setInputValue);
+  const {
+    activeCheckpoint,
+    checkpointError,
+    checkpointAction,
+    handleCheckpointAction,
+    referenceUploadLock,
+  } = useCheckpointActions(inputValue, setInputValue);
 
-  useEffect(() => {
-    if (!currentProject) {
-      return;
-    }
-    void API.chat.setFocus(currentProject.id, focusedItem).catch((error) => {
-      console.error('Failed to sync chat focus:', error);
-    });
-  }, [currentProject, focusedItem]);
+  // Workspace polling replaces currentProject with an equivalent object.
+  // Key this side effect by id so those polls do not abort and repost focus.
+  useChatFocusSync(currentProject?.id ?? null, focusedItem);
 
   // Hydrate the conversation list whenever the project changes. The
   // backend auto-migrates the legacy single-history file into a single
@@ -377,12 +380,6 @@ export function AgentChat() {
     setIsSending(true);
     const requestProjectId = currentProject.id;
     const requestConversationId = currentConversationId;
-    console.info('[AgentChat] POST /chat', {
-      projectId: requestProjectId,
-      mode: wireMode,
-      contentLen: content.length,
-      conversationId: requestConversationId,
-    });
     try {
       const { conversationId: serverConvId } = await API.chat.sendMessage(requestProjectId, {
         content,
@@ -476,7 +473,13 @@ export function AgentChat() {
       <div className="checkpoint-actions">
         {message.checkpoint.actions.map((action) => {
           const isBusy = checkpointAction === action;
-          const disabled = Boolean(checkpointAction) || (action === 'edit' && !inputValue.trim());
+          // Accept advances the same gate as the nav approve button, so it
+          // takes the same lock while background reference uploads land.
+          const uploadLocked = action === 'accept' && Boolean(referenceUploadLock);
+          const disabled =
+            Boolean(checkpointAction) ||
+            uploadLocked ||
+            (action === 'edit' && !inputValue.trim());
           const Icon = action === 'accept' ? Check : action === 'new_seed' ? RefreshCw : Pencil;
           return (
             <button
@@ -485,9 +488,14 @@ export function AgentChat() {
               className={`checkpoint-action checkpoint-action-${action}`}
               onClick={() => void handleCheckpointAction(message, action)}
               disabled={disabled}
+              title={uploadLocked ? referenceUploadLock?.title : undefined}
             >
               <Icon size={14} />
-              {isBusy ? 'Working...' : CHECKPOINT_ACTION_LABEL[action]}
+              {uploadLocked
+                ? 'Uploading...'
+                : isBusy
+                  ? 'Working...'
+                  : CHECKPOINT_ACTION_LABEL[action]}
             </button>
           );
         })}
@@ -495,68 +503,94 @@ export function AgentChat() {
     );
   };
 
-  const handleApprovalAction = (action: 'accept' | 'decline' | 'reinstruct', message: AgentMessage) => {
+  const pendingAgreement = [...messages]
+    .reverse()
+    .find((message) => message.role === 'agent' && message.approvalPlan);
+
+  useEffect(() => {
+    if (pendingAgreement?.id) {
+      setAgreementOpenId(pendingAgreement.id);
+    }
+  }, [pendingAgreement?.id]);
+
+  const handleApprovalAction = (action: 'accept' | 'decline' | 'reinstruct', message: AgentMessage, reason = '') => {
     const plan = message.approvalPlan;
     if (!plan) return;
+    setAgreementOpenId(null);
     if (action === 'accept') {
       void handleSend('yes do it');
       return;
     }
     if (action === 'decline') {
-      // Must match the backend's _DECLINE_RE (keyword at end-of-string) and
-      // avoid _ACTION_VERB_PATTERN words like "changes", or the agent routes
-      // the decline into another approval plan instead of the decline branch.
-      void handleSend('decline');
+      // Empty No → decline (agent asks why). A reason is a new request, not a decline keyword.
+      void handleSend(reason.trim() || 'decline');
       return;
     }
     setInputValue(`Revise the plan: ${plan.task || ''}`.trim() + ' ');
     window.setTimeout(() => inputRef.current?.focus(), 0);
   };
 
+  // What the edit will actually cost, straight from `estimate_edit_cost`.
+  // Rendered as "N credits" plus the work it covers, because the number only
+  // means something next to the count it was derived from — approving "12
+  // credits" is guesswork until you know it is 12 credits for 4 frames.
+  const renderApprovalCost = (cost?: AgentEditCost) => {
+    if (!cost) {
+      return (
+        <div className="morpheus-approval-cost is-unpriced">
+          <span className="morpheus-approval-cost-note">
+            No price yet — Morpheus could not resolve which items this affects.
+          </span>
+        </div>
+      );
+    }
+    const credits = cost.credits_billed ?? cost.credits_exact;
+    const affected = cost.affected || {};
+    const parts: string[] = [];
+    const push = (items: string[] | undefined, one: string, many: string) => {
+      const count = items?.length || 0;
+      if (count > 0) parts.push(`${count} ${count === 1 ? one : many}`);
+    };
+    push(affected.frames, 'frame', 'frames');
+    push(affected.entities, 'reference', 'references');
+    push(affected.clips, 'clip', 'clips');
+    push(affected.pages, 'page', 'pages');
+    const deferred = affected.deferred_frames?.length || 0;
+    return (
+      <div className="morpheus-approval-cost">
+        <span className="morpheus-approval-cost-amount">
+          {typeof credits === 'number' ? `${credits} credits` : 'Price unavailable'}
+        </span>
+        {parts.length > 0 && (
+          <span className="morpheus-approval-cost-scope">for {parts.join(', ')}</span>
+        )}
+        {deferred > 0 && (
+          <span className="morpheus-approval-cost-note">
+            {deferred} more beyond this batch — re-run to cover them.
+          </span>
+        )}
+      </div>
+    );
+  };
+
   const renderApprovalPlan = (message: AgentMessage) => {
     const plan = message.approvalPlan;
     if (!plan) return null;
-    const steps = Array.isArray(plan.steps) ? plan.steps.filter(Boolean).slice(0, 6) : [];
+    const preview = plan.form?.charges?.display_total
+      || (typeof plan.cost?.credits_billed === 'number' ? `~${plan.cost.credits_billed} credits + LLM` : '~media + LLM');
     return (
       <div className="morpheus-approval-card">
-        <div className="morpheus-approval-kicker">Approval required</div>
-        <div className="morpheus-approval-title">{plan.title || 'Review execution plan'}</div>
-        {plan.summary && <p className="morpheus-approval-summary">{plan.summary}</p>}
-        <div className="morpheus-approval-task">{plan.task}</div>
-        {steps.length > 0 && (
-          <ol className="morpheus-approval-steps">
-            {steps.map((step, index) => (
-              <li key={`${message.id}-step-${index}`}>{step}</li>
-            ))}
-          </ol>
-        )}
+        <div className="morpheus-approval-kicker">Will be charged</div>
+        <div className="morpheus-approval-title">{preview}</div>
+        {renderApprovalCost(plan.cost)}
         <div className="morpheus-approval-actions">
           <button
             type="button"
             className="morpheus-approval-action accept"
-            onClick={() => handleApprovalAction('accept', message)}
+            onClick={() => setAgreementOpenId(message.id)}
             disabled={isSending}
           >
-            <Check size={14} />
-            {plan.acceptLabel || 'Accept plan'}
-          </button>
-          <button
-            type="button"
-            className="morpheus-approval-action decline"
-            onClick={() => handleApprovalAction('decline', message)}
-            disabled={isSending}
-          >
-            <XCircle size={14} />
-            {plan.declineLabel || 'Decline'}
-          </button>
-          <button
-            type="button"
-            className="morpheus-approval-action reinstruct"
-            onClick={() => handleApprovalAction('reinstruct', message)}
-            disabled={isSending}
-          >
-            <RotateCcw size={14} />
-            {plan.reinstructLabel || 'Reinstruct'}
+            Open request form
           </button>
         </div>
       </div>
@@ -565,7 +599,7 @@ export function AgentChat() {
 
   const checkpointLabel = (message: AgentMessage) => {
     if (!message.checkpoint) return '';
-    return checkpointLabelForGate(message.checkpoint.gate);
+    return gateLabelForScopes(message.checkpoint.gate, currentProject?.projectScopes);
   };
 
   // AUDIT-2 follow-up: when schemaUpdate.stale, the user has opened a
@@ -755,10 +789,11 @@ export function AgentChat() {
             message" on first interaction. */}
         {messages.length === 0 && (
           <div className="agent-empty-state agent-empty-state-inline">
-            <span className="agent-empty-kicker">Dream in plain language</span>
-            <h3>Ask Morpheus to revise the cut, regenerate a visual, or follow a reference.</h3>
+            <span className="agent-empty-kicker">Just ask</span>
+            <h3>Tell Morpheus what to change.</h3>
             <p>
-              Focus scenes, frames, cast, props, or locations. The engine works inside that context.
+              Pick a scene, frame, cast member, prop or location first and the
+              change stays inside it.
             </p>
           </div>
         )}
@@ -797,6 +832,11 @@ export function AgentChat() {
               </div>
               {message.role === 'agent' && <ChatVisualAttachments attachments={message.attachments} />}
               {message.role === 'agent' && renderApprovalPlan(message)}
+              {message.role === 'agent' && message.settlement?.display && (
+                <div className="morpheus-job-total" data-testid="morpheus-job-total">
+                  {message.settlement.display}
+                </div>
+              )}
               <span className="chat-timestamp">
                 {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>
@@ -855,7 +895,7 @@ export function AgentChat() {
           <textarea
             ref={inputRef}
             className="agent-input"
-            placeholder={activeCheckpoint ? 'Write a change request for the current review gate...' : 'Prompt a scene, revise a frame, or ask for a script-to-visual change...'}
+            placeholder={activeCheckpoint ? 'What should we change before you approve — a look, a plate, or a sweep?' : 'What should we change — a look, a plate, or a sweep?'}
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDown={handleComposerKeyDown}
@@ -888,9 +928,19 @@ export function AgentChat() {
         <p className="agent-helper-copy">
           {activeCheckpoint
             ? 'Review gate active.'
-            : 'Tip: shift-click anything in the workspace, then prompt Morpheus to conversate or execute.'}
+            : 'Tip: shift-click anything on the left, then say what you want done with it.'}
         </p>
       </div>
+      )}
+      {pendingAgreement?.approvalPlan && (
+        <MorpheusAgreementForm
+          plan={pendingAgreement.approvalPlan}
+          open={agreementOpenId === pendingAgreement.id}
+          disabled={isSending}
+          onClose={() => setAgreementOpenId(null)}
+          onAccept={() => handleApprovalAction('accept', pendingAgreement)}
+          onDecline={(reason) => handleApprovalAction('decline', pendingAgreement, reason)}
+        />
       )}
     </div>
   );

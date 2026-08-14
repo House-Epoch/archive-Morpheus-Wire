@@ -26,6 +26,7 @@ from pipeline.project_runtime_config import (
     story_engine_from_config,
 )
 from pipeline.spatial.spatiallang.registry import load_registry
+from pipeline.storyatom import adapter as sa_adapter
 from pipeline.storyatom.adapter import (
     STAGE1_PHASES,
     STAGE3_PHASES,
@@ -49,7 +50,12 @@ def _no_subprocess_spawn(monkeypatch: pytest.MonkeyPatch) -> None:
     def _forbidden(*args, **kwargs):  # pragma: no cover - guard only
         raise AssertionError("story-atom fixture lanes must not spawn subprocesses")
 
+    # Guards the vendor spawn specifically. Not ``subprocess.Popen`` at large:
+    # these lanes drive the real ensemble runner, which spawns unrelated
+    # children of its own, so a blanket Popen ban fails them for the wrong
+    # reason. ``_spawn_streaming`` is the seam the live engine actually uses.
     monkeypatch.setattr(subprocess, "run", _forbidden)
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", _forbidden)
 
 
 def _project(tmp_path: Path, *, story_engine: str | None = STORY_ENGINE_STORYATOM) -> Path:
@@ -86,26 +92,32 @@ def _reload(project: Path) -> NarrativeGraphV5:
 
 
 class _Stage1FailingEngine(FixtureStoryAtomEngine):
-    def run_phases(self, *, sandbox_root, project_id, phases):
-        if set(phases) >= set(STAGE1_PHASES):
+    def run_waves(self, *, sandbox_root, project_id, waves, frame_budget=None):
+        if set(waves) >= set(STAGE1_PHASES):
             sandbox_dir = Path(sandbox_root).resolve() / project_id
             return self._result(
-                sandbox_dir, project_id, phases=tuple(phases), ok=False, stderr="world exploded"
+                sandbox_dir, project_id, phases=tuple(waves), ok=False, stderr="world exploded"
             )
-        return super().run_phases(
-            sandbox_root=sandbox_root, project_id=project_id, phases=phases
+        return super().run_waves(
+            sandbox_root=sandbox_root,
+            project_id=project_id,
+            waves=waves,
+            frame_budget=frame_budget,
         )
 
 
 class _Stage3FailingEngine(FixtureStoryAtomEngine):
-    def run_phases(self, *, sandbox_root, project_id, phases):
-        if set(phases) >= set(STAGE3_PHASES):
+    def run_waves(self, *, sandbox_root, project_id, waves, frame_budget=None):
+        if set(waves) >= set(STAGE3_PHASES):
             sandbox_dir = Path(sandbox_root).resolve() / project_id
             return self._result(
-                sandbox_dir, project_id, phases=tuple(phases), ok=False, stderr="beats exploded"
+                sandbox_dir, project_id, phases=tuple(waves), ok=False, stderr="beats exploded"
             )
-        return super().run_phases(
-            sandbox_root=sandbox_root, project_id=project_id, phases=phases
+        return super().run_waves(
+            sandbox_root=sandbox_root,
+            project_id=project_id,
+            waves=waves,
+            frame_budget=frame_budget,
         )
 
 
@@ -324,16 +336,16 @@ def test_stage3_engine_failure_is_not_degraded_into_spatial_fallback(
     assert pipeline.completed_phases == [0, 1]
 
 
-def test_wiki_packaging_failure_does_not_fail_phase3(tmp_path: Path) -> None:
+def test_canonical_packaging_failure_fails_phase3_closed(tmp_path: Path) -> None:
     project = _project(tmp_path)
     pipeline = EnsemblePipeline(project, storyatom_engine=_WikiFailingEngine())
     pipeline.phase0_freeze_sources()
     pipeline.phase1_outline()
 
-    graph = pipeline.phase3_beats_and_acts()
+    with pytest.raises(StoryAtomError, match="canonical package"):
+        pipeline.phase3_beats_and_acts()
 
-    assert len(graph.beats) == 2
-    assert pipeline.completed_phases == [0, 1, 3]
+    assert pipeline.completed_phases == [0, 1]
     assert not list((project / "reports").glob("*_wiki.pdf"))
 
 

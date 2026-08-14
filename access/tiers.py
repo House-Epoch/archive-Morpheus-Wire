@@ -4,6 +4,16 @@ from datetime import datetime, timezone
 from typing import Any
 
 
+# Self-serve signup is open: anyone who confirms an email gets a working
+# studio account and pays for what they render. Access grants still exist
+# and still win when present (they carry trials, staff roles and custom
+# permission sets) — they are simply no longer required to get in.
+#
+# This is the tier an account lands on when no grant applies. It is a
+# paying customer tier: no admin surfaces, no free allocation beyond the
+# standard signup bonus.
+DEFAULT_SELF_SERVE_ROLE = "basic"
+
 ROLE_PRIORITY = {
     "locked": 0,
     "trial": 1,
@@ -99,6 +109,29 @@ def resolve_viewer_capabilities(role: str, permissions: list[str]) -> dict[str, 
         "canUseFullPipelineObservability": can_use_full_pipeline_observability,
         "canSeeAdminPanel": can_see_admin_panel,
         "canEditPermissions": role == "super_admin",
+    }
+
+
+def build_self_serve_viewer(email: str) -> dict[str, Any]:
+    """Viewer for a confirmed account that holds no access grant.
+
+    Signup is open, so "no grant" is the ordinary case, not a rejection.
+    The account is allowed in at DEFAULT_SELF_SERVE_ROLE and spends from
+    its own wallet.
+    """
+    role = DEFAULT_SELF_SERVE_ROLE
+    return {
+        "email": email,
+        "role": role,
+        "effectiveRole": role,
+        "grantExpiresAt": None,
+        "trialExpired": False,
+        "trialExpiredAt": None,
+        "lockedReason": None,
+        "allowed": True,
+        "isAdmin": False,
+        "isSuperAdmin": False,
+        **resolve_viewer_capabilities(role, ROLE_PERMISSIONS[role]),
     }
 
 

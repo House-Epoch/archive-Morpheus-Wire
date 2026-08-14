@@ -1,4 +1,6 @@
 import { useEffect, useId, useMemo, useRef, type CSSProperties } from 'react';
+import { useReducedMotion } from '../lib/reducedMotion';
+import { startImmortalRaf, wrapRibbonClock } from '../lib/ribbonLoop';
 
 const DEFAULT_ECHO_COUNT = 7;
 const DEFAULT_WRAP_COUNT = 24;
@@ -34,6 +36,46 @@ function buildEchoConfig(count: number): EchoConfig[] {
   });
 }
 
+interface RibbonGeometry {
+  x: Float64Array;
+  yObj: Float64Array;
+  zObj: Float64Array;
+}
+
+// The core curve is time-independent — only the closing Y/Z rotation moves
+// per frame. Precompute it once per (wrapCount, stepsPerWrap) so a frame is a
+// rotate-and-serialise pass rather than eight trig calls per point. This is
+// the treatment MorpheusLogo.ribbonGeometry already had; this component draws
+// TEN paths of 2161 points per frame and never got it, which cost ~6.7ms of
+// main-thread JS per frame — 40% of a second at the uncapped 60fps it ran at.
+const GEOMETRY_CACHE = new Map<string, RibbonGeometry>();
+
+function ribbonGeometry(wrapCount: number, stepsPerWrap: number): RibbonGeometry {
+  const key = `${wrapCount}:${stepsPerWrap}`;
+  const cached = GEOMETRY_CACHE.get(key);
+  if (cached) return cached;
+  const total = wrapCount * stepsPerWrap;
+  const x = new Float64Array(total + 1);
+  const yObj = new Float64Array(total + 1);
+  const zObj = new Float64Array(total + 1);
+  for (let i = 0; i <= total; i++) {
+    const v = (i / total) * TAU * wrapCount;
+    const u = v;
+    const xCore = 40 * Math.sin(u);
+    const yCore = -15 * Math.cos(u) + 26 * Math.cos(3 * u) - 12 * Math.cos(2 * u);
+    const zCore = 16 * Math.sin(2 * u);
+    const delta = 0.35 * Math.sin(v / wrapCount);
+    const cd = Math.cos(delta);
+    const sd = Math.sin(delta);
+    x[i] = xCore;
+    yObj[i] = yCore * cd - zCore * sd;
+    zObj[i] = yCore * sd + zCore * cd;
+  }
+  const geometry = { x, yObj, zObj };
+  GEOMETRY_CACHE.set(key, geometry);
+  return geometry;
+}
+
 function generateMorpheusRibbonPath(
   time: number,
   {
@@ -46,29 +88,24 @@ function generateMorpheusRibbonPath(
     stepsPerWrap?: number;
   } = {},
 ): string {
-  const total = wrapCount * stepsPerWrap;
-  const pts: string[] = [];
-  for (let i = 0; i <= total; i++) {
-    const v = (i / total) * 2 * Math.PI * wrapCount;
-    const u = v;
-    const xCore = 40 * Math.sin(u);
-    const yCore = -15 * Math.cos(u) + 26 * Math.cos(3 * u) - 12 * Math.cos(2 * u);
-    const zCore = 16 * Math.sin(2 * u);
-    const sweep = Math.sin(v / wrapCount);
-    const delta = 0.35 * sweep;
-    const yObj = yCore * Math.cos(delta) - zCore * Math.sin(delta);
-    const zObj = yCore * Math.sin(delta) + zCore * Math.cos(delta);
-    const rot = time * 0.8;
-    let yProj = yObj * Math.cos(rot) - zObj * Math.sin(rot);
-    const zProj = yObj * Math.sin(rot) + zObj * Math.cos(rot);
-    let xProj = xCore;
+  const geometry = ribbonGeometry(wrapCount, stepsPerWrap);
+  const rot = time * 0.8;
+  const cos = Math.cos(rot);
+  const sin = Math.sin(rot);
+  const count = geometry.x.length;
+  const pts: string[] = new Array(count);
+  for (let i = 0; i < count; i++) {
+    let xProj = geometry.x[i];
+    let yProj = geometry.yObj[i] * cos - geometry.zObj[i] * sin;
     if (perspective) {
-      const focalLength = 150;
-      const scale = focalLength / (focalLength + zProj);
+      const zProj = geometry.yObj[i] * sin + geometry.zObj[i] * cos;
+      const scale = 150 / (150 + zProj);
       xProj *= scale;
       yProj *= scale;
     }
-    pts.push(`${(50 + xProj).toFixed(3)},${(50 + yProj).toFixed(3)}`);
+    // 2dp on a 0-100 viewBox is already sub-pixel at any size this renders
+    // at, and trims ~13% off a 34KB path string ten times a frame.
+    pts[i] = `${(50 + xProj).toFixed(2)},${(50 + yProj).toFixed(2)}`;
   }
   return `M ${pts.join(' L ')} Z`;
 }
@@ -88,12 +125,23 @@ export function MorpheusRibbonAnimation({
   echoPhaseStep = 0.09,
   ariaLabel,
 }: MorpheusRibbonAnimationProps) {
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const ribbonBaseRef = useRef<SVGPathElement | null>(null);
   const ribbonTraceRef = useRef<SVGPathElement | null>(null);
   const ribbonTrace2Ref = useRef<SVGPathElement | null>(null);
   const ribbonTraceGradRef = useRef<SVGLinearGradientElement | null>(null);
   const echoRefs = useRef<(SVGPathElement | null)[]>([]);
   const echoConfig = useMemo(() => buildEchoConfig(Math.max(0, echoCount)), [echoCount]);
+  const reducedMotion = useReducedMotion();
+  // Rendered as every path's `d` so the ribbon is drawn by the first paint.
+  // Geometry used to arrive only from the rAF loop, which meant any moment the
+  // loop was not running — first paint, a tab that mounted in the background,
+  // the visibility gate below, reduced motion — rendered *nothing*. A blank
+  // frame reads as a broken ribbon; a still one reads as a still one.
+  const openingPose = useMemo(
+    () => generateMorpheusRibbonPath(0, { perspective, wrapCount, stepsPerWrap }),
+    [perspective, wrapCount, stepsPerWrap],
+  );
   const instanceId = useId().replace(/:/g, '');
   const baseGradientId = `mwRibbonBase-${instanceId}`;
   const traceGradientId = `mwRibbonTrace-${instanceId}`;
@@ -101,43 +149,44 @@ export function MorpheusRibbonAnimation({
   const bloomFilterId = `mwRibbonBloom-${instanceId}`;
 
   useEffect(() => {
-    let raf = 0;
     const t0 = performance.now();
     let phase = 0;
-    let lastNow = performance.now();
     let poseT = 0;
     let armed = true;
     let delay = 0;
     let traceOpacity = 0;
 
+    // Reduced motion: the paths already render `openingPose` from JSX, so
+    // there is nothing to draw and nothing to animate.
+    if (reducedMotion) return;
+
     const pathOptions = { perspective, wrapCount, stepsPerWrap };
-    const frame = (now: number) => {
-      const dtReal = Math.min(0.05, (now - lastNow) / 1000);
-      lastNow = now;
+
+    // Ten path rebuilds plus two Gaussian-blur filter passes is far too much
+    // to run every vsync; 30fps is indistinguishable here and halves the bill.
+    const FRAME_MS = 1000 / 30;
+    let lastDraw = 0;
+    let visible = true;
+
+    // Off-screen loaders and landing heroes should not be burning the main
+    // thread the studio needs — the ribbon is the heaviest thing on the page.
+    // Observe the HTML root, never the <svg>: IntersectionObserver on SVG
+    // under a filter/transform reports "hidden" while the graphic is on screen.
+    const observer =
+      typeof IntersectionObserver !== 'undefined' && rootRef.current
+        ? new IntersectionObserver((entries) => {
+            if (entries.length === 0) return;
+            visible = entries.some((entry) => entry.isIntersecting);
+          })
+        : null;
+    if (observer && rootRef.current) observer.observe(rootRef.current);
+
+    const stop = startImmortalRaf((now, dtReal) => {
+      if (!visible) return;
+
+      // --- Simulation: cheap, runs every tick so the pose timing stays true
       const speedFactor = 0.08 + Math.pow(Math.sin(phase), 2);
       phase += baseOmega * speedFactor * dtReal;
-
-      const t = (now - t0) / 1000;
-      const phaseToTime = baseOmega || 0.8;
-      const ribbonTime = phase / phaseToTime;
-      const d = generateMorpheusRibbonPath(ribbonTime, pathOptions);
-      ribbonBaseRef.current?.setAttribute('d', d);
-      ribbonTraceRef.current?.setAttribute('d', d);
-      ribbonTrace2Ref.current?.setAttribute('d', d);
-
-      const breath = 0.55 + 0.45 * Math.sin(phase * 2 - Math.PI / 2);
-      const phaseStep = echoPhaseStep * breath;
-      for (let i = 0; i < echoConfig.length; i++) {
-        const cfg = echoConfig[i];
-        const echoPath = echoRefs.current[i];
-        if (!echoPath) continue;
-        const echoPhase = phase + cfg.delay * phaseStep;
-        const echoTime = echoPhase / phaseToTime;
-        echoPath.setAttribute('d', generateMorpheusRibbonPath(echoTime, pathOptions));
-        const dist = Math.abs(cfg.delay);
-        const sw = (0.45 - dist * 0.04) * (0.75 + 0.35 * breath);
-        echoPath.setAttribute('stroke-width', sw.toFixed(3));
-      }
 
       const pmod = ((phase % TAU) + TAU) % TAU;
       const poseDist = Math.min(
@@ -158,6 +207,35 @@ export function MorpheusRibbonAnimation({
         armed = true;
       }
 
+      const traceOn = nearPose ? 1 : 0;
+      traceOpacity += (traceOn - traceOpacity) * Math.min(1, dtReal * 6);
+
+      // --- Drawing: expensive, throttled
+      if (now - lastDraw < FRAME_MS) return;
+      lastDraw = now;
+
+      const t = (now - t0) / 1000;
+      const phaseToTime = baseOmega || 0.8;
+      const ribbonTime = wrapRibbonClock(phase / phaseToTime);
+      const d = generateMorpheusRibbonPath(ribbonTime, pathOptions);
+      ribbonBaseRef.current?.setAttribute('d', d);
+      ribbonTraceRef.current?.setAttribute('d', d);
+      ribbonTrace2Ref.current?.setAttribute('d', d);
+
+      const breath = 0.55 + 0.45 * Math.sin(phase * 2 - Math.PI / 2);
+      const phaseStep = echoPhaseStep * breath;
+      for (let i = 0; i < echoConfig.length; i++) {
+        const cfg = echoConfig[i];
+        const echoPath = echoRefs.current[i];
+        if (!echoPath) continue;
+        const echoPhase = phase + cfg.delay * phaseStep;
+        const echoTime = wrapRibbonClock(echoPhase / phaseToTime);
+        echoPath.setAttribute('d', generateMorpheusRibbonPath(echoTime, pathOptions));
+        const dist = Math.abs(cfg.delay);
+        const sw = (0.45 - dist * 0.04) * (0.75 + 0.35 * breath);
+        echoPath.setAttribute('stroke-width', sw.toFixed(3));
+      }
+
       const sx1 = -50 + poseT * 200;
       const sx2 = sx1 + 50;
       const sy1 = -50 + poseT * 200;
@@ -170,8 +248,6 @@ export function MorpheusRibbonAnimation({
         grad.setAttribute('y2', String(sy2));
       }
 
-      const traceOn = nearPose ? 1 : 0;
-      traceOpacity += (traceOn - traceOpacity) * Math.min(1, dtReal * 6);
       ribbonTraceRef.current?.setAttribute('opacity', (0.95 * traceOpacity).toFixed(3));
       ribbonTrace2Ref.current?.setAttribute('opacity', (0.55 * traceOpacity).toFixed(3));
       const t2 = ribbonTrace2Ref.current;
@@ -180,24 +256,26 @@ export function MorpheusRibbonAnimation({
           Math.cos(t * 0.7) * 1.5
         ).toFixed(3)}px)`;
       }
+    });
 
-      raf = requestAnimationFrame(frame);
+    return () => {
+      stop();
+      observer?.disconnect();
     };
-    raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
   }, [
     baseOmega,
     echoConfig,
     echoPhaseStep,
     perspective,
     poseDelaySeconds,
+    reducedMotion,
     stepsPerWrap,
     sweepDurationSeconds,
     wrapCount,
   ]);
 
   return (
-    <div className={className} style={style} aria-hidden={ariaLabel ? undefined : true} aria-label={ariaLabel}>
+    <div ref={rootRef} className={className} style={style} aria-hidden={ariaLabel ? undefined : true} aria-label={ariaLabel}>
       {showAura ? <div className={auraClassName} aria-hidden /> : null}
       <svg viewBox="0 0 100 100" shapeRendering="geometricPrecision">
         <defs>
@@ -238,6 +316,7 @@ export function MorpheusRibbonAnimation({
                   ref={(el) => {
                     echoRefs.current[i] = el;
                   }}
+                  d={openingPose}
                   fill="none"
                   stroke={`url(#${baseGradientId})`}
                   strokeWidth={sw.toFixed(2)}
@@ -252,6 +331,7 @@ export function MorpheusRibbonAnimation({
           </g>
           <path
             ref={ribbonBaseRef}
+            d={openingPose}
             fill="none"
             stroke={`url(#${baseGradientId})`}
             strokeWidth={0.55}
@@ -263,6 +343,7 @@ export function MorpheusRibbonAnimation({
           />
           <path
             ref={ribbonTraceRef}
+            d={openingPose}
             fill="none"
             stroke={`url(#${traceGradientId})`}
             strokeWidth={1.2}
@@ -274,6 +355,7 @@ export function MorpheusRibbonAnimation({
           />
           <path
             ref={ribbonTrace2Ref}
+            d={openingPose}
             fill="none"
             stroke={`url(#${traceGradientId})`}
             strokeWidth={0.8}

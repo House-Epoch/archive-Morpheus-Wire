@@ -141,7 +141,124 @@ def _safe_response_json(response: httpx.Response) -> Any:
         return {"text": _tail_text(getattr(response, "text", ""))}
 
 
-def _replicate_cost_shape(model: str, adapted_input: dict[str, Any]) -> tuple[float, str]:
+def video_model_provider(model: str) -> str:
+    """Which API a video model id is called through: ``"xai"`` or ``"replicate"``.
+
+    The id's own shape is the discriminator, and deliberately so — it is the
+    single fact that has to stay true for the API call, the rate-card lookup
+    and the 720p scaling rule to agree with each other:
+
+    * ``"xai/grok-imagine-r2v"`` — a provider-prefixed slug is a Replicate SKU.
+    * ``"grok-imagine-video-1.5"`` — a bare id is xAI's own model, called
+      directly at ``api.x.ai/v1/videos``.
+
+    Note the trap in the first one: ``xai/...`` names xAI as the *model
+    vendor*, not as the API we bill. Anything keying off the ``xai`` substring
+    rather than the slug shape gets that backwards.
+    """
+    return "replicate" if "/" in str(model or "") else "xai"
+
+
+# Per-second price multipliers over each video SKU's 480p base rate.
+#
+# CORRECTED 2026-08-05. This used to be a boolean — "Replicate tiers, native
+# xAI is flat" — on the belief that docs.x.ai published one price per model.
+# It publishes a tier table, and the widely-quoted "$0.080/sec" for
+# grok-imagine-video-1.5 is its 480p rate:
+#
+#     grok-imagine-video-1.5   480p $0.08   720p $0.14   1080p $0.25
+#     grok-imagine-video       480p $0.05   720p $0.07
+#     xai/grok-imagine-r2v     480p $0.05   720p $0.07     (Replicate)
+#
+# Ratios rather than absolute prices, because the rate card holds the base and
+# this scales it — keeping one source for the money. A resolution absent from
+# a model's table falls back to 1.0 rather than guessing, so an unpriced tier
+# records at base instead of at a number nobody published.
+_VIDEO_RESOLUTION_MULTIPLIERS: dict[str, dict[str, float]] = {
+    # 0.14/0.08 and 0.25/0.08.
+    "grok-imagine-video-1.5": {"480p": 1.0, "720p": 1.75, "1080p": 3.125},
+    # 0.07/0.05 — the same 1.4x on both the native and Replicate SKUs.
+    "grok-imagine-video": {"480p": 1.0, "720p": 1.4},
+    "xai/grok-imagine-video": {"480p": 1.0, "720p": 1.4},
+    "xai/grok-imagine-r2v": {"480p": 1.0, "720p": 1.4},
+    "xai/grok-imagine-video-extension": {"480p": 1.0, "720p": 1.4},
+}
+
+# docs.x.ai bills media INPUT separately from the generated seconds:
+# grok-imagine-video-1.5 is "$0.01 / img". A reference-to-video call ships up
+# to 7 images, so this is ~$0.07 on a clip whose 480p seconds cost $0.40 —
+# far too large to leave out of a per-job cost row.
+_VIDEO_INPUT_IMAGE_USD: dict[str, float] = {
+    "grok-imagine-video-1.5": 0.01,
+    "grok-imagine-video": 0.002,
+}
+
+
+def _video_resolution_multiplier(model: str, resolution: Any) -> float:
+    """Scale factor from a video SKU's 480p base to the tier requested."""
+    tiers = _VIDEO_RESOLUTION_MULTIPLIERS.get(str(model or "").lower())
+    if not tiers:
+        return 1.0
+    return tiers.get(str(resolution or "").strip().lower(), 1.0)
+
+
+def _video_resolution_is_tiered(model: str) -> bool:
+    """Whether this video SKU prices any tier above its 480p base.
+
+    Retained for callers that only need the yes/no; the scale itself comes
+    from :func:`_video_resolution_multiplier`.
+    """
+    return bool(_VIDEO_RESOLUTION_MULTIPLIERS.get(str(model or "").lower()))
+
+
+def video_input_image_usd(model: str) -> float:
+    """Per-image charge for media handed to a video model, or 0.0."""
+    return _VIDEO_INPUT_IMAGE_USD.get(str(model or "").lower(), 0.0)
+
+
+def _provider_reported_video_seconds(completed: Any) -> float | None:
+    """Seconds of video the provider says it produced, or None.
+
+    A video model may return a clip SHORTER than the duration requested —
+    xAI's own docs show a 10s request answered with ``"duration": 8`` — and a
+    per-second SKU bills the seconds delivered, not the seconds asked for.
+    Pricing the request therefore overstates cost on every truncated clip.
+
+    Only fields that unambiguously mean *video length* are accepted. Replicate's
+    ``metrics.predict_time`` is wall-clock generation time and is deliberately
+    NOT consulted: billing a 90-second render as 90 seconds of footage would be
+    far worse than falling back to the requested duration.
+    """
+    if not isinstance(completed, dict):
+        return None
+    candidates: list[Any] = []
+    video = completed.get("video")
+    if isinstance(video, dict):
+        candidates.append(video.get("duration"))
+    output = completed.get("output")
+    if isinstance(output, dict):
+        candidates.append(output.get("duration"))
+        inner = output.get("video")
+        if isinstance(inner, dict):
+            candidates.append(inner.get("duration"))
+    candidates.append(completed.get("duration"))
+    for raw in candidates:
+        if raw is None or isinstance(raw, bool):
+            continue
+        try:
+            seconds = float(raw)
+        except (TypeError, ValueError):
+            continue
+        if seconds > 0:
+            return seconds
+    return None
+
+
+def _replicate_cost_shape(
+    model: str,
+    adapted_input: dict[str, Any],
+    completed: Any = None,
+) -> tuple[float, str]:
     """Return (per_call_multiplier, request_kind) for cost tracking.
 
     Maps the handler's adapted input onto the pricing table's per-unit
@@ -155,21 +272,27 @@ def _replicate_cost_shape(model: str, adapted_input: dict[str, Any]) -> tuple[fl
     lowered = (model or "").lower()
 
     if "video" in lowered or "r2v" in lowered:
-        # Grok Imagine video family bills per second: $0.05/sec at 480p
-        # (the seeded base rate), $0.07/sec at 720p. Duration comes in as
-        # seconds (R2V range 1–10 per the model card). Default to 5s when
-        # the caller didn't specify. The video clip handler
-        # (xai/grok-imagine-r2v) runs at 720p, so the per-second base is
-        # additionally scaled by 1.4 — keep in sync with the rate notes in
-        # 20260609230000_media_model_pricing.sql.
-        duration_raw = adapted_input.get("duration")
-        try:
-            duration = float(duration_raw) if duration_raw is not None else 5.0
-        except (TypeError, ValueError):
-            duration = 5.0
+        # Grok Imagine video bills per second. Prefer the seconds the provider
+        # says it DELIVERED over the seconds we asked for: a per-second SKU
+        # bills the footage returned, and a truncated clip priced on the
+        # request is recorded dearer than it was charged. xAI's own docs show a
+        # 10s request answered with "duration": 8. Falls back to the requested
+        # duration, then to 5s.
+        #
+        # Resolution tiering belongs to the MODEL, on either API — corrected
+        # 2026-08-05, having previously been treated as a Replicate quirk with
+        # the native SKU billed flat. docs.x.ai tiers grok-imagine-video-1.5
+        # 480p $0.08 / 720p $0.14 / 1080p $0.25, so the rate-card row is a 480p
+        # base and a 720p clip recorded unscaled under-bills by 75%.
+        duration = _provider_reported_video_seconds(completed)
+        if duration is None:
+            duration_raw = adapted_input.get("duration")
+            try:
+                duration = float(duration_raw) if duration_raw is not None else 5.0
+            except (TypeError, ValueError):
+                duration = 5.0
         multiplier = max(1.0, duration)
-        if str(adapted_input.get("resolution") or "").strip().lower() == "720p":
-            multiplier *= 1.4
+        multiplier *= _video_resolution_multiplier(model, adapted_input.get("resolution"))
         return multiplier, "video"
 
     if "nano-banana-pro" in lowered:
@@ -188,6 +311,27 @@ def _replicate_cost_shape(model: str, adapted_input: dict[str, Any]) -> tuple[fl
         # ever lands. Multiplier stays 1.0 across resolutions until
         # we have authoritative per-tier numbers.
         return 1.0, "image"
+
+    if "gpt-image" in lowered:
+        # GPT Image 2 bills per returned image, and its tier knob is `quality`
+        # (low/medium/high/auto) — it has no `resolution` at all, so the
+        # resolution branches above would never have applied to it.
+        #
+        # `number_of_images` is the unambiguous part and is what scales here: a
+        # request for n images is n images billed, and without this the second
+        # onward were free in the ledger.
+        #
+        # The tier is NOT scaled. The rate-card row is seeded at the tier this
+        # pipeline actually calls (`quality="high"`, the comic page route) and
+        # Replicate publishes no per-tier numbers for this SKU, so a ratio here
+        # would be a guess billed as a fact. The tier is recorded on the cost
+        # row instead (see _track_replicate_cost), which is what lets a real
+        # per-tier number be derived from actual spend later.
+        try:
+            count = max(1, int(adapted_input.get("number_of_images") or 1))
+        except (TypeError, ValueError):
+            count = 1
+        return float(count), "image"
 
     if "upscale" in lowered:
         # PrunaAI p-image-upscale: $0.005 for 1-4MP, $0.01 for 5-8MP.
@@ -383,6 +527,8 @@ def adapt_input_for_model(model: str, base_input: dict) -> dict:
     - nano-banana-pro: no google_search/image_search; adds safety + fallback
     - nano-banana (base): only prompt/image_input/aspect_ratio/output_format
     - p-image: prompt/aspect_ratio/seed/disable_safety_checker (no output_format)
+    - p-image-edit: prompt/images/aspect_ratio/seed/turbo/disable_safety_checker;
+      renames image_input->images (edit target first), forces turbo off
     - grok-imagine-video: prompt/image/duration/resolution/aspect_ratio/mode
     - grok-imagine-r2v: prompt/reference_images/duration/resolution/aspect_ratio
     - gpt-image-2: prompt/input_images/aspect_ratio(1:1|3:2|2:3)/quality/
@@ -394,11 +540,16 @@ def adapt_input_for_model(model: str, base_input: dict) -> dict:
     if model in {"google/nano-banana-2", "google/nano-banana-2-lite"}:
         inp.pop("safety_filter_level", None)
         inp.pop("allow_fallback_model", None)
+        # `quality` is GPT Image 2's tier knob. The comic page route asks for it
+        # and these models are that route's fallback, so it arrives here and
+        # would be rejected as an unknown input rather than ignored.
+        inp.pop("quality", None)
 
     elif model == "google/nano-banana-pro":
         inp.pop("google_search", None)
         inp.pop("image_search", None)
         inp.setdefault("safety_filter_level", "block_only_high")
+        inp.pop("quality", None)
 
     elif model == "google/nano-banana":
         allowed = {"prompt", "image_input", "aspect_ratio", "output_format"}
@@ -436,6 +587,31 @@ def adapt_input_for_model(model: str, base_input: dict) -> dict:
             "seed",
             "width",
             "height",
+            "disable_safety_checker",
+        }
+        inp = {k: v for k, v in inp.items() if k in allowed}
+
+    elif model == "prunaai/p-image-edit":
+        # p-image-edit takes the picture to edit as the FIRST member of
+        # `images` (its own words), not `image` or `image_input`, and defaults
+        # aspect_ratio to "match_input_image" — which is exactly what a restyle
+        # wants, so the ratio is left unset rather than forced.
+        #
+        # `turbo` defaults ON and the model's own guidance is to turn it off for
+        # complicated tasks. Converting the rendering medium of a whole picture
+        # while holding its content fixed is the complicated case, so this lane
+        # opts out; a turbo restyle drifts the composition it exists to keep.
+        if "image_input" in inp and "images" not in inp:
+            inp["images"] = inp.pop("image_input")
+        if "image" in inp and "images" not in inp:
+            inp["images"] = [inp.pop("image")]
+        inp.setdefault("turbo", False)
+        allowed = {
+            "prompt",
+            "images",
+            "aspect_ratio",
+            "seed",
+            "turbo",
             "disable_safety_checker",
         }
         inp = {k: v for k, v in inp.items() if k in allowed}
@@ -558,14 +734,23 @@ class BaseHandler(ABC):
         request_kind: str = "image",
         billing_input: dict[str, Any] | None = None,
         generation_metadata: dict[str, Any] | None = None,
+        provider: str = "replicate",
     ) -> None:
-        """Fire-and-forget cost row for a successful Replicate prediction.
+        """Fire-and-forget cost row for a successful flat-rate prediction.
 
         Provider-specific metadata is composed here (handler name, prediction
         id/status, trace fields, billing-relevant request shape) and handed to
         :class:`core.cost_tracking.CostTracker` which owns attribution
         resolution + fire-and-forget scheduling. Phase B.3 consolidation —
         see ``core/cost_tracking.py``.
+
+        ``provider`` selects the rate-card half the charge is priced from and
+        must match the FALLBACK_PRICING key. It is not cosmetic: the same
+        Grok Imagine video capability is a $0.05/sec Replicate row and a
+        $0.08/sec native xAI row, so recording a native clip as ``replicate``
+        would price it off a row it never touched. The completed-response id
+        is read from ``id`` or ``request_id`` — Replicate names it the first,
+        xAI the second.
         """
         trace = _trace_fields(extra_headers)
         metadata: dict[str, Any] = _media_generation_metadata(
@@ -575,9 +760,12 @@ class BaseHandler(ABC):
             extra=generation_metadata,
         )
         metadata.update({
-            "prediction_id": str(prediction.get("id") or "") or None,
+            "prediction_id": str(
+                prediction.get("id") or prediction.get("request_id") or ""
+            ) or None,
             "status": str(prediction.get("status") or ""),
             "handler": self.handler_name,
+            "provider": str(provider or "replicate").strip().lower() or "replicate",
         })
         for key in ("run_id", "phase", "frame_id", "asset_id"):
             if trace.get(key):
@@ -595,6 +783,14 @@ class BaseHandler(ABC):
             aspect_ratio = billing_input.get("aspect_ratio")
             if aspect_ratio:
                 metadata["aspect_ratio"] = str(aspect_ratio)
+            # GPT Image 2's tier. Its rate-card row is seeded at one tier and
+            # _replicate_cost_shape deliberately does not scale the others, so
+            # recording which tier a call actually asked for is the only way a
+            # real per-tier price can be derived from spend later — and the
+            # only way a call at an unpriced tier is visible at all.
+            quality = billing_input.get("quality")
+            if quality:
+                metadata["quality"] = str(quality)
             megapixels = billing_input.get("target_megapixels")
             if megapixels is not None:
                 try:
@@ -616,6 +812,7 @@ class BaseHandler(ABC):
             per_call_multiplier=per_call_multiplier,
             metadata=metadata,
             context=context,
+            provider=provider,
         )
 
     # ── Replicate API ──────────────────────────────────────────

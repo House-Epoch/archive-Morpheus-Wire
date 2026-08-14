@@ -11,6 +11,7 @@ It replaces the prior accumulated notes with the current rebuild contract.
 4. `../Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`
 5. `../Architecture/PRODUCTION_OPERATIONS.md`
 6. `TERMINAL_PIPELINE_TESTBED.md`
+7. `FINANCIAL_RECONCILIATION.md`
 
 Historical rebuild notes are not active runtime authority. Do not use legacy
 manifest/node-REP orchestration where it conflicts with v0.2.1.
@@ -30,6 +31,8 @@ manifest/node-REP orchestration where it conflicts with v0.2.1.
   reference named there. The external REP definition is not vendored in this
   repository.
 - Stable repo snapshot: `docs/Architectural_Report.md`
+- Canonical cost truth, daily invoice imports, and pricing policy:
+  `docs/AGENT_READ_HERE_FIRST/FINANCIAL_RECONCILIATION.md`
 
 ## Required Architecture Refresh
 
@@ -64,20 +67,21 @@ or live-stack readiness must never fall back to local-only behavior.
 
 ## Active Rebuild Principle
 
-The graph-v5 ensemble runtime is the pipeline host. **Story Atom is the default
-stage-1/stage-3 author** (`storyEngine=storyatom` / empty default): the runner
-spawns the vendored Story Atom package as a subprocess, then translates sandbox
-JSON into `narrative_graph.v5.json`. Stages 2/4/5 remain Morpheus-owned
-(SpatialLang BUILD, reference renders, mechanical six-camera frames, scope
-media). Set `storyEngine=ensemble` (or `MORPHEUSWIRE_STORY_ENGINE=ensemble`) only
-for the retained in-process World/Story/Cast/Prop/Scene/Beat lane used by unit
-FakeClient unit tests.
+**Story Atom is the authored graph for active projects.** The worker runs the
+vendored package as a subprocess and Morpheus reads its nodes directly through
+`pipeline/storyatom/`. Active projects are not translated into, hydrated from,
+or snapshotted through `graph/narrative_graph.v5.json`. Morpheus-owned
+production state records media, exports, approvals, and render verification by
+Story Atom CID and is durably mirrored through Postgres/Object Storage.
 
-Stage2 node-REP and v3/v4 adapters remain for existing-project migration.
-During pre-release, the Studio worker bridge runs the graph-v5 phase first and
-then invokes the retained renderer only for existing reference/media/export
-surfaces; reports must disclose that compatibility boundary. SpatialLang is
-vendored in-process; no sibling checkout or HTTP service is allowed. The
+Wave 9 writes frame-local primary and continuation video prompts with local
+timestamps and a ten-second maximum. Morpheus consumes those fields directly;
+Whisper-gated extensions use the matching Story Atom tail preprompt and cannot
+mark a clip complete without transcript evidence.
+
+The graph-v5 ensemble, stage2 node-REP, and v3/v4 adapters remain compatibility
+readers/runners only for projects with no Story Atom graph package. SpatialLang
+is vendored in-process; no sibling checkout or HTTP service is allowed. The
 `vendors/` git submodules (SpatialLang, story-atom on their `morpheus` branches)
 are provenance and update channels verified by `python -m pipeline.testbed
 --doctor` — never Python imports (see `docs/VENDORS.md`). ACTS never emits
@@ -86,8 +90,10 @@ additional authors.
 
 ## Admin Console Reporting
 
-Admin Console cost reporting treats `morpheuswire_token_usage` as the
-authoritative LLM/API/media-generation cost source. Project-level mechanical
+Admin Console cost reporting treats `morpheuswire_token_usage.canonical_cost_usd`
+as the authoritative LLM/API/media-generation cost source. Invoice-reconciled
+cost supersedes provider-reported exact cost, which supersedes the versioned
+rate-card estimate. Project-level mechanical
 reporting joins those rows with local onboarding/source-file size, pipeline
 events, usage jobs, and infra sessions through `web/admin_console_mechanics.py`.
 New xAI text calls stamp non-content request metrics such as input character

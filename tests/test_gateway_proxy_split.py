@@ -32,6 +32,12 @@ class _FakeHttpClient:
         )
 
 
+class _TimeoutHttpClient:
+    async def request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        request = httpx.Request(method, url)
+        raise httpx.ReadTimeout("runtime stalled", request=request)
+
+
 def test_runtime_proxy_route_forwards_auth_context_and_strips_hop_headers(tmp_path: Path) -> None:
     app = FastAPI()
     fake_client = _FakeHttpClient()
@@ -185,3 +191,108 @@ def test_runtime_proxy_treats_client_disconnect_as_terminal_client_outcome(
             },
         )
     ]
+
+
+def test_runtime_proxy_defers_chat_focus_when_sidecar_is_cold(tmp_path: Path) -> None:
+    backend_calls: list[str] = []
+    fake_client = _FakeHttpClient()
+
+    async def require_authenticated_user(_request: Request) -> dict[str, str]:
+        return {"id": "user-a", "email": "user@example.com"}
+
+    async def resolve_authorized_project_dir(_owner_user_id: str, _project_id: str) -> Path:
+        return tmp_path
+
+    async def ensure_runtime_backend(*_args: Any, **_kwargs: Any) -> int:
+        backend_calls.append("called")
+        return 4321
+
+    context = RuntimeProxyContext(
+        require_authenticated_user=require_authenticated_user,
+        session_id_from_request=lambda _request: "session-a",
+        implicit_session_id=lambda user_id: f"implicit-{user_id}",
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
+        ensure_runtime_backend=ensure_runtime_backend,
+        get_http_client=lambda: fake_client,  # type: ignore[return-value]
+        current_correlation_id=lambda: "cid-focus",
+        runtime_workspace_request=lambda *_args: False,
+        runtime_mutation_request=lambda _method: True,
+        upsert_write_lease=lambda *_args, **_kwargs: None,
+        writer_lease_conflict_response=lambda *_args: Response(status_code=409),
+        write_lease_headers=lambda *_args: {},
+        gateway_log=lambda *_args, **_kwargs: None,
+        hop_by_hop_headers=set(),
+        running_runtime_port=lambda _project_id: None,
+    )
+
+    class _FocusRequest:
+        method = "POST"
+        headers: dict[str, str] = {}
+        url = SimpleNamespace(query="")
+
+        async def body(self) -> bytes:
+            return b'{"focus":null}'
+
+    response = asyncio.run(
+        proxy_runtime_http(
+            "project-a",
+            "api/projects/project-a/chat/focus",
+            _FocusRequest(),  # type: ignore[arg-type]
+            context=context,
+        )
+    )
+
+    assert response.status_code == 202
+    assert response.body.replace(b" ", b"") == b'{"ok":true,"deferred":true}'
+    assert backend_calls == []
+    assert fake_client.calls == []
+
+
+def test_runtime_proxy_bounds_control_reads_and_recycles_stalled_backend(tmp_path: Path) -> None:
+    recycled: list[str] = []
+    log_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    async def require_authenticated_user(_request: Request) -> dict[str, str]:
+        return {"id": "user-a", "email": "user@example.com"}
+
+    async def resolve_authorized_project_dir(_owner_user_id: str, _project_id: str) -> Path:
+        return tmp_path
+
+    async def ensure_runtime_backend(*_args: Any, **_kwargs: Any) -> int:
+        return 4321
+
+    async def stop_runtime_backend(project_id: str) -> None:
+        recycled.append(project_id)
+
+    context = RuntimeProxyContext(
+        require_authenticated_user=require_authenticated_user,
+        session_id_from_request=lambda _request: "session-a",
+        implicit_session_id=lambda user_id: f"implicit-{user_id}",
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
+        ensure_runtime_backend=ensure_runtime_backend,
+        get_http_client=lambda: _TimeoutHttpClient(),  # type: ignore[return-value]
+        current_correlation_id=lambda: "cid-timeout",
+        runtime_workspace_request=lambda _project_id, path, method: (
+            method == "GET" and path.endswith("/workspace")
+        ),
+        runtime_mutation_request=lambda _method: False,
+        upsert_write_lease=lambda *_args, **_kwargs: None,
+        writer_lease_conflict_response=lambda *_args: Response(status_code=409),
+        write_lease_headers=lambda *_args: {},
+        gateway_log=lambda *args, **kwargs: log_calls.append((args, kwargs)),
+        hop_by_hop_headers=set(),
+        stop_runtime_backend=stop_runtime_backend,
+        control_read_timeout_seconds=0.01,
+    )
+    app = FastAPI()
+    register_runtime_proxy_routes(app, lambda: context)
+
+    response = TestClient(app).get("/runtime/project-a/api/projects/project-a/workspace")
+
+    assert response.status_code == 504
+    assert response.json()["detail"] == (
+        "Project runtime stopped responding and was restarted. Try again."
+    )
+    assert response.headers["retry-after"] == "1"
+    assert recycled == ["project-a"]
+    assert any(args == (logging.WARNING, "proxy_runtime_http_upstream_timeout") for args, _ in log_calls)

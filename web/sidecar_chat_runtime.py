@@ -29,6 +29,57 @@ def _agent_lock(project_root: Path) -> threading.Lock:
         return lock
 
 
+# Legacy-manifest projects: the outline really is a markdown file and the
+# frame blocks really live in creative_output/manifest.md, so the text editors
+# are the right contact point.
+_LEGACY_GATE_SCOPE_HINTS = (
+    "Scope hints by gate: skeleton → outline/manifest text "
+    "(edit_skeleton_section, update_manifest_frame_blocks); "
+    "entity_review/references → cast/location/prop nodes and reference images "
+    "(update_graph_node, update_entity_reference_and_propagate); timeline → "
+    "frame images and prompts (edit_frame, regenerate_frame, "
+    "update_manifest_frame_blocks, update_entity_reference_and_propagate for "
+    "asset-look changes that span frames)."
+)
+
+# Direct-graph-v5: there is no outline_skeleton.md and no manifest.md to edit.
+# Pointing the agent at those tools is why a world-gate rename resolved
+# `loc_anvil_nine` and `cast_ines_varo` and then reported "no graph nodes,
+# manifest blocks, or frames were updated" — it had been told to reach for
+# artifacts this project does not have, so it found the targets and stopped.
+_DIRECT_GRAPH_GATE_SCOPE_HINTS = (
+    "This project is Story Atom native: the Story Atom graph IS the source of truth. There "
+    "is no outline_skeleton.md and no creative_output/manifest.md, so "
+    "edit_skeleton_section and update_manifest_frame_blocks do not apply here "
+    "— do not reach for them, and never report a change as blocked on them. "
+    "Scope hints by gate: skeleton/world → the world, story, cast, prop and "
+    "location nodes (update_graph_node for one, update_graph_nodes for "
+    "several); entity_review/references → the same node updates plus "
+    "update_entity_reference_and_propagate when the entity's LOOK changes and "
+    "must reach rendered frames; script/cut and timeline → frame nodes and "
+    "prompts (update_graph_node on the frame, edit_frame or regenerate_frame "
+    "for the image, update_entity_reference_and_propagate for an asset-look "
+    "change that spans frames). Resolve a name to its node id first "
+    "(resolve_reference / get_graph_node), then write with the graph tools."
+)
+
+
+def _gate_scope_hints(project_root: Path) -> str:
+    """Which tool family this project's gate edits actually go through."""
+    try:
+        from pipeline.storyatom.agent_edit import is_story_atom_project
+
+        if is_story_atom_project(project_root):
+            return _DIRECT_GRAPH_GATE_SCOPE_HINTS
+        from web.workspace_graph_v5 import project_is_direct_graph
+
+        if project_is_direct_graph(project_root):
+            return _DIRECT_GRAPH_GATE_SCOPE_HINTS
+    except Exception:  # noqa: BLE001 - an unreadable graph is treated as legacy
+        pass
+    return _LEGACY_GATE_SCOPE_HINTS
+
+
 def _default_agent_factory(api_key: str, project_root: Path, repo_root: Path, skills_dir: Path) -> MorpheusAgent:
     return MorpheusAgent(
         api_key=api_key,
@@ -96,19 +147,15 @@ class SidecarChatRuntime:
                 action="error",
             )
         gate_label = str(gate or "").strip().lower() or "review"
+        project_root = self.project_dir()
         system_prompt = (
             "Mode: review-gate change request (pre-approved). The user wrote this change request at the "
             f"'{gate_label}' review gate; the pipeline is parked there until they re-accept the gate. "
             "Apply the requested change to the project NOW using the mutating tools, then report what "
-            "changed in 2-4 plain sentences. Scope hints by gate: skeleton → outline/manifest text "
-            "(edit_skeleton_section, update_manifest_frame_blocks); entity_review/references → "
-            "cast/location/prop nodes and reference images (update_graph_node, "
-            "update_entity_reference_and_propagate); timeline → frame images and prompts (edit_frame, "
-            "regenerate_frame, update_manifest_frame_blocks, update_entity_reference_and_propagate for "
-            "asset-look changes that span frames)."
+            "changed in 2-4 plain sentences. "
+            + _gate_scope_hints(project_root)
         )
         system_prompt += self.stage_context_summary()
-        project_root = self.project_dir()
         agent = self.morpheus_agent_factory(api_key, project_root, self.app_dir, self.skills_dir)
         with _agent_lock(project_root):
             return agent.run(
@@ -143,10 +190,15 @@ class SidecarChatRuntime:
         # Keep this per-request prefix tight: scope rules live in
         # MorpheusAgent.PERSONALITY_PROMPT, so duplicating them here can drift.
         mode_hint = (
-            "Mode: single permission-gated Morpheus chat. Read and inspect freely. "
-            "If the user asks for a project change, ask for confirmation before any manifest, graph, text, "
-            "or media mutation. After confirmation, use creative_output/manifest.md as the canonical write "
-            "contact point for frame changes and use image/video tools only to launch targeted media edits."
+            "Mode: product-delivery Morpheus chat. Anything the user expresses: ANSWER questions, "
+            "HELP them, ENACT desired changes. "
+            "Read and inspect freely (locate_change, inventory_media, list_missing_media, preview_contact_tree, plan_lineage_edit, audit_project). "
+            "Clothes live on state_ — locate_change before any wardrobe write. "
+            "Earlier-phase edits walk the contact tree forward. Replace/remove a cast with apply_lineage_edit, then regen. "
+            "If they want a change, confirm before any graph, text, or media mutation, then actually do it. "
+            "Tailor details with update_graph_node. Edit or regen media with "
+            "update_entity_reference_and_propagate, edit_frame, or run_mass_edit — scoped, never a silent "
+            "whole-title redraw. Quote spend before you spend."
         )
         system_prompt = mode_hint
         system_prompt += self.focus_summary(focus_target, focus_targets)

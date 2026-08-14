@@ -15,10 +15,13 @@ from web.workspace_graph_v5 import direct_outline_scenes, is_atom_outline_graph
 from web.workspace_outline import _build_skeleton_plan
 
 
-def test_atom_outline_phases_are_story_atom_1_through_4() -> None:
-    assert ATOM_OUTLINE_PHASES == ("world", "story", "enrich", "scenes")
+def test_atom_outline_phases_are_story_atom_stage1_waves() -> None:
+    # v1.5: stage 1 is waves through container authoring, not v1 phase names.
     assert ATOM_OUTLINE_PHASES == STAGE1_PHASES
-    assert ATOM_OUTLINE_PHASE_NAMES == ATOM_OUTLINE_PHASES
+    assert ATOM_OUTLINE_PHASES[0] == "1"
+    assert "4" in ATOM_OUTLINE_PHASES
+    # Outline markdown labels stay human-readable product names.
+    assert ATOM_OUTLINE_PHASE_NAMES == ("world", "story", "enrich", "scenes")
 
 
 def test_materialize_and_outline_plan_from_graph_v5(tmp_path: Path) -> None:
@@ -91,7 +94,7 @@ def test_materialize_and_outline_plan_from_graph_v5(tmp_path: Path) -> None:
     plan = _build_skeleton_plan(tmp_path)
     assert plan["totalScenes"] == 1
     assert plan["source"] == "atom_outline"
-    assert plan["storyAtomPhases"] == list(ATOM_OUTLINE_PHASES)
+    assert plan["storyAtomPhases"] == list(ATOM_OUTLINE_PHASE_NAMES)
     assert plan["scenes"][0]["title"] == "Foggy Harbor Dusk" or plan["scenes"][0].get(
         "heading"
     )
@@ -128,3 +131,48 @@ def test_materialize_accepts_story_synopsis_and_narratives(tmp_path: Path) -> No
 
     assert plan["summary"]["storyPremise"] == "A skeptic enters a dangerous retreat."
     assert plan["bible"]["narratives"][0]["id"] == "nar_main"
+
+
+def test_outline_cards_read_the_chronicle_before_beats_exist() -> None:
+    """Outline runs before the script, so it must not depend on beats.
+
+    Regression for the Story Atom v1.5 pin: atom_outline authors scenes and the
+    chr_ chronicle, and beats only arrive at stage 3. Folding the scene flow out
+    of beat.initial_action alone rendered every outline card empty on a freshly
+    outlined project -- observed live with 6 scenes, 0 beats and 18 chronicle
+    rows sitting unread in graph.events.
+    """
+    graph = {
+        "schema_version": 5,
+        "project": {"pipeline_engine": "ensemble_v0_2_1"},
+        "scenes": [
+            {
+                "scene_id": "scene_0001",
+                "ordinal": 1,
+                "title": "the upper window",
+                "event_ids": ["evt_chr_0001", "evt_chr_0002"],
+            }
+        ],
+        "events": [
+            {"event_id": "evt_chr_0001", "ordinal": 1, "summary": "the pavilion is introduced"},
+            {"event_id": "evt_chr_0002", "ordinal": 2, "summary": "the two bidders are named"},
+        ],
+        "beats": [],
+        "frames": [],
+        "cast": [],
+        "locations": [],
+    }
+
+    cards = direct_outline_scenes(graph)
+    assert len(cards) == 1
+    assert cards[0]["events"] == [
+        "the pavilion is introduced",
+        "the two bidders are named",
+    ]
+
+    # Once beats exist they remain the source of the flow.
+    graph["beats"] = [
+        {"beat_id": "beat_1", "scene_id": "scene_0001", "ordinal": 1,
+         "initial_action": "Madame Chou raises her fan."}
+    ]
+    assert direct_outline_scenes(graph)[0]["events"] == ["Madame Chou raises her fan."]

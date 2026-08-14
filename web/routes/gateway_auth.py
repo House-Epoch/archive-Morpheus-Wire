@@ -54,7 +54,6 @@ class GatewayAuthDependencies:
     supabase_rest_write: Callable[..., Awaitable[list[dict[str, Any]]]]
     supabase_admin_has_user: Callable[[str], Awaitable[bool]]
     fetch_access_grants: Callable[[str], Awaitable[list[dict[str, Any]]]]
-    fetch_latest_expired_trial_grant: Callable[[str], Awaitable[dict[str, Any] | None]]
     is_grant_active: Callable[[dict[str, Any]], bool]
     parse_datetime: Callable[[Any], datetime | None]
     now_utc: Callable[[], datetime]
@@ -64,6 +63,8 @@ class GatewayAuthDependencies:
     resolve_viewer_from_email: Callable[[str], Awaitable[dict[str, Any]]]
     fetch_consent_status: Callable[[str, str], Awaitable[dict[str, Any]]]
     gateway_log: Callable[..., None]
+    local_dev_user: Callable[[Request], dict[str, Any] | None]
+    build_self_serve_viewer: Callable[[str], dict[str, Any]]
     # Optional: when wired, /auth/bootstrap inlines the caller's user_profiles
     # row so the SPA can render the profile page without a follow-up fetch.
     fetch_profile: Callable[[str], Awaitable[dict[str, Any]]] | None = None
@@ -109,9 +110,14 @@ async def auth_telemetry(
     return {"ok": True}
 
 
-async def auth_config(*, deps: GatewayAuthDependencies) -> dict[str, Any]:
+async def auth_config(
+    request: Request | None = None,
+    *,
+    deps: GatewayAuthDependencies,
+) -> dict[str, Any]:
     return {
         "authEnabled": deps.auth_enabled(),
+        "localDevAuth": bool(request is not None and deps.local_dev_user(request)),
         "supabaseUrl": deps.supabase_url,
         "supabaseAnonKey": deps.supabase_anon_key,
         "supportEmail": deps.support_email,
@@ -201,26 +207,49 @@ async def redeem_trial_invite(
 
 
 async def auth_lookup(email: str, *, deps: GatewayAuthDependencies) -> dict[str, Any]:
+    """Answer the one question the sign-in form asks: new here, or returning?
+
+    Signup is open, so this no longer decides whether the email is allowed
+    in — only whether to show "sign in" or "create account". Access grants
+    are still reported because they carry trial windows and staff roles,
+    but an email without one is a perfectly ordinary new customer.
+    """
     normalized = deps.normalize_email(email)
     if not normalized:
-        raise HTTPException(status_code=400, detail="Email is required.")
+        raise HTTPException(status_code=400, detail="Enter an email address.")
 
     grants = await deps.fetch_access_grants(normalized)
     strongest_grant = grants[0] if grants else None
-    has_grant = bool(strongest_grant or normalized in deps.super_admin_emails)
-    expired_trial = None if has_grant else await deps.fetch_latest_expired_trial_grant(normalized)
-    has_account = await deps.supabase_admin_has_user(normalized) if has_grant else False
+    is_super_admin = normalized in deps.super_admin_emails
+    has_account = await deps.supabase_admin_has_user(normalized)
+    role = strongest_grant.get("role") if strongest_grant else ("super_admin" if is_super_admin else None)
     return {
         "email": normalized,
-        "hasGrant": has_grant,
+        "hasGrant": bool(strongest_grant or is_super_admin),
         "hasAccount": has_account,
-        "role": strongest_grant.get("role") if strongest_grant else ("trial" if expired_trial else ("super_admin" if normalized in deps.super_admin_emails else None)),
-        "grantExpiresAt": strongest_grant.get("expires_at") if strongest_grant else (expired_trial.get("expires_at") if expired_trial else None),
-        "recommendedFlow": "credentials" if has_grant else "invite_only",
+        "role": role,
+        "grantExpiresAt": strongest_grant.get("expires_at") if strongest_grant else None,
+        "recommendedFlow": "sign_in" if has_account else "sign_up",
     }
 
 
 async def auth_bootstrap(request: Request, *, deps: GatewayAuthDependencies) -> dict[str, Any]:
+    dev_user = deps.local_dev_user(request)
+    if dev_user is not None:
+        email = deps.normalize_email(str(dev_user.get("email") or "local-dev@localhost"))
+        return {
+            "authenticated": True,
+            "viewer": deps.build_self_serve_viewer(email),
+            "consent": {
+                "version": "local-dev",
+                "required": [],
+                "accepted": {},
+                "outstanding": [],
+                "satisfied": True,
+                "enforced": False,
+            },
+            "supportEmail": deps.support_email,
+        }
     if not deps.auth_enabled():
         return {
             "authenticated": False,
@@ -251,15 +280,15 @@ async def auth_bootstrap(request: Request, *, deps: GatewayAuthDependencies) -> 
     # every role. This used to run only for role == "trial", which is why a
     # member/premium/admin account had no wallet row at all -- nothing else
     # creates one -- and so could not be seen or credited from the admin
-    # console. Both grants are once-per-user (ledger-checked, and signup_bonus
-    # is unique-indexed); they run on every bootstrap so accounts that predate
-    # this get theirs on next sign-in.
+    # console. Trial and general welcome grants are mutually exclusive so a
+    # trial account cannot receive two free allocations.
     if user.get("id"):
         try:
             from core.economy import grant_signup_bonus, grant_trial_credits
-            await grant_signup_bonus(str(user["id"]))
             if viewer.get("role") == "trial":
                 await grant_trial_credits(str(user["id"]))
+            else:
+                await grant_signup_bonus(str(user["id"]))
         except Exception as _econ_exc:
             deps.gateway_log(logging.WARNING, "credit_grant_failed", user_id=str(user.get("id")), error=str(_econ_exc))
 
@@ -305,8 +334,8 @@ def register_gateway_auth_routes(
         return await auth_telemetry(payload, request, deps=deps_factory())
 
     @app.get("/auth/config")
-    async def auth_config_route() -> dict[str, Any]:
-        return await auth_config(deps=deps_factory())
+    async def auth_config_route(request: Request) -> dict[str, Any]:
+        return await auth_config(request, deps=deps_factory())
 
     @app.post("/auth/trial-invite/redeem")
     async def redeem_trial_invite_route(payload: TrialInviteRedeemRequest) -> dict[str, Any]:

@@ -1,7 +1,18 @@
-"""Project-open fee tests — the flat ~$3 = 50-credit charge at creation.
+"""Opening a project is a balance check, not a transaction.
 
-Covers the enabled/audit/disabled semantics of charge_project_open_fee and
-the ratio derivation from the financial model anchor.
+It used to be a reserve: debit 5 credits, write a hold row, then give them back
+once real usage started settling. Four moving parts — a debit, a hold, a refund
+path for failed creation, and a settlement hook to trigger the release — all to
+answer a question a comparison answers. Every one of them was a way to strand a
+user's balance, and holds stranded at 'held' is exactly what happened.
+
+Now: compare the balance to the minimum, allow or refuse, touch nothing. What
+the user owes is their actual LLM and media usage, billed by the per-job
+hold/settle path.
+
+`release_project_open_reserve` stays covered below because projects opened
+before this change still hold real credits and must still be able to get them
+back.
 """
 from __future__ import annotations
 
@@ -14,9 +25,8 @@ from core.financials import USD_PER_CREDIT_PAYG
 
 
 class FakeOpenFeePersistence:
-    def __init__(self, *, balance: float, debit_raises: Exception | None = None) -> None:
+    def __init__(self, *, balance: float) -> None:
         self.balance = balance
-        self.debit_raises = debit_raises
         self.debits: list[tuple[float, str, str | None]] = []
         self.credits: list[tuple[float, str, str | None]] = []
         self.holds: list[dict] = []
@@ -32,8 +42,6 @@ class FakeOpenFeePersistence:
         return {"balance_credits": self.balance}
 
     async def debit_credits(self, user_id, credits, kind, *, reference_id=None, **kwargs):
-        if self.debit_raises is not None:
-            raise self.debit_raises
         self.debits.append((credits, kind, reference_id))
         return {}
 
@@ -67,84 +75,169 @@ class FakeOpenFeePersistence:
         return [{}]
 
 
-def _charge(monkeypatch, persistence, *, enabled="true", audit="false"):
+def _check(monkeypatch, persistence, *, enabled="true", audit="false"):
     monkeypatch.setenv("MORPHEUSWIRE_ECONOMY_ENABLED", enabled)
     monkeypatch.setenv("MORPHEUSWIRE_ECONOMY_AUDIT_MODE", audit)
     monkeypatch.setattr(economy, "get_economy_persistence", lambda: persistence)
-    return asyncio.run(economy.charge_project_open_fee("user-1", "proj-1"))
+    return asyncio.run(economy.require_project_open_balance("user-1", "proj-1"))
 
 
-def test_startup_reserve_is_five_credits():
-    """A reserve is a solvency check, not a price.
-
-    It was $3.00 / $0.06 = 50 credits, which reserved more than a whole
-    4-beat outline+graph run consumes and locked users out of their own
-    wallet. Now expressed directly in credits.
-    """
-    assert economy.project_open_fee_credits() == 5.0
-    assert economy.project_open_fee_usd() == pytest.approx(5 * USD_PER_CREDIT_PAYG)
+# ---------------------------------------------------------------------------
+# The minimum itself
+# ---------------------------------------------------------------------------
 
 
-def test_startup_reserve_is_always_whole_credits(monkeypatch):
-    """Wallets move in whole credits — a fractional override ceils."""
+def test_the_minimum_is_five_credits():
+    assert economy.project_open_minimum_credits() == 5.0
+
+
+def test_the_minimum_is_always_whole_credits(monkeypatch):
+    """Wallets are compared in whole credits — a fractional override ceils."""
     monkeypatch.setenv("MORPHEUSWIRE_PROJECT_OPEN_FEE_CREDITS", "4.2")
-    fee = economy.project_open_fee_credits()
-    assert fee == float(int(fee))
-    assert fee == 5.0
+    minimum = economy.project_open_minimum_credits()
+    assert minimum == float(int(minimum))
+    assert minimum == 5.0
 
 
-def test_startup_reserve_override_and_disable(monkeypatch):
+def test_the_minimum_can_be_overridden_or_switched_off(monkeypatch):
     monkeypatch.setenv("MORPHEUSWIRE_PROJECT_OPEN_FEE_CREDITS", "12")
-    assert economy.project_open_fee_credits() == 12.0
+    assert economy.project_open_minimum_credits() == 12.0
     monkeypatch.setenv("MORPHEUSWIRE_PROJECT_OPEN_FEE_CREDITS", "0")
-    assert economy.project_open_fee_credits() == 0.0
+    assert economy.project_open_minimum_credits() == 0.0
 
 
-def test_open_fee_charges_wallet(monkeypatch):
+# ---------------------------------------------------------------------------
+# The check moves nothing
+# ---------------------------------------------------------------------------
+
+
+def test_a_funded_wallet_opens_a_project_and_keeps_every_credit(monkeypatch):
     persistence = FakeOpenFeePersistence(balance=100.0)
-    result = _charge(monkeypatch, persistence)
+
+    result = _check(monkeypatch, persistence)
+
     assert result["allowed"] is True
-    assert result["charged"] is True
-    assert result["balance_credits"] == pytest.approx(95.0)
-    assert persistence.debits == [(pytest.approx(5.0), "project_open", "proj-1")]
+    assert result["charged"] is False
+    assert result["balance_credits"] == pytest.approx(100.0), "the balance moved"
+    assert persistence.debits == [], "a credit was taken to open a project"
+    assert persistence.holds == [], "a reserve hold was written"
 
 
-def test_open_fee_blocks_when_insufficient(monkeypatch):
-    persistence = FakeOpenFeePersistence(balance=2.0)
-    result = _charge(monkeypatch, persistence)
-    assert result["allowed"] is False
-    assert result["reason"] == "insufficient_credits"
+def test_exactly_the_minimum_is_enough(monkeypatch):
+    """`>= minimum`, not `> minimum` — 5 credits must open a project."""
+    persistence = FakeOpenFeePersistence(balance=5.0)
+
+    result = _check(monkeypatch, persistence)
+
+    assert result["allowed"] is True
     assert persistence.debits == []
 
 
-def test_open_fee_audit_mode_allows_without_charge(monkeypatch):
+def test_a_balance_under_the_minimum_is_refused(monkeypatch):
+    persistence = FakeOpenFeePersistence(balance=4.0)
+
+    result = _check(monkeypatch, persistence)
+
+    assert result["allowed"] is False
+    assert result["reason"] == "insufficient_credits"
+    assert result["required_credits"] == 5.0
+    assert persistence.debits == []
+
+
+def test_a_refused_open_leaves_no_ledger_trace(monkeypatch):
+    persistence = FakeOpenFeePersistence(balance=0.0)
+
+    _check(monkeypatch, persistence)
+
+    assert persistence.debits == []
+    assert persistence.credits == []
+    assert persistence.holds == []
+
+
+def test_audit_mode_allows_an_underfunded_wallet(monkeypatch):
     persistence = FakeOpenFeePersistence(balance=2.0)
-    result = _charge(monkeypatch, persistence, audit="true")
+
+    result = _check(monkeypatch, persistence, audit="true")
+
     assert result["allowed"] is True
-    assert result["charged"] is False
     assert result["reason"] == "audit:insufficient_credits"
 
 
-def test_open_fee_disabled_economy_is_free(monkeypatch):
+def test_a_disabled_economy_opens_anything(monkeypatch):
     persistence = FakeOpenFeePersistence(balance=0.0)
-    result = _charge(monkeypatch, persistence, enabled="false")
+
+    result = _check(monkeypatch, persistence, enabled="false")
+
     assert result["allowed"] is True
-    assert result["charged"] is False
     assert persistence.debits == []
 
 
-def test_open_fee_debit_failure_blocks_when_enforcing(monkeypatch):
-    persistence = FakeOpenFeePersistence(balance=100.0, debit_raises=RuntimeError("rpc down"))
-    result = _charge(monkeypatch, persistence)
-    assert result["allowed"] is False
-    assert result["reason"] == "debit_failed"
+def test_there_is_no_charge_path_left_to_call():
+    """The reserve is gone, not merely unused.
+
+    Leaving `charge_project_open_fee` importable invites a caller to reinstate
+    the debit without reinstating the release that gives it back.
+    """
+    assert not hasattr(economy, "charge_project_open_fee")
+    assert not hasattr(economy, "refund_project_open_fee")
 
 
-def test_open_fee_refund(monkeypatch):
-    persistence = FakeOpenFeePersistence(balance=100.0)
+# ---------------------------------------------------------------------------
+# Legacy drain: reserves placed before the change must still come back.
+# ---------------------------------------------------------------------------
+
+
+def _legacy_reserve(persistence) -> None:
+    """A reserve exactly as the old charge path wrote it."""
+    persistence.holds.append({
+        "id": "hold-legacy",
+        "user_id": "user-1",
+        "pipeline_job_id": economy.project_open_reserve_ref("proj-1"),
+        "hold_credits": 5,
+        "status": "held",
+        "tier_id": "payg",
+    })
+
+
+def test_a_reserve_from_before_the_change_is_still_returned(monkeypatch):
+    persistence = FakeOpenFeePersistence(balance=500)
+    _legacy_reserve(persistence)
+    monkeypatch.setenv("MORPHEUSWIRE_ECONOMY_ENABLED", "true")
     monkeypatch.setattr(economy, "get_economy_persistence", lambda: persistence)
-    asyncio.run(economy.refund_project_open_fee("user-1", "proj-1", 5.0))
-    assert persistence.credits == [(pytest.approx(5.0), "refund", "proj-1")]
+
+    released = asyncio.run(economy.release_project_open_reserve("proj-1"))
+
+    assert released == {"project_id": "proj-1", "user_id": "user-1", "credits": 5}
+    assert persistence.credits == [(5, "hold_release", "proj-1")]
+    assert persistence.holds[0]["status"] == "released"
+
+
+def test_the_legacy_release_is_idempotent(monkeypatch):
+    persistence = FakeOpenFeePersistence(balance=500)
+    _legacy_reserve(persistence)
+    monkeypatch.setenv("MORPHEUSWIRE_ECONOMY_ENABLED", "true")
+    monkeypatch.setattr(economy, "get_economy_persistence", lambda: persistence)
+
+    asyncio.run(economy.release_project_open_reserve("proj-1"))
+    persistence.credits.clear()
+    second = asyncio.run(economy.release_project_open_reserve("proj-1"))
+
+    assert second is None
+    assert persistence.credits == []
+
+
+def test_a_project_opened_after_the_change_has_nothing_to_release(monkeypatch):
+    """The normal case now: the check wrote no hold, so the drain no-ops."""
+    persistence = FakeOpenFeePersistence(balance=500)
+    _check(monkeypatch, persistence)
+
+    assert asyncio.run(economy.release_project_open_reserve("proj-1")) is None
+    assert persistence.credits == []
+
+
+# ---------------------------------------------------------------------------
+# Unchanged neighbours
+# ---------------------------------------------------------------------------
 
 
 def test_stage_labels_humanize_job_refs():
@@ -163,93 +256,25 @@ def test_economy_defaults_are_enforcing(monkeypatch):
     assert economy.economy_audit_mode() is False
 
 
-# ---------------------------------------------------------------------------
-# The open fee is a RESERVE, not a sale.
-#
-# It exists so a project cannot be opened against a wallet that could never
-# fund it. What the user actually owes is their real LLM/media usage, billed
-# per generation with markup. So the 50 credits must come back once real spend
-# starts being billed -- otherwise the user pays the open fee AND their usage.
-# ---------------------------------------------------------------------------
-
-
-def test_open_fee_records_a_releasable_hold(monkeypatch):
-    persistence = FakeOpenFeePersistence(balance=500)
-    result = _charge(monkeypatch, persistence)
-
-    assert result["charged"] is True
-    assert len(persistence.holds) == 1
-    hold = persistence.holds[0]
-    assert hold["pipeline_job_id"] == economy.project_open_reserve_ref("proj-1")
-    assert hold["hold_credits"] == economy.project_open_fee_credits()
-    assert hold["status"] == "held"
-
-
-def test_open_reserve_is_returned_when_usage_starts_billing(monkeypatch):
-    persistence = FakeOpenFeePersistence(balance=500)
-    _charge(monkeypatch, persistence)
-    persistence.credits.clear()
-
-    monkeypatch.setattr(economy, "get_economy_persistence", lambda: persistence)
-    released = asyncio.run(economy.release_project_open_reserve("proj-1"))
-
-    assert released == {"project_id": "proj-1", "user_id": "user-1", "credits": 5}
-    assert persistence.credits == [(5, "hold_release", "proj-1")]
-    assert persistence.holds[0]["status"] == "released"
-
-
-def test_open_reserve_release_is_idempotent(monkeypatch):
-    persistence = FakeOpenFeePersistence(balance=500)
-    _charge(monkeypatch, persistence)
-    monkeypatch.setattr(economy, "get_economy_persistence", lambda: persistence)
-
-    asyncio.run(economy.release_project_open_reserve("proj-1"))
-    persistence.credits.clear()
-    second = asyncio.run(economy.release_project_open_reserve("proj-1"))
-
-    # A second settle on the same project must not refund the reserve twice.
-    assert second is None
-    assert persistence.credits == []
-
-
-def test_open_reserve_release_noops_for_unknown_project(monkeypatch):
-    persistence = FakeOpenFeePersistence(balance=500)
-    monkeypatch.setenv("MORPHEUSWIRE_ECONOMY_ENABLED", "true")
-    monkeypatch.setattr(economy, "get_economy_persistence", lambda: persistence)
-
-    assert asyncio.run(economy.release_project_open_reserve("never-opened")) is None
-    assert persistence.credits == []
-
-
-def test_open_reserve_release_is_whole_credits(monkeypatch):
-    persistence = FakeOpenFeePersistence(balance=500)
-    _charge(monkeypatch, persistence)
-    monkeypatch.setattr(economy, "get_economy_persistence", lambda: persistence)
-
-    released = asyncio.run(economy.release_project_open_reserve("proj-1"))
-
-    assert isinstance(released["credits"], int)
-
-
-# ---------------------------------------------------------------------------
-# Per-phase reserve floors (PHASE_MIN_HOLD_CREDITS).
-# ---------------------------------------------------------------------------
-
-
 def test_no_phase_carries_a_hold_floor():
-    """The 5-credit reserve is a project-startup concept, not a per-phase one.
-
-    Phase holds come from the cost estimate plus buffer and settle back down.
-    """
+    """The 5-credit minimum is a project-startup concept, not a per-phase one."""
     assert economy.PHASE_MIN_HOLD_CREDITS == {}
     for phases in ([1], [1, 3], [3, 4], [], None, ["x", None, 1]):
         assert economy.min_hold_credits_for_phases(phases) == 0
 
 
 def test_cost_estimates_stay_honest():
-    """The floor is expressed in credits, not by inflating the USD estimate.
-
-    A 4-beat outline really costs ~$0.038 in Grok (measured over four live
-    runs); the phase-1 estimate must keep reflecting that.
-    """
+    """A 4-beat outline really costs ~$0.038 in Grok, measured over four runs."""
     assert economy.PHASE_BASE_COST_ESTIMATES_USD[1] == 0.05
+    assert USD_PER_CREDIT_PAYG > 0
+
+
+def test_export_preflight_never_holds_credits_for_local_assembly():
+    """Phase 7 packages durable files; it does not call a paid provider."""
+    assert economy.estimate_base_cost_for_phases([7]) == 0.50
+    assert economy.job_preflight_cost_for_phases("export", [7]) == (0.0, 0)
+
+
+def test_paid_or_unknown_jobs_keep_the_protective_preflight_estimate():
+    assert economy.job_preflight_cost_for_phases("script_generation", [3]) == (0.40, 0)
+    assert economy.job_preflight_cost_for_phases("future_paid_job", [99]) == (0.50, 0)

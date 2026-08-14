@@ -57,6 +57,22 @@ EDIT_PRESETS: dict[str, EditPreset] = {
             placeholders=(),
             requires_reference=False,
         ),
+        EditPreset(
+            preset_id="age_change",
+            mode="edit",
+            scope="entity_base",
+            template_path="shared/R_templates/edit_age_change.md",
+            placeholders=("age_of_life",),
+            requires_reference=True,
+        ),
+        EditPreset(
+            preset_id="outfit_change",
+            mode="edit",
+            scope="entity_state",
+            template_path="shared/R_templates/edit_outfit_change.md",
+            placeholders=(),
+            requires_reference=True,
+        ),
     )
 }
 
@@ -115,9 +131,89 @@ def render_preset(preset_id: str, **values: str) -> str:
     return rendered.strip()
 
 
+def humanize_age_of_life(value: str) -> str:
+    """Turn an age cid or label into the life-stage slot the preset needs.
+
+    ``age_aqiao_child`` must not ship as the slot — that is an id, and the
+    age-change preset then asks for a different person named after the node.
+    """
+    raw = str(value or "").strip()
+    if not raw or raw.lower() in {"default", "base"}:
+        return ""
+    token = raw[4:] if raw.lower().startswith("age_") else raw
+    parts = [part for part in token.replace("-", "_").split("_") if part]
+    if not parts:
+        return raw.replace("_", " ")
+    last = parts[-1]
+    if last.lower() in {
+        "child",
+        "adult",
+        "teen",
+        "infant",
+        "elder",
+        "senior",
+        "youth",
+        "baby",
+    }:
+        return last.lower()
+    if last[:1].isdigit() or raw != token:
+        return last.replace("_", " ")
+    return " ".join(parts)
+
+
+def age_of_life_label(age: object | None) -> str:
+    """Human slot for the age-change preset: ``College (19)``."""
+    if age is None:
+        return "this age of life"
+    if isinstance(age, dict):
+        label = str(
+            age.get("label")
+            or age.get("stage")
+            or age.get("name")
+            or age.get("band")
+            or ""
+        ).strip()
+        years = str(age.get("years") or "").strip()
+        cid = str(age.get("source_age_id") or age.get("age_id") or age.get("cid") or "").strip()
+    else:
+        label = str(
+            getattr(age, "label", "")
+            or getattr(age, "stage", "")
+            or getattr(age, "name", "")
+            or getattr(age, "band", "")
+            or ""
+        ).strip()
+        years = str(getattr(age, "years", "") or "").strip()
+        cid = str(
+            getattr(age, "source_age_id", "")
+            or getattr(age, "age_id", "")
+            or getattr(age, "cid", "")
+            or ""
+        ).strip()
+    slot = humanize_age_of_life(label) or humanize_age_of_life(cid)
+    if slot and years:
+        return f"{slot} ({years})"
+    return slot or years or "this age of life"
+
+
+def age_change_prompt(age_of_life: str) -> str:
+    """The identity-lock age-change preset, with the life-stage filled in."""
+    slot = str(age_of_life or "").strip() or "this age of life"
+    return render_preset("age_change", age_of_life=slot)
+
+
+def outfit_change_prompt() -> str:
+    """The identity-lock outfit-change preset for a state plate."""
+    return render_preset("outfit_change")
+
+
 __all__ = [
     "EDIT_PRESETS",
     "EditPreset",
+    "age_change_prompt",
+    "age_of_life_label",
+    "humanize_age_of_life",
+    "outfit_change_prompt",
     "preset_catalogue",
     "preset_hash",
     "preset_template",

@@ -33,6 +33,9 @@ export function ProfilePage({
   const [displayName, setDisplayName] = useState(initialProfile?.display_name || '');
   const [socialHandle, setSocialHandle] = useState(initialProfile?.social_handle || '');
   const [newsletter, setNewsletter] = useState(initialProfile?.newsletter_opt_in || false);
+  const [phaseEmails, setPhaseEmails] = useState(
+    initialProfile?.phase_complete_email_opt_in ?? true,
+  );
   const [privacyPreferences, setPrivacyPreferences] = useState<PrivacyPreferences | null>(
     initialPrivacyPreferences,
   );
@@ -40,6 +43,7 @@ export function ProfilePage({
     initialPrivacyPreferences?.submitDataForImprovement || false,
   );
   const [loading, setLoading] = useState(!initialProfile);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
@@ -47,11 +51,20 @@ export function ProfilePage({
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Auto-expire the "Saved." toast. The old render-time Date.now() check
+  // had no timer behind it, so the toast stuck around until an unrelated
+  // re-render happened to occur.
+  useEffect(() => {
+    if (!savedAt) return;
+    const timer = window.setTimeout(() => setSavedAt(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [savedAt]);
+
   const handleAvatarSelected = async (file: File | null) => {
     if (!file) return;
     setAvatarError(null);
     if (file.size > AVATAR_MAX_BYTES) {
-      setAvatarError('Image must be 5 MB or smaller.');
+      setAvatarError('Pick an image under 5 MB.');
       return;
     }
     setAvatarUploading(true);
@@ -87,12 +100,16 @@ export function ProfilePage({
       .then((next) => {
         if (!active || !next) return;
         setProfile(next);
+        setLoadFailed(false);
         setDisplayName(next.display_name || '');
         setSocialHandle(next.social_handle || '');
         setNewsletter(next.newsletter_opt_in);
+        setPhaseEmails(next.phase_complete_email_opt_in ?? true);
       })
       .catch(() => {
-        // swallow — the form is still editable with empty defaults
+        // Saving over a failed load would overwrite the user's real
+        // stored values with the empty defaults — block Save instead.
+        if (active) setLoadFailed(true);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -130,6 +147,7 @@ export function ProfilePage({
         display_name: displayName.trim(),
         social_handle: socialHandle.trim(),
         newsletter_opt_in: newsletter,
+        phase_complete_email_opt_in: phaseEmails,
       });
       if (next) setProfile(next);
       if (
@@ -253,7 +271,7 @@ export function ProfilePage({
                 type="text"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="How should we show you in the studio?"
+                placeholder="What should we call you?"
                 maxLength={120}
               />
             </label>
@@ -268,7 +286,7 @@ export function ProfilePage({
                 placeholder="@your-handle"
                 maxLength={80}
               />
-              <small>Used on watermark + share cards.</small>
+              <small>Shown on watermarks and share cards.</small>
             </label>
           </fieldset>
 
@@ -282,7 +300,21 @@ export function ProfilePage({
               />
               <span>
                 <strong>Newsletter</strong>
-                <em>Product updates + roadmap notes. About one email per month.</em>
+                <em>What is new, about once a month.</em>
+              </span>
+            </label>
+            <label className="profile-toggle">
+              <input
+                type="checkbox"
+                checked={phaseEmails}
+                onChange={(e) => setPhaseEmails(e.target.checked)}
+              />
+              <span>
+                <strong>Phase completion emails</strong>
+                <em>
+                  Get an email when your project finishes a pipeline phase, so you can
+                  come back and continue where it left off. Purchase receipts are always sent.
+                </em>
               </span>
             </label>
             {viewer.role === 'beta_user' ? (
@@ -307,15 +339,20 @@ export function ProfilePage({
           </fieldset>
 
           <div className="profile-actions">
+            {loadFailed && !profile ? (
+              <div className="profile-error" role="alert">
+                Could not load your saved profile — saving is disabled so it is not overwritten. Reload to try again.
+              </div>
+            ) : null}
             {saveError ? <div className="profile-error" role="alert">{saveError}</div> : null}
-            {!saveError && savedAt && Date.now() - savedAt < 4000 ? (
+            {!saveError && savedAt ? (
               <div className="profile-saved-toast" role="status">Saved.</div>
             ) : null}
             <button
               type="button"
               className="btn-accent"
               onClick={() => void handleSave()}
-              disabled={saving}
+              disabled={saving || (loadFailed && !profile)}
             >
               {saving ? (
                 <>

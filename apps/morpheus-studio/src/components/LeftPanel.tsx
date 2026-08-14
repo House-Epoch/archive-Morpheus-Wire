@@ -10,7 +10,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import type { Entity } from '../types';
-import { PROJECT_TABS, isTabPopulated, isTabUnlocked, tabUnlockHint } from '../lib/projectTabs';
+import { isTabInteractive, isTabPopulated, projectTabsForScopes, tabUnlockHint } from '../lib/projectTabs';
 
 type CastPanelEntity = Entity & { type: 'cast' | 'cast_variant' };
 
@@ -62,11 +62,21 @@ export function LeftPanel() {
     entities,
     storyboardFrames,
     timelineFrames,
+    comicPages,
     scriptText,
     currentProject,
     skeletonPlan,
     reports,
   } = useMorpheusStore();
+
+  // The strip a comic actually needs: Pages, and no Frames or Video. This read
+  // the film-shaped PROJECT_TABS default, so every project got the film strip
+  // no matter what it ships -- a comic was offered a Frames tab its pipeline
+  // never renders into and a Video tab reading `timelineFrames[].videoUrl`
+  // that a comic never populates, while Pages, the only thing it makes, had no
+  // tab at all. DetailPanel has derived its strip from the scopes since the
+  // Pages tab existed; this panel and MobileDetailView were left behind.
+  const tabs = projectTabsForScopes(currentProject?.projectScopes);
 
   const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');
   // Cast panel includes both base cast members and their per-state-tag
@@ -166,7 +176,7 @@ export function LeftPanel() {
       case 'outline': {
         return (
           <div className="left-idea-summary">
-            <p>{currentProject?.description || 'Project idea will appear here.'}</p>
+            <p>{currentProject?.description || 'Your idea will show up here.'}</p>
             <div>
               <span>{cast.length} cast</span>
               <span>{locations.length} locations</span>
@@ -176,17 +186,30 @@ export function LeftPanel() {
         );
       }
 
-      case 'script': {
+      case 'script':
+      case 'cut': {
         const beatCount = skeletonPlan?.outlineSections?.reduce((total, section) => (
           section.kind === 'beats' && Array.isArray(section.items)
             ? total + section.items.length
             : total
         ), 0) ?? 0;
+        // A trailer is measured in shots, not frames of a script — the cut
+        // phase is a selection, so the unit it counts has a different name.
+        const isCut = activeTab === 'cut';
+        const unit = isCut ? 'shot' : 'frame';
         return (
           <div className="left-script-brief">
-            <span>Script</span>
-            <strong>{beatCount > 0 ? `${beatCount} frame${beatCount === 1 ? '' : 's'}` : 'Preparing frames'}</strong>
-            <p>{scriptText ? 'Structured review is available in the script workspace.' : 'Script material will appear after the writing pass lands.'}</p>
+            <span>{isCut ? 'Cut' : 'Script'}</span>
+            <strong>
+              {beatCount > 0
+                ? `${beatCount} ${unit}${beatCount === 1 ? '' : 's'}`
+                : `Preparing ${unit}s`}
+            </strong>
+            <p>
+              {scriptText
+                ? `Structured review is available in the ${isCut ? 'cut' : 'script'} workspace.`
+                : `${isCut ? 'Cut' : 'Script'} material will appear after the ${isCut ? 'cut' : 'writing'} pass lands.`}
+            </p>
           </div>
         );
       }
@@ -353,9 +376,9 @@ export function LeftPanel() {
                 return (
                   <div
                     key={prop.id}
-                    className={`entity-card ${hasImage ? 'has-image' : 'no-image'}`.trim()}
+                    className={`entity-card entity-card-prop ${hasImage ? 'has-image' : 'no-image'}`.trim()}
                   >
-                    <div className="entity-card-image">
+                    <div className="entity-card-image prop">
                       {hasImage ? (
                         <img src={prop.thumbnailUrl || prop.imageUrl} alt={prop.name} loading="lazy" />
                       ) : (
@@ -396,7 +419,7 @@ export function LeftPanel() {
                 border: '1px dashed var(--border-subtle)'
               }}>
                 <Package size={32} style={{ margin: '0 auto 12px', opacity: 0.5 }} />
-                <p>No props generated yet.</p>
+                <p>No props yet.</p>
                 <p style={{ fontSize: '13px', marginTop: '8px' }}>
                   Props will be identified during the script and frame-planning pass.
                 </p>
@@ -482,7 +505,7 @@ export function LeftPanel() {
       </div>
       
       <div className="tabs-container">
-        {PROJECT_TABS.map((tab) => {
+        {tabs.map((tab) => {
           const Icon = tab.icon;
           // Tabs whose upstream phase hasn't produced content yet
           // render muted AND disabled, so the user can see the
@@ -492,6 +515,7 @@ export function LeftPanel() {
           // current view doesn't visually flicker.
           const populated = isTabPopulated(tab.id, {
             projectStatus: currentProject?.status,
+            scopes: currentProject?.projectScopes,
             skeletonPlan,
             scriptText,
             cast,
@@ -499,10 +523,11 @@ export function LeftPanel() {
             props,
             storyboardFrames,
             timelineFrames,
+            comicPages,
             finalExport: reports?.finalExport ?? null,
           });
           const isActive = activeTab === tab.id;
-          const interactive = isTabUnlocked(tab.id, currentProject?.status);
+          const interactive = isTabInteractive(tab.id, currentProject?.status, populated);
           const className = `tab${isActive ? ' active' : ''}${interactive ? '' : ' is-muted'}`;
           return (
             <button

@@ -25,6 +25,57 @@ from web.workspace_graph_data import load_workspace_graph_data as _load_graph_da
 from web.workspace_utils import _graph_registry, _sentence_limited_summary
 
 
+def _production_location_grid(
+    project_dir: Path,
+    location_id: str,
+    production: dict[str, Any] | None = None,
+) -> tuple[list[str], dict[str, dict[str, Any]]]:
+    """Grid sheet + view crops stamped on the production-state loc row."""
+    try:
+        from pipeline.storyatom.production_state import get_artifact, load_production_state
+
+        row = get_artifact(
+            production if isinstance(production, dict) else load_production_state(project_dir),
+            location_id,
+        )
+    except Exception:
+        return [], {}
+    grids: list[str] = []
+    for item in row.get("grid_artifact_ids") or []:
+        rel = str(item or "").replace("\\", "/").lstrip("./")
+        if rel and rel not in grids:
+            grids.append(rel)
+    variants: dict[str, dict[str, Any]] = {}
+    declared = row.get("direction_variants")
+    if isinstance(declared, dict):
+        for key, value in declared.items():
+            cell = str(key or "").strip()
+            if cell and isinstance(value, dict):
+                variants[cell] = dict(value)
+    for view in row.get("camera_views") or []:
+        if not isinstance(view, dict):
+            continue
+        cell = str(view.get("view_id") or "").strip()
+        rel = str(view.get("asset_path") or "").replace("\\", "/").lstrip("./")
+        if cell.startswith(("rad_", "orb_")) and rel:
+            variants.setdefault(cell, {"media_path": rel})
+    objects = row.get("storage_objects") if isinstance(row.get("storage_objects"), dict) else {}
+    prefix = f"{location_id}_"
+    for rel in objects:
+        cleaned = str(rel or "").replace("\\", "/").lstrip("./")
+        if not cleaned:
+            continue
+        if _is_photo_grid_rel(cleaned) and cleaned not in grids:
+            grids.append(cleaned)
+        stem = Path(cleaned).stem
+        if not stem.startswith(prefix):
+            continue
+        key = stem[len(prefix) :]
+        if key.startswith(("rad_", "orb_")):
+            variants.setdefault(key, {"media_path": cleaned})
+    return grids, variants
+
+
 def _state_variant_image_path(raw: dict[str, Any]) -> str | None:
     """Resolve a state-variant image path for Studio cards.
 
@@ -58,10 +109,15 @@ def _entity_story_summary(entity_type: str, graph_item: dict[str, Any], manifest
 
     manifest_item = manifest_item or {}
     if entity_type == "cast":
+        # Prefer authored story fields, then SA station, then description.
+        # Role + personality compose the classic ensemble cast blurb when no
+        # station/story_summary is present (Studio entity cards).
         return _sentence_limited_summary(
             graph_item.get("arc_summary"),
             graph_item.get("role"),
             graph_item.get("personality"),
+            graph_item.get("station"),
+            graph_item.get("description"),
         )
     if entity_type == "location":
         return _sentence_limited_summary(
@@ -696,7 +752,36 @@ def _build_location_grid_artifact(
             break
 
     cells: list[dict[str, Any]] = []
-    for spec in location_view_specs(mode):
+    degree_keys = [
+        str(key)
+        for key in variants
+        if str(key).startswith(("rad_", "orb_"))
+    ]
+    if degree_keys:
+        from pipeline.storyatom.location_degree_views import (
+            DEGREE_BEARINGS,
+            degree_view_specs,
+            normalize_bearing,
+        )
+
+        ordered = []
+        for prefix in ("rad_", "orb_"):
+            family = [key for key in degree_keys if key.startswith(prefix)]
+            if not family:
+                continue
+            family.sort(
+                key=lambda key: (
+                    DEGREE_BEARINGS.index(normalize_bearing(key))
+                    if normalize_bearing(key) in DEGREE_BEARINGS
+                    else 99
+                )
+            )
+            ordered = [(key, "") for key in family]
+            break
+        specs = degree_view_specs(ordered) or location_view_specs(mode)
+    else:
+        specs = location_view_specs(mode)
+    for spec in specs:
         record = variants.get(spec.key) if isinstance(variants.get(spec.key), dict) else {}
         persisted_rel = str(
             (record or {}).get("media_path")
@@ -769,6 +854,37 @@ def _build_location_grid_artifact(
             "declaredCells": persisted_cells,
         },
     }
+
+
+def _merged_location_grid_inputs(
+    project_dir: Path,
+    location_id: str,
+    graph_item: dict[str, Any],
+) -> tuple[dict[str, Any], list[str] | None]:
+    """Prefer graph pointers, then production-state grid + rad_/orb_ crops."""
+    prod_grids, prod_variants = _production_location_grid(project_dir, location_id)
+    graph_variants = (
+        graph_item.get("direction_variants")
+        if isinstance(graph_item.get("direction_variants"), dict)
+        else {}
+    )
+    variants = {**prod_variants, **graph_variants}
+    spatial = graph_item.get("spatial") if isinstance(graph_item.get("spatial"), dict) else None
+    if spatial is None:
+        graph_grids = None
+    else:
+        graph_grids = [
+            str(item).replace("\\", "/").lstrip("./")
+            for item in spatial.get("grid_artifact_ids") or []
+            if str(item or "").strip()
+        ]
+    if graph_grids:
+        declared = list(dict.fromkeys([*graph_grids, *prod_grids]))
+    elif prod_grids:
+        declared = list(prod_grids)
+    else:
+        declared = graph_grids
+    return variants, declared
 
 
 def _location_grid_entity_fields(
@@ -848,11 +964,35 @@ def _build_prop_state_variants(
     return variants
 
 
-def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
+def _build_entities(
+    project_dir: Path,
+    manifest: dict[str, Any],
+    entity_surface: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    # Story Atom owns authored identity; production_state owns rendered media.
+    # Keep the Studio entity contract unchanged while removing graph-v5 from
+    # the read path. Non-Story-Atom legacy projects continue below.
+    from pipeline.storyatom.production_state import load_production_state
+    from web.workspace_entity_sockets import entities_from_sockets
+    from web.workspace_sockets import surface_for_project
+
+    sockets = (
+        entity_surface
+        if isinstance(entity_surface, dict)
+        else surface_for_project(project_dir, "entities")
+    )
+    if sockets.get("ready"):
+        return entities_from_sockets(
+            sockets,
+            project_dir=project_dir,
+            production=load_production_state(project_dir),
+        )
+
     graph = _load_graph_data(project_dir)
     entities: list[dict[str, Any]] = []
 
     graph_cast = _graph_registry(graph, "cast")
+    graph_ages = _graph_registry(graph, "ages")
     seen_ids: set[tuple[str, str]] = set()
 
     for item in manifest.get("cast") or []:
@@ -875,17 +1015,51 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
             storage_object_path=graph_item.get("storage_object_path"),
         )
         cast_display_name = graph_item.get("display_name") or graph_item.get("name") or item.get("name") or cast_id
+        cast_role = str(
+            graph_item.get("role")
+            or (graph_item.get("genotype") or {}).get("role")
+            or item.get("role")
+            or ""
+        ).strip()
+        cast_station = str(
+            graph_item.get("station")
+            or (graph_item.get("genotype") or {}).get("station")
+            or graph_item.get("description")
+            or item.get("description")
+            or ""
+        ).strip()
+        cast_tier = str(graph_item.get("tier") or "key").strip().lower() or "key"
+        if cast_tier not in {"key", "extra", "crowd"}:
+            cast_tier = "key"
         entities.append(
             {
                 "id": cast_id,
                 "type": "cast",
                 "name": cast_display_name,
-                "description": graph_item.get("description") or graph_item.get("personality") or item.get("description") or "",
-                "storySummary": _entity_story_summary("cast", graph_item, item),
+                "role": cast_role,
+                "station": cast_station,
+                "tier": cast_tier,
+                "description": cast_station,
+                # Prefer explicit story_summary over station/description so
+                # Studio shows the authored blurb, not the identity station.
+                "storySummary": (
+                    str(graph_item.get("story_summary") or "").strip()
+                    or cast_station
+                    or _entity_story_summary("cast", graph_item, item)
+                ),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
                 "status": item.get("compositeStatus") or graph_item.get("composite_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
-                "stateVariants": _build_cast_state_variants(project_dir, cast_id, graph_item),
-                "metadata": graph_item,
+                "stateVariants": (
+                    []
+                    if cast_tier == "crowd"
+                    else _build_cast_state_variants(project_dir, cast_id, graph_item)
+                ),
+                "metadata": {
+                    **graph_item,
+                    "role": cast_role,
+                    "station": cast_station,
+                    "tier": cast_tier,
+                },
             }
         )
         entities.extend(
@@ -913,17 +1087,47 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
             storage_object_path=graph_item.get("storage_object_path"),
         )
         cast_display_name = graph_item.get("display_name") or graph_item.get("name") or cast_id
+        cast_role = str(
+            graph_item.get("role")
+            or (graph_item.get("genotype") or {}).get("role")
+            or ""
+        ).strip()
+        cast_station = str(
+            graph_item.get("station")
+            or (graph_item.get("genotype") or {}).get("station")
+            or graph_item.get("description")
+            or ""
+        ).strip()
+        cast_tier = str(graph_item.get("tier") or "key").strip().lower() or "key"
+        if cast_tier not in {"key", "extra", "crowd"}:
+            cast_tier = "key"
         entities.append(
             {
                 "id": cast_id,
                 "type": "cast",
                 "name": cast_display_name,
-                "description": graph_item.get("description") or graph_item.get("personality") or "",
-                "storySummary": _entity_story_summary("cast", graph_item),
+                "role": cast_role,
+                "station": cast_station,
+                "tier": cast_tier,
+                "description": cast_station,
+                "storySummary": (
+                    str(graph_item.get("story_summary") or "").strip()
+                    or cast_station
+                    or _entity_story_summary("cast", graph_item)
+                ),
                 "imageUrl": _project_file_url(project_dir, display_rel_path),
                 "status": graph_item.get("composite_status") or ("complete" if _asset_available(project_dir, ready_rel_path, graph_item.get("storage_object_path")) else "pending"),
-                "stateVariants": _build_cast_state_variants(project_dir, cast_id, graph_item),
-                "metadata": graph_item,
+                "stateVariants": (
+                    []
+                    if cast_tier == "crowd"
+                    else _build_cast_state_variants(project_dir, cast_id, graph_item)
+                ),
+                "metadata": {
+                    **graph_item,
+                    "role": cast_role,
+                    "station": cast_station,
+                    "tier": cast_tier,
+                },
             }
         )
         entities.extend(
@@ -934,7 +1138,6 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
         seen_ids.add(("cast", cast_id))
 
     # First-class cast ages (edged from cast; states hang on age).
-    graph_ages = _graph_registry(graph, "ages")
     for age_id, age_item in graph_ages.items():
         if ("cast_age", age_id) in seen_ids:
             continue
@@ -1011,6 +1214,9 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
             for view in (graph_item.get("camera_views") or [])
             if isinstance(view, dict)
         ]
+        merged_variants, merged_grids = _merged_location_grid_inputs(
+            project_dir, location_id, graph_item
+        )
         entities.append(
             {
                 "id": location_id,
@@ -1025,13 +1231,9 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                     location_id,
                     primary_rel_path=ready_rel_path or str(graph_item.get("primary_image_path") or graph_item.get("storage_object_path") or ""),
                     primary_storage_path=str(graph_item.get("storage_object_path") or graph_item.get("primary_image_path") or ""),
-                    direction_variants=graph_item.get("direction_variants"),
+                    direction_variants=merged_variants,
                     untagged_asset_hints=untagged_hints,
-                    declared_grid_artifacts=(
-                        [str(value) for value in (graph_item.get("spatial") or {}).get("grid_artifact_ids") or []]
-                        if isinstance(graph_item.get("spatial"), dict)
-                        else None
-                    ),
+                    declared_grid_artifacts=merged_grids,
                 ),
                 "metadata": graph_item,
             }
@@ -1060,6 +1262,9 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
             for view in (graph_item.get("camera_views") or [])
             if isinstance(view, dict)
         ]
+        merged_variants, merged_grids = _merged_location_grid_inputs(
+            project_dir, location_id, graph_item
+        )
         entities.append(
             {
                 "id": location_id,
@@ -1074,13 +1279,9 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                     location_id,
                     primary_rel_path=ready_rel_path or str(graph_item.get("primary_image_path") or graph_item.get("storage_object_path") or ""),
                     primary_storage_path=str(graph_item.get("storage_object_path") or graph_item.get("primary_image_path") or ""),
-                    direction_variants=graph_item.get("direction_variants"),
+                    direction_variants=merged_variants,
                     untagged_asset_hints=untagged_hints,
-                    declared_grid_artifacts=(
-                        [str(value) for value in (graph_item.get("spatial") or {}).get("grid_artifact_ids") or []]
-                        if isinstance(graph_item.get("spatial"), dict)
-                        else None
-                    ),
+                    declared_grid_artifacts=merged_grids,
                 ),
                 "metadata": graph_item,
             }
@@ -1111,6 +1312,9 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
         metadata = dict(graph_item)
         metadata.setdefault("parent_location_id", parent_id)
         metadata.setdefault("is_sublocation", True)
+        merged_variants, merged_grids = _merged_location_grid_inputs(
+            project_dir, sublocation_id, graph_item
+        )
         entities.append(
             {
                 "id": sublocation_id,
@@ -1127,17 +1331,13 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                     sublocation_id,
                     primary_rel_path=ready_rel_path or str(graph_item.get("primary_image_path") or graph_item.get("storage_object_path") or ""),
                     primary_storage_path=str(graph_item.get("storage_object_path") or graph_item.get("primary_image_path") or ""),
-                    direction_variants=graph_item.get("direction_variants"),
+                    direction_variants=merged_variants,
                     untagged_asset_hints=[
                         str(view.get("untagged_asset_path") or "").strip()
                         for view in (graph_item.get("camera_views") or [])
                         if isinstance(view, dict)
                     ],
-                    declared_grid_artifacts=(
-                        [str(value) for value in (graph_item.get("spatial") or {}).get("grid_artifact_ids") or []]
-                        if isinstance(graph_item.get("spatial"), dict)
-                        else None
-                    ),
+                    declared_grid_artifacts=merged_grids,
                 ),
                 "metadata": metadata,
             }

@@ -48,6 +48,8 @@ class SidecarAssetRuntime:
         entity_id: str,
         entity_type: str,
         raw_bytes: bytes,
+        *,
+        cast_id: str = "",
     ) -> tuple[Path, list[str]]:
         return _upload_helpers.save_entity_upload_as_png(
             project_dir,
@@ -55,6 +57,7 @@ class SidecarAssetRuntime:
             entity_type,
             raw_bytes,
             log_exception=self.log_exception,
+            cast_id=cast_id,
         )
 
     def save_cover_upload_as_png(self, project_dir: Path, raw_bytes: bytes) -> Path:

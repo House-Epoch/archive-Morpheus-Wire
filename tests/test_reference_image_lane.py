@@ -188,7 +188,7 @@ def test_cast_render_without_base_keeps_text_to_image(tmp_path: Path) -> None:
     assert record["metadata"]["generation_stage"] == "base"
 
 
-def test_cast_render_with_missing_base_degrades_to_text_to_image(tmp_path: Path) -> None:
+def test_cast_render_with_missing_base_refuses_text_to_image(tmp_path: Path) -> None:
     record: dict = {}
     handler = _capture_cast_handler(record)
 
@@ -205,11 +205,10 @@ def test_cast_render_with_missing_base_degrades_to_text_to_image(tmp_path: Path)
         )
     )
 
-    assert result.success is True
-    assert record["route_key"] == "cast_image"
-    assert "image_input" not in record["pred_input"]
-    # The explicit output target still holds so the base slot is never clobbered.
-    assert result.image_path == tmp_path / "cast" / "variants" / "cast_a_storm.png"
+    assert result.success is False
+    assert "missing base image" in str(result.error)
+    assert "route_key" not in record
+    assert not (tmp_path / "cast" / "variants" / "cast_a_storm.png").exists()
 
 
 # ── media runtime: states after the base carry the base composite ───────────
@@ -273,11 +272,17 @@ def test_media_runtime_state_render_conditions_on_base_composite(tmp_path: Path)
     state_call = next(r for r in records if r.output_path == variant_target)
     assert state_call.base_image == base_composite
 
-    prop_call = next(
-        r for r in records if str(r.output_path or "").endswith("prop_lantern.png")
-    )
-    assert prop_call.base_image is None
-    assert prop_call.output_path == pipeline.project_dir / "props" / "generated" / "prop_lantern.png"
+    # A prop is one render — the all-states grid, staged then moved into
+    # place. With no operator upload there is no base_image and no separate
+    # hero under props/generated/.
+    prop_calls = [
+        r for r in records if str(r.output_path or "").startswith(
+            str(pipeline.project_dir / "props")
+        )
+    ]
+    assert len(prop_calls) == 1
+    assert prop_calls[0].base_image is None
+    assert "props/variants/prop_lantern_state_grid" in prop_calls[0].output_path.as_posix()
 
 
 # ── location handler: nano-banana chain call shape ──────────────────────────

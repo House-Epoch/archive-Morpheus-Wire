@@ -1,8 +1,8 @@
 {
   "schema_version": 5,
   "revision": 1,
-  "content_hash": "4ec51565d7e7d084677d54bbd1de1f9f25e6622f55e3f91db37427996f45d581",
-  "authoring_hash": "d2ba6ad44a6d7c9d2ba8e546043f3b63d20f1da92db8e76d1cc2b4d1f61467c8",
+  "content_hash": "f7663c51ca56db1e6b2f27c3be6d7bbeb8b1a29d2a1bfd443da2ea4fb58c984b",
+  "authoring_hash": "7c8c03f0ea20c2730917a50a83eaa4f81329b8cb3cb1384ce137feeeba64d469",
   "project": {
     "project_id": "testbed_hash-stability-fixture",
     "title": "Pipeline Testbed Smoke",
@@ -94,6 +94,7 @@
     "narratives": [
       {
         "narrative_id": "nar_main",
+        "title": "",
         "description": "Arrival and illumination",
         "event_ids": [
           "evt_mara_lights_lantern"
@@ -200,6 +201,8 @@
     {
       "cast_id": "cast_mara",
       "name": "Mara",
+      "role": "",
+      "description": "",
       "tier": "key",
       "species": "",
       "age": "adult",
@@ -230,10 +233,13 @@
             "hair_style": "loose"
           },
           "appearance_delta": "",
-          "reference_artifact_ids": []
+          "reference_artifact_ids": [],
+          "user_uploaded_reference": false
         }
       ],
       "age_ids": [],
+      "uploaded_base_identity": "",
+      "base_reference_artifact_id": "",
       "source_spans": [
         {
           "document_id": "source_2ea3ecb43ef7686b",
@@ -616,9 +622,11 @@
           "trigger": "scene start",
           "wardrobe": {},
           "appearance_delta": "unlit",
-          "reference_artifact_ids": []
+          "reference_artifact_ids": [],
+          "user_uploaded_reference": false
         }
       ],
+      "uploaded_base_identity": "",
       "source_spans": [
         {
           "document_id": "source_2ea3ecb43ef7686b",
@@ -677,6 +685,7 @@
       "location_id": "loc_observatory",
       "sublocation_id": "",
       "time_of_day": "night",
+      "atmosphere": "",
       "initial_action": "Mara stands beside the unlit lantern.",
       "resolving_action": "Mara lights the lantern.",
       "performance": [
@@ -805,14 +814,19 @@
           "base_reset": false
         }
       ],
+      "dialogue_ids": [],
       "authored_camera": {
         "angle": "",
         "focus": "",
-        "focal_length": ""
+        "focal_length": "",
+        "facing_direction": "",
+        "facing_view": "",
+        "facing_description": ""
       },
       "cast_blocking": [],
       "prop_blocking": [],
       "time_of_day_note": "",
+      "atmosphere": "",
       "annotations": [
         {
           "entity_id": "cast_mara",
@@ -889,6 +903,9 @@
       "act_frame_hash": "d6e37e6a9cc1f1e52d6d68c83d75d5b52e7f1d08e6d216de4b4b5e07089a01a4",
       "reference_artifact_ids": [],
       "image_prompt": "cinematic live action Mara stands beside the unlit lantern. Then: Mara lights the lantern.. Observatory: A brass-telescope observatory.. Performance: cast_mara: Careful and deliberate.. Camera: establishing establishing, high elevation, azimuth 60 degrees.\nNative blocking annotations: Mara · state=base · Careful and deliberate.; Lantern · state=base",
+      "sound_prompt": "",
+      "sound_ambience": "",
+      "motion_prompt": "",
       "previs_artifact_id": "frames/grounding/frame_beat_light_lantern_01_cam.png",
       "image_artifact_id": "",
       "revision_history": []
@@ -933,14 +950,19 @@
           "base_reset": false
         }
       ],
+      "dialogue_ids": [],
       "authored_camera": {
         "angle": "",
         "focus": "",
-        "focal_length": ""
+        "focal_length": "",
+        "facing_direction": "",
+        "facing_view": "",
+        "facing_description": ""
       },
       "cast_blocking": [],
       "prop_blocking": [],
       "time_of_day_note": "",
+      "atmosphere": "",
       "annotations": [
         {
           "entity_id": "cast_mara",
@@ -1017,6 +1039,9 @@
       "act_frame_hash": "57ae311bcf39076d3f76eac483d7eeeeb9d1cf18295e20e7ebda97dd6caa2bf7",
       "reference_artifact_ids": [],
       "image_prompt": "cinematic live action Mara stands beside the unlit lantern. Then: Mara lights the lantern.. Observatory: A brass-telescope observatory.. Performance: cast_mara: Careful and deliberate.. Camera: wide wide_action, eye elevation, azimuth 15 degrees.\nNative blocking annotations: Mara · state=base · Careful and deliberate.; Lantern · state=base",
+      "sound_prompt": "",
+      "sound_ambience": "",
+      "motion_prompt": "",
       "previs_artifact_id": "frames/grounding/frame_beat_light_lantern_02_cam.png",
       "image_artifact_id": "",
       "revision_history": []
@@ -1061,14 +1086,19 @@
           "base_reset": false
         }
       ],
+      "dialogue_ids": [],
       "authored_camera": {
         "angle": "",
         "focus": "",
-        "focal_length": ""
+        "focal_length": "",
+        "facing_direction": "",
+        "facing_view": "",
+        "facing_description": ""
       },
       "cast_blocking": [],
       "prop_blocking": [],
       "time_of_day_note": "",
+      "atmosphere": "",
       "annotations": [
         {
           "entity_id": "cast_mara",
@@ -1145,6 +1175,9 @@
       "act_frame_hash": "63f9a248d6273e8a0abd031863a2530430447138dfef23e36b634733add91a9b",
       "reference_artifact_ids": [],
       "image_prompt": "cinematic live action Mara stands beside the unlit lantern. Then: Mara lights the lantern.. Observatory: A brass-telescope observatory.. Performance: cast_mara: Careful and deliberate.. Camera: medium medium_primary, eye elevation, azimuth 270 degrees.\nNative blocking annotations: Mara · state=base · Careful and deliberate.; Lantern · state=base",
+      "sound_prompt": "",
+      "sound_ambience": "",
+      "motion_prompt": "",
       "previs_artifact_id": "frames/grounding/frame_beat_light_lantern_03_cam.png",
       "image_artifact_id": "",
       "revision_history": []
@@ -1189,14 +1222,19 @@
           "base_reset": false
         }
       ],
+      "dialogue_ids": [],
       "authored_camera": {
         "angle": "",
         "focus": "",
-        "focal_length": ""
+        "focal_length": "",
+        "facing_direction": "",
+        "facing_view": "",
+        "facing_description": ""
       },
       "cast_blocking": [],
       "prop_blocking": [],
       "time_of_day_note": "",
+      "atmosphere": "",
       "annotations": [
         {
           "entity_id": "cast_mara",
@@ -1273,6 +1311,9 @@
       "act_frame_hash": "74069d3379722ec0a44c9dd1f17a324d9450d99be2980c5f9d1467dfe8a3370b",
       "reference_artifact_ids": [],
       "image_prompt": "cinematic live action Mara stands beside the unlit lantern. Then: Mara lights the lantern.. Observatory: A brass-telescope observatory.. Performance: cast_mara: Careful and deliberate.. Camera: medium medium_secondary, eye elevation, azimuth 210 degrees.\nNative blocking annotations: Mara · state=base · Careful and deliberate.; Lantern · state=base",
+      "sound_prompt": "",
+      "sound_ambience": "",
+      "motion_prompt": "",
       "previs_artifact_id": "frames/grounding/frame_beat_light_lantern_04_cam.png",
       "image_artifact_id": "",
       "revision_history": []
@@ -1317,14 +1358,19 @@
           "base_reset": false
         }
       ],
+      "dialogue_ids": [],
       "authored_camera": {
         "angle": "",
         "focus": "",
-        "focal_length": ""
+        "focal_length": "",
+        "facing_direction": "",
+        "facing_view": "",
+        "facing_description": ""
       },
       "cast_blocking": [],
       "prop_blocking": [],
       "time_of_day_note": "",
+      "atmosphere": "",
       "annotations": [
         {
           "entity_id": "cast_mara",
@@ -1401,6 +1447,9 @@
       "act_frame_hash": "f5c87bd11bd044ad50fb8788f1a6d68688604e349b35372a0884eecf7f7e30d5",
       "reference_artifact_ids": [],
       "image_prompt": "cinematic live action Mara stands beside the unlit lantern. Then: Mara lights the lantern.. Observatory: A brass-telescope observatory.. Performance: cast_mara: Careful and deliberate.. Camera: close close_emotion, eye elevation, azimuth 240 degrees.\nNative blocking annotations: Mara · state=base · Careful and deliberate.; Lantern · state=base",
+      "sound_prompt": "",
+      "sound_ambience": "",
+      "motion_prompt": "",
       "previs_artifact_id": "frames/grounding/frame_beat_light_lantern_05_cam.png",
       "image_artifact_id": "",
       "revision_history": []
@@ -1444,14 +1493,19 @@
           "base_reset": false
         }
       ],
+      "dialogue_ids": [],
       "authored_camera": {
         "angle": "",
         "focus": "",
-        "focal_length": ""
+        "focal_length": "",
+        "facing_direction": "",
+        "facing_view": "",
+        "facing_description": ""
       },
       "cast_blocking": [],
       "prop_blocking": [],
       "time_of_day_note": "",
+      "atmosphere": "",
       "annotations": [
         {
           "entity_id": "cast_mara",
@@ -1528,6 +1582,9 @@
       "act_frame_hash": "d0e3db928477332156c49c2bb705e939079ce626c06bab7dfda61c76f4380cbe",
       "reference_artifact_ids": [],
       "image_prompt": "cinematic live action Mara stands beside the unlit lantern. Then: Mara lights the lantern.. Observatory: A brass-telescope observatory.. Performance: cast_mara: Careful and deliberate.. Camera: detail detail_insert, low elevation, azimuth 150 degrees.\nNative blocking annotations: Mara · state=base · Careful and deliberate.; Lantern · state=base",
+      "sound_prompt": "",
+      "sound_ambience": "",
+      "motion_prompt": "",
       "previs_artifact_id": "frames/grounding/frame_beat_light_lantern_06_cam.png",
       "image_artifact_id": "",
       "revision_history": []
@@ -1537,5 +1594,6 @@
   "frame_grids": [],
   "exports": [],
   "pages": [],
-  "dirty": []
+  "dirty": [],
+  "injects": []
 }

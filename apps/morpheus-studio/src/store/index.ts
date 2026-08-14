@@ -1,11 +1,16 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
+import { useShallow } from 'zustand/react/shallow';
 import { SkeletonAPI, precacheWorkspaceMedia } from '../services/api';
+import type { PendingReferenceUpload } from '../lib/referenceUploads';
 import type {
   Project,
+  ProjectScope,
   ProjectStatus,
   CreativeConcept,
   SkeletonPlan,
+  OutlineSockets,
+  SocketSurface,
   Entity,
   ComicPage,
   StoryboardFrame,
@@ -146,6 +151,7 @@ interface MorpheusState {
   selectProject: (project: Project | null) => void;
   updateProjectStatus: (projectId: string, status: ProjectStatus) => void;
   updateProjectProgress: (projectId: string, progress: number) => void;
+  updateProjectScopes: (projectId: string, scopes: ProjectScope[]) => void;
   // True when the user explicitly clicked "back to projects". Persisted so
   // page reloads don't undo the user's intent. The bridge reconciliation
   // effect in App.tsx checks this flag before auto-selecting the active
@@ -167,6 +173,18 @@ interface MorpheusState {
   generationMode: GenerationMode;
   setGenerationMode: (mode: GenerationMode) => void;
 
+  // Outline sockets — each element points at a Story Atom field and renders
+  // what is there. Values are keyed by socket id ("outline.synopsis.premise").
+  outlineSockets: OutlineSockets | null;
+
+  // Who each entity IS, from Story Atom. Rendered media and status stay on
+  // `entities` — Story Atom authors no per-entity image.
+  entitySockets: SocketSurface | null;
+
+  // Script + media sockets from Story Atom (no narrative-v5 in the middle).
+  scriptSockets: SocketSurface | null;
+  mediaSockets: SocketSurface | null;
+
   // Skeleton Plan
   skeletonPlan: SkeletonPlan | null;
   setSkeletonPlan: (plan: SkeletonPlan) => void;
@@ -180,6 +198,15 @@ interface MorpheusState {
   updateEntity: (id: string, updates: Partial<Entity>) => void;
   uploadEntityImage: (id: string, imageUrl: string) => void;
 
+  // Reference uploads running in the background (DetailPanel drops). The
+  // panel no longer holds the operator while these land, so this list is what
+  // keeps the approve gate shut until they do — see lib/referenceUploads.ts.
+  // Deliberately absent from partialize: a reload kills the requests, so
+  // persisting a lock nothing is working on would strand the gate.
+  referenceUploads: PendingReferenceUpload[];
+  beginReferenceUpload: (upload: PendingReferenceUpload) => void;
+  endReferenceUpload: (uploadId: string) => void;
+
   // Storyboard
   storyboardFrames: StoryboardFrame[];
   setStoryboardFrames: (frames: StoryboardFrame[]) => void;
@@ -187,6 +214,12 @@ interface MorpheusState {
   // Comic pages (stage-6 render for the comic scope)
   comicPages: ComicPage[];
   setComicPages: (pages: ComicPage[]) => void;
+  // The page the strip is pointed at. A comic's strip replaces the video
+  // timeline, and the timeline has always had a current thing — selecting a
+  // page is what lets the strip step through the issue and what tells the
+  // Pages grid which card to bring into view.
+  selectedComicPageId: string | null;
+  setSelectedComicPageId: (id: string | null) => void;
 
   // Timeline
   timelineFrames: TimelineFrame[];
@@ -235,18 +268,10 @@ interface MorpheusState {
   // Video
   videoExports: VideoExport[];
   addVideoExport: (export_: VideoExport) => void;
-  reports: {
-    projectReport?: string | null;
-    videoPromptProjection?: string | null;
-    finalExport?: string | null;
-    comicPagesZip?: string | null;
-    comicPdf?: string | null;
-    projectCover?: string | null;
-    projectCoverSummary?: string | null;
-    projectCoverMeta?: string | null;
-    greenlightReport?: string | null;
-    uiPhaseReport?: string | null;
-  };
+  // The backend's WorkspaceSnapshot.reports, verbatim. Referenced rather than
+  // re-declared: the shape was written out twice here and a field added to the
+  // snapshot reached neither copy.
+  reports: import('../types').WorkspaceReports;
   workflow: WorkflowState;
   setWorkflow: (workflow: WorkflowState) => void;
   // Mirrors the backend's WorkspaceSnapshot.pipelineBlocked field — see
@@ -258,8 +283,12 @@ interface MorpheusState {
   schemaUpdate: import('../types').SchemaUpdateRecord | null;
   hydrateWorkspace: (snapshot: {
     project: Project;
-    creativeConcept: CreativeConcept;
-    skeletonPlan: SkeletonPlan;
+    creativeConcept: CreativeConcept | null;
+    skeletonPlan: SkeletonPlan | null;
+    outlineSockets?: OutlineSockets | null;
+    entitySockets?: SocketSurface | null;
+    scriptSockets?: SocketSurface | null;
+    mediaSockets?: SocketSurface | null;
     scriptText: string;
     entities: Entity[];
     storyboardFrames: StoryboardFrame[];
@@ -273,18 +302,7 @@ interface MorpheusState {
     workflow?: WorkflowState;
     pipelineBlocked?: import('../types').PipelineBlockedRecord | null;
     schemaUpdate?: import('../types').SchemaUpdateRecord | null;
-    reports?: {
-      projectReport?: string | null;
-      videoPromptProjection?: string | null;
-      finalExport?: string | null;
-      comicPagesZip?: string | null;
-      comicPdf?: string | null;
-      projectCover?: string | null;
-      projectCoverSummary?: string | null;
-      projectCoverMeta?: string | null;
-      greenlightReport?: string | null;
-      uiPhaseReport?: string | null;
-    };
+    reports?: import('../types').WorkspaceReports;
   }) => void;
 
   // UI State
@@ -303,6 +321,15 @@ interface MorpheusState {
   billing: { open: boolean; tab: BillingTab };
   openBilling: (tab?: BillingTab) => void;
   closeBilling: () => void;
+  // Every dialog, lightbox and full-screen viewer currently over the studio,
+  // by name. Modals live in a dozen components with their own local state,
+  // so this is the one place that can answer "is something on top right
+  // now?" — which the nav needs, because Back leaves the project entirely
+  // and a user reaching to dismiss an overlay should not land there.
+  // Registered through the useOverlayLock hook, never set directly.
+  openOverlays: string[];
+  pushOverlay: (id: string) => void;
+  popOverlay: (id: string) => void;
   mediaView: 'prompt' | 'image' | 'video';
   setMediaView: (view: 'prompt' | 'image' | 'video') => void;
   
@@ -341,6 +368,8 @@ function checkpointGateForStatus(status?: ProjectStatus | null): CheckpointGate 
       return 'script';
     case 'timeline_review':
       return 'timeline';
+    case 'video_review':
+      return 'video';
     default:
       return null;
   }
@@ -420,9 +449,21 @@ export const useMorpheusStore = create<MorpheusState>()(
       selectProject: (project) =>
         set((state) => {
           const switchingProject = state.currentProject?.id !== project?.id;
+          // Re-selecting the same project is how App reconcile and a late
+          // bridge bind refresh the row. Those summaries still carry the
+          // create default (`balanced`) until wizard submit, so applying
+          // them here snapped Surprise me back to Balanced.
+          const creativityLevel = switchingProject
+            ? (project?.creativityLevel ?? 'balanced')
+            : state.creativityLevel;
+          const currentProject = project
+            ? switchingProject
+              ? project
+              : { ...state.currentProject, ...project, creativityLevel }
+            : project;
           return {
-            currentProject: project,
-            creativityLevel: project?.creativityLevel ?? 'balanced',
+            currentProject,
+            creativityLevel,
             ...(switchingProject
               ? {
                   creativeConcept: null,
@@ -436,6 +477,7 @@ export const useMorpheusStore = create<MorpheusState>()(
                   timelineBeatSlots: [],
                   dialogueBlocks: [],
                   selectedFrameId: null,
+                  selectedComicPageId: null,
                   workers: [],
                   messages: [],
                   conversations: [],
@@ -477,6 +519,25 @@ export const useMorpheusStore = create<MorpheusState>()(
           ),
         });
       },
+      // The scope the backend just accepted. The wizard is where a project's
+      // scope is chosen, but the summary that carries it into the workspace
+      // (tab strip, page strip vs video timeline, gate copy) is fetched before
+      // that choice exists -- and a summary served off the durable row is
+      // whatever creation defaulted to. Without this the studio ran the film
+      // shell over a comic until a workspace snapshot happened to correct it.
+      updateProjectScopes: (projectId, scopes) => {
+        const { currentProject } = get();
+        if (!currentProject) return;
+        if (currentProject.id !== projectId) return;
+        if (!scopes.length) return;
+        const patch = { projectScope: scopes[0], projectScopes: scopes };
+        set({
+          currentProject: { ...currentProject, ...patch },
+          projects: get().projects.map((p) =>
+            p.id === projectId ? { ...p, ...patch } : p
+          ),
+        });
+      },
 
       // Creative Concept
       creativeConcept: null,
@@ -499,6 +560,11 @@ export const useMorpheusStore = create<MorpheusState>()(
       // Generation Mode
       generationMode: 'assisted',
       setGenerationMode: (mode) => set({ generationMode: mode }),
+
+      outlineSockets: null,
+      entitySockets: null,
+      scriptSockets: null,
+      mediaSockets: null,
 
       // Skeleton Plan
       skeletonPlan: null,
@@ -529,12 +595,31 @@ export const useMorpheusStore = create<MorpheusState>()(
           ),
         })),
 
+      // Background reference uploads
+      referenceUploads: [],
+      beginReferenceUpload: (upload) =>
+        set((state) => ({
+          referenceUploads: [
+            ...state.referenceUploads.filter((entry) => entry.id !== upload.id),
+            upload,
+          ],
+        })),
+      // Always called from a finally: an upload that failed must still release
+      // the gate, or one bad drop parks the project on a permanently locked
+      // approve button with nothing left in flight to unlock it.
+      endReferenceUpload: (uploadId) =>
+        set((state) => ({
+          referenceUploads: state.referenceUploads.filter((entry) => entry.id !== uploadId),
+        })),
+
       // Storyboard
       storyboardFrames: [],
       setStoryboardFrames: (frames) => set({ storyboardFrames: frames }),
 
       comicPages: [],
       setComicPages: (pages) => set({ comicPages: pages }),
+      selectedComicPageId: null,
+      setSelectedComicPageId: (id) => set({ selectedComicPageId: id }),
 
       // Timeline
       timelineFrames: [],
@@ -693,7 +778,22 @@ export const useMorpheusStore = create<MorpheusState>()(
           ),
         })),
       focusedItem: null,
-      setFocusedItem: (item) => set({ focusedItem: item }),
+      setFocusedItem: (item) =>
+        set((state) => {
+          const current = state.focusedItem;
+          if (current === item) {
+            return state;
+          }
+          if (
+            current
+            && item
+            && current.id === item.id
+            && current.type === item.type
+          ) {
+            return state;
+          }
+          return { focusedItem: item };
+        }),
 
       // Conversations
       conversations: [],
@@ -760,23 +860,51 @@ export const useMorpheusStore = create<MorpheusState>()(
             : snapshot.beatFrameSets?.find((beatSet) => beatSet.selectedFrameId)?.selectedFrameId
               ?? snapshot.timelineFrames[0]?.id
               ?? null;
+          // The strip's pointer survives a poll — pages keep arriving during a
+          // render, and resetting the selection every few seconds would drag
+          // the operator back to page 1 mid-read. It only clears if the page
+          // it names is genuinely gone from the issue.
+          const incomingPages = snapshot.comicPages ?? [];
+          const selectedComicPageId =
+            state.selectedComicPageId
+            && incomingPages.some((page) => page.id === state.selectedComicPageId)
+              ? state.selectedComicPageId
+              : null;
           return {
             // Shallow-merge into the existing currentProject so partial WS
             // snapshots (status/progress absent) do not overwrite those fields
             // with undefined and stale the getContinueGate check.
-            currentProject: { ...state.currentProject, ...snapshot.project },
-            creativityLevel: snapshot.project.creativityLevel,
+            //
+            // During the wizard the durable row still has the create default
+            // (`balanced`). A workspace/WS snapshot must not clobber a pick
+            // the operator has not submitted yet.
+            currentProject: {
+              ...state.currentProject,
+              ...snapshot.project,
+              ...(state.currentView === 'onboarding'
+                ? { creativityLevel: state.creativityLevel }
+                : {}),
+            },
+            creativityLevel:
+              state.currentView === 'onboarding'
+                ? state.creativityLevel
+                : snapshot.project.creativityLevel,
             projects,
             creativeConcept: snapshot.creativeConcept,
             skeletonPlan: snapshot.skeletonPlan,
+            outlineSockets: snapshot.outlineSockets ?? null,
+            entitySockets: snapshot.entitySockets ?? null,
+            scriptSockets: snapshot.scriptSockets ?? null,
+            mediaSockets: snapshot.mediaSockets ?? null,
             scriptText: snapshot.scriptText,
             entities: snapshot.entities,
             storyboardFrames: snapshot.storyboardFrames,
-            comicPages: snapshot.comicPages ?? [],
+            comicPages: incomingPages,
             timelineFrames: snapshot.timelineFrames,
             beatFrameSets: snapshot.beatFrameSets || [],
             timelineBeatSlots: snapshot.timelineBeatSlots || [],
             selectedFrameId,
+            selectedComicPageId,
             dialogueBlocks: snapshot.dialogueBlocks,
             workers: snapshot.workers || [],
             // Conversation history is owned by /chat/conversations now. A
@@ -828,6 +956,22 @@ export const useMorpheusStore = create<MorpheusState>()(
       billing: { open: false, tab: 'wallet' },
       openBilling: (tab = 'wallet') => set({ billing: { open: true, tab } }),
       closeBilling: () => set((state) => ({ billing: { ...state.billing, open: false } })),
+      openOverlays: [],
+      // Idempotent on purpose: React may run an effect twice in StrictMode,
+      // and a double-push that never balances would leave Back disabled for
+      // the rest of the session.
+      pushOverlay: (id) =>
+        set((state) =>
+          state.openOverlays.includes(id)
+            ? state
+            : { openOverlays: [...state.openOverlays, id] },
+        ),
+      popOverlay: (id) =>
+        set((state) =>
+          state.openOverlays.includes(id)
+            ? { openOverlays: state.openOverlays.filter((entry) => entry !== id) }
+            : state,
+        ),
       mediaView: 'image',
       setMediaView: (view) => set({ mediaView: view }),
       
@@ -987,7 +1131,13 @@ export const useMorpheusStore = create<MorpheusState>()(
         currentProject: state.currentProject
           ? stripPersistedCoverToken(state.currentProject)
           : state.currentProject,
-        userDismissedAutoSelect: state.userDismissedAutoSelect,
+        // Persisted so a reload lands where the user actually was. Without it
+        // every reload came back as 'home' while still holding currentProject,
+        // and App.tsx inferred "resume the project" from that mismatch —
+        // opening the studio dropped you into the last project instead of the
+        // directory. The view is the user's own last navigation; it does not
+        // need reconstructing from a leftover selection.
+        currentView: state.currentView,
         creativeConcept: state.creativeConcept,
         creativityLevel: state.creativityLevel,
         generationMode: state.generationMode,
@@ -1014,8 +1164,11 @@ export const useMorpheusStore = create<MorpheusState>()(
 // Domain-scoped selector hooks. Components should prefer these over
 // useMorpheusStore(s => s.x) to avoid re-renders from unrelated slices.
 // This is a stepping stone toward splitting into separate Zustand stores.
+// useShallow is REQUIRED here: these selectors return a fresh object every
+// call, and zustand v5 compares snapshots with Object.is — without shallow
+// equality the first consumer render-loops ("getSnapshot should be cached").
 export const useProjectSlice = () =>
-  useMorpheusStore((s) => ({
+  useMorpheusStore(useShallow((s) => ({
     projects: s.projects,
     setProjects: s.setProjects,
     currentProject: s.currentProject,
@@ -1023,12 +1176,13 @@ export const useProjectSlice = () =>
     selectProject: s.selectProject,
     updateProjectStatus: s.updateProjectStatus,
     updateProjectProgress: s.updateProjectProgress,
+    updateProjectScopes: s.updateProjectScopes,
     userDismissedAutoSelect: s.userDismissedAutoSelect,
     setUserDismissedAutoSelect: s.setUserDismissedAutoSelect,
-  }));
+  })));
 
 export const useTimelineSlice = () =>
-  useMorpheusStore((s) => ({
+  useMorpheusStore(useShallow((s) => ({
     timelineFrames: s.timelineFrames,
     dialogueBlocks: s.dialogueBlocks,
     selectedFrameId: s.selectedFrameId,
@@ -1041,10 +1195,10 @@ export const useTimelineSlice = () =>
     linkFrameToDialogue: s.linkFrameToDialogue,
     unlinkFrameFromDialogue: s.unlinkFrameFromDialogue,
     distributeFrameDurations: s.distributeFrameDurations,
-  }));
+  })));
 
 export const useChatSlice = () =>
-  useMorpheusStore((s) => ({
+  useMorpheusStore(useShallow((s) => ({
     messages: s.messages,
     setMessages: s.setMessages,
     addMessage: s.addMessage,
@@ -1058,18 +1212,18 @@ export const useChatSlice = () =>
     removeConversation: s.removeConversation,
     currentConversationId: s.currentConversationId,
     setCurrentConversationId: s.setCurrentConversationId,
-  }));
+  })));
 
 export const useWorkerSlice = () =>
-  useMorpheusStore((s) => ({
+  useMorpheusStore(useShallow((s) => ({
     workers: s.workers,
     setWorkers: s.setWorkers,
     updateWorkerStatus: s.updateWorkerStatus,
-  }));
+  })));
 
 export const useVideoSlice = () =>
-  useMorpheusStore((s) => ({
+  useMorpheusStore(useShallow((s) => ({
     videoExports: s.videoExports,
     addVideoExport: s.addVideoExport,
     reports: s.reports,
-  }));
+  })));

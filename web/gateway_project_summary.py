@@ -9,7 +9,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from pipeline.project_runtime_config import project_scopes_from_config
+from pipeline.project_runtime_config import (
+    project_scopes_from_config,
+    reconcile_project_selection,
+)
 from web.workspace_graph_v5 import direct_script_status, load_graph_v5
 
 from fastapi import HTTPException
@@ -63,7 +66,7 @@ def normalize_creativity(value: str | None) -> str:
 
 def normalize_project_scope(value: str | None) -> str:
     normalized = str(value or "film").strip().lower()
-    return normalized if normalized in {"film", "comic", "trailer"} else "film"
+    return normalized if normalized in {"film", "short_story", "comic", "trailer"} else "film"
 
 
 def normalize_beat_budget(value: Any, *, legacy_frame_budget: Any = None) -> str | int:
@@ -144,6 +147,11 @@ def derive_workflow_status(
     phases = manifest.get("phases") or {}
 
     approvals = workspace_state.get("approvals") or {}
+    from web.workspace_progress_storyatom import derive_storyatom_status
+
+    story_atom_status = derive_storyatom_status(project_dir, approvals)
+    if story_atom_status is not None:
+        return {"status": story_atom_status[0], "progress": story_atom_status[1]}
     creative_output = project_dir / "creative_output" / "creative_output.md"
     skeleton = project_dir / "creative_output" / "outline_skeleton.md"
     manifest_doc = project_dir / "creative_output" / "manifest.md"
@@ -252,13 +260,18 @@ def workspace_state_with_user_project_row(
     if not isinstance(row, dict):
         return workspace_state
     state = dict(workspace_state or {})
-    approvals = dict(state.get("approvals") or {})
+    # The database row is the durable approval authority.  A hydrated scaffold
+    # can still contain an older ui_workspace_state.json whose higher approvals
+    # were explicitly revoked on another pod.  Merging only truthy row values
+    # preserved those revoked approvals and let the dashboard jump forward
+    # again (live canary: Skeleton was the only durable approval, while the
+    # local cache still carried References + Script).
+    approvals: dict[str, Any] = {}
     for approval_key, column_name in deps.user_project_approval_columns.items():
         value = row.get(column_name)
         if value:
             approvals[approval_key] = value
-    if approvals:
-        state["approvals"] = approvals
+    state["approvals"] = approvals
     return state
 
 
@@ -368,7 +381,13 @@ def build_project_summary_from_dir(
     deps: GatewayProjectSummaryDependencies,
 ) -> dict[str, Any]:
     manifest = read_json_if_exists(project_dir / "project_manifest.json", {})
-    onboarding = read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {})
+    # This pod's replica may predate the wizard; the durable row does not. See
+    # reconcile_project_selection — without this a comic whose row reads comic
+    # is summarized as film and gets the film tab strip.
+    onboarding = reconcile_project_selection(
+        read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {}),
+        (user_project_row or {}).get("concept"),
+    )
     cover_meta = read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
     graph = read_json_if_exists(project_dir / "graph" / "narrative_graph.json", {})
     workspace_state = workspace_state_with_user_project_row(
@@ -418,6 +437,11 @@ def build_project_summary_from_dir(
         "currentGate": current_gate_for_status(phase_summary["status"]),
         "coverImageUrl": project_cover_url(project_id, cover_path),
         "coverSummary": cover_meta.get("summary") if isinstance(cover_meta.get("summary"), str) else None,
+        "coverGenerationStatus": (
+            cover_meta.get("generationStatus")
+            if isinstance(cover_meta.get("generationStatus"), str)
+            else None
+        ),
     }
 
 

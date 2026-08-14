@@ -9,7 +9,52 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
+from web.sidecar_pipeline_jobs import target_phase_is_user_stoppable
 from web.sidecar_worker_payloads import WORKER_HEALTH_TABLE, positive_int_env
+
+
+# Payload keys /clear-failure deliberately removes. These are ALSO passed to
+# `update_pipeline_job(payload_drop_keys=...)`: most of them live in the
+# persistence preserve list, and that pass re-fills any key merely ABSENT from
+# the written payload. Dropping them from the dict alone was therefore a no-op
+# -- the row came back with `circuit_breaker`, `dead_lettered` and
+# `failure_cause` intact, which is why clear-failure never actually cleared
+# anything and a quarantined job stayed unrecoverable through the UI.
+_CLEAR_FAILURE_DROP_KEYS: frozenset[str] = frozenset(
+    {
+        "dead_lettered",
+        "dead_lettered_at",
+        "dead_lettered_by",
+        "failure_cause",
+        "attempt_count",
+        "last_claim_at",
+        # Drop build-revision pins so a web-service retry after a worker
+        # redeploy is claimable. Web stamps RAILWAY_DEPLOYMENT_ID (or git sha);
+        # worker may have a different concrete revision and would otherwise
+        # claim->release-stale in a loop.
+        "dispatch_revision",
+        "dispatchRevision",
+        "required_worker_revision",
+        "stale_worker_revision",
+        "stale_revision_released_at",
+        # Cancel bookkeeping. Left in place, a cleared row keeps rendering as
+        # "Paused by user" and the next run inherits a cancel marker it never
+        # asked for.
+        "cancelRequested",
+        "cancelled_at",
+        "cancelled_by",
+        "cancel_finalized_at",
+        "cancel_finalized_by",
+        "cancel_finalized_reason",
+        "cancel_prior_worker_name",
+        "cancel_prior_updated_at",
+        "cancel_wedged_age_seconds",
+        # Circuit-breaker quarantine. This is THE operator reset, so it has to
+        # clear the breaker too -- the worker re-reads it at claim time and
+        # re-quarantines before spawning the subprocess.
+        "circuit_breaker",
+    }
+)
 
 
 _BLOCKED_PHASE_RETRY_TARGETS: dict[int, tuple[str, int]] = {
@@ -62,6 +107,11 @@ class WorkerRouteDependencies:
     failed_queue_job: Callable[[str, str], Awaitable[dict[str, Any] | None]]
     spawn_pipeline_phase_job: Callable[..., Awaitable[dict[str, Any]]]
     pipeline_spawn_kwargs: Callable[[str, int], dict[str, Any]]
+    # Records the operator's spend consent for a paid stage server-side. Retry
+    # previously relied on the Studio calling the media-spend endpoint first,
+    # which is frontend-only: a direct API caller bypassed it entirely, and even
+    # via the UI that endpoint wrote no gate voucher.
+    authorize_paid_stage_spend: Callable[[Path, str], Awaitable[None]] | None = None
 
 
 def _cancel_row_owner(row: dict[str, Any], payload: dict[str, Any]) -> str:
@@ -125,6 +175,89 @@ def _promote_event_trace_fields(row: dict[str, Any]) -> dict[str, Any]:
 
 def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
     router = APIRouter()
+
+    async def _authorize_retry_spend(project_dir: Path, worker_id: str) -> None:
+        """Record spend consent for a paid retry before the job is spawned.
+
+        Retrying a paid worker IS the spend yes for the stages it renders -- the
+        client already says so. But the retry endpoint spawned the job directly,
+        so the only record came from the Studio calling the media-spend endpoint
+        first, and that endpoint wrote no gate voucher. Every retry therefore
+        produced a plan-bound authorization with nothing to rebind against once
+        the job re-authored its frames and moved the plan hash.
+
+        The stages are asked for per project, not looked up in a constant map.
+        A job does not map to a fixed stage: `video_generation` renders clips
+        for a film, PAGES for a comic, and both for a comic+trailer mix. The old
+        map answered "clips" for every video_generation, so retrying a comic
+        priced a lane it does not render -- `build_spend_plan` raised "clips
+        plan has no payable items", the endpoint 409'd, and the Studio showed
+        "Could not retry project". Live 2026-08-05 on `Interknotted ep 1`, which
+        could not be restarted at all.
+
+        See pipeline.ensemble.spend.paid_stages_for_job -- the same definition
+        the spawn handler and the gate use.
+        """
+        if deps.authorize_paid_stage_spend is None:
+            return
+        from pipeline.ensemble.spend import paid_stages_for_project_job
+
+        for stage in paid_stages_for_project_job(project_dir, worker_id):
+            await deps.authorize_paid_stage_spend(project_dir, stage)
+
+    async def _clear_circuit_breaker_for_retry(
+        project_id: str, worker_id: str, row: dict[str, Any]
+    ) -> bool:
+        """Drop the circuit-breaker gate so an operator retry can actually run.
+
+        Retry IS an explicit operator reset, exactly like /clear-failure, and it
+        has to clear the same gate. It did not: the breaker stayed in the
+        payload, persistence preserved it across the requeue
+        (_PIPELINE_PAYLOAD_PRESERVE_KEYS), and the worker re-read it at claim
+        time and re-quarantined *before spawning the subprocess*.
+
+        Live on 2026-07-28: interknotted frame_generation was retried on the
+        deploy that shipped the /clear-failure fix (f4fcfc806b49) and still died
+        0.6s after being claimed -- because the Studio's button calls /retry,
+        not /clear-failure, so the fix never applied. Each of those retries also
+        placed a fresh 9-credit hold for a job that never ran (16 holds / 226
+        credits on that project alone).
+
+        Forensics are preserved as `prior_circuit_breaker`, matching
+        /clear-failure.
+        """
+        payload_raw = row.get("payload")
+        payload = dict(payload_raw) if isinstance(payload_raw, dict) else {}
+        breaker = payload.get("circuit_breaker")
+        if not isinstance(breaker, dict) or not breaker:
+            return False
+        persistence = deps.get_pipeline_jobs_persistence()
+        if persistence is None:
+            return False
+        update_pipeline_job = getattr(persistence, "update_pipeline_job", None)
+        if update_pipeline_job is None:
+            return False
+        payload.pop("circuit_breaker", None)
+        payload["prior_circuit_breaker"] = breaker
+        payload["circuit_breaker_cleared_at"] = datetime.now(timezone.utc).isoformat()
+        await update_pipeline_job(
+            project_id=project_id,
+            job_key=worker_id,
+            status=str(row.get("status") or "error"),
+            progress=int(row.get("progress") or 0),
+            message=str(row.get("message") or ""),
+            active_phase=int(row.get("active_phase") or 0) or None,
+            target_phase=int(row.get("target_phase") or 0) or None,
+            payload=payload,
+            # Declare the removal. `circuit_breaker` is in the persistence
+            # preserve list, and that pass re-fills any key merely ABSENT from
+            # the payload -- so without this the breaker is merged straight
+            # back in and the next claim re-quarantines. Measured live
+            # 2026-07-28: retry on the deploy carrying this fix still died in
+            # 0.46s with the breaker intact and no `prior_circuit_breaker`.
+            payload_drop_keys=frozenset({"circuit_breaker"}),
+        )
+        return True
 
     def _retry_spawn_kwargs(worker_id: str, target_phase: int) -> dict[str, Any]:
         kwargs = deps.pipeline_spawn_kwargs(worker_id, target_phase)
@@ -199,7 +332,16 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
         cancelled_ids: list[str] = []
         if deps.queue_execution_enabled():
             for job in await deps.active_queue_jobs(project_id):
-                if deps.queue_job_stop_phase_and_approvals(job) is None:
+                # Stoppable, not rewindable. This used to skip every job with
+                # no approval rollback — which is all of phase 4, the entity
+                # reference render — and answer 200 with an empty list, so the
+                # client had no error to fall back on and the images kept
+                # coming. cancel_queue_job already treats "nothing to roll
+                # back" as a no-op and still writes cancel_requested, which is
+                # what the worker polls to kill its subprocess tree.
+                if not target_phase_is_user_stoppable(
+                    int(job.get("target_phase") or 0), str(job.get("job_key") or "")
+                ):
                     continue
                 await deps.cancel_queue_job(job, request=request)
                 cancelled_ids.append(str(job.get("job_key") or ""))
@@ -220,7 +362,9 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             if job is None:
                 raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
             status = str(job.get("status") or "")
-            if status not in {"queued", "running"} or deps.queue_job_stop_phase_and_approvals(job) is None:
+            if status not in {"queued", "running"} or not target_phase_is_user_stoppable(
+                int(job.get("target_phase") or 0), str(job.get("job_key") or "")
+            ):
                 raise HTTPException(status_code=409, detail=f"Worker '{worker_id}' cannot be stopped")
             await deps.cancel_queue_job(job, request=request)
             return {"cancelled": worker_id}
@@ -228,7 +372,13 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
         job = deps.ui_pipeline_jobs.get(worker_id)
         if job is None:
             raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
-        if job.get("status") != "running" or deps.queue_job_stop_phase_and_approvals(job) is None:
+        # {queued, running}, matching the queue-mode branch above and the
+        # `cancellable` flag the local worker payload publishes.
+        if str(job.get("status") or "") not in {"running", "queued"} or not target_phase_is_user_stoppable(
+            int(job.get("targetPhase") or job.get("target_phase") or 0),
+            # A local job carries its operation as `id`.
+            str(job.get("job_key") or job.get("id") or ""),
+        ):
             raise HTTPException(status_code=409, detail=f"Worker '{worker_id}' cannot be stopped")
         await deps.cancel_ui_pipeline_job(job)
         return {"cancelled": worker_id}
@@ -341,39 +491,12 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
         prior_failure_cause = str(payload.get("failure_cause") or "").strip() or None
         prior_attempt_count = int(payload.get("attempt_count") or row.get("attempt_count") or 0)
         cleared_payload = {
-            key: value
-            for key, value in payload.items()
-            if key
-            not in {
-                "dead_lettered",
-                "dead_lettered_at",
-                "dead_lettered_by",
-                "failure_cause",
-                "attempt_count",
-                "last_claim_at",
-                # Drop build-revision pins so a web-service retry after a
-                # worker redeploy is claimable. Web stamps RAILWAY_DEPLOYMENT_ID
-                # (or git sha); worker may have a different concrete revision
-                # and would otherwise claim→release-stale in a loop.
-                "dispatch_revision",
-                "dispatchRevision",
-                "required_worker_revision",
-                "stale_worker_revision",
-                "stale_revision_released_at",
-                # Cancel bookkeeping. Left in place, a cleared row keeps
-                # rendering as "Paused by user" and the next run inherits a
-                # cancel marker it never asked for.
-                "cancelRequested",
-                "cancelled_at",
-                "cancelled_by",
-                "cancel_finalized_at",
-                "cancel_finalized_by",
-                "cancel_finalized_reason",
-                "cancel_prior_worker_name",
-                "cancel_prior_updated_at",
-                "cancel_wedged_age_seconds",
-            }
+            key: value for key, value in payload.items() if key not in _CLEAR_FAILURE_DROP_KEYS
         }
+        prior_breaker = payload.get("circuit_breaker")
+        if isinstance(prior_breaker, dict) and prior_breaker:
+            # Keep the quarantine forensics; just stop them from gating the run.
+            cleared_payload["prior_circuit_breaker"] = prior_breaker
         if prior_failure_cause:
             cleared_payload["prior_failure_cause"] = prior_failure_cause
         cleared_payload["failure_cleared_at"] = datetime.now(timezone.utc).isoformat()
@@ -405,6 +528,9 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             owner_email=clear_owner.get("email") or None,
             attempt_count=0,
             next_eligible_at=None,
+            # Without this the preserve pass re-adds every key the dict
+            # comprehension above just removed, and clear-failure clears nothing.
+            payload_drop_keys=_CLEAR_FAILURE_DROP_KEYS,
         )
 
         try:
@@ -459,6 +585,25 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                 job = await get_pipeline_job(project_id, worker_id) if get_pipeline_job is not None else None
                 if job is None:
                     raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
+                # Resume pressed while the stop is still draining. The row only
+                # becomes retryable once the owning worker finalizes it to
+                # status='error' + cancel_requested=True, which takes at most
+                # one worker poll. "Not in a retryable failed state" reads as a
+                # bug to anyone who just pressed Stop; say what is actually
+                # happening so the Studio can surface a wait, not a failure.
+                if str(job.get("status") or "").strip().lower() == "cancel_requested":
+                    raise HTTPException(
+                        status_code=409,
+                        detail={
+                            "error": "cancel_in_progress",
+                            "job_key": worker_id,
+                            "status": "cancel_requested",
+                            "message": (
+                                f"Worker '{worker_id}' is still stopping. Wait a moment "
+                                "and resume again."
+                            ),
+                        },
+                    )
                 raise HTTPException(
                     status_code=409,
                     detail=f"Worker '{worker_id}' is not in a retryable failed state",
@@ -470,6 +615,12 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                     status_code=409,
                     detail=f"Worker '{worker_id}' does not have a retryable target phase",
                 )
+            # Clear the quarantine BEFORE authorizing spend. Authorizing first
+            # would place a credit hold for a job the worker was still going to
+            # refuse at claim time -- which is exactly how 16 holds / 226
+            # credits accumulated on interknotted.
+            await _clear_circuit_breaker_for_retry(project_id, worker_id, failed_job)
+            await _authorize_retry_spend(project_dir, worker_id)
             return await deps.spawn_pipeline_phase_job(
                 worker_id,
                 target_phase,
@@ -518,6 +669,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                 status_code=409,
                 detail=f"Worker '{worker_id}' does not have a retryable target phase",
             )
+        await _authorize_retry_spend(project_dir, worker_id)
         return await deps.spawn_pipeline_phase_job(
             worker_id,
             target_phase,

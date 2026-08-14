@@ -16,7 +16,7 @@ from core.economy import (
     economy_enabled,
     estimate_base_cost_for_phases,
     estimate_job_cost,
-    project_open_fee_credits,
+    project_open_minimum_credits,
     resolve_user_tier,
     stage_label_from_job_ref,
     FALLBACK_MARKUP_RATES,
@@ -43,24 +43,12 @@ async def _require_user(request: Request) -> str:
     directly (no console role gate). Lazy-imports the gateway auth helpers to
     avoid a circular import at module load.
     """
-    from web.gateway_app import (
-        SupabaseAuthTransientError,
-        auth_enabled,
-        bearer_token_from_request,
-        fetch_supabase_user,
-    )
+    from web.gateway_app import require_authenticated_user
 
-    if not auth_enabled():
-        raise HTTPException(status_code=503, detail="auth_not_configured")
-    token = bearer_token_from_request(request)
-    if not token:
-        raise HTTPException(status_code=401, detail="Missing bearer token")
-    try:
-        user = await fetch_supabase_user(token)
-    except SupabaseAuthTransientError as exc:
-        raise HTTPException(
-            status_code=503, detail="auth_backend_transient", headers={"Retry-After": "2"}
-        ) from exc
+    # Use the gateway's single auth dependency. Besides avoiding two token
+    # implementations drifting apart, this preserves the loopback-only local
+    # test door used to exercise the real web UI without production login.
+    user = await require_authenticated_user(request)
     user_id = str((user or {}).get("id") or "").strip()
     if not user_id:
         raise HTTPException(status_code=401, detail="Unauthenticated")
@@ -78,13 +66,25 @@ async def list_tiers() -> JSONResponse:
 
 
 @router.get("/packs")
-async def list_packs() -> JSONResponse:
-    """List credit packs (public, no auth required)."""
+async def list_packs(request: Request) -> JSONResponse:
+    """List PAYG packs or authenticated subscriber-adjusted pack quotes."""
     persistence = get_economy_persistence()
     if persistence is None:
         return JSONResponse(content=[])
     packs = await persistence.list_credit_packs(active_only=True)
-    return JSONResponse(content=packs)
+    user_id = (
+        await _require_user(request)
+        if str(request.headers.get("authorization") or "").strip()
+        else None
+    )
+    pricing_tier_id = await economy_orders.resolve_credit_pack_tier(
+        persistence,
+        user_id,
+    )
+    return JSONResponse(content=[
+        economy_orders.quote_credit_pack(pack, pricing_tier_id)
+        for pack in packs
+    ])
 
 
 @router.get("/balance")
@@ -93,7 +93,11 @@ async def get_balance(request: Request) -> JSONResponse:
     user_id = await _require_user(request)
     persistence = get_economy_persistence()
     if persistence is None:
-        return JSONResponse(content={"balance_credits": 0, "tier_id": "payg", "markup_rate": 0.75})
+        return JSONResponse(content={
+            "balance_credits": 0,
+            "tier_id": "payg",
+            "markup_rate": FALLBACK_MARKUP_RATES["payg"],
+        })
 
     wallet = await persistence.get_wallet(user_id)
     tier_id, markup_rate = await resolve_user_tier(user_id)
@@ -191,6 +195,92 @@ def _parse_iso(value: Any) -> datetime | None:
         return None
 
 
+def _attribute_holds_to_usage_jobs(
+    jobs: list[dict[str, Any]],
+    holds: list[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Match each wallet hold to the pipeline attempt that actually used it.
+
+    Retries reuse ``project_id:run_id``, so a key-only newest-wins join assigns
+    old charges to the wrong row. New jobs carry ``metadata.economy_hold_id``;
+    legacy rows are matched one-to-one by the hold's active time window.
+    """
+    holds_by_id = {
+        str(hold.get("id")): hold for hold in holds if hold.get("id")
+    }
+    holds_by_key: dict[str, list[dict[str, Any]]] = {}
+    for hold in holds:
+        key = str(hold.get("pipeline_job_id") or "")
+        if key:
+            holds_by_key.setdefault(key, []).append(hold)
+    for candidates in holds_by_key.values():
+        candidates.sort(
+            key=lambda hold: _parse_iso(hold.get("created_at"))
+            or datetime.min.replace(tzinfo=timezone.utc),
+            reverse=True,
+        )
+
+    used: set[str] = set()
+    matched: dict[str, dict[str, Any]] = {}
+    for job in jobs:  # API order is newest attempt first.
+        job_id = str(job.get("id") or "")
+        if not job_id:
+            continue
+        metadata = job.get("metadata") if isinstance(job.get("metadata"), dict) else {}
+        explicit_id = str(metadata.get("economy_hold_id") or "").strip()
+        explicit = holds_by_id.get(explicit_id)
+        if explicit is not None and explicit_id not in used:
+            matched[job_id] = explicit
+            used.add(explicit_id)
+            continue
+
+        key = f"{str(job.get('project_id') or '')}:{str(job.get('run_id') or '')}"
+        started = _parse_iso(job.get("started_at"))
+        candidates: list[dict[str, Any]] = []
+        for hold in holds_by_key.get(key, []):
+            hold_id = str(hold.get("id") or "")
+            if not hold_id or hold_id in used:
+                continue
+            created = _parse_iso(hold.get("created_at"))
+            settled = _parse_iso(hold.get("settled_at"))
+            if started and created and created > started:
+                continue
+            if started and settled and started > settled:
+                continue
+            candidates.append(hold)
+        if not candidates:
+            continue
+        # The nearest hold opened before this attempt is its reservation.
+        hold = candidates[0]
+        hold_id = str(hold.get("id") or "")
+        matched[job_id] = hold
+        used.add(hold_id)
+    return matched
+
+
+@router.get("/projects/{project_id}/spend")
+async def project_credit_spend(request: Request, project_id: str) -> JSONResponse:
+    """Net wallet transactions attributable to one project, without paging."""
+    user_id = await _require_user(request)
+    normalized_project_id = str(project_id or "").strip()
+    if not normalized_project_id:
+        raise HTTPException(status_code=400, detail="Project id is required")
+    persistence = get_economy_persistence()
+    if persistence is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Project credit accounting is temporarily unavailable",
+        )
+    result = await persistence.get_project_credit_spend(user_id, normalized_project_id)
+    return JSONResponse(content={
+        "project_id": normalized_project_id,
+        "net_credits": round(float(result.get("net_credits") or 0), 4),
+        "debited_credits": round(float(result.get("debited_credits") or 0), 4),
+        "credited_credits": round(float(result.get("credited_credits") or 0), 4),
+        "transaction_count": int(result.get("transaction_count") or 0),
+    })
+
+
 @router.get("/usage")
 async def usage_history(
     request: Request,
@@ -223,17 +313,17 @@ async def usage_history(
     jobs = await persistence.list_usage_jobs_for_user(user_id, limit=limit, offset=offset)
     job_ids = [str(job.get("id")) for job in jobs if job.get("id")]
     totals = await persistence.sum_token_usage_by_job(job_ids)
-    holds = await persistence.list_holds_for_user(user_id)
+    list_all_holds = getattr(persistence, "list_all_holds_for_user", None)
+    holds = (
+        await list_all_holds(user_id)
+        if callable(list_all_holds)
+        else await persistence.list_holds_for_user(user_id)
+    )
     project_names = await persistence.get_project_names(
         list({str(job.get("project_id")) for job in jobs if job.get("project_id")})
     )
 
-    # Newest hold wins per composite key (re-runs place a fresh hold).
-    holds_by_key: dict[str, dict[str, Any]] = {}
-    for hold in holds:
-        key = str(hold.get("pipeline_job_id") or "")
-        if key and key not in holds_by_key:
-            holds_by_key[key] = hold
+    holds_by_usage_job = _attribute_holds_to_usage_jobs(jobs, holds)
 
     entries: list[dict[str, Any]] = []
     for job in jobs:
@@ -241,7 +331,7 @@ async def usage_history(
         project_id = str(job.get("project_id") or "")
         run_id = str(job.get("run_id") or "")
         agg = totals.get(job_id, {})
-        hold = holds_by_key.get(f"{project_id}:{run_id}")
+        hold = holds_by_usage_job.get(job_id)
         hold_status = str(hold.get("status")) if hold else None
         credits_charged: float | None = None
         if hold_status == "settled":
@@ -343,7 +433,15 @@ async def payment_config() -> JSONResponse:
         "provider": "stripe",
         "publishable_key": stripe_publishable_key() if payments_enabled() else "",
         "economy_enabled": economy_enabled(),
-        "project_open_fee_credits": project_open_fee_credits() if economy_enabled() else 0,
+        # Balance a wallet must SHOW to open a project. Nothing is taken.
+        "project_open_minimum_credits": (
+            project_open_minimum_credits() if economy_enabled() else 0
+        ),
+        # Deprecated alias, same number under the old key. A browser holding a
+        # cached bundle still reads this one; drop it once those have rolled.
+        "project_open_fee_credits": (
+            project_open_minimum_credits() if economy_enabled() else 0
+        ),
         "usd_per_credit_payg": USD_PER_CREDIT_PAYG,
     })
 

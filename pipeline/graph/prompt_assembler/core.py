@@ -156,13 +156,32 @@ ENV_MEDIUM_AUDIO = {
     "distant":   "distant — reduced volume, environmental reverb",
 }
 
-# Screen-space → world-space cardinal direction mapping
+# Screen-space -> world-space direction mapping.
 # Key: camera_facing direction. Value: {screen_side: world_direction}
+#
+# TWO vocabularies, deliberately kept apart. 'north' and 'south' are members of
+# BOTH, so a shared table cannot be right for both: at 90 degrees north-right is
+# 'east', at 60 degrees it is 'northeast'. Sharing the rows silently gave Story
+# Atom frames the legacy answer for the two most common facings.
+#
+# Legacy 4-cardinal model, unchanged.
 SPATIAL_WORLD_MAP = {
     'north': {'left': 'west',  'right': 'east',  'center': None, 'behind': 'north'},
     'south': {'left': 'east',  'right': 'west',  'center': None, 'behind': 'south'},
     'east':  {'left': 'north', 'right': 'south', 'center': None, 'behind': 'east'},
     'west':  {'left': 'south', 'right': 'north', 'center': None, 'behind': 'west'},
+}
+
+# Story Atom six-direction model (SIX_DIR_VIEW_KEYS) at 60-degree spacing:
+# 'right' is the next sector clockwise, 'left' the next counter-clockwise, and
+# 'behind' is depth into frame -- the facing itself, as in the legacy rows.
+SIX_DIR_WORLD_MAP = {
+    'northwest': {'left': 'southwest', 'right': 'north',     'center': None, 'behind': 'northwest'},
+    'north':     {'left': 'northwest', 'right': 'northeast', 'center': None, 'behind': 'north'},
+    'northeast': {'left': 'north',     'right': 'southeast', 'center': None, 'behind': 'northeast'},
+    'southeast': {'left': 'northeast', 'right': 'south',     'center': None, 'behind': 'southeast'},
+    'south':     {'left': 'southeast', 'right': 'southwest', 'center': None, 'behind': 'south'},
+    'southwest': {'left': 'south',     'right': 'northwest', 'center': None, 'behind': 'southwest'},
 }
 
 # Emotion label → (facial_descriptors, body_descriptors)
@@ -328,16 +347,13 @@ def _world_grounding_prompt(graph: NarrativeGraph) -> str:
 
 
 _REFERENCE_WORLD_KEYS: dict[str, tuple[str, ...]] = {
-    "cast": ("era",),
-    # Location identity is authored on the graph/prompt node. Never infer it
-    # from story-specific keywords in an id or name.
-    "location": ("era", "technology_level", "architecture_style"),
-    "prop": ("era", "technology_level"),
-    # Frame renders receive only visual/technology/set context. These fields
-    # constrain palette and material plausibility without adding subjects.
-    # architecture_style stays location-scoped so it cannot overwrite a
-    # frame's explicitly selected set.
-    "frame": ("visuals", "technology_level", "architecture_style"),
+    # 2026-08-12: world / aes_ / wave-1 stay out of identity plates.
+    # Descriptions on the entity already carry the world. Downstream
+    # frames name entities and attach plates — they do not get a world dump.
+    "cast": (),
+    "location": (),
+    "prop": (),
+    "frame": (),
 }
 
 
@@ -347,30 +363,15 @@ def _location_world_grounding(
     loc: object | None = None,
     prompt_node: object | None = None,
 ) -> str:
-    """Build a project-agnostic world lock from authored location fields."""
+    """Location plates do not receive a world / aes_ dump.
 
-    del location_id  # identity is carried by the authored node, never keyword rules
-    world = getattr(graph, "world", None)
-    node_fields = getattr(prompt_node, "world_fields", {}) if prompt_node else {}
-    if not isinstance(node_fields, dict):
-        node_fields = {}
-    parts: list[str] = []
-    for key in (
-        "era",
-        "culture",
-        "technology_level",
-        "architecture_style",
-        "world_description",
-    ):
-        value = str(
-            (getattr(loc, key, "") if loc is not None else "")
-            or node_fields.get(key)
-            or (getattr(world, key, "") if world is not None else "")
-            or ""
-        ).strip()
-        if value:
-            parts.append(f"{key.replace('_', ' ')}: {value}")
-    return "; ".join(parts)
+    Materials and period live in the authored ``description`` /
+    ``appearance`` / ``structures`` on the location itself. Wave-1
+    world fields stay out of the reference prompt.
+    """
+
+    del graph, location_id, loc, prompt_node
+    return ""
 
 
 def _reference_world_fields(
@@ -380,8 +381,10 @@ def _reference_world_fields(
 ) -> dict[str, str]:
     """Category-specific prompt context for reference assets.
 
-    Cast references get only the era from WorldContext. Location fields are
-    authored data; no project-specific keyword classifier rewrites them.
+    World / aes_ / wave-1 keys are empty for every identity lane. The
+    entity's own description already carries the world. Media-style
+    (live action vs anime) still ships — that is the host medium, not
+    the look of the world.
     """
 
     keys = _REFERENCE_WORLD_KEYS.get(category, ())
@@ -436,15 +439,53 @@ def _infer_location_template_type(prompt_text: str) -> str:
     return "exterior"
 
 
-def _resolve_world_position(camera_facing: str, screen_position: str) -> Optional[str]:
+def _frame_uses_six_dir_facing(frame: Any) -> bool:
+    """Whether this frame's camera_facing came from the Story Atom six-dir edge.
+
+    The edge sets camera.facing_direction / facing_view; a legacy frame has
+    neither, and its camera_facing is a 90-degree cardinal.
+    """
+    camera = getattr(frame, "camera", None)
+    if camera is None:
+        return False
+    for attr in ("facing_view", "facing_direction"):
+        if str(getattr(camera, attr, "") or "").strip():
+            return True
+    return False
+
+
+def _directional_engine_on() -> bool:
+    """Whether 3D geometry work may run (see graph.directional)."""
+    try:
+        from pipeline.graph.directional import directional_engine_enabled
+
+        return bool(directional_engine_enabled())
+    except Exception:  # noqa: BLE001 - gate must never break assembly
+        return False
+
+
+def _resolve_world_position(
+    camera_facing: str,
+    screen_position: str,
+    *,
+    six_dir: bool = False,
+) -> Optional[str]:
     """Derive world-space cardinal direction from camera facing + screen position.
 
     Args:
-        camera_facing: e.g. 'east', 'camera_facing_north', 'West'
+        camera_facing: e.g. 'east', 'camera_facing_north', 'West', or any of
+            the six-direction keys ('northeast', 'southwest', ...).
         screen_position: e.g. 'frame_left', 'foreground_right', 'background_center'
+        six_dir: read the facing in the Story Atom 60-degree vocabulary rather
+            than the legacy 90-degree one. Matters for 'north'/'south', which
+            belong to both: north-right is 'east' at 90 degrees but 'northeast'
+            at 60.
 
     Returns:
-        World-space direction string ('north'/'south'/'east'/'west') or None.
+        World-space direction string, or None when the facing or the screen side
+        is unknown. The result is six-dir aware: a diagonal facing yields a
+        diagonal world direction ('northeast'/'southeast'/'southwest'/
+        'northwest'), so callers must not assume a strictly cardinal answer.
     """
     if not camera_facing or not screen_position:
         return None
@@ -463,7 +504,11 @@ def _resolve_world_position(camera_facing: str, screen_position: str) -> Optiona
     else:
         side = "center"
 
-    mapping = SPATIAL_WORLD_MAP.get(facing)
+    # Six-dir frames use the 60-degree table; anything only the other table
+    # knows still resolves, so an unusual facing never silently drops to None.
+    primary = SIX_DIR_WORLD_MAP if six_dir else SPATIAL_WORLD_MAP
+    fallback = SPATIAL_WORLD_MAP if six_dir else SIX_DIR_WORLD_MAP
+    mapping = primary.get(facing) or fallback.get(facing)
     if not mapping:
         return None
     return mapping.get(side)
@@ -2452,6 +2497,9 @@ def _frame_visible_cast_lines(
         if str(getattr(item, "cast_id", "") or "")
     }
     camera_facing = str(getattr(frame, "camera_facing", "") or "").strip()
+    # A frame carrying the Story Atom camera edge speaks the six-direction
+    # vocabulary; without it, camera_facing is a legacy 90-degree cardinal.
+    camera_six_dir = _frame_uses_six_dir_facing(frame)
     lines: list[str] = []
     for cast_id in visible_cast_ids:
         cast_node = graph.cast.get(cast_id)
@@ -2540,7 +2588,7 @@ def _frame_visible_cast_lines(
             # which cardinal wall/vista they stand against, keeping subjects
             # consistent across angle changes within the same location.
             world_position = _resolve_world_position(
-                camera_facing, getattr(item, "position", "")
+                camera_facing, getattr(item, "position", ""), six_dir=camera_six_dir
             )
             if world_position:
                 details.append(f"world_position: {world_position} side")
@@ -2604,9 +2652,9 @@ def _frame_blocking_reference_enabled() -> bool:
     model). Set ``MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE=1`` to turn the 3D
     blocking guide back on.
     """
-    return os.getenv(
-        "MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", "0"
-    ).strip().lower() not in {"0", "false", "no", "off"}
+    from pipeline.graph.directional import frame_blocking_reference_enabled
+
+    return frame_blocking_reference_enabled()
 
 
 def _frame_spatial_reference_enabled() -> bool:
@@ -2720,7 +2768,10 @@ def _frame_reference_images(
             # never sees placement/camera — regenerate one frame of native
             # grounding then re-attach. Phase 5's native gate determines whether
             # a failure is blocking; assembly itself remains side-effect safe.
-            if not pov_refs and spatial_reference_enabled:
+            # The native grounding plate is a 3D solve. On a default
+            # (spatial-off) run the frame is grounded by the Story Atom
+            # sub_location view instead, so do not spin the engine up on demand.
+            if not pov_refs and spatial_reference_enabled and _directional_engine_on():
                 try:
                     from pipeline.spatial.grounding_pipeline import run_native_grounding
 
@@ -3334,8 +3385,8 @@ def _assemble_image_prompt_from_frame_prompt_node(
     # DESCRIPTION" frame_field below. It used to ALSO be appended here as a bare
     # lead line, duplicating the entire shot directive in every frame prompt.
     lead = [
-        hidden_instruction,
         _compact_text(style_prefix),
+        hidden_instruction,
     ]
     # Inter-cast relations carved by the context-pack assembler at FCP
     # build time (`graph.cast_to_cast_relations[frame_id]`, audit G7 —
@@ -4094,17 +4145,113 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
-def assemble_cast_identity_prompt(graph: NarrativeGraph, cast_id: str, *, age_tag: str = "default") -> dict:
-    """Build an identity-only cast reference prompt for one age tier."""
+# Statuses that mean "this composite is a supplied image, not a render this
+# assembler may reinterpret" — the operator dropped a photograph on the card,
+# or an agent locked one in on their behalf.
+# Statuses that mean "an operator supplied these pixels" in a graph shape with
+# no `uploaded_base_identity` field. `agent_locked` is deliberately NOT one of
+# them: the agent sets it after every composite regeneration, so counting it
+# here made a cast's own first regeneration look like an upload to its second.
+# From then on the assembler would edit the previous render and drop every
+# authored descriptor, and no path ever clears the status — a cast nobody
+# uploaded would silently stop being rendered from its graph identity, with
+# later edits to those fields having no effect at all.
+_LOCKED_COMPOSITE_STATUSES = {"user_uploaded", "user-upload", "uploaded"}
+
+# The upload branch mirrors EnsembleMediaRuntime's contract for the same case:
+# the supplied image is the identity, so every graph-derived physical
+# descriptor is a competing instruction rather than a reinforcing one, and the
+# lock covers anatomy only — never the medium the plate renders in.
+_UPLOAD_EDIT_PREAMBLE = (
+    "Edit image: produce a new plate of the entity in the supplied reference "
+    "image, keeping that individual and replacing background, pose, framing, "
+    "and lighting with the studio identity setup described below."
+)
+_UPLOAD_IDENTITY_LOCK = (
+    "Identity lock: the supplied reference image is the ONLY source of truth "
+    "for WHO this entity is. Carry over the face and its proportions, head "
+    "shape, hair, fur, skin tone, eye colour, markings, species features, "
+    "build, and height exactly as pictured — do not idealise, correct, age, or "
+    "re-interpret any of them, and do not substitute a different individual. No "
+    "physical description is supplied on purpose. The lock covers identity "
+    "only, never medium: render that same individual in the media style this "
+    "prompt opens with, even when the reference was shot in a different one."
+)
+
+
+def cast_uploaded_reference_path(cast: Any) -> str:
+    """Project-relative supplied identity image for a cast node, if any.
+
+    Graph-v5 records the drop explicitly on ``uploaded_base_identity``. Older
+    nodes carry no such field, so a locked ``composite_status`` plus a
+    ``composite_path`` is the same statement in the shape those graphs have.
+
+    Accepts a node model or the plain dict shape the workspace graph serves,
+    because the two graph shapes disagree about which fields exist and callers
+    hold whichever one their layer loads.
+    """
+
+    def _field(name: str) -> str:
+        value = cast.get(name) if isinstance(cast, Mapping) else getattr(cast, name, "")
+        return str(value or "").strip()
+
+    declared = _field("uploaded_base_identity")
+    if declared:
+        return declared
+    if _field("composite_status").lower() in _LOCKED_COMPOSITE_STATUSES:
+        return _field("composite_path")
+    return ""
+
+
+def assemble_cast_identity_prompt(
+    graph: NarrativeGraph,
+    cast_id: str,
+    *,
+    age_tag: str = "default",
+    uploaded_reference: str = "",
+    upload_resolved: bool = False,
+) -> dict:
+    """Build an identity-only cast reference prompt for one age tier.
+
+    When the cast carries a supplied identity image — an operator upload or an
+    agent-locked one — the prompt becomes an EDIT of that image and the
+    returned payload names it under ``reference_images``. This assembler used
+    to have no upload awareness at all, so agent-side regeneration rebuilt the
+    cast from genotype/phenotype prose and shipped no reference image: the
+    operator's drop was silently discarded and the render came back as a
+    different person. ``uploaded_reference`` lets a caller that already
+    resolved the path (against disk, or against a graph shape this one cannot
+    see) pass it in; absent, it is read off the node.
+
+    ``upload_resolved`` makes ``uploaded_reference`` authoritative, INCLUDING
+    when it is empty. Only a caller holding a project root can tell a declared
+    upload from a readable one, and the upload branch both claims a supplied
+    photograph and drops every physical descriptor on the premise that the
+    pixels carry them — so assembling it for a file that will not be attached
+    renders an unconstrained stranger. Such a caller passes the flag to say
+    "I checked; there is no usable upload" and get the descriptor prompt.
+    """
     cast = graph.cast.get(cast_id)
     if not cast:
         raise KeyError(f"Cast {cast_id} not found")
 
     style_prefix = _resolve_style_prefix(graph)
+    declared = str(uploaded_reference or "").strip()
+    upload_rel = declared if upload_resolved else (declared or cast_uploaded_reference_path(cast))
+    requested_age_tag = str(age_tag or "").strip() or "default"
+    if upload_rel:
+        return _assemble_uploaded_cast_identity_prompt(
+            graph,
+            cast,
+            cast_id,
+            age_tag=requested_age_tag,
+            style_prefix=style_prefix,
+            upload_rel=upload_rel,
+        )
 
     identity = cast.identity
     prompt_node = getattr(graph, "cast_prompt_nodes", {}).get(cast_id) if getattr(graph, "cast_prompt_nodes", None) else None
-    requested_age = str(age_tag or "").strip() or "default"
+    requested_age = requested_age_tag
     active_age_variant = None if requested_age == "default" else (cast.age_variants or {}).get(requested_age)
 
     def _clean(value: object) -> str:
@@ -4279,14 +4426,97 @@ def assemble_cast_identity_prompt(graph: NarrativeGraph, cast_id: str, *, age_ta
     }
 
 
-def assemble_composite_prompt(graph: NarrativeGraph, cast_id: str) -> dict:
+def _assemble_uploaded_cast_identity_prompt(
+    graph: NarrativeGraph,
+    cast: CastNode,
+    cast_id: str,
+    *,
+    age_tag: str,
+    style_prefix: str,
+    upload_rel: str,
+) -> dict:
+    """Identity prompt for a cast whose identity is a supplied image.
+
+    Nothing physical about the subject is described — the reference answers it.
+    What ships is the style envelope, the edit instruction, the identity lock,
+    the age period the plate is for, and the studio framing every identity
+    plate uses.
+    """
+    name = str(
+        getattr(cast, "display_name", "") or getattr(cast, "name", "") or cast_id
+    ).strip()
+    parts = [
+        style_prefix,
+        _UPLOAD_EDIT_PREAMBLE,
+    ]
+    if name:
+        parts.append(f"Subject: {name} — exactly as pictured in the reference image.")
+    parts.append(_UPLOAD_IDENTITY_LOCK)
+
+    # Age is the one physical shift an upload may take, and only as an age
+    # shift of the person pictured. The authored age-variant descriptors
+    # (height/build/hair) are deliberately NOT sent: they restate anatomy and
+    # are exactly the drift the lock exists to prevent.
+    if age_tag != "default":
+        variant = (cast.age_variants or {}).get(age_tag)
+        label = str(getattr(variant, "summary", "") or "").strip() if variant else ""
+        descriptor = f"{age_tag} ({label})" if label else age_tag
+        from pipeline.ensemble.edit_presets import age_change_prompt
+
+        parts.append(age_change_prompt(descriptor))
+
+    parts.append(
+        "Identity pass only: no authored wardrobe state, costume variant, injury, "
+        "dirt, wetness, blood, carried prop, held object, or scene action. Use an "
+        "undergarment-clothed, plain neutral coverage look only as needed to show "
+        "the full-body identity."
+    )
+    parts.append(
+        "Portrait-format full-body plate of exactly one subject, centered and "
+        "standing alone, head to toe visible, neutral background, soft key light, "
+        "natural standing pose."
+    )
+    parts.append(
+        "Output one subject only. No companions, duplicate bodies, turnarounds, "
+        "contact sheets, reference sheets, split panels, poster layout, nameplate, "
+        "caption, typography, logo, watermark, or readable text."
+    )
+
+    return {
+        "cast_id": cast_id,
+        "age_tag": age_tag,
+        "prompt": " ".join(part.strip() for part in parts if part and part.strip()),
+        "size": "portrait_9_16",
+        "out_path": cast_age_identity_path(cast_id, age_tag),
+        "media_style": graph.project.media_style or "live_clear",
+        # The supplied identity, for the caller to ship as an image input. An
+        # upload-conditioned prompt with no image attached is worse than the
+        # graph-derived prompt it replaced.
+        "reference_images": [upload_rel],
+        "uploaded_reference": upload_rel,
+    }
+
+
+def assemble_composite_prompt(
+    graph: NarrativeGraph,
+    cast_id: str,
+    *,
+    uploaded_reference: str = "",
+    upload_resolved: bool = False,
+) -> dict:
     """Build the default-age CastIdentity reference prompt.
 
     The historical function name is kept for callers, but the prompt is now
     identity-only. CastStateVariant images are generated as a second pass from
     the matching age identity reference.
     """
-    return assemble_cast_identity_prompt(graph, cast_id, age_tag="default")
+    return assemble_cast_identity_prompt(
+        graph,
+        cast_id,
+        age_tag="default",
+        uploaded_reference=uploaded_reference,
+        upload_resolved=upload_resolved,
+    )
 
 
 # Common unrenderable-script phrases that diffusion image models botch
@@ -4370,11 +4600,8 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
             ]
             if _clean(part)
         )
-    # Project-agnostic world lock. Authored location fields take precedence over
-    # global context so one location cannot overwrite another location's set.
-    world_grounding = _location_world_grounding(
-        graph, location_id, loc=loc, prompt_node=prompt_node
-    )
+    # Descriptions on the loc_ already carry materials and period.
+    # World / aes_ / wave-1 never enter this prompt.
 
     parts = [
         f"{style_prefix} Cinematic wide establishing shot.",
@@ -4386,19 +4613,13 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
             f"This is sublocation {location_id} inside {parent.name or parent_location_id}; "
             "render the sublocation itself as the active reference, not a broad root-location overview."
         )
-    if world_grounding:
-        parts.append(
-            "World and period lock (domain-isolated for THIS location only): "
-            + world_grounding
-            + ". Prefer location structures/appearance over global world hybrid styles."
-        )
     # Note: location grids are generated as a multi-cell directional composite by
     # LocationGridHandler + build_grid_prompt — do NOT ban split panels here
     # (that used to strip multi-view detail). Still no cast presence.
     parts.append(
         "Environmental location reference only — no characters, no cast, no dialogue "
         "bubbles. Rich architectural and set-dressing detail; production-design clarity. "
-        "Do not invent a different planet, ship class, or era than this location's lock."
+        "Stay inside this place's authored materials and structures; do not invent a different setting."
     )
 
     # Direction descriptions remain textual spatial anchors for downstream frame prompts.

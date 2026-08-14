@@ -331,7 +331,7 @@ async def team_tokens(
         # spend by resolution tier (1K vs 2K vs 4K) — the resolution
         # is stamped into metadata at write time by handlers/base.py
         # _track_replicate_cost.
-        "select": "provider,model,request_kind,input_tokens,output_tokens,reasoning_tokens,cached_input_tokens,estimated_cost_usd,metadata",
+        "select": "provider,model,request_kind,input_tokens,output_tokens,reasoning_tokens,cached_input_tokens,canonical_cost_usd,canonical_cost_source,estimated_cost_usd,metadata",
         "order": "created_at.desc",
         "limit": "5000",
     }
@@ -361,7 +361,8 @@ async def team_tokens(
         entry["output_tokens"] += int(row.get("output_tokens") or 0)
         entry["reasoning_tokens"] += int(row.get("reasoning_tokens") or 0)
         entry["cached_tokens"] += int(row.get("cached_input_tokens") or 0)
-        cost = float(row.get("estimated_cost_usd") or 0)
+        canonical = row.get("canonical_cost_usd")
+        cost = float(canonical if canonical is not None else row.get("estimated_cost_usd") or 0)
         entry["estimated_cost_usd"] += cost
 
         meta = row.get("metadata") or {}
@@ -3672,7 +3673,7 @@ async def _token_cost_rows_for_jobs(
     is recorded per API call in ``morpheuswire_token_usage`` and linked back via
     ``usage_job_id``. The caller passes job ids it has ALREADY team/RLS-scoped, so
     the child token rows inherit that scoping (no extra team filter needed here).
-    Returns raw ``{usage_job_id, estimated_cost_usd, created_at}`` rows.
+    Returns rows with canonical and fallback estimate cost.
     """
     ids = [str(j) for j in job_ids if j]
     rows: list[dict[str, Any]] = []
@@ -3683,7 +3684,7 @@ async def _token_cost_rows_for_jobs(
                 await _pgrest_service_get(
                     "morpheuswire_token_usage",
                     params={
-                        "select": "usage_job_id,estimated_cost_usd,created_at",
+                        "select": "usage_job_id,canonical_cost_usd,estimated_cost_usd,created_at",
                         "usage_job_id": "in.(" + ",".join(batch) + ")",
                         "limit": "100000",
                     },
@@ -3700,7 +3701,10 @@ def _cost_by_job(token_rows: list[dict[str, Any]]) -> dict[str, float]:
     for row in token_rows:
         jid = row.get("usage_job_id")
         if jid:
-            out[str(jid)] += float(row.get("estimated_cost_usd") or 0)
+            value = row.get("canonical_cost_usd")
+            out[str(jid)] += float(
+                value if value is not None else row.get("estimated_cost_usd") or 0
+            )
     return out
 
 
@@ -3741,7 +3745,8 @@ def _split_api_cost_by_class(
     platform_loss = 0.0
     unattributed = 0.0
     for row in token_rows:
-        cost = float(row.get("estimated_cost_usd") or 0)
+        value = row.get("canonical_cost_usd")
+        cost = float(value if value is not None else row.get("estimated_cost_usd") or 0)
         jid = str(row.get("usage_job_id") or "")
         cost_class = class_by_job.get(jid) if jid else None
         if cost_class == "billable":
@@ -3770,7 +3775,8 @@ def _cost_by_day(token_rows: list[dict[str, Any]]) -> dict[str, float]:
     for row in token_rows:
         day = str(row.get("created_at") or "")[:10]
         if day:
-            out[day] += float(row.get("estimated_cost_usd") or 0)
+            value = row.get("canonical_cost_usd")
+            out[day] += float(value if value is not None else row.get("estimated_cost_usd") or 0)
     return out
 
 
@@ -3839,7 +3845,8 @@ async def _cost_reporting_rows(
         "and": f"(created_at.lt.{month_end.isoformat()})",
         "select": (
             "id,usage_job_id,project_id,team_id,provider,model,request_kind,input_tokens,output_tokens,"
-            "reasoning_tokens,cached_input_tokens,estimated_cost_usd,metadata,created_at"
+            "reasoning_tokens,cached_input_tokens,canonical_cost_usd,"
+            "canonical_cost_source,estimated_cost_usd,metadata,created_at"
         ),
         "order": "created_at.desc",
         "limit": "50000",
@@ -3848,6 +3855,13 @@ async def _cost_reporting_rows(
         token_rows = await _pgrest_service_get("morpheuswire_token_usage", params=token_params)
     except HTTPException:
         token_rows = []
+    # Downstream mechanical/API contracts still name this field
+    # estimated_cost_usd. Populate it with the canonical truth so every
+    # existing rollup moves to invoice/provider truth without a UI break.
+    for token_row in token_rows:
+        canonical = token_row.get("canonical_cost_usd")
+        if canonical is not None:
+            token_row["estimated_cost_usd"] = canonical
 
     job_params = {
         "team_id": f"eq.{team_id}",
@@ -3943,7 +3957,8 @@ async def costs_overview(
     for row in token_rows:
         provider = str(row.get("provider") or "unknown")
         model = str(row.get("model") or "unknown")
-        cost = float(row.get("estimated_cost_usd") or 0)
+        canonical = row.get("canonical_cost_usd")
+        cost = float(canonical if canonical is not None else row.get("estimated_cost_usd") or 0)
         key = f"{provider}:{model}"
 
         if key not in model_breakdown:
@@ -4443,7 +4458,9 @@ async def export_financials(team_id: str, request: Request) -> Response:
 # Admin Console route definitions above.
 from web.admin_console import allowances as _allowances  # noqa: E402,F401
 from web.admin_console import finance as _finance  # noqa: E402,F401
+from web.admin_console import rates as _rates  # noqa: E402,F401
 from web.admin_console import infra as _infra  # noqa: E402,F401
+from web.admin_console import ledger as _ledger  # noqa: E402,F401
 from web.admin_console import members as _members  # noqa: E402,F401
 from web.admin_console import news_posts as _news_posts  # noqa: E402,F401
 from web.admin_console import ops as _ops  # noqa: E402,F401

@@ -92,7 +92,7 @@ class ProjectNode(_Strict):
     title: str = ""
     pipeline_engine: str = ""
     pipeline_spec_version: str = ""
-    scope: Literal["film", "comic", "trailer", "music_video"] = "film"
+    scope: Literal["film", "short_story", "comic", "trailer", "music_video"] = "film"
     creativity: Literal["strict", "balanced", "creative"] = "balanced"
     media_style: str = ""
     media_style_prefix: str = ""
@@ -163,6 +163,9 @@ class EntityState(_Strict):
     wardrobe: dict[str, str] = Field(default_factory=dict)
     appearance_delta: str = ""
     reference_artifact_ids: list[str] = Field(default_factory=list)
+    # User-supplied state media is an identity lock and must not be replaced
+    # by a forced generated render.
+    user_uploaded_reference: bool = False
 
 
 class CastAgeNode(_Strict):
@@ -184,16 +187,25 @@ class CastAgeNode(_Strict):
 
 
 class CastNode(_Strict):
-    """Cast identity only: name, species, genotype/phenotype.
+    """Cast identity only: name, role, tier, species, genotype/phenotype.
 
     Ages are first-class ``CastAgeNode`` rows edged via ``cast_id``. For
     compatibility, ``states`` may still mirror a flat denormalized list
     (age_id + state_id) so older render/UI paths keep working.
+
+    Tier:
+    * ``key`` — named principals (default)
+    * ``extra`` — named walk-ons; same reference path as key cast
+    * ``crowd`` — group plate only (single 1:1 image of the group, no per-member ages)
     """
 
     cast_id: str = Field(min_length=1)
     name: str = ""
-    tier: Literal["key", "extra"] = "key"
+    # Story function (protagonist, extra, crowd plate, …) — Studio cast cards.
+    role: str = ""
+    # Cast-level identity prose (not a wardrobe state). Separate from phenotype.
+    description: str = ""
+    tier: Literal["key", "extra", "crowd"] = "key"
     species: str = ""
     # Human summary of primary age (display only); not a node id.
     age: str = ""
@@ -202,6 +214,17 @@ class CastNode(_Strict):
     # Denormalized mirror of ages[].states (optional). Prefer graph.ages.
     states: list[EntityState] = Field(default_factory=list)
     age_ids: list[str] = Field(default_factory=list)
+    uploaded_base_identity: str = ""
+    # Where the rendered base plate is recorded, for every tier. The stamp used
+    # to live only in ``states[0].reference_artifact_ids``, which a crowd does
+    # not have -- translate strips states and ages from crowds by contract -- so
+    # a crowd's plate was written to disk, recorded nowhere, and lost at
+    # unlink-after-sync: the card stayed blank and the next reference pass paid
+    # to render it again. This field is deliberately render-INERT (nothing
+    # synthesizes an age shell or a variant from it, the way a mirror state
+    # would through _ages_for_cast), so it can hold the plate without billing
+    # anything downstream.
+    base_reference_artifact_id: str = ""
     source_spans: list[SourceSpan] = Field(default_factory=list)
 
 
@@ -324,12 +347,19 @@ class PropNode(_Strict):
     appearance: str = ""
     function: str = ""
     states: list[EntityState] = Field(default_factory=list)
+    uploaded_base_identity: str = ""
     source_spans: list[SourceSpan] = Field(default_factory=list)
 
 
 class DialogueLine(_Strict):
     dialogue_id: str = Field(min_length=1)
     speaker_id: str = ""
+    # Who the vendor said is speaking, whether or not that resolved to a cast
+    # node. Not every speaker is one — a harbour guard, a radio, a voice in the
+    # crowd — and with only `speaker_id` to read, every surface downstream had
+    # to invent something for those lines: the comic page prompt labelled them
+    # "voice", the script tab "UNKNOWN". The name is what the author wrote.
+    speaker_name: str = ""
     text: str = ""
     delivery: str = ""
     source_span: SourceSpan | None = None
@@ -439,6 +469,12 @@ class BeatNode(_Strict):
     location_id: str = ""
     sublocation_id: str = ""
     time_of_day: Literal["dawn", "day", "dusk", "night"] = "day"
+    # The beat's register, rendered to prose by
+    # pipeline.storyatom.translate._atmosphere_text. Story Atom authors this as
+    # an overlay of named channels (life, mood, light, weather, sound) on the
+    # scene register; `life` is the living-world detail this field used to hold
+    # on its own. Frames inherit it when they carry no resolved register.
+    atmosphere: str = ""
     initial_action: str = ""
     resolving_action: str = ""
     performance: list[PerformanceNote] = Field(default_factory=list)
@@ -551,26 +587,107 @@ class FrameNode(_Strict):
     sublocation_id: str = ""
     visible_entity_ids: list[str] = Field(default_factory=list)
     bound_states: list[EntityStateBinding] = Field(default_factory=list)
+    # The lines this frame speaks. Story Atom places every spoken line on the
+    # moment that speaks it — a comic panel, a cut's shot — and builds the beat
+    # rollup from those. A beat says what was said; only the frame says which
+    # picture says it, and without that the renderer guesses the first one.
+    dialogue_ids: list[str] = Field(default_factory=list)
     # Story Atom phase-6 structured shot detail (single frame per event).
     authored_camera: FrameAuthoredCamera = Field(default_factory=FrameAuthoredCamera)
     cast_blocking: list[FrameCastBlocking] = Field(default_factory=list)
     prop_blocking: list[FramePropBlocking] = Field(default_factory=list)
     time_of_day_note: str = ""
+    # The shot's register, rendered to prose by
+    # pipeline.storyatom.translate._atmosphere_text. Story Atom resolves the
+    # world -> scene -> beat cascade onto the frame, so this is the full
+    # register rather than an overlay. Included in the Replicate frame prompt
+    # slice next to time of day.
+    atmosphere: str = ""
     annotations: list[FrameAnnotation] = Field(default_factory=list)
     selected_location_view_ids: list[str] = Field(default_factory=list, max_length=4)
     act_frame: ActFrameRef = Field(default_factory=ActFrameRef)
     act_frame_hash: str = Field(default="", pattern=r"^$|^[a-f0-9]{64}$")
     reference_artifact_ids: list[str] = Field(default_factory=list)
     image_prompt: str = ""
+    # Story Atom blocking ``position.reuse``: piggyback the last known moment
+    # when ≥75% of the visible picture still holds. Empty means a fresh shot.
+    reuse_of_frame_id: str = ""
+    reuse_same: int = 0
+    reuse_difference: str = ""
+    # Wave-8 package leaves for this picture, carried verbatim.
+    #
+    # `image_` already lands on image_prompt above. These two are the other
+    # halves of the same package and had nowhere to live, so the sound bed
+    # Story Atom wrote per picture -- ambience, effects, who speaks -- and the
+    # per-picture motion block were dropped at translate.
+    #
+    # sound_prompt is not yet spent by any handler (MW has no sound lane); it
+    # is mapped so the lane reads the package rather than re-authoring when it
+    # arrives. motion_prompt is SA machine grammar and is NOT the as-sent clip
+    # prompt -- the clip path assembles timed prose from the wave-9 brief (see
+    # VideoClipNode.video_prompt) -- it is the per-picture source for it.
+    sound_prompt: str = ""
+    sound_ambience: str = ""
+    motion_prompt: str = ""
     previs_artifact_id: str = ""
     image_artifact_id: str = ""
     revision_history: list[MediaRevision] = Field(default_factory=list, max_length=3)
 
 
+class VideoClipSegment(_Strict):
+    """One timed beat inside a Grok clip (usually one Story Atom frame).
+
+    Wall-clock is relative to the clip start (0.00), not the whole film.
+    Dialogue is the spoken line for this window (lip-sync / native audio).
+    """
+
+    frame_id: str = Field(min_length=1)
+    t_start: float = Field(default=0.0, ge=0)
+    t_end: float = Field(default=0.0, ge=0)
+    duration_seconds: float = Field(default=0.0, ge=0)
+    # Motion / camera / staging prose for this window (no leading time stamp).
+    motion_prompt: str = ""
+    # Spoken line(s) occurring in this window; empty when silent.
+    dialogue_text: str = ""
+    dialogue_ids: list[str] = Field(default_factory=list)
+    # Frame-level cast_age_state pointers used for this segment's identity.
+    cast_states: list[EntityStateBinding] = Field(default_factory=list)
+    location_id: str = ""
+    sublocation_id: str = ""
+
+
 class VideoClipNode(_Strict):
+    """One Grok Imagine **1.5** generation unit (1–10s).
+
+    This is the MW ship unit — not a scene-long SA brief. Continuous frames
+    whose durations sum to ≤ ``MAX`` (10s) pack into one node with ordered
+    ``segments``; the render path sends ``video_prompt`` (timed prose) plus
+    ``reference_artifact_ids`` (cast states + location tagged by this clip).
+
+    Duration: explicit ``duration_seconds``, or derived as sum(segment.duration)
+    / last segment t_end. Grok R2V clamps to 1–10s at the handler.
+    """
+
     clip_id: str = Field(min_length=1)
-    beat_id: str = Field(min_length=1)
+    beat_id: str = ""
+    scene_id: str = ""
     hero_frame_id: str = Field(min_length=1)
+    # Multi-frame range (continuous pack); hero is first / primary still.
+    frame_ids: list[str] = Field(default_factory=list)
+    segments: list[VideoClipSegment] = Field(default_factory=list)
+    # Total clip length for the provider (≤ 10 for Grok Imagine 1.5).
+    duration_seconds: float = Field(default=0.0, ge=0, le=10)
+    # True when more than one frame was continuous-packed into this clip.
+    continuous_pack: bool = False
+    # Self-tagged pack for this clip only (cast state plates + location/subloc).
+    reference_artifact_ids: list[str] = Field(default_factory=list)
+    cast_states: list[EntityStateBinding] = Field(default_factory=list)
+    location_id: str = ""
+    sublocation_id: str = ""
+    # As-sent timed prose: ``0.00–2.00s: … Dialogue: "…"`` per segment.
+    video_prompt: str = ""
+    # Optional raw SA wave-9 brief (machine grammar) for audit — not sent as-is.
+    source_sa_video_prompt: str = ""
     video_artifact_id: str = ""
     content_hash: str = Field(default="", pattern=r"^$|^[a-f0-9]{64}$")
     status: Literal["pending", "rendering", "complete", "failed", "stale"] = "pending"
@@ -598,7 +715,7 @@ class ExportNode(_Strict):
     # Widening this Literal is hash-safe: old graphs serialized "film"/"trailer"
     # values unchanged, so load -> stamp_content_hash still reproduces their
     # stored content_hash (proven in tests/test_comic_output_forms.py).
-    scope: Literal["film", "trailer", "comic"]
+    scope: Literal["film", "short_story", "trailer", "comic"]
     ordered_clip_ids: list[str] = Field(default_factory=list)
     artifact_id: str = ""
     content_hash: str = Field(default="", pattern=r"^$|^[a-f0-9]{64}$")
@@ -640,6 +757,38 @@ class DirtyRecord(_Strict):
     source_id: str = ""
 
 
+class InjectRecord(_Strict):
+    """A Morpheus edit applied over the authored graph, never into it.
+
+    Story Atom is a vendored process and owns the authored nodes. Morpheus
+    edits its OUTPUT by injection: the authored value stays, the inject states
+    what to use instead, and readers resolve the two. That boundary is why an
+    agent edit survives a phase re-run instead of being overwritten by it.
+
+    Stored here rather than in a side file for the same reason ``dirty`` is:
+    the project directory is a hydrated cache rebuilt from asset rows, so
+    anything outside the graph artifact is not guaranteed to come back. Living
+    in the graph makes an inject persist, validate, and travel with the file.
+
+    ``fields`` is validated against the target node's model at creation, so an
+    inject can never carry a field the schema has no home for — an unwritable
+    edit fails when it is made, not silently on read.
+    """
+
+    inject_id: str = Field(min_length=1)
+    kind: DirtyKind
+    target_id: str = Field(min_length=1)
+    fields: dict[str, Any] = Field(default_factory=dict)
+    reason: str = ""
+    actor: str = ""
+    created_at: str = ""
+    # withdrawn keeps the record while turning it off, so an edit can be undone
+    # without erasing the evidence that it was ever made.
+    status: Literal["active", "withdrawn"] = "active"
+    # "kind:id" -> media this inject produced, beside the authored media.
+    media: dict[str, str] = Field(default_factory=dict)
+
+
 class NarrativeGraphV5(_Strict):
     """Direct typed graph; authored facts never contain generated media blobs."""
 
@@ -668,6 +817,7 @@ class NarrativeGraphV5(_Strict):
     exports: list[ExportNode] = Field(default_factory=list)
     pages: list[PageNode] = Field(default_factory=list)
     dirty: list[DirtyRecord] = Field(default_factory=list)
+    injects: list[InjectRecord] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _validate_graph(self) -> "NarrativeGraphV5":
@@ -770,6 +920,7 @@ class NarrativeGraphV5(_Strict):
                 raise ValueError(f"frame {frame.frame_id} references unknown beat {frame.beat_id}")
             if frame.scene_id not in scene_ids:
                 raise ValueError(f"frame {frame.frame_id} references unknown scene {frame.scene_id}")
+            _require_subset(frame.dialogue_ids, dialogue_ids, f"frame {frame.frame_id} dialogue")
             frames_by_beat.setdefault(frame.beat_id, []).append(frame)
         # Frame cardinality is authored by Story Atom. A beat may have zero
         # frames during script review, or any number after phase 6; neither
@@ -790,6 +941,17 @@ class NarrativeGraphV5(_Strict):
                 raise ValueError(
                     f"clip {clip.clip_id} hero frame does not belong to beat {clip.beat_id}"
                 )
+            range_ids = list(clip.frame_ids or [])
+            if range_ids:
+                _require_subset(
+                    range_ids,
+                    frame_ids,
+                    f"clip {clip.clip_id} frame range",
+                )
+                if clip.hero_frame_id not in range_ids:
+                    raise ValueError(
+                        f"clip {clip.clip_id} hero frame must be a member of frame_ids"
+                    )
         for page in self.pages:
             if page.scene_id and page.scene_id not in scene_ids:
                 raise ValueError(f"page {page.page_id} references unknown scene {page.scene_id}")
@@ -837,10 +999,32 @@ def stamp_content_hash(graph: NarrativeGraphV5) -> NarrativeGraphV5:
     authored.pop("authoring_hash", None)
     authored.pop("frame_grids", None)
     authored.pop("exports", None)
+    # Injects are Morpheus's overrides ON the authored output, not part of what
+    # Story Atom authored. They must not move the authoring hash: spend.py
+    # keys approved spend plans on it, so an agent edit would silently
+    # invalidate an authorization the user already gave and the next render
+    # would demand re-approval for work they had already paid to approve.
+    authored.pop("injects", None)
+    # The crowd base plate is a rendered artifact that lands on the cast node
+    # because a crowd has no states to hold it. It is generated media, not
+    # authored fact, so it must not move the authoring hash -- spend.py keys
+    # approved plans on that hash, and `cast` is an input to every paid stage,
+    # so leaving it in makes a reference render invalidate the frames and clips
+    # authorizations the user already gave.
+    for cast_member in authored.get("cast") or []:
+        cast_member.pop("base_reference_artifact_id", None)
     for frame in authored.get("frames") or []:
         for key in (
             "act_frame", "act_frame_hash", "reference_artifact_ids",
             "previs_artifact_id", "image_artifact_id", "revision_history",
+            # Carried wave-8 package leaves. No handler spends them: MW has no
+            # sound lane, and the clip path assembles timed prose from the
+            # wave-9 brief rather than sending SA's machine grammar. Folding
+            # them into the authoring hash would re-hash every graph already on
+            # disk and demand re-approval of spend the user already authorized,
+            # for output that cannot change. image_prompt stays IN the hash --
+            # it IS what gets rendered.
+            "sound_prompt", "sound_ambience", "motion_prompt",
         ):
             frame.pop(key, None)
     for clip in authored.get("video_clips") or []:
@@ -894,6 +1078,7 @@ __all__ = [
     "SubLocationNode",
     "TimelineFrameSelection",
     "TimelineSlot",
+    "VideoClipSegment",
     "VideoClipNode",
     "WorldNode",
     "content_hash_payload",

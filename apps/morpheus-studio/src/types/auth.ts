@@ -13,6 +13,7 @@ export type AuthViewerRole =
 
 export interface AuthRuntimeConfig {
   authEnabled: boolean;
+  localDevAuth?: boolean;
   supabaseUrl: string;
   supabaseAnonKey: string;
   supportEmail: string;
@@ -20,15 +21,17 @@ export interface AuthRuntimeConfig {
 
 export interface AuthEmailLookup {
   email: string;
+  // An access grant carries a trial window or a staff role. Signup is open,
+  // so most accounts have none — this is extra detail, never a gate.
   hasGrant: boolean;
-  // True when an auth.users row exists for this email. Whitelisted users
-  // who never completed signup return hasGrant=true, hasAccount=false —
-  // forgot-password silently no-ops for that combination, so the UI
-  // routes them to sign-up instead.
+  // True when this email already has an account. This is what decides
+  // between the sign-in and create-account forms: forgot-password silently
+  // no-ops for an email with no account, so sending those users to reset
+  // would be a dead end.
   hasAccount: boolean;
   role: AuthViewerRole | null;
   grantExpiresAt: string | null;
-  recommendedFlow: 'credentials' | 'invite_only';
+  recommendedFlow: 'sign_in' | 'sign_up';
 }
 
 export interface AuthViewerState {
@@ -71,6 +74,7 @@ export interface UserProfile {
   avatar_url: string | null;
   newsletter_opt_in: boolean;
   data_share_opt_in: boolean;
+  phase_complete_email_opt_in: boolean;
   created_at: string | null;
   updated_at: string | null;
 }

@@ -522,7 +522,9 @@ async def _fetch_project_bundle(
                 "select": (
                     "id,usage_job_id,provider,model,request_kind,"
                     "input_tokens,output_tokens,reasoning_tokens,cached_input_tokens,"
-                    "total_tokens,estimated_cost_usd,metadata,created_at"
+                    "total_tokens,canonical_cost_usd,canonical_cost_source,"
+                    "invoice_reconciled_cost_usd,provider_reported_cost_usd,"
+                    "estimated_cost_usd,metadata,created_at"
                 ),
                 "order": "created_at.asc",
                 "limit": "5000",
@@ -612,7 +614,20 @@ def _token_totals(row: dict[str, Any]) -> int:
 
 
 def _token_cost(row: dict[str, Any]) -> tuple[float, str]:
-    """Prefer a provider-reported charge; otherwise disclose an estimate."""
+    """Use the DB's explicit cost-truth hierarchy."""
+    invoice = row.get("invoice_reconciled_cost_usd")
+    if invoice is not None:
+        try:
+            return max(0.0, float(invoice)), "invoice_reconciled"
+        except (TypeError, ValueError):
+            pass
+    canonical = row.get("canonical_cost_usd")
+    canonical_source = str(row.get("canonical_cost_source") or "").strip()
+    if canonical is not None and canonical_source:
+        try:
+            return max(0.0, float(canonical)), canonical_source
+        except (TypeError, ValueError):
+            pass
     metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
     reported = metadata.get("provider_reported_cost_usd")
     if reported is not None:

@@ -15,7 +15,17 @@ from pipeline.ensemble.edit_presets import (
 def test_catalogue_ships_the_northstar_presets() -> None:
     by_id = {preset.preset_id: preset for preset in preset_catalogue()}
 
-    assert set(by_id) == {"replace_entity", "edit_textual_difference", "reframe_outpaint"}
+    assert set(by_id) == {
+        "replace_entity",
+        "edit_textual_difference",
+        "reframe_outpaint",
+        "age_change",
+        "outfit_change",
+    }
+    assert by_id["outfit_change"].mode == "edit"
+    assert by_id["outfit_change"].requires_reference is True
+    assert by_id["outfit_change"].scope == "entity_state"
+    assert by_id["outfit_change"].placeholders == ()
     assert by_id["replace_entity"].mode == "replace"
     assert by_id["replace_entity"].requires_reference is True
     assert by_id["replace_entity"].placeholders == ("prior_description", "entity_name")
@@ -35,6 +45,36 @@ def test_replace_entity_resolves_exactly() -> None:
         "Edit the image: change only the targeted cast the woman in the red coat "
         "of image1 to the new entity Nova, exactly matching the attached reference. "
         "Change nothing else about the composition."
+    )
+
+
+def test_age_of_life_label_does_not_ship_a_raw_cid() -> None:
+    from types import SimpleNamespace
+
+    from pipeline.ensemble.edit_presets import age_of_life_label, humanize_age_of_life
+
+    assert humanize_age_of_life("age_aqiao_child") == "child"
+    assert age_of_life_label(
+        SimpleNamespace(source_age_id="age_aqiao_child", label="", years="13")
+    ) == "child (13)"
+    assert age_of_life_label({"cid": "age_mei_adult", "label": "adult"}) == "adult"
+
+
+def test_age_change_resolves_exactly() -> None:
+    prompt = render_preset("age_change", age_of_life="College (19)")
+
+    assert prompt == (
+        "Maintain identity of the reference image. Get a new image of a different "
+        "age of life defined here [College (19)]. Maintain identity and genotypes "
+        "but make the age difference clear."
+    )
+
+
+def test_outfit_change_resolves_exactly() -> None:
+    prompt = render_preset("outfit_change")
+
+    assert prompt == (
+        "Edit image: change the outfit of the entity to match this description."
     )
 
 

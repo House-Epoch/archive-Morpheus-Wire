@@ -1,0 +1,9 @@
+[get a new image existing in the world defined and showcased in the images provided, image1 is the location this story takes place and grounding for camera angles, never generate a gridded image only single still image snapshot of the events described in textual embedded prompt guidance, prompt. (NEVER reproduce multi-panel grid layout from location refs); preserve location identity and canonical cast_state references; respect media_style; place cast from the structured frame blocking and canonical cast references; always get a new angle according to the instruction]
+cinematic live action, natural light
+Shot: medium, level, rad_060. Mei sits at the writing desk, brush in hand, her back to the camera; Madame Chou stands before her, the folded fan raised, tapping Mei's wrist twice as she speaks; the ink stone and paper on the desk are in the lower foreground.
+Camera: level; the fan tapping Mei's wrist
+Location: Lu Xian Pavilion — Three-storey house of courtesans on the south bank of the Qinhuai canal. The ground floor holds the main hall with its central square stage flanked by low tables on three sides and a staircase rising to a balcony of private booths on the fourth. The second floor contains sitting rooms and writing desks. The third floor holds private rooms including Mei's, each with a narrow balcony overlooking the
+Cast blocking (cast_age_state):
+- Madame Chou [age_madame_chou_elder/state]
+- Mei [age_mei_adolescent/state]
+Where the shot text describes a character's physical appearance and the attached canonical cast references disagree, the references are correct: draw hair, eyes, skin and build from them and treat the shot text as action, framing and mood only.

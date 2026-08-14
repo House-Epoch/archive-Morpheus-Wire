@@ -150,6 +150,7 @@ def test_summarize_agent_budget_tracks_only_attributed_agent_spend() -> None:
             "provider": "xai",
             "model": "grok",
             "estimated_cost_usd": 2.5,
+            "canonical_cost_usd": 2.0,
             "metadata": {"agent_identity": "diagnostic-agent"},
         },
         {
@@ -166,13 +167,13 @@ def test_summarize_agent_budget_tracks_only_attributed_agent_spend() -> None:
         },
     ], monthly_cap_usd=5)
 
-    assert summary["status"] == "warning"
-    assert summary["estimated_spend_usd"] == 4.0
-    assert summary["percent_used"] == 80.0
+    assert summary["status"] == "healthy"
+    assert summary["estimated_spend_usd"] == 3.5
+    assert summary["percent_used"] == 70.0
     assert summary["unattributed_cost_usd"] == 9.0
     assert summary["agents"] == [{
         "agent_identity": "diagnostic-agent",
-        "estimated_cost_usd": 4.0,
+        "estimated_cost_usd": 3.5,
         "calls": 2,
         "models": {"xai/grok": 2},
     }]

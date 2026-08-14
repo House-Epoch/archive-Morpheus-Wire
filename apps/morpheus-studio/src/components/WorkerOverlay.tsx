@@ -332,7 +332,12 @@ function getWorkerIcon(worker: WorkerStatus, size = 14) {
 }
 
 export function WorkerOverlay() {
-  const { currentProject, workers, pipelineBlocked } = useMorpheusStore();
+  // Scoped selectors: this component animates displayProgress at up to
+  // 60fps, so a whole-store subscription would re-render it (and re-run
+  // getWorkerDisplayState) on every unrelated store mutation too.
+  const currentProject = useMorpheusStore((s) => s.currentProject);
+  const workers = useMorpheusStore((s) => s.workers);
+  const pipelineBlocked = useMorpheusStore((s) => s.pipelineBlocked);
   const [isVisible, setIsVisible] = useState(true);
   const [displayProgress, setDisplayProgress] = useState(0);
   const animationFrameRef = useRef<number | null>(null);
@@ -367,7 +372,15 @@ export function WorkerOverlay() {
         setDisplayProgress(targetProgress);
         animationFrameRef.current = null;
       });
-      return;
+      // This branch needs the same cleanup as the easing branch below —
+      // without it an unmount between schedule and frame leaves the RAF
+      // to fire setDisplayProgress on a dead component.
+      return () => {
+        if (animationFrameRef.current) {
+          cancelAnimationFrame(animationFrameRef.current);
+          animationFrameRef.current = null;
+        }
+      };
     }
 
     const start = performance.now();

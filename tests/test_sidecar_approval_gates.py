@@ -10,6 +10,7 @@ from web.sidecar_approval_gates import (
     approval_keys_to_revoke,
     current_gate_for_approval_gate,
     implied_approval_keys,
+    missing_prior_approval_keys,
     normalize_gate,
     sync_checkpoint_state_to_supabase,
     target_phase_threshold_for_gate_revoke,
@@ -49,6 +50,23 @@ def test_approval_keys_to_revoke_clears_selected_and_downstream_rungs() -> None:
         "videoApprovedAt",
     )
     assert approval_keys_to_revoke("missing") == ()
+
+
+def test_missing_prior_approval_keys_prevents_active_project_gate_skips() -> None:
+    assert missing_prior_approval_keys("script", {}) == (
+        "skeletonApprovedAt",
+        "preAssetsApprovedAt",
+        "referencesApprovedAt",
+    )
+    assert missing_prior_approval_keys(
+        "script",
+        {
+            "skeletonApprovedAt": "one",
+            "preAssetsApprovedAt": "two",
+            "referencesApprovedAt": "three",
+        },
+    ) == ()
+    assert missing_prior_approval_keys("missing", {}) == ()
 
 
 def test_target_phase_threshold_for_gate_revoke_maps_downstream_work() -> None:

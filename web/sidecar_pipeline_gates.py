@@ -92,8 +92,19 @@ def next_pipeline_target(
         if phase_blocked(manifest, blocked_phase):
             return None
 
-    # Progression derives from the graph-v5 gate ladder + native artifact
-    # fields, never from manifest phase rows.
+    from web.workspace_progress_storyatom import derive_storyatom_status
+
+    native = derive_storyatom_status(project_dir, approvals)
+    if native is not None:
+        return {
+            "generating_references": ("reference_build", 4),
+            "generating_script": ("script_generation", 5),
+            "generating_frames": ("frame_generation", 5),
+            "generating_video": ("video_generation", 6),
+            "generating_export": ("export", 7),
+        }.get(native[0])
+
+    # Pre-migration progression retains the graph-v5 gate ladder.
     from pipeline.project_runtime_config import read_onboarding_config
     from web.workspace_progress_v5 import (
         ensemble_next_operation,

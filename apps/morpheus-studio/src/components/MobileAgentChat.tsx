@@ -1,11 +1,13 @@
 import { useState, useRef, useEffect } from 'react';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
-import { Check, Film, PanelLeft, Pencil, RefreshCw, RotateCcw, XCircle } from 'lucide-react';
+import { Check, Film, PanelLeft, Pencil, RefreshCw } from 'lucide-react';
 import type { AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
+import { MorpheusAgreementForm } from './MorpheusAgreementForm';
 import { useCheckpointActions, type CheckpointAction } from '../hooks/useCheckpointActions';
-import { checkpointLabelForGate } from '../lib/pipelineDisplay';
+import { gateLabelForScopes } from '../lib/pipelineDisplay';
+import { useChatFocusSync } from '../hooks/useChatFocusSync';
 
 const CHECKPOINT_ACTION_LABEL: Record<CheckpointAction, string> = {
   new_seed: 'New Seed',
@@ -37,6 +39,7 @@ export function MobileAgentChat() {
 
   const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
+  const [agreementOpenId, setAgreementOpenId] = useState<string | null>(null);
   const wireMode = 'suggest' as const;
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -70,8 +73,13 @@ export function MobileAgentChat() {
     scrollToBottom();
   }, [messages]);
 
-  const { activeCheckpoint, checkpointError, checkpointAction, handleCheckpointAction } =
-    useCheckpointActions(inputValue, setInputValue, 'mobile checkpoint');
+  const {
+    activeCheckpoint,
+    checkpointError,
+    checkpointAction,
+    handleCheckpointAction,
+    referenceUploadLock,
+  } = useCheckpointActions(inputValue, setInputValue, 'mobile checkpoint');
 
   useEffect(() => {
     if (!currentProjectId) {
@@ -96,14 +104,7 @@ export function MobileAgentChat() {
     };
   }, [currentProjectId, setMessages]);
 
-  useEffect(() => {
-    if (!currentProjectId) {
-      return;
-    }
-    void API.chat.setFocus(currentProjectId, focusedItem).catch((error) => {
-      console.error('Failed to sync mobile chat focus:', error);
-    });
-  }, [currentProjectId, focusedItem]);
+  useChatFocusSync(currentProjectId, focusedItem, 'mobile chat focus');
 
   const handleSend = async (overrideContent?: string) => {
     if (activeCheckpoint && typeof overrideContent !== 'string') {
@@ -136,6 +137,17 @@ export function MobileAgentChat() {
         }))
       : undefined;
 
+    // Bail BEFORE the optimistic message + input clear: with no project
+    // bound, the old order silently ate the user's typed prompt (bubble
+    // appeared, composer cleared, no reply, no explanation).
+    if (!currentProject) {
+      addMessage({
+        role: 'agent',
+        content: 'No project is open right now — pick a project first, then resend your message.',
+      });
+      return;
+    }
+
     addMessage({
       role: 'user',
       content,
@@ -151,11 +163,6 @@ export function MobileAgentChat() {
     clearSelection();
     setIsTyping(true);
 
-    if (!currentProject) {
-      setIsTyping(false);
-      return;
-    }
-
     const requestProjectId = currentProject.id;
     try {
       await API.chat.sendMessage(requestProjectId, { content, mode: wireMode, focusTarget, focusTargets });
@@ -170,9 +177,12 @@ export function MobileAgentChat() {
     } catch (error) {
       if (!isProjectStillOpen(requestProjectId)) return;
       console.error('Failed to send mobile Morpheus message:', error);
+      // Surface the real cause (402 insufficient credits, 413 too long, …)
+      // like the desktop composer does, instead of a generic deploy hint.
+      const detail = error instanceof Error && error.message ? ` (${error.message})` : '';
       addMessage({
         role: 'agent',
-        content: 'I could not reach the Morpheus runtime. Check the deployment logs and try again.',
+        content: `I could not reach the Morpheus runtime${detail}. Try again in a moment.`,
       });
     } finally {
       setIsTyping(false);
@@ -201,7 +211,12 @@ export function MobileAgentChat() {
       <div className="checkpoint-actions">
         {message.checkpoint.actions.map((action) => {
           const isBusy = checkpointAction === action;
-          const disabled = Boolean(checkpointAction) || (action === 'edit' && !inputValue.trim());
+          // Same gate as the nav approve button, so the same upload lock.
+          const uploadLocked = action === 'accept' && Boolean(referenceUploadLock);
+          const disabled =
+            Boolean(checkpointAction) ||
+            uploadLocked ||
+            (action === 'edit' && !inputValue.trim());
           const Icon = action === 'accept' ? Check : action === 'new_seed' ? RefreshCw : Pencil;
           return (
             <button
@@ -210,9 +225,14 @@ export function MobileAgentChat() {
               className={`checkpoint-action checkpoint-action-${action}`}
               onClick={() => void handleCheckpointAction(message, action)}
               disabled={disabled}
+              title={uploadLocked ? referenceUploadLock?.title : undefined}
             >
               <Icon size={14} />
-              {isBusy ? 'Working...' : CHECKPOINT_ACTION_LABEL[action]}
+              {uploadLocked
+                ? 'Uploading...'
+                : isBusy
+                  ? 'Working...'
+                  : CHECKPOINT_ACTION_LABEL[action]}
             </button>
           );
         })}
@@ -220,15 +240,26 @@ export function MobileAgentChat() {
     );
   };
 
-  const handleApprovalAction = (action: 'accept' | 'decline' | 'reinstruct', message: AgentMessage) => {
+  const pendingAgreement = [...messages]
+    .reverse()
+    .find((message) => message.role === 'agent' && message.approvalPlan);
+
+  useEffect(() => {
+    if (pendingAgreement?.id) {
+      setAgreementOpenId(pendingAgreement.id);
+    }
+  }, [pendingAgreement?.id]);
+
+  const handleApprovalAction = (action: 'accept' | 'decline' | 'reinstruct', message: AgentMessage, reason = '') => {
     const plan = message.approvalPlan;
     if (!plan) return;
+    setAgreementOpenId(null);
     if (action === 'accept') {
       void handleSend('yes do it');
       return;
     }
     if (action === 'decline') {
-      void handleSend('Decline this plan. Do not make changes.');
+      void handleSend(reason.trim() || 'decline');
       return;
     }
     setInputValue(`Revise the plan: ${plan.task || ''}`.trim() + ' ');
@@ -238,47 +269,20 @@ export function MobileAgentChat() {
   const renderApprovalPlan = (message: AgentMessage) => {
     const plan = message.approvalPlan;
     if (!plan) return null;
-    const steps = Array.isArray(plan.steps) ? plan.steps.filter(Boolean).slice(0, 6) : [];
+    const preview = plan.form?.charges?.display_total
+      || (typeof plan.cost?.credits_billed === 'number' ? `~${plan.cost.credits_billed} credits + LLM` : '~media + LLM');
     return (
       <div className="morpheus-approval-card morpheus-approval-card-mobile">
-        <div className="morpheus-approval-kicker">Approval required</div>
-        <div className="morpheus-approval-title">{plan.title || 'Review execution plan'}</div>
-        {plan.summary && <p className="morpheus-approval-summary">{plan.summary}</p>}
-        <div className="morpheus-approval-task">{plan.task}</div>
-        {steps.length > 0 && (
-          <ol className="morpheus-approval-steps">
-            {steps.map((step, index) => (
-              <li key={`${message.id}-step-${index}`}>{step}</li>
-            ))}
-          </ol>
-        )}
+        <div className="morpheus-approval-kicker">Will be charged</div>
+        <div className="morpheus-approval-title">{preview}</div>
         <div className="morpheus-approval-actions">
           <button
             type="button"
             className="morpheus-approval-action accept"
-            onClick={() => handleApprovalAction('accept', message)}
+            onClick={() => setAgreementOpenId(message.id)}
             disabled={isTyping}
           >
-            <Check size={14} />
-            {plan.acceptLabel || 'Accept plan'}
-          </button>
-          <button
-            type="button"
-            className="morpheus-approval-action decline"
-            onClick={() => handleApprovalAction('decline', message)}
-            disabled={isTyping}
-          >
-            <XCircle size={14} />
-            {plan.declineLabel || 'Decline'}
-          </button>
-          <button
-            type="button"
-            className="morpheus-approval-action reinstruct"
-            onClick={() => handleApprovalAction('reinstruct', message)}
-            disabled={isTyping}
-          >
-            <RotateCcw size={14} />
-            {plan.reinstructLabel || 'Reinstruct'}
+            Open request form
           </button>
         </div>
       </div>
@@ -287,86 +291,44 @@ export function MobileAgentChat() {
 
   const checkpointLabel = (message: AgentMessage) => {
     if (!message.checkpoint) return '';
-    return checkpointLabelForGate(message.checkpoint.gate);
+    return gateLabelForScopes(message.checkpoint.gate, currentProject?.projectScopes);
   };
 
   return (
-    <div
-      data-testid="mobile-agent-chat"
-      style={{
-      display: 'flex',
-      flexDirection: 'column',
-      height: '100%',
-      background: 'var(--bg-primary)',
-    }}
-    >
-      {/* Header */}
-      <div style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        padding: '12px 16px',
-        borderBottom: '1px solid var(--border-subtle)',
-        background: 'var(--bg-secondary)',
-      }}>
-        <button 
+    <div className="mobile-view" data-testid="mobile-agent-chat">
+      {/* Header. The title said "Morpheus Wire" — the app's own name, on the
+          app, between two controls that needed the room. It says what this
+          pane is instead, and both controls read as buttons now. */}
+      <header className="mobile-view-header">
+        <button
+          type="button"
+          className="mobile-view-switch"
           data-testid="mobile-chat-open-details"
           onClick={() => setMobileView('details')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            background: 'none',
-            border: 'none',
-            color: 'var(--text-primary)',
-            fontSize: '14px',
-            padding: '8px',
-          }}
         >
-          <PanelLeft size={20} />
-          <span>Details</span>
+          <PanelLeft size={16} />
+          <span>Project</span>
         </button>
-        
-        <span style={{ fontSize: '14px', fontWeight: 500 }}>Morpheus Wire</span>
-        
-        <button 
+
+        <h2 className="mobile-view-title">Morpheus</h2>
+
+        <button
+          type="button"
+          className="mobile-view-switch"
           data-testid="mobile-chat-open-timeline"
           onClick={() => setIsTimelineTrayOpen(true)}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            background: 'none',
-            border: 'none',
-            color: 'var(--text-primary)',
-            fontSize: '14px',
-            padding: '8px',
-          }}
         >
-          <Film size={20} />
+          <Film size={16} />
           <span>Timeline</span>
         </button>
-      </div>
+      </header>
 
       {/* Highlight Banner */}
       {highlightedItem && (
-        <div style={{
-          padding: '10px 16px',
-          background: 'rgba(16, 185, 129, 0.15)',
-          borderBottom: '1px solid var(--success)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-        }}>
-          <div style={{
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: 'var(--success)',
-            animation: 'pulse 1s infinite',
-          }} />
-          <span style={{ fontSize: '13px', color: 'var(--success)' }}>
-            Focusing on: <strong>{highlightedItem.name}</strong>
+        <div className="mobile-focus-note">
+          <span className="mobile-focus-dot" aria-hidden="true" />
+          <span>
+            Working on <strong>{highlightedItem.name}</strong>
           </span>
         </div>
       )}
@@ -391,7 +353,8 @@ export function MobileAgentChat() {
             color: 'var(--text-muted)',
           }}>
             <p style={{ fontSize: '14px', textAlign: 'center' }}>
-              Dream in plain language. Ask for a frame, scene, or reference change.
+              Tell Morpheus what to change. Pick a frame, scene or reference first and the
+              change stays inside it.
             </p>
           </div>
         )}
@@ -446,6 +409,9 @@ export function MobileAgentChat() {
               </div>
               {message.role === 'agent' && <ChatVisualAttachments attachments={message.attachments} />}
               {message.role === 'agent' && renderApprovalPlan(message)}
+              {message.role === 'agent' && message.settlement?.display && (
+                <div className="morpheus-job-total">{message.settlement.display}</div>
+              )}
               <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
                 {new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>
@@ -530,7 +496,7 @@ export function MobileAgentChat() {
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDownCapture={handleComposerKeyDown}
-            placeholder={activeCheckpoint ? 'Write a review change request...' : 'Prompt the film...'}
+            placeholder={activeCheckpoint ? 'What should we change before you approve — a look, a plate, or a sweep?' : 'What should we change — a look, a plate, or a sweep?'}
             rows={1}
             disabled={isTyping || Boolean(checkpointAction)}
             style={{
@@ -573,9 +539,19 @@ export function MobileAgentChat() {
         }}>
           {activeCheckpoint
             ? 'Review gate active.'
-            : 'Long press a visual target, then prompt Morpheus to suggest, apply, or regenerate.'}
+            : 'Tip: long-press anything on the Project tab, then say what you want done with it.'}
         </p>
       </div>
+      )}
+      {pendingAgreement?.approvalPlan && (
+        <MorpheusAgreementForm
+          plan={pendingAgreement.approvalPlan}
+          open={agreementOpenId === pendingAgreement.id}
+          disabled={isTyping}
+          onClose={() => setAgreementOpenId(null)}
+          onAccept={() => handleApprovalAction('accept', pendingAgreement)}
+          onDecline={(reason) => handleApprovalAction('decline', pendingAgreement, reason)}
+        />
       )}
     </div>
   );

@@ -14,10 +14,16 @@ from fastapi import HTTPException
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from media.paths import entity_image_candidates
+from pipeline.media.operator_lock import lock_path_for, write_operator_lock
 from web.workspace_assets import entity_upload_path
 
 
 _ENTITY_UPLOAD_IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
+
+# Handle size for reference uploads. Anything longer than 2K is scaled to
+# fit before it is written. Matches prepareImageUpload.ts — a large still
+# is resized, never refused.
+UPLOAD_HANDLE_MAX_EDGE = 2048
 
 
 @dataclass(frozen=True)
@@ -86,8 +92,13 @@ def remove_stale_entity_image_files(
     return removed
 
 
-def _write_upload_png(target: Path, raw_bytes: bytes) -> None:
-    target.parent.mkdir(parents=True, exist_ok=True)
+def normalize_uploaded_image(raw_bytes: bytes) -> Image.Image:
+    """Decode an upload and downsize anything above 2K.
+
+    This is the first handling step. The browser usually already did the
+    same resize; we do it again so a direct API call cannot sneak a 4K
+    plate into the rest of the pipeline. There is no refuse ceiling.
+    """
     try:
         with Image.open(BytesIO(raw_bytes)) as source:
             if getattr(source, "is_animated", False):
@@ -96,17 +107,31 @@ def _write_upload_png(target: Path, raw_bytes: bytes) -> None:
             has_alpha = image.mode in {"RGBA", "LA"} or "transparency" in image.info
             if image.mode not in {"RGB", "RGBA"}:
                 image = image.convert("RGBA" if has_alpha else "RGB")
-            image.save(target, format="PNG", optimize=True)
+            else:
+                image = image.copy()
     except (
         UnidentifiedImageError,
-        # Pillow's pixel-count bomb guard subclasses Exception directly, so
-        # without this an absurd-dimension image escapes as a 500 instead of
-        # the 415 every other undecodable upload gets.
         Image.DecompressionBombError,
         OSError,
         ValueError,
     ) as exc:
         raise HTTPException(status_code=415, detail=f"Unable to decode uploaded image: {exc}") from exc
+
+    width, height = image.size
+    long_edge = max(width, height)
+    if long_edge > UPLOAD_HANDLE_MAX_EDGE:
+        scale = UPLOAD_HANDLE_MAX_EDGE / float(long_edge)
+        image = image.resize(
+            (max(1, round(width * scale)), max(1, round(height * scale))),
+            Image.Resampling.LANCZOS,
+        )
+    return image
+
+
+def _write_upload_png(target: Path, raw_bytes: bytes) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    image = normalize_uploaded_image(raw_bytes)
+    image.save(target, format="PNG", optimize=True)
 
 
 def save_entity_upload_as_png(
@@ -116,18 +141,26 @@ def save_entity_upload_as_png(
     raw_bytes: bytes,
     *,
     log_exception: Callable[..., None],
+    cast_id: str = "",
 ) -> tuple[Path, list[str]]:
     if not raw_bytes:
         raise HTTPException(status_code=400, detail="Uploaded image is empty")
 
-    target = entity_upload_path(project_dir, entity_id, entity_type, ".png")
+    target = entity_upload_path(
+        project_dir, entity_id, entity_type, ".png", cast_id=cast_id
+    )
     stale_rel_paths = [
         rel
         for rel in entity_image_candidate_rels(entity_type, entity_id)
         if rel != target.relative_to(project_dir).as_posix()
     ]
 
-    _write_upload_png(target, raw_bytes)
+    write_operator_lock(target)
+    try:
+        _write_upload_png(target, raw_bytes)
+    except Exception:
+        lock_path_for(target).unlink(missing_ok=True)
+        raise
 
     remove_stale_entity_image_files(
         project_dir,
@@ -156,7 +189,12 @@ def save_entity_state_upload_as_png(
     if not normalized or ".." in normalized.split("/"):
         raise HTTPException(status_code=400, detail="Invalid upload target path")
     target = project_dir / normalized
-    _write_upload_png(target, raw_bytes)
+    write_operator_lock(target)
+    try:
+        _write_upload_png(target, raw_bytes)
+    except Exception:
+        lock_path_for(target).unlink(missing_ok=True)
+        raise
     return target
 
 
@@ -164,18 +202,7 @@ def save_cover_upload_as_png(project_dir: Path, raw_bytes: bytes) -> Path:
     if not raw_bytes:
         raise HTTPException(status_code=400, detail="Empty upload")
     target = project_dir / "reports" / "project_cover.png"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        with Image.open(BytesIO(raw_bytes)) as source:
-            if getattr(source, "is_animated", False):
-                source.seek(0)
-            image = ImageOps.exif_transpose(source)
-            has_alpha = image.mode in {"RGBA", "LA"} or "transparency" in image.info
-            if image.mode not in {"RGB", "RGBA"}:
-                image = image.convert("RGBA" if has_alpha else "RGB")
-            image.save(target, format="PNG", optimize=True)
-    except (UnidentifiedImageError, OSError, ValueError) as exc:
-        raise HTTPException(status_code=415, detail=f"Unable to decode uploaded cover: {exc}") from exc
+    _write_upload_png(target, raw_bytes)
     return target
 
 
@@ -286,8 +313,14 @@ async def sync_project_asset_if_needed(
     persistence = deps.get_assets_persistence(deps.http_client)
     if persistence is None:
         return None
+    from persistence.assets.core import _path_exists, _path_is_file
+
     target = (project_dir / normalized).resolve()
-    if not target.exists() or not target.is_file():
+    # Path.exists() is false at the Windows 260-char MAX_PATH ceiling, which
+    # spend-auth files hit (owner uuid + project id + 64-char plan hash).
+    # The local write already uses a long-path prefix; the publish check
+    # must too, or the voucher never reaches Storage.
+    if not _path_exists(target) or not _path_is_file(target):
         return None
     try:
         return await persistence.ensure_asset_synced(project_dir, normalized, local_path=target)

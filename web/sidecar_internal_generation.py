@@ -1,6 +1,7 @@
 """Internal generation bridge helpers for the sidecar app."""
 from __future__ import annotations
 
+import asyncio
 import json
 import shutil
 import time
@@ -19,8 +20,12 @@ from media.paths import (
     entity_descriptor_from_relative_path,
     frame_id_from_frame_image_path,
     frame_id_from_frame_video_path,
+    normalize_media_path_text,
+    prop_generated_dir,
+    prop_variants_dir,
 )
 from pipeline.handlers import (
+    PROP_REFERENCE_ASPECT_RATIO,
     CastImageInput,
     FrameInput,
     LocationGridInput,
@@ -28,6 +33,7 @@ from pipeline.handlers import (
     XAIImageInput,
     get_handler,
 )
+from pipeline.llm.xai_client import XAI_BASE_URL
 from pipeline.video_api_audit import (
     file_metadata,
     request_model_to_dict,
@@ -88,7 +94,31 @@ ASPECT_RATIO_BY_SIZE = {
     "square_hd": "1:1",
 }
 
-VIDEO_EXTENSION_MODEL = "xai/grok-imagine-video-extension"
+# Video extension on xAI's own API rather than Replicate's proxy of it, so
+# all video generation reaches the same vendor.
+#
+# NOT grok-imagine-video-1.5, and that is documented rather than a shortcut:
+# 1.5's modality is "Text, Image, Audio -> Video" and it takes no video input,
+# while grok-imagine-video is "Text, Image, Video -> Video". docs.x.ai's
+# extension example names this model for that reason, and asking 1.5 to extend
+# returns `failed_precondition` ("the requested operation is not available for
+# the selected model ... such as video extension").
+#
+#   POST /v1/videos/extensions {"model", "prompt", "duration", "video": {"url"}}
+#     -> {"request_id"}; poll GET /v1/videos/{request_id} for {"video":{"url"}}
+#
+# `duration` is the length of the EXTENSION only (2-10s, default 6) — the
+# returned clip is input + extension. aspect_ratio and resolution are not
+# accepted: the output matches the input, capped at 720p.
+VIDEO_EXTENSION_MODEL = "grok-imagine-video"
+XAI_VIDEO_EXTENSIONS_PATH = "/videos/extensions"
+# The extension output inherits the input clip's resolution, and this lane's
+# inputs are the 480p clips VideoClipHandler renders.
+VIDEO_EXTENSION_RESOLUTION = "480p"
+# Poll cadence for the async video endpoints. Module-level so tests can drive
+# the two-step flow without waiting on real seconds; xAI's own examples sleep 5.
+XAI_VIDEO_POLL_INTERVAL_S = 5.0
+XAI_VIDEO_MAX_POLLS = 240
 VIDEO_TRANSITION_MODEL = "bytedance/seedance-2.0-fast"
 
 
@@ -182,12 +212,19 @@ def _record_media_generation_cost(
     duration_seconds: float,
     prediction_id: str,
     output: Path,
+    provider: str = "replicate",
+    resolution: str = "",
 ) -> None:
     """Cost row for sidecar-local video predictions (transition / extension).
 
-    These run through ``deps.replicate_predict`` directly rather than a
-    BaseHandler model chain, so the ``_track_replicate_cost`` path never
-    fires for them — without this they record no cost row at all.
+    These run through ``deps.replicate_predict`` (or, for the extension lane,
+    xAI's own API) directly rather than a BaseHandler model chain, so the
+    ``_track_replicate_cost`` path never fires for them — without this they
+    record no cost row at all.
+
+    ``provider`` picks the rate-card half, and ``resolution`` applies the
+    SKU's own tier: every Grok video row is a 480p base and a 720p clip
+    recorded unscaled under-bills (see handlers/base._VIDEO_RESOLUTION_MULTIPLIERS).
     """
     try:
         from core.cost_tracking import get_cost_tracker
@@ -195,20 +232,81 @@ def _record_media_generation_cost(
     except Exception:  # pragma: no cover - tracking is advisory  # noqa: bare-except-ok
         return
     billable_seconds = duration_seconds if duration_seconds > 0 else 5.0
+    try:
+        from pipeline.handlers.base import _video_resolution_multiplier
+
+        tier = _video_resolution_multiplier(model, resolution) if resolution else 1.0
+    except Exception:  # pragma: no cover - never block a cost row on this  # noqa: bare-except-ok
+        tier = 1.0
     get_cost_tracker().record_replicate(
         model=model,
         request_kind="video",
-        per_call_multiplier=billable_seconds,
+        per_call_multiplier=billable_seconds * tier,
+        provider=provider,
         metadata={
             "media_generation": True,
             "generation_kind": "video",
             "handler": handler,
+            "provider": provider,
             "prediction_id": prediction_id or None,
             "output_asset_path": output.name,
             "duration_seconds": billable_seconds,
+            "resolution": resolution or None,
         },
         context=get_current_context(),
     )
+
+
+async def _xai_video_request(
+    path: str,
+    payload: dict[str, Any],
+    headers: dict[str, str],
+    *,
+    client: Any,
+    poll_interval_s: float | None = None,
+    max_polls: int | None = None,
+) -> dict[str, Any]:
+    """Submit an xAI video job and poll it to a terminal state.
+
+    Both video endpoints share one async shape: the POST returns only a
+    ``request_id`` and the clip arrives on ``GET /v1/videos/{request_id}``
+    once ``status`` is ``done``. Documented statuses are pending / done /
+    expired / failed; anything else means keep waiting, because treating an
+    unrecognised status as terminal abandons a job that is still rendering
+    and still billing.
+
+    Returns the completed body. On a terminal miss it returns that body too
+    (with its ``error`` object intact) so the caller can report the provider's
+    own code rather than a generic failure.
+    """
+    interval = XAI_VIDEO_POLL_INTERVAL_S if poll_interval_s is None else poll_interval_s
+    polls = XAI_VIDEO_MAX_POLLS if max_polls is None else max_polls
+    response = await client.post(f"{XAI_BASE_URL}{path}", json=payload, headers=headers)
+    response.raise_for_status()
+    submitted = response.json()
+    request_id = str(
+        (submitted or {}).get("request_id") or (submitted or {}).get("id") or ""
+    ).strip()
+    if not request_id:
+        return {"status": "failed", "error": {"message": "no request_id in submit response"}}
+
+    poll_headers = {"Authorization": headers.get("Authorization", "")}
+    for _ in range(polls):
+        await asyncio.sleep(interval)
+        result = await client.get(f"{XAI_BASE_URL}/videos/{request_id}", headers=poll_headers)
+        result.raise_for_status()
+        body = result.json()
+        if not isinstance(body, dict):
+            continue
+        body.setdefault("request_id", request_id)
+        status = str(body.get("status") or "").strip().lower()
+        if status == "done" or status in {"failed", "expired"}:
+            return body
+    return {
+        "status": "timeout",
+        "request_id": request_id,
+        "error": {"message": f"still pending after {polls} polls"},
+    }
 
 
 async def upload_to_replicate(req: Any, *, deps: InternalGenerationUtilityDependencies) -> dict[str, str]:
@@ -268,6 +366,16 @@ async def refine_video_prompts(req: Any, *, deps: InternalGenerationUtilityDepen
         return results
 
 
+def _is_prop_output(project_dir: Path, output: Path) -> bool:
+    """Whether ``output`` is a prop reference — hero upload or state grid."""
+    try:
+        rel = normalize_media_path_text(output.relative_to(project_dir))
+    except ValueError:
+        rel = normalize_media_path_text(output)
+    rel = rel.lstrip("/")
+    return rel.startswith((f"{prop_generated_dir()}/", f"{prop_variants_dir()}/"))
+
+
 async def generate_image(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
     project_dir = deps.project_dir()
     output = deps.resolve_output(req.output_path)
@@ -280,6 +388,11 @@ async def generate_image(req: Any, *, deps: InternalGenerationHandlerDependencie
     asset_kind = str((descriptor or ("cast_asset", cast_id))[0])
     entity_id = str((descriptor or ("cast_asset", cast_id))[1] or cast_id)
     entity_type = deps.entity_type_for_asset_kind(asset_kind)
+    # Props share the cast lane but render square, not portrait — see
+    # PROP_REFERENCE_ASPECT_RATIO. The state grid is caught by the path check:
+    # it lives under props/variants/, which carries no asset-kind descriptor,
+    # so the descriptor alone would send it down the 9:16 cast default.
+    is_prop = entity_type == "prop" or _is_prop_output(project_dir, output)
     if entity_type in {"cast", "prop"} and deps.entity_reference_is_locked(project_dir, entity_type, entity_id, output):
         return {
             "success": True,
@@ -305,10 +418,12 @@ async def generate_image(req: Any, *, deps: InternalGenerationHandlerDependencie
                 cast_id=cast_id,
                 prompt=req.prompt,
                 media_style=req.media_style or "",
+                media_style_prefix=getattr(req, "media_style_prefix", "") or "",
                 output_dir=temp_output_dir,
                 seed=req.seed,
                 run_id=req.run_id,
                 phase=req.phase,
+                aspect_ratio=PROP_REFERENCE_ASPECT_RATIO if is_prop else "",
             ))
     finally:
         await handler.close()
@@ -1070,8 +1185,12 @@ async def extend_video(req: Any, *, deps: InternalGenerationHandlerDependencies)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Failed to upload video for extension: {exc}") from exc
 
+    # xAI's extension body: `video` is an object, not a bare URI, and the
+    # `model`/`prompt` live at the top level rather than inside an `input`
+    # envelope the way Replicate wants them.
     pred_input: dict[str, Any] = {
-        "video": video_uri,
+        "model": VIDEO_EXTENSION_MODEL,
+        "video": {"url": video_uri},
         "duration": duration,
     }
     if req.prompt.strip():
@@ -1080,24 +1199,24 @@ async def extend_video(req: Any, *, deps: InternalGenerationHandlerDependencies)
         pred_input.update(req.extra_params)
 
     headers = {
-        "Authorization": f"Bearer {deps.replicate_api_token()}",
+        "Authorization": f"Bearer {deps.xai_api_key()}",
         "Content-Type": "application/json",
-        "Prefer": "wait",
     }
 
     audit_path = write_video_api_input_audit(
         project_dir,
-        event="replicate_video_extension_prediction_input",
+        event="xai_video_extension_request_input",
         run_id=req.run_id or "",
         phase=req.phase,
         frame_id=frame_id,
         model=VIDEO_EXTENSION_MODEL,
         payload={
-            "api": "replicate.predictions.create",
-            "endpoint": f"https://api.replicate.com/v1/models/{VIDEO_EXTENSION_MODEL}/predictions",
+            "api": "xai.videos.extensions",
+            "endpoint": f"{XAI_BASE_URL}{XAI_VIDEO_EXTENSIONS_PATH}",
             "model": VIDEO_EXTENSION_MODEL,
+            "provider": "xai",
             "headers": headers,
-            "json_body": {"input": pred_input},
+            "json_body": pred_input,
             "input": pred_input,
             "request_components": {
                 "prompt": req.prompt or "",
@@ -1114,19 +1233,23 @@ async def extend_video(req: Any, *, deps: InternalGenerationHandlerDependencies)
         },
     )
     if audit_path:
-        deps.log("VideoApiInputAudit", f"replicate_video_extension_prediction_input -> {audit_path}")
+        deps.log("VideoApiInputAudit", f"xai_video_extension_request_input -> {audit_path}")
+
+    if not deps.xai_api_key():
+        raise HTTPException(
+            status_code=502,
+            detail="XAI_API_KEY is required for video extension",
+        )
 
     with activate_run_context(run_id=req.run_id or "", phase=req.phase), \
             _media_cost_attribution(project_dir, output):
         try:
-            pred_data = await deps.replicate_predict(
-                VIDEO_EXTENSION_MODEL,
+            pred_data = await _xai_video_request(
+                XAI_VIDEO_EXTENSIONS_PATH,
                 pred_input,
                 headers,
+                client=deps.get_http_client(),
             )
-            prediction_id = pred_data.get("id")
-            if pred_data.get("status") not in ("succeeded", "failed", "canceled"):
-                pred_data = await deps.poll_replicate_prediction(prediction_id, headers)
         except httpx.HTTPError as exc:
             response = getattr(exc, "response", None)
             raise HTTPException(
@@ -1137,22 +1260,21 @@ async def extend_video(req: Any, *, deps: InternalGenerationHandlerDependencies)
                 },
             ) from exc
 
-    if pred_data.get("status") != "succeeded":
+    prediction_id = str(pred_data.get("request_id") or "")
+    if pred_data.get("status") != "done":
         raise HTTPException(
             status_code=502,
             detail={
                 "error": "Video extension generation failed",
                 "prediction_id": prediction_id,
                 "provider_status": pred_data.get("status"),
+                "provider_error": pred_data.get("error"),
             },
         )
 
-    out = pred_data.get("output")
-    if isinstance(out, list):
-        output_url = next((item for item in out if isinstance(item, str)), "")
-    else:
-        output_url = out if isinstance(out, str) else ""
-    if not output_url:
+    video = pred_data.get("video")
+    output_url = video.get("url") if isinstance(video, dict) else ""
+    if not isinstance(output_url, str) or not output_url:
         raise HTTPException(status_code=502, detail="Video extension returned no output URL")
 
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -1164,8 +1286,10 @@ async def extend_video(req: Any, *, deps: InternalGenerationHandlerDependencies)
             model=VIDEO_EXTENSION_MODEL,
             handler="video_extension",
             duration_seconds=float(duration),
-            prediction_id=str(pred_data.get("id") or ""),
+            prediction_id=prediction_id,
             output=output,
+            provider="xai",
+            resolution=VIDEO_EXTENSION_RESOLUTION,
         )
 
     deps.emit_event(
@@ -1184,7 +1308,7 @@ async def extend_video(req: Any, *, deps: InternalGenerationHandlerDependencies)
     return {
         "success": True,
         "path": str(output),
-        "prediction_id": pred_data.get("id", ""),
+        "prediction_id": prediction_id,
         "model": VIDEO_EXTENSION_MODEL,
         "duration": duration,
     }
@@ -1552,6 +1676,7 @@ async def batch_generate_image(
                 cast_id=cast_id,
                 prompt=item.prompt,
                 media_style=item.media_style or "",
+                media_style_prefix=getattr(item, "media_style_prefix", "") or "",
                 output_dir=deps.current_project_dir(),
                 seed=item.seed,
             ))

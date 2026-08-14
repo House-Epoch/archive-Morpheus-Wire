@@ -94,8 +94,8 @@ const HEADLINE_DEFAULT: HeadlineItem[] = [
   },
   {
     kind: 'tip',
-    kicker: 'Private beta',
-    text: 'Request access with a sample page.',
+    kicker: 'Credits',
+    text: 'You only spend when you render.',
   },
 ];
 
@@ -165,20 +165,18 @@ export function LoadingScreen({
     ? Math.min(1, Math.max(0, controlledProgress as number))
     : progress;
 
-  const shouldShowBackButton = showBackButton ?? !compact;
+  // Only show Back when the caller named a destination. The old default
+  // (`history.back()` whenever the splash was full-bleed) reopened the
+  // previous project from the history stack instead of the directory.
+  const shouldShowBackButton = showBackButton ?? Boolean(onBack);
   const handleBack = () => {
-    if (onBack) {
-      onBack();
-      return;
-    }
-    if (window.history.length > 1) {
-      window.history.back();
-    }
+    onBack?.();
   };
 
   const loader = (
     <section
       className={`mw-loader ${compact ? 'mw-loader-compact' : ''}`.trim()}
+      data-morpheus-app-rendered="loading"
       aria-label="Loading Morpheus Wire"
       aria-live="polite"
     >
@@ -250,7 +248,7 @@ export function LoadingScreen({
             <span>
               <span className="mw-loader-bottom-dot" /> Guided project
             </span>
-            <span>Private beta</span>
+            <span>Open beta</span>
           </div>
         </footer>
       </div>

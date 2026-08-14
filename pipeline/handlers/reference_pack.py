@@ -9,7 +9,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-from media.paths import reference_category_for_path
+from media.paths import is_cast_state_reference_path, reference_category_for_path
 
 from ._placeholders import log_missing_reference
 
@@ -95,11 +95,7 @@ def _classify_ref(path: Path) -> str:
 
 
 def _is_cast_state_ref(path: Path) -> bool:
-    text = path.as_posix().replace("\\", "/").lstrip("/")
-    return (
-        ("cast/variants/" in text or "cast/states/" in text)
-        and "cast/composites/" not in text
-    )
+    return is_cast_state_reference_path(path.as_posix())
 
 
 def _load_font(size: int) -> ImageFont.ImageFont:
@@ -278,6 +274,11 @@ def build_reference_pack(
         "prop": [],
         "misc": [],
     }
+    # Cast refs refused by the state-image contract. Recorded as provenance
+    # drops below (like the capped buckets) so a cast that never reached the
+    # request shows up in the Debug View input manifest instead of leaving a
+    # log line as its only trace.
+    rejected_cast: list[Path] = []
     for path in reference_images:
         if path.exists():
             bucket = _classify_ref(path)
@@ -290,6 +291,7 @@ def build_reference_pack(
                     reason="cast_reference_not_state_image",
                     extra_meta={"pack_dir": str(pack_dir)},
                 )
+                rejected_cast.append(path)
                 continue
             buckets[bucket].append(path)
         else:
@@ -408,6 +410,8 @@ def build_reference_pack(
                 )
         packed_refs.extend(packed_location_refs)
 
+    _prov_dropped("cast", rejected_cast)
+
     packed_cast_refs: list[Path] = []
     if buckets["cast"]:
         cast_refs = buckets["cast"]
@@ -468,6 +472,12 @@ def build_reference_pack(
             )
         )
 
+    prior_image_enabled = os.getenv(
+        "MORPHEUSWIRE_PRIOR_FRAME_REF", "0"
+    ).strip().lower() not in {"0", "false", "no", "off"}
+    if not page_mode and not prior_image_enabled:
+        _prov_dropped("previous", buckets["previous"])
+        buckets["previous"] = []
     previous_refs = buckets["previous"][:4]
     _prov_dropped("previous", buckets["previous"][4:])
     for idx, previous_ref in enumerate(previous_refs, start=1):

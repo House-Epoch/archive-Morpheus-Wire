@@ -67,11 +67,76 @@ MODEL_ROUTES: dict[str, ModelRoute] = {
         primary="google/nano-banana-2-lite",
         fallback=["google/nano-banana-pro"],
     ),
+    # A comic page is the deliverable, not a conditioning image. The frame lane
+    # runs on the lite tier because a frame exists to be fed to r2v; a page is
+    # the only output a reader looks at directly, so it takes the full model.
+    # FrameHandler renders both (a page is `reference_mode="page_panels"`) and
+    # picks the route by the same name it picks RESOLUTION_SPECS by -- the two
+    # used to disagree, so a page was drawn at page proportions and 4K on the
+    # economy model.
+    # GPT Image 2 draws the page; the nano-banana tiers stay as fallback so an
+    # outage still produces an issue rather than none. Pages are the one lane
+    # where the model choice is the product — a reader looks at this image
+    # directly and at nothing else the pipeline makes.
+    "comic_page": ModelRoute(
+        primary="openai/gpt-image-2",
+        fallback=["google/nano-banana-2", "google/nano-banana-pro"],
+    ),
+    # Reference-to-video on xAI's own API rather than through Replicate's
+    # proxy of it. The lane was always r2v; this is the same capability from
+    # the vendor that owns it, and the native contract is a direct fit for the
+    # pack we already build: `reference_images` takes up to 7 (exactly
+    # R2V_REFERENCE_IMAGE_LIMIT) and caps at 720p (exactly what we request).
+    #
+    # A bare model id (no "provider/" prefix) is how the rest of the pipeline
+    # tells native xAI from Replicate — see `video_model_provider`. It decides
+    # which API the handler calls, which rate-card row prices the clip, and
+    # that the Replicate rows' 1.4x 720p scaling must NOT apply, because xAI
+    # publishes one flat per-second price across 480p/720p/1080p.
+    #
+    # No fallback, by direction: all video goes through xAI's own API. The
+    # Replicate proxy is deliberately NOT listed here — a second path would
+    # mean clips silently rendering on a different SKU at a different price,
+    # which is the drift this route exists to prevent. A native outage fails
+    # the clip and surfaces, rather than quietly billing elsewhere.
     "video_clip": ModelRoute(
-        primary="xai/grok-imagine-r2v",
+        primary="grok-imagine-video-1.5",
     ),
     "xai_image": ModelRoute(
         primary="grok-imagine-image-pro",
+    ),
+    # A crowd is one group plate with no identity to preserve and nothing to
+    # condition on — no base composite, no age tree, no state variants (the
+    # graph strips all three from a crowd by contract). p-image's text-only
+    # schema is therefore not the liability it is on the state lanes, where it
+    # would silently drop the conditioning image; here there is no conditioning
+    # image, and the plate costs $0.005 instead of $0.034.
+    "cast_crowd": ModelRoute(
+        primary="prunaai/p-image",
+        fallback=["google/nano-banana-2-lite"],
+    ),
+    # Style conversion of an image that already exists. Deliberately no
+    # fallback: the nano-banana family would re-interpret the picture rather
+    # than restyle it, and a restyle that quietly redraws the content is worse
+    # than one that fails and refunds.
+    "restyle_image": ModelRoute(
+        primary="prunaai/p-image-edit",
+    ),
+    # Swapping one character out of a picture that is already right.
+    #
+    # When a user renames a cast member into someone else -- "make the crow a
+    # cat" -- every shot they appear in is wrong, but only in one respect: the
+    # staging, the light, the location and everyone else in the frame are still
+    # exactly what was asked for. Re-rendering the shot from its prompt throws
+    # all of that away and draws a new picture that merely satisfies the same
+    # description. This lane edits the picture instead, so the frame that comes
+    # back is the frame that was there with one entity replaced.
+    #
+    # Same tier as the frame lane it edits: a swapped frame is still a
+    # conditioning image for r2v, so paying the Pro premium buys nothing.
+    "image_edit": ModelRoute(
+        primary="google/nano-banana-2-lite",
+        fallback=["google/nano-banana-pro"],
     ),
 }
 
@@ -107,13 +172,56 @@ RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
     # State variants keep the cast portrait aspect; "1K" is nano-banana's
     # literal resolution knob (see the 1K note above).
     "cast_state_img2img": ResolutionSpec(aspect_ratio="9:16", resolution="1K", target_megapixels=1.0),
+    # No aspect ratio, deliberately. A swap edits a picture that already has
+    # one -- a film frame is 16:9 and a comic panel is not -- and stating an
+    # aspect here would re-frame the very shot the prompt is asking to leave
+    # alone. Resolution matches the frame lane so the edited frame is still a
+    # usable r2v conditioning image.
+    "image_edit": ResolutionSpec(resolution="1K"),
     # location_grid (Morpheuswire.io.md): product tour is 21:9 / 2×3 even cells.
     # Call site may still override for legacy spectrum/cardinal modes.
     "location_grid": ResolutionSpec(aspect_ratio="21:9", resolution="1K"),
     "frame": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
-    "video_clip": ResolutionSpec(resolution="720p"),
+    # A comic page is the render unit, not a composite of rendered panels, so
+    # it is the one image in the pipeline nothing downstream conditions on —
+    # the 1K cap above exists to keep frames inside the r2v payload limit, and
+    # a page is never sent to r2v. It is also the only output a reader looks at
+    # directly, at print proportions rather than screen ones.
+    # 2:3 is the page proportion GPT Image 2 offers: its aspect_ratio accepts
+    # 1:1, 3:2 and 2:3 and nothing else, so the 3:4 US trim this lane used to
+    # ask for is not reachable on the model that now draws it. 2:3 is the
+    # nearest portrait — slightly taller and narrower than a comic trim, still
+    # wide enough for a multi-panel tier to read.
+    #
+    # `quality` is GPT Image 2's tier knob, and it has no `resolution` at all;
+    # `resolution` stays for the nano-banana fallbacks, which do. Each is
+    # dropped for the model that does not accept it (adapt_input_for_model).
+    "comic_page": ResolutionSpec(aspect_ratio="2:3", resolution="4K", quality="high"),
+    # 480p by direction. On the native SKU this is a speed and bandwidth
+    # choice, NOT a saving: docs.x.ai prices grok-imagine-video-1.5 at one
+    # flat $0.080/sec across 480p/720p/1080p, so a clip costs the same at
+    # every tier. What it does buy is "faster processing" (xAI's own words)
+    # and it is the API's own default.
+    "video_clip": ResolutionSpec(resolution="480p"),
     "xai_image": ResolutionSpec(aspect_ratio="16:9", resolution="1k"),
+    # "single 1:1 image of the group" — CastNode's own definition of the tier.
+    # Square rather than the cast lane's 9:16: a crowd is a mass across the
+    # frame, and the portrait canvas produced one representative figure with
+    # the rest of the group cropped away.
+    "cast_crowd": ResolutionSpec(aspect_ratio="1:1", target_megapixels=1.0),
+    # The source image sets the proportions of a restyle; asking for an aspect
+    # would letterbox or crop what the user already approved.
+    "restyle_image": ResolutionSpec(),
 }
+
+
+# Props ride the cast_image lane but are NOT portraits. A prop renders one
+# image — the all-states grid — and a grid of equal cells wants a square
+# canvas: 9:16 gave every cell a tall letterbox around an object that is
+# rarely tall, and the Studio prop card is a 1:1 box, so the portrait was
+# then centre-cropped on top of that. Callers pass this as the lane's
+# ``aspect_ratio`` override; cast keeps 9:16.
+PROP_REFERENCE_ASPECT_RATIO = "1:1"
 
 
 # ── Live-Action Detection ─────────────────────────────────────────
@@ -197,9 +305,17 @@ class CastImageInput(HandlerInput):
     cast_id: str
     prompt: str  # Full assembled prompt including media-style prefix
     media_style: str  # e.g. "live_clear" — triggers upscale when live-action
+    # Resolved prefix TEXT, when the caller already resolved one. The handler
+    # guarantees the prompt leads with the media-style envelope, and resolves
+    # that envelope through this field first so a project carrying an
+    # onboarding-supplied prefix is led with THAT text rather than the table
+    # entry its slug maps to — two different envelopes stacked on one prompt.
+    # Empty -> resolve from ``media_style``.
+    media_style_prefix: str = ""
     output_dir: Path  # Handler writes to {output_dir}/cast/composites/
-    # Approved base composite to condition this render on (img2img). Absent
-    # or missing on disk -> the text-to-image chain above, unchanged.
+    # Parent still to condition this render on (img2img). First plates leave
+    # this empty. A set path that is missing on disk fails the job — it does
+    # not fall back to text-to-image.
     base_image: Optional[Path] = None
     # Explicit render target under output_dir. State variants render straight
     # to their variant path so they never overwrite the base composite they
@@ -209,6 +325,12 @@ class CastImageInput(HandlerInput):
     # active route (cast_image 9:16, cast_state_img2img 9:16 + 1K).
     aspect_ratio: str = ""
     resolution: str = ""
+    # Explicit route key, for lanes that share this handler but not its model
+    # chain — currently ``cast_crowd``. Empty → the handler picks as before
+    # (``cast_state_img2img`` when conditioned on a base, else ``cast_image``).
+    # An unknown key is ignored rather than raising: a payload built against a
+    # newer route table must still render, on the default chain.
+    route_key: str = ""
 
 
 class CastImageOutput(HandlerOutput):
@@ -275,8 +397,8 @@ class LocationGridInput(HandlerInput):
     spatial_construct: Optional[dict[str, Any]] = None
     construct_env: Optional[dict[str, Any]] = None
     construct_hash: str = ""
-    # Non-spatial bypass: approved/uploaded/p-image location base still used as
-    # image_input when Media3D previs is inactive (northstar location_reference_handler).
+    # Parent establishing still. Tours must set this; a missing file fails
+    # the job instead of inventing the place from prose.
     base_image: Optional[Path] = None
     # Dual photo-tour role (spatial-off plan): ``exterior`` | ``interior`` |
     # empty for legacy single composite. Selects output path
@@ -319,9 +441,15 @@ class FrameInput(HandlerInput):
     output_dir: Path
     # Reference-pack semantics. "frame" is the Stage-4 contract: frames/ refs
     # are capped, stamped prior-frame continuity guides and a location plate
-    # must ship. "page_panels" is comic page composition: every frames/ ref is
-    # panel artwork to reproduce — shipped first, in order, unstamped and
-    # uncapped — and there is no location plate contract.
+    # must ship.
+    #
+    # "page_panels" is a whole comic page, drawn in one call from the page's
+    # own prose and the cast/location/prop references — panels are not rendered
+    # separately and then assembled. Any frames/ ref that does ship is panel
+    # artwork rather than a continuity guide, so it goes first, in order,
+    # unstamped and uncapped; identity composites are allowed because the page
+    # carries its own state continuity; and there is no location plate
+    # contract. The render also switches to the "comic_page" resolution spec.
     reference_mode: Literal["frame", "page_panels"] = "frame"
 
 
@@ -333,6 +461,41 @@ class FrameOutput(HandlerOutput):
     resolution: str = ""
     downshifted: bool = False  # True if 4K->2K capacity rescue was used
     refs_used: Optional[list[str]] = None  # Relative paths of all refs sent
+
+
+class ImageEditInput(HandlerInput):
+    """Edit a picture that already exists, from images addressed by position.
+
+    **The order is the contract.** These prompts refer to their inputs by
+    number — "maintain the structure of image 1", "swap out the entity of
+    image 2 ... with the new entity image3" — so position here is meaning, not
+    presentation. `images[0]` is always the picture being edited; what follows
+    is whatever that instruction refers to, in the order it refers to it.
+
+    Deliberately NOT routed through `build_reference_pack`. That function
+    re-buckets references by path (panel / previous / cast / location / prop),
+    caps each bucket, and drops any cast reference that is not a state plate —
+    all correct for composing a frame from nothing, all fatal for an edit
+    addressed by index. Routed through it, the target picture would be
+    re-classified as a continuity guide, a reference could be dropped outright,
+    and whatever survived would reach the model in a different order than the
+    sentence describing it.
+    """
+
+    frame_id: str
+    prompt: str
+    #: Ordered. ``images[0]`` is the picture being edited.
+    images: list[Path] = Field(default_factory=list)
+    output_dir: Path
+
+
+class ImageEditOutput(HandlerOutput):
+    """Output from an image edit."""
+
+    frame_id: str = ""
+    image_path: Optional[Path] = None
+    model_used: str = ""
+    refs_used: Optional[list[str]] = None
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -371,6 +534,37 @@ class XAIImageOutput(HandlerOutput):
     endpoint: str = ""
 
 
+class RestyleImageInput(HandlerInput):
+    """Convert one already-rendered image to a different media style.
+
+    Model: prunaai/p-image-edit, no fallback (see MODEL_ROUTES). The source
+    image is the edit target and the ONLY image sent — a restyle has no
+    conditioning references, because everything it must preserve is already in
+    the picture it is editing.
+
+    ``media_style_prefix`` is the resolved prefix TEXT, not a slug: the handler
+    builds the instruction from it via ``pipeline.media_style.restyle_prompt``
+    so every lane restyles with the identical wording.
+    """
+
+    source_path: Path
+    output_path: Path
+    media_style_prefix: str
+    media_style: str = ""
+    # What is being restyled ("frame", "cast", "prop", "location", "page") and
+    # its id — carried for cost attribution and progress, never for the prompt.
+    asset_kind: str = ""
+    asset_id: str = ""
+
+
+class RestyleImageOutput(HandlerOutput):
+    """Output from a media-style restyle."""
+
+    image_path: Optional[Path] = None
+    source_path: Optional[Path] = None
+    asset_id: str = ""
+
+
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 #  6. Video Clip
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -380,8 +574,8 @@ class VideoClipInput(BaseModel):
     """
     Input for video clip generation from a composed frame plus R2V references.
 
-    Model: xai/grok-imagine-r2v (via Replicate).
-    Resolution: 720p | Duration: suggested_duration clamped to 1-10s.
+    Model: grok-imagine-video-1.5 (native xAI reference-to-video).
+    Resolution: 480p | Duration: suggested_duration clamped to 1-10s.
     Prompt: dialogue text prefixed before the motion/action prompt.
     Audio: native generation — Grok synthesises dialogue + ambient.
     """

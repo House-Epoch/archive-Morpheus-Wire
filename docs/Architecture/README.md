@@ -149,11 +149,14 @@ handoff. Deleted packet/storyboard concepts must not be documented as active
 runtime architecture.
 
 Admin Console reporting rule: LLM/API/media generation spend is
-project-attributed from `screenwire_token_usage`, not inferred from handler
+project-attributed from `morpheuswire_token_usage.canonical_cost_usd`, not inferred from handler
 names on usage jobs. Mechanical project reporting lives in
 `web/admin_console_mechanics.py` and combines token cost, image/video generation
 metadata, prompt-input metadata, onboarding/source text size, pipeline events,
 usage jobs, and infra sessions for the Costs and Projects tabs.
+Canonical cost promotes invoice-reconciled truth over provider-reported exact
+request cost and uses the time-versioned rate card only as fallback. The daily
+runbook is `../AGENT_READ_HERE_FIRST/FINANCIAL_RECONCILIATION.md`.
 
 Admin Console operations rule: the staff navigation is organized as Overview,
 Pipeline, Health & IT, Costs & Finance, Users & Access, Analytics, and

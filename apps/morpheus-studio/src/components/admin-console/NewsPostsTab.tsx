@@ -137,6 +137,7 @@ function PostEditor({
     post?.blocks?.length ? post.blocks : [{ type: 'paragraph', content: '', attrs: {} }],
   );
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [previewWidth, setPreviewWidth] = useState<PreviewWidth>('desktop');
 
   const addBlock = (type: NewsPostBlock['type']) => {
@@ -170,6 +171,7 @@ function PostEditor({
 
   const handleSave = async () => {
     setSaving(true);
+    setSaveError(null);
     try {
       const payload = {
         title,
@@ -187,8 +189,10 @@ function PostEditor({
         await createNewsPostV2(teamId, payload, { accessToken });
       }
       onSave();
-    } catch {
-      // ignore
+    } catch (err) {
+      // A silent failure left the editor open with no feedback — the admin
+      // clicked Save repeatedly and eventually lost the draft.
+      setSaveError(err instanceof Error ? err.message : 'Could not save the post.');
     } finally {
       setSaving(false);
     }
@@ -220,7 +224,12 @@ function PostEditor({
           <ArrowLeft size={14} />
           Back to posts
         </button>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          {saveError && (
+            <span role="alert" style={{ fontSize: 12, color: '#f87171' }}>
+              {saveError}
+            </span>
+          )}
           {onDelete && (
             <button className="admin-console-back" type="button" style={{ borderColor: 'rgba(248,113,113,0.3)', color: '#f87171' }} onClick={onDelete}>
               Delete

@@ -68,6 +68,8 @@ def _deps(
     media_mirror=None,
     upsert_user_project_row=None,
     http_client=None,
+    run_directory_jobs_inline=True,
+    schedule_background=None,
 ) -> gateway_bridge_projects.GatewayBridgeProjectDependencies:
     async def default_require_authenticated_user(_request):
         return {"id": "owner_1", "email": "owner@example.com"}
@@ -78,6 +80,9 @@ def _deps(
     async def default_resolve_authorized_project_dir(owner_user_id: str, project_id: str):
         calls.setdefault("resolved", []).append((owner_user_id, project_id))
         return tmp_path / owner_user_id / project_id
+
+    async def default_hydrate(*args, **kwargs):
+        calls.setdefault("hydrates", []).append((args, kwargs))
 
     async def noop_async(*_args, **_kwargs):
         return None
@@ -112,7 +117,7 @@ def _deps(
         resolve_authorized_project_dir=resolve_authorized_project_dir or default_resolve_authorized_project_dir,
         fetch_user_projects_rows=fetch_user_projects_rows or default_fetch_user_projects_rows,
         user_project_dir=lambda owner_user_id, project_id: tmp_path / owner_user_id / project_id,
-        hydrate_project_assets_for_replica=noop_async,
+        hydrate_project_assets_for_replica=default_hydrate,
         build_project_summary_scoped=build_project_summary_scoped or (lambda *_args, **_kwargs: {}),
         touch_user_project_row=touch_user_project_row or default_touch_user_project_row,
         current_gate_for_status=lambda _status: None,
@@ -145,6 +150,8 @@ def _deps(
         normalize_email=lambda value: str(value or "").strip().lower(),
         super_admin_emails={"admin@example.com"},
         gateway_log=lambda *_args, **_kwargs: None,
+        run_directory_jobs_inline=run_directory_jobs_inline,
+        schedule_background=schedule_background or (lambda coro: coro),
     )
 
 
@@ -171,6 +178,7 @@ def test_bridge_normalize_project_scopes_accepts_comic_and_coerces_unknowns() ->
     normalize = gateway_bridge_projects.normalize_project_scopes
 
     assert normalize([], "comic") == ["comic"]
+    assert normalize([], "short_story") == ["short_story"]
     assert normalize(["comic", "film"], "film") == ["comic", "film"]
     assert normalize(["Film", "film", " TRAILER "], "film") == ["film", "trailer"]
     assert normalize(["musical"], "unknown") == ["film"]
@@ -365,6 +373,7 @@ def test_bridge_list_projects_prefers_row_checkpoint_over_stale_replica(tmp_path
         "status": "entity_review",
         "progress": 42,
         "current_gate": "entities",
+        "skeleton_approved_at": "approved",
     }
 
     async def fetch_user_projects_rows(_owner_user_id: str):
@@ -392,6 +401,186 @@ def test_bridge_list_projects_prefers_row_checkpoint_over_stale_replica(tmp_path
     assert summary["status"] == "entity_review"
     assert summary["progress"] == 42
     assert summary["currentGate"] == "entities"
+
+
+def test_bridge_list_projects_rejects_row_checkpoint_beyond_revoked_approvals(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A stale high-water row cannot override the durable approval frontier."""
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+    row = {
+        "id": "project_1",
+        "name": "Project One",
+        "status": "generating_frames",
+        "progress": 70,
+        "current_gate": None,
+        "skeleton_approved_at": "approved",
+        "pre_assets_approved_at": None,
+        "references_approved_at": None,
+        "script_approved_at": None,
+        "timeline_approved_at": None,
+        "video_approved_at": None,
+    }
+
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return [row]
+
+    def build_project_summary_scoped(*_args: Any, **_kwargs: Any):
+        return {
+            "id": "project_1",
+            "name": "Project One",
+            "status": "entity_review",
+            "progress": 42,
+            "currentGate": "entity_review",
+        }
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        fetch_user_projects_rows=fetch_user_projects_rows,
+        build_project_summary_scoped=build_project_summary_scoped,
+    )
+    monkeypatch.setattr(
+        gateway_bridge_projects,
+        "_active_story_atom_project",
+        lambda _project_dir: True,
+    )
+
+    result = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), deps=deps))
+
+    summary = result["items"][0]
+    assert (summary["status"], summary["progress"], summary["currentGate"]) == (
+        "entity_review",
+        42,
+        "entity_review",
+    )
+    assert calls["touches"][0][1]["status"] == "entity_review"
+    assert calls["touches"][0][1]["progress"] == 42
+    assert calls["touches"][0][1]["current_gate"] == "entity_review"
+
+
+def test_bridge_list_projects_clamps_surviving_artifacts_to_revoked_frontier(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Old Stage-3 facts cannot survive a revocation as script review."""
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+    row = {
+        "id": "project_1",
+        "name": "Project One",
+        "status": "generating_frames",
+        "progress": 70,
+        "current_gate": None,
+        "skeleton_approved_at": "approved",
+        "pre_assets_approved_at": None,
+        "references_approved_at": None,
+        "script_approved_at": None,
+        "timeline_approved_at": None,
+        "video_approved_at": None,
+    }
+
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return [row]
+
+    def build_project_summary_scoped(*_args: Any, **_kwargs: Any):
+        return {
+            "id": "project_1",
+            "name": "Project One",
+            "status": "script_review",
+            "progress": 66,
+            "currentGate": "script",
+        }
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        fetch_user_projects_rows=fetch_user_projects_rows,
+        build_project_summary_scoped=build_project_summary_scoped,
+    )
+    monkeypatch.setattr(
+        gateway_bridge_projects,
+        "_active_story_atom_project",
+        lambda _project_dir: True,
+    )
+
+    result = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), deps=deps))
+
+    summary = result["items"][0]
+    assert (summary["status"], summary["progress"], summary["currentGate"]) == (
+        "entity_review",
+        42,
+        "entity_review",
+    )
+    assert calls["touches"][0][1]["status"] == "entity_review"
+    assert calls["touches"][0][1]["progress"] == 42
+    assert calls["touches"][0][1]["current_gate"] == "entity_review"
+
+
+def test_bridge_list_projects_reconciles_revoked_preapproval_thirty_percent_row(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No approvals cap an active Story Atom project at skeleton review."""
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+    row = {
+        "id": "project_1",
+        "name": "Project One",
+        "status": "generating_assets",
+        "progress": 30,
+        "current_gate": None,
+        "skeleton_approved_at": None,
+        "pre_assets_approved_at": None,
+        "references_approved_at": None,
+        "script_approved_at": None,
+        "timeline_approved_at": None,
+        "video_approved_at": None,
+    }
+
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return [row]
+
+    def build_project_summary_scoped(*_args: Any, **_kwargs: Any):
+        return {
+            "id": "project_1",
+            "name": "Project One",
+            "status": "skeleton_review",
+            "progress": 20,
+            "currentGate": "skeleton",
+        }
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        fetch_user_projects_rows=fetch_user_projects_rows,
+        build_project_summary_scoped=build_project_summary_scoped,
+    )
+    monkeypatch.setattr(
+        gateway_bridge_projects,
+        "_active_story_atom_project",
+        lambda _project_dir: True,
+    )
+
+    result = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), deps=deps))
+
+    summary = result["items"][0]
+    assert (summary["status"], summary["progress"], summary["currentGate"]) == (
+        "skeleton_review",
+        20,
+        "skeleton",
+    )
+    assert calls["touches"][0][1]["status"] == "skeleton_review"
+    assert calls["touches"][0][1]["progress"] == 20
+    assert calls["touches"][0][1]["current_gate"] == "skeleton"
 
 
 def test_bridge_list_projects_keeps_replica_when_it_leads_the_row(tmp_path: Path) -> None:
@@ -491,7 +680,96 @@ def test_bridge_list_projects_skips_hydration_by_default(tmp_path: Path) -> None
     assert "hydrated" not in calls
 
 
-def test_bridge_select_project_starts_runtime_and_marks_opened(tmp_path: Path) -> None:
+def test_bridge_list_projects_includes_latest_pipeline_job_health(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return [
+            {
+                "id": "project_1",
+                "name": "Project One",
+                "status": "generating_frames",
+                "progress": 70,
+            }
+        ]
+
+    async def select(table: str, *, params: dict[str, Any]):
+        assert table == "morpheuswire_pipeline_jobs"
+        assert params["project_id"] == "in.(project_1)"
+        return [
+            {
+                "project_id": "project_1",
+                "job_key": "frame_generation:5:new",
+                "status": "error",
+                "progress": 62,
+                "message": "Frame rendering stopped.",
+                "cancel_requested": False,
+                "updated_at": "2026-07-30T12:00:00+00:00",
+            },
+            {
+                "project_id": "project_1",
+                "job_key": "frame_generation:5:old",
+                "status": "complete",
+                "progress": 100,
+                "message": "Older attempt completed.",
+                "cancel_requested": False,
+                "updated_at": "2026-07-29T12:00:00+00:00",
+            },
+        ]
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        fetch_user_projects_rows=fetch_user_projects_rows,
+        supabase_rest_select=select,
+    )
+
+    result = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), deps=deps))
+
+    assert result["items"][0]["pipelineJob"] == {
+        "key": "frame_generation:5:new",
+        "status": "error",
+        "progress": 62,
+        "message": "Frame rendering stopped.",
+        "cancelRequested": False,
+        "updatedAt": "2026-07-30T12:00:00+00:00",
+    }
+
+
+def test_bridge_list_projects_bounds_optional_pipeline_job_lookup(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    calls: dict[str, Any] = {}
+
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return [{"id": "project_1", "name": "Project One", "status": "ready"}]
+
+    async def slow_select(_table: str, *, params: dict[str, Any]):
+        assert params["project_id"] == "in.(project_1)"
+        await asyncio.sleep(0.1)
+        return []
+
+    monkeypatch.setattr(
+        gateway_bridge_projects,
+        "_LIST_PIPELINE_JOB_LOOKUP_TIMEOUT_SECONDS",
+        0.01,
+    )
+    deps = _deps(
+        tmp_path,
+        calls,
+        fetch_user_projects_rows=fetch_user_projects_rows,
+        supabase_rest_select=slow_select,
+    )
+
+    result = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), deps=deps))
+
+    assert result["total"] == 1
+    assert result["items"][0]["id"] == "project_1"
+    assert "pipelineJob" not in result["items"][0]
+
+
+def test_bridge_select_project_hydrates_without_starting_runtime(tmp_path: Path) -> None:
     calls: dict[str, Any] = {}
     project_dir = tmp_path / "owner_1" / "project_1"
     project_dir.mkdir(parents=True)
@@ -512,12 +790,136 @@ def test_bridge_select_project_starts_runtime_and_marks_opened(tmp_path: Path) -
         "apiBaseUrl": "/runtime/project_1",
     }
     assert calls["resolved"] == [("owner_1", "project_1")]
-    assert calls["runtime_ensures"] == [
-        ("project_1", project_dir, {"owner_user_id": "owner_1", "force_hydrate": True})
-    ]
+    assert calls.get("runtime_ensures") is None
+    assert calls["hydrates"][0][0][:3] == ("project_1", "owner_1", project_dir)
     assert calls["touches"] == [
         (("owner_1", "project_1"), {"mark_opened": True})
     ]
+
+
+def test_workspace_refresh_coalesces_select_and_workspace_requests(tmp_path: Path) -> None:
+    import dataclasses
+
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+
+    class TrackingMirror:
+        MediaMirrorUnavailable = RuntimeError
+
+        def is_available(self) -> bool:
+            return True
+
+        async def download_project_tree(self, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
+            calls["mirror"] = calls.get("mirror", 0) + 1
+            await asyncio.sleep(0.02)
+            return {
+                "downloaded": 0,
+                "missing": 0,
+                "skipped_media": 0,
+                "skipped_stale": 1,
+                "failed": [],
+                "bytes": 0,
+            }
+
+    async def hydrate(*_args: Any, **_kwargs: Any) -> None:
+        calls["hydrate"] = calls.get("hydrate", 0) + 1
+        await asyncio.sleep(0.02)
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        media_mirror=TrackingMirror(),
+        should_force_cloud_scaffold=lambda: True,
+    )
+    deps = dataclasses.replace(deps, hydrate_project_assets_for_replica=hydrate)
+    gateway_bridge_projects._workspace_refreshed_at.clear()
+    gateway_bridge_projects._workspace_refresh_locks.clear()
+
+    async def run() -> None:
+        await asyncio.gather(
+            gateway_bridge_projects.ensure_project_workspace_ready(
+                "project_1", project_dir, "owner_1", deps=deps
+            ),
+            gateway_bridge_projects.ensure_project_workspace_ready(
+                "project_1", project_dir, "owner_1", deps=deps
+            ),
+        )
+
+    asyncio.run(run())
+
+    assert calls["mirror"] == 1
+    assert calls["hydrate"] == 1
+
+
+def test_bridge_project_workspace_does_not_start_runtime(tmp_path: Path, monkeypatch) -> None:
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+
+    import web.workspace_snapshot as workspace_snapshot
+
+    monkeypatch.setattr(
+        workspace_snapshot,
+        "build_workspace_snapshot",
+        lambda project_id, project_dir: {"project": {"id": project_id}},
+    )
+
+    deps = _deps(tmp_path, calls)
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_project_workspace(
+            "project_1",
+            object(),
+            deps=deps,
+        )
+    )
+    assert result["project"]["id"] == "project_1"
+    assert calls.get("runtime_ensures") is None
+
+
+def test_bridge_delete_hides_listing_and_returns_before_purge(tmp_path: Path) -> None:
+    """The directory must lose the card immediately; the wipe is a job.
+
+    Multi-act projects used to run the whole storage/SQL cascade on the
+    DELETE request. The proxy timed out, the card came back, and the
+    operator was stuck on the page. Hide the user_projects row, 202, and
+    leave the rest for the background task.
+    """
+    calls: dict[str, Any] = {}
+    scheduled: list[Any] = []
+
+    def schedule_background(coro):
+        scheduled.append(coro)
+        coro.close()
+        return None
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        run_directory_jobs_inline=False,
+        schedule_background=schedule_background,
+    )
+
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_delete_project(
+            "project_1",
+            object(),
+            deps=deps,
+        )
+    )
+
+    assert result["deleted"] == "project_1"
+    assert result["accepted"] is True
+    assert result["hidden"] is True
+    assert result["user_projects_deleted"] is True
+    assert calls["deleted_user_rows"] == [("owner_1", "project_1")]
+    assert scheduled, "purge must be scheduled, not run on the request"
+    assert calls.get("runtime_stops") is None
+    writes = calls.get("writes") or []
+    assert writes, "audit tombstone must land before the hide"
+    assert writes[0][0][1] == gateway_bridge_projects.PROJECT_AUDIT_TABLE
 
 
 def test_bridge_delete_project_cascades_when_project_row_missing(tmp_path: Path) -> None:
@@ -690,6 +1092,70 @@ def test_cascade_delete_project_state_skips_user_row_delete_without_owner(tmp_pa
     assert "deleted_user_rows" not in calls
 
 
+def test_cascade_delete_writes_audit_tombstone_before_destruction(tmp_path: Path) -> None:
+    """Every deletion leaves a durable audit row, written before anything dies.
+
+    Live 2026-07-28/29: two projects were fully cascaded and only a rotated
+    gateway log line recorded it — nobody could answer "who deleted this".
+    """
+    calls: dict[str, Any] = {}
+    deps = _deps(tmp_path, calls)
+
+    asyncio.run(
+        gateway_bridge_projects.cascade_delete_project_state(
+            "owner_1",
+            "project_1",
+            None,
+            deps=deps,
+            audit={
+                "actor_user_id": "owner_1",
+                "actor_email": "owner@example.com",
+                "source": "bridge_delete",
+                "user_agent": "test-agent",
+            },
+        )
+    )
+
+    writes = calls["writes"]
+    first_args, first_kwargs = writes[0]
+    assert first_args[0] == "POST"
+    assert first_args[1] == gateway_bridge_projects.PROJECT_AUDIT_TABLE
+    body = first_kwargs["body"]
+    assert body["action"] == "project_deleted"
+    assert body["project_id"] == "project_1"
+    assert body["actor_email"] == "owner@example.com"
+    assert body["source"] == "bridge_delete"
+    assert body["user_agent"] == "test-agent"
+
+
+def test_cascade_delete_aborts_when_audit_write_fails(tmp_path: Path) -> None:
+    """An unauditable delete must not run: no backend stop, no row deletes."""
+    calls: dict[str, Any] = {}
+
+    async def failing_rest_write(method, table, **kwargs):
+        if table == gateway_bridge_projects.PROJECT_AUDIT_TABLE:
+            raise RuntimeError("audit table unavailable")
+        calls.setdefault("writes", []).append(((method, table), kwargs))
+        return []
+
+    deps = _deps(tmp_path, calls, supabase_rest_write=failing_rest_write)
+
+    with pytest.raises(HTTPException) as excinfo:
+        asyncio.run(
+            gateway_bridge_projects.cascade_delete_project_state(
+                "owner_1",
+                "project_1",
+                None,
+                deps=deps,
+            )
+        )
+
+    assert excinfo.value.status_code == 503
+    assert "runtime_stops" not in calls
+    assert "deleted_user_rows" not in calls
+    assert not calls.get("writes")
+
+
 def test_summary_checkpoint_patch_never_regresses_workflow_checkpoint() -> None:
     """A cold-pod local derivation (multi-pod deploy: worker ran the phases,
     this web pod only holds intake files) must not stomp the reconciled
@@ -726,3 +1192,99 @@ def test_summary_checkpoint_patch_still_moves_checkpoint_forward() -> None:
     assert patch["status"] == "entity_review"
     assert patch["progress"] == 42
     assert patch["current_gate"] == "entity"
+
+
+def test_bridge_list_projects_id_filter_reaches_beyond_the_first_page(tmp_path: Path) -> None:
+    """Deep links (/?project=, completion-email CTAs) resolve by id.
+
+    The target may be older than anything on the first page, so the filter
+    must return it regardless of pagination — and an id the caller does not
+    own must yield an empty page, never another user's row.
+    """
+    calls: dict[str, Any] = {}
+    rows = [
+        {
+            "id": f"project_{index}",
+            "name": f"Project {index}",
+            "created_at": f"2026-07-{index:02d}T00:00:00Z",
+        }
+        for index in range(1, 31)
+    ]
+
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return [dict(row) for row in rows]
+
+    deps = _deps(tmp_path, calls, fetch_user_projects_rows=fetch_user_projects_rows)
+
+    page = asyncio.run(
+        gateway_bridge_projects.bridge_list_projects(
+            object(), limit=16, project_id="project_1", deps=deps
+        )
+    )
+    assert page["total"] == 1
+    assert [item["id"] for item in page["items"]] == ["project_1"]
+
+    missing = asyncio.run(
+        gateway_bridge_projects.bridge_list_projects(
+            object(), limit=16, project_id="someone_elses_project", deps=deps
+        )
+    )
+    assert missing["total"] == 0
+    assert missing["items"] == []
+
+
+def test_bridge_get_project_notify_inherits_account_default(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+
+    async def supabase_rest_select(table: str, params: dict[str, Any] | None = None, **_kwargs: Any):
+        calls.setdefault("selects", []).append((table, params or {}))
+        if table == "morpheuswire_projects":
+            return [{"gate_notify_opt_in": None}]
+        if table == "user_profiles":
+            return [{"phase_complete_email_opt_in": True}]
+        return []
+
+    deps = _deps(tmp_path, calls, supabase_rest_select=supabase_rest_select)
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_get_project_notify("project_1", object(), deps=deps)
+    )
+    assert result == {"enabled": True, "projectOptIn": None, "accountOptIn": True}
+
+
+def test_bridge_get_project_notify_project_bell_wins(tmp_path: Path) -> None:
+    async def supabase_rest_select(table: str, params: dict[str, Any] | None = None, **_kwargs: Any):
+        if table == "morpheuswire_projects":
+            return [{"gate_notify_opt_in": False}]
+        if table == "user_profiles":
+            return [{"phase_complete_email_opt_in": True}]
+        return []
+
+    deps = _deps(tmp_path, {}, supabase_rest_select=supabase_rest_select)
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_get_project_notify("project_1", object(), deps=deps)
+    )
+    assert result["enabled"] is False
+    assert result["projectOptIn"] is False
+
+
+def test_bridge_set_project_notify_writes_project_flag(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+
+    class Request:
+        async def json(self) -> dict[str, Any]:
+            return {"enabled": False}
+
+    async def supabase_rest_write(*args: Any, **kwargs: Any):
+        calls.setdefault("writes", []).append((args, kwargs))
+        return []
+
+    deps = _deps(tmp_path, calls, supabase_rest_write=supabase_rest_write)
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_set_project_notify("project_1", Request(), deps=deps)
+    )
+    assert result == {"enabled": False, "projectOptIn": False}
+    assert calls["writes"]
+    method, table = calls["writes"][0][0][:2]
+    assert method == "PATCH"
+    assert table == "morpheuswire_projects"
+    assert calls["writes"][0][1]["body"] == {"gate_notify_opt_in": False}

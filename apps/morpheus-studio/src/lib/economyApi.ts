@@ -12,6 +12,11 @@ export interface CreditPack {
   name: string;
   price_usd: number;
   credits: number;
+  /** PAYG credits before an eligible subscriber rate is applied. */
+  base_credits?: number;
+  pricing_tier_id?: string;
+  subscriber_discount_pct?: number;
+  effective_price_per_credit_usd?: number;
   display_order: number;
   active: boolean;
 }
@@ -95,7 +100,9 @@ export interface PaymentConfig {
   provider: string;
   publishable_key: string;
   economy_enabled?: boolean;
-  /** Flat fee (credits) charged when a project is created (~$3 = 50 CR). */
+  /** Balance (credits) a wallet must show to open a project. Nothing is taken. */
+  project_open_minimum_credits?: number;
+  /** @deprecated Same number under the old key; kept for cached bundles. */
   project_open_fee_credits?: number;
   usd_per_credit_payg?: number;
 }
@@ -155,6 +162,7 @@ export interface CreditTransaction {
   balance_after: number;
   reference_id: string | null;
   reference_kind: string | null;
+  project_id?: string | null;
   tier_id: string | null;
   api_markup_rate: number | null;
   description: string | null;
@@ -178,6 +186,25 @@ export function listTransactions(
   if (params?.kind) query.set('kind', params.kind);
   const qs = query.toString();
   return request(`/api/economy/transactions${qs ? `?${qs}` : ''}`, opts);
+}
+
+export interface ProjectCreditSpend {
+  project_id: string;
+  /** Net wallet cost: debits minus all refunds/releases for this project. */
+  net_credits: number;
+  debited_credits: number;
+  credited_credits: number;
+  transaction_count: number;
+}
+
+export function getProjectCreditSpend(
+  projectId: string,
+  opts: EconomyApiOptions,
+): Promise<ProjectCreditSpend> {
+  return request(
+    `/api/economy/projects/${encodeURIComponent(projectId)}/spend`,
+    opts,
+  );
 }
 
 export function cancelSubscription(opts: EconomyApiOptions): Promise<{ cancelled: boolean; subscription_id: string }> {

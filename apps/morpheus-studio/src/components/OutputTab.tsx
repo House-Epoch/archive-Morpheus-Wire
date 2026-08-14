@@ -14,9 +14,11 @@ const FORM_LABELS: Record<WorkspaceOutputItem['form'], string> = {
   video: 'Video',
   comic: 'Comic',
   images: 'Images',
+  reference: 'Reference',
 };
 
-const FORM_ORDER: Array<WorkspaceOutputItem['form']> = ['video', 'comic', 'images'];
+// Scope deliverables first, then the reference material every project has.
+const FORM_ORDER: Array<WorkspaceOutputItem['form']> = ['video', 'comic', 'images', 'reference'];
 
 function itemIcon(item: WorkspaceOutputItem) {
   if (item.kind === 'video') return <Film size={16} />;
@@ -50,7 +52,7 @@ export function OutputTab() {
     try {
       setOutput(await API.output.get(projectId));
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : 'Failed to load outputs.');
+      setLoadError(error instanceof Error ? error.message : 'Could not load your files. Try again.');
     } finally {
       setIsLoading(false);
     }
@@ -82,7 +84,7 @@ export function OutputTab() {
       window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
     } catch (error) {
       console.error('Failed to download output:', error);
-      setDownloadError(error instanceof Error ? error.message : 'Failed to download output.');
+      setDownloadError(error instanceof Error ? error.message : 'Could not download that file. Try again.');
     } finally {
       setDownloadingId(null);
     }
@@ -103,10 +105,9 @@ export function OutputTab() {
     <div data-testid="output-tab" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div>
-          <h3 style={{ margin: 0, fontSize: '15px' }}>Project outputs</h3>
+          <h3 style={{ margin: 0, fontSize: '15px' }}>Your files</h3>
           <p style={{ margin: '4px 0 0', fontSize: '12px', color: 'var(--text-secondary)' }}>
-            Deliverables for the active scope{(output?.scopes.length ?? 0) === 1 ? '' : 's'}
-            {output?.scopes.length ? `: ${output.scopes.join(', ')}` : ''}.
+            Everything this project has made, ready to download.
           </p>
         </div>
         <button
@@ -119,7 +120,7 @@ export function OutputTab() {
           style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
         >
           <RefreshCw size={13} />
-          {isLoading ? 'Refreshing...' : 'Refresh'}
+          {isLoading ? 'Refreshing…' : 'Refresh'}
         </button>
       </div>
 
@@ -195,7 +196,7 @@ export function OutputTab() {
                   style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' }}
                 >
                   <Download size={14} />
-                  {downloadingId === item.id ? 'Preparing...' : 'Download'}
+                  {downloadingId === item.id ? 'Preparing…' : 'Download'}
                 </button>
               ) : (
                 <span style={{ fontSize: '12px', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>

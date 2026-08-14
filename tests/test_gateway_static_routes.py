@@ -18,6 +18,32 @@ def test_api_and_infra_paths_are_not_spa_fallbacks() -> None:
     assert not _is_api_or_infra_path("")
 
 
+def test_spa_auth_routes_fall_through_to_the_shell() -> None:
+    # Supabase email links land on these client routes; they must render
+    # the SPA even though they sit under the /auth/ API prefix.
+    assert not _is_api_or_infra_path("auth/action")
+    assert not _is_api_or_infra_path("auth/confirm")
+    assert not _is_api_or_infra_path("auth/action/")
+    assert not _is_api_or_infra_path("/auth/action")
+    # Unknown /auth/* paths stay JSON 404s.
+    assert _is_api_or_infra_path("auth/bogus")
+    assert _is_api_or_infra_path("auth/")
+    assert _is_api_or_infra_path("auth/config")
+
+
+def test_frontend_serves_shell_for_auth_action(tmp_path: Path) -> None:
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("index", encoding="utf-8")
+
+    response = asyncio.run(
+        frontend("auth/action", deps=GatewayStaticDependencies(frontend_dist=dist))
+    )
+
+    assert Path(response.path) == dist / "index.html"
+    assert response.headers["cache-control"] == "no-cache"
+
+
 def test_frontend_returns_json_404_for_unknown_api_paths(tmp_path: Path) -> None:
     dist = tmp_path / "dist"
     dist.mkdir()

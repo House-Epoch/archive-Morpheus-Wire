@@ -6,10 +6,13 @@
   position: relative;
   width: 100%;
   max-width: 640px;
-  height: min(760px, calc(100vh - 36px));
-  height: min(760px, calc(100dvh - 36px));
+  /* Matches the gutter .modal-overlay leaves around it, so the modal ends
+     exactly where the overlay's padding starts instead of a few pixels
+     past it and nudging the overlay into a scroll. */
+  height: min(760px, calc(100vh - (2 * var(--space-5))));
+  height: min(760px, calc(100dvh - (2 * var(--space-5))));
   max-height: 86vh;
-  max-height: calc(100dvh - 36px);
+  max-height: calc(100dvh - (2 * var(--space-5)));
   display: flex;
   flex-direction: column;
   overflow: hidden;

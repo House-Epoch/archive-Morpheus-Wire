@@ -48,6 +48,15 @@ def assemble_storyatom_frame_slice(
     if shot:
         lines.append(f"Shot: {shot}")
 
+    reuse_of = str(getattr(frame, "reuse_of_frame_id", "") or "").strip()
+    reuse_difference = str(getattr(frame, "reuse_difference", "") or "").strip()
+    reuse_same = int(getattr(frame, "reuse_same", 0) or 0)
+    if reuse_of and reuse_same >= 75 and reuse_difference:
+        lines.append(
+            f"Sequential from {reuse_of} (last known moment, {reuse_same}% the same picture). "
+            f"Keep that image. Change only: {reuse_difference}."
+        )
+
     cam = getattr(frame, "authored_camera", None)
     if cam is not None:
         angle = str(getattr(cam, "angle", "") or "").strip()
@@ -61,9 +70,16 @@ def assemble_storyatom_frame_slice(
     if tod:
         lines.append(f"Time of day: {tod}")
 
-    loc_bits = [bit for bit in (location_name, location_description) if bit]
-    if loc_bits:
-        lines.append("Location: " + " — ".join(loc_bits))
+    # Living-environment prose inherited from the parent beat (NPCs, traffic,
+    # birds, ambient world life). Same slot as Story Atom frame.atmosphere.
+    atmosphere = str(getattr(frame, "atmosphere", "") or "").strip()
+    if atmosphere:
+        lines.append(f"Atmosphere: {atmosphere}")
+
+    # Name only. The location plate (and loc_ description that built it)
+    # already hold materials and look. A second prose pass fights the plate.
+    if location_name:
+        lines.append(f"Location: {location_name}")
 
     cast_blocking = list(getattr(frame, "cast_blocking", None) or [])
     if cast_blocking:
@@ -77,13 +93,13 @@ def assemble_storyatom_frame_slice(
             depth = str(getattr(item, "ground_depth", "") or "").strip()
             facing = str(getattr(item, "facing", "") or "").strip()
             pose = str(getattr(item, "pose", "") or "").strip()
-            appearance = str(getattr(item, "appearance_note", "") or "").strip()
             interaction = _interaction_text(getattr(item, "interaction_with", None))
             pin = "/".join(part for part in (age, state) if part)
             detail = f"- {name}"
             if pin:
                 detail += f" [{pin}]"
-            bits = [bit for bit in (action, depth, facing, pose, appearance, interaction) if bit]
+            # Action / blocking only. Appearance stays on the plate.
+            bits = [bit for bit in (action, depth, facing, pose, interaction) if bit]
             if bits:
                 detail += ": " + "; ".join(bits)
             lines.append(detail)
@@ -117,12 +133,10 @@ def assemble_storyatom_shot_prompt(
 ) -> str:
     """Full text prompt for one SA-authored frame image.
 
-    Product shape: ``[hidden instruction]{media_style} {frame slice}``.
+    Product shape: media style, then preset, then the frame slice.
     """
-    lines: list[str] = [frame_still_hidden_instruction()]
-    style = str(media_style_prefix or "").strip()
-    if style:
-        lines.append(style)
+    from pipeline.media_style import compose_generation_prompt
+
     frame_slice = assemble_storyatom_frame_slice(
         frame,
         location_name=location_name,
@@ -130,9 +144,25 @@ def assemble_storyatom_shot_prompt(
         cast_names=cast_names,
         prop_names=prop_names,
     )
+    details = frame_slice
     if frame_slice:
-        lines.append(frame_slice)
-    return "\n".join(lines).strip()
+        # The authored shot is narrative and can describe a character's physical
+        # appearance in passing — "her loose waves catching the pool light".
+        # That text is authored once and never revisited, so after an agent
+        # identity edit the frame is handed a correct cast reference image and
+        # a caption contradicting it, and the renderer picks.
+        details = (
+            f"{frame_slice}\n"
+            "Attached reference images are the only identity for people, "
+            "places, and props. Name them; do not describe faces, bodies, "
+            "wardrobe, or materials. Where shot text restates appearance, "
+            "ignore it and draw from the plates."
+        )
+    return compose_generation_prompt(
+        media_style_prefix,
+        frame_still_hidden_instruction(),
+        details,
+    )
 
 
 def assemble_frame_packet_sheet(
@@ -162,12 +192,15 @@ def assemble_frame_packet_sheet(
     tod = str(getattr(frame, "time_of_day_note", "") or "").strip()
     if tod:
         lines.append(f"TOD: {tod}")
+    atmosphere = str(getattr(frame, "atmosphere", "") or "").strip()
+    if atmosphere:
+        lines.append(f"ATMOSPHERE: {atmosphere}")
     for item in list(getattr(frame, "cast_blocking", None) or []):
         cast_id = str(getattr(item, "cast_id", "") or "")
         name = cast_names.get(cast_id, cast_id)
         lines.append(
             "CAST {name} age={age} state={state} depth={depth} facing={facing} "
-            "pose={pose} action={action} look={look}".format(
+            "pose={pose} action={action}".format(
                 name=name,
                 age=getattr(item, "age_id", "") or "",
                 state=getattr(item, "state_id", "") or "",
@@ -175,7 +208,6 @@ def assemble_frame_packet_sheet(
                 facing=getattr(item, "facing", "") or "",
                 pose=getattr(item, "pose", "") or "",
                 action=getattr(item, "action", "") or "",
-                look=getattr(item, "appearance_note", "") or "",
             )
         )
     for item in list(getattr(frame, "prop_blocking", None) or []):

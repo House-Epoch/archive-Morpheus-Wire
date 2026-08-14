@@ -6,8 +6,10 @@ instead of rebuilding path templates locally.
 """
 from __future__ import annotations
 
+import hashlib
 import mimetypes
 import re
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -74,8 +76,103 @@ def cast_age_identity_path(cast_id: str, age_tag: str, suffix: str = ".png") -> 
     return f"cast/composites/{cast_id}_{age}_ref{suffix}"
 
 
+def _age_row_id(age: Any) -> str:
+    if isinstance(age, dict):
+        return str(age.get("cid") or age.get("age_id") or age.get("source_age_id") or "").strip()
+    return str(
+        getattr(age, "age_id", "")
+        or getattr(age, "source_age_id", "")
+        or getattr(age, "cid", "")
+        or ""
+    ).strip()
+
+
+def _age_row_life_token(age: Any) -> str:
+    if isinstance(age, dict):
+        raw = str(
+            age.get("label") or age.get("band") or age.get("stage") or age.get("name") or ""
+        ).strip()
+    else:
+        raw = str(
+            getattr(age, "label", "")
+            or getattr(age, "band", "")
+            or getattr(age, "stage", "")
+            or getattr(age, "name", "")
+            or ""
+        ).strip()
+    token = raw or _age_row_id(age)
+    token = token[4:] if token.lower().startswith("age_") else token
+    return token.replace("-", "_").replace(" ", "_").strip("_").lower()
+
+
+def select_main_age_id(ages: Any) -> str:
+    """The age that *is* the base look.
+
+    Young-adult, then adult, then the first authored age. Other ages are the
+    ones that get the age-change preset.
+    """
+    rows = list(ages or [])
+    ids = [_age_row_id(age) for age in rows]
+    ids = [item for item in ids if item]
+    if not ids:
+        return ""
+    if len(ids) == 1:
+        return ids[0]
+    tokens = [_age_row_life_token(age) for age in rows]
+    for want in ("young_adult", "adult"):
+        for index, token in enumerate(tokens):
+            parts = set(token.split("_"))
+            if want == "young_adult" and (
+                token == "young_adult" or {"young", "adult"} <= parts
+            ):
+                return ids[index]
+            if want == "adult" and "adult" in parts and "young" not in parts:
+                return ids[index]
+    return ids[0]
+
+
+def age_plate_is_base_alias(
+    cast_id: str,
+    age_id: str,
+    *,
+    age_count: int | None = None,
+    ages: Any = None,
+) -> bool:
+    """True when this age must not be a separate age-change render.
+
+    The studio card treats the main age as the base. Drawing that age with
+    the age-change preset rewrites the person instead of sending
+    ``states_agent`` plates through the wardrobe edit of the parent still.
+    """
+    rows = list(ages or [])
+    count = len(rows) if rows else int(age_count or 0)
+    cid = str(age_id or "").strip()
+    if count <= 1:
+        return True
+    if not cid or cid == "default":
+        return True
+    if rows and cid == select_main_age_id(rows):
+        return True
+    return cast_age_identity_path(cast_id, cid) == cast_composite_path(cast_id)
+
+
 def legacy_cast_composite_path(cast_id: str, suffix: str = ".png") -> str:
     return f"cast/composites/{cast_id}{suffix}"
+
+
+def is_cast_state_reference_path(path_value: str | Path) -> bool:
+    """True when a path is a cast STATE image.
+
+    State images (``cast/variants/``, ``cast/states/``) are the only cast
+    reference class a frame pack accepts — identity composites are Phase 4
+    source assets, not frame-render references. Both the resolver side and
+    ``build_reference_pack`` gate on this, so they share one definition.
+    """
+    text = str(path_value or "").replace("\\", "/").lstrip("/")
+    return (
+        ("cast/variants/" in text or "cast/states/" in text)
+        and "cast/composites/" not in text
+    )
 
 
 def cast_variant_path(cast_id: str, state_tag: str, suffix: str = ".png", *, age_tag: str = "") -> str:
@@ -177,6 +274,91 @@ def prop_variant_path(prop_id: str, state_tag: str, suffix: str = ".png") -> str
     return f"props/variants/{prop_id}_{state}{suffix}"
 
 
+# Preferred state tag for the single multi-state prop grid. Props render ONE
+# grid image covering every authored state instead of one render per state.
+PROP_STATE_GRID_TAG = "state_grid"
+
+
+def prop_state_grid_tag(state_ids: Iterable[str] = ()) -> str:
+    """Grid tag for a prop's authored state set.
+
+    ``state_ids`` is the prop's FULL ordered state list. A prop has exactly
+    ONE final image — this grid — covering EVERY authored state, base
+    included; there is no separate generated hero. An operator-uploaded prop
+    image is the exception, and it is an input to this render rather than a
+    deliverable of its own.
+
+    The tag carries a digest of every depicted state id, so the grid path is a
+    function of the state set it draws. Authoring a new state (or removing
+    one) changes the path, which makes a stale grid miss the existence check
+    and re-render — without it, a non-forced ``render_references()`` would
+    keep an existing grid and bind it to states it never drew.
+
+    The digest also settles a collision: the schema does not reserve
+    ``state_grid``, so a prop MAY author a state with that id, and its variant
+    path would otherwise be byte-identical to the grid path — letting an
+    authored state's image read as a finished grid, or be versioned aside and
+    overwritten on a forced run. The widening loop below stays as a backstop.
+    Both the raw and the sanitized form of each authored id are checked:
+    legacy renders and per-state uploads write the raw id, while
+    ``prop_variant_path`` writes the sanitized one.
+    """
+    ordered = [str(state_id or "").strip() for state_id in state_ids]
+    taken: set[str] = set()
+    for text in ordered:
+        if text:
+            taken.add(text)
+            taken.add(safe_state_tag(text))
+    depicted = [text for text in ordered if text]
+    digest = hashlib.sha256("\n".join(depicted).encode("utf-8")).hexdigest()[:8]
+    tag = f"{PROP_STATE_GRID_TAG}_{digest}" if depicted else PROP_STATE_GRID_TAG
+    while tag in taken:
+        tag = f"{tag}_grid"
+    return tag
+
+
+def prop_state_grid_path(
+    prop_id: str,
+    state_ids: Iterable[str] = (),
+    suffix: str = ".png",
+) -> str:
+    """Canonical path for a prop's single all-states grid — its ONE final image.
+
+    Pass the prop's FULL ordered ``state_ids`` (base first) so the path tracks
+    the state set the grid depicts — see :func:`prop_state_grid_tag`.
+    """
+    return prop_variant_path(prop_id, prop_state_grid_tag(state_ids), suffix)
+
+
+# Everything prop_state_grid_tag may append after PROP_STATE_GRID_TAG: the
+# state-set digest, then any number of `_grid` collision-widening suffixes.
+# Both are optional, so this also matches the bare tag.
+_PROP_STATE_GRID_SUFFIX_RE = re.compile(r"(?:_[0-9a-f]{8})?(?:_grid)*")
+
+
+def is_prop_state_grid_path(path_value: str | Path, prop_id: str) -> bool:
+    """Whether ``path_value`` is any state grid for ``prop_id``.
+
+    Matches grids for state sets other than the current one, so a re-render
+    after a state was added or removed can drop the superseded stamp instead
+    of leaving a state pointing at two grids.
+
+    The tail is matched exactly, not by prefix: a prop MAY author a state id
+    that merely *starts* with ``state_grid`` (``state_grid_open`` on a prop
+    that is literally a window grid), and treating that state's own variant as
+    a stale grid would silently drop a legitimate per-state reference on every
+    regeneration.
+    """
+    text = normalize_media_path_text(path_value)
+    if not text.startswith("props/variants/"):
+        return False
+    prefix = f"{prop_id}_{PROP_STATE_GRID_TAG}"
+    stem = Path(text).stem
+    if not stem.startswith(prefix):
+        return False
+    return _PROP_STATE_GRID_SUFFIX_RE.fullmatch(stem[len(prefix):]) is not None
+
+
 def frame_image_path(frame_id: str, suffix: str = ".png") -> str:
     return f"frames/composed/{frame_id}_gen{suffix}"
 
@@ -260,13 +442,24 @@ def frame_image_candidates(frame_id: str) -> list[str]:
 
 def entity_image_candidates(entity_type: str, entity_id: str) -> list[str]:
     type_norm = str(entity_type or "").strip().lower()
-    if type_norm == "cast":
+    if type_norm in {"cast", "cast_age"}:
+        # Age cards used to fall through to props/generated/{age_id}.png, so
+        # an Adult drop looked like a prop and the renderer still drew a
+        # second person. Keep those leftover files readable, but prefer cast.
+        extra = [
+            cast_composite_path(entity_id, ".*"),
+            legacy_cast_composite_path(entity_id, ".*"),
+        ]
+        if type_norm == "cast_age":
+            extra.extend(
+                [
+                    f"cast/variants/{entity_id}_ref.png",
+                    prop_image_path(entity_id),
+                    prop_image_path(entity_id, ".*"),
+                ]
+            )
         return _dedupe_media_paths(
-            cast_composite_candidates(entity_id, (".png",))
-            + [
-                cast_composite_path(entity_id, ".*"),
-                legacy_cast_composite_path(entity_id, ".*"),
-            ]
+            cast_composite_candidates(entity_id, (".png",)) + extra
         )
     if type_norm == "location":
         # Prefer the canonical primary path, then the ensemble grid composite
@@ -283,9 +476,20 @@ def entity_image_candidates(entity_type: str, entity_id: str) -> list[str]:
     return _dedupe_media_paths([prop_image_path(entity_id), prop_image_path(entity_id, ".*")])
 
 
-def entity_upload_media_path(entity_type: str, entity_id: str, suffix: str = ".png") -> str:
+def entity_upload_media_path(
+    entity_type: str,
+    entity_id: str,
+    suffix: str = ".png",
+    *,
+    cast_id: str = "",
+) -> str:
     type_norm = str(entity_type or "").strip().lower()
     if type_norm == "cast":
+        return cast_composite_path(entity_id, suffix)
+    if type_norm == "cast_age":
+        owner = str(cast_id or "").strip()
+        if owner:
+            return cast_age_identity_path(owner, entity_id, suffix)
         return cast_composite_path(entity_id, suffix)
     if type_norm == "location":
         return location_primary_path(entity_id, suffix)

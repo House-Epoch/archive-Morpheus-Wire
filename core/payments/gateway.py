@@ -44,6 +44,10 @@ class CheckoutStatus:
     payment_id: str | None = None     # PaymentIntent or Subscription id
     customer_id: str | None = None
     status: str | None = None         # raw provider status (debugging)
+    provider_fee_usd: float | None = None
+    net_revenue_usd: float | None = None
+    balance_transaction_id: str | None = None
+    invoice_id: str | None = None
 
 
 @dataclass(slots=True)

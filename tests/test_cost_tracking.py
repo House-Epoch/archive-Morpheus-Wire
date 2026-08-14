@@ -154,6 +154,7 @@ class _FakeXaiResponse:
                 "completion_tokens": 200,
                 "reasoning_tokens": 0,
                 "cached_input_tokens": 0,
+                "cost_in_usd_ticks": 123_456_789,
             },
         )()
 
@@ -177,6 +178,8 @@ def test_record_xai_forwards_usage(
     assert call["project_id"] == "p"
     assert call["prompt_cache_key"] == "abc"
     assert call["request_id"] == "xai-req-1"
+    assert call["provider_cost_ticks"] == 123_456_789
+    assert call["provider_reported_cost_usd"] == pytest.approx(0.0123456789)
 
 
 def test_record_xai_accepts_deepseek_provider(

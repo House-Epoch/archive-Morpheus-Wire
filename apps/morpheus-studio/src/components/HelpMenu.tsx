@@ -76,7 +76,7 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
   const handleSubmitNote = async () => {
     const body = noteBody.trim();
     if (!body) {
-      toast.warning('Add a note before sending.');
+      toast.warning('Write something first.');
       return;
     }
     setSubmitting(true);
@@ -92,7 +92,7 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
           ts_local: new Date().toISOString(),
         },
       });
-      toast.success('Thanks — note sent to the internal team.');
+      toast.success('Thanks — we got your note.');
       setNoteBody('');
       setView('menu');
       setOpen(false);
@@ -156,7 +156,7 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
                   <Clapperboard size={14} />
                   <div className="help-menu-row-text">
                     <span className="help-menu-row-title">Tour the timeline tools</span>
-                    <span className="help-menu-row-sub">Edit, extend, transition, upload &amp; more</span>
+                    <span className="help-menu-row-sub">Trim, extend, add transitions and more</span>
                   </div>
                 </button>
               ) : null}
@@ -175,7 +175,7 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
                 <BookOpen size={14} />
                 <div className="help-menu-row-text">
                   <span className="help-menu-row-title">How it works</span>
-                  <span className="help-menu-row-sub">Pipeline, phases, what to expect</span>
+                  <span className="help-menu-row-sub">Each step, and what to expect</span>
                 </div>
               </button>
 
@@ -187,7 +187,7 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
                 <MessageSquarePlus size={14} />
                 <div className="help-menu-row-text">
                   <span className="help-menu-row-title">Leave a note</span>
-                  <span className="help-menu-row-sub">Quick alpha-tester feedback</span>
+                  <span className="help-menu-row-sub">Tell us what is working or not</span>
                 </div>
               </button>
 
@@ -207,7 +207,7 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
           {view === 'note' && (
             <div className="help-menu-note">
               <div className="help-menu-note-header">
-                <span className="help-menu-note-title">Alpha tester note</span>
+                <span className="help-menu-note-title">Leave a note</span>
                 <button
                   type="button"
                   className="help-menu-note-close"
@@ -232,7 +232,7 @@ export function HelpMenu({ onStartTour }: HelpMenuProps) {
               </div>
               <textarea
                 className="help-menu-note-input"
-                placeholder="What's confusing, broken, or missing? The internal team sees this in the Admin Console."
+                placeholder="What is confusing, broken, or missing? We read every note."
                 value={noteBody}
                 onChange={(e) => setNoteBody(e.target.value)}
                 rows={5}

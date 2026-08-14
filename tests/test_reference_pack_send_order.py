@@ -51,7 +51,8 @@ def _synthetic_frame_plan(project_dir: Path) -> dict[str, list[Path]]:
     }
 
 
-def test_send_order_matches_northstar_from_synthetic_frame_plan(tmp_path: Path) -> None:
+def test_send_order_matches_northstar_from_synthetic_frame_plan(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "1")
     plan = _synthetic_frame_plan(tmp_path / "proj")
     # Deliberately scrambled arrival order: the SEND layer owns the sequence.
     arrival = [
@@ -116,7 +117,8 @@ def test_send_order_matches_northstar_from_synthetic_frame_plan(tmp_path: Path) 
     assert [item["kind"] for item in positioned] == [entry["bucket"] for entry in shipped]
 
 
-def test_protocol_preamble_names_slots_in_send_order(tmp_path: Path) -> None:
+def test_protocol_preamble_names_slots_in_send_order(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "1")
     plan = _synthetic_frame_plan(tmp_path / "proj")
     packed = build_reference_pack(
         pack_dir=tmp_path / "pack",
@@ -143,6 +145,22 @@ def test_protocol_preamble_names_slots_in_send_order(tmp_path: Path) -> None:
     assert indexes == sorted(indexes)
     # Last numbered slot is the frame packet prompt sheet.
     assert f"  {len(markers)}. frame packet sheet" in protocol
+
+
+def test_send_order_drops_prior_frames_by_default(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("MORPHEUSWIRE_PRIOR_FRAME_REF", raising=False)
+    prior = _write_image(tmp_path / "frames" / "composed" / "f_009_gen.png")
+    cast = _write_image(tmp_path / "cast" / "states" / "cast_nova_state.png")
+
+    packed = build_reference_pack(
+        pack_dir=tmp_path / "pack",
+        prompt_text="Generate one final frame.",
+        reference_images=[prior, cast],
+    )
+
+    assert all("previous" not in path.name for path in packed.reference_images)
+    assert all(entry.get("bucket") != "previous" for entry in packed.provenance if entry.get("packed"))
+    assert any(entry.get("dropped") and entry.get("bucket") == "previous" for entry in packed.provenance)
 
 
 def test_location_slots_capped_and_recorded_never_silent(tmp_path: Path) -> None:

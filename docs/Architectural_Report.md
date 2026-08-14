@@ -1,14 +1,14 @@
 # Architectural Report
 
-- Generated at: `2026-07-27T00:48:22.406946+00:00`
+- Generated at: `2026-08-14T11:07:15.940192+00:00`
 - Repo root: `REPO_ROOT`
 - Canonical artifact directory: `docs/Architecture`
-- Files scanned: `1682`
-- Text files embedded in snapshot: `1640`
-- Binary files summarized in snapshot: `42`
-- Python modules indexed: `943`
-- Internal dependency edges: `2715`
-- Repo snapshot parts: `1`
+- Files scanned: `1956`
+- Text files embedded in snapshot: `1913`
+- Binary files summarized in snapshot: `43`
+- Python modules indexed: `1132`
+- Internal dependency edges: `3393`
+- Repo snapshot parts: `2`
 - Repo snapshot max part size: `26214400` bytes
 
 ## Scope
@@ -22,6 +22,7 @@
 - `docs/Architecture/00_architecture_summary.md`
 - `docs/Architecture/10_repo_snapshot.md`
 - `docs/Architecture/10_repo_snapshot_part_001.md`
+- `docs/Architecture/10_repo_snapshot_part_002.md`
 - `docs/Architecture/20_python_dependency_report.md`
 - `docs/Architecture/21_python_dependency_graph.mmd`
 

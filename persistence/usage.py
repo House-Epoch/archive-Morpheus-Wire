@@ -72,7 +72,10 @@ TOKEN_USAGE_COLUMNS = (
     "id,usage_job_id,project_id,team_id,user_id,tier,provider,model,request_kind,"
     "input_tokens,output_tokens,reasoning_tokens,cached_input_tokens,total_tokens,"
     "input_cost_usd,output_cost_usd,reasoning_cost_usd,cached_input_cost_usd,"
-    "per_call_cost_usd,estimated_cost_usd,request_id,prompt_cache_key,metadata,created_at"
+    "per_call_cost_usd,estimated_cost_usd,rate_card_estimate_usd,"
+    "provider_reported_cost_usd,invoice_reconciled_cost_usd,canonical_cost_usd,"
+    "canonical_cost_source,pricing_id,billing_line_id,reconciled_at,"
+    "request_id,prompt_cache_key,metadata,created_at"
 )
 USAGE_ALERT_COLUMNS = (
     "id,team_id,project_id,alert_kind,severity,percent_used,message,details,"

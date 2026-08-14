@@ -32,6 +32,9 @@ interface PageLoaderProps {
   onRetry?: () => void;
   retryLabel?: string;
   hintLines?: string[];
+  /** Leave this load — always the project directory, never history.back(). */
+  onBack?: () => void;
+  backLabel?: string;
 }
 
 export function PageLoader({
@@ -42,13 +45,21 @@ export function PageLoader({
   onRetry,
   retryLabel = 'Retry',
   hintLines,
+  onBack,
+  backLabel = 'Back to projects',
 }: PageLoaderProps) {
   if (variant === 'loading') {
     // Surface the caller's status in the splash's headline slot (above the
     // progress bar), replacing the rotating generic copy: kicker + title as
     // the main line, with message + hint lines composed into the detail line.
     const detail = [message ?? null, ...(hintLines ?? [])].filter(Boolean).join(' · ');
-    return <LoadingScreen statusNote={{ kicker, title, detail: detail || undefined }} />;
+    return (
+      <LoadingScreen
+        statusNote={{ kicker, title, detail: detail || undefined }}
+        onBack={onBack}
+        backLabel={backLabel}
+      />
+    );
   }
   return (
     <div className="page-loader" role="status" aria-live="polite" data-variant={variant}>

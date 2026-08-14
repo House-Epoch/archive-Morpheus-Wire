@@ -42,7 +42,13 @@ function writeStore(store: Record<string, AuthGuardRecord>) {
   if (typeof window === 'undefined') {
     return;
   }
-  window.localStorage.setItem(AUTH_GUARD_STORAGE_KEY, JSON.stringify(store));
+  try {
+    window.localStorage.setItem(AUTH_GUARD_STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // Storage blocked (Safari "Block all cookies", quota) — the guard runs
+    // during render via getAuthProtectionState, so a throw here would
+    // white-screen the sign-in gate. Degrade to no persistence instead.
+  }
 }
 
 function formatMinutesRemaining(lockedUntil: number) {

@@ -30,6 +30,7 @@ from core.morpheuswire_contracts import (
 )
 from pipeline.source_normalization import persist_normalized_source
 from pipeline.ensemble.spec import PIPELINE_ENGINE
+from pipeline.storyatom.production_state import empty_state, save_production_state
 
 if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
     load_dotenv(APP_DIR / ".env")
@@ -45,7 +46,7 @@ TEMPLATE_DIR = project_template_root(APP_DIR)
 # ---------------------------------------------------------------------------
 
 CREATIVE_FREEDOM_TIERS = ("strict", "balanced", "creative")
-PROJECT_SCOPES = ("film", "comic", "trailer")
+PROJECT_SCOPES = ("film", "short_story", "comic", "trailer")
 
 # ---------------------------------------------------------------------------
 # Media style → image generation prefix
@@ -57,6 +58,7 @@ PROJECT_SCOPES = ("film", "comic", "trailer")
 # renderer's _resolve_style_prefix actually uses — keeping a second copy here
 # let the same media_style slug produce a different prefix per creation path.
 from pipeline.graph.prompt_assembler import MEDIA_STYLE_PREFIX
+from pipeline.media_style import default_media_style_for_scope
 
 # Display name → slug mapping for UI/CLI
 MEDIA_STYLE_DISPLAY = {
@@ -95,7 +97,10 @@ def create_project(
     beat_budget: int | str | None = None,
     project_scope: str = "film",
     project_scopes: list[str] | tuple[str, ...] | None = None,
-    media_style: str = "live_clear",
+    # None -> the scope's own default. A literal here would have to be one
+    # medium, and it was live-action photography for every scope including
+    # comic (see media_style.DEFAULT_MEDIA_STYLE_BY_SCOPE).
+    media_style: str | None = None,
     pipeline_type: str = "story_upload",
 ) -> Path:
     project_dir = PROJECTS_DIR / project_id
@@ -140,6 +145,10 @@ def create_project(
     # mechanical six-frames-per-beat alias; BeatBudget is the public authority.
     normalized_budget = None if normalized_beat_budget is None else normalized_beat_budget * 6
 
+    # Resolved after the scopes are validated, so the primary scope picks it.
+    if not media_style:
+        media_style = default_media_style_for_scope(scopes[0])
+
     # Validate media style
     if media_style not in MEDIA_STYLE_PREFIX:
         print(f"ERROR: Media style must be one of {list(MEDIA_STYLE_PREFIX.keys())}, got '{media_style}'")
@@ -147,6 +156,7 @@ def create_project(
 
     # Copy template
     shutil.copytree(TEMPLATE_DIR, project_dir)
+    save_production_state(project_dir, empty_state())
 
     # Fill manifest placeholders
     manifest_path = project_dir / "project_manifest.json"
@@ -278,9 +288,10 @@ def main():
         choices=list(PROJECT_SCOPES),
         help="Active project scopes (multi-select); overrides --project-scope when given",
     )
-    parser.add_argument("--media-style", default="live_clear",
+    parser.add_argument("--media-style", default=None,
                         choices=list(MEDIA_STYLE_PREFIX.keys()),
-                        help="Media style determines image generation prefix")
+                        help="Media style determines image generation prefix "
+                             "(default: the scope's own — western_comic for a comic)")
     parser.add_argument("--pipeline-type", default="story_upload",
                         choices=["story_upload", "pitch_idea", "music_video"],
                         help="Pipeline entry type")

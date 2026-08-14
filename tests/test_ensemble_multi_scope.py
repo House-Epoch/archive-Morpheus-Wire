@@ -275,9 +275,14 @@ def test_comic_only_gate_requires_no_clip_spend_via_onboarding_config(tmp_path: 
         encoding="utf-8",
     )
     graph = _story_order_graph("comic")
-    # The clips stage is skippable, the image stages still gate normally.
+    # A comic ships neither clips nor frame images: it has no video
+    # deliverable, and Story Atom's `pages` phase replaced beats and frames for
+    # the scope, so each page is drawn whole rather than composed from
+    # separately rendered panels. Both stages are skippable; the spend lands on
+    # `pages` and on the entity references every scope needs.
     assert stage_spend_required(graph, "clips", project_dir=tmp_path) is False
-    assert stage_spend_required(graph, "frames", project_dir=tmp_path) is True
+    assert stage_spend_required(graph, "frames", project_dir=tmp_path) is False
+    assert stage_spend_required(graph, "pages", project_dir=tmp_path) is True
 
 
 def test_unusable_scope_authoring_falls_back_to_the_superset(tmp_path: Path) -> None:

@@ -7,7 +7,16 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from core.morpheuswire_contracts import derive_output_size_from_frame_budget, normalize_frame_budget
+from core.morpheuswire_contracts import (
+    derive_output_size_from_frame_budget,
+    normalize_frame_budget,
+    # Re-exported: these live in core because `persistence` restores the
+    # selection during hydration and may only import persistence or core
+    # (tests/test_module_boundaries). Pipeline callers keep importing them
+    # from here, next to the other onboarding-config readers.
+    onboarding_selection_recorded,  # noqa: F401
+    reconcile_project_selection,  # noqa: F401
+)
 
 # Stage-1/stage-3 story authoring engines the ensemble runner can delegate to.
 STORY_ENGINE_ENSEMBLE = "ensemble"
@@ -33,13 +42,48 @@ def _scope_list(value: Any) -> list[str]:
     return list(dict.fromkeys(item for item in scopes if item))
 
 
+# The scopes a user can choose. Must stay in step with `ProjectScope` in
+# apps/morpheus-studio/src/types/index.ts and the cards in lib/projectScopes.ts
+# — tests/test_project_scope_vocabulary.py asserts they agree, because a scope
+# the backend supports and the frontend has never heard of is a project type
+# nobody can create.
+SELECTABLE_PROJECT_SCOPES: frozenset[str] = frozenset(
+    {"film", "short_story", "comic", "trailer"}
+)
+
+# Accepted, never offered.
+#
+# `music_video` has no pipeline of its own: it maps to Story Atom's
+# `short-film` (adapter.WIRE_SCOPE_TO_STORYATOM) and prompt_stack treats it as
+# `film`, so it is an alias rather than a form. It stays accepted because
+# `ProjectNode.scope` already admits it and graphs on disk may carry it —
+# removing it from that Literal would fail validation on load, which is a
+# worse outcome than an unused name. It is deliberately absent from the
+# selector until it means something the other scopes do not.
+#
+# Note there is a second, unrelated `music_video` in the `pipeline` enum
+# (`story_upload | pitch_idea | music_video`, graph/schema.py). Same word, two
+# axes; they are not interchangeable.
+RESERVED_PROJECT_SCOPES: frozenset[str] = frozenset({"music_video"})
+
+# Everything a stored project or a CLI invocation may legally carry.
+SUPPORTED_PROJECT_SCOPES: frozenset[str] = (
+    SELECTABLE_PROJECT_SCOPES | RESERVED_PROJECT_SCOPES
+)
+
+
 def project_scopes_from_config(config: dict[str, Any]) -> list[str]:
     """Ordered active scope list; primary first.
 
     Reads the multi-scope ``projectScopes`` list, falling back to the legacy
     single ``projectScope`` string so pre-multi-scope configs keep working.
-    Membership validation stays with the callers — legal scope sets differ
-    per surface (the runner additionally accepts ``music_video``).
+
+    A project selects one scope (see lib/projectScopes.ts). The list shape
+    stays because projects created while the selector was multi-choice carry
+    several, and every reader downstream is written against a list.
+
+    Membership validation stays with the callers; the legal set is
+    :data:`SUPPORTED_PROJECT_SCOPES`.
     """
     scopes = _scope_list(config.get("projectScopes"))
     if scopes:
@@ -53,17 +97,34 @@ def read_project_scopes(base: Path) -> list[str]:
 
 
 def active_project_scopes(config: dict[str, Any], primary: str) -> tuple[str, ...]:
-    """Scope passes for execution, led by the graph's scalar primary scope.
+    """Scope passes for execution: the project's own selection, primary first.
 
-    The strict graph keeps a single ``ProjectNode.scope``; the full list lives
-    only in onboarding_config (adding a defaulted field to the content-hashed
-    model would break stored content hashes on restamp). Extra passes activate
-    only when an explicit ``projectScopes`` list exists — legacy configs stay
-    single-scope on the graph scalar even if their ``projectScope`` disagrees
-    with a graph edited after creation.
+    The strict graph keeps a single ``ProjectNode.scope``; the selection lives
+    in onboarding_config (adding a defaulted field to the content-hashed model
+    would break stored content hashes on restamp). The graph scalar is a *copy*
+    of that selection, stamped at phase 0 from ``projectScopes[0]``, so when the
+    list exists it can only ever be equal to it or stale — never better.
+
+    This used to lead with the graph scalar and append the config list, which
+    resolved every disagreement toward the graph. The graph scalar reads
+    ``film`` whenever the checkpoint is missing or unreadable — a web pod whose
+    replica has not hydrated the graph, or a project that has not run phase 0
+    yet — so a comic the user selected in onboarding came back as
+    ``("film", "comic")`` and ran BOTH pipelines: the phase-6 job scheduled the
+    clip render and the video export for a project whose only deliverable is a
+    printed page, and the frame lane rendered per-panel images nothing
+    consumes. Same outcome, permanently, for any project whose scope was
+    changed after its graph was stamped.
+
+    Legacy configs with no ``projectScopes`` list keep the graph scalar: their
+    selection was never recorded, so the graph is the only evidence of it
+    (trailer derivatives cloned from film projects rely on this).
     """
+    scopes = _scope_list(config.get("projectScopes"))
+    if scopes:
+        return tuple(scopes)
     lead = str(primary or "film").strip().lower() or "film"
-    return tuple(dict.fromkeys([lead, *_scope_list(config.get("projectScopes"))]))
+    return (lead,)
 
 
 def story_engine_from_config(config: dict[str, Any]) -> str:

@@ -12,11 +12,13 @@ used — only this module talks to ``core.payments``.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from core import economy_subscriptions
+from core import economy_subscriptions, email_notifications
+from core.financials import SUBSCRIBER_TIERS, credit_pack_quote
 from core.payments import CheckoutRequest, PaymentError, get_payment_gateway
 from persistence import get_economy_persistence
 
@@ -39,17 +41,109 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-async def _resolve_target(persistence: Any, order_type: str, target_id: str) -> dict[str, Any]:
+# Strong references to in-flight receipt tasks; asyncio only holds weak
+# ones, so an unreferenced task can be GC'd mid-send.
+_receipt_email_tasks: set[asyncio.Task] = set()
+
+
+def _schedule_receipt_email(order_id: str, user_id: str, order: dict[str, Any]) -> None:
+    """Send the purchase receipt off the request path.
+
+    fulfill_order runs inside the Stripe webhook (and the status-poll)
+    request, and the receipt involves up to two 10s outbound calls — the
+    auth admin lookup and the Resend POST. Awaiting them inline could push
+    webhook handling past Stripe's 30s abandon threshold on a degraded
+    provider, recording the delivery as failed even though fulfillment
+    succeeded. Fail-open stays absolute: the task swallows and logs.
+    """
+
+    async def _send() -> None:
+        try:
+            buyer_email = await email_notifications.resolve_user_email(user_id)
+            if buyer_email:
+                await email_notifications.send_purchase_receipt_email(
+                    to=buyer_email, order=order
+                )
+        except Exception:
+            logger.warning(
+                "purchase_receipt_email_failed order=%s", order_id, exc_info=True
+            )
+
+    task = asyncio.create_task(_send())
+    _receipt_email_tasks.add(task)
+    task.add_done_callback(_receipt_email_tasks.discard)
+
+
+def quote_credit_pack(pack: dict[str, Any], tier_id: str) -> dict[str, Any]:
+    """Return one API/checkout pack row at the eligible tier rate."""
+    base_credits = float(pack.get("credits") or 0)
+    quote = credit_pack_quote(
+        price_usd=float(pack.get("price_usd") or 0),
+        base_credits=base_credits,
+        tier_id=tier_id,
+    )
+    return {
+        **pack,
+        **quote,
+        "base_credits": base_credits,
+    }
+
+
+async def resolve_credit_pack_tier(persistence: Any, user_id: str | None) -> str:
+    """Only a current, paid subscription earns subscriber top-up pricing."""
+    if not user_id:
+        return "payg"
+    sub = await persistence.get_active_subscription(user_id)
+    if not sub or str(sub.get("status") or "") != "active":
+        return "payg"
+    tier_id = str(sub.get("tier_id") or "").strip().lower()
+    if tier_id not in SUBSCRIBER_TIERS:
+        return "payg"
+    raw_end = str(sub.get("current_period_end") or "").strip()
+    if not raw_end:
+        return "payg"
+    try:
+        period_end = datetime.fromisoformat(raw_end.replace("Z", "+00:00"))
+        if period_end.tzinfo is None:
+            period_end = period_end.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return "payg"
+    return tier_id if period_end > datetime.now(timezone.utc) else "payg"
+
+
+async def _resolve_target(
+    persistence: Any,
+    order_type: str,
+    target_id: str,
+    *,
+    user_id: str,
+) -> dict[str, Any]:
     """Return {amount_usd, credits, description, recurring} for a pack/tier."""
     if order_type == "pack":
         pack = await persistence.get_credit_pack(target_id)
         if not pack or not pack.get("active"):
             raise OrderNotFound(f"Credit pack '{target_id}' not found")
+        pricing_tier_id = await resolve_credit_pack_tier(persistence, user_id)
+        quoted_pack = quote_credit_pack(pack, pricing_tier_id)
+        description = f"{pack.get('name', target_id)} credit pack"
+        if pricing_tier_id != "payg":
+            description += f" · {pricing_tier_id.title()} subscriber rate"
         return {
-            "amount_usd": float(pack.get("price_usd") or 0),
-            "credits": float(pack.get("credits") or 0),
-            "description": f"{pack.get('name', target_id)} credit pack",
+            "amount_usd": float(quoted_pack.get("price_usd") or 0),
+            "credits": float(quoted_pack.get("credits") or 0),
+            "description": description,
             "recurring": False,
+            "metadata": {
+                "pricing_tier_id": pricing_tier_id,
+                "base_credits": float(quoted_pack.get("base_credits") or 0),
+                "awarded_credits": float(quoted_pack.get("credits") or 0),
+                "subscriber_discount_pct": float(
+                    quoted_pack.get("subscriber_discount_pct") or 0
+                ),
+                "effective_price_per_credit_usd": float(
+                    quoted_pack.get("effective_price_per_credit_usd") or 0
+                ),
+            },
         }
     if order_type == "subscription":
         tier = await persistence.get_subscription_tier(target_id)
@@ -60,6 +154,7 @@ async def _resolve_target(persistence: Any, order_type: str, target_id: str) -> 
             "credits": float(tier.get("included_credits") or 0),
             "description": f"{tier.get('name', target_id)} plan",
             "recurring": True,
+            "metadata": {},
         }
     raise OrderError(f"Unknown order type: {order_type}")
 
@@ -71,7 +166,12 @@ async def create_checkout_order(user_id: str, order_type: str, target_id: str) -
     if persistence is None or gateway is None:
         raise OrderError("Payments are not configured")
 
-    target = await _resolve_target(persistence, order_type, target_id)
+    target = await _resolve_target(
+        persistence,
+        order_type,
+        target_id,
+        user_id=user_id,
+    )
     if target["amount_usd"] <= 0:
         raise OrderError("This plan or pack is not purchasable")
 
@@ -82,7 +182,10 @@ async def create_checkout_order(user_id: str, order_type: str, target_id: str) -
         amount_usd=target["amount_usd"],
         credits=target["credits"],
         provider=gateway.name,
-        metadata={"description": target["description"]},
+        metadata={
+            "description": target["description"],
+            **target["metadata"],
+        },
     )
     order_id = str(order["id"])
 
@@ -94,7 +197,10 @@ async def create_checkout_order(user_id: str, order_type: str, target_id: str) -
                 description=target["description"],
                 amount_usd=target["amount_usd"],
                 recurring=target["recurring"],
-                metadata={"target_id": target_id},
+                metadata={
+                    "target_id": target_id,
+                    **target["metadata"],
+                },
             )
         )
     except PaymentError as exc:
@@ -142,13 +248,24 @@ async def fulfill_order(order_id: str) -> dict[str, Any]:
     fulfillment_txn_id: str | None = None
 
     if order_type == "pack":
+        order_metadata = order.get("metadata") or {}
+        pricing_tier_id = str(order_metadata.get("pricing_tier_id") or "payg")
         txn = await persistence.credit_credits(
             user_id,
             credits,
             "pack_purchase",
             reference_id=order_id,
             reference_kind="payment_order",
-            description=str((order.get("metadata") or {}).get("description") or "Credit pack purchase"),
+            tier_id=pricing_tier_id,
+            description=str(order_metadata.get("description") or "Credit pack purchase"),
+            metadata={
+                "pricing_tier_id": pricing_tier_id,
+                "base_credits": order_metadata.get("base_credits"),
+                "awarded_credits": credits,
+                "subscriber_discount_pct": order_metadata.get(
+                    "subscriber_discount_pct"
+                ),
+            },
         )
         fulfillment_txn_id = str(txn.get("id") or "") or None
     elif order_type == "subscription":
@@ -172,6 +289,7 @@ async def fulfill_order(order_id: str) -> dict[str, Any]:
         },
     )
     logger.info("payment_order_fulfilled order=%s user=%s credits=%.2f", order_id, user_id, credits)
+    _schedule_receipt_email(order_id, user_id, updated or order)
     return updated
 
 
@@ -216,6 +334,13 @@ async def get_order_status(user_id: str, order_id: str, *, sync: bool = True) ->
         {
             "provider_payment_id": status.payment_id,
             "provider_customer_id": status.customer_id,
+            "provider_fee_usd": status.provider_fee_usd,
+            "net_revenue_usd": status.net_revenue_usd,
+            "provider_balance_transaction_id": status.balance_transaction_id,
+            "provider_invoice_id": status.invoice_id,
+            "fee_reconciled_at": (
+                _utc_now() if status.provider_fee_usd is not None else None
+            ),
         },
     )
     return await fulfill_order(order_id)
@@ -231,7 +356,13 @@ async def handle_webhook(payload: bytes, signature: str) -> dict[str, Any]:
     if gateway is None or persistence is None:
         raise OrderError("Payments are not configured")
 
-    event = gateway.verify_webhook(payload, signature)
+    try:
+        event = gateway.verify_webhook(payload, signature)
+    except PaymentError as exc:
+        # Keep provider failures behind the order boundary so the HTTP adapter
+        # rejects malformed/forged webhook requests as a client error instead
+        # of leaking an unhandled exception as a 500.
+        raise OrderError(str(exc)) from exc
     if event.event_type != "checkout.session.completed" or not event.paid or not event.session_id:
         return {"received": True, "handled": False, "event_type": event.event_type}
 

@@ -46,6 +46,40 @@ MEDIA_STYLE_PREFIX = {
 
 DEFAULT_MEDIA_STYLE = "live_clear"
 
+# Scope → the style a project of that form starts on.
+#
+# `live_clear` is live-action photography ("modern digital photography
+# aesthetic ... ultra-sharp clinical resolution"), and every project got it
+# regardless of what it was making. A comic is drawn, so it came out
+# photographic instead of inked — and because `live_clear` is in
+# `handlers.models.LIVE_ACTION_STYLES` it also went through live-action
+# upscaling. Live on 2026-08-05 every comic on the instance carried it.
+#
+# Only the scopes whose medium contradicts the default appear here; a film, a
+# short story and a trailer are all shot, so they keep it. This is the default
+# a project *starts* on, never a constraint: the picker still offers all
+# eleven styles, and an explicit choice always wins.
+DEFAULT_MEDIA_STYLE_BY_SCOPE: dict[str, str] = {
+    "comic": "western_comic",
+}
+
+
+def default_media_style_for_scope(scope: str | None) -> str:
+    """The style a project of this scope starts on, before the user picks one."""
+    key = str(scope or "").strip().lower()
+    return DEFAULT_MEDIA_STYLE_BY_SCOPE.get(key, DEFAULT_MEDIA_STYLE)
+
+
+def _looks_like_slug(value: str) -> bool:
+    """True when ``value`` is shaped like a table key rather than prefix prose.
+
+    Every key in ``MEDIA_STYLE_PREFIX`` is a short lower_snake_case token;
+    every prefix is a comma-bearing sentence of several words. Whitespace is
+    the discriminator that matters — no slug contains any, and no real prefix
+    is a single bare word.
+    """
+    return bool(value) and not any(ch.isspace() for ch in value)
+
 
 def resolve_media_style_prefix(
     media_style_prefix: str | None,
@@ -56,9 +90,18 @@ def resolve_media_style_prefix(
     Priority chain (first non-empty wins):
     1. ``media_style_prefix`` — the onboarding-supplied prefix, verbatim.
     2. ``MEDIA_STYLE_PREFIX`` lookup from the ``media_style`` slug. A value
-       that is not a known slug is treated as prefix prose and returned
-       as-is, so callers holding either form can pass what they have.
+       that is prefix *prose* rather than a slug is returned as-is, so
+       callers holding either form can pass what they have.
     3. The ``live_clear`` prefix.
+
+    A value that is slug-SHAPED but not in the table is drift, not prose —
+    a renamed style, a typo, or a payload built against an older table. It
+    used to be returned verbatim, which meant ``media_style="anime"``
+    became the entire style envelope: a one-word prefix that satisfies
+    every "the prompt leads with the style" guard we have while carrying
+    almost none of the styling force the table entries carry. That failure
+    is invisible by construction — the render just comes back in house
+    style. Such a value falls back to the default instead.
     """
     # Callers pass raw onboarding/payload values, so coerce before stripping —
     # a non-string (int, dict, model field) must degrade to the fallback chain,
@@ -72,6 +115,8 @@ def resolve_media_style_prefix(
     table = MEDIA_STYLE_PREFIX.get(slug)
     if table:
         return table.strip()
+    if _looks_like_slug(slug):
+        return MEDIA_STYLE_PREFIX[DEFAULT_MEDIA_STYLE].strip()
     return slug
 
 
@@ -88,6 +133,48 @@ def strip_leading_media_style_prefix(prompt: str, prefix: str) -> str:
     if lead and body.lower().startswith(lead.lower()):
         return body[len(lead):].lstrip()
     return body
+
+
+# Restyle instruction for an image that already exists (prunaai/p-image-edit).
+#
+# A restyle is the one image operation in the pipeline where the CONTENT is
+# already settled and only the medium is in question, so the prompt is almost
+# entirely a list of things not to touch. Left to a bare "make it anime" the
+# editor recomposes: it re-poses the subject, re-frames the shot, and invents
+# wardrobe — and every one of those breaks continuity against the frames and
+# plates around it that are being converted in the same pass.
+RESTYLE_PROMPT_TEMPLATE = (
+    "Convert image 1 to a different rendering medium. Target medium and finish: "
+    "{style}\n"
+    "Keep everything else identical: the composition, camera angle and framing, "
+    "the subject's identity, face, body and species, their pose and expression, "
+    "their wardrobe, every prop and background element, and the position of all "
+    "of them in the frame. Do not add or remove anything, do not re-pose, "
+    "re-frame, crop or zoom, and do not change the aspect ratio. Only the way "
+    "the picture is made changes."
+)
+
+
+def restyle_prompt(style_prefix: str) -> str:
+    """The p-image-edit instruction that converts one image to ``style_prefix``."""
+    return RESTYLE_PROMPT_TEMPLATE.format(style=str(style_prefix or "").strip())
+
+
+def compose_generation_prompt(style: str, preset: str, details: str) -> str:
+    """Every generation prompt: 1 media style, 2 preset, 3 other details.
+
+    Style is the medium envelope. Preset is the lane instruction (full-body
+    plate, still hidden instruction, comic page lead). Details are the
+    authored subject. Empty slots are omitted, not padded.
+    """
+    style_text = str(style or "").strip()
+    preset_text = str(preset or "").strip()
+    detail_text = str(details or "").strip()
+    if style_text:
+        preset_text = strip_leading_media_style_prefix(preset_text, style_text)
+        detail_text = strip_leading_media_style_prefix(detail_text, style_text)
+    chunks = [part for part in (style_text, preset_text, detail_text) if part]
+    return "\n".join(chunks).strip()
 
 
 def lead_with_media_style_prefix(prompt: str, prefix: str) -> str:

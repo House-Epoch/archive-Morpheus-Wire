@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import {
   ArrowRight,
@@ -19,8 +20,16 @@ import { MediaImage } from './MediaImage';
 import { bridgeService } from '../services';
 import { withBridgeAccessToken } from '../services/bridge';
 import type { Project } from '../types';
-import { PROJECT_STATUS_LABELS } from '../lib/pipelineDisplay';
+import { statusLabelForScopes } from '../lib/pipelineDisplay';
 import { projectDisplayName } from '../lib/projectDisplay';
+import { projectPipelineAttention } from '../lib/projectPipelineState';
+import {
+  enqueueProjectDeletes,
+  pendingProjectDeleteIds,
+  subscribeProjectDeletes,
+  type ProjectDeleteOutcome,
+} from '../lib/projectDeleteQueue';
+import { useOverlayLock } from '../hooks/useOverlayLock';
 
 const HOME_SPLASH_MIN_DURATION_MS = 3500;
 const HOME_SPLASH_SESSION_KEY = 'morpheus-home-splash-seen';
@@ -35,18 +44,28 @@ function getStoredProjectId(key: string): string | null {
   if (typeof window === 'undefined') {
     return null;
   }
-  return window.localStorage.getItem(key);
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    // Storage blocked — these run in useState initializers, so a throw
+    // here would take down the whole home surface via the root boundary.
+    return null;
+  }
 }
 
 function consumeSessionValue(key: string): string | null {
   if (typeof window === 'undefined') {
     return null;
   }
-  const value = window.sessionStorage.getItem(key);
-  if (value) {
-    window.sessionStorage.removeItem(key);
+  try {
+    const value = window.sessionStorage.getItem(key);
+    if (value) {
+      window.sessionStorage.removeItem(key);
+    }
+    return value;
+  } catch {
+    return null;
   }
-  return value;
 }
 
 // Map ProjectStatus → broad pipeline stage (0..8) so the project-card
@@ -59,7 +78,7 @@ function consumeSessionValue(key: string): string | null {
 //   4  generating_references / reference_review
 //   5  generating_script / script_review
 //   6  generating_frames / timeline_review
-//   7  generating_video
+//   7  generating_video / video_review / generating_export
 //   8  complete
 function projectPhaseStage(status: string): number {
   switch (status) {
@@ -82,6 +101,8 @@ function projectPhaseStage(status: string): number {
     case 'timeline_review':
       return 6;
     case 'generating_video':
+    case 'video_review':
+    case 'generating_export':
       return 7;
     case 'complete':
       return 8;
@@ -129,7 +150,15 @@ export function HomeScreen() {
     return () => window.removeEventListener('morpheus:show-how-it-works', handler);
   }, []);
   const [newProjectName, setNewProjectName] = useState('');
-  const [displayProjects, setDisplayProjects] = useState<Project[]>(projects);
+  // Seeded from the persisted store list, which still holds anything the
+  // background queue is currently deleting — a directory reopened mid-sweep
+  // would otherwise paint the cards the operator just cleared.
+  const [displayProjects, setDisplayProjects] = useState<Project[]>(() => {
+    const deleting = pendingProjectDeleteIds();
+    return deleting.length === 0
+      ? projects
+      : projects.filter((project) => !deleting.includes(project.id));
+  });
   const [isInitialProjectListLoading, setIsInitialProjectListLoading] = useState(() =>
     bridgeService.isAvailable(),
   );
@@ -143,7 +172,29 @@ export function HomeScreen() {
   const [isCreatingProject, setIsCreatingProject] = useState(false);
   const [openingProjectId, setOpeningProjectId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
-  const [deletingProjectId, setDeletingProjectId] = useState<string | null>(null);
+  // Deletes run behind the directory (lib/projectDeleteQueue), so this mirrors
+  // the queue rather than owning it: the ids survive this component being
+  // unmounted and remounted mid-sweep, which happens the moment the operator
+  // opens a project instead of watching the cascade finish.
+  const [deletingProjectIds, setDeletingProjectIds] = useState<string[]>(() =>
+    pendingProjectDeleteIds(),
+  );
+  // Mirrored into a ref as well, because the refresh poll reads it from inside
+  // a long-lived effect that must not restart every time the set changes.
+  const deletingProjectIdsRef = useRef<string[]>(deletingProjectIds);
+  // Ids the operator has confirmed. They stay hidden even after the
+  // background DELETE settles, so a list refresh cannot put the card back
+  // while the purge job is still wiping storage.
+  const hiddenProjectIdsRef = useRef<Set<string>>(new Set());
+  const hydrateProjectsRef = useRef<(surfaceErrors: boolean) => Promise<void>>(
+    async () => undefined,
+  );
+  useEffect(() => {
+    return subscribeProjectDeletes((ids) => {
+      deletingProjectIdsRef.current = ids;
+      setDeletingProjectIds(ids);
+    });
+  }, []);
   // Manage mode + per-card menu state. When manage mode is on, every
   // card gets an action menu overlay (edit / delete / share / upload
   // cover) instead of the bare click-to-open behaviour.
@@ -153,7 +204,13 @@ export function HomeScreen() {
   // before one bulk delete.
   const [selectedProjectIds, setSelectedProjectIds] = useState<Set<string>>(new Set());
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
-  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
+  // These three render straight into the page rather than through a shared
+  // dialog component, so nothing was registering them and the nav's exit
+  // controls stayed live behind them — the very thing the guard exists to
+  // stop. Flagged by review after the first ten modals were wired up.
+  useOverlayLock('new-project', showNewProjectModal);
+  useOverlayLock('delete-project', Boolean(deleteTarget));
+  useOverlayLock('bulk-delete-projects', showBulkDeleteConfirm);
   const [renamingProjectId, setRenamingProjectId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [uploadingCoverId, setUploadingCoverId] = useState<string | null>(null);
@@ -164,45 +221,96 @@ export function HomeScreen() {
   // Project whose share modal (observer view links) is open.
   const [shareTarget, setShareTarget] = useState<Project | null>(null);
 
+  const patchListedProject = useCallback((projectId: string, patch: Partial<Project>) => {
+    const apply = (list: Project[]) =>
+      list.map((project) => (project.id === projectId ? { ...project, ...patch } : project));
+    setDisplayProjects(apply);
+    setRecentOpenedProjects(apply);
+    useMorpheusStore.setState((state) => ({
+      projects: apply(state.projects),
+      currentProject:
+        state.currentProject?.id === projectId
+          ? { ...state.currentProject, ...patch }
+          : state.currentProject,
+    }));
+  }, []);
+
   const handleRenameProject = useCallback(
-    async (projectId: string) => {
+    (projectId: string) => {
       const draft = renameDraft.trim();
+      const previous =
+        displayProjects.find((project) => project.id === projectId) ??
+        recentOpenedProjects.find((project) => project.id === projectId);
       setRenamingProjectId(null);
       setRenameDraft('');
-      if (!draft) return;
-      try {
-        await bridgeService.updateProject(projectId, { name: draft });
-        setDisplayProjects((prev) =>
-          prev.map((p) => (p.id === projectId ? { ...p, name: draft } : p)),
-        );
-      } catch (err) {
-        console.error('rename failed:', err);
-        setActionError('Could not rename project. Try again.');
+      if (!draft || previous?.name === draft) {
+        return;
       }
+      // Optimistic: the namebar updates now. The PATCH is a background job.
+      patchListedProject(projectId, { name: draft });
+      void bridgeService.updateProject(projectId, { name: draft }).catch((err) => {
+        console.error('rename failed:', err);
+        if (previous) {
+          patchListedProject(projectId, { name: previous.name });
+        }
+        toast.error('Could not rename this project', {
+          description: err instanceof Error ? err.message : 'Try again in a moment.',
+        });
+      });
     },
-    [renameDraft],
+    [displayProjects, patchListedProject, recentOpenedProjects, renameDraft],
   );
 
-  const handleRegenerateCover = useCallback(async (projectId: string) => {
-    if (regeneratingCoverId || uploadingCoverId) return;
-    setActionError(null);
-    setRegeneratingCoverId(projectId);
-    try {
-      const result = await bridgeService.regenerateProjectCover(projectId);
+  const applyCoverResult = useCallback(
+    (projectId: string, result: { coverImageUrl?: string | null; coverSummary?: string | null }) => {
       const bustedAt = Date.now();
       setCoverCacheBusters((prev) => ({ ...prev, [projectId]: bustedAt }));
       setCoverImageFailedIds((prev) => ({ ...prev, [projectId]: false }));
-      setDisplayProjects((prev) =>
-        prev.map((p) =>
-          p.id === projectId
-            ? {
-                ...p,
-                coverImageUrl: result.coverImageUrl || p.coverImageUrl,
-                coverSummary: result.coverSummary ?? p.coverSummary,
-              }
-            : p,
-        ),
-      );
+      patchListedProject(projectId, {
+        coverImageUrl: result.coverImageUrl || undefined,
+        coverSummary: result.coverSummary ?? undefined,
+      });
+    },
+    [patchListedProject],
+  );
+
+  const handleRegenerateCover = useCallback(async (projectId: string) => {
+    if (regeneratingCoverId === projectId || uploadingCoverId === projectId) return;
+    setActionError(null);
+    setRegeneratingCoverId(projectId);
+    const previous =
+      displayProjects.find((project) => project.id === projectId) ??
+      recentOpenedProjects.find((project) => project.id === projectId);
+    const previousUrl = previous?.coverImageUrl ?? null;
+    try {
+      const result = await bridgeService.regenerateProjectCover(projectId);
+      const queued = result.generationStatus === 'queued' || (result.accepted && !result.applied);
+      if (!queued) {
+        applyCoverResult(projectId, result);
+        return;
+      }
+      const deadline = Date.now() + 180_000;
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => window.setTimeout(resolve, 2000));
+        const latest = await bridgeService.getProject(projectId);
+        if (!latest) continue;
+        const status = String(latest.coverGenerationStatus || '');
+        if (status === 'queued') continue;
+        const urlChanged = Boolean(latest.coverImageUrl && latest.coverImageUrl !== previousUrl);
+        if (
+          urlChanged ||
+          status === 'generated' ||
+          status === 'generated_with_warning' ||
+          status === 'regenerate_fallback' ||
+          status === 'error'
+        ) {
+          applyCoverResult(projectId, latest);
+          return;
+        }
+      }
+      toast('Cover is still rendering', {
+        description: 'It will refresh on the card when the job finishes.',
+      });
     } catch (err) {
       console.error('cover regenerate failed:', err);
       // The gateway refuses cover generation until reference media exists and
@@ -210,11 +318,17 @@ export function HomeScreen() {
       // "progress the project further" is actionable, "could not regenerate"
       // just looks broken.
       const detail = err instanceof Error ? err.message.trim() : '';
-      setActionError(detail || 'Could not regenerate project cover.');
+      setActionError(detail || 'Could not make a new cover. Try again.');
     } finally {
-      setRegeneratingCoverId(null);
+      setRegeneratingCoverId((current) => (current === projectId ? null : current));
     }
-  }, [regeneratingCoverId, uploadingCoverId]);
+  }, [
+    applyCoverResult,
+    displayProjects,
+    recentOpenedProjects,
+    regeneratingCoverId,
+    uploadingCoverId,
+  ]);
 
   const handleShareProject = useCallback((project: Project) => {
     // Opens the share modal: mint/copy/revoke observer view links. The old
@@ -226,7 +340,7 @@ export function HomeScreen() {
   const handleCoverUpload = useCallback(
     async (projectId: string, file: File) => {
       if (!file.type.startsWith('image/')) {
-        setActionError('Cover must be an image file.');
+        setActionError('Pick an image file for the cover.');
         return;
       }
       setActionError(null);
@@ -251,7 +365,7 @@ export function HomeScreen() {
         );
       } catch (err) {
         console.error('cover upload failed:', err);
-        setActionError('Could not upload cover image.');
+        setActionError('Could not upload that cover. Try again.');
       } finally {
         setUploadingCoverId(null);
         setCoverDragOverId(null);
@@ -266,7 +380,11 @@ export function HomeScreen() {
     if (typeof window === 'undefined') {
       return false;
     }
-    return window.sessionStorage.getItem(HOME_SPLASH_SESSION_KEY) !== '1';
+    try {
+      return window.sessionStorage.getItem(HOME_SPLASH_SESSION_KEY) !== '1';
+    } catch {
+      return false;
+    }
   });
   const [isSplashFading, setIsSplashFading] = useState(false);
 
@@ -279,7 +397,11 @@ export function HomeScreen() {
     ].slice(0, RECENT_PROJECT_LIMIT + 2));
     setLastOpenedProjectId(project.id);
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem(LAST_OPENED_PROJECT_KEY, project.id);
+      try {
+        window.localStorage.setItem(LAST_OPENED_PROJECT_KEY, project.id);
+      } catch {
+        // Best-effort recency marker — storage may be blocked or full.
+      }
     }
   };
 
@@ -290,22 +412,50 @@ export function HomeScreen() {
 
   const restoreHomeWithError = (message: string) => {
     if (typeof window !== 'undefined') {
-      window.sessionStorage.setItem(HOME_ACTION_ERROR_SESSION_KEY, message);
+      try {
+        window.sessionStorage.setItem(HOME_ACTION_ERROR_SESSION_KEY, message);
+      } catch {
+        // setActionError below still surfaces the message this session.
+      }
     }
     setActionError(message);
     selectProject(null);
     setCurrentView('home');
   };
 
+  // The store `projects` array gets a new identity on every setProjects
+  // (bridge reconciliation, WS updates). Keeping it in the effect deps tore
+  // the poll down and fired an immediate unscheduled refetch each time —
+  // read it through a ref instead so only page changes restart the poll.
+  const projectsRef = useRef(projects);
+  useEffect(() => {
+    projectsRef.current = projects;
+  }, [projects]);
+
   useEffect(() => {
     let cancelled = false;
     let refreshTimer: number | undefined;
 
+    // A delete that is still cascading is still listed by the server, so a
+    // refresh landing mid-delete would put the card the operator just removed
+    // straight back on screen. Hide the in-flight ids until the queue settles
+    // — on failure the delete's own restore path re-lists them.
+    const withoutPendingDeletes = (items: Project[]) => {
+      const deleting = deletingProjectIdsRef.current;
+      const hidden = hiddenProjectIdsRef.current;
+      if (deleting.length === 0 && hidden.size === 0) {
+        return items;
+      }
+      return items.filter(
+        (project) => !deleting.includes(project.id) && !hidden.has(project.id),
+      );
+    };
+
     async function hydrateProjects(surfaceErrors: boolean) {
       if (!bridgeService.isAvailable()) {
         if (!cancelled) {
-          setDisplayProjects(projects);
-          setProjectListTotal(projects.length);
+          setDisplayProjects(withoutPendingDeletes(projectsRef.current));
+          setProjectListTotal(projectsRef.current.length);
           setRecentOpenedProjects([]);
           setIsInitialProjectListLoading(false);
           setIsProjectPageLoading(false);
@@ -326,9 +476,24 @@ export function HomeScreen() {
           }),
         ]);
         if (!cancelled) {
-          setDisplayProjects(page.items);
+          setDisplayProjects(withoutPendingDeletes(page.items));
           setProjectListTotal(page.total);
-          setRecentOpenedProjects(recentPage.items.filter((project) => project.lastOpenedAt));
+          const recents = withoutPendingDeletes(recentPage.items).filter(
+            (project) => project.lastOpenedAt,
+          );
+          setRecentOpenedProjects(recents);
+          // Take the headline card from the server's ordering too, not from
+          // localStorage. `last_opened_at` is stamped by the select route
+          // (mark_opened=True) on EVERY open, however the project was reached;
+          // the localStorage copy is only written by `rememberProject`, which
+          // runs on one path — a card click here. Open a project any other way
+          // — a deep link, a recents entry, the resume that used to fire on
+          // boot — and the two disagreed, which is how the header ended up
+          // announcing a project the user had not touched in hours while they
+          // had been working in another one all along.
+          if (recents.length > 0) {
+            setLastOpenedProjectId(recents[0].id);
+          }
           setIsInitialProjectListLoading(false);
           setIsProjectPageLoading(false);
         }
@@ -336,10 +501,12 @@ export function HomeScreen() {
         console.error('Failed to load Morpheus projects:', error);
         if (!cancelled) {
           if (surfaceErrors) {
-            setActionError('Failed to load web projects.');
+            setActionError('Could not load your projects. Refresh to try again.');
           }
-          setDisplayProjects(bridgeService.isAvailable() ? [] : projects);
-          setProjectListTotal(bridgeService.isAvailable() ? 0 : projects.length);
+          setDisplayProjects(
+            bridgeService.isAvailable() ? [] : withoutPendingDeletes(projectsRef.current),
+          );
+          setProjectListTotal(bridgeService.isAvailable() ? 0 : projectsRef.current.length);
           setRecentOpenedProjects([]);
           setIsInitialProjectListLoading(false);
           setIsProjectPageLoading(false);
@@ -362,6 +529,7 @@ export function HomeScreen() {
       }, nextDelay());
     };
 
+    hydrateProjectsRef.current = (surfaceErrors: boolean) => hydrateProjects(surfaceErrors);
     void hydrateProjects(true);
     if (bridgeService.isAvailable()) {
       scheduleRefresh();
@@ -373,7 +541,7 @@ export function HomeScreen() {
         window.clearTimeout(refreshTimer);
       }
     };
-  }, [projectListPage, projects]);
+  }, [projectListPage]);
 
   useEffect(() => {
     const handler = () => openCreateProjectModal();
@@ -405,13 +573,13 @@ export function HomeScreen() {
       return;
     }
     if (!bridgeService.isAvailable()) {
-      setActionError('Morpheus web runtime is unavailable. Check the deployment logs and try again.');
+      setActionError('Morpheus is not responding right now. Try again in a moment.');
       return;
     }
     setIsCreatingProject(true);
     try {
       const created = await bridgeService.createProject({
-        name: newProjectName,
+        name: newProjectName.trim(),
         // Description intentionally empty — the creative/graph pipeline
         // generates a coverSummary from the uploaded brief, which the
         // project selection card picks up automatically (see projectSummary
@@ -422,11 +590,14 @@ export function HomeScreen() {
         // No scope here: the onboarding wizard's scope step is the authority
         // and submits the full projectScopes multi-select; the backend
         // defaults new projects to film until then.
+        //
+        // No mediaStyle either, for the same reason. Sending one meant every
+        // project was created live-action regardless of what it turned out to
+        // be; the wizard submits the style alongside the scope that picks it.
         beatBudget: 'auto',
-        mediaStyle: 'live_clear',
       });
       if (!created) {
-        setActionError('Project creation returned no project. Restart Morpheus and try again.');
+        setActionError('That project did not get created. Try again.');
         return;
       }
       // Project row exists — surface it immediately and close the modal so a
@@ -445,7 +616,7 @@ export function HomeScreen() {
         const selected = await bridgeService.selectProject(created.id);
         if (!selected) {
           setActionError(
-            'Project was created but the runtime failed to start. Open it from the list to retry.',
+            'Your project was created but did not open. Open it from the list below.',
           );
           return;
         }
@@ -456,39 +627,114 @@ export function HomeScreen() {
       }
     } catch (error) {
       console.error('Failed to create Morpheus project:', error);
-      setActionError(error instanceof Error ? error.message : 'Failed to create project.');
+      setActionError(error instanceof Error ? error.message : 'Could not create that project. Try again.');
     } finally {
       setIsCreatingProject(false);
     }
   };
 
-  const handleConfirmDelete = async () => {
-    if (!deleteTarget || deletingProjectId) {
+  /**
+   * Hand projects to the background delete queue and drop their cards now.
+   *
+   * The cascade (rows, both Storage buckets, the volume copy) is slow enough
+   * that watching it was the whole cost of tidying a directory. Nothing about
+   * the result needs the operator present: on success the card is already
+   * gone, and on failure it comes back with the reason attached — through a
+   * toast rather than the inline banner, because by then they are likely
+   * somewhere else entirely.
+   */
+  const runBackgroundDeletes = (targets: Project[]) => {
+    if (targets.length === 0) {
       return;
     }
-    const targetId = deleteTarget.id;
-    setDeletingProjectId(targetId);
-    setActionError(null);
-    try {
-      await bridgeService.deleteProject(targetId);
-      // Optimistic + authoritative: drop the card immediately, then pull
-      // the refreshed list on the next hydrate tick. Keeps the UI
-      // responsive even if Storage-object deletion is slow.
-      setDisplayProjects((prev) => prev.filter((project) => project.id !== targetId));
-      setProjectListTotal((total) => Math.max(0, total - 1));
-      if (displayProjects.length <= 1 && projectListPage > 0) {
-        setProjectListPage((page) => Math.max(0, page - 1));
-      }
-      if (currentProject?.id === targetId) {
-        selectProject(null);
-      }
-      setDeleteTarget(null);
-    } catch (error) {
-      console.error('Failed to delete project:', error);
-      setActionError(error instanceof Error ? error.message : 'Failed to delete project.');
-    } finally {
-      setDeletingProjectId(null);
+    const removedIds = new Set(targets.map((project) => project.id));
+    for (const id of removedIds) {
+      hiddenProjectIdsRef.current.add(id);
     }
+    setActionError(null);
+    setDisplayProjects((prev) => prev.filter((project) => !removedIds.has(project.id)));
+    setRecentOpenedProjects((prev) => prev.filter((project) => !removedIds.has(project.id)));
+    setProjectListTotal((total) => Math.max(0, total - targets.length));
+    setSelectedProjectIds((prev) => {
+      const next = new Set(prev);
+      for (const id of removedIds) next.delete(id);
+      return next;
+    });
+    if (currentProject && removedIds.has(currentProject.id)) {
+      selectProject(null);
+    }
+    // Emptying the last page would strand the operator on a page that no
+    // longer exists; step back so the next hydrate lands on real rows.
+    if (displayProjects.length <= targets.length && projectListPage > 0) {
+      setProjectListPage((page) => Math.max(0, page - 1));
+    } else {
+      // Refill this page from the next offset so deleting one card does
+      // not leave a hole until the 20s poll.
+      void hydrateProjectsRef.current(false);
+    }
+
+    // Only cards that were actually on this page can be put back verbatim. A
+    // sweep can also carry ids selected on pages that are no longer loaded;
+    // those have no row to restore, and the next hydrate re-lists them anyway.
+    const restorable = new Map(
+      displayProjects
+        .filter((project) => removedIds.has(project.id))
+        .map((project) => [project.id, project] as const),
+    );
+    const restore = (outcome: ProjectDeleteOutcome) => {
+      hiddenProjectIdsRef.current.delete(outcome.target.id);
+      const failed = restorable.get(outcome.target.id);
+      if (!failed) return;
+      setDisplayProjects((prev) =>
+        prev.some((project) => project.id === failed.id) ? prev : [failed, ...prev],
+      );
+      setProjectListTotal((total) => total + 1);
+    };
+
+    void enqueueProjectDeletes(
+      // A project with no loaded card has no name to report, so it reports its
+      // id — which at least identifies the row that failed.
+      targets.map((project) => ({
+        id: project.id,
+        name: project.name ? projectDisplayName(project) : project.id,
+      })),
+      {
+        deleteProject: (projectId) => bridgeService.deleteProject(projectId),
+        onSettled: (outcome) => {
+          if (outcome.ok) {
+            void hydrateProjectsRef.current(false);
+            return;
+          }
+          restore(outcome);
+          toast.error(`Could not delete "${outcome.target.name}"`, {
+            id: `project-delete:${outcome.target.id}`,
+            description:
+              outcome.error instanceof Error
+                ? `${outcome.error.message} — the project is back in your directory.`
+                : 'The project is back in your list. Try again.',
+          });
+        },
+        onBatchSettled: (outcomes) => {
+          const deleted = outcomes.filter((outcome) => outcome.ok).length;
+          // One project reports itself by disappearing; a sweep is worth
+          // confirming, since its cards left the screen a while ago.
+          if (deleted > 1) {
+            toast.success(`Deleted ${deleted} project${deleted === 1 ? '' : 's'}`);
+          }
+        },
+      },
+    );
+  };
+
+  const handleConfirmDelete = () => {
+    if (!deleteTarget) {
+      return;
+    }
+    const target = deleteTarget;
+    // Close first: the answer has been given, and everything after it is
+    // clean-up the operator has no part in.
+    setDeleteTarget(null);
+    runBackgroundDeletes([target]);
   };
 
   const toggleProjectSelected = (projectId: string) => {
@@ -503,49 +749,28 @@ export function HomeScreen() {
     });
   };
 
-  const handleConfirmBulkDelete = async () => {
-    if (isBulkDeleting || selectedProjectIds.size === 0) {
+  const handleConfirmBulkDelete = () => {
+    if (selectedProjectIds.size === 0) {
       return;
     }
-    setIsBulkDeleting(true);
-    setActionError(null);
-    const ids = [...selectedProjectIds];
-    const failedIds: string[] = [];
-    let deletedFromPage = 0;
-    // Sequential on purpose: each delete cascades Storage + DB clean-up on
-    // the backend, and a parallel burst of those has produced 502s before.
-    for (const id of ids) {
-      try {
-        await bridgeService.deleteProject(id);
-        if (displayProjects.some((project) => project.id === id)) {
-          deletedFromPage += 1;
-        }
-        setDisplayProjects((prev) => prev.filter((project) => project.id !== id));
-        setRecentOpenedProjects((prev) => prev.filter((project) => project.id !== id));
-        setProjectListTotal((total) => Math.max(0, total - 1));
-        setSelectedProjectIds((prev) => {
-          const next = new Set(prev);
-          next.delete(id);
-          return next;
-        });
-        if (currentProject?.id === id) {
-          selectProject(null);
-        }
-      } catch (error) {
-        console.error('Failed to delete project:', error);
-        failedIds.push(id);
-      }
-    }
-    if (deletedFromPage >= displayProjects.length && projectListPage > 0) {
-      setProjectListPage((page) => Math.max(0, page - 1));
-    }
-    if (failedIds.length > 0) {
-      setActionError(
-        `Failed to delete ${failedIds.length} of ${ids.length} selected project${ids.length === 1 ? '' : 's'}. Try again.`,
-      );
-    }
+    // A sweep can select cards from pages that are no longer loaded, so the
+    // selection ids — not the current page — are the source of truth. Ids
+    // without a loaded card still get deleted; they just have no name to
+    // report with, so fall back to the id.
+    const targets = [...selectedProjectIds].map(
+      (id) =>
+        displayProjects.find((project) => project.id === id) ??
+        recentOpenedProjects.find((project) => project.id === id) ??
+        // No loaded card for this id. An empty name, not the id: passing the id
+        // as the name makes projectDisplayName answer "Untitled project", and a
+        // failed off-page delete then names nothing the operator can act on.
+        ({ id, name: '' } as Project),
+    );
     setShowBulkDeleteConfirm(false);
-    setIsBulkDeleting(false);
+    setSelectedProjectIds(new Set());
+    // The queue runs these one at a time — a parallel burst of cascading
+    // deletes has produced 502s from the bridge before.
+    runBackgroundDeletes(targets);
   };
 
   const handleProjectClick = async (project: Project) => {
@@ -557,7 +782,7 @@ export function HomeScreen() {
     }
     setActionError(null);
     if (!bridgeService.isAvailable()) {
-      setActionError('Morpheus web runtime is unavailable. Check the deployment logs and try again.');
+      setActionError('Morpheus is not responding right now. Try again in a moment.');
       return;
     }
     // Navigate to ProjectWorkspace immediately so the user sees the
@@ -587,12 +812,12 @@ export function HomeScreen() {
     try {
       const selected = await bridgeService.selectProject(project.id);
       if (!selected) {
-        restoreHomeWithError('Project runtime failed to start. Check the deployment logs and try again.');
+        restoreHomeWithError('That project would not open. Try again in a moment.');
         return;
       }
     } catch (error) {
       console.error('Failed to select Morpheus project:', error);
-      restoreHomeWithError(error instanceof Error ? error.message : 'Failed to open project.');
+      restoreHomeWithError(error instanceof Error ? error.message : 'That project would not open. Try again.');
     } finally {
       setOpeningProjectId(null);
     }
@@ -632,6 +857,9 @@ export function HomeScreen() {
         recentOpenedProjects.some((project) => project.id === featuredProject.id)),
   );
   const recentListProjects = recentOpenedProjects.slice(0, RECENT_PROJECT_LIMIT + 2);
+  const featuredPipelineAttention = featuredProject
+    ? projectPipelineAttention(featuredProject)
+    : null;
   const shouldShowHomeLoading = showSplash || isInitialProjectListLoading;
   const shouldFadeHomeLoading = showSplash && isSplashFading && !isInitialProjectListLoading;
   const goToProjectPage = (page: number) => {
@@ -700,7 +928,7 @@ export function HomeScreen() {
   const projectSummary = (project: Project) =>
     project.description ||
     project.coverSummary ||
-    'Open the workspace to keep turning the idea into scenes, entities, script, frames, and film.';
+    'Open this project to keep building it out.';
 
   // Stat counts retired with the old "Creation pulse" panel — recompute
   // here only if a future surface re-introduces them.
@@ -709,7 +937,11 @@ export function HomeScreen() {
 
   const renderProjectCard = (project: Project) => {
     const isOpening = openingProjectId === project.id;
-    const isDeletingThis = deletingProjectId === project.id;
+    // A confirmed delete pulls the card straight out of the list, so this is
+    // the safety net for any path that puts a still-deleting project back on
+    // screen (a restored failure racing its own settle, a stale list write):
+    // the card reads as busy and cannot be opened or re-deleted.
+    const isDeletingThis = deletingProjectIds.includes(project.id);
     // Phase-driven glow color matching the user's spec:
     //   0–3 (draft → entity_review)        → red
     //   4 (generating_references / review) → orange
@@ -724,6 +956,7 @@ export function HomeScreen() {
     const isDragOver = coverDragOverId === project.id;
     const isRenaming = renamingProjectId === project.id;
     const isSelected = selectedProjectIds.has(project.id);
+    const pipelineAttention = projectPipelineAttention(project);
     return (
       <div
         key={project.id}
@@ -746,19 +979,31 @@ export function HomeScreen() {
           className={`directory-project-card stage-${phaseStage}${isOpening ? ' is-opening' : ''}`}
           data-testid={`project-card-${project.id}`}
           data-stage={phaseStage}
+          data-pipeline-health={pipelineAttention?.tone ?? 'ok'}
           onClick={() => {
             if (isManageMode) return; // manage mode disables open-on-click
             void handleProjectClick(project);
           }}
           disabled={(Boolean(openingProjectId) && !isOpening) || isDeletingThis}
           aria-busy={isOpening || isDeletingThis}
-          title={`${PROJECT_STATUS_LABELS[project.status]} · ${project.progress}%`}
+          title={[
+            `${statusLabelForScopes(project.status, project.projectScopes)} · ${project.progress}%`,
+            pipelineAttention ? `${pipelineAttention.label}: ${pipelineAttention.detail}` : '',
+          ].filter(Boolean).join(' · ')}
         >
           <div className="directory-project-card-cover">
             <span
               className={`directory-recent-list-dot directory-project-card-progress-light stage-${phaseStage}`}
               aria-hidden="true"
             />
+            {pipelineAttention ? (
+              <span
+                className={`directory-project-card-health is-${pipelineAttention.tone}`}
+                data-testid={`project-pipeline-health-${project.id}`}
+              >
+                {pipelineAttention.label}
+              </span>
+            ) : null}
             {renderProjectCover(project, 'directory-project-card-image')}
             {isOpening ? (
               <div className="directory-project-card-loading" aria-hidden>
@@ -779,33 +1024,34 @@ export function HomeScreen() {
               </div>
             ) : null}
           </div>
-          {/* Bottom name strip — only the project name overlays the card,
-              matching the New Camelot reference. Phase + progress flow
-              into the outer glow ring instead. */}
-          <div className="directory-project-card-namebar">
-            {isRenaming ? (
-              <input
-                className="directory-project-card-rename-input"
-                value={renameDraft}
-                autoFocus
-                onChange={(e) => setRenameDraft(e.target.value)}
-                onClick={(e) => e.stopPropagation()}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    void handleRenameProject(project.id);
-                  } else if (e.key === 'Escape') {
-                    setRenamingProjectId(null);
-                    setRenameDraft('');
-                  }
-                }}
-                onBlur={() => void handleRenameProject(project.id)}
-              />
-            ) : (
-              <span className="directory-project-card-title">{projectDisplayName(project)}</span>
-            )}
-          </div>
         </button>
+        {/* Name strip sits outside the open-project button so the rename
+            input is not a nested interactive inside a button — that pairing
+            swallowed Enter/blur and made rename from the directory feel
+            broken. Absolute positioning still overlays the cover. */}
+        <div className="directory-project-card-namebar">
+          {isRenaming ? (
+            <input
+              className="directory-project-card-rename-input"
+              value={renameDraft}
+              autoFocus
+              onChange={(e) => setRenameDraft(e.target.value)}
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleRenameProject(project.id);
+                } else if (e.key === 'Escape') {
+                  setRenamingProjectId(null);
+                  setRenameDraft('');
+                }
+              }}
+              onBlur={() => handleRenameProject(project.id)}
+            />
+          ) : (
+            <span className="directory-project-card-title">{projectDisplayName(project)}</span>
+          )}
+        </div>
 
         {/* Manage-mode overlay — appears over each card when manage
             projects is on. Edit, Delete, Share link, Upload/regenerate cover. */}
@@ -813,14 +1059,13 @@ export function HomeScreen() {
           <div className="directory-project-card-manage-overlay" data-testid={`project-card-manage-${project.id}`}>
             <label
               className={`directory-project-card-select${isSelected ? ' is-selected' : ''}`}
-              title="Select for bulk delete"
+              title="Select to delete"
               onClick={(e) => e.stopPropagation()}
             >
               <input
                 type="checkbox"
                 checked={isSelected}
                 onChange={() => toggleProjectSelected(project.id)}
-                disabled={isBulkDeleting}
                 data-testid={`project-card-select-${project.id}`}
               />
               <span>{isSelected ? 'Selected' : 'Select'}</span>
@@ -879,7 +1124,7 @@ export function HomeScreen() {
                 e.stopPropagation();
                 handleShareProject(project);
               }}
-              title="Share a view-only link to this project"
+              title="Share a view-only link"
             >
               <LinkIcon size={14} />
               <span>Share</span>
@@ -892,7 +1137,7 @@ export function HomeScreen() {
                 e.stopPropagation();
                 setDeleteTarget(project);
               }}
-              disabled={isOpening || isDeletingThis || Boolean(deletingProjectId)}
+              disabled={isOpening || isDeletingThis}
               title="Delete project"
             >
               <Trash2 size={14} />
@@ -900,7 +1145,7 @@ export function HomeScreen() {
             </button>
 
             {isDragOver ? (
-              <div className="directory-project-card-drop-hint">Drop image to set cover</div>
+              <div className="directory-project-card-drop-hint">Drop an image to use as the cover</div>
             ) : null}
           </div>
         ) : null}
@@ -917,8 +1162,8 @@ export function HomeScreen() {
           data-testid="home-projects-loading"
         >
           <LoadingScreen
-            message="Loading your prompt-to-film workspace, reference worlds, and recent visual projects."
-            bottomNote="Morpheus Wire · Project library · Visual projects"
+            message="Loading your projects."
+            bottomNote="Morpheus Wire · Dream · Prompt · See"
             totalDurationSeconds={HOME_SPLASH_MIN_DURATION_MS / 1000}
           />
         </div>
@@ -964,7 +1209,7 @@ export function HomeScreen() {
 
             {/* CENTER: project description + Open workspace CTA. */}
             <div className="directory-feature-description glass-panel">
-              <span className="directory-feature-kicker">Keep shaping the dream</span>
+              <span className="directory-feature-kicker">Pick up where you left off</span>
               <h2 className="directory-feature-title">{projectDisplayName(featuredProject)}</h2>
               <p className="directory-feature-summary">{projectSummary(featuredProject)}</p>
               <div className="directory-feature-meta">
@@ -974,6 +1219,11 @@ export function HomeScreen() {
                 </span>
                 <span>{featuredProject.progress}% ready</span>
                 <span>{featuredProject.creativityLevel}</span>
+                {featuredPipelineAttention ? (
+                  <span className={`directory-feature-health is-${featuredPipelineAttention.tone}`}>
+                    {featuredPipelineAttention.label}
+                  </span>
+                ) : null}
               </div>
               <button
                 type="button"
@@ -984,11 +1234,11 @@ export function HomeScreen() {
                 {openingProjectId === featuredProject.id ? (
                   <>
                     <Loader2 size={14} className="btn-spinner" />
-                    Opening film workspace…
+                    Opening…
                   </>
                 ) : (
                   <>
-                    Open film workspace
+                    Open project
                     <ArrowRight size={14} />
                   </>
                 )}
@@ -1002,6 +1252,7 @@ export function HomeScreen() {
                 {recentListProjects.map((p) => {
                   const isActive = p.id === featuredProject.id;
                   const phase = projectPhaseStage(p.status);
+                  const pipelineAttention = projectPipelineAttention(p);
                   return (
                     <li key={p.id} className={`directory-recent-list-row${isActive ? ' is-active' : ''}`}>
                       <button
@@ -1009,14 +1260,19 @@ export function HomeScreen() {
                         className="directory-recent-list-btn"
                         onClick={() => void handleProjectClick(p)}
                         disabled={Boolean(openingProjectId) && openingProjectId !== p.id}
-                        title={`${PROJECT_STATUS_LABELS[p.status]} · ${p.progress}%`}
+                        title={[
+                          `${statusLabelForScopes(p.status, p.projectScopes)} · ${p.progress}%`,
+                          pipelineAttention ? `${pipelineAttention.label}: ${pipelineAttention.detail}` : '',
+                        ].filter(Boolean).join(' · ')}
                       >
                         <span
                           className={`directory-recent-list-dot stage-${phase}`}
                           aria-hidden="true"
                         />
                         <span className="directory-recent-list-name">{projectDisplayName(p)}</span>
-                        <span className="directory-recent-list-meta">{p.progress}%</span>
+                        <span className={`directory-recent-list-meta${pipelineAttention ? ` is-${pipelineAttention.tone}` : ''}`}>
+                          {pipelineAttention?.label ?? `${p.progress}%`}
+                        </span>
                       </button>
                     </li>
                   );
@@ -1031,9 +1287,9 @@ export function HomeScreen() {
               </div>
             ) : (
               <div className="directory-empty-state glass-panel">
-            <span className="workspace-empty-kicker">Dream queue empty</span>
+            <span className="workspace-empty-kicker">Nothing here yet</span>
             <h2>Start with an idea.</h2>
-            <p>Share a prompt, script, or reference images. Morpheus Wire will create the first visual workspace from there.</p>
+            <p>Bring a prompt, a script, or a few reference images. Morpheus builds the rest around it.</p>
             <div className="directory-empty-actions">
               <button type="button" className="btn-accent" onClick={openCreateProjectModal}>
                 <Plus size={15} />
@@ -1048,7 +1304,7 @@ export function HomeScreen() {
             <section className={`directory-recent-section glass-panel${isManageMode ? ' is-managing' : ''}`}>
           <div className="directory-section-header">
             <div>
-              <span className="section-kicker">All Projects</span>
+              <span className="section-kicker">All projects</span>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               {isManageMode && selectedProjectIds.size > 0 ? (
@@ -1056,7 +1312,6 @@ export function HomeScreen() {
                   type="button"
                   className="btn-danger directory-bulk-delete-btn"
                   onClick={() => setShowBulkDeleteConfirm(true)}
-                  disabled={isBulkDeleting || Boolean(deletingProjectId)}
                   data-testid="home-bulk-delete-projects"
                 >
                   <Trash2 size={14} />
@@ -1073,7 +1328,7 @@ export function HomeScreen() {
                   setIsManageMode((v) => !v);
                 }}
                 data-testid="home-manage-projects-toggle"
-                title={isManageMode ? 'Exit manage mode' : 'Manage projects'}
+                title={isManageMode ? 'Finish managing' : 'Manage your projects'}
               >
                 {isManageMode ? 'Done' : 'Manage projects'}
               </button>
@@ -1133,7 +1388,7 @@ export function HomeScreen() {
             </>
           ) : featuredProject ? (
             <div className="directory-recent-empty">
-              <p>The featured project is currently the only project in the directory.</p>
+              <p>This is your only project so far.</p>
             </div>
           ) : null}
             </section>
@@ -1165,7 +1420,7 @@ export function HomeScreen() {
             }}
           >
             <div className="modal-header">
-              <h3 className="modal-title">Start a Morpheus Wire project</h3>
+              <h3 className="modal-title">New project</h3>
               <p className="modal-subtitle">
                 Name the dream first. You will add the idea, script, and reference images next.
               </p>
@@ -1215,7 +1470,7 @@ export function HomeScreen() {
                     <span>Creating…</span>
                   </>
                 ) : (
-                  'Start Project'
+                  'Create project'
                 )}
               </button>
             </div>
@@ -1236,14 +1491,14 @@ export function HomeScreen() {
             <p className="modal-body-text">
               This removes the project from your directory, clears its generated frames,
               clips, and references from storage, and deletes its database rows. This
-              cannot be undone.
+              cannot be undone. The card goes now; the clean-up finishes in the
+              background, so you don't have to wait here.
             </p>
             <div className="modal-actions">
               <button
                 type="button"
                 className="btn-secondary"
                 onClick={() => setDeleteTarget(null)}
-                disabled={Boolean(deletingProjectId)}
               >
                 Cancel
               </button>
@@ -1251,17 +1506,9 @@ export function HomeScreen() {
                 type="button"
                 className="btn-danger"
                 data-testid="confirm-delete-project"
-                onClick={() => void handleConfirmDelete()}
-                disabled={Boolean(deletingProjectId)}
+                onClick={handleConfirmDelete}
               >
-                {deletingProjectId ? (
-                  <>
-                    <Loader2 size={14} className="btn-spinner" />
-                    <span>Deleting…</span>
-                  </>
-                ) : (
-                  'Delete project'
-                )}
+                Delete project
               </button>
             </div>
           </div>
@@ -1277,14 +1524,15 @@ export function HomeScreen() {
             <p className="modal-body-text">
               This removes the checked projects from your directory, clears their
               generated frames, clips, and references from storage, and deletes
-              their database rows. This cannot be undone.
+              their database rows. This cannot be undone. The cards go now; the
+              clean-up runs one project at a time in the background, so you don't
+              have to wait here.
             </p>
             <div className="modal-actions">
               <button
                 type="button"
                 className="btn-secondary"
                 onClick={() => setShowBulkDeleteConfirm(false)}
-                disabled={isBulkDeleting}
               >
                 Cancel
               </button>
@@ -1292,17 +1540,9 @@ export function HomeScreen() {
                 type="button"
                 className="btn-danger"
                 data-testid="confirm-bulk-delete-projects"
-                onClick={() => void handleConfirmBulkDelete()}
-                disabled={isBulkDeleting}
+                onClick={handleConfirmBulkDelete}
               >
-                {isBulkDeleting ? (
-                  <>
-                    <Loader2 size={14} className="btn-spinner" />
-                    <span>Deleting {selectedProjectIds.size} left…</span>
-                  </>
-                ) : (
-                  `Delete ${selectedProjectIds.size} project${selectedProjectIds.size === 1 ? '' : 's'}`
-                )}
+                {`Delete ${selectedProjectIds.size} project${selectedProjectIds.size === 1 ? '' : 's'}`}
               </button>
             </div>
           </div>

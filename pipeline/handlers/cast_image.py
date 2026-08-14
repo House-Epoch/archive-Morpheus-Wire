@@ -3,9 +3,11 @@ Cast Image Handler — Generate cast member reference composites.
 
 Model: google/nano-banana-2-lite (fallback: google/nano-banana-pro)
 Img2img: when ``base_image`` is supplied (state variants conditioned on the
-    approved base composite) the render runs the ``cast_state_img2img`` route
-    (google/nano-banana-2-lite -> google/nano-banana-pro) with the base as
-    ``image_input``. Base absent/missing -> text-to-image chain unchanged.
+    approved parent still) the render runs the ``cast_state_img2img`` route
+    (google/nano-banana-2-lite -> google/nano-banana-pro) with the parent as
+    ``image_input``. A supplied parent that is missing or fails to upload
+    fails the job — it does not invent a new person from prose. A first
+    plate (no ``base_image``) stays text-to-image.
 Post-process: IF live-action style -> prunaai/p-image-upscale
     with enhance_realism=true, enhance_details=true, target 2 MP, output PNG.
 Aspect: 1:1 | No reference images (root asset)
@@ -23,6 +25,7 @@ Output: cast/composites/{cast_id}_ref.png (or ``output_path`` when set)
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from contextlib import suppress
@@ -31,6 +34,8 @@ from pathlib import Path
 from PIL import Image
 
 from media.paths import cast_composite_path
+from pipeline.media.operator_lock import refuse_overwrite
+from pipeline.media_style import lead_with_media_style_prefix, resolve_media_style_prefix
 
 from .base import BaseHandler, _replicate_cost_shape, classify_replicate_error
 from .models import (
@@ -51,6 +56,39 @@ except Exception:  # noqa: BLE001 - ledger capture is optional observability
         yield
 
 logger = logging.getLogger("pipeline.handlers.cast_image")
+
+
+def _media_style_led_prompt(inp: CastImageInput) -> str:
+    """Return ``inp.prompt`` guaranteed to lead with the media-style envelope.
+
+    The enforcement used to live in ``EnsembleMediaRuntime._generate_reference``,
+    one layer above this handler — which covered the ensemble's own eight
+    ``CastImageInput`` call sites and nothing else. Every other lane into this
+    handler (the sidecar's ``/internal/generate-image`` and its batch sibling,
+    and the agent tools that post to them) assembles its own prompt and never
+    passed through that guard, so a Studio- or agent-driven reference render
+    went to the provider with no style envelope at all and came back in the
+    default house style. A prompt missing the envelope is still a perfectly
+    valid prompt, so nothing reported it.
+
+    Resolution goes through ``media_style_prefix`` before ``media_style`` so a
+    caller that already resolved a prefix (the ensemble runtime stamps the one
+    it led with) re-derives the identical text and this is a no-op rather than
+    a second, different envelope.
+
+    A payload carrying NEITHER field is left alone: leading it with the
+    ``live_clear`` fallback would stamp "live action, modern digital
+    photography" onto an anime project's prompt, which is worse than the
+    missing envelope this exists to fix.
+    """
+    prompt = str(getattr(inp, "prompt", "") or "")
+    declared = str(getattr(inp, "media_style_prefix", "") or "").strip()
+    slug = str(getattr(inp, "media_style", "") or "").strip()
+    if not prompt.strip() or not (declared or slug):
+        return prompt
+    return lead_with_media_style_prefix(
+        prompt, resolve_media_style_prefix(declared, slug)
+    )
 
 
 def _normalize_png_output(path: Path) -> None:
@@ -77,7 +115,18 @@ class CastImageHandler(BaseHandler):
 
     async def generate(self, inp: CastImageInput) -> CastImageOutput:
         t0 = time.monotonic()
-        route_key = self.handler_name
+        # A caller-declared route (crowd plates) wins over the handler default,
+        # but never over the img2img switch below — a payload carrying a base
+        # image is conditioned on it whatever route it asked for.
+        requested_route = str(getattr(inp, "route_key", "") or "").strip()
+        route_key = (
+            requested_route
+            if requested_route in MODEL_ROUTES and requested_route in RESOLUTION_SPECS
+            else self.handler_name
+        )
+        # Single choke point for the media-style lead: every lane into this
+        # handler passes here, the ensemble's and the sidecar's alike.
+        prompt = _media_style_led_prompt(inp)
 
         # Build output path. State variants pass an explicit target so they
         # never overwrite the base composite they are conditioned on.
@@ -92,15 +141,31 @@ class CastImageHandler(BaseHandler):
         except ValueError:
             rel_output = str(output_path)
 
+        blocked = refuse_overwrite(inp.output_dir, output_path)
+        if blocked:
+            logger.info(
+                "refusing generate over operator upload for %s (%s)",
+                inp.cast_id,
+                blocked,
+            )
+            return CastImageOutput(
+                success=True,
+                cast_id=inp.cast_id,
+                image_path=output_path if output_path.is_file() else None,
+            )
+
         # ── Step 1: Generate (text-to-image, or img2img from the base) ──
         # Default aspect is portrait for cast. Location establishing plates
         # (and any other non-cast reuse) pass aspect_ratio/resolution so they
         # are not forced into 9:16.
         aspect_override = str(getattr(inp, "aspect_ratio", "") or "").strip()
         resolution_override = str(getattr(inp, "resolution", "") or "").strip()
-        default_spec = RESOLUTION_SPECS[self.handler_name]
+        # Keyed by the ACTIVE route, not the handler name: a crowd plate is
+        # square by its own spec, and reading the handler default here would
+        # have squeezed the group back into the cast lane's 9:16 portrait.
+        default_spec = RESOLUTION_SPECS[route_key]
         pred_input: dict = {
-            "prompt": inp.prompt,
+            "prompt": prompt,
             "aspect_ratio": aspect_override or default_spec.aspect_ratio,
         }
         if resolution_override or default_spec.resolution:
@@ -108,38 +173,53 @@ class CastImageHandler(BaseHandler):
         if inp.seed is not None:
             pred_input["seed"] = inp.seed
 
-        # Img2img: condition on the approved base composite via the
-        # nano-banana chain. The base is read/uploaded BEFORE any output is
-        # written, and a missing file or failed upload degrades gracefully to
-        # the text-to-image route (never blocks the render).
+        # Img2img: condition on the approved parent still. A caller that
+        # passed base_image asked for an edit. Missing file or failed upload
+        # used to degrade to text-to-image and invent a second person — that
+        # is last night's state-without-parent error. Fail closed instead.
         ledger_assets: list[dict] = []
-        base_image = Path(inp.base_image) if inp.base_image is not None else None
-        if base_image is not None and base_image.is_file():
+        if inp.base_image is not None:
+            base_image = Path(inp.base_image)
+            if not base_image.is_file():
+                return CastImageOutput(
+                    success=False,
+                    cast_id=inp.cast_id,
+                    error=(
+                        "missing base image; refused to generate a state "
+                        "or age plate from prose alone"
+                    ),
+                    elapsed_s=time.monotonic() - t0,
+                )
             try:
                 base_uri = await self.upload_to_replicate(base_image)
-            except Exception:  # noqa: BLE001 - conditioning is additive
+            except Exception as exc:  # noqa: BLE001 - refuse, do not invent
                 logger.warning(
-                    "base image upload failed for %s — falling back to text-to-image",
+                    "base image upload failed for %s — refusing text-to-image",
                     inp.cast_id,
                     exc_info=True,
                 )
-            else:
-                route_key = "cast_state_img2img"
-                img2img_spec = RESOLUTION_SPECS[route_key]
-                pred_input["aspect_ratio"] = aspect_override or img2img_spec.aspect_ratio
-                pred_input["resolution"] = (
-                    resolution_override or img2img_spec.resolution or "1K"
+                return CastImageOutput(
+                    success=False,
+                    cast_id=inp.cast_id,
+                    error=f"base image upload failed: {exc}",
+                    elapsed_s=time.monotonic() - t0,
                 )
-                pred_input["output_format"] = inp.output_format
-                pred_input["image_input"] = [base_uri]
-                ledger_assets = [
-                    {
-                        "position": 1,
-                        "label": base_image.stem,
-                        "kind": "cast_base_composite",
-                        "source": str(base_image),
-                    }
-                ]
+            route_key = "cast_state_img2img"
+            img2img_spec = RESOLUTION_SPECS[route_key]
+            pred_input["aspect_ratio"] = aspect_override or img2img_spec.aspect_ratio
+            pred_input["resolution"] = (
+                resolution_override or img2img_spec.resolution or "1K"
+            )
+            pred_input["output_format"] = inp.output_format
+            pred_input["image_input"] = [base_uri]
+            ledger_assets = [
+                {
+                    "position": 1,
+                    "label": base_image.stem,
+                    "kind": "cast_base_composite",
+                    "source": str(base_image),
+                }
+            ]
         route = MODEL_ROUTES[route_key]
         spec = RESOLUTION_SPECS[route_key]
         request_headers = self._build_request_headers(
@@ -151,7 +231,7 @@ class CastImageHandler(BaseHandler):
         try:
             with generation_ledger(
                 input_assets=ledger_assets,
-                prompt_text=inp.prompt,
+                prompt_text=prompt,
                 output_asset_path=rel_output,
             ):
                 prediction, model_used = await self._run_model_chain(
@@ -198,7 +278,30 @@ class CastImageHandler(BaseHandler):
                 elapsed_s=time.monotonic() - t0,
             )
 
-        await self.download_output(output_url, output_path)
+        staging = output_path.with_name(f"{output_path.stem}.gen-staging{output_path.suffix}")
+        await self.download_output(output_url, staging)
+        blocked_after = refuse_overwrite(inp.output_dir, output_path)
+        if blocked_after:
+            with suppress(OSError):
+                staging.unlink()
+            if not output_path.is_file():
+                for _ in range(10):
+                    if output_path.is_file():
+                        break
+                    await asyncio.sleep(0.05)
+            logger.info(
+                "drop landed during generate — keeping operator still for %s (%s)",
+                inp.cast_id,
+                blocked_after,
+            )
+            return CastImageOutput(
+                success=True,
+                cast_id=inp.cast_id,
+                model_used=model_used,
+                image_path=output_path if output_path.is_file() else None,
+                elapsed_s=time.monotonic() - t0,
+            )
+        staging.replace(output_path)
         # PNG normalization is part of the output contract: silently keeping
         # non-PNG bytes behind a .png name made
         # downstream consumers (and checkpoint exists() skips) trust a
@@ -268,7 +371,27 @@ class CastImageHandler(BaseHandler):
                 if up_pred.get("status") == "succeeded":
                     up_url = self.extract_output_url(up_pred)
                     if up_url:
-                        await self.download_output(up_url, output_path)
+                        up_staging = output_path.with_name(
+                            f"{output_path.stem}.upscale-staging{output_path.suffix}"
+                        )
+                        await self.download_output(up_url, up_staging)
+                        blocked_upscale = refuse_overwrite(inp.output_dir, output_path)
+                        if blocked_upscale:
+                            with suppress(OSError):
+                                up_staging.unlink()
+                            logger.info(
+                                "drop landed during upscale — keeping operator still for %s (%s)",
+                                inp.cast_id,
+                                blocked_upscale,
+                            )
+                            return CastImageOutput(
+                                success=True,
+                                cast_id=inp.cast_id,
+                                model_used=model_used,
+                                image_path=output_path if output_path.is_file() else None,
+                                elapsed_s=time.monotonic() - t0,
+                            )
+                        up_staging.replace(output_path)
                         upscaled = True
                         multiplier, kind = _replicate_cost_shape(upscale_model, upscale_input)
                         self._track_replicate_cost(

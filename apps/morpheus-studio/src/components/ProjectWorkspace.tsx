@@ -5,14 +5,15 @@ import { DetailPanel } from './DetailPanel';
 import { AgentChat } from './AgentChat';
 import { PageLoader } from './PageLoader';
 import { TimelineBar } from './TimelineBar';
-import { WorkerOverlay } from './WorkerOverlay';
+import { ComicPageStrip } from './ComicPageStrip';
 import { MobileAgentChat } from './MobileAgentChat';
 import { MobileTimelineTray } from './MobileTimelineTray';
 import { MobileDetailView } from './MobileDetailView';
-import { workerStatusUnavailable } from './workerActivityState';
 import API from '../services/api';
 import { bridgeService } from '../services/bridge';
 import { showFullErrorToast } from '../lib/errorToast';
+import { showsComicPageStrip } from '../lib/projectScopes';
+import { stage1AuthorsScenes } from '../lib/projectTabs';
 import { projectDisplayName } from '../lib/projectDisplay';
 import type { ProjectStatus, TimelineFrame, WorkspaceSnapshot, WorkerStatus } from '../types';
 import type { WorkflowGate } from '../lib/pipelineDisplay';
@@ -24,6 +25,8 @@ const ACTIVE_REFRESH_INTERVAL_MS = 5000;
 const IDLE_REFRESH_INTERVAL_MS = 15000;
 const HIDDEN_REFRESH_INTERVAL_MS = 60000;
 const WORKSPACE_PROJECT_PAGE_LIMIT = 16;
+const WORKSPACE_ATTEMPT_TIMEOUT_MS = 75_000;
+const WORKSPACE_FALLBACK_TIMEOUT_MS = 8_000;
 
 /**
  * Derive the current polling action from project status and worker state.
@@ -40,6 +43,7 @@ function derivePollingAction(
 
   const REVIEW_SET = new Set<string>([
     'skeleton_review', 'entity_review', 'reference_review', 'script_review', 'timeline_review',
+    'video_review',
   ]);
   if (REVIEW_SET.has(projectStatus)) return 'review';
 
@@ -50,6 +54,7 @@ function derivePollingAction(
       case 'generating_script': return 'generating_script';
       case 'generating_frames': return 'generating_frames';
       case 'generating_video': return 'generating_video';
+      case 'generating_export': return 'generating_export';
     }
   }
 
@@ -69,6 +74,8 @@ const PROJECT_STATUSES: readonly ProjectStatus[] = [
   'generating_frames',
   'timeline_review',
   'generating_video',
+  'video_review',
+  'generating_export',
   'complete',
 ] as const;
 
@@ -78,6 +85,7 @@ const REVIEW_STATUSES = new Set<ProjectStatus>([
   'reference_review',
   'script_review',
   'timeline_review',
+  'video_review',
 ]);
 
 function isProjectNotFoundError(error: unknown): boolean {
@@ -106,18 +114,12 @@ export function ProjectWorkspace() {
   const { isMobile } = useWindowSize();
   const projectId = currentProject?.id ?? null;
   const projectStatus = currentProject?.status ?? null;
+  const projectScopes = currentProject?.projectScopes ?? null;
   const hasInFlightWorker = workers.some(
     (worker) => worker.status === 'queued' || worker.status === 'running' || worker.status === 'idle',
   );
   const hasErrorWorker = workers.some((worker) => worker.status === 'error');
-  const hasVisibleWorker = workers.some(
-    (worker) =>
-      worker.status === 'queued' ||
-      worker.status === 'running' ||
-      worker.status === 'idle' ||
-      worker.status === 'error',
-  );
-  const isGeneratingStatus = ['generating_assets', 'generating_references', 'generating_script', 'generating_frames', 'generating_video'].includes(
+  const isGeneratingStatus = ['generating_assets', 'generating_references', 'generating_script', 'generating_frames', 'generating_video', 'generating_export'].includes(
     projectStatus ?? '',
   );
   const isActiveGeneration =
@@ -165,33 +167,55 @@ export function ProjectWorkspace() {
       injectedCheckpointKeysRef.current.delete(`${projectId}:${previous}`);
     }
     const checkpointByStatus: Partial<Record<ProjectStatus, {
-      gate: Extract<WorkflowGate, 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline'>;
+      gate: Extract<WorkflowGate, 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video'>;
       content: string;
       actions: Array<'new_seed' | 'edit' | 'accept'>;
     }>> = {
       skeleton_review: {
         gate: 'skeleton',
-        content: 'Outline is ready. Review the scenes, present entities, dialogue excerpts, and scene flow on the Outline tab, request changes, or accept it to continue.',
+        // A trailer's stage 1 authors the world and stops -- the `cut` phase
+        // chooses its shots at stage 3 -- so there is no scene flow to review
+        // at this rung. Asking for one describes a pass the scope never runs.
+        content: stage1AuthorsScenes(projectScopes)
+          ? 'Your outline is ready. Take a look on the Outline tab — ask for changes here, or approve it to keep going.'
+          : 'Your world is ready. Check the cast, locations and props on the Outline tab — ask for changes here, or approve it to build the cut.',
         actions: ['new_seed', 'edit', 'accept'],
       },
 	      reference_review: {
 	        gate: 'references',
-	        content: 'Reference images are ready. Review cast, location, and prop images, request changes, or accept them to begin script authoring.',
+	        content: 'Your reference images are ready. Look them over — ask for changes here, or approve them and we will write the script.',
 	        actions: ['edit', 'accept'],
 	      },
 	      entity_review: {
 	        gate: 'entity_review',
-	        content: 'Entity review is ready. Open Cast, Locations, or Props, review the authored entities, upload any references you already have, then accept to generate the missing reference assets.',
+	        content: 'Open Cast, Locations or Props to see what your story needs. Drop in any images you already have, then approve and we will make the rest.',
 	        actions: ['edit', 'accept'],
 	      },
+      // A comic runs a different ladder from here down: `pages` replaced beats
+      // and frames for the scope, so phase 5 lays the issue out instead of
+      // rendering frame images and phase 6 draws pages instead of clips. The
+      // shared copy named passes it never runs -- a comic parked at Timeline
+      // Approval was told to "review the frame pass" of frames that do not
+      // exist. Same scope branch as skeleton_review above.
       script_review: {
         gate: 'script',
-        content: 'The script and beat details are ready. Review every scene, beat, and dialogue block, request changes, or accept the script to generate Story Atom frame prompts.',
+        content: showsComicPageStrip(projectScopes)
+          ? 'Your script is ready. Read through the scenes and dialogue — ask for changes here, or approve it and we will lay out the pages.'
+          : 'Your script is ready. Read through the scenes and dialogue — ask for changes here, or approve it and we will start on the frames.',
         actions: ['edit', 'accept'],
       },
       timeline_review: {
         gate: 'timeline',
-        content: 'Generated frames are ready. Review the frame pass, request changes, or accept it to begin video generation.',
+        content: showsComicPageStrip(projectScopes)
+          ? 'Your page layout is ready. Check the pages and panels — ask for changes here, or approve it and we will draw them.'
+          : 'Your frames are ready. Look through them — ask for changes here, or approve them and we will render the video.',
+        actions: ['edit', 'accept'],
+      },
+      video_review: {
+        gate: 'video',
+        content: showsComicPageStrip(projectScopes)
+          ? 'Your pages are drawn. Take a look on the Pages tab — ask for changes here, or approve them and we will package everything up.'
+          : 'Your video is rendered. Take a look on the Video tab — ask for changes here, or approve it and we will package everything up.',
         actions: ['edit', 'accept'],
       },
     };
@@ -213,7 +237,7 @@ export function ProjectWorkspace() {
         projectId,
       },
     });
-  }, [projectId, projectStatus, addMessage]);
+  }, [projectId, projectStatus, projectScopes, addMessage]);
 
   const refreshWorkspace = useCallback(async () => {
     if (!projectId) {
@@ -253,7 +277,6 @@ export function ProjectWorkspace() {
     // takes 30-45s on a cold Railway replica. The earlier 25s cap was
     // firing before the real response, so every retry timed out and the
     // project would never finish opening.
-    const ATTEMPT_TIMEOUT_MS = 75_000;
     const maxAttempts = isInitialLoadForProject ? 4 : 1;
     const controller = new AbortController();
     // A1 fix: register every refresh controller, not just initial-load ones,
@@ -280,29 +303,33 @@ export function ProjectWorkspace() {
         // the full ATTEMPT_TIMEOUT_MS and eventually fired `reject()` into
         // the void on an already-settled promise, leaking the timer + its
         // closure scope for every successful workspace load.
+        const requestController = new AbortController();
+        const abortRequest = () => requestController.abort();
+        controller.signal.addEventListener('abort', abortRequest, { once: true });
         let deadlineTimer: number | undefined;
         const attemptDeadline = new Promise<never>((_, reject) => {
           deadlineTimer = window.setTimeout(() => {
-            reject(new Error(`Workspace fetch timed out after ${ATTEMPT_TIMEOUT_MS / 1000}s`));
-          }, ATTEMPT_TIMEOUT_MS);
-          controller.signal.addEventListener('abort', () => {
-            if (deadlineTimer !== undefined) {
-              window.clearTimeout(deadlineTimer);
-              deadlineTimer = undefined;
-            }
-          }, { once: true });
+            reject(new Error(`Workspace fetch timed out after ${WORKSPACE_ATTEMPT_TIMEOUT_MS / 1000}s`));
+            // Promise.race alone leaves the losing fetch alive. Abort both
+            // requests so a timed-out hydrate cannot retain a connection or
+            // settle into a later project after the error UI is visible.
+            requestController.abort();
+          }, WORKSPACE_ATTEMPT_TIMEOUT_MS);
         });
         try {
-          const [snapshot, workerState] = await Promise.race([
-            Promise.all([
-              API.workspace.get(projectId),
-              API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error)),
-            ]),
+          const snapshot = await Promise.race([
+            API.workspace.get(projectId, requestController.signal),
             attemptDeadline,
           ]);
           if (controller.signal.aborted || !isStillTargetProject()) {
             return;
           }
+          // The workspace contract already carries the authoritative worker
+          // payload. A second /workers request duplicated the same Supabase
+          // reads and, worse, made the entire boot wait for a nonessential
+          // status poll after the workspace itself was ready. WebSocket and
+          // post-hydrate polling keep workers fresh from here.
+          const workerState = snapshot.workers || [];
           hydrateWorkspace({ ...snapshot, workers: workerState });
           lastLoadedProjectIdRef.current = projectId;
           setLoadState('ready');
@@ -316,17 +343,17 @@ export function ProjectWorkspace() {
           // 75s, so retrying it up to maxAttempts (4) times compounds to a
           // 5-minute worst case before the user ever sees an error -- this
           // is the "opening the studio often fails, takes 1-4 minutes"
-          // symptom. 502/503/504/"Failed to fetch" are genuinely cheap to
-          // retry (the server responds fast either way); a client-side
-          // timeout already cost the full budget once and retrying it
-          // blind doesn't make the backend any faster.
+          // symptom. 502/503/"Failed to fetch" are genuinely cheap to
+          // retry (the server responds fast either way). A gateway 504 is
+          // not: it is emitted only after the proxy consumed its own full
+          // server-side budget, so retrying it would recreate the same
+          // multi-minute failure as retrying the client deadline.
           const isRetryable =
             isInitialLoadForProject &&
             attempt < maxAttempts - 1 &&
             (message.includes('runtime may not be selected')
               || message.includes('502')
               || message.includes('503')
-              || message.includes('504')
               || message.includes('Failed to fetch'));
           if (!isRetryable) {
             break;
@@ -353,6 +380,7 @@ export function ProjectWorkspace() {
             window.clearTimeout(deadlineTimer);
             deadlineTimer = undefined;
           }
+          controller.signal.removeEventListener('abort', abortRequest);
         }
       }
 
@@ -361,6 +389,25 @@ export function ProjectWorkspace() {
       }
       console.error('Failed to hydrate workspace:', lastError);
 
+      // A failed first hydrate must release the full-screen loader before any
+      // best-effort reconciliation work. The bridge fallback is useful for
+      // status and 404 ownership checks, but it is a separate network request
+      // and must never hold the user's recoverable Retry surface hostage.
+      let initialErrorSurfaced = false;
+      if (
+        isInitialLoadForProject
+        && !isProjectNotFoundError(lastError)
+        && isStillTargetProject()
+      ) {
+        const message = showFullErrorToast('Could not open workspace', lastError, {
+          fallback: 'This project would not open. Refresh and try again.',
+          id: `workspace-open:${projectId}`,
+        });
+        setLoadState('error');
+        setLoadError(message);
+        initialErrorSurfaced = true;
+      }
+
       // Fallback: the runtime sidecar couldn't hydrate the full workspace
       // (commonly a cold-spawn or mid-phase Supabase hydrate stall), but
       // the bridge projects list is served straight from Supabase and still
@@ -368,8 +415,18 @@ export function ProjectWorkspace() {
       // fields so the Continue gate and progress bar don't stay frozen on
       // the last successful snapshot.
       let liveProjectFound = false;
+      const fallbackController = new AbortController();
+      const abortFallback = () => fallbackController.abort();
+      controller.signal.addEventListener('abort', abortFallback, { once: true });
+      const fallbackTimer = window.setTimeout(
+        () => fallbackController.abort(),
+        WORKSPACE_FALLBACK_TIMEOUT_MS,
+      );
       try {
-        const bridgeList = await bridgeService.listProjects({ limit: WORKSPACE_PROJECT_PAGE_LIMIT });
+        const bridgeList = await bridgeService.listProjects({
+          limit: WORKSPACE_PROJECT_PAGE_LIMIT,
+          signal: fallbackController.signal,
+        });
         if (!controller.signal.aborted && isStillTargetProject()) {
           const liveProject = bridgeList.items.find((item) => item.id === projectId);
           liveProjectFound = Boolean(liveProject);
@@ -384,6 +441,9 @@ export function ProjectWorkspace() {
         }
       } catch (fallbackError) {
         console.warn('Bridge projects fallback failed:', fallbackError);
+      } finally {
+        window.clearTimeout(fallbackTimer);
+        controller.signal.removeEventListener('abort', abortFallback);
       }
 
       if (
@@ -394,7 +454,7 @@ export function ProjectWorkspace() {
       ) {
         const message = showFullErrorToast(
           'Could not open workspace',
-          'This project is no longer available for the signed-in Supabase account. Returning to the project directory.',
+          'This project is not available on your account. Taking you back to your projects.',
           {
             id: `workspace-open:${projectId}`,
           },
@@ -418,9 +478,9 @@ export function ProjectWorkspace() {
         return;
       }
 
-      if (isInitialLoadForProject && isStillTargetProject()) {
+      if (isInitialLoadForProject && !initialErrorSurfaced && isStillTargetProject()) {
         const message = showFullErrorToast('Could not open workspace', lastError, {
-          fallback: 'The workspace failed to load. Check your session and try again.',
+          fallback: 'This project would not open. Refresh and try again.',
           id: `workspace-open:${projectId}`,
         });
         setLoadState('error');
@@ -440,7 +500,11 @@ export function ProjectWorkspace() {
         refreshInFlightRef.current = false;
         // Trailing-edge: if anyone requested a refresh while we were busy,
         // honour it now on a microtask so the store has committed first.
-        if (refreshPendingRef.current && isStillTargetProject()) {
+        if (
+          refreshPendingRef.current
+          && lastLoadedProjectIdRef.current === projectId
+          && isStillTargetProject()
+        ) {
           refreshPendingRef.current = false;
           queueMicrotask(() => {
             void refreshWorkspaceRef.current?.();
@@ -567,7 +631,11 @@ export function ProjectWorkspace() {
   }, [refreshIntervalMs]);
 
   useEffect(() => {
-    if (!projectId) {
+    // Polling is refresh-only. Starting it during the first hydrate means its
+    // ticks are coalesced as a pending refresh; after a timeout that pending
+    // call used to reset the error surface straight back to the loader.
+    // Initial load and explicit retry are owned by the effect above/button.
+    if (!projectId || loadState !== 'ready') {
       return;
     }
     let cancelledPoll = false;
@@ -593,7 +661,7 @@ export function ProjectWorkspace() {
         window.clearTimeout(timer);
       }
     };
-  }, [projectId]);
+  }, [projectId, loadState]);
 
   // Per-frame QC spinner: while workers are active, poll the structured
   // frame_qc_status events (emitted by the Phase 5 worker around each QC
@@ -643,20 +711,47 @@ export function ProjectWorkspace() {
       };
     }
     void tick(false);
-    const qcTimer = window.setInterval(() => void tick(false), 4000);
+    const qcTimer = window.setInterval(() => {
+      // Same visibility gate as the workspace poller above — a
+      // backgrounded tab during a long render was issuing a request
+      // every 4s for QC badges nobody is looking at.
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+        return;
+      }
+      void tick(false);
+    }, 4000);
     return () => {
       cancelledQc = true;
       window.clearInterval(qcTimer);
     };
   }, [projectId, hasInFlightWorker, updateFrameQcStatus]);
 
+  const leaveToProjectDirectory = () => {
+    // Cancel the open. Do not history.back() — that reopens whichever
+    // project is sitting under this one on the stack.
+    for (const controller of activeControllersRef.current) {
+      controller.abort();
+    }
+    activeControllersRef.current.clear();
+    refreshInFlightRef.current = false;
+    refreshPendingRef.current = false;
+    API.ws.disconnect();
+    selectProject(null);
+    setCurrentView('home');
+    if (bridgeService.isAvailable()) {
+      void bridgeService.returnToProjects().catch((error) => {
+        console.warn('Background returnToProjects failed (non-fatal):', error);
+      });
+    }
+  };
+
   if (!currentProject) {
     return (
       <div className="workspace-empty-state">
         <div className="workspace-empty-card glass-panel">
-          <span className="workspace-empty-kicker">No project selected</span>
-          <h2>Pick a production from the dashboard.</h2>
-          <p>The workspace opens once a project is active in the web runtime pipeline.</p>
+          <span className="workspace-empty-kicker">Nothing open</span>
+          <h2>Pick a project to get started.</h2>
+          <p>Choose one from your projects and it will open here.</p>
         </div>
       </div>
     );
@@ -668,7 +763,7 @@ export function ProjectWorkspace() {
         variant="error"
         kicker="Morpheus"
         title={`Couldn't open ${projectDisplayName(currentProject)}`}
-        message={loadError || 'The workspace failed to load. Check your session and try again.'}
+        message={loadError || 'This project would not open. Refresh and try again.'}
         onRetry={() => {
           lastLoadedProjectIdRef.current = null;
           for (const controller of activeControllersRef.current) {
@@ -679,6 +774,7 @@ export function ProjectWorkspace() {
           refreshPendingRef.current = false;
           void refreshWorkspace();
         }}
+        onBack={leaveToProjectDirectory}
       />
     );
   }
@@ -688,7 +784,29 @@ export function ProjectWorkspace() {
   const workspaceHydrateMessage =
     loadAttempt > 1
       ? `Still opening ${displayName}.`
-      : 'Preparing the latest boards, references, and timeline.';
+      : 'Getting your project ready.';
+  const showLegacyTakeover = Boolean(currentProject?.legacyTakeoverAvailable);
+  const startLegacyTakeover = async () => {
+    if (!currentProject?.id) return;
+    try {
+      await API.skeleton.generate(currentProject.id);
+      const snapshot = await API.workspace.get(currentProject.id);
+      hydrateWorkspace(snapshot);
+    } catch (error) {
+      showFullErrorToast('Could not start Story Atom takeover.', error);
+    }
+  };
+  const legacyTakeoverBanner = showLegacyTakeover ? (
+    <div className="legacy-takeover-banner" data-testid="legacy-takeover-banner" role="status">
+      <p>
+        This project is a sealed v5 snapshot — readable, not writable. Start a free Story Atom
+        outline to take it over. You will not be charged.
+      </p>
+      <button type="button" className="legacy-takeover-banner-action" onClick={() => void startLegacyTakeover()}>
+        Start free takeover
+      </button>
+    </div>
+  ) : null;
 
   // Hold the full-bleed brand splash until the first workspace snapshot
   // hydrates. Mounting DetailPanel/AgentChat/TimelineBar mid-hydrate showed
@@ -700,20 +818,29 @@ export function ProjectWorkspace() {
         kicker="Morpheus"
         title={`Opening ${displayName}`}
         message={workspaceHydrateMessage}
+        onBack={leaveToProjectDirectory}
       />
     );
   }
 
-  const showWorkers =
-    hasVisibleWorker || isGeneratingStatus;
-
-  // Mobile Layout
+  // Mobile Layout.
+  //
+  // WorkerOverlay used to float here whenever anything was running. It is an
+  // engineering panel — worker counts, artifact tallies, correlation ids,
+  // trace ids, a JSON event log with Grafana deep links — and on a phone it
+  // covered the work while repeating what the nav's progress button already
+  // says. Progress lives in one place now; the overlay stays a desktop
+  // diagnostic.
   if (isMobile) {
     return (
       <div className="project-workspace-mobile" data-testid="project-workspace-mobile">
+        {legacyTakeoverBanner}
         {mobileView === 'chat' ? <MobileAgentChat /> : <MobileDetailView />}
-        {isTimelineTrayOpen && <MobileTimelineTray />}
-        {showWorkers && <WorkerOverlay />}
+        {isTimelineTrayOpen && (
+          showsComicPageStrip(currentProject?.projectScopes)
+            ? <ComicPageStrip />
+            : <MobileTimelineTray />
+        )}
       </div>
     );
   }
@@ -721,12 +848,15 @@ export function ProjectWorkspace() {
   // Desktop Layout
   return (
     <div className="project-workspace-shell" data-testid="project-workspace-shell">
+      {legacyTakeoverBanner}
       <div className="project-workspace" data-testid="project-workspace">
         <div className="workspace-main">
           <DetailPanel />
           <AgentChat />
         </div>
-        <TimelineBar />
+        {/* A comic has no clips and no durations to lay out, so its timeline
+            is the page strip rather than the video one. */}
+        {showsComicPageStrip(currentProject?.projectScopes) ? <ComicPageStrip /> : <TimelineBar />}
       </div>
     </div>
   );

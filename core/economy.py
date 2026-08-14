@@ -33,7 +33,7 @@ SIGNUP_BONUS_CREDITS_ENV = "MORPHEUSWIRE_SIGNUP_BONUS_CREDITS"
 # bootstrap regardless of role. This is also what creates the wallet row: a
 # wallet is account state, not something a user has to earn a credit movement
 # to obtain.
-DEFAULT_SIGNUP_BONUS_CREDITS = 500.0
+DEFAULT_SIGNUP_BONUS_CREDITS = 75.0
 
 PAYG_OPEN_FEES: dict[str, float] = {
     "micro": 3.99,
@@ -42,34 +42,37 @@ PAYG_OPEN_FEES: dict[str, float] = {
     "heavy": 29.99,
 }
 
-# Credits RESERVED (not charged) when a project is created, every tier. This
-# is a startup hold: it proves the wallet can fund a start, and
-# release_project_open_reserve gives it back as soon as real usage begins
-# billing, so an abandoned project costs nothing.
+# Credits a wallet must HOLD to open a project. Nothing is debited, nothing is
+# reserved, nothing is given back — there is no ledger movement at creation at
+# all. It is a doorway check: have this much, and you may start.
 #
-# Deliberately expressed in credits, not derived from a retail USD figure.
-# It used to be $3.00 / $0.06 = 50 credits, which reserved more than a whole
-# 4-beat outline+graph run consumes and locked users out of their own wallet
-# (live: a 32-credit balance could not open a project OR clear a 44-credit
-# reference build). A reserve is a solvency check, not a price.
-PROJECT_OPEN_FEE_CREDITS_ENV = "MORPHEUSWIRE_PROJECT_OPEN_FEE_CREDITS"
-DEFAULT_PROJECT_OPEN_FEE_CREDITS = 5
+# This replaced a reserve (debit + hold row + later release). The reserve was
+# only ever a solvency proof, but it moved real credits to prove it, so it
+# needed a refund path, a hold row to find, an idempotent release, and a
+# settlement hook to trigger it — four moving parts and four ways to strand a
+# user's balance, all to answer a question a comparison answers. What the user
+# owes is their actual LLM and media usage, billed by the per-job hold/settle
+# path; opening a project is not a sale and no longer pretends to be one.
+PROJECT_OPEN_MIN_CREDITS_ENV = "MORPHEUSWIRE_PROJECT_OPEN_FEE_CREDITS"
+DEFAULT_PROJECT_OPEN_MIN_CREDITS = 5
+
+# Back-compat aliases: the old names are still imported by out-of-tree tooling.
+PROJECT_OPEN_FEE_CREDITS_ENV = PROJECT_OPEN_MIN_CREDITS_ENV
+DEFAULT_PROJECT_OPEN_FEE_CREDITS = DEFAULT_PROJECT_OPEN_MIN_CREDITS
 
 
-def project_open_fee_credits() -> float:
-    """Project-startup reserve in WHOLE credits."""
-    raw = os.getenv(PROJECT_OPEN_FEE_CREDITS_ENV)
+def project_open_minimum_credits() -> float:
+    """Balance a wallet must show to open a project, in WHOLE credits.
+
+    0 disables the check entirely.
+    """
+    raw = os.getenv(PROJECT_OPEN_MIN_CREDITS_ENV)
     if raw is None or not str(raw).strip():
-        return float(DEFAULT_PROJECT_OPEN_FEE_CREDITS)
+        return float(DEFAULT_PROJECT_OPEN_MIN_CREDITS)
     try:
         return float(max(0, math.ceil(float(raw) - 1e-9)))
     except (TypeError, ValueError):
-        return float(DEFAULT_PROJECT_OPEN_FEE_CREDITS)
-
-
-def project_open_fee_usd() -> float:
-    """Retail value of the startup reserve, for ledger/estimate display."""
-    return project_open_fee_credits() * USD_PER_CREDIT_PAYG
+        return float(DEFAULT_PROJECT_OPEN_MIN_CREDITS)
 
 # Per-tier markup used when the DB tier row is unavailable. Mirrors the
 # financial model's ladder (core/financials.py TIER_MARKUPS) so runtime
@@ -165,6 +168,19 @@ def estimate_base_cost_for_phases(phases: Any, *, default: float = 0.50) -> floa
     return total if total > 0 else default
 
 
+# These jobs only assemble already-durable project artifacts. They make no
+# billable model or media-provider calls, so an unknown phase must not fall
+# through to the protective $0.50 estimate used for potentially paid work.
+NON_BILLABLE_PIPELINE_JOBS = frozenset({"export"})
+
+
+def job_preflight_cost_for_phases(job_name: str, phases: Any) -> tuple[float, int]:
+    """Return the base-cost estimate and credit floor for a queued job."""
+    if str(job_name or "").strip().lower() in NON_BILLABLE_PIPELINE_JOBS:
+        return 0.0, 0
+    return estimate_base_cost_for_phases(phases), min_hold_credits_for_phases(phases)
+
+
 def economy_enabled() -> bool:
     """Credit charging is ON by default — set the env var to false to opt out
     (local tooling, CI). Wallets hold on job spawn, settle on completion, and
@@ -220,6 +236,9 @@ class EconomyPreflightResult:
     hold_id: str | None
     balance_credits: float
     audit_only: bool
+    # The buffered/floored hold the preflight compares the balance against.
+    # Defaults to 0 so existing constructions stay valid.
+    required_hold_credits: float = 0.0
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -235,6 +254,11 @@ class EconomyPreflightResult:
             else 0,
             "hold_id": self.hold_id,
             "balance_credits": int(self.balance_credits),
+            # What the gate ACTUALLY compares the balance against: the estimate
+            # plus the buffer, floored by the per-phase minimum. Quoting the
+            # unbuffered estimate as the shortfall told a blocked user to top up
+            # less than the gate requires, so the next attempt blocked again.
+            "required_hold_credits": int(self.required_hold_credits),
             "audit_only": self.audit_only,
         }
 
@@ -242,7 +266,7 @@ class EconomyPreflightResult:
 async def resolve_user_tier(user_id: str) -> tuple[str, float]:
     """Resolve the user's subscription tier and markup rate.
 
-    Returns (tier_id, markup_rate). Falls back to 'payg' with 75% markup.
+    Returns (tier_id, markup_rate). Falls back to the financial-model PAYG rate.
     """
     persistence = get_economy_persistence()
     if persistence is None:
@@ -253,8 +277,11 @@ async def resolve_user_tier(user_id: str) -> tuple[str, float]:
         tier_id = str(sub.get("tier_id") or "payg")
         tier = await persistence.get_subscription_tier(tier_id)
         if tier:
-            return tier_id, float(tier.get("api_markup_rate") or FALLBACK_MARKUP_RATES.get(tier_id, 0.75))
-        return tier_id, FALLBACK_MARKUP_RATES.get(tier_id, 0.75)
+            return tier_id, float(
+                tier.get("api_markup_rate")
+                or FALLBACK_MARKUP_RATES.get(tier_id, FALLBACK_MARKUP_RATES["payg"])
+            )
+        return tier_id, FALLBACK_MARKUP_RATES.get(tier_id, FALLBACK_MARKUP_RATES["payg"])
 
     return "payg", FALLBACK_MARKUP_RATES["payg"]
 
@@ -300,7 +327,7 @@ async def economy_preflight_gate(
             allowed=True,
             reason="economy_disabled",
             tier_id="payg",
-            markup_rate=0.75,
+            markup_rate=FALLBACK_MARKUP_RATES["payg"],
             estimated_cost_credits=0.0,
             hold_id=None,
             balance_credits=0.0,
@@ -314,7 +341,7 @@ async def economy_preflight_gate(
             allowed=True,
             reason="persistence_unavailable",
             tier_id="payg",
-            markup_rate=0.75,
+            markup_rate=FALLBACK_MARKUP_RATES["payg"],
             estimated_cost_credits=0.0,
             hold_id=None,
             balance_credits=0.0,
@@ -374,7 +401,7 @@ async def economy_preflight_gate(
             hold_id=None,
             balance_credits=balance,
             audit_only=False,
-        )
+            required_hold_credits=hold_amount,)
 
     hold_id: str | None = None
     if hold_amount > 0:
@@ -438,134 +465,76 @@ def project_open_reserve_ref(project_id: str) -> str:
     return f"{str(project_id or '').strip()}:project_open"
 
 
-async def charge_project_open_fee(user_id: str, project_id: str) -> dict[str, Any]:
-    """Reserve the flat project-open fee (~$3 = 50 CR) at project creation.
+async def require_project_open_balance(user_id: str, project_id: str) -> dict[str, Any]:
+    """Can this wallet open a project? A read, and nothing else.
 
-    This is a RESERVE, not a sale. It exists so a project cannot be opened
-    against a wallet that could never fund it -- the money a user actually
-    owes is their real LLM/media usage, billed per generation with markup by
-    the per-job hold/settle path. The reserve is therefore recorded as a hold
-    row alongside the debit and released by
-    :func:`release_project_open_reserve` once real spend starts settling, so
-    an abandoned project costs nothing.
+    Opening a project moves no credits. This compares the balance against
+    :func:`project_open_minimum_credits` and answers yes or no — there is no
+    debit, no hold row, no refund path and nothing to release later, so there
+    is no state to strand if creation fails, if the process dies midway, or if
+    the user never returns to the project.
+
+    What the user owes is their real LLM and media usage, billed from canonical
+    job cost by the per-job hold/settle path. This gate only stops a start that
+    could never be funded.
 
     Returns {"allowed", "charged", "reason", "credits", "balance_credits",
-    "tier_id"}. Follows the same enabled/audit semantics as the preflight
-    gate: disabled or persistence-less environments allow without charging;
-    audit mode logs a would-be block; enforcing mode returns allowed=False
-    on insufficient balance (caller raises 402).
+    "tier_id"}. ``charged`` is always False and is kept so existing callers and
+    the 402 payload shape keep working; ``credits`` is the REQUIRED balance,
+    not an amount taken. Disabled or persistence-less environments allow;
+    audit mode logs a would-be block but allows; enforcing mode returns
+    allowed=False on insufficient balance (caller raises 402).
     """
-    fee = project_open_fee_credits()
+    required = project_open_minimum_credits()
 
-    def _result(*, allowed: bool, charged: bool, reason: str,
+    def _result(*, allowed: bool, reason: str,
                 balance: float = 0.0, tier_id: str = "payg") -> dict[str, Any]:
         return {
             "allowed": allowed,
-            "charged": charged,
+            # Nothing is ever charged to open a project. Kept for payload shape.
+            "charged": False,
             "reason": reason,
-            "credits": fee,
+            "credits": required,
+            "required_credits": required,
             "balance_credits": round(balance, 4),
             "tier_id": tier_id,
         }
 
-    if fee <= 0 or not economy_enabled():
-        return _result(allowed=True, charged=False, reason="economy_disabled")
+    if required <= 0 or not economy_enabled():
+        return _result(allowed=True, reason="economy_disabled")
     persistence = get_economy_persistence()
     if persistence is None:
-        return _result(allowed=True, charged=False, reason="persistence_unavailable")
+        return _result(allowed=True, reason="persistence_unavailable")
 
     audit_only = economy_audit_mode()
     tier_id, _markup = await resolve_user_tier(user_id)
     wallet = await persistence.get_wallet(user_id)
     balance = float(wallet.get("balance_credits") or 0) if wallet else 0.0
 
-    if balance < fee:
+    if balance < required:
         logger.warning(
-            "project_open_fee_blocked user=%s project=%s balance=%.4f fee=%.4f audit=%s",
-            user_id, project_id, balance, fee, audit_only,
+            "project_open_balance_blocked user=%s project=%s balance=%.4f required=%.4f audit=%s",
+            user_id, project_id, balance, required, audit_only,
         )
         if audit_only:
-            return _result(allowed=True, charged=False,
-                           reason="audit:insufficient_credits",
+            return _result(allowed=True, reason="audit:insufficient_credits",
                            balance=balance, tier_id=tier_id)
-        return _result(allowed=False, charged=False, reason="insufficient_credits",
+        return _result(allowed=False, reason="insufficient_credits",
                        balance=balance, tier_id=tier_id)
 
-    try:
-        await persistence.debit_credits(
-            user_id,
-            fee,
-            "project_open",
-            reference_id=project_id,
-            reference_kind="project",
-            tier_id=tier_id,
-            description=f"Reserved — {fee:.0f} credits held to open the project (refunds as usage is billed)",
-        )
-        # Record the reserve as a hold so it can be given back. Without this
-        # row the debit is indistinguishable from a sale and there is nothing
-        # for release_project_open_reserve to find.
-        try:
-            await persistence.create_hold(
-                user_id=user_id,
-                pipeline_job_id=project_open_reserve_ref(project_id),
-                hold_credits=fee,
-                estimated_cost_usd=project_open_fee_usd(),
-                tier_id=tier_id,
-                api_markup_rate=_markup,
-            )
-        except Exception as hold_exc:
-            # The debit already landed; a missing hold row means the reserve
-            # can't auto-release, so surface it rather than silently keeping
-            # the user's credits.
-            logger.warning(
-                "project_open_reserve_hold_missing user=%s project=%s err=%s",
-                user_id, project_id, hold_exc,
-            )
-    except Exception as exc:
-        logger.warning(
-            "project_open_fee_debit_failed user=%s project=%s err=%s",
-            user_id, project_id, exc,
-        )
-        if audit_only:
-            return _result(allowed=True, charged=False, reason="audit:debit_failed",
-                           balance=balance, tier_id=tier_id)
-        return _result(allowed=False, charged=False, reason="debit_failed",
-                       balance=balance, tier_id=tier_id)
-
-    return _result(allowed=True, charged=True, reason="charged",
-                   balance=balance - fee, tier_id=tier_id)
-
-
-async def refund_project_open_fee(user_id: str, project_id: str, credits: float) -> None:
-    """Return the open fee when project scaffolding fails after the debit."""
-    if credits <= 0:
-        return
-    persistence = get_economy_persistence()
-    if persistence is None:
-        return
-    try:
-        await persistence.credit_credits(
-            user_id,
-            credits,
-            "refund",
-            reference_id=project_id,
-            reference_kind="project",
-            description=f"Refund — new project fee returned ({credits:.0f} credits, creation failed)",
-        )
-    except Exception as exc:
-        logger.warning(
-            "project_open_fee_refund_failed user=%s project=%s err=%s",
-            user_id, project_id, exc,
-        )
+    # Balance untouched: the same number goes back out that came in.
+    return _result(allowed=True, reason="balance_sufficient",
+                   balance=balance, tier_id=tier_id)
 
 
 async def release_project_open_reserve(project_id: str) -> dict[str, Any] | None:
     """Give back a project's open reserve. Idempotent.
 
-    Called once the project's first real job settles: at that point usage is
-    being billed on its own merits, so the reserve has done its job (proving
-    the wallet could fund a start) and holding it any longer would double-charge
-    the user for opening a project they are now paying to run.
+    LEGACY DRAIN. Opening a project no longer reserves anything — see
+    :func:`require_project_open_balance` — so no new reserve can be created.
+    This stays wired into settlement because projects opened before that change
+    still hold real credits, and deleting the release would strand them at
+    'held' forever. It no-ops for every project created since.
 
     Returns None when there is nothing held -- no reserve, already released,
     or the economy is off.
@@ -662,6 +631,15 @@ async def grant_signup_bonus(user_id: str) -> dict[str, Any] | None:
     grant, so until an account receives it, it has no wallet at all and cannot
     be seen or credited from the admin console.
     """
+    persistence = get_economy_persistence()
+    try:
+        if persistence is not None and await _already_granted(
+            persistence, user_id, "trial_grant"
+        ):
+            return None
+    except Exception as exc:
+        logger.warning("grant_signup_bonus_failed user=%s err=%s", user_id, exc)
+        return None
     credits = signup_bonus_credits()
     granted = await _grant_once(
         user_id,
@@ -683,6 +661,15 @@ async def grant_trial_credits(user_id: str) -> dict[str, Any] | None:
     ADDS the credits, so a returning trial user was topped up on every single
     sign-in.
     """
+    persistence = get_economy_persistence()
+    try:
+        if persistence is not None and await _already_granted(
+            persistence, user_id, "signup_bonus"
+        ):
+            return None
+    except Exception as exc:
+        logger.warning("grant_trial_grant_failed user=%s err=%s", user_id, exc)
+        return None
     credits = default_trial_credits()
     return await _grant_once(
         user_id,

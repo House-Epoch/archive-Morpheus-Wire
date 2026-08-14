@@ -8,6 +8,7 @@
           "order": 1,
           "tension": {"emotional": "curious", "pace": "steady"},
           "time_of_day": "dusk",
+          "atmosphere": "Rain against the window; distant harbor horns; a neighbor's radio drifts through the wall.",
           "location_id": "loc_1",
           "events": [
             {
@@ -57,6 +58,7 @@
           "order": 1,
           "tension": {"emotional": "anticipatory", "pace": "deliberate"},
           "time_of_day": "dusk",
+          "atmosphere": "Gulls wheel over the channel; fog rolls under the pier; weak pier lights flicker above the waterline.",
           "location_id": "loc_1",
           "events": [
             {

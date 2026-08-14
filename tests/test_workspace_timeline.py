@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 
 from web import workspace_api, workspace_timeline
+from pipeline.storyatom.production_state import empty_state, save_production_state
+from web.workspace_sockets import surface_for_project
 
 
 def _touch(path):
@@ -152,6 +154,80 @@ def test_build_timeline_frames_uses_graph_prompts_and_storage_paths(tmp_path):
     assert frames[0]["videoPath"] == "video/clips/f_001.webm"
 
 
+def test_declared_missing_frame_renders_pending_without_broken_media_url(tmp_path):
+    manifest = {
+        "frames": [
+            {
+                "frameId": "f_missing",
+                "sequenceIndex": 1,
+                "generatedImagePath": "frames/composed/f_missing_gen.png",
+            }
+        ]
+    }
+
+    frames = workspace_timeline._build_timeline_frames(tmp_path, manifest)
+
+    assert frames[0]["status"] == "pending"
+    assert frames[0]["imageUrl"] is None
+    assert frames[0]["thumbnailUrl"] is None
+    assert frames[0]["imagePath"] == "frames/composed/f_missing_gen.png"
+
+
+def test_story_atom_production_path_populates_the_frame_and_video_urls(tmp_path):
+    _write_json(
+        tmp_path / "story_atom/sw/graph/project_graph.json",
+        {
+            "schema": "storyatom.graph/v1.5",
+            "nodes": [
+                {
+                    "cid": "frame_scene_0001_0001",
+                    "fields": {"delivery_order": 1, "composition": "shore at dawn"},
+                },
+                {
+                    "cid": "image_frame_scene_0001_0001",
+                    "fields": {"of": "frame_scene_0001_0001", "prompt": "shore at dawn"},
+                },
+                {
+                    "cid": "video_frame_scene_0001_0001",
+                    "fields": {"of": "frame_scene_0001_0001", "prompt": "slow push"},
+                },
+            ],
+        },
+    )
+    image_rel = "frames/composed/translated_frame_scene_0001_0001_gen.png"
+    video_rel = "video/clips/translated_frame_scene_0001_0001.mp4"
+    _touch(tmp_path / image_rel)
+    _touch(tmp_path / video_rel)
+    state = empty_state()
+    state["artifacts"] = {
+        "frame_scene_0001_0001": {
+            "kind": "image",
+            "status": "complete",
+            "image_artifact_id": image_rel,
+        },
+        "video_frame_scene_0001_0001": {
+            "kind": "video",
+            "status": "complete",
+            "video_artifact_id": video_rel,
+        },
+    }
+    save_production_state(tmp_path, state)
+
+    media_surface = surface_for_project(tmp_path, "media")
+    frames = workspace_timeline._build_timeline_frames(
+        tmp_path,
+        {},
+        media_surface=media_surface,
+        script_surface=surface_for_project(tmp_path, "script"),
+    )
+
+    assert len(frames) == 1
+    assert frames[0]["status"] == "complete"
+    assert image_rel in frames[0]["imageUrl"]
+    assert frames[0]["imagePath"] == image_rel
+    assert video_rel in frames[0]["videoUrl"]
+
+
 def test_build_storyboard_frames_projects_timeline_status_and_shot_type(tmp_path):
     _touch(tmp_path / "frames/composed/f_001.png")
     manifest = {
@@ -183,6 +259,10 @@ def test_build_storyboard_frames_projects_timeline_status_and_shot_type(tmp_path
         "propIds": [],
         "dialogueIds": [],
         "shotType": "Frame",
+        # The authored Story Atom node travels with the storyboard record,
+        # because the Frames tab renders these and not the timeline ones. This
+        # manifest has no Story Atom graph behind it, so it arrives empty.
+        "storyAtom": {},
         "imageUrl": storyboard[0]["imageUrl"],
         "thumbnailUrl": storyboard[0]["thumbnailUrl"],
         "status": "approved",
@@ -233,3 +313,220 @@ def test_authored_frames_group_by_semantic_beat_and_persist_one_hero(tmp_path):
             "ready": True,
         }
     ]
+
+
+def test_comic_page_thumbnails_are_portrait_not_the_frame_tile_shape(tmp_path):
+    """A page is drawn 3:4; the 16:9 timeline-tile default would crop it.
+
+    project_thumbnail_url defaults to 200x113 `cover` -- the frame-tile policy.
+    Applied to a comic page that is exactly the wrong aspect, so every page in
+    the strip would be a letterboxed middle band of the real drawing.
+    """
+    # The projection reads the legacy mirror the v5 dual-write produces
+    # (persistence/graph_snapshots.py), which is where `pages` reaches Studio.
+    _write_json(
+        tmp_path / "graph/narrative_graph.json",
+        {
+            "schema_version": 5,
+            "project": {
+                "project_id": tmp_path.name,
+                "scope": "comic",
+                "pipeline_engine": "ensemble_v0_2_1",
+            },
+            "pages": [
+                {
+                    "page_id": "page_001",
+                    "scene_id": "scene_001",
+                    "number": 1,
+                    "beat_ids": ["beat_1"],
+                    "frame_ids": ["frame_1"],
+                    "media_artifact_id": "comic/pages/page_001.png",
+                    "render_status": "complete",
+                }
+            ],
+        },
+    )
+    (tmp_path / "comic/pages").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "comic/pages/page_001.png").write_bytes(b"png")
+
+    pages = workspace_timeline._build_comic_pages(tmp_path)
+
+    assert len(pages) == 1
+    thumb = pages[0]["thumbnailUrl"]
+    assert "w=240" in thumb and "h=320" in thumb, thumb
+    # The frame-tile default must not survive here.
+    assert "w=200" not in thumb and "h=113" not in thumb, thumb
+    # The full-size page still points at the real file (plus its cache-buster).
+    assert "/file/comic/pages/page_001.png" in pages[0]["imageUrl"]
+
+
+def test_comic_page_panel_count_falls_back_to_its_beats(tmp_path):
+    """A beats-authored page reports the panels it is actually drawn from.
+
+    `page_panel_frame_ids` -- the single definition of what a page renders and
+    what the pages spend plan prices -- falls back to the page's beats'
+    timeline-curated frames when `frame_ids` is empty. The read model emitted
+    the raw `frame_ids` field instead, so such a page reached the studio with
+    `frameIds: []` and its card read "0 panels" under a page that had just been
+    drawn from three of them.
+    """
+    _write_json(
+        tmp_path / "graph/narrative_graph.json",
+        {
+            "schema_version": 5,
+            "project": {
+                "project_id": tmp_path.name,
+                "scope": "comic",
+                "pipeline_engine": "ensemble_v0_2_1",
+            },
+            "beats": [
+                {
+                    "beat_id": "beat_1",
+                    "frame_ids": ["frame_a", "frame_b"],
+                    "timeline_slot": {"frames": [{"frame_id": "frame_a"}, {"frame_id": "frame_b"}]},
+                },
+                {
+                    "beat_id": "beat_2",
+                    "frame_ids": ["frame_c"],
+                    "timeline_slot": {"frames": [{"frame_id": "frame_c"}]},
+                },
+            ],
+            "pages": [
+                {
+                    "page_id": "page_001",
+                    "scene_id": "scene_001",
+                    "number": 1,
+                    "beat_ids": ["beat_1", "beat_2"],
+                    # No authored frame_ids: the panels come from the beats.
+                    "frame_ids": [],
+                    "media_artifact_id": "comic/pages/page_001.png",
+                    "render_status": "complete",
+                }
+            ],
+        },
+    )
+    (tmp_path / "comic/pages").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "comic/pages/page_001.png").write_bytes(b"png")
+
+    pages = workspace_timeline._build_comic_pages(tmp_path)
+
+    assert [page["frameIds"] for page in pages] == [["frame_a", "frame_b", "frame_c"]]
+
+
+def test_comic_page_authored_panels_still_win(tmp_path):
+    # The fallback must stay a fallback: an authored panel list is the page's
+    # own composition and must not be widened by its beats.
+    _write_json(
+        tmp_path / "graph/narrative_graph.json",
+        {
+            "schema_version": 5,
+            "project": {
+                "project_id": tmp_path.name,
+                "scope": "comic",
+                "pipeline_engine": "ensemble_v0_2_1",
+            },
+            "beats": [
+                {
+                    "beat_id": "beat_1",
+                    "frame_ids": ["frame_a", "frame_b"],
+                    "timeline_slot": {"frames": [{"frame_id": "frame_a"}, {"frame_id": "frame_b"}]},
+                }
+            ],
+            "pages": [
+                {
+                    "page_id": "page_001",
+                    "scene_id": "scene_001",
+                    "number": 1,
+                    "beat_ids": ["beat_1"],
+                    "frame_ids": ["frame_b"],
+                    "media_artifact_id": "comic/pages/page_001.png",
+                    "render_status": "complete",
+                }
+            ],
+        },
+    )
+    (tmp_path / "comic/pages").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "comic/pages/page_001.png").write_bytes(b"png")
+
+    pages = workspace_timeline._build_comic_pages(tmp_path)
+
+    assert [page["frameIds"] for page in pages] == [["frame_b"]]
+
+
+def test_story_atom_socket_page_includes_its_native_panels(tmp_path):
+    sandbox = tmp_path / "story_atom" / "sw_test" / "graph"
+    _write_json(
+        sandbox / "project_graph.json",
+        {
+            "schema": "storyatom.graph/v1.5",
+            "nodes": [
+                {"cid": "page_0001", "fields": {"number": 1}},
+                {
+                    "cid": "panel_page_0001_0001",
+                    "fields": {
+                        "page_id": "page_0001",
+                        "beat_id": "beat_0001",
+                        "delivery_order": 1,
+                    },
+                },
+                {
+                    "cid": "panel_page_0001_0002",
+                    "fields": {
+                        "page_id": "page_0001",
+                        "beat_id": "beat_0001",
+                        "delivery_order": 2,
+                    },
+                },
+            ],
+        },
+    )
+    state = empty_state()
+    state["artifacts"]["page_0001"] = {
+        "kind": "comic_page",
+        "status": "complete",
+        "image_artifact_id": "comic/pages/page_0001.png",
+    }
+    save_production_state(tmp_path, state)
+
+    pages = workspace_timeline._build_comic_pages(
+        tmp_path,
+        media_surface={
+            "ready": True,
+            "values": {"media.pages": [{"id": "page_0001", "number": 1}]},
+        },
+    )
+
+    assert pages[0]["frameIds"] == [
+        "panel_page_0001_0001",
+        "panel_page_0001_0002",
+    ]
+    assert pages[0]["beatIds"] == ["beat_0001"]
+
+
+def test_comic_pages_fall_back_to_durable_production_when_graph_is_unreadable(tmp_path):
+    """Paid page images remain visible on a cold replica without sockets."""
+    state = empty_state()
+    state["artifacts"] = {
+        "page_010": {
+            "kind": "comic_page",
+            "status": "complete",
+            "image_artifact_id": "comic/pages/page_010.png",
+        },
+        "page_002": {
+            "kind": "comic_page",
+            "status": "complete",
+            "image_artifact_id": "comic/pages/page_002.png",
+        },
+    }
+    save_production_state(tmp_path, state)
+
+    pages = workspace_timeline._build_comic_pages(
+        tmp_path,
+        media_surface={"ready": False, "values": {}},
+    )
+
+    assert [page["id"] for page in pages] == ["page_002", "page_010"]
+    assert [page["number"] for page in pages] == [2, 10]
+    assert pages[0]["imageUrl"].endswith("/file/comic/pages/page_002.png")
+    assert "w=240" in pages[0]["thumbnailUrl"]
+    assert "h=320" in pages[0]["thumbnailUrl"]

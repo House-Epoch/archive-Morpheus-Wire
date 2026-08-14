@@ -1,3 +1,3 @@
 {style_token_qualities} Compose a single comic page. Input: {n} frames from beats {beat_ids} in story order, plus cast references. Panel count and layout: {compositor_layout}. Reading order left-right, top-bottom.
-Dialogue as lettered balloons: {speaker -> line}. Onomatopoeia where resolving actions imply impact/sound.
+Dialogue as lettered balloons: {speaker -> line}. The panel number and the speaker name before each colon are directions telling you where the balloon goes and whose mouth it points at — they are not part of what is said. Letter only the words after the colon. Never write a character's name inside a balloon or caption, and never begin a line with it. Onomatopoeia where resolving actions imply impact/sound.
 Consistent character appearance with references across all panels. No annotation text in output.

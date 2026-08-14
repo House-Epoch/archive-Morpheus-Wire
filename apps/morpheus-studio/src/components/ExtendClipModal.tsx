@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { extendClip } from '../services/mediaTools';
+import { useOverlayLock } from '../hooks/useOverlayLock';
 
 
 interface Props {
@@ -16,6 +17,8 @@ interface Props {
 
 
 export function ExtendClipModal({ projectId, frameId, onSuccess, onClose }: Props) {
+  useOverlayLock('extend-clip', true);
+
   const [seconds, setSeconds] = useState(3);
   const [prompt, setPrompt] = useState('');
   const [busy, setBusy] = useState(false);

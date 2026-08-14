@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 from dataclasses import asdict
 from pathlib import Path
@@ -21,6 +22,8 @@ from typing import Any
 from pipeline.project_runtime_config import read_onboarding_config
 from pipeline.storyatom.adapter import storyatom_project_id
 
+logger = logging.getLogger(__name__)
+
 
 def usage_path(project_dir: Path | str, *, project_id: str | None = None) -> Path:
     root = Path(project_dir).resolve()
@@ -28,15 +31,258 @@ def usage_path(project_dir: Path | str, *, project_id: str | None = None) -> Pat
     return root / "story_atom" / pid / "usage.json"
 
 
-def load_usage(project_dir: Path | str, *, project_id: str | None = None) -> dict[str, Any] | None:
+# xAI's authoritative per-request charge is denominated in USD ticks:
+# 10,000,000,000 ticks = $1.00. It already accounts for discounts, cached
+# tokens and server-side tools, which is why it beats any rate-card estimate.
+TICKS_PER_USD = 10_000_000_000.0
+
+
+def _agent_usage_rows(sandbox_dir: Path) -> list[dict[str, Any]]:
+    """Per-agent usage rows, mapped onto the aggregate's call shape.
+
+    Story Atom writes one ``agents/<wave>/<agent>/main.usage.json`` per call
+    carrying the provider's exact charge, and separately writes an aggregate
+    ``usage.json``. When a run ends without that aggregate being rolled up, the
+    aggregate is present but empty -- and because billing reads the aggregate,
+    a run with real provider charges settles at zero and the spend is absorbed.
+    Observed live: 36 calls, 676,600 tokens, $0.53 of xAI charges, 0 credits
+    billed. These files are the same data before the rollup, so they are the
+    honest fallback.
+    """
+    agents_root = sandbox_dir / "agents"
+    if not agents_root.is_dir():
+        return []
+
+    rows: list[dict[str, Any]] = []
+    for path in sorted(agents_root.rglob("*.usage.json")):
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        raw = payload.get("raw") if isinstance(payload.get("raw"), dict) else {}
+        prompt_details = raw.get("prompt_tokens_details") or {}
+        completion_details = raw.get("completion_tokens_details") or {}
+
+        input_tokens = int(payload.get("input_tokens") or raw.get("prompt_tokens") or 0)
+        output_tokens = int(payload.get("output_tokens") or raw.get("completion_tokens") or 0)
+
+        row: dict[str, Any] = {
+            "role": str(payload.get("agent") or path.parent.name),
+            "wave": str(payload.get("wave") or ""),
+            "provider": str(payload.get("provider") or ""),
+            "model": str(payload.get("model") or payload.get("tier") or ""),
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "total_tokens": int(raw.get("total_tokens") or (input_tokens + output_tokens)),
+            "reasoning_tokens": int(
+                completion_details.get("reasoning_tokens") or 0
+                if isinstance(completion_details, dict)
+                else 0
+            ),
+            "cached_input_tokens": int(
+                prompt_details.get("cached_tokens") or 0
+                if isinstance(prompt_details, dict)
+                else 0
+            ),
+            "target": str(payload.get("target") or ""),
+            "prefix_hash": str(payload.get("prefix_hash") or ""),
+        }
+
+        for key in ("response_id", "request_id", "id"):
+            value = payload.get(key) or raw.get(key)
+            if value:
+                row[key] = str(value)
+
+        ticks = raw.get("cost_in_usd_ticks")
+        if ticks is not None:
+            try:
+                clean_ticks = max(0, int(ticks))
+                row["provider_cost_ticks"] = clean_ticks
+                row["provider_reported_cost_usd"] = clean_ticks / TICKS_PER_USD
+            except (TypeError, ValueError):
+                pass
+        rows.append(row)
+    return rows
+
+
+def _usage_from_agent_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Aggregate reconstructed rows into the storyatom.usage payload shape."""
+    costs: list[float] = []
+    for row in rows:
+        value = row.get("provider_reported_cost_usd")
+        if value is None:
+            value = row.get("total_cost_usd")
+        try:
+            costs.append(max(0.0, float(value)))
+        except (TypeError, ValueError):
+            continue
+    total_usd = sum(costs)
+    return {
+        "format": "storyatom.usage/v4",
+        "source": "agent_usage_rollup",
+        "calls": rows,
+        "totals": {
+            "calls": len(rows),
+            "input_tokens": sum(int(row.get("input_tokens") or 0) for row in rows),
+            "output_tokens": sum(int(row.get("output_tokens") or 0) for row in rows),
+            "total_tokens": sum(int(row.get("total_tokens") or 0) for row in rows),
+            "total_cost_usd": round(total_usd, 10),
+            "invoice_total_usd": round(total_usd, 10),
+            "invoice_line_count": len(costs),
+            "currency": "USD",
+        },
+    }
+
+
+def _usage_call_fingerprint(raw: dict[str, Any]) -> str:
+    """Representation-independent fingerprint for one provider call.
+
+    Aggregate and per-agent records describe the same request with different
+    cost fields. Cost is excluded so provider ticks can enrich the rate-card
+    row without manufacturing a second billable call.
+    """
+    request_meta = (
+        raw.get("request_meta")
+        if isinstance(raw.get("request_meta"), dict)
+        else {}
+    )
+    provider = str(raw.get("provider") or "").strip().lower()
+    model = str(raw.get("model") or raw.get("tier") or "").strip().lower()
+    if "/" in model:
+        model_provider, _, model_name = model.partition("/")
+        provider = provider or model_provider.strip().lower()
+        model = model_name.strip().lower() or model
+    fields = {
+        "role": str(raw.get("role") or raw.get("agent") or "").strip().lower(),
+        "wave": str(raw.get("wave") or request_meta.get("wave") or "").strip(),
+        "provider": provider,
+        "model": model,
+        "input_tokens": int(
+            raw.get("input_tokens") or raw.get("prompt_tokens") or 0
+        ),
+        "output_tokens": int(
+            raw.get("output_tokens") or raw.get("completion_tokens") or 0
+        ),
+        "target": str(
+            raw.get("target") or request_meta.get("target") or ""
+        ).strip(),
+        "prefix_hash": str(
+            raw.get("prefix_hash") or request_meta.get("prefix_hash") or ""
+        ).strip(),
+    }
+    encoded = json.dumps(fields, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _reconcile_usage_calls(
+    aggregate_calls: list[dict[str, Any]],
+    agent_rows: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], int]:
+    """Merge exact agent charges into aggregate calls and append unrolled calls."""
+    def _external_id(row: dict[str, Any]) -> str:
+        return str(
+            row.get("response_id") or row.get("request_id") or row.get("id") or ""
+        )
+
+    available = list(agent_rows)
+
+    merged: list[dict[str, Any]] = []
+    for aggregate in aggregate_calls:
+        aggregate_external = _external_id(aggregate)
+        match_index: int | None = None
+        if aggregate_external:
+            match_index = next(
+                (
+                    index
+                    for index, row in enumerate(available)
+                    if _external_id(row) == aggregate_external
+                ),
+                None,
+            )
+        if match_index is None:
+            fingerprint = _usage_call_fingerprint(aggregate)
+            match_index = next(
+                (
+                    index
+                    for index, row in enumerate(available)
+                    if _usage_call_fingerprint(row) == fingerprint
+                    and not (aggregate_external and _external_id(row))
+                ),
+                None,
+            )
+        agent = available.pop(match_index) if match_index is not None else None
+        if agent is None:
+            merged.append(dict(aggregate))
+            continue
+        combined = {**agent, **aggregate}
+        for key in (
+            "response_id",
+            "request_id",
+            "id",
+            "provider_cost_ticks",
+            "provider_reported_cost_usd",
+        ):
+            if agent.get(key) is not None:
+                combined[key] = agent[key]
+        merged.append(combined)
+
+    merged.extend(available)
+    return merged, len(available)
+
+
+def load_usage(
+    project_dir: Path | str,
+    *,
+    project_id: str | None = None,
+) -> dict[str, Any] | None:
     path = usage_path(project_dir, project_id=project_id)
-    if not path.is_file():
-        return None
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        return None
-    return payload if isinstance(payload, dict) else None
+    payload: dict[str, Any] | None = None
+    if path.is_file():
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            payload = loaded if isinstance(loaded, dict) else None
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            payload = None
+
+    totals = (
+        (payload or {}).get("totals")
+        if isinstance((payload or {}).get("totals"), dict)
+        else {}
+    )
+    aggregate_calls = (
+        [dict(row) for row in (payload or {}).get("calls", []) if isinstance(row, dict)]
+        if isinstance((payload or {}).get("calls"), list)
+        else []
+    )
+
+    # Always reconcile the aggregate with per-call files. A failed wave can
+    # leave a valid older aggregate in place while its new provider call exists
+    # only under agents/**.usage.json.
+    rows = _agent_usage_rows(path.parent)
+    if not rows:
+        return payload
+
+    merged_calls, unrolled = _reconcile_usage_calls(aggregate_calls, rows)
+    rebuilt = _usage_from_agent_rows(merged_calls)
+    if payload:
+        rebuilt = {**payload, **rebuilt}
+        rebuilt["format"] = str(payload.get("format") or rebuilt["format"])
+    rebuilt["source"] = (
+        "aggregate_plus_agent_usage" if aggregate_calls else "agent_usage_rollup"
+    )
+    if unrolled or not aggregate_calls:
+        logger.warning(
+            "storyatom_usage_reconciled_from_agent_rows sandbox=%s calls=%d "
+            "unrolled=%d cost_usd=%.6f (aggregate usage.json reported %d calls)",
+            path.parent,
+            len(merged_calls),
+            unrolled,
+            float(rebuilt["totals"]["total_cost_usd"]),
+            int(totals.get("calls") or 0),
+        )
+    return rebuilt
 
 
 def _safe_slug(value: str) -> str:
@@ -74,6 +320,7 @@ def call_to_agent_call(
     sequence: int,
     stage: str,
     index: int,
+    identity: str | None = None,
 ) -> Any:
     """Map one storyatom.usage/v3 call row to an ensemble :class:`AgentCall`."""
 
@@ -112,7 +359,19 @@ def call_to_agent_call(
         or raw.get("id")
         or f"storyatom-{stage}-{index:03d}"
     )
-    artifact = f"reports/agent_outputs/storyatom_{stage}_{sequence:03d}_{_safe_slug(raw_role)}.json"
+    # Native Story Atom stages run in short-lived processes whose local call
+    # sequence starts at one each time.  A sequence-only filename therefore
+    # lets a retry overwrite (or be mistaken for) an earlier attempt.  Bind
+    # the durable envelope to the provider-call identity so failed-attempt
+    # settlement can never match a new call to an old uploaded envelope.
+    artifact_identity = str(identity or response_id).strip()
+    identity_suffix = hashlib.sha256(artifact_identity.encode("utf-8")).hexdigest()[
+        :16
+    ]
+    artifact = (
+        f"reports/agent_outputs/storyatom_{stage}_{sequence:03d}_"
+        f"{_safe_slug(raw_role)}_{identity_suffix}.json"
+    )
     stack_material = {
         "engine": "storyatom",
         "stage": stage,
@@ -206,11 +465,58 @@ def _split_provider_model(raw: dict[str, Any]) -> tuple[str, str]:
     return (provider or "xai"), model
 
 
+def usage_call_identity(raw: dict[str, Any], index: int) -> str:
+    """Stable key base for one call; ``index`` preserves the public API."""
+    external = raw.get("response_id") or raw.get("request_id") or raw.get("id")
+    if external:
+        return str(external)
+    return f"storyatom:{_usage_call_fingerprint(raw)}"
+
+
+def _usage_call_identities_for_calls(calls: list[Any]) -> list[str]:
+    """Identity list that preserves duplicate-call multiplicity across ordering."""
+    occurrences: dict[str, int] = {}
+    identities: list[str] = []
+    for index, raw in enumerate(calls):
+        if not isinstance(raw, dict):
+            identities.append("")
+            continue
+        base = usage_call_identity(raw, index)
+        external = raw.get("response_id") or raw.get("request_id") or raw.get("id")
+        if external:
+            identities.append(base)
+            continue
+        occurrences[base] = occurrences.get(base, 0) + 1
+        identities.append(f"{base}:occurrence:{occurrences[base]}")
+    return identities
+
+
+def usage_call_identities(
+    project_dir: Path | str,
+    *,
+    project_id: str | None = None,
+) -> set[str]:
+    """Identity snapshot used to bill only calls made by this invocation.
+
+    ``usage.json`` is cumulative across Story Atom waves. A short-lived native
+    CLI process snapshots it before running, then harvests only the delta after
+    the vendor exits. This prevents stage 3 from billing stage 1 again without
+    needing local persistent state.
+    """
+    usage = load_usage(project_dir, project_id=project_id)
+    calls = usage.get("calls") if isinstance(usage, dict) else None
+    if not isinstance(calls, list):
+        return set()
+    return {identity for identity in _usage_call_identities_for_calls(calls) if identity}
+
+
 def _record_storyatom_billing_row(
     raw: dict[str, Any],
     *,
     identity: str,
     stage: str,
+    project_id: str | None = None,
+    output_asset_path: str | None = None,
 ) -> None:
     """Emit one morpheuswire_token_usage row for a harvested Story Atom call.
 
@@ -233,6 +539,30 @@ def _record_storyatom_billing_row(
     if not model:
         return
 
+    provider_ticks: int | None = None
+    for key in ("provider_cost_ticks", "cost_in_usd_ticks"):
+        if raw.get(key) is None:
+            continue
+        try:
+            provider_ticks = max(0, int(raw[key]))
+        except (TypeError, ValueError):
+            continue
+        break
+    provider_reported: float | None = None
+    if raw.get("provider_reported_cost_usd") is not None:
+        try:
+            provider_reported = max(0.0, float(raw["provider_reported_cost_usd"]))
+        except (TypeError, ValueError):
+            pass
+    if provider_reported is None and provider_ticks is not None:
+        provider_reported = provider_ticks / TICKS_PER_USD
+    estimated: float | None = None
+    if raw.get("total_cost_usd") is not None:
+        try:
+            estimated = max(0.0, float(raw["total_cost_usd"]))
+        except (TypeError, ValueError):
+            estimated = None
+
     def _int(key: str, *alts: str) -> int:
         for candidate in (key, *alts):
             try:
@@ -252,11 +582,21 @@ def _record_storyatom_billing_row(
             output_tokens=_int("output_tokens"),
             reasoning_tokens=_int("reasoning_tokens"),
             cached_input_tokens=_int("cache_hit_tokens", "cached_input_tokens"),
+            project_id=str(project_id or "").strip() or None,
             request_id=identity,
+            estimated_cost_usd=estimated,
+            provider_reported_cost_usd=provider_reported,
+            provider_cost_ticks=provider_ticks,
             metadata={
                 "source": "storyatom_harvest",
                 "stage": stage,
                 "role": str(raw.get("role") or ""),
+                # Failed-attempt settlement charges only provider calls whose
+                # outputs survived in durable Storage.  Story Atom's harvested
+                # call produces this content-free metrics envelope; without the
+                # path the durable-output matcher cannot connect the call to
+                # the uploaded artifact and refunds real provider spend.
+                "output_asset_path": str(output_asset_path or "").strip(),
             },
         )
     except Exception:  # noqa: BLE001 - never fail the pipeline on cost tracking
@@ -303,24 +643,26 @@ def harvest_storyatom_usage(
     seen = set(already_response_ids or ())
     calls_out: list[Any] = []
     raw_calls = usage.get("calls") if isinstance(usage.get("calls"), list) else []
+    identities = _usage_call_identities_for_calls(raw_calls)
     sequence = int(next_sequence)
     for index, raw in enumerate(raw_calls):
         if not isinstance(raw, dict):
             summary["skipped"] += 1
             continue
         # Stable identity for de-dupe across repeated stage 1/3/4 harvests.
-        identity = str(
-            raw.get("response_id")
-            or raw.get("request_id")
-            or raw.get("id")
-            or f"{raw.get('role')}|{raw.get('model')}|{raw.get('input_tokens')}|{raw.get('output_tokens')}|{raw.get('total_cost_usd')}|{index}"
-        )
+        identity = identities[index]
         if identity in seen:
             summary["skipped"] += 1
             continue
         seen.add(identity)
         sequence += 1
-        call = call_to_agent_call(raw, sequence=sequence, stage=stage, index=index)
+        call = call_to_agent_call(
+            raw,
+            sequence=sequence,
+            stage=stage,
+            index=index,
+            identity=identity,
+        )
         # Force response_id to identity so resume de-dupe works even when vendor
         # omits ids.
         call = AgentCall(**{**asdict(call), "response_id": identity})
@@ -329,7 +671,13 @@ def harvest_storyatom_usage(
         )
         calls_out.append(call)
         summary["harvested"] += 1
-        _record_storyatom_billing_row(raw, identity=identity, stage=stage)
+        _record_storyatom_billing_row(
+            raw,
+            identity=identity,
+            stage=stage,
+            project_id=root.name,
+            output_asset_path=call.output_artifact_path,
+        )
 
     # Copy usage snapshot into reports for testbed field inventory.
     reports = root / "reports"
@@ -405,6 +753,8 @@ __all__ = [
     "call_to_agent_call",
     "harvest_storyatom_usage",
     "load_usage",
+    "usage_call_identities",
+    "usage_call_identity",
     "usage_path",
     "write_agent_output_envelope",
 ]

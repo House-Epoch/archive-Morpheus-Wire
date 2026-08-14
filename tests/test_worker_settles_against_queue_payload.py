@@ -86,3 +86,12 @@ def test_settlement_failures_are_not_swallowed_at_debug():
     visible at the deployed log level."""
     assert "economy_settle_job_failed" in SOURCE
     assert "economy_release_hold_failed" in SOURCE
+    assert "economy_failed_job_settlement_failed" in SOURCE
+    assert "economy_supervisor_job_settlement_failed" in SOURCE
+
+
+def test_supervisor_exception_also_settles_the_queue_hold():
+    func = _function_node("_supervise_job")
+    segment = ast.get_source_segment(SOURCE, func) or ""
+
+    assert "await _settle_supervisor_failed_job_hold(job)" in segment

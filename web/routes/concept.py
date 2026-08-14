@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, File, UploadFile
+from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from core.visual_references import (
     IMAGE_SUFFIXES,
@@ -30,6 +30,11 @@ class ConceptRouteDependencies:
     log_exception: Callable[..., None]
     read_source_document_text: Callable[[Path], str]
     project_file_url: Callable[[str | Path | None], str | None]
+    # Starts a pipeline job (job_key, phase numbers). Used by the media-style
+    # route to run the restyle conversion as a worker job rather than holding
+    # the request open for minutes of provider calls. Optional so existing
+    # test harnesses that build these deps keep working.
+    spawn_pipeline_job: Callable[..., Awaitable[dict[str, Any]]] | None = None
 
 
 def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
@@ -38,6 +43,65 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
     @router.get("/api/projects/{project_id}/concept")
     async def get_project_concept(project_id: str) -> dict[str, Any]:
         return deps.creative_concept_payload(project_id)
+
+    @router.get("/api/projects/{project_id}/media-style")
+    async def get_project_media_style(project_id: str) -> dict[str, Any]:
+        """Current style, what a change would cost, and any branches held."""
+        from web.media_style_service import media_style_state
+
+        project_dir = deps.assert_project(project_id)
+        return media_style_state(project_dir)
+
+    @router.get("/api/projects/{project_id}/media-style/quote")
+    async def quote_project_media_style(project_id: str, style: str) -> dict[str, Any]:
+        from web.media_style_service import MediaStyleError, quote_style_change
+
+        project_dir = deps.assert_project(project_id)
+        try:
+            return quote_style_change(project_dir, style).to_json()
+        except MediaStyleError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/api/projects/{project_id}/media-style")
+    async def set_project_media_style(
+        project_id: str, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Apply a style change: archive, switch, and restore or restyle.
+
+        Returns the same shape as the quote plus what was done. When
+        ``needsRestyleJob`` comes back true the caller enqueues the
+        ``media_restyle`` operation — the conversion itself is a worker job, so
+        a long run is not held open on this request.
+        """
+        from web.media_style_service import MediaStyleError, apply_style_change
+
+        project_dir = deps.assert_project(project_id)
+        style = str(payload.get("mediaStyle") or payload.get("media_style") or "").strip()
+        try:
+            result = apply_style_change(project_dir, style)
+        except MediaStyleError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        rel_onboarding = Path("source_files/onboarding_config.json")
+        deps.mark_project_file_change(project_dir, rel_onboarding, source="ui_media_style")
+        await deps.sync_project_asset_if_needed(project_dir, rel_onboarding)
+
+        payload_out = result.to_json()
+        if result.needs_restyle_job and deps.spawn_pipeline_job is not None:
+            # Phase 6: the conversion ends in a clip re-render, and that is the
+            # phase clips belong to. The restyle itself asserts no gate fact
+            # (workers._GATELESS_OPERATIONS) precisely because it advances no
+            # phase — it re-draws what the project already had.
+            job = await deps.spawn_pipeline_job(
+                "media_restyle",
+                6,
+                display_name="Media Style Conversion",
+                running_message=(
+                    f"Converting {result.quote.image_count} image(s) to "
+                    f"{result.quote.media_style}, then re-rendering video"
+                ),
+            )
+            payload_out["job"] = job
+        return payload_out
 
     @router.post("/api/projects/{project_id}/concept/upload")
     async def upload_project_concept_file(
@@ -149,34 +213,50 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
                 onboarding["mediaStylePrefix"] = _STYLE_PREFIX_TABLE[style_slug]
             elif not onboarding.get("mediaStylePrefix"):
                 onboarding["mediaStylePrefix"] = _STYLE_PREFIX_TABLE.get("live_clear", "")
-        beat_count = payload.get("beatCount")
-        if beat_count is not None:
-            if beat_count in ("", None, "auto"):
-                onboarding["beatBudget"] = "auto"
-                onboarding["frameBudget"] = "auto"
-            else:
-                try:
-                    normalized_beats = max(1, int(beat_count))
-                except (TypeError, ValueError):
-                    normalized_beats = 1
-                onboarding["beatBudget"] = normalized_beats
-                onboarding["frameBudget"] = normalized_beats * 6
-            onboarding["framesPerBeat"] = 6
-        elif payload.get("frameCount") is not None:
-            # Compatibility for archived v1 clients: frameCount retains its
-            # original meaning while we expose a display-only derived beat cap.
-            frame_count = payload.get("frameCount")
-            if frame_count in ("", None, "auto"):
+        # Prefer explicit frameBudget (wizard produce target). beatCount /
+        # frameCount remain for older clients.
+        if payload.get("frameBudget") is not None:
+            frame_budget = payload.get("frameBudget")
+            if frame_budget in ("", None, "auto"):
                 onboarding["frameBudget"] = "auto"
                 onboarding["beatBudget"] = "auto"
             else:
                 try:
-                    normalized_frames = max(1, int(frame_count))
+                    normalized_frames = max(1, int(frame_budget))
                 except (TypeError, ValueError):
                     normalized_frames = 1
                 onboarding["frameBudget"] = normalized_frames
                 onboarding["beatBudget"] = (normalized_frames + 5) // 6
             onboarding["framesPerBeat"] = 6
+        else:
+            beat_count = payload.get("beatCount")
+            if beat_count is not None:
+                if beat_count in ("", None, "auto"):
+                    onboarding["beatBudget"] = "auto"
+                    onboarding["frameBudget"] = "auto"
+                else:
+                    try:
+                        normalized_beats = max(1, int(beat_count))
+                    except (TypeError, ValueError):
+                        normalized_beats = 1
+                    onboarding["beatBudget"] = normalized_beats
+                    onboarding["frameBudget"] = normalized_beats * 6
+                onboarding["framesPerBeat"] = 6
+            elif payload.get("frameCount") is not None:
+                # Compatibility for archived v1 clients: frameCount retains its
+                # original meaning while we expose a display-only derived beat cap.
+                frame_count = payload.get("frameCount")
+                if frame_count in ("", None, "auto"):
+                    onboarding["frameBudget"] = "auto"
+                    onboarding["beatBudget"] = "auto"
+                else:
+                    try:
+                        normalized_frames = max(1, int(frame_count))
+                    except (TypeError, ValueError):
+                        normalized_frames = 1
+                    onboarding["frameBudget"] = normalized_frames
+                    onboarding["beatBudget"] = (normalized_frames + 5) // 6
+                onboarding["framesPerBeat"] = 6
         if payload.get("projectScopes") is not None or payload.get("projectScope") is not None:
             raw_scopes = payload.get("projectScopes")
             requested = (
@@ -189,7 +269,7 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
             scopes = [
                 item
                 for item in dict.fromkeys(requested)
-                if item in {"film", "comic", "trailer"}
+                if item in {"film", "short_story", "comic", "trailer"}
             ] or ["film"]
             onboarding["projectScopes"] = scopes
             # Legacy single-scope readers keep seeing the primary scope.
@@ -218,9 +298,15 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
             onboarding["dialogueWorkflow"] = default_dialogue_workflow()
 
         from pipeline.graph.prompt_assembler import MEDIA_STYLE_PREFIX as _STYLE_PREFIX_TABLE
+        from pipeline.media_style import default_media_style_for_scope
 
         if not onboarding.get("mediaStyle"):
-            onboarding["mediaStyle"] = "live_clear"
+            # Runs after the scope block above, so the project's own form picks
+            # the starting style: a comic is drawn, and defaulting it to
+            # live-action photography rendered every page photographic.
+            onboarding["mediaStyle"] = default_media_style_for_scope(
+                onboarding.get("projectScope")
+            )
         if not onboarding.get("mediaStylePrefix"):
             style_slug = onboarding["mediaStyle"]
             onboarding["mediaStylePrefix"] = _STYLE_PREFIX_TABLE.get(
@@ -284,6 +370,28 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
                     level=logging.WARNING,
                     project_id=project_dir.name,
                 )
+            # `user_projects.concept` persists onboarding_config, and it was
+            # written exactly once -- at project creation, where the Studio
+            # deliberately sends no scope because the onboarding wizard's scope
+            # step is the authority. Every scope the wizard then wrote landed on
+            # disk only, so the durable row kept saying "film" for the life of
+            # the project: the dashboard listed a comic with film status copy,
+            # any summary served off the row (cold pod, unhydrated replica) gave
+            # the workspace the film tab strip and the video timeline, and
+            # re-entering the wizard pre-selected Film -- re-submitting from
+            # there overwrote the user's comic selection on disk.
+            update_row = getattr(persistence, "update_user_project_listing_fields", None)
+            if callable(update_row):
+                try:
+                    await update_row(project_dir.name, {"concept": onboarding})
+                except Exception as exc:  # noqa: BLE001 - row mirror is advisory
+                    deps.log_exception(
+                        "SupabasePersistence",
+                        "concept_user_project_row_update_failed",
+                        exc,
+                        level=logging.WARNING,
+                        project_id=project_dir.name,
+                    )
 
         try:
             await deps.ensure_pipeline_catchup(project_id)

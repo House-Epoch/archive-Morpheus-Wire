@@ -8,6 +8,7 @@ import {
   progressWaveForStatus,
   scriptWaitLabel,
   scriptWaitMinutesForProjectSize,
+  sliceFillPercent,
 } from './pipelineDisplay';
 
 describe('progressWaveForStatus', () => {
@@ -37,13 +38,14 @@ describe('progressButtonState', () => {
   it('fills solid outlining text while generating', () => {
     const state = progressButtonState({
       status: 'generating_assets',
-      projectProgress: 20,
-      workerProgress: 35,
+      projectProgress: 10,
+      workerProgress: 16,
     });
     expect(state.mode).toBe('progress');
     expect(state.wave).toBe('outlining');
     expect(state.label).toBe('outlining');
-    expect(state.fillPercent).toBe(35);
+    // 16 sits in the outlining slice 0–20 → 80% of the word, not 16% of the film.
+    expect(state.fillPercent).toBe(80);
     expect(state.indeterminate).toBe(false);
     expect(state.transport).toBeNull();
   });
@@ -83,7 +85,8 @@ describe('progressButtonState', () => {
     });
     expect(state.mode).toBe('progress');
     expect(state.wave).toBe('outlining');
-    expect(state.fillPercent).toBe(5);
+    // 5 sits in the outlining slice 0–20 → 25% of the word.
+    expect(state.fillPercent).toBe(25);
     expect(state.indeterminate).toBe(false);
   });
 
@@ -95,13 +98,14 @@ describe('progressButtonState', () => {
     ).toBe(false);
   });
 
-  it('uses the higher of worker and project progress', () => {
+  it('uses the higher of worker and project progress, remapped into the wave slice', () => {
     const state = progressButtonState({
       status: 'generating_assets',
-      projectProgress: 40,
+      projectProgress: 16,
       workerProgress: 12,
     });
-    expect(state.fillPercent).toBe(40);
+    // max(16, 12) = 16 inside outlining 0–20 → 80.
+    expect(state.fillPercent).toBe(80);
   });
 
   it('shows approve at review gates', () => {
@@ -143,14 +147,15 @@ describe('progressButtonState', () => {
   it('exposes play transport while frame stills are generating', () => {
     const state = progressButtonState({
       status: 'generating_frames',
-      projectProgress: 40,
-      workerProgress: 55,
+      projectProgress: 70,
+      workerProgress: 73,
     });
     expect(state.mode).toBe('progress');
     expect(state.wave).toBe('framing');
     expect(state.label).toBe('framing');
     expect(state.transport).toBe('playing');
-    expect(state.fillPercent).toBe(55);
+    // 73 sits in the framing slice 70–75 → 60% of the word.
+    expect(state.fillPercent).toBe(60);
   });
 
   it('exposes play transport while film clips are generating', () => {
@@ -167,14 +172,15 @@ describe('progressButtonState', () => {
   it('freezes paused frame/video stage with pause transport', () => {
     const state = progressButtonState({
       status: 'generating_frames',
-      projectProgress: 62,
-      workerProgress: 62,
+      projectProgress: 72,
+      workerProgress: 72,
       isPaused: true,
     });
     expect(state.mode).toBe('progress');
     expect(state.wave).toBe('framing');
     expect(state.transport).toBe('paused');
-    expect(state.fillPercent).toBe(62);
+    // 72 sits in the framing slice 70–75 → 40% of the word.
+    expect(state.fillPercent).toBe(40);
     expect(state.label).toBe('framing');
     expect(state.indeterminate).toBe(false);
   });
@@ -216,7 +222,7 @@ describe('progressDetailLabels', () => {
   it('maps every known enumerable kind onto operator vocabulary', () => {
     const kinds = [
       ['scenes_written', 'scenes'],
-      ['frame_contracts', 'frame contracts'],
+      ['frame_contracts', 'shots'],
       ['reference_entities', 'references'],
       ['frames_composed', 'frames'],
       ['clips_rendered', 'clips'],
@@ -376,5 +382,36 @@ describe('generating_assets is emitted at two different ladder points', () => {
       activeTargetPhase: 3,
     });
     expect(state.wave).toBe('casting');
+  });
+});
+
+describe('sliceFillPercent — each wave owns the word', () => {
+  it('fills the current word from an in-lane counter, not the global staircase', () => {
+    expect(
+      sliceFillPercent({
+        wave: 'framing',
+        measured: 70,
+        done: 13,
+        expected: 26,
+      }),
+    ).toBe(50);
+  });
+
+  it('stops short of 100 so the last unit does not look like the gate already opened', () => {
+    expect(
+      sliceFillPercent({
+        wave: 'framing',
+        measured: 74,
+        done: 26,
+        expected: 26,
+      }),
+    ).toBe(96);
+  });
+
+  it('remaps a staircase number into the wave band when there is no counter', () => {
+    // framing 70–75: 72.5 would be 50; 73 is 60.
+    expect(sliceFillPercent({ wave: 'framing', measured: 73 })).toBe(60);
+    expect(sliceFillPercent({ wave: 'outlining', measured: 10 })).toBe(50);
+    expect(sliceFillPercent({ wave: 'scripting', measured: 64 })).toBe(50);
   });
 });

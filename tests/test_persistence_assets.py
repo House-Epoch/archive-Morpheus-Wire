@@ -1,10 +1,15 @@
 import asyncio
+import json
 import os
 import tempfile
+import threading
 from pathlib import Path
 
 import pytest
 
+from core.file_lock import advisory_path_lock
+from pipeline.storyatom.graph_handle import open_story_atom_graph
+from pipeline.storyatom.production_state import load_production_state, save_production_state
 from persistence.assets import (
     ASSET_SCAFFOLD_KINDS,
     MORPHEUSWIRE_PROJECT_ASSETS_TABLE,
@@ -12,7 +17,15 @@ from persistence.assets import (
     guess_asset_kind,
     should_persist_rel_path,
 )
-from persistence.assets.core import _positive_int_env, _write_bytes_atomic
+from persistence.assets.core import (
+    _is_story_atom_graph_asset_path,
+    _is_story_atom_store_asset_path,
+    _merge_hydrated_production_state,
+    _positive_int_env,
+    _stamp_local_production_storage_pointer,
+    _write_bytes_atomic,
+    is_scaffold_hydrate_path,
+)
 from persistence import SupabasePersistence, SupabaseSettings
 
 
@@ -31,6 +44,7 @@ def _client() -> SupabasePersistence:
 def test_asset_helpers_classify_and_filter_paths():
     assert guess_asset_kind("source_files/script.txt") == "source_file"
     assert guess_asset_kind("frames/composed/frame_001.png") == "frame_image"
+    assert guess_asset_kind("comic/pages/page_0001.png") == "comic_page"
     assert guess_asset_kind("video/export/final.mp4") == "video_export"
     assert should_persist_rel_path("graph/narrative_graph.json")
     assert not should_persist_rel_path("dispatch/manifest_queue/job.json")
@@ -151,6 +165,49 @@ def test_atomic_hydrate_replace_failure_preserves_original_and_cleans_temp(
     assert list(tmp_path.glob(".mw-*.tmp")) == []
 
 
+def test_production_state_hydrate_keeps_dialogue_gate_over_stale_complete(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "graph" / "production_state.json"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        json.dumps(
+            {
+                "schema": "morpheus.production_state.v1",
+                "artifacts": {
+                    "video_frame_0002": {
+                        "status": "complete",
+                        "dialogue_status": "dialogue_incomplete",
+                        "dialogue_verified": False,
+                        "storage_object_path": "project/video/frame_0002.mp4",
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    remote = json.dumps(
+        {
+            "schema": "morpheus.production_state.v1",
+            "artifacts": {
+                "video_frame_0002": {
+                    "status": "dialogue_incomplete",
+                    "dialogue_status": "dialogue_incomplete",
+                    "dialogue_verified": False,
+                    "dialogue_detail": "no_transcript_progress",
+                }
+            },
+        }
+    ).encode("utf-8")
+
+    merged = json.loads(_merge_hydrated_production_state(target, remote))
+    row = merged["artifacts"]["video_frame_0002"]
+
+    assert row["status"] == "dialogue_incomplete"
+    assert row["dialogue_detail"] == "no_transcript_progress"
+    assert row["storage_object_path"] == "project/video/frame_0002.mp4"
+
+
 def test_sync_project_tree_ensures_project_once_for_all_assets(
     tmp_path: Path,
 ):
@@ -188,3 +245,385 @@ def test_sync_project_tree_ensures_project_once_for_all_assets(
         ("onboarding_config.json", True),
         ("project_manifest.json", True),
     ]
+
+
+def test_story_atom_tree_sync_skips_residual_narrative_graphs(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project_story_atom"
+    story_graph = project_dir / "story_atom" / "sa" / "graph" / "project_graph.json"
+    story_graph.parent.mkdir(parents=True)
+    story_graph.write_text('{"nodes":[{"cid":"cast_ada"}]}', encoding="utf-8")
+    (story_graph.parents[1] / "store.db").write_bytes(b"sqlite-checkpoint")
+    graph_dir = project_dir / "graph"
+    graph_dir.mkdir(parents=True)
+    (graph_dir / "production_state.json").write_text('{"artifacts":{}}', encoding="utf-8")
+    (graph_dir / "narrative_graph.v5.json").write_text('{"schema_version":5}', encoding="utf-8")
+    (graph_dir / "narrative_graph.json").write_text('{}', encoding="utf-8")
+    client = _client()
+    synced: list[str] = []
+    ensure_calls: list[bool] = []
+
+    async def fake_ensure_project(_path, *, include_graph_snapshot=False):
+        ensure_calls.append(include_graph_snapshot)
+        return {"id": project_dir.name}
+
+    async def fake_sync(_path, rel, **_kwargs):
+        synced.append(str(rel))
+        return {"logical_path": str(rel), "asset_kind": guess_asset_kind(rel)}
+
+    client.ensure_project = fake_ensure_project
+    client.ensure_asset_synced = fake_sync
+    client.upsert_graph_snapshot = lambda *_args, **_kwargs: (_ for _ in ()).throw(
+        AssertionError("narrative snapshot must be bypassed")
+    )
+
+    result = asyncio.run(client.sync_project_tree(project_dir, concurrency=2))
+
+    assert ensure_calls == [False]
+    assert "story_atom/sa/graph/project_graph.json" in synced
+    assert "story_atom/sa/store.db" not in synced
+    assert "graph/production_state.json" in synced
+    assert "graph/narrative_graph.v5.json" not in synced
+    assert "graph/narrative_graph.json" not in synced
+    assert result["skipped"] >= 2
+
+
+def test_terminal_story_atom_tree_sync_persists_closed_store_checkpoint(
+    tmp_path: Path,
+) -> None:
+    project_dir = tmp_path / "project_story_atom_checkpoint"
+    sandbox = project_dir / "story_atom" / "sa"
+    graph = sandbox / "graph" / "project_graph.json"
+    graph.parent.mkdir(parents=True)
+    graph.write_text('{"nodes":[{"cid":"cast_ada"}]}', encoding="utf-8")
+    (sandbox / "store.db").write_bytes(b"closed-sqlite-checkpoint")
+    client = _client()
+    synced: list[str] = []
+
+    async def fake_ensure_project(_path, *, include_graph_snapshot=False):
+        return {"id": project_dir.name}
+
+    async def fake_sync(_path, rel, **_kwargs):
+        synced.append(str(rel))
+        return {"logical_path": str(rel), "asset_kind": guess_asset_kind(rel)}
+
+    client.ensure_project = fake_ensure_project
+    client.ensure_asset_synced = fake_sync
+
+    asyncio.run(
+        client.sync_project_tree(
+            project_dir,
+            include_story_atom_store=True,
+            concurrency=2,
+        )
+    )
+
+    assert "story_atom/sa/store.db" in synced
+
+
+def test_story_atom_tree_sync_stamps_storage_before_unlink_and_resyncs_state(
+    tmp_path: Path,
+) -> None:
+    project_dir = tmp_path / "project_story_atom_media"
+    story_graph = project_dir / "story_atom" / "sa" / "graph" / "project_graph.json"
+    story_graph.parent.mkdir(parents=True)
+    story_graph.write_text(
+        json.dumps(
+            {
+                "nodes": [
+                    {"cid": "prop_key", "fields": {"name": "Key"}},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    prop = project_dir / "props" / "grids" / "prop_key.png"
+    prop.parent.mkdir(parents=True)
+    prop.write_bytes(b"prop")
+    state = {
+        "artifacts": {
+            "prop_key": {
+                "kind": "prop",
+                "status": "complete",
+                "image_artifact_id": "props/grids/prop_key.png",
+            }
+        }
+    }
+    save_production_state(project_dir, state)
+    client = _client()
+    synced: list[str] = []
+
+    async def fake_ensure_project(_path, *, include_graph_snapshot=False):
+        return {"id": project_dir.name}
+
+    async def fake_sync(_path, rel, **_kwargs):
+        logical = str(rel)
+        synced.append(logical)
+        return {
+            "logical_path": logical,
+            "asset_kind": guess_asset_kind(logical),
+            "storage_bucket": "assets",
+            "storage_object_path": f"{project_dir.name}/{logical}",
+        }
+
+    client.ensure_project = fake_ensure_project
+    client.ensure_asset_synced = fake_sync
+
+    asyncio.run(
+        client.sync_project_tree(
+            project_dir,
+            concurrency=2,
+            unlink_uploaded=True,
+        )
+    )
+
+    production = load_production_state(project_dir)
+    record = production["artifacts"]["prop_key"]
+    assert record["storage_bucket"] == "assets"
+    assert record["storage_object_path"] == (
+        f"{project_dir.name}/props/grids/prop_key.png"
+    )
+    assert not prop.exists()
+    assert synced.count("graph/production_state.json") == 2
+    assert open_story_atom_graph(project_dir).gate_facts()["references_complete"] is True
+
+
+def test_production_storage_stamp_waits_for_shared_lock_and_preserves_newer_rows(
+    tmp_path: Path,
+) -> None:
+    project_dir = tmp_path / "project_locked_state"
+    state_path = project_dir / "graph" / "production_state.json"
+    save_production_state(
+        project_dir,
+        {
+            "artifacts": {
+                "prop_key": {
+                    "image_artifact_id": "props/grids/prop_key.png",
+                    "status": "complete",
+                }
+            }
+        },
+    )
+    started = threading.Event()
+    completed = threading.Event()
+
+    def stamp_pointer() -> None:
+        started.set()
+        _stamp_local_production_storage_pointer(
+            project_dir,
+            "props/grids/prop_key.png",
+            {
+                "storage_bucket": "assets",
+                "storage_object_path": "project/props/grids/prop_key.png",
+            },
+        )
+        completed.set()
+
+    with advisory_path_lock(state_path):
+        thread = threading.Thread(target=stamp_pointer)
+        thread.start()
+        assert started.wait(1)
+        assert not completed.wait(0.1)
+        newer = json.loads(state_path.read_text(encoding="utf-8"))
+        newer["artifacts"]["loc_hall"] = {
+            "image_artifact_id": "locations/primary/loc_hall.png"
+        }
+        _write_bytes_atomic(
+            state_path,
+            (json.dumps(newer, indent=2) + "\n").encode("utf-8"),
+        )
+
+    thread.join(timeout=2)
+    assert completed.is_set()
+    final = json.loads(state_path.read_text(encoding="utf-8"))
+    assert "loc_hall" in final["artifacts"]
+    assert final["artifacts"]["prop_key"]["storage_object_path"] == (
+        "project/props/grids/prop_key.png"
+    )
+
+
+def test_story_atom_asset_path_detection_is_scoped_to_authored_package() -> None:
+    assert _is_story_atom_graph_asset_path("story_atom/sa/graph/project_graph.json")
+    assert _is_story_atom_graph_asset_path("story_atom/sa/graph/project_graph.comic.json")
+    assert not _is_story_atom_graph_asset_path("graph/narrative_graph.v5.json")
+    assert not _is_story_atom_graph_asset_path("story_atom/sa/agents/cast.json")
+    assert _is_story_atom_store_asset_path("story_atom/sa/store.db")
+    assert not _is_story_atom_store_asset_path("story_atom/sa/store.db-wal")
+    assert not _is_story_atom_store_asset_path("store.db")
+    assert is_scaffold_hydrate_path("story_atom/sa/store.db") is False
+    assert is_scaffold_hydrate_path("story_atom/sa/graph/project_graph.json") is True
+
+
+def test_targeted_media_hydrate_downloads_reference_assets(tmp_path: Path) -> None:
+    client = _client()
+    rows = [
+        {
+            "logical_path": "cast/variants/cast_ada_state_ready.png",
+            "storage_bucket": "assets",
+            "storage_object_path": "project/cast/variants/cast_ada_state_ready.png",
+            "updated_at": "2026-08-14T00:00:00+00:00",
+        }
+    ]
+    downloads: list[str] = []
+
+    async def fake_list(_project_id, *, asset_kinds=None):
+        assert asset_kinds == ["cast_asset", "location_asset", "prop_asset"]
+        return rows
+
+    async def fake_download(_bucket, object_path):
+        downloads.append(object_path)
+        return b"cast-reference"
+
+    async def noop(*_args, **_kwargs):
+        return False
+
+    client.list_project_assets = fake_list
+    client.download_storage_object = fake_download
+    client._rehydrate_asset_by_logical_path = noop
+    client._restore_onboarding_selection = noop
+
+    project = asyncio.run(
+        client.hydrate_project_tree(
+            "comic",
+            tmp_path,
+            asset_kinds=["cast_asset", "location_asset", "prop_asset"],
+        )
+    )
+
+    assert downloads == ["project/cast/variants/cast_ada_state_ready.png"]
+    assert (project / "cast/variants/cast_ada_state_ready.png").read_bytes() == b"cast-reference"
+
+
+def test_explicit_scaffold_hydrate_still_skips_story_atom_scratch(tmp_path: Path) -> None:
+    client = _client()
+    rows = [
+        {
+            "logical_path": "story_atom/sa/agents/wave_5/output.json",
+            "storage_bucket": "assets",
+            "storage_object_path": "project/story_atom/sa/agents/wave_5/output.json",
+        },
+        {
+            "logical_path": "story_atom/sa/graph/project_graph.json",
+            "storage_bucket": "assets",
+            "storage_object_path": "project/story_atom/sa/graph/project_graph.json",
+        },
+    ]
+    downloads: list[str] = []
+
+    async def fake_list(_project_id, *, asset_kinds=None):
+        assert asset_kinds == ["project_file", "graph_artifact"]
+        return rows
+
+    async def fake_download(_bucket, object_path):
+        downloads.append(object_path)
+        return b'{}'
+
+    async def noop(*_args, **_kwargs):
+        return False
+
+    client.list_project_assets = fake_list
+    client.download_storage_object = fake_download
+    client._rehydrate_asset_by_logical_path = noop
+    client._restore_onboarding_selection = noop
+
+    project = asyncio.run(
+        client.hydrate_project_tree(
+            "comic",
+            tmp_path,
+            asset_kinds=["project_file", "graph_artifact"],
+        )
+    )
+
+    assert downloads == ["project/story_atom/sa/graph/project_graph.json"]
+    assert not (project / "story_atom/sa/agents/wave_5/output.json").exists()
+
+
+def _max_path_spend_auth(tmp_path: Path) -> tuple[Path, str]:
+    """Build the owner/project/hash layout that lands on Windows MAX_PATH."""
+    owner = "9835f239-5a5d-4797-a1b2-b3f8915e6e44"
+    project = "cast_cascade_0813_1786661718335_01kzyncj9zt5zfevsa4c9byk9f"
+    rel = "reports/media_spend_authorizations/" + "references_" + ("ab" * 32) + ".json"
+    project_dir = tmp_path / owner / project
+    target = project_dir / rel
+    _write_bytes_atomic(target, b'{"status":"authorized"}\n')
+    return project_dir, rel
+
+
+def test_path_exists_sees_windows_max_path_spend_auth(tmp_path: Path) -> None:
+    from persistence.assets.core import _path_exists, _path_is_file, _read_bytes
+
+    project_dir, rel = _max_path_spend_auth(tmp_path)
+    target = project_dir / rel
+    if os.name == "nt" and len(str(target)) >= 260:
+        assert target.exists() is False
+    assert _path_exists(target) is True
+    assert _path_is_file(target) is True
+    assert _read_bytes(target).startswith(b"{")
+
+
+def test_sync_project_asset_publishes_windows_max_path_spend_auth(tmp_path: Path) -> None:
+    from web.sidecar_upload_helpers import AssetPersistenceDependencies, sync_project_asset_if_needed
+
+    project_dir, rel = _max_path_spend_auth(tmp_path)
+
+    class _Assets:
+        async def ensure_asset_synced(self, *_args, **_kwargs):
+            return {"ok": True, "logical_path": rel}
+
+    deps = AssetPersistenceDependencies(
+        get_assets_persistence=lambda _http: _Assets(),
+        http_client=None,
+        should_persist_rel_path=lambda _rel: True,
+        log_exception=lambda *_args, **_kwargs: None,
+    )
+    result = asyncio.run(sync_project_asset_if_needed(project_dir, rel, deps=deps))
+    assert result == {"ok": True, "logical_path": rel}
+
+
+def test_story_atom_hydrate_does_not_recreate_narrative_v5(tmp_path: Path) -> None:
+    client = _client()
+    rows = [
+        {
+            "logical_path": "story_atom/sa/graph/project_graph.json",
+            "storage_bucket": "assets",
+            "storage_object_path": "story",
+        },
+        {
+            "logical_path": "graph/narrative_graph.v5.json",
+            "storage_bucket": "assets",
+            "storage_object_path": "legacy-v5",
+        },
+        {
+            "logical_path": "project_manifest.json",
+            "storage_bucket": "assets",
+            "storage_object_path": "manifest",
+        },
+        {
+            "logical_path": "source_files/onboarding_config.json",
+            "storage_bucket": "assets",
+            "storage_object_path": "config",
+        },
+    ]
+    bodies = {
+        "story": b'{"nodes":[{"cid":"cast_ada","fields":{"name":"Ada"}}]}',
+        "legacy-v5": b'{"schema_version":5,"cast":[]}',
+        "manifest": b'{"projectName":"Native"}',
+        "config": b'{"projectScope":"film","projectScopes":["film"]}',
+    }
+
+    async def fake_list(_project_id, *, asset_kinds=None):
+        return rows
+
+    async def fake_download(_bucket, object_path):
+        return bodies[object_path]
+
+    async def fake_restore(*_args, **_kwargs):
+        return False
+
+    client.list_project_assets = fake_list
+    client.download_storage_object = fake_download
+    client._restore_onboarding_selection = fake_restore
+
+    project = asyncio.run(client.hydrate_project_tree("native", tmp_path))
+
+    assert (project / "story_atom" / "sa" / "graph" / "project_graph.json").is_file()
+    assert not (project / "graph" / "narrative_graph.v5.json").exists()

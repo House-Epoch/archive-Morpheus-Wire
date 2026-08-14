@@ -5,10 +5,13 @@ Follows the same mixin pattern as ``persistence/usage.py``.
 """
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from typing import Any
 
 from persistence.usage import Usage
+
+logger = logging.getLogger("persistence.economy")
 
 SUBSCRIPTION_TIERS_TABLE = "morpheuswire_subscription_tiers"
 CREDIT_PACKS_TABLE = "morpheuswire_credit_packs"
@@ -22,7 +25,8 @@ PAYMENT_ORDER_COLUMNS = (
     "id,user_id,order_type,target_id,provider,provider_session_id,"
     "provider_payment_id,provider_customer_id,idempotency_key,amount_usd,"
     "currency,credits,status,failure_reason,credits_granted,fulfillment_txn_id,"
-    "metadata,created_at,updated_at,completed_at"
+    "provider_fee_usd,net_revenue_usd,provider_balance_transaction_id,"
+    "provider_invoice_id,fee_reconciled_at,metadata,created_at,updated_at,completed_at"
 )
 
 WALLET_COLUMNS = "user_id,balance_credits,lifetime_purchased,lifetime_spent,lifetime_granted,updated_at"
@@ -163,6 +167,108 @@ class Economy(Usage):
             columns=TRANSACTION_COLUMNS,
         )
 
+    async def list_all_transactions(
+        self,
+        *,
+        limit: int = 100,
+        offset: int = 0,
+        kind: str | None = None,
+        user_id: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Every user's ledger rows, newest first — the staff-facing read.
+
+        Deliberately a separate method rather than a nullable ``user_id`` on
+        :meth:`list_transactions`: that one is what a customer may see, and it
+        must never become callable without a user by accident.
+        """
+        filters: dict[str, str] = {
+            "order": "created_at.desc",
+            "limit": str(min(max(1, limit), 1000)),
+            "offset": str(max(0, offset)),
+        }
+        if kind:
+            filters["kind"] = f"eq.{kind}"
+        if user_id:
+            filters["user_id"] = f"eq.{user_id}"
+        # Two bounds on one column need PostgREST's `and=` form; one bound is a
+        # plain predicate.
+        if since and until:
+            filters["and"] = f"(created_at.gte.{since},created_at.lte.{until})"
+        elif since:
+            filters["created_at"] = f"gte.{since}"
+        elif until:
+            filters["created_at"] = f"lte.{until}"
+        return await self.select_rows(
+            CREDIT_TRANSACTIONS_TABLE,
+            filters=filters,
+            columns=TRANSACTION_COLUMNS,
+        )
+
+    async def get_project_credit_spend(
+        self,
+        user_id: str,
+        project_id: str,
+    ) -> dict[str, Any]:
+        """Transaction-authoritative running credit total for one project.
+
+        The aggregate runs in Postgres so it is never truncated by the
+        customer transaction page or the usage-history page. A hold debit is
+        included immediately; its settlement refund is naturally subtracted
+        by the positive ledger row.
+        """
+        try:
+            result = await self.rpc(
+                "morpheuswire_project_credit_spend",
+                payload={"p_user_id": user_id, "p_project_id": project_id},
+            )
+            if isinstance(result, dict):
+                return result
+        except Exception as exc:  # noqa: BLE001 - rolling migration fallback
+            logger.info(
+                "project_credit_spend_rpc_unavailable project=%s err=%s; using paged ledger",
+                project_id,
+                exc,
+            )
+
+        # Rolling-deploy fallback while the RPC migration reaches Supabase.
+        # This remains transaction-authoritative and pages until exhaustion.
+        page_size = 500
+        offset = 0
+        project_rows: list[dict[str, Any]] = []
+        while True:
+            page = await self.list_transactions(
+                user_id,
+                limit=page_size,
+                offset=offset,
+            )
+            for row in page:
+                metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+                attributed = str(metadata.get("project_id") or "").strip()
+                reference_id = str(row.get("reference_id") or "").strip()
+                reference_kind = str(row.get("reference_kind") or "").strip()
+                if not attributed and reference_kind == "pipeline_job" and ":" in reference_id:
+                    attributed = reference_id.split(":", 1)[0]
+                elif not attributed and reference_kind == "project":
+                    attributed = reference_id
+                if attributed == project_id:
+                    project_rows.append(row)
+            if len(page) < page_size:
+                break
+            offset += page_size
+
+        values = [float(row.get("credits") or 0) for row in project_rows]
+        debited = sum(-value for value in values if value < 0)
+        credited = sum(value for value in values if value > 0)
+        return {
+            "project_id": project_id,
+            "net_credits": max(0.0, -sum(values)),
+            "debited_credits": debited,
+            "credited_credits": credited,
+            "transaction_count": len(project_rows),
+        }
+
     # -- Holds -----------------------------------------------------------------
 
     async def create_hold(
@@ -209,35 +315,72 @@ class Economy(Usage):
         )
         return rows[0] if rows else None
 
+    # Hold status transitions are filtered PATCHes, never upserts. The old
+    # upsert_rows(..., on_conflict="id") could not possibly succeed: a
+    # PostgREST upsert is an INSERT with a conflict clause, and the INSERT half
+    # must satisfy every NOT NULL column -- user_id, pipeline_job_id,
+    # hold_credits, tier_id, api_markup_rate have no defaults and were absent
+    # from the partial payload, so Postgres rejected EVERY settle and release
+    # with a 23502 before the conflict clause was ever considered. The caller
+    # swallowed the error into a warning, which is why the live table held 101
+    # rows / 1318 credits with status='held' and not one settled or released
+    # row ever written (measured 2026-07-28).
+    #
+    # The `status=eq.held` filter doubles as an optimistic lock: only the one
+    # caller that actually flips the row gets it back, so callers can make the
+    # wallet mutation conditional on winning the transition and a concurrent
+    # settle/release cannot refund the same hold twice. Zero rows returned
+    # means the hold was already transitioned (or never existed) -- callers
+    # must treat that as "not mine to refund".
+
     async def settle_hold(
         self,
         hold_id: str,
         actual_cost_usd: float,
         settled_credits: float,
     ) -> list[dict[str, Any]]:
-        return await self.upsert_rows(
+        return await self.update_rows(
             CREDIT_HOLDS_TABLE,
-            {
-                "id": hold_id,
+            payload={
                 "status": "settled",
                 "actual_cost_usd": actual_cost_usd,
                 "settled_credits": settled_credits,
                 "settled_at": _utc_now(),
             },
-            on_conflict="id",
+            filters={"id": f"eq.{hold_id}", "status": "eq.held"},
+        )
+
+    async def settle_hold_atomic(
+        self,
+        hold_id: str,
+        *,
+        actual_cost_usd: float,
+        settled_credits: float,
+        release: bool = False,
+        description: str | None = None,
+    ) -> dict[str, Any]:
+        """Atomically transition hold, adjust wallet, and append ledger row."""
+        return await self.rpc(
+            "economy_settle_credit_hold",
+            payload={
+                "p_hold_id": hold_id,
+                "p_actual_cost_usd": actual_cost_usd,
+                "p_settled_credits": settled_credits,
+                "p_release": release,
+                "p_description": description,
+            },
         )
 
     async def release_hold(self, hold_id: str) -> list[dict[str, Any]]:
-        return await self.upsert_rows(
+        return await self.update_rows(
             CREDIT_HOLDS_TABLE,
-            {
-                "id": hold_id,
+            payload={
                 "status": "released",
                 "actual_cost_usd": 0,
                 "settled_credits": 0,
                 "settled_at": _utc_now(),
             },
-            on_conflict="id",
+            filters={"id": f"eq.{hold_id}", "status": "eq.held"},
         )
 
     # -- Subscriptions ---------------------------------------------------------
@@ -432,12 +575,13 @@ class Economy(Usage):
             filters={
                 "usage_job_id": f"in.({','.join(ids)})",
             },
-            columns="estimated_cost_usd",
+            columns="canonical_cost_usd,estimated_cost_usd",
         )
         total = 0.0
         for row in rows:
             try:
-                total += float(row.get("estimated_cost_usd") or 0)
+                value = row.get("canonical_cost_usd")
+                total += float(value if value is not None else row.get("estimated_cost_usd") or 0)
             except (TypeError, ValueError):
                 pass
         return total
@@ -457,21 +601,115 @@ class Economy(Usage):
             filters={
                 "usage_job_id": f"in.({','.join(ids)})",
             },
-            columns="estimated_cost_usd,request_kind",
+            columns=(
+                "provider,model,canonical_cost_usd,canonical_cost_source,"
+                "provider_reported_cost_usd,estimated_cost_usd,"
+                "request_kind,metadata,project_id"
+            ),
         )
         units: list[dict[str, Any]] = []
         for row in rows:
             try:
-                cost = float(row.get("estimated_cost_usd") or 0)
+                value = row.get("canonical_cost_usd")
+                cost = float(value if value is not None else row.get("estimated_cost_usd") or 0)
             except (TypeError, ValueError):
                 continue
+            source = str(row.get("canonical_cost_source") or "").strip().lower()
+            provider_reported = row.get("provider_reported_cost_usd")
+            # Invoice-reconciled cost is also observed provider truth for the
+            # router's reported-vs-estimated distinction. Older rows without
+            # source metadata keep their explicit provider amount when present.
+            if source == "invoice_reconciled":
+                provider_reported = value
+            estimated = row.get("estimated_cost_usd")
+            if source == "rate_card_estimate":
+                estimated = value
+                provider_reported = None
             units.append(
                 {
                     "cost_usd": cost,
+                    "provider_reported_cost_usd": (
+                        float(provider_reported)
+                        if provider_reported is not None
+                        else None
+                    ),
+                    "estimated_cost_usd": estimated,
+                    "provider": str(row.get("provider") or "").strip().lower(),
+                    "model": str(row.get("model") or "").strip(),
                     "request_kind": str(row.get("request_kind") or "").strip().lower(),
+                    "metadata": row.get("metadata") if isinstance(row.get("metadata"), dict) else {},
+                    "project_id": str(row.get("project_id") or "").strip(),
                 }
             )
         return units
+
+    async def list_durable_usage_unit_costs(
+        self,
+        usage_job_id: str,
+        project_id: str,
+    ) -> list[dict[str, Any]]:
+        """Priced calls whose output survived a failed pipeline attempt.
+
+        A failed stage can still finish and upload useful images or clips
+        before a later item fails. Those durable outputs belong to the user
+        and their provider charges must settle; calls with no Storage-backed
+        output remain platform loss.
+        """
+        units = await self._token_costs_for_usage_jobs([usage_job_id])
+        if not units:
+            return []
+        # The concrete Supabase runtime implements Assets as a subclass of
+        # Economy. Keep the guard for isolated tests and older deployments.
+        list_assets = getattr(self, "list_project_assets", None)
+        if not callable(list_assets):
+            return []
+        assets = await list_assets(project_id)
+
+        def normalized(value: Any) -> str:
+            return str(value or "").strip().replace("\\", "/").lstrip("./").lower()
+
+        durable_paths = {
+            normalized(row.get("logical_path"))
+            for row in assets
+            if normalized(row.get("logical_path"))
+        }
+        out: list[dict[str, Any]] = []
+        for unit in units:
+            if unit.get("project_id") and unit.get("project_id") != project_id:
+                continue
+            metadata = unit.get("metadata") if isinstance(unit.get("metadata"), dict) else {}
+            output_path = normalized(metadata.get("output_asset_path"))
+            if not output_path:
+                continue
+            candidate_paths = {output_path}
+            # Page providers first write a handler scratch file named
+            # ``page_0001_page_gen.png``; the workflow then promotes it to the
+            # authored page CID at ``comic/pages/page_0001.png``. Preserve
+            # that exact CID mapping so cancel/failure settlement recognizes
+            # the durable final page without treating arbitrary images as
+            # billable output.
+            frame_id = normalized(metadata.get("frame_id"))
+            if unit.get("request_kind") == "image" and frame_id.endswith("_page"):
+                page_id = frame_id.removesuffix("_page")
+                if page_id.startswith("page_"):
+                    candidate_paths.add(f"comic/pages/{page_id}.png")
+            if candidate_paths & durable_paths or any(
+                candidate.endswith(f"/{path}") or path.endswith(f"/{candidate}")
+                for candidate in candidate_paths
+                for path in durable_paths
+            ):
+                out.append(unit)
+        return out
+
+    async def list_usage_unit_costs(self, usage_job_id: str) -> list[dict[str, Any]]:
+        """Provider-cost rows for one worker-confirmed successful attempt.
+
+        This exact-id reader deliberately does not re-check usage_jobs.status:
+        the terminal worker is the authority calling settlement, and a failed
+        best-effort status PATCH must not turn real provider spend into a full
+        wallet refund.
+        """
+        return await self._token_costs_for_usage_jobs([usage_job_id])
 
     async def list_job_unit_costs(
         self,
@@ -612,7 +850,10 @@ class Economy(Usage):
                 "limit": str(min(max(1, limit), 100)),
                 "offset": str(max(0, offset)),
             },
-            columns="id,project_id,run_id,job_type,phase,status,started_at,completed_at,duration_ms,estimated_cost_usd",
+            columns=(
+                "id,project_id,run_id,job_type,phase,status,started_at,"
+                "completed_at,duration_ms,estimated_cost_usd,metadata"
+            ),
         )
 
     async def sum_token_usage_by_job(self, usage_job_ids: list[str]) -> dict[str, dict[str, Any]]:
@@ -624,7 +865,7 @@ class Economy(Usage):
         rows = await self.select_rows(
             "morpheuswire_token_usage",
             filters={"usage_job_id": f"in.({','.join(clean_ids)})"},
-            columns="usage_job_id,input_tokens,output_tokens,reasoning_tokens,total_tokens,estimated_cost_usd,request_kind",
+            columns="usage_job_id,input_tokens,output_tokens,reasoning_tokens,total_tokens,canonical_cost_usd,estimated_cost_usd,request_kind",
         )
         for row in rows:
             job_id = str(row.get("usage_job_id") or "")
@@ -648,7 +889,10 @@ class Economy(Usage):
             if str(row.get("request_kind") or "") in ("image", "video", "audio"):
                 bucket["media_calls"] += 1
             try:
-                bucket["cost_usd"] += float(row.get("estimated_cost_usd") or 0)
+                value = row.get("canonical_cost_usd")
+                bucket["cost_usd"] += float(
+                    value if value is not None else row.get("estimated_cost_usd") or 0
+                )
             except (TypeError, ValueError):
                 pass
         return totals
@@ -663,6 +907,28 @@ class Economy(Usage):
             },
             columns=HOLD_COLUMNS,
         )
+
+    async def list_all_holds_for_user(self, user_id: str) -> list[dict[str, Any]]:
+        """All hold rows for accurate usage attribution and pending totals."""
+        page_size = 500
+        offset = 0
+        rows: list[dict[str, Any]] = []
+        while True:
+            page = await self.select_rows(
+                CREDIT_HOLDS_TABLE,
+                filters={
+                    "user_id": f"eq.{user_id}",
+                    "order": "created_at.desc",
+                    "limit": str(page_size),
+                    "offset": str(offset),
+                },
+                columns=HOLD_COLUMNS,
+            )
+            rows.extend(page)
+            if len(page) < page_size:
+                break
+            offset += page_size
+        return rows
 
     async def get_project_names(self, project_ids: list[str]) -> dict[str, str]:
         clean_ids = [str(i).strip() for i in project_ids if str(i or "").strip()]

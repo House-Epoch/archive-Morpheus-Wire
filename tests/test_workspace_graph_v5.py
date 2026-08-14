@@ -109,6 +109,8 @@ def test_direct_entity_uploads_persist_in_native_graph_and_read_model(tmp_path: 
     assert cast["states"][0]["reference_artifact_ids"] == [
         "cast/composites/cast_nova_ref.png"
     ]
+    assert cast["uploaded_base_identity"] == "cast/composites/cast_nova_ref.png"
+    assert cast["states"][0]["user_uploaded_reference"] is True
     assert location is not None
     assert location["uploaded_base_identity"] == "locations/primary/loc_atrium.png"
 
@@ -255,6 +257,42 @@ def test_studio_read_surfaces_materialize_story_atom_graph_without_manifest(tmp_
     assert timeline[0]["prompt"] == "Nova enters the atrium beneath a cold signal glow."
     assert storyboard[0]["id"] == "frame_1"
     assert storyboard[0]["prompt"] == "Nova enters the atrium beneath a cold signal glow."
+
+
+def test_completed_graph_v5_video_clip_projects_to_timeline_frame(tmp_path: Path) -> None:
+    _write_direct_graph(tmp_path)
+    graph_path = tmp_path / "graph" / "narrative_graph.v5.json"
+    graph = json.loads(graph_path.read_text(encoding="utf-8"))
+    graph["frames"] = [
+        {
+            "frame_id": "frame_1",
+            "scene_id": "scene_1",
+            "beat_id": "beat_1",
+            "source_ordinal": 1,
+            "image_prompt": "Nova enters the atrium.",
+        }
+    ]
+    graph["video_clips"] = [
+        {
+            "clip_id": "clip_1",
+            "beat_id": "beat_1",
+            "hero_frame_id": "frame_1",
+            "video_artifact_id": "video/clips/frame_1.webm",
+            "status": "complete",
+        }
+    ]
+    graph_path.write_text(json.dumps(graph), encoding="utf-8")
+
+    projected = project_graph_v5_for_workspace(load_graph_v5(tmp_path))
+    projected_frame = projected["frames"]["frame_1"]
+    assert projected_frame["video_path"] == "video/clips/frame_1.webm"
+    assert projected_frame["video_storage_object_path"] == "video/clips/frame_1.webm"
+
+    timeline = _build_timeline_frames(tmp_path, {})
+    assert timeline[0]["videoPath"] == "video/clips/frame_1.webm"
+    assert timeline[0]["videoUrl"] == (
+        f"/api/projects/{tmp_path.name}/file/video/clips/frame_1.webm"
+    )
 
 
 def test_outline_narratives_roll_up_story_atom_scene_edges(tmp_path: Path) -> None:

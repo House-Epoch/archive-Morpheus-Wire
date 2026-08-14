@@ -20,9 +20,9 @@ from web.workspace_cover import (
 from web.workspace_dialogue import _build_dialogue_blocks
 from web.workspace_entities import _build_entities
 from web.workspace_graph_data import load_workspace_graph_data as _graph_data
-from web.workspace_graph_v5 import is_direct_graph, load_graph_v5, render_script_markdown
 from web.workspace_media import _resolve_existing_rel_path
 from web.workspace_outline import _build_skeleton_plan
+from web.workspace_sockets import script_markdown_from_surface, surfaces_for_project
 from web.workspace_output import comic_export_rels
 from web.workspace_phase_status import (
     _manifest_export_path,
@@ -53,6 +53,41 @@ from web.workspace_timeline import (
 logger = logging.getLogger(__name__)
 
 
+_DIALOGUE_COVERAGE_REL = "reports/storyatom_dialogue_coverage.json"
+
+
+def _build_dialogue_coverage(project_dir: Path) -> dict[str, Any] | None:
+    """Story Atom's hop-by-hop line count, as something the studio can show.
+
+    A dropped line is the one authoring fault that leaves no trace in the
+    artifact — a silent panel and a panel that lost its balloon are the same
+    picture — so Story Atom counts the lines mechanically at each hop and the
+    runner writes the result here. Nothing read it back: the file sat in
+    `reports/` and the count was only ever a log line on a worker nobody was
+    tailing. Live on 2026-08-05 a comic shipped having lost both of its
+    authored lines to the project brief, green the whole way.
+
+    Returns None when the file is absent (a project that predates the check, or
+    one whose phase wrote no coverage) so the field simply stays empty rather
+    than inventing a clean bill of health.
+    """
+    path = project_dir / _DIALOGUE_COVERAGE_REL
+    payload = load_json(path, None)
+    if not isinstance(payload, dict) or not payload:
+        return None
+    losses = [str(item) for item in (payload.get("losses") or []) if str(item).strip()]
+    return {
+        # The lines carry their own severity prefix, written by
+        # storyatom.dialogue_coverage_losses. Kept as prose rather than
+        # re-parsed: severity is the vendor's call, not the shell's.
+        "losses": losses,
+        "lost": len(losses),
+        "stage": str(payload.get("stage") or ""),
+        "phase": str(payload.get("phase") or ""),
+        "url": _project_file_url(project_dir, _DIALOGUE_COVERAGE_REL),
+    }
+
+
 def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> dict[str, Any]:
     try:
         manifest = load_json(project_dir / "project_manifest.json", {})
@@ -61,17 +96,112 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
         graph_for_artifacts = _graph_data(project_dir)
         artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph_for_artifacts)
         project = _build_project_summary(project_id, project_dir, manifest, onboarding, completion_state=completion_state)
+        try:
+            from pipeline.storyatom.legacy_v5 import (
+                SOURCE_LEGACY_V5,
+                classify_story_source,
+                ensure_legacy_v5_frozen,
+            )
+
+            ensure_legacy_v5_frozen(project_dir)
+            story_source = classify_story_source(project_dir)
+            project["storySource"] = story_source
+            project["legacyTakeoverAvailable"] = story_source == SOURCE_LEGACY_V5
+        except Exception:  # noqa: BLE001 - snapshot must still render
+            project.setdefault("storySource", "unknown")
+            project.setdefault("legacyTakeoverAvailable", False)
         creative_concept = _build_creative_concept(project_dir, manifest, onboarding)
-        skeleton_plan = _build_skeleton_plan(project_dir)
-        entities = _build_entities(project_dir, manifest)
-        timeline_frames = _build_timeline_frames(project_dir, manifest)
+        # Outline sockets: each element points at a Story Atom field and renders
+        # what is there. This does NOT pass through graph-v5 — it reads the
+        # vendor graph directly, so a field Story Atom writes can reach the
+        # screen without a second schema having to model it first.
+        socket_surfaces = surfaces_for_project(
+            project_dir,
+            ("outline", "entities", "script", "media"),
+        )
+        outline_sockets = socket_surfaces["outline"]
+        # Who each entity IS, straight off Story Atom. What we have RENDERED of
+        # them still comes from `_build_entities` below: Story Atom mints media
+        # per picture, never per cast member, age, state, prop or location, so
+        # an entity card is half socket and half production state by nature.
+        entity_sockets = socket_surfaces["entities"]
+        script_sockets = socket_surfaces["script"]
+        media_sockets = socket_surfaces["media"]
+        skeleton_plan = _build_skeleton_plan(
+            project_dir,
+            outline_surface=outline_sockets,
+            entity_surface=entity_sockets,
+            script_surface=script_sockets,
+        )
+        entities = _build_entities(
+            project_dir,
+            manifest,
+            entity_surface=entity_sockets,
+        )
+        timeline_frames = _build_timeline_frames(
+            project_dir,
+            manifest,
+            media_surface=media_sockets,
+            script_surface=script_sockets,
+        )
         beat_frame_sets = _build_beat_frame_sets(timeline_frames)
-        dialogue_blocks = _build_dialogue_blocks(project_dir, timeline_frames)
-        storyboard_frames = _build_storyboard_frames(project_dir, manifest)
-        comic_pages = _build_comic_pages(project_dir)
+        storyboard_frames = _build_storyboard_frames(
+            project_dir,
+            manifest,
+            media_surface=media_sockets,
+            script_surface=script_sockets,
+        )
+        # Both frame surfaces, because dialogue is linked to frames and a comic
+        # has no timeline ones: it renders no clips, so the index was empty and
+        # every line was dropped for want of a frame to hang on. Live on
+        # 2026-08-05 a comic with four authored lines and drawn speech balloons
+        # reported zero dialogue blocks. The studio already captions off
+        # storyboard frames (dialogueDisplay.frameForOutlineItem), so only the
+        # read model was missing them.
+        dialogue_blocks = _build_dialogue_blocks(
+            project_dir,
+            timeline_frames,
+            storyboard_frames,
+            script_surface=script_sockets,
+        )
+        comic_pages = _build_comic_pages(
+            project_dir,
+            media_surface=media_sockets,
+        )
         creative_output = read_text(project_dir / "creative_output" / "creative_output.md")
-        graph_v5 = load_graph_v5(project_dir)
-        script_text = render_script_markdown(graph_v5) if is_direct_graph(graph_v5) else creative_output
+        # Script + media sockets: Story Atom graph is the authoring source.
+        # narrative_graph.v5 is no longer required for the shell to show a script.
+        script_text = script_markdown_from_surface(script_sockets)
+        # The Story Atom graph is the authoring source, so it writes the script
+        # when it can. The socket walk above builds from `script.scenes` and
+        # `script.beats`, and a comic has neither — its structure is pages and
+        # panels — so a twelve-panel issue came out as a heading and a few
+        # lines of movement prose while the graph held the whole issue.
+        story_atom_ready = False
+        try:
+            from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+            story_atom = open_story_atom_graph(project_dir)
+            if story_atom.ready:
+                story_atom_ready = True
+                authored = story_atom.script_markdown()
+                if len(authored.strip()) > len("# Script"):
+                    script_text = authored
+        except Exception:  # noqa: BLE001 - a script must never blank the workspace
+            logger.warning("story_atom_script_failed dir=%s", project_dir, exc_info=True)
+        if not story_atom_ready and not script_sockets.get("ready") and not script_text.strip():
+            from web.workspace_graph_v5 import (
+                is_direct_graph,
+                load_graph_v5,
+                render_script_markdown,
+            )
+
+            graph_v5 = load_graph_v5(project_dir)
+            script_text = (
+                render_script_markdown(graph_v5)
+                if is_direct_graph(graph_v5)
+                else creative_output
+            )
         report_path = project_dir / "reports" / "project_report.md"
         video_projection = project_dir / "reports" / "video_prompt_projection.md"
         final_export = _resolve_existing_rel_path(
@@ -95,12 +225,17 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
         cover_summary_rel = Path(str(manifest_cover.get("summaryPath") or _PROJECT_COVER_SUMMARY_REL)).as_posix().lstrip("./")
         cover_meta_rel = Path(str(manifest_cover.get("metaPath") or _PROJECT_COVER_META_REL)).as_posix().lstrip("./")
         ui_phase_report = ui_phase_report_path(project_dir)
+        dialogue_coverage = _build_dialogue_coverage(project_dir)
         workspace_state = load_workspace_state(project_dir)
 
         return {
             "project": project,
             "creativeConcept": creative_concept,
             "skeletonPlan": skeleton_plan,
+            "outlineSockets": outline_sockets,
+            "entitySockets": entity_sockets,
+            "scriptSockets": script_sockets,
+            "mediaSockets": media_sockets,
             "scriptText": script_text,
             "entities": entities,
             "storyboardFrames": storyboard_frames,
@@ -146,6 +281,7 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
                 "projectCoverMeta": _project_file_url(project_dir, cover_meta_rel) if cover_known or cover_meta.exists() else None,
                 "greenlightReport": _project_file_url(project_dir, ui_phase_report.relative_to(project_dir)) if ui_phase_report.exists() else None,
                 "uiPhaseReport": _project_file_url(project_dir, ui_phase_report.relative_to(project_dir)) if ui_phase_report.exists() else None,
+                "dialogueCoverage": dialogue_coverage,
             },
         }
     except Exception:
@@ -158,6 +294,10 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             "project": {"id": project_id, "title": "", "status": "initializing"},
             "creativeConcept": None,
             "skeletonPlan": None,
+            "outlineSockets": {"surface": "outline", "values": {}, "labels": {}, "unresolved": [], "ready": False},
+            "entitySockets": {"surface": "entities", "values": {}, "labels": {}, "unresolved": [], "ready": False},
+            "scriptSockets": {"surface": "script", "values": {}, "labels": {}, "unresolved": [], "ready": False},
+            "mediaSockets": {"surface": "media", "values": {}, "labels": {}, "unresolved": [], "ready": False},
             "scriptText": None,
             "entities": {"cast": [], "locations": [], "props": []},
             "storyboardFrames": [],
@@ -182,6 +322,7 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
                 "projectCoverMeta": None,
                 "greenlightReport": None,
                 "uiPhaseReport": None,
+                "dialogueCoverage": None,
             },
             "_incomplete": True,
         }
@@ -209,7 +350,15 @@ def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, An
         now = time.monotonic()
         cache_key = None
 
-    snapshot = _build_workspace_snapshot_uncached(project_id, project_dir)
+    # Every focused builder below reads the same Story Atom package through a
+    # different projection. Mature packages are large enough that repeatedly
+    # decoding them can exceed the UI's 75s open timeout. Scope the decoded
+    # graph to this one snapshot; filesystem signatures still govern the
+    # outer snapshot cache and the next request sees any changed checkpoint.
+    from pipeline.storyatom.v15_graph import story_atom_graph_read_scope
+
+    with story_atom_graph_read_scope():
+        snapshot = _build_workspace_snapshot_uncached(project_id, project_dir)
 
     if cache_key is not None:
         try:

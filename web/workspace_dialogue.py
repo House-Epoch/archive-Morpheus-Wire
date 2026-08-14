@@ -24,6 +24,10 @@ def _dialogue_speaker_of(record: dict[str, Any]) -> str:
         record.get("speaker")
         or record.get("speaker_tag")
         or record.get("character")
+        # Before the ids: a speaker the graph never matched to a cast node has
+        # only the name the vendor wrote, and an id is not a name.
+        or record.get("speakerName")
+        or record.get("speaker_name")
         or record.get("castId")
         or record.get("cast_id")
         or record.get("speaker_id")
@@ -41,39 +45,61 @@ def _dialogue_id_of(record: dict[str, Any]) -> str:
 
 
 def dedupe_dialogue_records(records: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
-    """Collapse duplicate dialogue for Outline/Script rendering.
+    """Collapse duplicate dialogue for Outline/Script/timeline rendering.
 
-    Prefer unique dialogue ids, then fall back to normalized speaker+text so
-    re-linked beat/scene copies of the same line do not paint twice.
+    Keyed on the dialogue id, so a re-linked beat/scene copy of one line does
+    not paint twice.
+
+    It used to fall back to a normalized speaker+text key for records carrying
+    no id. That dropped real dialogue: a character who says "No." twice in a
+    scene, or two characters sharing a short line, lost every occurrence after
+    the first — a line vanishing from the script with nothing to explain it.
+    The duplicate records that key compensated for are now collapsed where
+    they were created (``translate._speaker_blocked_lines``), so an id-less
+    record is treated as its own line.
+
+    ``"no"`` is deliberately NOT in the sentinel list below: it is a word a
+    character says. Only the machine placeholders are dropped.
     """
     if not records:
         return []
     out: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
-    seen_bodies: set[str] = set()
     for record in records:
         if not isinstance(record, dict):
             continue
         text = _dialogue_text_of(record)
-        if not text or text.lower() in {"none", "false", "0", "no", "silent"}:
+        if not text or text.lower() in {"none", "false", "0", "silent"}:
             continue
         dialogue_id = _dialogue_id_of(record)
         if dialogue_id:
             if dialogue_id in seen_ids:
                 continue
             seen_ids.add(dialogue_id)
-        speaker = _dialogue_speaker_of(record)
-        body_key = f"{speaker.casefold()}|{text.casefold()}"
-        if body_key in seen_bodies:
-            continue
-        seen_bodies.add(body_key)
         out.append(record)
     return out
 
 
 def _graph_data(project_dir: Path) -> dict[str, Any]:
-    graph_path = project_dir / "graph" / "narrative_graph.json"
-    return load_json(graph_path, {})
+    """The graph this module reads dialogue out of, v5 included.
+
+    This used to load `graph/narrative_graph.json` and nothing else — a file a
+    graph-v5 project never writes. So `graph` was `{}` for every v5 project:
+    no dialogue registry, no frames, and `_graph_dialogue_lines` returned an
+    empty list before it could look at anything. That is the whole reason the
+    workspace reported zero dialogue blocks on every v5 project of every scope
+    while the graph held the lines (live 2026-08-05).
+
+    `load_workspace_graph_data` is the loader the rest of the workspace already
+    uses: it reads the legacy file when there is one and projects graph-v5 into
+    the same registry shape on top, so both lineages arrive here identical.
+    The name was previously a module-local shadow of it — workspace_snapshot
+    imports the real one under this exact alias, which is why the difference
+    was invisible from either side.
+    """
+    from web.workspace_graph_data import load_workspace_graph_data
+
+    return load_workspace_graph_data(project_dir)
 
 
 def _frame_dialogue_records_from_graph(frame: dict[str, Any], graph: dict[str, Any]) -> list[dict[str, str]]:
@@ -170,6 +196,14 @@ def _graph_dialogue_lines(graph: dict[str, Any]) -> list[dict[str, Any]]:
     """Return dialogue.json-shaped rows from frame-owned dialogue or legacy registry."""
     frames = _graph_registry(graph, "frames")
     legacy_dialogue = _graph_registry(graph, "dialogue")
+    # Cast id -> the member's name, so a resolved speaker is shown by name and
+    # an unresolved one falls through to the authored `speaker_name` rather
+    # than to the raw id.
+    cast_display_names = {
+        str(cast_id): str(item.get("name") or "").strip()
+        for cast_id, item in _graph_registry(graph, "cast").items()
+        if isinstance(item, dict) and str(item.get("name") or "").strip()
+    }
     frame_order = [
         str(frame_id)
         for frame_id in (graph.get("frame_order") or [])
@@ -221,29 +255,68 @@ def _graph_dialogue_lines(graph: dict[str, Any]) -> list[dict[str, Any]]:
         turn: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         turn = turn or {}
+        # `text` and `speaker_id` are the graph-v5 DialogueLine field names.
+        # This reader was written against the legacy shape — `line`/`raw_line`
+        # and `speaker` — which v5 never populates, so every row came out with
+        # an empty line and was dropped by the filter at the end of this
+        # function. That is why a v5 project of any scope reported zero
+        # dialogue blocks while its graph held the lines (live 2026-08-05).
         line = str(
             turn.get("text")
             or turn.get("raw_line")
             or turn.get("line")
             or legacy.get("raw_line")
             or legacy.get("line")
+            or legacy.get("text")
             or ""
         ).strip()
-        cast_id = str(turn.get("cast_id") or legacy.get("cast_id") or "").strip()
+        cast_id = str(
+            turn.get("cast_id")
+            or legacy.get("cast_id")
+            or legacy.get("speaker_id")
+            or ""
+        ).strip()
         speaker = str(
             turn.get("speaker_tag")
             or turn.get("speaker")
             or legacy.get("speaker")
-            or cast_id
-            or "UNKNOWN"
+            # The cast member's own name whenever the id resolves to one.
+            or cast_display_names.get(cast_id, "")
+            # `speaker_name` is the graph-v5 DialogueLine field holding whoever
+            # the vendor said is speaking when that did not resolve to a cast
+            # node — a guard, a radio, a voice in the crowd. Without it those
+            # lines fell through to the bare id, or to "UNKNOWN" when there was
+            # not even one, and the script tab attributed authored speech to
+            # nobody.
+            or turn.get("speaker_name")
+            or legacy.get("speaker_name")
+            # Empty, not "UNKNOWN", and deliberately not the id either. This
+            # field is a *label*, and an id reads as a character called
+            # "cast_9". Leaving it blank lets the `character` chain below fall
+            # through to `castId` — still the only identifier a line with no
+            # name anywhere has — instead of a placeholder that short-circuits
+            # it into "UNKNOWN".
+            or ""
         ).strip()
+        # Where the line is spoken. Story Atom places every spoken line on the
+        # moment that speaks it — a comic panel, a cut's shot, a film frame —
+        # and `FrameNode.dialogue_ids` is that placement; the beat and scene
+        # lists are rollups built from it. `linked_frames_by_dialogue` is that
+        # assignment read back off the frames, in authored order, so it is the
+        # answer whenever the legacy pointers are absent.
+        placed = linked_frames_by_dialogue.get(dialogue_id, [])
         primary_frame = str(
             legacy.get("primary_visual_frame")
             or legacy.get("start_frame")
             or frame_id
+            or (placed[0] if placed else "")
         ).strip()
         start_frame = str(legacy.get("start_frame") or primary_frame).strip()
-        end_frame = str(legacy.get("end_frame") or start_frame).strip()
+        end_frame = str(
+            legacy.get("end_frame")
+            or (placed[-1] if placed else "")
+            or start_frame
+        ).strip()
         reaction_ids = [
             str(fid).strip()
             for fid in list(legacy.get("reaction_frame_ids") or []) + linked_frames_by_dialogue.get(dialogue_id, [])
@@ -262,6 +335,8 @@ def _graph_dialogue_lines(graph: dict[str, Any]) -> list[dict[str, Any]]:
                 turn.get("tone_delivery")
                 or turn.get("performance_direction")
                 or legacy.get("performance_direction")
+                # graph-v5 calls it `delivery`.
+                or legacy.get("delivery")
                 or ""
             ).strip(),
             "primaryVisualFrame": primary_frame,
@@ -340,6 +415,12 @@ def _graph_dialogue_lines(graph: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         legacy = legacy_dialogue.get(dialogue_id) or {}
         primary_frame = str(legacy.get("primary_visual_frame") or legacy.get("start_frame") or "").strip()
+        if not primary_frame:
+            # The frame Story Atom placed it on. Without this the row is built
+            # against an empty frame, so its atmosphere, extension prompts and
+            # dialogue environment all come back blank for a v5 project.
+            placed_frames = linked_frames_by_dialogue.get(dialogue_id, [])
+            primary_frame = placed_frames[0] if placed_frames else ""
         frame = frames.get(primary_frame) or {}
         rows.append(
             _line_from_values(
@@ -352,23 +433,67 @@ def _graph_dialogue_lines(graph: dict[str, Any]) -> list[dict[str, Any]]:
     return [row for row in rows if str(row.get("line") or row.get("rawLine") or "").strip()]
 
 
-def _build_dialogue_blocks(project_dir: Path, timeline_frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    dialogue_path = project_dir / "dialogue.json"
-    graph = _graph_data(project_dir)
+def _build_dialogue_blocks(
+    project_dir: Path,
+    timeline_frames: list[dict[str, Any]],
+    storyboard_frames: list[dict[str, Any]] | None = None,
+    *,
+    script_surface: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     overrides = load_timeline_overrides(project_dir)
     dialogue_overrides = overrides.get("dialogueOverrides") or {}
-    raw = load_json(dialogue_path, {"dialogue": []})
-    lines = raw.get("dialogue", []) if isinstance(raw, dict) else raw
-    if not lines:
-        lines = _graph_dialogue_lines(graph)
-    frame_index = {frame["id"]: frame["sequence"] for frame in timeline_frames}
-    frame_duration = {frame["id"]: frame["duration"] for frame in timeline_frames}
+    if (script_surface or {}).get("ready"):
+        value = ((script_surface or {}).get("values") or {}).get("script.dialogue")
+        lines = [
+            {
+                "dialogueId": str(item.get("id") or ""),
+                "line": item.get("text") or item.get("line") or "",
+                "rawLine": item.get("text") or item.get("line") or "",
+                "speaker": item.get("speaker") or "",
+                "castId": item.get("speaker") or "",
+                "startFrameId": item.get("start_frame_id") or item.get("frame_id"),
+                "endFrameId": item.get("end_frame_id") or item.get("frame_id"),
+                "performanceDirection": (
+                    item.get("delivery")
+                    or item.get("performance")
+                    or ""
+                ),
+            }
+            for item in value or []
+            if isinstance(item, dict) and str(item.get("id") or "").strip()
+        ] if isinstance(value, list) else []
+    else:
+        dialogue_path = project_dir / "dialogue.json"
+        graph = _graph_data(project_dir)
+        raw = load_json(dialogue_path, {"dialogue": []})
+        lines = raw.get("dialogue", []) if isinstance(raw, dict) else raw
+        if not lines:
+            lines = _graph_dialogue_lines(graph)
+    # Every frame the project has, storyboard first and timeline merged over
+    # the top: the two lists share ids for a scope that renders both, and the
+    # timeline entry is the richer one (it carries a real duration). A comic
+    # has only the storyboard half — it draws panels and never renders a clip —
+    # and indexing the timeline alone left its dialogue with nothing to hang
+    # on, so every line fell out at the `not linked_frame_ids` guard below.
+    merged: dict[str, dict[str, Any]] = {}
+    for frame in [*(storyboard_frames or []), *timeline_frames]:
+        frame_id = str(frame.get("id") or "")
+        if not frame_id:
+            continue
+        merged[frame_id] = {**merged.get(frame_id, {}), **frame}
+    # Sorted, because the span walk below reads this in frame order and a
+    # merged list is otherwise in list-concatenation order.
+    indexed = sorted(merged.values(), key=lambda frame: frame.get("sequence") or 0)
+    frame_index = {frame["id"]: frame.get("sequence") or 0 for frame in indexed}
+    # `.get`, not `[...]`: a storyboard frame is a drawn panel and carries no
+    # duration. The per-line fallback below covers a zero.
+    frame_duration = {frame["id"]: frame.get("duration") or 0.0 for frame in indexed}
 
     # Forward-compat back-reference: still pick up frame.dialogueId linkage
     # for any dialogue authored via the legacy dialogue.json flow that
     # hasn't been updated to carry startFrameId/endFrameId yet.
     legacy_frames_by_dialogue: dict[str, list[str]] = {}
-    for frame in timeline_frames:
+    for frame in indexed:
         dialogue_ids = [
             str(dialogue_id).strip()
             for dialogue_id in (frame.get("dialogueIds") or [])
@@ -407,8 +532,8 @@ def _build_dialogue_blocks(project_dir: Path, timeline_frames: list[dict[str, An
             end_seq = frame_index[end_frame_id]
             span_ids = [
                 frame["id"]
-                for frame in timeline_frames
-                if start_seq <= frame["sequence"] <= end_seq
+                for frame in indexed
+                if start_seq <= (frame.get("sequence") or 0) <= end_seq
             ]
 
         # Union with explicit reaction frame ids and legacy back-ref.

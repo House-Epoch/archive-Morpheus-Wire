@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
 import logging
@@ -18,6 +19,7 @@ from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 import httpx
 
+from core.file_lock import advisory_path_lock
 from media.paths import (
     cast_composites_dir,
     entity_descriptor_from_relative_path,
@@ -33,6 +35,10 @@ from persistence.client import SupabaseRequestError
 from persistence.graph_snapshots import _lift_world_lock_pre_persist
 from persistence.economy import Economy
 from core.logging import configure_logging, log_event
+from core.morpheuswire_contracts import (
+    onboarding_selection_recorded,
+    reconcile_project_selection,
+)
 
 LOGGER = configure_logging("morpheuswire-runtime")
 
@@ -52,6 +58,14 @@ _HYDRATE_LOCKS_TTL_SECONDS = 120.0
 _ASSET_MIRROR_MAX_ATTEMPTS = 2
 _ASSET_MIRROR_BACKOFF_BASE_SECONDS = 1.0
 _ASSET_MIRROR_BACKOFF_MAX_SECONDS = 10.0
+
+# Supabase recommends its TUS route for files larger than 6 MiB. More
+# importantly, hosted Storage enforces a separate standard-upload ceiling;
+# a 17-page comic ZIP crossed it and failed with EntityTooLarge after every
+# page had rendered. TUS chunks must be exactly 6 MiB except for the tail.
+_RESUMABLE_UPLOAD_THRESHOLD_BYTES = 6 * 1024 * 1024
+_TUS_CHUNK_SIZE_BYTES = 6 * 1024 * 1024
+_TUS_VERSION = "1.0.0"
 ASSET_SCAFFOLD_KINDS = (
     "source_file",
     "creative_output",
@@ -59,6 +73,202 @@ ASSET_SCAFFOLD_KINDS = (
     "log_artifact",
     "project_file",
 )
+
+# Story Atom writes its whole reasoning trail next to its output: one
+# prompt/output/usage/problems/prefix file per agent per wave under
+# `agents/`, and one markdown page per node under `map/`. None of it is
+# read by the workspace snapshot — the snapshot opens
+# `story_atom/<slug>/graph/project_graph.json` and reads nodes from there.
+#
+# `guess_asset_kind` has no prefix for these paths, so they all fall back to
+# `project_file`, which IS in ASSET_SCAFFOLD_KINDS. The result measured on
+# `short_film_orcids`: 2,203 assets in the scaffold set, of which 2,161 are
+# Story Atom scratch — re-downloaded on every refresh tick at concurrency 4,
+# which put the workspace fetch past the Studio's 75s deadline and made the
+# project impossible to open at all. The snapshot itself builds in 1.58s.
+#
+# Skip the two heavy subtrees and keep everything else Story Atom writes
+# (`graph/`, `wiki/`, `intake/`, `status.json`, `usage.json`, the reports),
+# so the sockets still have the graph they read from.
+_SCAFFOLD_SKIP_STORY_ATOM_SEGMENTS = ("map", "agents")
+_LEGACY_NARRATIVE_GRAPH_PATHS = frozenset(
+    {"graph/narrative_graph.v5.json", "graph/narrative_graph.json"}
+)
+
+
+def _is_story_atom_graph_asset_path(rel_path: str | Path) -> bool:
+    """Whether an asset row is an authored Story Atom graph package."""
+    rel = _normalize_rel_path(rel_path)
+    parts = rel.split("/")
+    return (
+        len(parts) >= 4
+        and parts[0] == "story_atom"
+        and parts[-2] == "graph"
+        and parts[-1].startswith("project_graph")
+        and parts[-1].endswith(".json")
+    )
+
+
+_SA_AUTHORED_PREFIXES = (
+    "beat_",
+    "page_",
+    "panel_",
+    "cut_",
+    "frame_",
+    "evt_",
+    "image_",
+)
+
+
+def _authored_counts_from_graph_bytes(raw: bytes) -> dict[str, int]:
+    counts = {prefix: 0 for prefix in _SA_AUTHORED_PREFIXES}
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError):
+        return counts
+    nodes = payload.get("nodes") if isinstance(payload, dict) else None
+    if not isinstance(nodes, list):
+        return counts
+    for node in nodes:
+        if not isinstance(node, dict):
+            continue
+        cid = str(node.get("cid") or node.get("id") or "").strip()
+        for prefix in _SA_AUTHORED_PREFIXES:
+            if cid.startswith(prefix):
+                counts[prefix] += 1
+                break
+    return counts
+
+
+def _local_story_atom_graph_is_ahead(target: Path, remote: bytes) -> bool:
+    """True when the on-disk SA package has authored nodes Storage lacks."""
+    try:
+        local = _read_bytes(target) if _path_is_file(target) else b""
+    except OSError:
+        return False
+    if not local:
+        return False
+    local_counts = _authored_counts_from_graph_bytes(local)
+    remote_counts = _authored_counts_from_graph_bytes(remote)
+    return any(local_counts[prefix] > remote_counts[prefix] for prefix in local_counts)
+
+
+def _is_story_atom_graph_file(target: Path) -> bool:
+    return (
+        target.name.startswith("project_graph")
+        and target.name.endswith(".json")
+        and target.parent.name == "graph"
+        and "story_atom" in target.parts
+    )
+
+
+def _is_story_atom_store_asset_path(rel_path: str | Path) -> bool:
+    """Whether ``rel_path`` is Story Atom's canonical SQLite checkpoint.
+
+    Generic SQLite files remain excluded from project persistence because a
+    tree sync may race an open writer.  Story Atom is the one deliberate
+    exception, and callers must opt into it only after the authoring subprocess
+    has exited.  The checkpoint lives in Supabase Object Storage; it is never a
+    durable local project store.
+    """
+    rel = _normalize_rel_path(rel_path)
+    parts = rel.split("/")
+    return (
+        len(parts) == 3
+        and parts[0] == "story_atom"
+        and bool(parts[1])
+        and parts[2] == "store.db"
+    )
+
+
+def _local_story_atom_ready(project_dir: Path) -> bool:
+    try:
+        from pipeline.storyatom.v15_graph import find_sandbox_dir
+
+        return find_sandbox_dir(project_dir) is not None
+    except Exception:  # noqa: BLE001 - callers safely retain legacy behavior
+        return False
+
+
+def _merge_hydrated_production_state(target: Path, remote: bytes) -> bytes:
+    """Union a downloaded production state with the local one, local winning.
+
+    Returns ``remote`` unchanged for every other file, and for anything that
+    does not parse as a state — a hydrate that cannot merge must still deliver
+    the file rather than fail.
+
+    Local rows win because they are the newer statement of fact: a render or an
+    adoption stamped them on this machine since the last sync. Remote rows fill
+    in cids the local copy has never seen, which is what makes this a refresh
+    rather than a no-op.
+    """
+    if target.name != "production_state.json" or target.parent.name != "graph":
+        return remote
+    try:
+        remote_state = json.loads(remote.decode("utf-8"))
+        local_state = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return remote
+    if not isinstance(remote_state, dict) or not isinstance(local_state, dict):
+        return remote
+
+    artifacts = {
+        str(cid): dict(row)
+        for cid, row in (remote_state.get("artifacts") or {}).items()
+        if isinstance(row, dict)
+    }
+    for cid, row in (local_state.get("artifacts") or {}).items():
+        if isinstance(row, dict) and str(cid).strip():
+            merged_row = {**artifacts.get(str(cid), {}), **row}
+            dialogue_status = str(merged_row.get("dialogue_status") or "").strip().lower()
+            if (
+                dialogue_status
+                in {
+                    "dialogue_incomplete",
+                    "dialogue_unverified",
+                    "dialogue_check_failed",
+                }
+                and merged_row.get("dialogue_verified") is not True
+            ):
+                # A local web replica may still say ``status=complete`` solely
+                # because the MP4 exists, while the durable row already carries
+                # the newer Whisper verdict. Preserve local media pointers, but
+                # never let that stale availability bit erase an authoritative
+                # dialogue-review gate and then get uploaded back to Storage.
+                merged_row["status"] = dialogue_status
+            artifacts[str(cid)] = merged_row
+
+    merged = {**remote_state, **local_state, "artifacts": artifacts}
+    logging.getLogger(__name__).info(
+        "production_state_hydrate_merged path=%s remote_rows=%d local_rows=%d merged_rows=%d",
+        target,
+        len(remote_state.get("artifacts") or {}),
+        len(local_state.get("artifacts") or {}),
+        len(artifacts),
+    )
+    return json.dumps(merged, ensure_ascii=False, indent=2).encode("utf-8")
+
+
+def is_scaffold_hydrate_path(rel: str) -> bool:
+    """Should `rel` be pulled down on a scaffold-only (web read path) hydrate?
+
+    Only excludes Story Atom's per-agent and per-node scratch. Everything
+    else stays in scope: a coordination file that silently stopped arriving
+    is a blank tab with nothing logged, which is the failure this whole
+    surface already exists to avoid.
+    """
+    if not rel:
+        return False
+    # The worker's full hydrate needs the canonical Story Atom checkpoint to
+    # resume later waves. Web/read replicas never open it and must not pull a
+    # potentially large SQLite object on every force-refreshed workspace read.
+    if _is_story_atom_store_asset_path(rel):
+        return False
+    parts = rel.split("/")
+    # story_atom/<sandbox_slug>/<segment>/...
+    if len(parts) > 3 and parts[0] == "story_atom":
+        return parts[2] not in _SCAFFOLD_SKIP_STORY_ATOM_SEGMENTS
+    return True
 _TRANSFORMABLE_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 _TRANSFORM_RESIZE_MODES = {"cover", "contain", "fill"}
 
@@ -125,6 +335,18 @@ def _path_is_file(path: Path | str) -> bool:
         return os.path.isfile(_win_long_path(raw))
     except OSError:
         return False
+
+
+def _read_bytes(path: Path | str) -> bytes:
+    """Read a local file, including Windows paths past legacy MAX_PATH."""
+    raw = str(path)
+    try:
+        return Path(raw).read_bytes()
+    except OSError:
+        if os.name != "nt":
+            raise
+        with open(_win_long_path(raw), "rb") as handle:
+            return handle.read()
 
 
 def _path_stat_mtime(path: Path | str) -> float | None:
@@ -303,6 +525,80 @@ def _normalize_rel_path(value: str | Path) -> str:
     return Path(value).as_posix().lstrip("./")
 
 
+def _stamp_local_production_storage_pointer(
+    project_dir: Path,
+    logical_path: str,
+    asset_row: dict[str, Any],
+) -> int:
+    """Attach one uploaded object to matching local production artifact rows.
+
+    Persistence deliberately knows nothing about Story Atom node shapes. The
+    producer has already authored each CID row and its logical artifact path;
+    this boundary only records that those exact bytes reached durable Storage.
+    """
+    state_path = project_dir / "graph" / "production_state.json"
+    if not state_path.is_file():
+        return 0
+    with advisory_path_lock(state_path):
+        try:
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            return 0
+        artifacts = state.get("artifacts")
+        if not isinstance(artifacts, dict):
+            return 0
+        logical = _normalize_rel_path(logical_path)
+        bucket = str(asset_row.get("storage_bucket") or "").strip()
+        object_path = str(asset_row.get("storage_object_path") or "").strip()
+        if not logical or not bucket or not object_path:
+            return 0
+
+        changed = 0
+        for cid, original in list(artifacts.items()):
+            if not isinstance(original, dict):
+                continue
+            primary_match = any(
+                _normalize_rel_path(original.get(field) or "") == logical
+                for field in ("image_artifact_id", "video_artifact_id", "artifact_id")
+            )
+            existing_objects = original.get("storage_objects")
+            indexed_match = (
+                isinstance(existing_objects, dict) and logical in existing_objects
+            )
+            if not primary_match and not indexed_match:
+                continue
+            row = dict(original)
+            storage_objects = (
+                dict(existing_objects) if isinstance(existing_objects, dict) else {}
+            )
+            storage_objects[logical] = {
+                "storage_bucket": bucket,
+                "storage_object_path": object_path,
+            }
+            row["storage_objects"] = storage_objects
+            if primary_match or not str(row.get("storage_object_path") or "").strip():
+                row["storage_bucket"] = bucket
+                row["storage_object_path"] = object_path
+            if row != original:
+                artifacts[str(cid)] = row
+                changed += 1
+
+        if changed:
+            revision = state.get("revision")
+            state["revision"] = (
+                revision + 1
+                if isinstance(revision, int) and not isinstance(revision, bool)
+                else 1
+            )
+            _write_bytes_atomic(
+                state_path,
+                (json.dumps(state, ensure_ascii=False, indent=2) + "\n").encode(
+                    "utf-8"
+                ),
+            )
+        return changed
+
+
 _STORAGE_COMPONENT_UNICODE_ALIASES = {
     "θ": "theta",
     "Θ": "Theta",
@@ -366,6 +662,13 @@ def guess_asset_kind(rel_path: str | Path) -> str:
         return "location_asset"
     if rel.startswith("props/"):
         return "prop_asset"
+    if rel.startswith("comic/pages/") and Path(rel).suffix.lower() in {
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".webp",
+    }:
+        return "comic_page"
     if rel.startswith("storyboard/"):
         return "storyboard_asset"
     if rel.startswith(f"{frame_composed_dir()}/"):
@@ -414,9 +717,23 @@ _NONESSENTIAL_SYNC_REL_PREFIXES = (
     "logs/",
 )
 
+# Carved back OUT of the `reports/` sweep above. These are spend control-plane
+# state, not regenerable reports: the gate voucher is the durable record of the
+# operator's consent to spend money, and it is the ONLY input
+# `bind_spend_authorization_from_gate_approval` can rebind a drifted plan hash
+# against. Swallowing its upload failure let a tree sync report success while
+# the paid stage was left unrenderable -- the worker then burned several minutes
+# of authoring before dying on SpendAuthorizationError (live 2026-07-27).
+_ESSENTIAL_SYNC_REL_PREFIXES = (
+    "reports/media_spend_gate_approvals/",
+    "reports/media_spend_authorizations/",
+)
+
 
 def is_nonessential_sync_rel(rel_path: str | Path) -> bool:
     rel = _normalize_rel_path(rel_path)
+    if rel.startswith(_ESSENTIAL_SYNC_REL_PREFIXES):
+        return False
     return rel.startswith(_NONESSENTIAL_SYNC_REL_PREFIXES)
 
 
@@ -595,6 +912,15 @@ class Assets(Economy):
                 f"_upload_storage_object refusing empty content for "
                 f"{bucket}/{object_path}"
             )
+        if len(content) > _RESUMABLE_UPLOAD_THRESHOLD_BYTES:
+            await self._upload_storage_object_resumable(
+                bucket,
+                object_path,
+                content,
+                content_type=content_type,
+                cache_control=cache_control,
+            )
+            return
         encoded = quote(object_path, safe="/")
         await self._request(
             "PUT",
@@ -607,6 +933,147 @@ class Assets(Economy):
                 }
             ),
             content=content,
+        )
+
+    @staticmethod
+    def _tus_upload_metadata(**values: str) -> str:
+        return ",".join(
+            f"{key} {base64.b64encode(str(value).encode('utf-8')).decode('ascii')}"
+            for key, value in values.items()
+        )
+
+    async def _upload_storage_object_resumable(
+        self,
+        bucket: str,
+        object_path: str,
+        content: bytes,
+        *,
+        content_type: str,
+        cache_control: str,
+    ) -> None:
+        """Upload one large object through Supabase Storage's TUS protocol.
+
+        A lost PATCH response is ambiguous: the server may already have
+        committed that chunk. If the automatic request retry receives a 409,
+        or transport retries are exhausted, HEAD the upload URL and continue
+        from the server's authoritative offset instead of duplicating bytes.
+        """
+        metadata = self._tus_upload_metadata(
+            bucketName=bucket,
+            objectName=object_path,
+            contentType=content_type or "application/octet-stream",
+            cacheControl=cache_control,
+        )
+        created = await self._request(
+            "POST",
+            "/storage/v1/upload/resumable",
+            headers=self._headers(
+                {
+                    "Tus-Resumable": _TUS_VERSION,
+                    "Upload-Length": str(len(content)),
+                    "Upload-Metadata": metadata,
+                    "x-upsert": "true",
+                }
+            ),
+            content=b"",
+        )
+        location = str(created.headers.get("location") or "").strip()
+        if not location:
+            raise RuntimeError(
+                "Supabase resumable upload created no Location header for "
+                f"{bucket}/{object_path}"
+            )
+        parsed = urlsplit(location)
+        upload_path = urlunsplit(("", "", parsed.path, parsed.query, ""))
+        if not upload_path.startswith("/storage/v1/upload/resumable/"):
+            raise RuntimeError(
+                "Supabase resumable upload returned an unexpected Location for "
+                f"{bucket}/{object_path}"
+            )
+
+        log_event(
+            LOGGER,
+            logging.INFO,
+            "supabase_resumable_upload_started",
+            bucket=bucket,
+            object_path=object_path,
+            byte_size=len(content),
+        )
+        offset = 0
+        recoveries_without_progress = 0
+        while offset < len(content):
+            chunk = content[offset : offset + _TUS_CHUNK_SIZE_BYTES]
+            expected_offset = offset + len(chunk)
+            try:
+                response = await self._request(
+                    "PATCH",
+                    upload_path,
+                    headers=self._headers(
+                        {
+                            "Tus-Resumable": _TUS_VERSION,
+                            "Upload-Offset": str(offset),
+                            "Content-Type": "application/offset+octet-stream",
+                            # Supabase's documented TUS client applies its
+                            # configured x-upsert header to every request. The
+                            # final PATCH performs the object write, so only
+                            # sending it on upload creation still 409s when an
+                            # export retry replaces an existing object.
+                            "x-upsert": "true",
+                        }
+                    ),
+                    content=chunk,
+                )
+            except (RuntimeError, SupabaseRequestError):
+                # The server may have committed the chunk before the response
+                # was lost. TUS HEAD is the only safe retry authority.
+                head = await self._request(
+                    "HEAD",
+                    upload_path,
+                    headers=self._headers(
+                        {"Tus-Resumable": _TUS_VERSION, "x-upsert": "true"}
+                    ),
+                    suppress_error_log=True,
+                )
+                remote_offset_text = str(head.headers.get("upload-offset") or "").strip()
+                try:
+                    remote_offset = int(remote_offset_text)
+                except ValueError:
+                    remote_offset = -1
+                if offset < remote_offset <= expected_offset:
+                    offset = remote_offset
+                    recoveries_without_progress = 0
+                    continue
+                if remote_offset == offset and recoveries_without_progress < 1:
+                    # The failed PATCH never reached Storage. One more bounded
+                    # pass through the normal request retry policy is safe at
+                    # the unchanged authoritative offset.
+                    recoveries_without_progress += 1
+                    continue
+                raise
+
+            next_offset_text = str(response.headers.get("upload-offset") or "").strip()
+            try:
+                next_offset = int(next_offset_text)
+            except ValueError as exc:
+                raise RuntimeError(
+                    "Supabase resumable upload PATCH returned no valid Upload-Offset for "
+                    f"{bucket}/{object_path}"
+                ) from exc
+            if next_offset != expected_offset:
+                raise RuntimeError(
+                    "Supabase resumable upload offset mismatch for "
+                    f"{bucket}/{object_path}: expected {expected_offset}, got {next_offset}"
+                )
+            offset = next_offset
+            recoveries_without_progress = 0
+
+        log_event(
+            LOGGER,
+            logging.INFO,
+            "supabase_resumable_upload_completed",
+            bucket=bucket,
+            object_path=object_path,
+            byte_size=len(content),
         )
 
     async def _verify_upload_cache_control(
@@ -860,12 +1327,12 @@ class Assets(Economy):
             _lift_world_lock_pre_persist(project_dir)
         row = await self.get_asset_by_rel_path(project_dir.name, normalized_rel)
         resolved_local = local_path or (project_dir / normalized_rel)
-        if not resolved_local.exists():
+        if not _path_exists(resolved_local):
             if row is not None:
                 return row
             raise FileNotFoundError(f"Local asset not found and no remote row exists for {normalized_rel}")
 
-        content = resolved_local.read_bytes()
+        content = _read_bytes(resolved_local)
         checksum = hashlib.sha256(content).hexdigest()
         byte_size = len(content)
 
@@ -913,7 +1380,7 @@ class Assets(Economy):
                 attempt=2,
                 error=str(exc)[:300],
             )
-            content = resolved_local.read_bytes()
+            content = _read_bytes(resolved_local)
             checksum = hashlib.sha256(content).hexdigest()
             byte_size = len(content)
             await self._upload_storage_object(
@@ -1410,6 +1877,7 @@ class Assets(Economy):
         project_dir: Path,
         *,
         unlink_uploaded: bool = False,
+        include_story_atom_store: bool = False,
         concurrency: int | None = None,
         heartbeat: Callable[[dict[str, int]], Awaitable[None]] | None = None,
         heartbeat_interval_seconds: float = 45.0,
@@ -1432,12 +1900,21 @@ class Assets(Economy):
         claim_morpheuswire_pipeline_job reclaim window, so the RPC reclaimed
         the job mid-sync and a fresh subprocess ran the pipeline again.
 
+        ``include_story_atom_store`` is reserved for the terminal worker sync,
+        after the Story Atom subprocess has closed SQLite. Mid-run syncs leave
+        it false so they cannot upload a torn database. The resulting object is
+        the durable authoring checkpoint hydrated by the next worker pod.
+
         Pass `heartbeat` to receive an interim progress dict every
         `heartbeat_interval_seconds` while the walk is in flight. Workers
         use this to bump `morpheuswire_pipeline_jobs.updated_at` so the
         reclaim window can't fire while the tree is draining.
         """
-        await self.ensure_project(project_dir, include_graph_snapshot=True)
+        story_atom_ready = _local_story_atom_ready(project_dir)
+        await self.ensure_project(
+            project_dir,
+            include_graph_snapshot=not story_atom_ready,
+        )
 
         if concurrency is None:
             # Default 8 (was 16): Supabase shared-pooler tiers (free,
@@ -1460,6 +1937,7 @@ class Assets(Economy):
             "failed_nonessential": 0,
         }
         stats_lock = asyncio.Lock()
+        production_state_lock = asyncio.Lock()
         semaphore = asyncio.Semaphore(concurrency)
 
         paths_to_sync: list[tuple[Path, str]] = []
@@ -1467,7 +1945,12 @@ class Assets(Economy):
             if not path.is_file():
                 continue
             rel = path.relative_to(project_dir).as_posix()
-            if not should_persist_rel_path(rel):
+            if story_atom_ready and rel in _LEGACY_NARRATIVE_GRAPH_PATHS:
+                stats["skipped"] += 1
+                continue
+            if not should_persist_rel_path(rel) and not (
+                include_story_atom_store and _is_story_atom_store_asset_path(rel)
+            ):
                 stats["skipped"] += 1
                 continue
             paths_to_sync.append((path, rel))
@@ -1476,14 +1959,36 @@ class Assets(Economy):
         # the web pod reads it eagerly, and we don't want the heavy file
         # uploads to delay it by the life of the fan-out. Prefer v5 when
         # present (ensemble / Story Atom); fall back to legacy path.
-        for _path, rel in paths_to_sync:
-            if rel in ("graph/narrative_graph.v5.json", "graph/narrative_graph.json"):
-                await self.upsert_graph_snapshot(project_dir, reason="tree_sync")
-                break
+        if not story_atom_ready:
+            for _path, rel in paths_to_sync:
+                if rel in _LEGACY_NARRATIVE_GRAPH_PATHS:
+                    await self.upsert_graph_snapshot(project_dir, reason="tree_sync")
+                    break
 
         async def upload_one(path: Path, rel: str) -> None:
             async with semaphore:
                 try:
+                    if path.stat().st_size == 0:
+                        # A 0-byte body can never land: _upload_storage_object
+                        # refuses empty content because Supabase's edge rejects
+                        # it with an opaque 400 anyway. Empty files are
+                        # legitimate on disk — the normalized text artifact for
+                        # a binary source declared in sourceFiles (e.g. an
+                        # image reference from intake) is intentionally empty.
+                        # Reproduced live 2026-07-28: intake reference lyra.jpg
+                        # produced source_files/.normalized/lyra_*.txt (0
+                        # bytes) and the ValueError aborted atom_outline at
+                        # 99%. Skip it; don't kill the phase.
+                        log_event(
+                            LOGGER,
+                            logging.INFO,
+                            "sync_project_tree_empty_file_skipped",
+                            project_id=project_dir.name,
+                            rel=rel,
+                        )
+                        async with stats_lock:
+                            stats["skipped"] += 1
+                        return
                     asset_row = await self.ensure_asset_synced(
                         project_dir,
                         rel,
@@ -1542,6 +2047,26 @@ class Assets(Economy):
                 asset_kind = guess_asset_kind(rel)
                 local_unlinked = 0
                 local_freed = 0
+                if story_atom_ready and asset_kind in {
+                    "frame_image",
+                    "video_clip",
+                    "cast_asset",
+                    "location_asset",
+                    "prop_asset",
+                }:
+                    # The media upload and production-state upload fan out in
+                    # parallel. Stamp the returned durable pointer before the
+                    # worker unlinks the local bytes; otherwise the completion
+                    # gate runs with neither a local file nor a Storage pointer
+                    # and leaves a successful project stuck in "generating".
+                    # Serialize the JSON updates inside this sync pass, then
+                    # re-upload the converged state after the fan-out below.
+                    async with production_state_lock:
+                        _stamp_local_production_storage_pointer(
+                            project_dir,
+                            rel,
+                            asset_row,
+                        )
                 # Patch storage pointers onto the local graph regardless of
                 # whether we're about to unlink the local file. Previously
                 # this ran only on the unlink path, which meant local-dev
@@ -1638,10 +2163,11 @@ class Assets(Economy):
         # cloud snapshot that disagreed with the on-disk graph — the root
         # cause behind locations/props losing their `storage_object_path`
         # while cast composites kept theirs.
-        await self.upsert_graph_snapshot(
-            project_dir,
-            reason="tree_sync_storage_pointers",
-        )
+        if not story_atom_ready:
+            await self.upsert_graph_snapshot(
+                project_dir,
+                reason="tree_sync_storage_pointers",
+            )
 
         # Re-upload graph storage objects so morpheuswire_project_assets matches
         # the snapshot table we just pushed. Fan-out upload order is
@@ -1651,7 +2177,7 @@ class Assets(Economy):
         # consistent (atom_outline writes v5 first).
         from persistence.graph_snapshots import resolve_local_graph_path
 
-        for rel in ("graph/narrative_graph.v5.json", "graph/narrative_graph.json"):
+        for rel in (() if story_atom_ready else _LEGACY_NARRATIVE_GRAPH_PATHS):
             graph_path = project_dir / rel
             if not (graph_path.exists() and graph_path.is_file()):
                 continue
@@ -1685,6 +2211,20 @@ class Assets(Economy):
                     )
                 except Exception:
                     pass
+
+        if story_atom_ready:
+            # graph/production_state.json may have been uploaded before some
+            # concurrent media tasks stamped their Storage pointers. Publish
+            # the converged CID map last so a cold web pod and the completion
+            # checkpoint both see the same durable production facts.
+            production_path = project_dir / "graph" / "production_state.json"
+            if production_path.is_file():
+                await self.ensure_asset_synced(
+                    project_dir,
+                    "graph/production_state.json",
+                    local_path=production_path,
+                    _skip_ensure_project=True,
+                )
 
         return dict(stats)
 
@@ -1761,7 +2301,31 @@ class Assets(Economy):
                 kinds = list(self._SCAFFOLD_ASSET_KINDS)
             else:
                 kinds = None
+            # Explicit media-kind hydration is a worker input request, not a
+            # web scaffold refresh.  The old condition keyed on
+            # ``asset_kinds is not None`` and consequently filtered
+            # cast/location/prop rows through ``is_scaffold_hydrate_path``.
+            # Those paths all look non-scaffold by design, so the media CLI's
+            # targeted hydrate downloaded zero references and comic pages
+            # rendered from prose alone.  Keep scratch suppression only when
+            # every requested kind belongs to the scaffold family.
+            requested_kind_set = {
+                str(kind or "").strip() for kind in (kinds or []) if str(kind or "").strip()
+            }
+            narrow_scaffold_paths = bool(
+                scaffold_only
+                or (
+                    asset_kinds is not None
+                    and requested_kind_set
+                    and requested_kind_set.issubset(set(self._SCAFFOLD_ASSET_KINDS))
+                )
+            )
             assets = await self.list_project_assets(project_id, asset_kinds=kinds)
+            story_atom_ready = _local_story_atom_ready(project_dir) or any(
+                _is_story_atom_graph_asset_path(asset.get("logical_path") or "")
+                for asset in assets
+                if isinstance(asset, dict)
+            )
 
             # Parallelize the downloads. Scaffold hydrate for an in-flight
             # project touches 60-80 small JSON coordination files; doing
@@ -1769,11 +2333,27 @@ class Assets(Economy):
             # Bounded by a small semaphore to stay polite to Supabase's
             # Storage tier and avoid exhausting the httpx connection pool.
             pending: list[tuple[Path, str, str, str]] = []
+            skipped_scratch = 0
             for asset in assets:
                 rel = str(asset.get("logical_path") or "").strip()
                 bucket = str(asset.get("storage_bucket") or "").strip()
                 object_path = str(asset.get("storage_object_path") or "").strip()
                 if not rel or not bucket or not object_path:
+                    continue
+                if story_atom_ready and rel in _LEGACY_NARRATIVE_GRAPH_PATHS:
+                    continue
+                # Every narrowed web-scaffold hydrate, whether selected by
+                # `scaffold_only` or by an explicit `asset_kinds` list — the
+                # gateway's replica pull passes the latter. Explicit media
+                # kinds are excluded because those calls restore provider
+                # inputs such as cast plates.
+                #
+                # The worker's full hydrate (`scaffold_only=False` and no
+                # `asset_kinds`) still takes everything: it is what rebuilds
+                # the per-agent usage rollup that turns provider spend into
+                # credits, and that genuinely reads `agents/*/main.usage.json`.
+                if narrow_scaffold_paths and not is_scaffold_hydrate_path(rel):
+                    skipped_scratch += 1
                     continue
                 # Versioned artifacts (graph/cast_bible/versions/*.json,
                 # storyboard version snapshots, etc.) are immutable by name
@@ -1803,7 +2383,60 @@ class Assets(Economy):
                 # the asset row has no timestamp.
                 updated_at_raw = str(asset.get("updated_at") or "").strip()
                 if _path_exists(target) and _path_is_file(target):
-                    if updated_at_raw:
+                    # `force_refresh` did not reach the timestamp branch, so it
+                    # only ever overrode the no-timestamp case -- for every
+                    # asset row that carries `updated_at` (which is all of
+                    # them) it was inert, and the caller's documented promise
+                    # above ("re-downloads scaffold files even when they
+                    # already exist") was not kept.
+                    #
+                    # The comparison it fell through to is sound for hydration
+                    # alone -- the fetch below stamps the local mtime to the
+                    # row's `updated_at`, so a newer remote row still wins. It
+                    # is not sound once anything LOCAL writes the file. The
+                    # asset-index overlay rewrites the graph in place on every
+                    # scaffold refresh, which bumps mtime to wall-clock now;
+                    # from that moment `local_mtime >= remote_ts` is
+                    # permanently true and the pod is pinned to its own copy,
+                    # no matter what the worker uploads afterwards. It then
+                    # pushes that pinned copy back with `ensure_asset_synced`.
+                    # `force_refresh` is exactly the caller saying "do not
+                    # infer freshness, go and look".
+                    #
+                    # Live on `Interknotted Issue 1` 2026-08-07: the worker
+                    # authored 88 panels across 30 pages and its
+                    # `narrative_graph.json` mirror in Storage carries them,
+                    # while the canonical `narrative_graph.v5.json` object sat
+                    # frozen at the pre-stage-4 revision -- 0 frames, 0
+                    # panelled pages. Every reader gates on the canonical file,
+                    # so the comic could never advance past `generating_frames`
+                    # no matter how often phase 5 re-ran.
+                    if (
+                        _is_story_atom_graph_asset_path(rel)
+                        or _is_story_atom_store_asset_path(rel)
+                    ):
+                        # Story Atom's checkpoint can be locally ahead of the
+                        # last uploaded row. On a shared local-dev tree the
+                        # sidecar's force_refresh poll restored the outline
+                        # ``project_graph.json`` over a wave-5 store that had
+                        # just authored beats (Ages Upload, 2026-08-13), and
+                        # the worker gate then read the smashed projection.
+                        # A newer remote row still wins; force_refresh does
+                        # not roll a newer local SA graph/store backwards.
+                        if updated_at_raw:
+                            local_mtime = _path_stat_mtime(target)
+                            remote_ts = _parse_iso_timestamp_seconds(updated_at_raw)
+                            if (
+                                local_mtime is not None
+                                and remote_ts is not None
+                                and local_mtime >= remote_ts
+                            ):
+                                continue
+                        else:
+                            continue
+                    elif force_refresh:
+                        pass  # the caller wants the producer's copy; take it
+                    elif updated_at_raw:
                         local_mtime = _path_stat_mtime(target)
                         remote_ts = _parse_iso_timestamp_seconds(updated_at_raw)
                         if (
@@ -1812,7 +2445,7 @@ class Assets(Economy):
                             and local_mtime >= remote_ts
                         ):
                             continue
-                    elif not force_refresh:
+                    else:
                         continue
                 # Windows MAX_PATH (~260) breaks deep story_atom/* trees under
                 # owner-scoped project ids. Skip mkdir failures per-asset so one
@@ -1831,6 +2464,19 @@ class Assets(Economy):
                     )
                     continue
                 pending.append((target, bucket, object_path, updated_at_raw))
+
+            if skipped_scratch:
+                # Say what was left behind. A bounded download that reports
+                # nothing reads as "everything is here" the day someone needs
+                # one of these files.
+                log_event(
+                    LOGGER,
+                    logging.INFO,
+                    "hydrate_skipped_story_atom_scratch",
+                    project_id=project_id,
+                    skipped=skipped_scratch,
+                    fetching=len(pending),
+                )
 
             if pending:
                 hydrate_env_names = (
@@ -1867,11 +2513,56 @@ class Assets(Economy):
                         # a truncated project_manifest.json would pass the
                         # exists() fast path forever. Mirrors the atomic
                         # pattern in handlers/base.py:download_output.
-                        _write_bytes_atomic(target, content)
+                        # Morpheus's production state is the one hydrated file
+                        # that is written locally between syncs, so replacing it
+                        # wholesale destroys work rather than refreshing it.
+                        #
+                        # Every render stamps it (which artifact belongs to
+                        # which Story Atom cid, and the input fingerprint that
+                        # says whether it is current). Scaffold refresh
+                        # force-hydrates before the overlay runs, and a sidecar
+                        # restart resets the refresh TTL — so the first
+                        # workspace read after any restart pulled an older copy
+                        # over the local one and silently discarded every stamp
+                        # written since the last sync. Observed live: 34 adopted
+                        # frames and 2 clips vanished between one verification
+                        # and the next, and the overlay then synced the emptied
+                        # file back up, making the loss durable.
+                        #
+                        # `save_production_state` already unions on write for
+                        # exactly this reason; a raw byte replacement bypasses
+                        # it. Local rows win, remote fills in what local has
+                        # never seen.
+                        if (
+                            target.name == "production_state.json"
+                            and target.parent.name == "graph"
+                        ):
+                            # Merge and replacement are one cross-process
+                            # transaction with render and tree-sync writers.
+                            with advisory_path_lock(target):
+                                merged = _merge_hydrated_production_state(
+                                    target, content
+                                )
+                                _write_bytes_atomic(target, merged)
+                        elif (
+                            _is_story_atom_graph_file(target)
+                            and _local_story_atom_graph_is_ahead(target, content)
+                        ):
+                            # The packaged JSON is a projection of store.db.
+                            # Replacing a richer local export with the last
+                            # uploaded outline is the live 2026-08-13 failure:
+                            # 11 beats on disk, 0 beats after sidecar hydrate.
+                            merged = _read_bytes(target)
+                        else:
+                            merged = content
+                            _write_bytes_atomic(target, merged)
                         # Stamp the local mtime to match the DB row so the
                         # next TTL tick can short-circuit via the mtime
                         # comparison above without re-reading the file.
-                        if updated_at_raw:
+                        # Skipped when the content was merged: the file on disk
+                        # is then newer than the row it came from, and claiming
+                        # otherwise would let the next tick pull over it again.
+                        if updated_at_raw and merged == content:
                             remote_ts = _parse_iso_timestamp_seconds(updated_at_raw)
                             if remote_ts is not None:
                                 try:
@@ -1962,7 +2653,82 @@ class Assets(Economy):
                     missing=still_missing,
                 )
 
+            await self._restore_onboarding_selection(project_id, project_dir)
+
             return project_dir
+
+    async def _restore_onboarding_selection(
+        self,
+        project_id: str,
+        project_dir: Path,
+    ) -> bool:
+        """Put the wizard's selection back on disk when Storage lost it.
+
+        Storage is not a reliable record of the onboarding choice. POST
+        /concept writes onboarding_config.json, syncs it, and patches
+        ``user_projects.concept`` — but only the row write is transactional
+        with the request. Live on 2026-08-05, a project whose row read ``comic``
+        hydrated a config reading ``film`` on every pod, which is the creation
+        scaffold (``scripts/create_project.py`` stamps ``projectScope`` from
+        ``--scopes``, defaulting to film because the Studio deliberately sends
+        no scope until the wizard runs).
+
+        Every consumer of that file then runs the wrong project: the workspace
+        snapshot hands the Studio a film scope, so a comic gets the Frames and
+        Video tabs it renders nothing into and no Pages tab at all, and the
+        worker picks the film phase plan (``adapter._SCOPE_STAGE_PHASES``), so
+        stage 3 authors ``beats`` instead of ``pages``.
+
+        Runs after the required-scaffold pass, so the file is present when it
+        can be. Best-effort: a failed row read leaves disk untouched rather
+        than blocking the hydrate its callers depend on.
+        """
+        # Deferred: persistence.projects imports back through this package.
+        from persistence.projects import USER_PROJECTS_TABLE
+
+        config_path = project_dir / "source_files" / "onboarding_config.json"
+        try:
+            local = json.loads(config_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        if not isinstance(local, dict) or onboarding_selection_recorded(local):
+            return False
+
+        try:
+            rows = await self.select_rows(
+                USER_PROJECTS_TABLE,
+                filters={"id": f"eq.{project_id}", "limit": "1"},
+                columns="id,concept",
+            )
+        except Exception as exc:  # noqa: BLE001 - restore is advisory
+            log_event(
+                LOGGER,
+                logging.WARNING,
+                "onboarding_selection_restore_lookup_failed",
+                project_id=project_id,
+                error_type=type(exc).__name__,
+                error=str(exc)[:200],
+            )
+            return False
+
+        durable = (rows[0].get("concept") if rows else None) or {}
+        restored = reconcile_project_selection(local, durable)
+        if restored is local or restored == local:
+            return False
+
+        _write_bytes_atomic(
+            config_path,
+            (json.dumps(restored, indent=2) + "\n").encode("utf-8"),
+        )
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "onboarding_selection_restored_from_row",
+            project_id=project_id,
+            scope=restored.get("projectScope"),
+            scopes=restored.get("projectScopes"),
+        )
+        return True
 
     async def _rehydrate_asset_by_logical_path(
         self,

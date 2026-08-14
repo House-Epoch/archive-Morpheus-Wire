@@ -1,0 +1,1945 @@
+{
+  "format": "storyatom.graph/v1.5",
+  "project": "sw_c41644e6cc93dd23afc9",
+  "counts": {
+    "nodes": 19,
+    "edges": 9,
+    "by_type": {
+      "aes": 1,
+      "age": 1,
+      "arc": 1,
+      "cast": 1,
+      "cfl": 1,
+      "chr": 1,
+      "ke": 1,
+      "lane": 1,
+      "loc": 2,
+      "mov": 1,
+      "nar": 1,
+      "scene": 1,
+      "spc": 1,
+      "subloc": 1,
+      "syn": 1,
+      "thm": 1,
+      "vis": 1,
+      "vw": 1
+    }
+  },
+  "nodes": [
+    {
+      "guid": "019fec08-e476-729c-84ef-617f528eeca3",
+      "cid": "aes_main",
+      "type": "aes",
+      "wave": "1",
+      "scope": null,
+      "authored_by": "aesthetic_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "version": 1,
+      "fields": {
+        "cid": "aes_main",
+        "tags": {
+          "wave": "1",
+          "kind": "interpret",
+          "attested": "implied",
+          "authored_by": "aesthetic_agent",
+          "locked": ""
+        },
+        "register": "A rain-slick harbour town at night where wet stone and salt-worn surfaces meet a single vivid blue door that opens into a corridor lit only by distant stars.",
+        "qualities": [
+          {
+            "name": "wet surfaces everywhere",
+            "shows_as": "pavement, walls and metal all carry a continuous sheen of rain that reflects the sparse lights of the town and the faint glow from the open door"
+          },
+          {
+            "name": "one strong local colour against a muted ground",
+            "shows_as": "the blue door is the only saturated hue; everything else sits in the narrow range of night greys, blacks and the pale reflection of starlight on water"
+          },
+          {
+            "name": "light that stops at the threshold",
+            "shows_as": "the corridor beyond the door is lit solely by starlight that does not spill back into the street; interiors and exteriors remain sharply divided in value"
+          },
+          {
+            "name": "scale of ordinary things made slightly too large",
+            "shows_as": "door frames, bollards and the width of the corridor feel oversized relative to a single person, so the figure is always small against the surrounding surfaces"
+          }
+        ],
+        "period_characteristics": "Stone and iron are the dominant materials; both show long exposure to salt and rain with visible pitting, rust streaks and repeated patching. Wood is painted in thick layers that have cracked and peeled at the edges. Glass, where present, is small-paned and often clouded.",
+        "advancements": "Hand-forged ironwork, oil lamps or gas mantles for street lighting, simple mechanical locks on doors. No engines or electric light visible in the street or the corridor.",
+        "principles": [
+          "rain reaches every surface and never fully dries, so every object carries a continuous film of water or salt",
+          "light is scarce and directional; the only bright source in the scene is the starlit corridor itself",
+          "the town fabric is old and repeatedly repaired rather than replaced"
+        ],
+        "restraint": "This look refuses any saturated colour outside the single blue door. It refuses to let starlight illuminate the street or the rain. It refuses smooth or new surfaces; every plane must show weathering or repair.",
+        "evidence": [
+          "r0001-r0002"
+        ],
+        "kind": "implied"
+      },
+      "body": "",
+      "locked": [],
+      "stale": false,
+      "stale_reason": "",
+      "cid_history": [],
+      "tags": [
+        {
+          "namespace": "wave",
+          "value": "1"
+        },
+        {
+          "namespace": "kind",
+          "value": "interpret"
+        },
+        {
+          "namespace": "authored_by",
+          "value": "aesthetic_agent"
+        },
+        {
+          "namespace": "attested",
+          "value": "implied"
+        },
+        {
+          "namespace": "locked",
+          "value": ""
+        }
+      ],
+      "display": null,
+      "rehydrated": {
+        "fields": {
+          "cid": "aes_main",
+          "tags": {
+            "wave": "1",
+            "kind": "interpret",
+            "attested": "implied",
+            "authored_by": "aesthetic_agent",
+            "locked": ""
+          },
+          "register": "A rain-slick harbour town at night where wet stone and salt-worn surfaces meet a single vivid blue door that opens into a corridor lit only by distant stars.",
+          "qualities": [
+            {
+              "name": "wet surfaces everywhere",
+              "shows_as": "pavement, walls and metal all carry a continuous sheen of rain that reflects the sparse lights of the town and the faint glow from the open door"
+            },
+            {
+              "name": "one strong local colour against a muted ground",
+              "shows_as": "the blue door is the only saturated hue; everything else sits in the narrow range of night greys, blacks and the pale reflection of starlight on water"
+            },
+            {
+              "name": "light that stops at the threshold",
+              "shows_as": "the corridor beyond the door is lit solely by starlight that does not spill back into the street; interiors and exteriors remain sharply divided in value"
+            },
+            {
+              "name": "scale of ordinary things made slightly too large",
+              "shows_as": "door frames, bollards and the width of the corridor feel oversized relative to a single person, so the figure is always small against the surrounding surfaces"
+            }
+          ],
+          "period_characteristics": "Stone and iron are the dominant materials; both show long exposure to salt and rain with visible pitting, rust streaks and repeated patching. Wood is painted in thick layers that have cracked and peeled at the edges. Glass, where present, is small-paned and often clouded.",
+          "advancements": "Hand-forged ironwork, oil lamps or gas mantles for street lighting, simple mechanical locks on doors. No engines or electric light visible in the street or the corridor.",
+          "principles": [
+            "rain reaches every surface and never fully dries, so every object carries a continuous film of water or salt",
+            "light is scarce and directional; the only bright source in the scene is the starlit corridor itself",
+            "the town fabric is old and repeatedly repaired rather than replaced"
+          ],
+          "restraint": "This look refuses any saturated colour outside the single blue door. It refuses to let starlight illuminate the street or the rain. It refuses smooth or new surfaces; every plane must show weathering or repair.",
+          "evidence": [
+            "r0001-r0002"
+          ],
+          "kind": "implied"
+        },
+        "body": ""
+      }
+    },
+    {
+      "guid": "019fec09-0259-7377-9b1b-4ef397f2a485",
+      "cid": "age_cartographer_adult",
+      "type": "age",
+      "wave": "2",
+      "scope": null,
+      "authored_by": "cast_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "version": 1,
+      "fields": {
+        "cid": "age_cartographer_adult",
+        "tags": {
+          "wave": "2",
+          "kind": "declare",
+          "authored_by": "cast_agent"
+        },
+        "band": "adult",
+        "build": "lean from walking the streets daily, with steady hands",
+        "height": "average for the town",
+        "face": "narrow, with eyes that scan surfaces before settling",
+        "hair": "short and practical, kept back from the eyes",
+        "marks": "ink stains on the fingers of the right hand",
+        "edges": [
+          {
+            "to": "cast_cartographer",
+            "type": "belongs_to"
+          }
+        ]
+      },
+      "body": "",
+      "locked": [],
+      "stale": false,
+      "stale_reason": "",
+      "cid_history": [],
+      "tags": [
+        {
+          "namespace": "wave",
+          "value": "2"
+        },
+        {
+          "namespace": "kind",
+          "value": "declare"
+        },
+        {
+          "namespace": "authored_by",
+          "value": "cast_agent"
+        }
+      ],
+      "display": null,
+      "rehydrated": {
+        "fields": {
+          "cid": "age_cartographer_adult",
+          "tags": {
+            "wave": "2",
+            "kind": "declare",
+            "authored_by": "cast_agent"
+          },
+          "band": "adult",
+          "build": "lean from walking the streets daily, with steady hands",
+          "height": "average for the town",
+          "face": "narrow, with eyes that scan surfaces before settling",
+          "hair": "short and practical, kept back from the eyes",
+          "marks": "ink stains on the fingers of the right hand",
+          "edges": [
+            {
+              "to": "the cartographer",
+              "type": "belongs_to"
+            }
+          ]
+        },
+        "body": ""
+      }
+    },
+    {
+      "guid": "019fec09-f8fc-7184-bb3f-8718ffa8cddb",
+      "cid": "arc_cartographer",
+      "type": "arc",
+      "wave": "3.5",
+      "scope": "short-film",
+      "authored_by": "arc_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "version": 1,
+      "fields": {
+        "cid": "arc_cartographer",
+        "tags": {
+          "wave": "3.5",
+          "kind": "interpret",
+          "authored_by": "arc_agent"
+        },
+        "cast_id": "cast_cartographer",
+        "from": "Holds that the visible town and its maps are complete and that his work consists of charting what is already known without gaps.",
+        "to": "Holds that a permanent gap now exists between the charted surface and the uncharted corridor beneath it, and that completeness was never possible.",
+        "turns": [
+          {
+            "chr_id": "chr_0001",
+            "what": "Discovers the blue door standing open onto the starlit corridor that contradicts every prior map of the town.",
+            "why": "The discovery itself punctures the assumption of a finished record; the cartographer is placed at the exact threshold where the known ends and the unmapped begins."
+          }
+        ],
+        "relations_moved": [],
+        "standing_moved": [],
+        "states_crossed": [],
+        "cost": "The certainty that the town can still be fully known and mapped without remainder.",
+        "shape": "flat",
+        "visible": false,
+        "edges": [
+          {
+            "to": "cast_cartographer",
+            "type": "belongs_to"
+          },
+          {
+            "to": "chr_0001",
+            "type": "cites",
+            "evidence": "the single indexed movement of the story"
+          }
+        ]
+      },
+      "body": "",
+      "locked": [],
+      "stale": false,
+      "stale_reason": "",
+      "cid_history": [],
+      "tags": [
+        {
+          "namespace": "wave",
+          "value": "3.5"
+        },
+        {
+          "namespace": "kind",
+          "value": "interpret"
+        },
+        {
+          "namespace": "authored_by",
+          "value": "arc_agent"
+        },
+        {
+          "namespace": "scope",
+          "value": "short-film"
+        }
+      ],
+      "display": null,
+      "rehydrated": {
+        "fields": {
+          "cid": "arc_cartographer",
+          "tags": {
+            "wave": "3.5",
+            "kind": "interpret",
+            "authored_by": "arc_agent"
+          },
+          "cast_id": "the cartographer",
+          "from": "Holds that the visible town and its maps are complete and that his work consists of charting what is already known without gaps.",
+          "to": "Holds that a permanent gap now exists between the charted surface and the uncharted corridor beneath it, and that completeness was never possible.",
+          "turns": [
+            {
+              "chr_id": "chr_0001",
+              "what": "Discovers the blue door standing open onto the starlit corridor that contradicts every prior map of the town.",
+              "why": "The discovery itself punctures the assumption of a finished record; the cartographer is placed at the exact threshold where the known ends and the unmapped begins."
+            }
+          ],
+          "relations_moved": [],
+          "standing_moved": [],
+          "states_crossed": [],
+          "cost": "The certainty that the town can still be fully known and mapped without remainder.",
+          "shape": "flat",
+          "visible": false,
+          "edges": [
+            {
+              "to": "the cartographer",
+              "type": "belongs_to"
+            },
+            {
+              "to": "chr_0001",
+              "type": "cites",
+              "evidence": "the single indexed movement of the story"
+            }
+          ]
+        },
+        "body": ""
+      }
+    },
+    {
+      "guid": "019fec09-0258-734e-aa66-76bab09a1d87",
+      "cid": "cast_cartographer",
+      "type": "cast",
+      "wave": "2",
+      "scope": null,
+      "authored_by": "cast_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "version": 1,
+      "fields": {
+        "cid": "cast_cartographer",
+        "tags": {
+          "wave": "2",
+          "kind": "declare",
+          "authored_by": "cast_agent"
+        },
+        "name": "the cartographer",
+        "aliases": [
+          {
+            "expression": "a cartographer",
+            "first_seen": "r0001"
+          }
+        ],
+        "first_seen": "r0001",
+        "branch": "person",
+        "genotype": "spc_human",
+        "gender": "male",
+        "color": {
+          "eyes": "pale and cool with faint blue undertones",
+          "hair": "dark and salt-dulled",
+          "skin": "pale and cool"
+        },
+        "station": "cartographer charting the visible town",
+        "role": "protagonist",
+        "ages": [
+          "age_cartographer_adult"
+        ],
+        "pitch": "measured and low",
+        "timbre": "clear but quiet",
+        "tone": "deliberate and observant",
+        "delivery": "precise, finishing thoughts before moving on",
+        "disposition": "enters spaces with careful attention to surfaces and edges",
+        "under_pressure": "slows further and becomes still",
+        "wants": "to complete the map of the known town",
+        "avoids": "leaving gaps in the record",
+        "moral_line": "will not ignore a discovered passage that contradicts the map",
+        "humour": "none shown",
+        "tells": "traces lines with a fingertip when thinking",
+        "contradiction": "maps the visible world yet is drawn to what cannot be charted",
+        "edges": [
+          {
+            "to": "spc_human",
+            "type": "belongs_to"
+          }
+        ]
+      },
+      "body": "",
+      "locked": [],
+      "stale": false,
+      "stale_reason": "",
+      "cid_history": [],
+      "tags": [
+        {
+          "namespace": "wave",
+          "value": "2"
+        },
+        {
+          "namespace": "kind",
+          "value": "declare"
+        },
+        {
+          "namespace": "authored_by",
+          "value": "cast_agent"
+        }
+      ],
+      "display": "the cartographer",
+      "rehydrated": {
+        "fields": {
+          "cid": "the cartographer",
+          "tags": {
+            "wave": "2",
+            "kind": "declare",
+            "authored_by": "cast_agent"
+          },
+          "name": "the cartographer",
+          "aliases": [
+            {
+              "expression": "a cartographer",
+              "first_seen": "r0001"
+            }
+          ],
+          "first_seen": "r0001",
+          "branch": "person",
+          "genotype": "human",
+          "gender": "male",
+          "color": {
+            "eyes": "pale and cool with faint blue undertones",
+            "hair": "dark and salt-dulled",
+            "skin": "pale and cool"
+          },
+          "station": "cartographer charting the visible town",
+          "role": "protagonist",
+          "ages": [
+            "age_cartographer_adult"
+          ],
+          "pitch": "measured and low",
+          "timbre": "clear but quiet",
+          "tone": "deliberate and observant",
+          "delivery": "precise, finishing thoughts before moving on",
+          "disposition": "enters spaces with careful attention to surfaces and edges",
+          "under_pressure": "slows further and becomes still",
+          "wants": "to complete the map of the known town",
+          "avoids": "leaving gaps in the record",
+          "moral_line": "will not ignore a discovered passage that contradicts the map",
+          "humour": "none shown",
+          "tells": "traces lines with a fingertip when thinking",
+          "contradiction": "maps the visible world yet is drawn to what cannot be charted",
+          "edges": [
+            {
+              "to": "human",
+              "type": "belongs_to"
+            }
+          ]
+        },
+        "body": ""
+      }
+    },
+    {
+      "guid": "019fec09-bb60-73ea-96eb-365234cd1fd1",
+      "cid": "cfl_mapped_vs_uncharted",
+      "type": "cfl",
+      "wave": "3",
+      "scope": null,
+      "authored_by": "narrative_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "version": 1,
+      "fields": {
+        "cid": "cfl_mapped_vs_uncharted",
+        "tags": {
+          "wave": "3",
+          "kind": "compose",
+          "authored_by": "narrative_agent"
+        },
+        "name": "whether the corridor can be left unentered",
+        "between": [
+          "cast_cartographer"
+        ],
+        "kind": "internal",
+        "over": "loc_starlit_corridor",
+        "stakes": {
+          "cast_cartographer": "To enter is to accept a permanent incompleteness in every map he will ever draw; to close the door is to carry the knowledge that the town he charts is already false."
+        },
+        "escalations": [
+          [
+            1,
+            2
+          ]
+        ],
+        "resolution": "The corridor remains open; the cartographer stands at the threshold, choice suspended.",
+        "edges": [
+          {
+            "to": "nar_the_unmapped_gap",
+            "type": "belongs_to"
+          }
+        ]
+      },
+      "body": "",
+      "locked": [],
+      "stale": false,
+      "stale_reason": "",
+      "cid_history": [],
+      "tags": [
+        {
+          "namespace": "wave",
+          "value": "3"
+        },
+        {
+          "namespace": "kind",
+          "value": "compose"
+        },
+        {
+          "namespace": "authored_by",
+          "value": "narrative_agent"
+        }
+      ],
+      "display": "whether the corridor can be left unentered",
+      "rehydrated": {
+        "fields": {
+          "cid": "whether the corridor can be left unentered",
+          "tags": {
+            "wave": "3",
+            "kind": "compose",
+            "authored_by": "narrative_agent"
+          },
+          "name": "whether the corridor can be left unentered",
+          "between": [
+            "the cartographer"
+          ],
+          "kind": "internal",
+          "over": "the starlit corridor",
+          "stakes": {
+            "cast_cartographer": "To enter is to accept a permanent incompleteness in every map he will ever draw; to close the door is to carry the knowledge that the town he charts is already false."
+          },
+          "escalations": [
+            [
+              1,
+              2
+            ]
+          ],
+          "resolution": "The corridor remains open; the cartographer stands at the threshold, choice suspended.",
+          "edges": [
+            {
+              "to": "the unmapped gap",
+              "type": "belongs_to"
+            }
+          ]
+        },
+        "body": ""
+      }
+    },
+    {
+      "guid": "019fec09-9a38-71e7-b449-b020d81f3e72",
+      "cid": "chr_0001",
+      "type": "chr",
+      "wave": "3",
+      "scope": "short-film",
+      "authored_by": "chrono_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "version": 1,
+      "fields": {
+        "cid": "chr_0001",
+        "tags": {
+          "wave": "3",
+          "kind": "index",
+          "scope": "short-film",
+          "grain": "a change that advances a thread or discloses something",
+          "authored_by": "chrono_agent"
+        },
+        "lane": "lane_1",
+        "line": "cast_cartographer finds the blue door in loc_harbour_town and it opens onto loc_starlit_corridor",
+        "grain": "a change that advances a thread or discloses something",
+        "extent": [
+          1,
+          2
+        ],
+        "participants": [
+          "cast_cartographer",
+          "loc_harbour_town",
+          "loc_starlit_corridor",
+          "subloc_harbour_town_blue_door_wall"
+        ],
+        "dialogue": [],
+        "lane_seq": 1,
+        "sweep_close": "last row examined r0002, the last row of the source · 1 events, no cap submitted · 2 / 1 = 2.0 rows/event over r0001–r0002 against 2 / 1 = 2.0 over r0001–r0002 · 0 rows unclaimed, kept as the sweep ran — every extent begins where the last one ended, and no range was reconstructed at the close"
+      },
+      "body": "",
+      "locked": [],
+      "stale": false,
+      "stale_reason": "",
+      "cid_history": [],
+      "tags": [
+        {
+          "namespace": "wave",
+          "value": "3"
+        },
+        {
+          "namespace": "kind",
+          "value": "index"
+        },
+        {
+          "namespace": "authored_by",
+          "value": "chrono_agent"
+        },
+        {
+          "namespace": "scope",
+          "value": "short-film"
+        },
+        {
+          "namespace": "grain",
+          "value": "a change that advances a thread or discloses something"
+        }
+      ],
+      "display": null,
+      "rehydrated": {
+        "fields": {
+          "cid": "chr_0001",
+          "tags": {
+            "wave": "3",
+            "kind": "index",
+            "scope": "short-film",
+            "grain": "a change that advances a thread or discloses something",
+            "authored_by": "chrono_agent"
+          },
+          "lane": "the harbour night — present",
+          "line": "the cartographer finds the blue door in the rain-slick harbour town and it opens onto the starlit corridor",
+          "grain": "a change that advances a thread or discloses something",
+          "extent": [
+            1,
+            2
+          ],
+          "participants": [
+            "the cartographer",
+            "the rain-slick harbour town",
+            "the starlit corridor",
+            "the blue door wall"
+          ],
+          "dialogue": [],
+          "lane_seq": 1,
+          "sweep_close": "last row examined r0002, the last row of the source · 1 events, no cap submitted · 2 / 1 = 2.0 rows/event over r0001–r0002 against 2 / 1 = 2.0 over r0001–r0002 · 0 rows unclaimed, kept as the sweep ran — every extent begins where the last one ended, and no range was reconstructed at the close"
+        },
+        "body": ""
+      }
+    },
+    {
+      "guid": "019fec09-bb5e-73d3-97d6-f9f3e39d57c4",
+      "cid": "ke_door_opened",
+      "type": "ke",
+      "wave": "3",
+      "scope": null,
+      "authored_by": "narrative_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "version": 1,
+      "fields": {
+        "cid": "ke_door_opened",
+        "tags": {
+          "wave": "3",
+          "kind": "compose",
+          "authored_by": "narrative_agent"
+        },
+        "extent": [
+          1,
+          2
+        ],
+        "dialogue": [],
+        "weight": "The single hinge of the piece; everything turns on whether the cartographer treats the corridor as an error to be closed or a fact that changes the map.",
+        "narratives": [
+          "nar_the_unmapped_gap"
+        ],
+        "why": "The discovery itself is the only action; the piece cannot be told without this moment of the blue door standing open.",
+        "edges": [
+          {
+            "to": "nar_the_unmapped_gap",
+            "type": "belongs_to"
+          }
+        ]
+      },
+      "body": "",
+      "locked": [],
+      "stale": false,
+      "stale_reason": "",
+      "cid_history": [],
+      "tags": [
+        {
+          "namespace": "wave",
+          "value": "3"
+        },
+        {
+          "namespace": "kind",
+          "value": "compose"
+        },
+        {
+          "namespace": "authored_by",
+          "value": "narrative_agent"
+        }
+      ],
+      "display": null,
+      "rehydrated": {
+        "fields": {
+          "cid": "ke_door_opened",
+          "tags": {
+            "wave": "3",
+            "kind": "compose",
+            "authored_by": "narrative_agent"
+          },
+          "extent": [
+            1,
+            2
+          ],
+          "dialogue": [],
+          "weight": "The single hinge of the piece; everything turns on whether the cartographer treats the corridor as an error to be closed or a fact that changes the map.",
+          "narratives": [
+            "the unmapped gap"
+          ],
+          "why": "The discovery itself is the only action; the piece cannot be told without this moment of the blue door standing open.",
+          "edges": [
+            {
+              "to": "the unmapped gap",
+              "type": "belongs_to"
+            }
+          ]
+        },
+        "body": ""
+      }
+    },
+    {
+      "guid": "019fec09-9a36-723f-8a33-f8a50770104c",
+      "cid": "lane_1",
+      "type": "lane",
+      "wave": "3",
+      "scope": "short-film",
+      "authored_by": "chrono_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "version": 1,
+      "fields": {
+        "cid": "lane_1",
+        "tags": {
+          "wave": "3",
+          "kind": "index",
+          "scope": "short-film",
+          "grain": "a change that advances a thread or discloses something",
+          "authored_by": "chrono_agent"
+        },
+        "name": "the harbour night — present",
+        "relation": "present"
+      },
+      "body": "",
+      "locked": [],
+      "stale": false,
+      "stale_reason": "",
+      "cid_history": [],
+      "tags": [
+        {
+          "namespace": "wave",
+          "value": "3"
+        },
+        {
+          "namespace": "kind",
+          "value": "index"
+        },
+        {
+          "namespace": "authored_by",
+          "value": "chrono_agent"
+        },
+        {
+          "namespace": "scope",
+          "value": "short-film"
+        },
+        {
+          "namespace": "grain",
+          "value": "a change that advances a thread or discloses something"
+        }
+      ],
+      "display": "the harbour night — present",
+      "rehydrated": {
+        "fields": {
+          "cid": "the harbour night — present",
+          "tags": {
+            "wave": "3",
+            "kind": "index",
+            "scope": "short-film",
+            "grain": "a change that advances a thread or discloses something",
+            "authored_by": "chrono_agent"
+          },
+          "name": "the harbour night — present",
+          "relation": "present"
+        },
+        "body": ""
+      }
+    },
+    {
+      "guid": "019fec09-28b6-7355-bd51-391c2ac5ebcb",
+      "cid": "loc_harbour_town",
+      "type": "loc",
+      "wave": "2",
+      "scope": null,
+      "authored_by": "location_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "version": 2,
+      "fields": {
+        "cid": "loc_harbour_town",
+        "tags": {
+          "wave": "2",
+          "kind": "declare",
+          "authored_by": "location_agent"
+        },
+        "name": "the rain-slick harbour town",
+        "aliases": [
+          {
+            "expression": "a rain-slick harbour town",
+            "first_seen": "r0002"
+          }
+        ],
+        "first_seen": "r0002",
+        "scale": "settlement",
+        "description": "A harbour town of wet stone and salt-worn surfaces, built of stone and iron long exposed to salt and rain with visible pitting, rust streaks and repeated patching. Wood is painted in thick layers that have cracked and peeled at the edges. A single vivid blue door set flush in a wall is the only saturated colour against the muted ground of night greys and blacks.",
+        "has_exterior": true,
+        "has_interior": true,
+        "facing": "the wall containing the blue door",
+        "entrance": null,
+        "orbital": {
+          "000": "The wall face approached directly, the blue door centred in it as the fixed point of arrival.",
+          "060": "The street continuing past the wall to the right, lined with salt-worn buildings of the same stone.",
+          "120": "The side approach along the wall, showing its length and the way the town fabric continues beyond.",
+          "180": "The rear of the wall and the buildings backing onto it, the least described aspect of the approach.",
+          "240": "The street continuing past the wall to the left, the town extending in that direction.",
+          "300": "The opposite side of the street facing the wall, the vantage from which the door is first seen."
+        },
+        "radial": null,
+        "sub_locations": [
+          "subloc_harbour_town_blue_door_wall"
+        ],
+        "entered": true,
+        "account_of": null,
+        "variants": [],
+        "edges": []
+      },
+      "body": "",
+      "locked": [],
+      "stale": false,
+      "stale_reason": "",
+      "cid_history": [],
+      "tags": [
+        {
+          "namespace": "wave",
+          "value": "2"
+        },
+        {
+          "namespace": "kind",
+          "value": "declare"
+        },
+        {
+          "namespace": "authored_by",
+          "value": "location_agent"
+        }
+      ],
+      "display": "the rain-slick harbour town",
+      "rehydrated": {
+        "fields": {
+          "cid": "the rain-slick harbour town",
+          "tags": {
+            "wave": "2",
+            "kind": "declare",
+            "authored_by": "location_agent"
+          },
+          "name": "the rain-slick harbour town",
+          "aliases": [
+            {
+              "expression": "a rain-slick harbour town",
+              "first_seen": "r0002"
+            }
+          ],
+          "first_seen": "r0002",
+          "scale": "settlement",
+          "description": "A harbour town of wet stone and salt-worn surfaces, built of stone and iron long exposed to salt and rain with visible pitting, rust streaks and repeated patching. Wood is painted in thick layers that have cracked and peeled at the edges. A single vivid blue door set flush in a wall is the only saturated colour against the muted ground of night greys and blacks.",
+          "has_exterior": true,
+          "has_interior": true,
+          "facing": "the wall containing the blue door",
+          "entrance": null,
+          "orbital": {
+            "000": "The wall face approached directly, the blue door centred in it as the fixed point of arrival.",
+            "060": "The street continuing past the wall to the right, lined with salt-worn buildings of the same stone.",
+            "120": "The side approach along the wall, showing its length and the way the town fabric continues beyond.",
+            "180": "The rear of the wall and the buildings backing onto it, the least described aspect of the approach.",
+            "240": "The street continuing past the wall to the left, the town extending in that direction.",
+            "300": "The opposite side of the street facing the wall, the vantage from which the door is first seen."
+          },
+          "radial": null,
+          "sub_locations": [
+            "the blue door wall"
+          ],
+          "entered": true,
+          "account_of": null,
+          "variants": [],
+          "edges": []
+        },
+        "body": ""
+      }
+    },
+    {
+      "guid": "019fec09-28c3-70ee-ab45-9dc36178c4c3",
+      "cid": "loc_starlit_corridor",
+      "type": "loc",
+      "wave": "2",
+      "scope": null,
+      "authored_by": "location_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "version": 2,
+      "fields": {
+        "cid": "loc_starlit_corridor",
+        "tags": {
+          "wave": "2",
+          "kind": "declare",
+          "authored_by": "location_agent"
+        },
+        "name": "the starlit corridor",
+        "aliases": [
+          {
+            "expression": "a starlit corridor",
+            "first_seen": "r0001"
+          }
+        ],
+        "first_seen": "r0001",
+        "scale": "room",
+        "description": "A narrow corridor of weathered stone lying directly beneath the rain-slick harbour town, reached only through the single blue door set flush in the street wall. The passage runs straight and level, its walls and ceiling formed of the same pitted, salt-stained blocks that face the quay above, though here the surfaces are dry and the only light is the cold, distant starlight that fills the far end. No lamps, no windows, no other doors interrupt the length; the corridor simply continues until the stars replace the walls entirely. The floor is the same dressed stone as the quay, worn smooth by long use yet free of the constant film of rain that covers every exterior surface.",
+        "has_exterior": false,
+        "has_interior": true,
+        "facing": null,
+        "entrance": "the blue door threshold",
+        "orbital": null,
+        "radial": {
+          "000": "The blue door seen from inside, its inner face the same deep saturated blue as the outer, the thick frame and iron hinges catching the first points of starlight. The threshold stone is dry where the rain cannot reach.",
+          "060": "The left-hand wall of the corridor, rough blocks of the same grey stone as the harbour quay, running unbroken into darkness until the star field begins to dominate further along the passage.",
+          "120": "The continuing length of the corridor ahead, walls and ceiling narrowing the view until the star-pierced black fills the entire frame at the far end.",
+          "180": "The starlit void itself, cold points of white light against absolute black stretching away in perfect alignment with the corridor walls, with no visible floor or ceiling at the limit of sight.",
+          "240": "The right-hand wall of the corridor, matching the left in material and condition, its surface catching faint reflections only where the nearest stars align with the stone.",
+          "300": "The same blue door from inside, now seen across the width of the passage, the frame and hinges in silhouette against the starlight that does not spill back into the town above."
+        },
+        "sub_locations": [],
+        "entered": true,
+        "account_of": null,
+        "variants": [],
+        "edges": []
+      },
+      "body": "",
+      "locked": [],
+      "stale": false,
+      "stale_reason": "",
+      "cid_history": [],
+      "tags": [
+        {
+          "namespace": "wave",
+          "value": "2"
+        },
+        {
+          "namespace": "kind",
+          "value": "declare"
+        },
+        {
+          "namespace": "authored_by",
+          "value": "location_agent"
+        }
+      ],
+      "display": "the starlit corridor",
+      "rehydrated": {
+        "fields": {
+          "cid": "the starlit corridor",
+          "tags": {
+            "wave": "2",
+            "kind": "declare",
+            "authored_by": "location_agent"
+          },
+          "name": "the starlit corridor",
+          "aliases": [
+            {
+              "expression": "a starlit corridor",
+              "first_seen": "r0001"
+            }
+          ],
+          "first_seen": "r0001",
+          "scale": "room",
+          "description": "A narrow corridor of weathered stone lying directly beneath the rain-slick harbour town, reached only through the single blue door set flush in the street wall. The passage runs straight and level, its walls and ceiling formed of the same pitted, salt-stained blocks that face the quay above, though here the surfaces are dry and the only light is the cold, distant starlight that fills the far end. No lamps, no windows, no other doors interrupt the length; the corridor simply continues until the stars replace the walls entirely. The floor is the same dressed stone as the quay, worn smooth by long use yet free of the constant film of rain that covers every exterior surface.",
+          "has_exterior": false,
+          "has_interior": true,
+          "facing": null,
+          "entrance": "the blue door threshold",
+          "orbital": null,
+          "radial": {
+            "000": "The blue door seen from inside, its inner face the same deep saturated blue as the outer, the thick frame and iron hinges catching the first points of starlight. The threshold stone is dry where the rain cannot reach.",
+            "060": "The left-hand wall of the corridor, rough blocks of the same grey stone as the harbour quay, running unbroken into darkness until the star field begins to dominate further along the passage.",
+            "120": "The continuing length of the corridor ahead, walls and ceiling narrowing the view until the star-pierced black fills the entire frame at the far end.",
+            "180": "The starlit void itself, cold points of white light against absolute black stretching away in perfect alignment with the corridor walls, with no visible floor or ceiling at the limit of sight.",
+            "240": "The right-hand wall of the corridor, matching the left in material and condition, its surface catching faint reflections only where the nearest stars align with the stone.",
+            "300": "The same blue door from inside, now seen across the width of the passage, the frame and hinges in silhouette against the starlight that does not spill back into the town above."
+          },
+          "sub_locations": [],
+          "entered": true,
+          "account_of": null,
+          "variants": [],
+          "edges": []
+        },
+        "body": ""
+      }
+    },
+    {
+      "guid": "019fec0a-12f6-7059-80f2-bb3adc4dc35a",
+      "cid": "mov_chr_0001_0001",
+      "type": "mov",
+      "wave": "3.5",
+      "scope": "short-film",
+      "authored_by": "movement_action_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "version": 1,
+      "fields": {
+        "cid": "mov_chr_0001_0001",
+        "tags": {
+          "wave": "3.5",
+          "kind": "compose",
+          "scope": "short-film",
+          "authored_by": "movement_action_agent"
+        },
+        "chr_events": [
+          "chr_0001"
+        ],
+        "kind": "action",
+        "actors": [
+          "cast_cartographer"
+        ],
+        "objects": [],
+        "from": "loc_harbour_town street approach to subloc_harbour_town_blue_door_wall",
+        "to": "subloc_harbour_town_blue_door_wall threshold, door now open onto loc_starlit_corridor",
+        "means": null,
+        "duration": "A single continuous motion filling the entire extent of chr_0001.",
+        "description": "The cartographer approaches the wall, stops before the blue door, reaches out and swings it open to reveal the starlit corridor beyond.",
+        "performance": "Measured and deliberate, with the slow scan of surfaces that marks his cartographer's habit; the hand moves only after the eyes have confirmed the door's placement.",
+        "phases": {
+          "anticipation": "Feet planted on the wet cobbles, body still, eyes tracing the door frame and the seam where it meets the salt-worn stone.",
+          "execution": "Right hand lifts, grips the iron handle, and draws the door outward in one smooth arc until the starlit corridor is fully exposed.",
+          "aftermath": "The hand remains on the handle for a moment longer than necessary; the body does not step forward or retreat, held at the exact line between the two spaces."
+        },
+        "attested": "stated",
+        "source": [
+          1,
+          2
+        ]
+      },
+      "body": "",
+      "locked": [],
+      "stale": false,
+      "stale_reason": "",
+      "cid_history": [],
+      "tags": [
+        {
+          "namespace": "wave",
+          "value": "3.5"
+        },
+        {
+          "namespace": "kind",
+          "value": "compose"
+        },
+        {
+          "namespace": "authored_by",
+          "value": "movement_action_agent"
+        },
+        {
+          "namespace": "scope",
+          "value": "short-film"
+        }
+      ],
+      "display": null,
+      "rehydrated": {
+        "fields": {
+          "cid": "mov_chr_0001_0001",
+          "tags": {
+            "wave": "3.5",
+            "kind": "compose",
+            "scope": "short-film",
+            "authored_by": "movement_action_agent"
+          },
+          "chr_events": [
+            "chr_0001"
+          ],
+          "kind": "action",
+          "actors": [
+            "the cartographer"
+          ],
+          "objects": [],
+          "from": "the rain-slick harbour town street approach to the blue door wall",
+          "to": "the blue door wall threshold, door now open onto the starlit corridor",
+          "means": null,
+          "duration": "A single continuous motion filling the entire extent of chr_0001.",
+          "description": "The cartographer approaches the wall, stops before the blue door, reaches out and swings it open to reveal the starlit corridor beyond.",
+          "performance": "Measured and deliberate, with the slow scan of surfaces that marks his cartographer's habit; the hand moves only after the eyes have confirmed the door's placement.",
+          "phases": {
+            "anticipation": "Feet planted on the wet cobbles, body still, eyes tracing the door frame and the seam where it meets the salt-worn stone.",
+            "execution": "Right hand lifts, grips the iron handle, and draws the door outward in one smooth arc until the starlit corridor is fully exposed.",
+            "aftermath": "The hand remains on the handle for a moment longer than necessary; the body does not step forward or retreat, held at the exact line between the two spaces."
+          },
+          "attested": "stated",
+          "source": [
+            1,
+            2
+          ]
+        },
+        "body": ""
+      }
+    },
+    {
+      "guid": "019fec09-bb5d-7360-964f-99de2e6baf7c",
+      "cid": "nar_the_unmapped_gap",
+      "type": "nar",
+      "wave": "3",
+      "scope": null,
+      "authored_by": "narrative_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "version": 1,
+      "fields": {
+        "cid": "nar_the_unmapped_gap",
+        "tags": {
+          "wave": "3",
+          "kind": "compose",
+          "authored_by": "narrative_agent"
+        },
+        "title": "the unmapped gap",
+        "spine": "The cartographer begins with a complete map of the visible town and ends with permanent knowledge of a corridor no chart can contain; the thread traces the moment the known surface is punctured and the choice to step through or leave the gap standing.",
+        "events": [
+          [
+            1,
+            2
+          ]
+        ],
+        "dialogue": [],
+        "principals": [
+          "cast_cartographer"
+        ],
+        "themes": [
+          "limits of the known",
+          "cost of discovery"
+        ],
+        "resolution": "unresolved"
+      },
+      "body": "",
+      "locked": [],
+      "stale": false,
+      "stale_reason": "",
+      "cid_history": [],
+      "tags": [
+        {
+          "namespace": "wave",
+          "value": "3"
+        },
+        {
+          "namespace": "kind",
+          "value": "compose"
+        },
+        {
+          "namespace": "authored_by",
+          "value": "narrative_agent"
+        }
+      ],
+      "display": "the unmapped gap",
+      "rehydrated": {
+        "fields": {
+          "cid": "the unmapped gap",
+          "tags": {
+            "wave": "3",
+            "kind": "compose",
+            "authored_by": "narrative_agent"
+          },
+          "title": "the unmapped gap",
+          "spine": "The cartographer begins with a complete map of the visible town and ends with permanent knowledge of a corridor no chart can contain; the thread traces the moment the known surface is punctured and the choice to step through or leave the gap standing.",
+          "events": [
+            [
+              1,
+              2
+            ]
+          ],
+          "dialogue": [],
+          "principals": [
+            "the cartographer"
+          ],
+          "themes": [
+            "limits of the known",
+            "cost of discovery"
+          ],
+          "resolution": "unresolved"
+        },
+        "body": ""
+      }
+    },
+    {
+      "guid": "019fec0a-286f-71e5-b4c4-3909c80688db",
+      "cid": "scene_0001",
+      "type": "scene",
+      "wave": "4",
+      "scope": "short-film",
+      "authored_by": "scene_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "version": 1,
+      "fields": {
+        "cid": "scene_0001",
+        "number": 1,
+        "title": "the blue door",
+        "events": [
+          "chr_0001"
+        ],
+        "narratives": [
+          "nar_the_unmapped_gap"
+        ],
+        "act_position": "center established",
+        "tags": {
+          "wave": "4",
+          "kind": "compose",
+          "scope": "short-film",
+          "authored_by": "scene_agent"
+        },
+        "edges": [
+          {
+            "to": "nar_the_unmapped_gap",
+            "type": "cites"
+          },
+          {
+            "to": "chr_0001",
+            "type": "cites"
+          }
+        ]
+      },
+      "body": "",
+      "locked": [],
+      "stale": false,
+      "stale_reason": "",
+      "cid_history": [],
+      "tags": [
+        {
+          "namespace": "wave",
+          "value": "4"
+        },
+        {
+          "namespace": "kind",
+          "value": "compose"
+        },
+        {
+          "namespace": "authored_by",
+          "value": "scene_agent"
+        },
+        {
+          "namespace": "scope",
+          "value": "short-film"
+        }
+      ],
+      "display": "the blue door",
+      "rehydrated": {
+        "fields": {
+          "cid": "the blue door",
+          "number": 1,
+          "title": "the blue door",
+          "events": [
+            "chr_0001"
+          ],
+          "narratives": [
+            "the unmapped gap"
+          ],
+          "act_position": "center established",
+          "tags": {
+            "wave": "4",
+            "kind": "compose",
+            "scope": "short-film",
+            "authored_by": "scene_agent"
+          },
+          "edges": [
+            {
+              "to": "the unmapped gap",
+              "type": "cites"
+            },
+            {
+              "to": "chr_0001",
+              "type": "cites"
+            }
+          ]
+        },
+        "body": ""
+      }
+    },
+    {
+      "guid": "019fec08-db12-7103-be03-9aa1c6a0496b",
+      "cid": "spc_human",
+      "type": "spc",
+      "wave": "1",
+      "scope": null,
+      "authored_by": "species_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "version": 1,
+      "fields": {
+        "cid": "spc_human",
+        "name": "human",
+        "aliases": [],
+        "baseline_form": "Typical adult human body; no physical traits, scale, proportion, covering or colouring described in the source.",
+        "variation": "Not established.",
+        "lifespan": "Not established.",
+        "life_stages": [],
+        "capabilities": "Not established beyond ordinary human.",
+        "limits": "Not established beyond ordinary human.",
+        "sensory": "Not established beyond ordinary human.",
+        "reproduction_and_kinship": "Not established.",
+        "evidence": [
+          "r0001"
+        ],
+        "kind": "implied"
+      },
+      "body": "",
+      "locked": [],
+      "stale": false,
+      "stale_reason": "",
+      "cid_history": [],
+      "tags": [
+        {
+          "namespace": "wave",
+          "value": "1"
+        },
+        {
+          "namespace": "kind",
+          "value": "declare"
+        },
+        {
+          "namespace": "authored_by",
+          "value": "species_agent"
+        }
+      ],
+      "display": "human",
+      "rehydrated": {
+        "fields": {
+          "cid": "human",
+          "name": "human",
+          "aliases": [],
+          "baseline_form": "Typical adult human body; no physical traits, scale, proportion, covering or colouring described in the source.",
+          "variation": "Not established.",
+          "lifespan": "Not established.",
+          "life_stages": [],
+          "capabilities": "Not established beyond ordinary human.",
+          "limits": "Not established beyond ordinary human.",
+          "sensory": "Not established beyond ordinary human.",
+          "reproduction_and_kinship": "Not established.",
+          "evidence": [
+            "r0001"
+          ],
+          "kind": "implied"
+        },
+        "body": ""
+      }
+    },
+    {
+      "guid": "019fec09-28c2-70b7-bc21-17ce1f0d23c4",
+      "cid": "subloc_harbour_town_blue_door_wall",
+      "type": "subloc",
+      "wave": "2",
+      "scope": null,
+      "authored_by": "location_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "version": 2,
+      "fields": {
+        "cid": "subloc_harbour_town_blue_door_wall",
+        "tags": {
+          "wave": "2",
+          "kind": "declare",
+          "authored_by": "location_agent"
+        },
+        "name": "the blue door wall",
+        "aliases": [],
+        "first_seen": "r0001",
+        "scale": "room",
+        "description": "The section of wall containing the blue door, the threshold where the mapped town meets the uncharted corridor beyond.",
+        "has_exterior": false,
+        "has_interior": true,
+        "facing": null,
+        "entrance": "the blue door itself, which is 000 of this threshold",
+        "orbital": null,
+        "radial": {
+          "000": "The blue door, closed or opening, the single clean plane against the weathered wall.",
+          "060": "The wall continuing to the right of the door, salt-worn stone meeting the door frame.",
+          "120": "The deeper wall surface and any adjacent structures visible from the threshold.",
+          "180": "The corridor opening beyond the door, starlit and dark, the view through the threshold.",
+          "240": "The wall continuing to the left of the door, the same weathered surface.",
+          "300": "The street side immediately in front of the door, the wet stone underfoot at the threshold."
+        },
+        "sub_locations": [],
+        "entered": true,
+        "account_of": null,
+        "variants": [],
+        "edges": [
+          {
+            "to": "loc_harbour_town",
+            "type": "belongs_to"
+          }
+        ]
+      },
+      "body": "",
+      "locked": [],
+      "stale": false,
+      "stale_reason": "",
+      "cid_history": [],
+      "tags": [
+        {
+          "namespace": "wave",
+          "value": "2"
+        },
+        {
+          "namespace": "kind",
+          "value": "declare"
+        },
+        {
+          "namespace": "authored_by",
+          "value": "location_agent"
+        }
+      ],
+      "display": "the blue door wall",
+      "rehydrated": {
+        "fields": {
+          "cid": "the blue door wall",
+          "tags": {
+            "wave": "2",
+            "kind": "declare",
+            "authored_by": "location_agent"
+          },
+          "name": "the blue door wall",
+          "aliases": [],
+          "first_seen": "r0001",
+          "scale": "room",
+          "description": "The section of wall containing the blue door, the threshold where the mapped town meets the uncharted corridor beyond.",
+          "has_exterior": false,
+          "has_interior": true,
+          "facing": null,
+          "entrance": "the blue door itself, which is 000 of this threshold",
+          "orbital": null,
+          "radial": {
+            "000": "The blue door, closed or opening, the single clean plane against the weathered wall.",
+            "060": "The wall continuing to the right of the door, salt-worn stone meeting the door frame.",
+            "120": "The deeper wall surface and any adjacent structures visible from the threshold.",
+            "180": "The corridor opening beyond the door, starlit and dark, the view through the threshold.",
+            "240": "The wall continuing to the left of the door, the same weathered surface.",
+            "300": "The street side immediately in front of the door, the wet stone underfoot at the threshold."
+          },
+          "sub_locations": [],
+          "entered": true,
+          "account_of": null,
+          "variants": [],
+          "edges": [
+            {
+              "to": "the rain-slick harbour town",
+              "type": "belongs_to"
+            }
+          ]
+        },
+        "body": ""
+      }
+    },
+    {
+      "guid": "019fec08-c3a9-7054-b824-bbfc43117c82",
+      "cid": "syn_main",
+      "type": "syn",
+      "wave": "1",
+      "scope": null,
+      "authored_by": "synopsis_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "version": 1,
+      "fields": {
+        "cid": "syn_main",
+        "tags": {
+          "wave": "1",
+          "kind": "interpret",
+          "authored_by": "synopsis_agent"
+        },
+        "premise": "A cartographer working in a rain-slick harbour town encounters a blue door that opens onto a starlit corridor, creating an immediate pressure between the mapped, known world and an uncharted passage that demands a decision.",
+        "follows": "The cartographer, whose work consists of charting the visible town and whose account frames everything that follows.",
+        "turns_on": "Whether the discovery of an unknown corridor requires entering it, and what answering that question does to the cartographer's sense of place and purpose when the familiar town is the thing being left behind.",
+        "changes": "The cartographer begins as someone for whom the town and its maps are complete and ends as someone for whom a permanent gap now exists between the charted surface and what lies beneath it.",
+        "costs": "The certainty that the town can still be fully known, and the quiet displacement that comes from carrying knowledge of a corridor no map can contain.",
+        "ends_on": "A condition in which the corridor has been found and the choice stands made, yet the cartographer remains suspended between the rain-slick streets above and the starlit space below, with no return to the prior sense of a finished map.",
+        "not_this": "Not a story of escape from an oppressive town—the town is simply the place the cartographer already belongs to. Not a tale of adventure or conquest of new territory. Not a portal fantasy in which the corridor leads to reward or peril that resolves the discovery. Not a mystery solved by entering; the finding itself is what alters the cartographer."
+      },
+      "body": "",
+      "locked": [],
+      "stale": false,
+      "stale_reason": "",
+      "cid_history": [],
+      "tags": [
+        {
+          "namespace": "wave",
+          "value": "1"
+        },
+        {
+          "namespace": "kind",
+          "value": "interpret"
+        },
+        {
+          "namespace": "authored_by",
+          "value": "synopsis_agent"
+        }
+      ],
+      "display": null,
+      "rehydrated": {
+        "fields": {
+          "cid": "syn_main",
+          "tags": {
+            "wave": "1",
+            "kind": "interpret",
+            "authored_by": "synopsis_agent"
+          },
+          "premise": "A cartographer working in a rain-slick harbour town encounters a blue door that opens onto a starlit corridor, creating an immediate pressure between the mapped, known world and an uncharted passage that demands a decision.",
+          "follows": "The cartographer, whose work consists of charting the visible town and whose account frames everything that follows.",
+          "turns_on": "Whether the discovery of an unknown corridor requires entering it, and what answering that question does to the cartographer's sense of place and purpose when the familiar town is the thing being left behind.",
+          "changes": "The cartographer begins as someone for whom the town and its maps are complete and ends as someone for whom a permanent gap now exists between the charted surface and what lies beneath it.",
+          "costs": "The certainty that the town can still be fully known, and the quiet displacement that comes from carrying knowledge of a corridor no map can contain.",
+          "ends_on": "A condition in which the corridor has been found and the choice stands made, yet the cartographer remains suspended between the rain-slick streets above and the starlit space below, with no return to the prior sense of a finished map.",
+          "not_this": "Not a story of escape from an oppressive town—the town is simply the place the cartographer already belongs to. Not a tale of adventure or conquest of new territory. Not a portal fantasy in which the corridor leads to reward or peril that resolves the discovery. Not a mystery solved by entering; the finding itself is what alters the cartographer."
+        },
+        "body": ""
+      }
+    },
+    {
+      "guid": "019fec09-b52c-7237-8993-c5082f8a781a",
+      "cid": "thm_map_and_threshold",
+      "type": "thm",
+      "wave": "3",
+      "scope": null,
+      "authored_by": "thematic_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "version": 1,
+      "fields": {
+        "cid": "thm_map_and_threshold",
+        "tags": {
+          "wave": "3",
+          "kind": "interpret",
+          "authored_by": "thematic_agent"
+        },
+        "name": "the map ends at the door",
+        "statement": "The cartographer's work of charting the visible town meets an uncharted corridor that no map can contain, and the discovery asserts that completeness was never possible rather than merely unfinished.",
+        "showcases": [
+          {
+            "extent": "r0001-r0002",
+            "how": "States it. The single blue door opens onto starlight beneath the rain-slick town, placing the cartographer at the exact line where every prior chart stops and the uncharted begins.",
+            "carriers": [
+              "cast_cartographer",
+              "loc_harbour_town",
+              "loc_starlit_corridor",
+              "subloc_harbour_town_blue_door_wall"
+            ]
+          }
+        ],
+        "evidence": [
+          "r0001-r0002"
+        ]
+      },
+      "body": "",
+      "locked": [],
+      "stale": false,
+      "stale_reason": "",
+      "cid_history": [],
+      "tags": [
+        {
+          "namespace": "wave",
+          "value": "3"
+        },
+        {
+          "namespace": "kind",
+          "value": "interpret"
+        },
+        {
+          "namespace": "authored_by",
+          "value": "thematic_agent"
+        }
+      ],
+      "display": "the map ends at the door",
+      "rehydrated": {
+        "fields": {
+          "cid": "the map ends at the door",
+          "tags": {
+            "wave": "3",
+            "kind": "interpret",
+            "authored_by": "thematic_agent"
+          },
+          "name": "the map ends at the door",
+          "statement": "The cartographer's work of charting the visible town meets an uncharted corridor that no map can contain, and the discovery asserts that completeness was never possible rather than merely unfinished.",
+          "showcases": [
+            {
+              "extent": "r0001-r0002",
+              "how": "States it. The single blue door opens onto starlight beneath the rain-slick town, placing the cartographer at the exact line where every prior chart stops and the uncharted begins.",
+              "carriers": [
+                "the cartographer",
+                "the rain-slick harbour town",
+                "the starlit corridor",
+                "the blue door wall"
+              ]
+            }
+          ],
+          "evidence": [
+            "r0001-r0002"
+          ]
+        },
+        "body": ""
+      }
+    },
+    {
+      "guid": "019fec08-e41e-7133-a62d-8dd7ff2fd9b5",
+      "cid": "vis_main",
+      "type": "vis",
+      "wave": "1",
+      "scope": null,
+      "authored_by": "visuals_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "version": 1,
+      "fields": {
+        "cid": "vis_main",
+        "tags": {
+          "wave": "1",
+          "kind": "interpret",
+          "authored_by": "visuals_agent"
+        },
+        "palette": {
+          "ground": {
+            "value": "a rain-slick grey, like wet stone and dark water under cloud",
+            "where": "harbour surfaces, streets, walls and most of the exterior frame"
+          },
+          "flesh": {
+            "value": "pale and cool, with faint blue undertones from reflected light",
+            "where": "hands and faces against the wet grey"
+          },
+          "accent": {
+            "value": "a deep saturated blue, clean and luminous",
+            "where": "the door itself and any direct reflection of its colour"
+          },
+          "void": {
+            "value": "a star-pierced black, cold and distant",
+            "where": "the corridor beyond the door and the night sky above the harbour"
+          },
+          "signal": {
+            "value": "a sharp pinprick white",
+            "where": "starlight points and any edge catch on the wet door frame"
+          }
+        },
+        "palette_logic": "The ground is the wet harbour world; the accent is the single clean blue door that breaks it open; the void is the impossible star field that lies behind. The scheme breaks only when the door opens fully and the void floods forward, turning the blue accent into a thin rim against black.",
+        "contrast": "Low and even across the rain-slick town; suddenly high when the blue door opens and the star field appears inside it.",
+        "light_behaviour": "Light arrives only from the sky or from the door itself. Outdoors everything is flat and diffuse under cloud; inside the corridor the only light is the stars, creating hard points of brightness against absolute dark.",
+        "texture": "All exterior surfaces are wet, reflective only where water pools, otherwise matte and salt-dulled. Stone is rough, wood is weathered, metal is pitted. The blue door is the single smooth surface; everything else carries the grain of long use and weather.",
+        "depth": "Three layers remain legible at all times: foreground wet stone or door frame in silhouette, the figure in the middle ground, the harbour or star corridor behind. Nothing is allowed to blur or merge.",
+        "signature_image": "A single blue door set flush in a rain-dark wall, the door swung open to reveal a narrow corridor of stars stretching away, the wet cobbles of the harbour town visible at the bottom edge of frame.",
+        "evidence": [
+          "r0001-r0002"
+        ],
+        "kind": "stated"
+      },
+      "body": "",
+      "locked": [],
+      "stale": false,
+      "stale_reason": "",
+      "cid_history": [],
+      "tags": [
+        {
+          "namespace": "wave",
+          "value": "1"
+        },
+        {
+          "namespace": "kind",
+          "value": "interpret"
+        },
+        {
+          "namespace": "authored_by",
+          "value": "visuals_agent"
+        }
+      ],
+      "display": null,
+      "rehydrated": {
+        "fields": {
+          "cid": "vis_main",
+          "tags": {
+            "wave": "1",
+            "kind": "interpret",
+            "authored_by": "visuals_agent"
+          },
+          "palette": {
+            "ground": {
+              "value": "a rain-slick grey, like wet stone and dark water under cloud",
+              "where": "harbour surfaces, streets, walls and most of the exterior frame"
+            },
+            "flesh": {
+              "value": "pale and cool, with faint blue undertones from reflected light",
+              "where": "hands and faces against the wet grey"
+            },
+            "accent": {
+              "value": "a deep saturated blue, clean and luminous",
+              "where": "the door itself and any direct reflection of its colour"
+            },
+            "void": {
+              "value": "a star-pierced black, cold and distant",
+              "where": "the corridor beyond the door and the night sky above the harbour"
+            },
+            "signal": {
+              "value": "a sharp pinprick white",
+              "where": "starlight points and any edge catch on the wet door frame"
+            }
+          },
+          "palette_logic": "The ground is the wet harbour world; the accent is the single clean blue door that breaks it open; the void is the impossible star field that lies behind. The scheme breaks only when the door opens fully and the void floods forward, turning the blue accent into a thin rim against black.",
+          "contrast": "Low and even across the rain-slick town; suddenly high when the blue door opens and the star field appears inside it.",
+          "light_behaviour": "Light arrives only from the sky or from the door itself. Outdoors everything is flat and diffuse under cloud; inside the corridor the only light is the stars, creating hard points of brightness against absolute dark.",
+          "texture": "All exterior surfaces are wet, reflective only where water pools, otherwise matte and salt-dulled. Stone is rough, wood is weathered, metal is pitted. The blue door is the single smooth surface; everything else carries the grain of long use and weather.",
+          "depth": "Three layers remain legible at all times: foreground wet stone or door frame in silhouette, the figure in the middle ground, the harbour or star corridor behind. Nothing is allowed to blur or merge.",
+          "signature_image": "A single blue door set flush in a rain-dark wall, the door swung open to reveal a narrow corridor of stars stretching away, the wet cobbles of the harbour town visible at the bottom edge of frame.",
+          "evidence": [
+            "r0001-r0002"
+          ],
+          "kind": "stated"
+        },
+        "body": ""
+      }
+    },
+    {
+      "guid": "019fec0a-0b29-72ae-8513-c39e77c31b8d",
+      "cid": "vw_0001",
+      "type": "vw",
+      "wave": "3.5",
+      "scope": "short-film",
+      "authored_by": "viewer_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "version": 1,
+      "fields": {
+        "cid": "vw_0001",
+        "tags": {
+          "wave": "3.5",
+          "kind": "interpret",
+          "scope": "short-film",
+          "authored_by": "viewer_agent"
+        },
+        "chr_id": "chr_0001",
+        "holds": [],
+        "disclosed": [
+          {
+            "what": "a cartographer in a rain-slick harbour town discovers a blue door that opens onto a starlit corridor beneath the streets",
+            "how": "shown"
+          }
+        ],
+        "withheld": [
+          "whether the cartographer will enter the corridor",
+          "what lies beyond the visible starlit passage",
+          "how this discovery alters the cartographer's maps or sense of the town"
+        ],
+        "asymmetry": [],
+        "tension": "The audience waits to learn if the cartographer treats the corridor as a gap to be closed or a fact that must be entered, and what that choice will cost the known world above.",
+        "delivery": "reveal"
+      },
+      "body": "",
+      "locked": [],
+      "stale": false,
+      "stale_reason": "",
+      "cid_history": [],
+      "tags": [
+        {
+          "namespace": "wave",
+          "value": "3.5"
+        },
+        {
+          "namespace": "kind",
+          "value": "interpret"
+        },
+        {
+          "namespace": "authored_by",
+          "value": "viewer_agent"
+        },
+        {
+          "namespace": "scope",
+          "value": "short-film"
+        }
+      ],
+      "display": null,
+      "rehydrated": {
+        "fields": {
+          "cid": "vw_0001",
+          "tags": {
+            "wave": "3.5",
+            "kind": "interpret",
+            "scope": "short-film",
+            "authored_by": "viewer_agent"
+          },
+          "chr_id": "chr_0001",
+          "holds": [],
+          "disclosed": [
+            {
+              "what": "a cartographer in a rain-slick harbour town discovers a blue door that opens onto a starlit corridor beneath the streets",
+              "how": "shown"
+            }
+          ],
+          "withheld": [
+            "whether the cartographer will enter the corridor",
+            "what lies beyond the visible starlit passage",
+            "how this discovery alters the cartographer's maps or sense of the town"
+          ],
+          "asymmetry": [],
+          "tension": "The audience waits to learn if the cartographer treats the corridor as a gap to be closed or a fact that must be entered, and what that choice will cost the known world above.",
+          "delivery": "reveal"
+        },
+        "body": ""
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": 1,
+      "from_cid": "cast_cartographer",
+      "to_cid": "spc_human",
+      "type": "belongs_to",
+      "evidence": "",
+      "span_from": null,
+      "span_to": null,
+      "authored_by": "cast_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "rehydrated": {
+        "evidence": ""
+      }
+    },
+    {
+      "id": 2,
+      "from_cid": "age_cartographer_adult",
+      "to_cid": "cast_cartographer",
+      "type": "belongs_to",
+      "evidence": "",
+      "span_from": null,
+      "span_to": null,
+      "authored_by": "cast_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "rehydrated": {
+        "evidence": ""
+      }
+    },
+    {
+      "id": 3,
+      "from_cid": "subloc_harbour_town_blue_door_wall",
+      "to_cid": "loc_harbour_town",
+      "type": "belongs_to",
+      "evidence": "",
+      "span_from": null,
+      "span_to": null,
+      "authored_by": "location_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "rehydrated": {
+        "evidence": ""
+      }
+    },
+    {
+      "id": 4,
+      "from_cid": "ke_door_opened",
+      "to_cid": "nar_the_unmapped_gap",
+      "type": "belongs_to",
+      "evidence": "",
+      "span_from": null,
+      "span_to": null,
+      "authored_by": "narrative_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "rehydrated": {
+        "evidence": ""
+      }
+    },
+    {
+      "id": 5,
+      "from_cid": "cfl_mapped_vs_uncharted",
+      "to_cid": "nar_the_unmapped_gap",
+      "type": "belongs_to",
+      "evidence": "",
+      "span_from": null,
+      "span_to": null,
+      "authored_by": "narrative_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "rehydrated": {
+        "evidence": ""
+      }
+    },
+    {
+      "id": 6,
+      "from_cid": "arc_cartographer",
+      "to_cid": "cast_cartographer",
+      "type": "belongs_to",
+      "evidence": "",
+      "span_from": null,
+      "span_to": null,
+      "authored_by": "arc_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "rehydrated": {
+        "evidence": ""
+      }
+    },
+    {
+      "id": 7,
+      "from_cid": "arc_cartographer",
+      "to_cid": "chr_0001",
+      "type": "cites",
+      "evidence": "the single indexed movement of the story",
+      "span_from": null,
+      "span_to": null,
+      "authored_by": "arc_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "rehydrated": {
+        "evidence": "the single indexed movement of the story"
+      }
+    },
+    {
+      "id": 8,
+      "from_cid": "scene_0001",
+      "to_cid": "nar_the_unmapped_gap",
+      "type": "cites",
+      "evidence": "",
+      "span_from": null,
+      "span_to": null,
+      "authored_by": "scene_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "rehydrated": {
+        "evidence": ""
+      }
+    },
+    {
+      "id": 9,
+      "from_cid": "scene_0001",
+      "to_cid": "chr_0001",
+      "type": "cites",
+      "evidence": "",
+      "span_from": null,
+      "span_to": null,
+      "authored_by": "scene_agent",
+      "run": "019fec08-a61d-734d-895b-5c5da44cf86e",
+      "rehydrated": {
+        "evidence": ""
+      }
+    }
+  ],
+  "unresolved": [
+    "aes_main",
+    "age_cartographer_adult",
+    "arc_agent",
+    "arc_cartographer",
+    "cast_agent",
+    "chr_0001",
+    "ke_door_opened",
+    "mov_chr_0001_0001",
+    "scene_agent",
+    "syn_main",
+    "vis_main",
+    "vw_0001"
+  ]
+}

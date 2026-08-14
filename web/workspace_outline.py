@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
 from web.workspace_graph_data import load_workspace_graph_data as _graph_data
-from web.workspace_graph_v5 import direct_outline_scenes
 from web.workspace_state import load_json, read_text
 from web.workspace_dialogue import _frame_dialogue_records_from_graph, dedupe_dialogue_records
 from web.workspace_utils import _graph_registry, _safe_int
+
+LOGGER = logging.getLogger(__name__)
 
 _NARRATIVE_ID_RE = re.compile(r"^nar_[a-z0-9_]+$", re.IGNORECASE)
 
@@ -148,21 +150,28 @@ def _build_outline_bible(project_dir: Path) -> dict[str, Any]:
     story = graph.get("story") if isinstance(graph.get("story"), dict) else {}
     scenes = [item for item in graph.get("scenes") or [] if isinstance(item, dict)]
     entity_counts = summary_source.get("entity_counts") if isinstance(summary_source.get("entity_counts"), dict) else {}
+    # Same rule as the entity registries above, applied to the story prose:
+    # the graph wins and the bible is the fallback. It used to be inverted here
+    # -- `summary_source.get("story_premise")` first -- so a graph edit to the
+    # story node was shadowed by a stale bible file that nothing rewrites.
+    #
+    # That is what made a synopsis edit look like it silently failed: Morpheus
+    # correctly reported "the story synopsis picked up the new rig name" and
+    # the Studio kept rendering the old one, because the Studio was reading the
+    # cache and the agent had written the truth. An edit the user cannot see is
+    # indistinguishable from an edit that never happened.
+    story_prose = (
+        story.get("synopsis")
+        or story.get("premise")
+        or story.get("logline")
+        or story.get("summary")
+        or ""
+    )
     summary_source = {
         **summary_source,
-        "foundation_excerpt": summary_source.get("foundation_excerpt")
-        or story.get("synopsis")
-        or story.get("premise")
-        or story.get("logline")
-        or story.get("summary")
-        or "",
-        "story_premise": summary_source.get("story_premise")
-        or story.get("synopsis")
-        or story.get("premise")
-        or story.get("logline")
-        or story.get("summary")
-        or "",
-        "arc_summary": summary_source.get("arc_summary") or story.get("arc") or "",
+        "foundation_excerpt": story_prose or summary_source.get("foundation_excerpt") or "",
+        "story_premise": story_prose or summary_source.get("story_premise") or "",
+        "arc_summary": story.get("arc") or summary_source.get("arc_summary") or "",
         "scene_count": summary_source.get("scene_count") or len(scenes),
         "scene_titles": summary_source.get("scene_titles")
         or [
@@ -952,6 +961,163 @@ def _outline_entity_cards(markdown: str) -> dict[str, list[dict[str, Any]]]:
     return {"cast": cast, "locations": locations, "props": props}
 
 
+def _panel_dialogue_lines(sa: Any, panel: Any) -> list[dict[str, Any]]:
+    """Replace each panel ``dlg_`` / ``dlgx_`` id with the spoken line.
+
+    The Script tab reads ``dialogueLines`` on the panel card. The page
+    node does not own lettering — the panel does.
+    """
+    by_cid = {
+        str(row.get("cid") or "").strip(): row
+        for row in sa.dialogue()
+        if str(row.get("cid") or "").strip()
+    }
+    cast_names = {
+        str(row.get("cid") or "").strip(): str(row.get("name") or row.get("display_name") or "").strip()
+        for row in sa.cast()
+        if str(row.get("cid") or "").strip()
+    }
+    lines: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for dialogue_id in panel.dialogue_ids or ():
+        token = str(dialogue_id or "").strip()
+        if not token or token in seen:
+            continue
+        seen.add(token)
+        row = by_cid.get(token) or {}
+        text = ""
+        for key in ("line", "text", "speech", "content"):
+            text = str(row.get(key) or "").strip()
+            if text:
+                break
+        if not text:
+            continue
+        speaker_id = str(
+            row.get("speaker") or row.get("speaker_id") or row.get("cast_id") or ""
+        ).strip()
+        speaker = str(
+            row.get("speaker_display")
+            or row.get("speaker_name")
+            or cast_names.get(speaker_id)
+            or ""
+        ).strip()
+        lines.append(
+            {
+                "dialogueId": token,
+                "speaker": speaker or speaker_id or "Dialogue",
+                "text": text,
+                "line": text,
+                "performanceDirection": str(
+                    row.get("delivery") or row.get("tone") or ""
+                ).strip(),
+            }
+        )
+    return lines
+
+
+def _comic_panel_outline_items(project_dir: Path) -> list[dict[str, Any]]:
+    """Page → panel cards for the Script tab, same shape as scene → beat.
+
+    A comic authors no beats. ShotListView only reads ``outlineSections``
+    kind=beats, so without these items the Script tab prints
+    "Script structure is being prepared" even when every panel exists.
+    """
+    try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        sa = open_story_atom_graph(project_dir)
+    except Exception:  # noqa: BLE001 - outline must still return
+        return []
+    if not sa.ready:
+        return []
+    pages = sa.pages()
+    if not pages or not sa.panels():
+        return []
+
+    items: list[dict[str, Any]] = []
+    for page_index, page in enumerate(pages, start=1):
+        page_id = str(page.get("cid") or "").strip()
+        page_number = int(page.get("number") or page.get("ordinal") or page_index)
+        for panel_index, panel in enumerate(sa.panels_for_page(page_id), start=1):
+            fields = panel.fields or {}
+            refs = sa.frame_reference_ids(panel)
+            cast_ids = [
+                str(entry.get("cast_id") or "").strip()
+                for entry in refs.get("cast") or []
+                if str(entry.get("cast_id") or "").strip()
+            ]
+            if not cast_ids:
+                cast_ids = [str(item).strip() for item in (panel.subjects or []) if str(item).strip()]
+            prop_ids = [str(item).strip() for item in (refs.get("props") or []) if str(item).strip()]
+            description = str(
+                fields.get("description")
+                or fields.get("composition")
+                or fields.get("staging")
+                or panel.image_prompt
+                or ""
+            ).strip()
+            location_id = str(panel.location_id or fields.get("location") or "").strip()
+            dialogue_lines = _panel_dialogue_lines(sa, panel)
+            items.append(
+                {
+                    "id": panel.cid,
+                    "sceneId": page_id,
+                    "sceneNumber": page_number,
+                    "beatId": panel.cid,
+                    "isBeat": False,
+                    "isPanel": True,
+                    "name": f"Page {page_number} · Panel {panel_index}",
+                    "localFrame": panel_index,
+                    "description": description,
+                    "actionSummary": description,
+                    "locationId": location_id,
+                    "cast": cast_ids,
+                    "props": prop_ids,
+                    "hasDialogue": bool(dialogue_lines),
+                    "dialogue": (
+                        str(dialogue_lines[0].get("line") or dialogue_lines[0].get("text") or "")
+                        if dialogue_lines
+                        else ""
+                    ),
+                    "dialogueLines": dialogue_lines,
+                    "castStates": [
+                        {
+                            "entityId": str(entry.get("cast_id") or ""),
+                            "stateId": str(entry.get("state_id") or ""),
+                        }
+                        for entry in refs.get("cast") or []
+                        if str(entry.get("state_id") or "").strip()
+                    ],
+                    "focusType": "panel",
+                    "editSectionType": "page",
+                    "editEntityId": page_id,
+                }
+            )
+    return items
+
+
+def _attach_comic_panel_beats(
+    sections: list[dict[str, Any]],
+    project_dir: Path,
+) -> list[dict[str, Any]]:
+    """Fill an empty beats section with page-ordered panels."""
+    beats = next((section for section in sections if section.get("kind") == "beats"), None)
+    if beats and beats.get("items"):
+        return sections
+    items = _comic_panel_outline_items(project_dir)
+    if not items:
+        return sections
+    if beats is None:
+        sections.insert(
+            1,
+            {"title": "Panels", "kind": "beats", "items": items},
+        )
+        return sections
+    beats["title"] = "Panels"
+    beats["items"] = items
+    return sections
+
+
 def _build_outline_sections(
     markdown: str,
     scenes: list[dict[str, Any]],
@@ -1150,11 +1316,491 @@ def _atom_outline_markdown(project_dir: Path) -> str:
     return ""
 
 
-def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
+_MANIFEST_SECTION = re.compile(r"^///([A-Za-z_]\w*)\s*$")
+_MANIFEST_SUBSECTION = re.compile(r"^//:([A-Za-z_]\w*)\s*$")
+_MANIFEST_FIELD = re.compile(r"^/:(.+)$")
+
+
+def _manifest_field(raw: str) -> tuple[str, list[str], str]:
+    """Split one ``/:`` line into (key, reference ids, scalar value).
+
+    The grammar packs three things into one form::
+
+        /:name=Archive                                  key + value
+        /:cast_present::cast_nova                       key + ref
+        /:dialogue::cast_nova=This lock remembers me.   key + ref + value
+        /:cast_visible::cast_nova::frame_center=opens   key + refs + value
+
+    Only the final segment may carry ``=``; everything between the key and it
+    is a machine id.
+    """
+    segments = raw.split("::")
+    key = segments[0].strip()
+    refs: list[str] = []
+    value = ""
+    if len(segments) == 1:
+        if "=" in key:
+            key, value = key.split("=", 1)
+            key, value = key.strip(), value.strip()
+    else:
+        for segment in segments[1:]:
+            if "=" in segment:
+                ref, value = segment.split("=", 1)
+                ref, value = ref.strip(), value.strip()
+                if ref:
+                    refs.append(ref)
+            elif segment.strip():
+                refs.append(segment.strip())
+    return key, refs, value
+
+
+def _parse_manifest_registries(markdown: str) -> dict[str, Any]:
+    """Read the ``///Section`` manifest into the registries the beat cards need.
+
+    Projects authored before graph-v5 carry their whole outline in
+    ``creative_output/manifest.md`` and no ``graph/narrative_graph*.json``.
+    Without this the beats registry came back empty, the beat branch below
+    never ran, and the Outline tab rendered zero cards with nothing logged --
+    the same silent-empty-surface failure the graph readers keep hitting.
+    """
+    records: dict[str, list[dict[str, Any]]] = {}
+    section = ""
+    subsection = ""
+    current: dict[str, Any] | None = None
+    sub_current: dict[str, Any] | None = None
+
+    def _push(bucket: str, record: dict[str, Any]) -> None:
+        records.setdefault(bucket, []).append(record)
+
+    for line in (markdown or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        match = _MANIFEST_SECTION.match(line)
+        if match:
+            section, subsection = match.group(1).lower(), ""
+            current, sub_current = None, None
+            continue
+        match = _MANIFEST_SUBSECTION.match(line)
+        if match:
+            subsection, sub_current = match.group(1).lower(), None
+            continue
+        match = _MANIFEST_FIELD.match(line)
+        if not match or not section:
+            continue
+
+        key, refs, value = _manifest_field(match.group(1))
+        target_is_sub = bool(subsection)
+
+        if key == "id":
+            record: dict[str, Any] = {"id": value or (refs[0] if refs else "")}
+            if target_is_sub:
+                sub_current = record
+                if current is not None:
+                    current.setdefault(subsection, []).append(record)
+            else:
+                current, sub_current = record, None
+                _push(section, record)
+            continue
+
+        record = sub_current if target_is_sub else current
+        if record is None:
+            continue
+        if refs:
+            existing = record.setdefault(key, [])
+            if isinstance(existing, list):
+                existing.extend(ref for ref in refs if ref not in existing)
+            if value:
+                record.setdefault(f"{key}_values", {})[refs[0]] = value
+        else:
+            record[key] = value
+    return records
+
+
+def _manifest_outline_sources(markdown: str) -> tuple[dict, list, dict, dict]:
+    """Project the manifest registries into (beats, beat_order, locations, frames)."""
+    records = _parse_manifest_registries(markdown)
+    if not records.get("beats"):
+        return {}, [], {}, {}
+
+    locations = {
+        str(item.get("id") or ""): {"name": item.get("name") or item.get("id") or ""}
+        for item in records.get("locations") or []
+        if item.get("id")
+    }
+
+    beats: dict[str, Any] = {}
+    beat_order: list[str] = []
+    frames_by_beat: dict[str, list[dict[str, Any]]] = {}
+
+    for item in records.get("beats") or []:
+        beat_id = str(item.get("id") or "").strip()
+        if not beat_id:
+            continue
+        primary = item.get("primary_location")
+        beats[beat_id] = {
+            "title": item.get("title") or "",
+            "time_of_day": item.get("time_of_day") or "",
+            "cast_present": list(item.get("cast_present") or []),
+            "props_present": list(item.get("props_present") or []),
+            "primary_location": (primary[0] if isinstance(primary, list) and primary else primary) or "",
+        }
+        beat_order.append(beat_id)
+
+        frames: list[dict[str, Any]] = []
+        for index, raw_frame in enumerate(item.get("frames") or []):
+            location = raw_frame.get("location")
+            dialogue_values = raw_frame.get("dialogue_values") or {}
+            frames.append(
+                {
+                    "id": raw_frame.get("id") or f"{beat_id}_f{index + 1}",
+                    "localFrame": index + 1,
+                    "actionSummary": raw_frame.get("action_summary") or "",
+                    "description": raw_frame.get("action_summary") or "",
+                    "locationId": (location[0] if isinstance(location, list) and location else location) or "",
+                    "cast": list(raw_frame.get("cast_visible") or []),
+                    "dialogueLines": [
+                        {"speaker": speaker, "line": text}
+                        for speaker, text in dialogue_values.items()
+                        if str(text or "").strip()
+                    ],
+                }
+            )
+        frames_by_beat[beat_id] = frames
+
+    return beats, beat_order, locations, frames_by_beat
+
+
+def storyatom_sandbox_dir(project_dir: Path) -> Path | None:
+    """The Story Atom sandbox for this project, if one has been intaken.
+
+    Story Atom writes one sandbox per project under ``story_atom/<sa_id>/``.
+    The id is minted by the vendor, so it is discovered rather than derived.
+    """
+    root = Path(project_dir) / "story_atom"
+    if not root.is_dir():
+        return None
+    candidates = [
+        child
+        for child in root.iterdir()
+        if child.is_dir() and (child / "graph" / "project_graph.json").is_file()
+    ]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda path: (path / "graph" / "project_graph.json").stat().st_mtime)
+
+
+def build_story_brief(project_dir: Path) -> dict[str, Any]:
+    """Read the Outline's story fields straight off the Story Atom graph.
+
+    Nothing here re-authors: Story Atom already wrote the synopsis, the
+    narrative spine, the themes, the aesthetic register and the chronicle, and
+    ships a rehydrated copy of each with names in place of machine ids. This
+    surfaces them. An unreadable or absent sandbox returns an empty brief and
+    logs, rather than pretending the project has no story.
+    """
+    sandbox = storyatom_sandbox_dir(project_dir)
+    if sandbox is None:
+        return {}
+    try:
+        from pipeline.storyatom.v15_graph import load_project_graph, project_story_brief
+
+        graph = load_project_graph(sandbox)
+        if not graph:
+            LOGGER.info("story_brief_graph_unreadable sandbox=%s", sandbox)
+            return {}
+        return project_story_brief(graph)
+    except Exception as exc:  # noqa: BLE001 - the Outline must still render
+        LOGGER.warning(
+            "story_brief_projection_failed sandbox=%s error=%s: %s",
+            sandbox,
+            type(exc).__name__,
+            exc,
+        )
+        return {}
+
+
+def _socket_rows(surface: dict[str, Any] | None, socket_id: str) -> list[dict[str, Any]]:
+    value = ((surface or {}).get("values") or {}).get(socket_id)
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
+def _socket_outline_bible(
+    outline_surface: dict[str, Any],
+    entity_surface: dict[str, Any],
+    script_surface: dict[str, Any],
+) -> dict[str, Any]:
+    values = outline_surface.get("values") or {}
+    synopsis = [
+        str(values.get(socket_id) or "").strip()
+        for socket_id in (
+            "outline.synopsis.premise",
+            "outline.synopsis.follows",
+            "outline.synopsis.turnsOn",
+            "outline.synopsis.changes",
+            "outline.synopsis.costs",
+            "outline.synopsis.endsOn",
+        )
+    ]
+    synopsis = [item for item in synopsis if item]
+    scenes = _socket_rows(script_surface, "script.scenes")
+    themes = _socket_rows(outline_surface, "outline.themes")
+    cast = _socket_rows(entity_surface, "entities.cast.items")
+    locations = [
+        *_socket_rows(entity_surface, "entities.locations.items"),
+        *_socket_rows(entity_surface, "entities.sublocations.items"),
+    ]
+    props = _socket_rows(entity_surface, "entities.props.items")
+    return {
+        "cast": cast,
+        "locations": locations,
+        "props": props,
+        "summary": {
+            "foundationExcerpt": synopsis[0] if synopsis else "",
+            "storyPremise": " ".join(synopsis),
+            "arcSummary": " ".join(
+                str(item.get("statement") or "").strip()
+                for item in themes
+                if str(item.get("statement") or "").strip()
+            ),
+            "thematicThroughLines": [
+                str(item.get("name") or item.get("statement") or "").strip()
+                for item in themes
+                if str(item.get("name") or item.get("statement") or "").strip()
+            ],
+            "sceneCount": len(scenes),
+            "sceneTitles": [str(item.get("title") or item.get("id") or "") for item in scenes],
+            "entityCounts": {
+                "cast": int(values.get("outline.counts.cast") or len(cast)),
+                "locations": int(values.get("outline.counts.locations") or len(locations)),
+                "props": int(values.get("outline.counts.props") or len(props)),
+            },
+        },
+        "narratives": [
+            {
+                "id": str(item.get("id") or ""),
+                "title": item.get("title") or item.get("id") or "",
+                "description": item.get("spine") or item.get("resolution") or "",
+                "eventIds": [],
+                "sceneIds": [],
+                "castIds": [],
+                "locationIds": [],
+                "propIds": [],
+                "entityIds": [],
+            }
+            for item in _socket_rows(outline_surface, "outline.narratives")
+        ],
+        "warnings": [],
+        "artifactPaths": {},
+    }
+
+
+def _socket_skeleton_plan(
+    project_dir: Path,
+    outline_surface: dict[str, Any],
+    entity_surface: dict[str, Any],
+    script_surface: dict[str, Any],
+) -> dict[str, Any]:
+    scenes = _socket_rows(script_surface, "script.scenes")
+    beats = _socket_rows(script_surface, "script.beats")
+    moments = {
+        str(item.get("id") or ""): item
+        for item in _socket_rows(script_surface, "script.moments")
+    }
+    events = {
+        str(item.get("id") or ""): item
+        for item in _socket_rows(script_surface, "script.events")
+    }
+    dialogue = {
+        str(item.get("id") or ""): item
+        for item in _socket_rows(script_surface, "script.dialogue")
+    }
+    beats_by_scene: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for beat in beats:
+        beats_by_scene[str(beat.get("scene_id") or "")].append(beat)
+    for rows in beats_by_scene.values():
+        rows.sort(
+            key=lambda item: (
+                item.get("delivery_order") is None and item.get("ordinal") is None,
+                item.get("delivery_order") or item.get("ordinal") or item.get("number") or 0,
+                str(item.get("id") or ""),
+            )
+        )
+
+    bible = _socket_outline_bible(outline_surface, entity_surface, script_surface)
+    location_names = _location_name_map_from_bible(bible)
+    items: list[dict[str, Any]] = []
+    for scene in sorted(
+        scenes,
+        key=lambda item: (
+            item.get("number") is None,
+            item.get("number") or 0,
+            str(item.get("id") or ""),
+        ),
+    ):
+        scene_id = str(scene.get("id") or "")
+        scene_beats = beats_by_scene.get(scene_id, [])
+        frames: list[dict[str, Any]] = []
+        location_ids: list[str] = []
+        cast_ids: list[str] = []
+        prop_ids: list[str] = []
+        scene_dialogue: list[dict[str, Any]] = []
+        for beat in scene_beats:
+            beat_events = [events.get(str(event_id), {}) for event_id in beat.get("events") or []]
+            for event in beat_events:
+                location_id = str(event.get("location") or "").strip()
+                if location_id:
+                    location_ids.append(location_id)
+                prop_state = str(event.get("prop_state") or "").strip()
+                if prop_state.startswith("prop_"):
+                    prop_ids.append(prop_state.split()[0])
+            beat_cast = [str(item) for item in beat.get("cast_present") or [] if str(item).strip()]
+            cast_ids.extend(beat_cast)
+            lines: list[dict[str, Any]] = []
+            for dialogue_id in beat.get("dialogue") or []:
+                record = dialogue.get(str(dialogue_id)) or {}
+                text = str(record.get("text") or record.get("line") or "").strip()
+                if not text:
+                    continue
+                line = {
+                    "dialogueId": str(record.get("id") or dialogue_id),
+                    "speaker": str(record.get("speaker") or "Dialogue"),
+                    "text": text,
+                    "line": text,
+                    "performanceDirection": str(
+                        record.get("delivery") or record.get("performance") or ""
+                    ).strip(),
+                }
+                lines.append(line)
+                scene_dialogue.append(line)
+            action = str(
+                beat.get("intent")
+                or beat.get("initial_action")
+                or beat.get("resolving_action")
+                or beat.get("title")
+                or ""
+            ).strip()
+            ordinal = _safe_int(
+                beat.get("delivery_order") or beat.get("ordinal") or beat.get("number"),
+                len(frames) + 1,
+            )
+            frames.append(
+                {
+                    "localFrame": ordinal,
+                    "frameId": str(beat.get("id") or ""),
+                    "beatId": str(beat.get("id") or ""),
+                    "beatOrdinal": ordinal,
+                    "isBeat": True,
+                    "candidateFrameIds": [],
+                    "frameCount": 0,
+                    "description": action,
+                    "actionSummary": action,
+                    "narrativeBeat": action,
+                    "camera": "",
+                    "shotTypeTag": "",
+                    "shotDescription": "",
+                    "locationId": location_ids[-1] if location_ids else "",
+                    "cast": beat_cast,
+                    "castVariants": {},
+                    "props": list(dict.fromkeys(prop_ids)),
+                    "hasDialogue": bool(lines),
+                    "dialogue": lines[0]["text"] if lines else "",
+                    "dialogueLines": lines,
+                    "blocking": "",
+                    "source": "storyatom_socket",
+                }
+            )
+
+        moment_lines = [
+            str((moments.get(str(moment_id)) or {}).get("line") or "").strip()
+            for moment_id in scene.get("events") or []
+        ]
+        moment_lines = [line for line in moment_lines if line]
+        start = moment_lines[0] if moment_lines else (frames[0].get("description") if frames else "")
+        end = moment_lines[-1] if moment_lines else (frames[-1].get("actionSummary") if frames else "")
+        location_ids = list(dict.fromkeys(location_ids))
+        cast_ids = list(dict.fromkeys(cast_ids))
+        prop_ids = list(dict.fromkeys(prop_ids))
+        flow = _outline_scene_projection(
+            frames,
+            start=start,
+            end=end,
+            entity_ids=[*cast_ids, *prop_ids, *location_ids],
+        )
+        if moment_lines:
+            flow["events"] = moment_lines[:5]
+        deduped_dialogue = dedupe_dialogue_records(scene_dialogue)
+        location_id = location_ids[0] if location_ids else ""
+        title = str(scene.get("title") or scene_id)
+        synopsis = " ".join(moment_lines) or str(start or "")
+        items.append(
+            {
+                "id": scene_id,
+                "beatId": scene_id,
+                "sceneId": scene_id,
+                "number": _safe_int(scene.get("number"), len(items) + 1),
+                "heading": title,
+                "title": title,
+                "summary": synopsis,
+                "description": synopsis,
+                "synopsis": synopsis,
+                "location": location_names.get(location_id, location_id),
+                "locationId": location_id,
+                "characters": cast_ids,
+                "propsPresent": prop_ids,
+                "estimatedFrames": 0,
+                "timeOfDay": None,
+                "intExt": "",
+                "entryConditions": start or None,
+                "exitConditions": end or None,
+                "continuityNotes": None,
+                "scenePack": None,
+                "frames": frames,
+                "dialogueLines": deduped_dialogue,
+                **flow,
+            }
+        )
+
+    markdown = _atom_outline_markdown(project_dir)
+    return {
+        "scenes": items,
+        "totalScenes": len(items),
+        "estimatedDuration": max(0, len(items) * 8),
+        "markdown": markdown,
+        "outlineSections": _attach_comic_panel_beats(
+            _build_outline_sections(markdown, items, bible, {}),
+            project_dir,
+        ),
+        "summary": bible.get("summary") or {},
+        "bible": bible,
+        "scenePacks": [],
+        "source": "storyatom_sockets",
+        "storyAtomPhases": ["world", "story", "enrich", "scenes"],
+    }
+
+
+def _build_skeleton_plan(
+    project_dir: Path,
+    *,
+    outline_surface: dict[str, Any] | None = None,
+    entity_surface: dict[str, Any] | None = None,
+    script_surface: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Build Studio outline plan from atom_outline (Story Atom stages 1–4).
 
     Graph-v5 scenes produced by atom_outline / stage1 are authoritative.
     """
+    if all(
+        (surface or {}).get("ready")
+        for surface in (outline_surface, entity_surface, script_surface)
+    ):
+        return _socket_skeleton_plan(
+            project_dir,
+            outline_surface or {},
+            entity_surface or {},
+            script_surface or {},
+        )
+
     graph = _graph_data(project_dir)
 
     # Direct v0.2.1 / Story Atom projects: scene cards come from graph-v5 SCENES
@@ -1163,6 +1809,8 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
     graph_v5 = graph.get("graph_v5") if isinstance(graph.get("graph_v5"), dict) else {}
     if not graph_v5 and int(graph.get("schema_version") or 0) == 5:
         graph_v5 = graph
+    from web.workspace_graph_v5 import direct_outline_scenes
+
     direct_items = direct_outline_scenes(graph_v5)
     if direct_items:
         outline_markdown = _atom_outline_markdown(project_dir)
@@ -1172,8 +1820,9 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
             "totalScenes": len(direct_items),
             "estimatedDuration": max(0, len(direct_items) * 8),
             "markdown": outline_markdown,
-            "outlineSections": _build_outline_sections(
-                outline_markdown, direct_items, bible, graph
+            "outlineSections": _attach_comic_panel_beats(
+                _build_outline_sections(outline_markdown, direct_items, bible, graph),
+                project_dir,
             ),
             "summary": bible.get("summary") or {},
             "bible": bible,
@@ -1195,6 +1844,27 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
     graph_frames_by_beat = _graph_outline_frames_by_beat(graph)
     if graph_frames_by_beat:
         outline_frames_by_scene = graph_frames_by_beat
+
+    if not beats and not legacy_scenes:
+        # Manifest-era project: the outline lives in creative_output/manifest.md
+        # and there is no graph artifact yet. Read it rather than returning an
+        # empty card list, which showed as a blank Outline tab with no error.
+        (
+            manifest_beats,
+            manifest_beat_order,
+            manifest_locations,
+            manifest_frames,
+        ) = _manifest_outline_sources(skeleton_markdown)
+        if manifest_beats:
+            beats = manifest_beats
+            beat_order = manifest_beat_order
+            locations = {**manifest_locations, **locations}
+            outline_frames_by_scene = {**outline_frames_by_scene, **manifest_frames}
+            LOGGER.info(
+                "outline_manifest_fallback beats=%d frames=%d",
+                len(manifest_beats),
+                sum(len(rows) for rows in manifest_frames.values()),
+            )
 
     items: list[dict[str, Any]] = []
     if beats:
@@ -1298,7 +1968,10 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
         "totalScenes": len(items),
         "estimatedDuration": max(0, len(items) * 8),
         "markdown": skeleton_markdown,
-        "outlineSections": _build_outline_sections(skeleton_markdown, items, bible, graph),
+        "outlineSections": _attach_comic_panel_beats(
+            _build_outline_sections(skeleton_markdown, items, bible, graph),
+            project_dir,
+        ),
         "summary": bible.get("summary") or {},
         "bible": bible,
         "scenePacks": scene_packs,

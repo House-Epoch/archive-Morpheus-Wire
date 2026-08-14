@@ -13,7 +13,12 @@ import uuid
 import pytest
 
 from core import economy_orders, economy_subscriptions
-from core.payments.gateway import CheckoutSession, CheckoutStatus, WebhookEvent
+from core.payments.gateway import (
+    CheckoutSession,
+    CheckoutStatus,
+    PaymentError,
+    WebhookEvent,
+)
 
 
 class FakeGateway:
@@ -42,6 +47,9 @@ class FakeGateway:
             payment_id="pi_test_1" if self.paid else None,
             customer_id="cus_test_1" if self.paid else None,
             status="paid" if self.paid else "unpaid",
+            provider_fee_usd=1.02 if self.paid else None,
+            net_revenue_usd=23.97 if self.paid else None,
+            balance_transaction_id="txn_test_1" if self.paid else None,
         )
 
     def verify_webhook(self, payload, signature):
@@ -57,12 +65,18 @@ class FakeGateway:
 class FakePersistence:
     def __init__(self) -> None:
         self.packs = {
-            "blaze": {"id": "blaze", "name": "Blaze", "price_usd": 24.99, "credits": 35.0, "active": True}
+            "blaze": {
+                "id": "blaze",
+                "name": "Blaze",
+                "price_usd": 24.99,
+                "credits": 250.0,
+                "active": True,
+            }
         }
         self.tiers = {
             "creator": {
-                "id": "creator", "name": "Creator", "monthly_price_usd": 44.99,
-                "included_credits": 65.0, "api_markup_rate": 0.35, "active": True,
+                "id": "creator", "name": "Creator", "monthly_price_usd": 59.0,
+                "included_credits": 674.0, "api_markup_rate": 1.5, "active": True,
             }
         }
         self.orders: dict[str, dict] = {}
@@ -124,7 +138,8 @@ class FakePersistence:
         stripe_subscription_id=None, stripe_customer_id=None, metadata=None,
     ):
         sub = {"id": str(uuid.uuid4()), "user_id": user_id, "tier_id": tier_id, "status": status,
-               "stripe_subscription_id": stripe_subscription_id, "stripe_customer_id": stripe_customer_id}
+               "current_period_end": period_end, "stripe_subscription_id": stripe_subscription_id,
+               "stripe_customer_id": stripe_customer_id}
         self.subs.append(sub)
         return sub
 
@@ -161,13 +176,15 @@ def test_pack_fulfillment_grants_credits_and_is_idempotent(wired):
     gateway.paid = True
     final = asyncio.run(economy_orders.get_order_status("user-1", order_id))
     assert final["status"] == "succeeded"
-    assert persistence.wallet["balance_credits"] == 35.0
+    assert final["provider_fee_usd"] == 1.02
+    assert final["net_revenue_usd"] == 23.97
+    assert persistence.wallet["balance_credits"] == 250.0
     assert persistence.credit_calls == 1
 
     # Re-poll and re-fulfill must not double-credit.
     asyncio.run(economy_orders.get_order_status("user-1", order_id))
     asyncio.run(economy_orders.fulfill_order(order_id))
-    assert persistence.wallet["balance_credits"] == 35.0
+    assert persistence.wallet["balance_credits"] == 250.0
     assert persistence.credit_calls == 1
 
 
@@ -190,7 +207,7 @@ def test_subscription_fulfillment_starts_subscription(wired):
     sub = persistence.subs[0]
     assert sub["tier_id"] == "creator"
     assert sub["stripe_subscription_id"] == "pi_test_1"  # subscription id captured from checkout
-    assert persistence.wallet["balance_credits"] == 65.0  # included credits granted by subscribe()
+    assert persistence.wallet["balance_credits"] == 674.0  # included credits granted by subscribe()
 
 
 def test_webhook_fulfills_order(wired):
@@ -201,7 +218,90 @@ def test_webhook_fulfills_order(wired):
     out = asyncio.run(economy_orders.handle_webhook(session_id.encode(), "sig"))
     assert out["handled"] is True
     assert persistence.orders[result["order_id"]]["status"] == "succeeded"
-    assert persistence.wallet["balance_credits"] == 35.0
+    assert persistence.wallet["balance_credits"] == 250.0
+
+
+def test_invalid_webhook_is_translated_to_order_error(wired, monkeypatch):
+    _, gateway = wired
+
+    def reject_webhook(payload, signature):
+        raise PaymentError("Stripe webhook verification failed")
+
+    monkeypatch.setattr(gateway, "verify_webhook", reject_webhook)
+    with pytest.raises(economy_orders.OrderError, match="verification failed"):
+        asyncio.run(economy_orders.handle_webhook(b"{}", "invalid"))
+
+
+def test_subscriber_pack_quote_is_snapshotted_before_checkout(wired):
+    persistence, gateway = wired
+    persistence.subs.append(
+        {
+            "id": str(uuid.uuid4()),
+            "user_id": "user-1",
+            "tier_id": "creator",
+            "status": "active",
+            "current_period_end": "2099-01-01T00:00:00+00:00",
+        }
+    )
+
+    result = asyncio.run(
+        economy_orders.create_checkout_order("user-1", "pack", "blaze")
+    )
+    assert result["amount_usd"] == 24.99
+    assert result["credits"] == 286.0
+    order = persistence.orders[result["order_id"]]
+    assert order["credits"] == 286.0
+    assert order["metadata"]["pricing_tier_id"] == "creator"
+    assert order["metadata"]["base_credits"] == 250.0
+
+    # The paid order grants its immutable quote even if eligibility changes
+    # before Stripe completes.
+    persistence.subs[0]["status"] = "cancelled"
+    gateway.paid = True
+    final = asyncio.run(
+        economy_orders.get_order_status("user-1", result["order_id"])
+    )
+    assert final["credits_granted"] == 286.0
+    assert persistence.wallet["balance_credits"] == 286.0
+
+
+@pytest.mark.parametrize("status", ["past_due", "trialing", "cancelled"])
+def test_non_active_subscription_does_not_discount_pack(wired, status):
+    persistence, _ = wired
+    persistence.subs.append(
+        {
+            "id": str(uuid.uuid4()),
+            "user_id": "user-1",
+            "tier_id": "creator",
+            "status": status,
+            "current_period_end": "2099-01-01T00:00:00+00:00",
+        }
+    )
+    result = asyncio.run(
+        economy_orders.create_checkout_order("user-1", "pack", "blaze")
+    )
+    assert result["credits"] == 250.0
+
+
+@pytest.mark.parametrize(
+    "period_end",
+    ["2020-01-01T00:00:00+00:00", "not-a-date", None],
+)
+def test_non_current_active_subscription_does_not_discount_pack(wired, period_end):
+    persistence, _ = wired
+    persistence.subs.append(
+        {
+            "id": str(uuid.uuid4()),
+            "user_id": "user-1",
+            "tier_id": "creator",
+            "status": "active",
+            "current_period_end": period_end,
+        }
+    )
+    result = asyncio.run(
+        economy_orders.create_checkout_order("user-1", "pack", "blaze")
+    )
+    assert result["credits"] == 250.0
 
 
 def test_non_purchasable_target_raises(wired):
@@ -220,3 +320,66 @@ def test_order_ownership_enforced(wired):
     result = asyncio.run(economy_orders.create_checkout_order("user-1", "pack", "blaze"))
     with pytest.raises(economy_orders.OrderForbidden):
         asyncio.run(economy_orders.get_order_status("intruder", result["order_id"]))
+
+
+@pytest.fixture
+def receipt_capture(monkeypatch):
+    """Wire a resolvable buyer email and capture receipt sends."""
+    sent: list[dict] = []
+
+    async def _resolve(user_id):
+        return f"{user_id}@example.test"
+
+    async def _send(*, to, order):
+        sent.append({"to": to, "order": dict(order)})
+        return True
+
+    monkeypatch.setattr(economy_orders.email_notifications, "resolve_user_email", _resolve)
+    monkeypatch.setattr(
+        economy_orders.email_notifications, "send_purchase_receipt_email", _send
+    )
+    return sent
+
+
+async def _flush_receipt_tasks() -> None:
+    """Receipts are sent off the request path; settle them for assertions."""
+    pending = list(economy_orders._receipt_email_tasks)
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
+
+
+async def test_fulfillment_sends_one_receipt_across_webhook_and_poll(wired, receipt_capture):
+    persistence, gateway = wired
+    result = await economy_orders.create_checkout_order("user-1", "pack", "blaze")
+    session_id = persistence.orders[result["order_id"]]["provider_session_id"]
+
+    await economy_orders.handle_webhook(session_id.encode(), "sig")
+    await _flush_receipt_tasks()
+    # A duplicate webhook and a late poll both see status=succeeded and
+    # return before fulfill_order — no second receipt.
+    await economy_orders.handle_webhook(session_id.encode(), "sig")
+    gateway.paid = True
+    await economy_orders.get_order_status("user-1", result["order_id"])
+    await _flush_receipt_tasks()
+
+    assert len(receipt_capture) == 1
+    receipt = receipt_capture[0]
+    assert receipt["to"] == "user-1@example.test"
+    assert receipt["order"]["status"] == "succeeded"
+    assert receipt["order"]["credits_granted"] == 250.0
+
+
+async def test_receipt_email_failure_never_fails_fulfillment(wired, monkeypatch):
+    persistence, gateway = wired
+
+    async def _explode(user_id):
+        raise RuntimeError("auth admin API down")
+
+    monkeypatch.setattr(economy_orders.email_notifications, "resolve_user_email", _explode)
+    result = await economy_orders.create_checkout_order("user-1", "pack", "blaze")
+    gateway.paid = True
+    final = await economy_orders.get_order_status("user-1", result["order_id"])
+    await _flush_receipt_tasks()
+
+    assert final["status"] == "succeeded"
+    assert persistence.wallet["balance_credits"] == 250.0

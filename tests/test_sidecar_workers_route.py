@@ -9,6 +9,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from web.routes.workers import WorkerRouteDependencies, create_worker_router
+from web.sidecar_pipeline_jobs import target_phase_is_user_stoppable
+from web.sidecar_ui_jobs import running_cancellable_jobs
 from web.sidecar_worker_payloads import WORKER_HEALTH_TABLE
 
 
@@ -123,6 +125,9 @@ def _client_for(
         record("spawn", (job_name, target_phase, kwargs))
         return {"id": job_name, "targetPhase": target_phase, "status": "queued"}
 
+    async def authorize_paid_stage_spend(_project_dir: Path, stage: str) -> None:
+        record("authorize_spend", stage)
+
     state = catchup_last_run if catchup_last_run is not None else {}
     app = FastAPI()
     app.include_router(
@@ -139,7 +144,14 @@ def _client_for(
                 active_queue_jobs=active_queue_jobs,
                 queue_job_stop_phase_and_approvals=queue_job_stop_phase_and_approvals,
                 cancel_queue_job=cancel_queue_job,
-                running_cancellable_jobs=lambda: list((ui_jobs or {}).values()),
+                # The real selector, so a route test cannot pass through a
+                # filter the sidecar would actually apply.
+                running_cancellable_jobs=lambda: running_cancellable_jobs(
+                    ui_jobs or {},
+                    job_is_user_stoppable=lambda job: target_phase_is_user_stoppable(
+                        int(job.get("targetPhase") or 0), str(job.get("id") or "")
+                    ),
+                ),
                 cancel_ui_pipeline_job=cancel_ui_pipeline_job,
                 ui_pipeline_jobs=ui_jobs or {},
                 load_json=lambda path, default: json.loads(path.read_text(encoding="utf-8")) if path.exists() else default,
@@ -150,6 +162,7 @@ def _client_for(
                 failed_queue_job=failed_queue_job_lookup,
                 spawn_pipeline_phase_job=spawn_pipeline_phase_job,
                 pipeline_spawn_kwargs=lambda job_name, phase: {"display_name": f"{job_name}:{phase}"},
+                authorize_paid_stage_spend=authorize_paid_stage_spend,
             )
         )
     )
@@ -179,7 +192,9 @@ def test_worker_cancel_routes_cover_queue_and_local_modes(tmp_path: Path) -> Non
     queue_client = _client_for(
         tmp_path / "project-a",
         active_jobs=[
-            {"job_key": "keep", "target_phase": 1, "stoppable": False},
+            # No resolved target phase — the one shape the route still skips
+            # now that every real phase is stoppable.
+            {"job_key": "keep", "target_phase": 0, "stoppable": False},
             {"job_key": "stop", "target_phase": 6},
         ],
         jobs_persistence=FakeJobsPersistence({"job_key": "single", "status": "running", "target_phase": 6}),
@@ -273,6 +288,100 @@ def test_clear_failure_unwedges_a_stuck_cancel_requested_row(tmp_path: Path) -> 
     assert "cancelRequested" not in events.updated_payload["payload"]
     assert "cancel_finalized_reason" not in events.updated_payload["payload"]
     assert events.updated_payload["payload"]["worker_origin"] == "deploy"
+
+
+def test_clear_failure_strips_the_circuit_breaker_quarantine(tmp_path: Path) -> None:
+    # A quarantined row was permanently unrecoverable through the UI. The
+    # breaker survived clear-failure, persistence preserved it across the
+    # requeue, and the worker re-read it at claim time and re-quarantined
+    # before spawning the subprocess -- so clear-failure + retry appeared to
+    # work and the job died again in under a second. Live on 2026-07-28:
+    # interknotted frame_generation, "5 distinct failure signatures".
+    events = FakeEventsPersistence(
+        job_row={
+            "status": "error",
+            "payload": {
+                "circuit_breaker": {
+                    "signature": "52fee8ce711d1161",
+                    "total_count": 5,
+                    "distinct_signatures": 5,
+                    "quarantine_reason": "5 distinct failure signatures",
+                },
+                "failure_cause": "unknown",
+                "worker_origin": "railway-prod",
+            },
+            "progress": 100,
+            "active_phase": 5,
+            "target_phase": 5,
+            "result": {},
+            "worker_name": "",
+        }
+    )
+    client = _client_for(tmp_path / "project-a", events_persistence=events)
+
+    response = client.post("/api/projects/project-a/workers/frame_generation/clear-failure")
+
+    assert response.status_code == 200
+    payload = events.updated_payload["payload"]
+    # The gate the worker reads at claim time must be gone...
+    assert "circuit_breaker" not in payload
+    # ...but the forensics are kept so the quarantine is still explainable.
+    assert payload["prior_circuit_breaker"]["quarantine_reason"] == (
+        "5 distinct failure signatures"
+    )
+    assert payload["prior_failure_cause"] == "unknown"
+    assert payload["worker_origin"] == "railway-prod"
+
+
+def test_retry_clears_the_circuit_breaker_before_authorizing_spend(tmp_path: Path) -> None:
+    """/retry is an operator reset too, so it must clear the quarantine gate.
+
+    The /clear-failure fix did not help in production because the Studio's
+    button calls /retry. On 2026-07-28 interknotted frame_generation was retried
+    on the deploy carrying that fix and still died 0.6s after being claimed --
+    the worker re-read `circuit_breaker` from the preserved payload and
+    re-quarantined before spawning the subprocess. Each such retry also placed a
+    fresh 9-credit hold (16 holds / 226 credits on that project), so the clear
+    has to happen BEFORE spend authorization.
+    """
+    updates: list[dict[str, Any]] = []
+
+    class RecordingJobsPersistence(FakeJobsPersistence):
+        async def update_pipeline_job(self, **kwargs: Any) -> dict[str, Any]:
+            updates.append(kwargs)
+            return {"status": kwargs.get("status")}
+
+    calls: list[tuple[str, Any]] = []
+    breaker = {
+        "signature": "52fee8ce711d1161",
+        "total_count": 5,
+        "distinct_signatures": 5,
+        "quarantine_reason": "5 distinct failure signatures",
+    }
+    client = _client_for(
+        tmp_path / "project-a",
+        jobs_persistence=RecordingJobsPersistence({"job_key": "frame_generation"}),
+        failed_job={
+            "job_key": "frame_generation",
+            "target_phase": 5,
+            "status": "error",
+            "payload": {"circuit_breaker": breaker, "worker_origin": "railway-prod"},
+        },
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/frame_generation/retry")
+
+    assert response.status_code == 200
+    assert len(updates) == 1, "retry must persist the cleared payload"
+    payload = updates[0]["payload"]
+    assert "circuit_breaker" not in payload
+    assert payload["prior_circuit_breaker"]["quarantine_reason"] == (
+        "5 distinct failure signatures"
+    )
+    assert payload["worker_origin"] == "railway-prod"
+    # The job still has to be spawned after the clear.
+    assert any(name == "spawn" for name, _ in calls)
 
 
 def test_clear_failure_refuses_while_the_owning_worker_is_heartbeating(tmp_path: Path) -> None:
@@ -406,3 +515,236 @@ def test_local_retry_recovers_blocked_manifest_without_persistence(tmp_path: Pat
         "spawn",
         ("preproduction_build", 3, {"display_name": "preproduction_build:3"}),
     ) in calls
+
+
+def test_retry_of_a_paid_worker_records_spend_consent_before_spawning(tmp_path: Path) -> None:
+    """Retry IS the spend yes for a paid stage, and it must be recorded server-side.
+
+    It used to depend entirely on the Studio calling the media-spend endpoint
+    first -- frontend-only, so a direct API caller bypassed it, and that endpoint
+    wrote no rebindable voucher either. `frame_generation` then re-authored its
+    frames, moved the plan hash off everything authorized, and died on
+    SpendAuthorizationError. Live 2026-07-27: four attempts, zero frames.
+    """
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        failed_job={"job_key": "frame_generation", "target_phase": 5},
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/frame_generation/retry")
+
+    assert response.status_code == 200
+    ordered = [name for name, _ in calls if name in {"authorize_spend", "spawn"}]
+    assert ordered == ["authorize_spend", "spawn"], ordered
+    assert ("authorize_spend", "frames") in calls
+
+
+def test_retry_of_an_unpaid_worker_records_no_spend(tmp_path: Path) -> None:
+    """Only the stages that actually buy provider output take a spend record."""
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        failed_job={"job_key": "atom_outline", "target_phase": 1},
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/atom_outline/retry")
+
+    assert response.status_code == 200
+    assert [name for name, _ in calls if name == "authorize_spend"] == []
+
+
+# --- Stop has to stop what the button offered to stop ----------------------
+
+
+def test_stop_cancels_the_entity_reference_render(tmp_path: Path) -> None:
+    """Phase 4 is image generation, and Stop was offered for it all along.
+
+    The route used to skip any job with no approval rollback — which is every
+    phase-4 job — and answer 200 with an empty list. The button showed
+    (`cancellable` is `status == running and target_phase >= 4`), reported
+    success, and the reference images kept rendering to completion.
+    """
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        active_jobs=[{"job_key": "reference_build", "target_phase": 4, "status": "running"}],
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/cancel")
+
+    assert response.status_code == 200
+    assert response.json() == {"cancelled": ["reference_build"]}
+    assert ("cancel_queue", "reference_build") in calls
+
+
+def test_stop_leaves_rows_with_no_resolved_target_phase(tmp_path: Path) -> None:
+    """The only rows Stop still skips are the ones with no phase to stop.
+
+    Every real phase is stoppable now (USER_STOPPABLE_MIN_TARGET_PHASE == 1),
+    so the button and the route agree by covering everything. A row whose
+    `target_phase` never resolved is not a phase the user can reason about;
+    skipping it keeps the route from acting on a shape it cannot roll back or
+    describe.
+    """
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        active_jobs=[{"job_key": "unknown_phase", "target_phase": 0, "status": "running"}],
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/cancel")
+
+    assert response.json() == {"cancelled": []}
+    assert not any(name == "cancel_queue" for name, _ in calls)
+
+
+def test_stop_covers_the_early_phases_it_used_to_hide(tmp_path: Path) -> None:
+    """Phases 1-3 are stoppable — the floor used to be 4.
+
+    With the old floor the Studio hid the Stop button entirely for the Story
+    Atom outline and preproduction, which also made the bridge fallback
+    unreachable for them: that fallback only fires from the button the gate had
+    already hidden. A long outline that had gone wrong could only be waited out.
+    """
+    for phase, job_key in ((1, "atom_outline"), (2, "preproduction_build"), (3, "preproduction_build")):
+        calls: list[tuple[str, Any]] = []
+        client = _client_for(
+            tmp_path / f"project-early-{job_key}-{phase}",
+            active_jobs=[{"job_key": job_key, "target_phase": phase, "status": "running"}],
+            calls=calls,
+        )
+
+        response = client.post("/api/projects/project-a/workers/cancel")
+
+        assert response.json() == {"cancelled": [job_key]}, f"phase {phase} was not stoppable"
+        assert ("cancel_queue", job_key) in calls
+
+
+def test_stopping_one_reference_worker_is_not_a_409(tmp_path: Path) -> None:
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        jobs_persistence=FakeJobsPersistence(
+            {"job_key": "reference_build", "target_phase": 4, "status": "running"}
+        ),
+        calls=calls,
+    )
+
+    response = client.post("/api/workers/reference_build/cancel")
+
+    assert response.status_code == 200
+    assert response.json() == {"cancelled": "reference_build"}
+
+
+def test_the_button_and_the_route_agree_on_every_phase(tmp_path: Path) -> None:
+    """The contradiction itself, pinned — through the route, not the predicate.
+
+    `cancellable` in the worker payload and the cancel route's filter have to
+    answer the same question. They did not: the payload offered Stop from phase
+    4 up while the route acted only where an approval rollback existed, so the
+    entity reference render showed a button that returned an empty list.
+
+    Asserting the shared predicate against itself would prove nothing, so this
+    drives the route with a real job row per phase.
+    """
+    for phase, job_key, stoppable in (
+        # A row with no resolved target phase is the only skip left.
+        (0, "unknown_phase", False),
+        (1, "atom_outline", True),
+        (2, "preproduction_build", True),
+        (3, "preproduction_build", True),
+        (4, "reference_build", True),
+        (5, "frame_generation", True),
+        (6, "video_generation", True),
+        # Operation-specific: script authoring is stoppable whatever its phase.
+        (2, "script_generation", True),
+    ):
+        client = _client_for(
+            tmp_path / f"project-{job_key}-{phase}",
+            active_jobs=[
+                {
+                    "job_key": job_key,
+                    "target_phase": phase,
+                    "status": "running",
+                    "progress": 0,
+                }
+            ],
+        )
+
+        cancelled = client.post("/api/projects/project-a/workers/cancel").json()["cancelled"]
+
+        assert bool(cancelled) is stoppable, (
+            f"{job_key} (phase {phase}) was handled as stoppable={bool(cancelled)}"
+        )
+
+
+def test_a_local_script_generation_job_is_stoppable_below_phase_four(tmp_path: Path) -> None:
+    """A local job carries its operation as `id`, and the shared rule reads it.
+
+    Dropping that argument reported local script authoring uncancellable
+    everywhere below phase 4, even though the rule allows it at any phase.
+    """
+    from web.sidecar_worker_payloads import local_project_workers_payload
+
+    job = {
+        "id": "script_generation",
+        "name": "Script Authoring",
+        "status": "running",
+        "progress": 10,
+        "message": "",
+        "targetPhase": 2,
+    }
+
+    payload = local_project_workers_payload({"script_generation": job}, "project-a")
+    assert payload[0]["cancellable"] is True
+
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-local",
+        queue_enabled=False,
+        ui_jobs={"script_generation": job},
+        calls=calls,
+    )
+    response = client.post("/api/workers/script_generation/cancel")
+
+    assert response.status_code == 200
+    assert ("cancel_ui", "script_generation") in calls
+
+
+def test_local_bulk_stop_reaches_the_entity_reference_render(tmp_path: Path) -> None:
+    """The local half of the same fix.
+
+    Under MORPHEUSWIRE_LOCAL_PIPELINE_EXECUTION the Studio calls the
+    project-wide route, which selects jobs through
+    `sidecar_ui_jobs.running_cancellable_jobs`. That still asked "does stopping
+    retract an approval", so phase 4 was skipped there long after the queued
+    path was fixed — and the client's bridge fallback only writes queue rows,
+    leaving the live local render subprocess running.
+    """
+    jobs = {
+        "reference_build": {
+            "id": "reference_build",
+            "name": "Entity Reference Rendering",
+            "status": "running",
+            "progress": 40,
+            "message": "",
+            "targetPhase": 4,
+        }
+    }
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-local-bulk",
+        queue_enabled=False,
+        ui_jobs=jobs,
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/cancel")
+
+    assert response.json() == {"cancelled": ["reference_build"]}
+    assert ("cancel_ui", "reference_build") in calls

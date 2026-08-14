@@ -12,10 +12,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from pipeline.ensemble.media_runtime import EnsembleMediaRuntime
+from pipeline.graph.v5.models import stamp_content_hash
 from pipeline.ensemble.spend import (
     SpendAuthorizationError,
+    authorization_database_row,
     authorize_spend_plan,
     build_spend_plan,
+    job_spend_ceiling_usd,
 )
 from web.routes.media_spend import MediaSpendRouteDependencies, create_media_spend_router
 
@@ -38,6 +41,90 @@ def test_frame_plan_hash_ignores_generated_media_but_tracks_authored_beats(built
     changed = graph.model_copy(deep=True)
     changed.beats[0].initial_action = changed.beats[0].initial_action + " Authored change."
     assert build_spend_plan(changed, "frames").plan_hash != original.plan_hash
+
+
+def test_rendering_a_crowd_plate_does_not_reopen_an_approved_plan(built_pipeline) -> None:
+    """The crowd base plate is generated media, so it must not move any hash.
+
+    A crowd has no states to hold a reference, so the reference render stamps
+    the plate on ``CastNode.base_reference_artifact_id`` -- inside ``cast``,
+    which is an input to *every* paid stage. When it counted, rendering
+    references silently invalidated the frames and clips authorizations the
+    user had already given, and they were asked to approve the same authored
+    content twice.
+    """
+    graph = built_pipeline._graph()
+    assert graph.cast, "fixture must carry cast for this guard to mean anything"
+
+    plated = graph.model_copy(deep=True)
+    plated.cast[0].base_reference_artifact_id = "cast/composites/crowd_plate.png"
+
+    for stage in ("references", "frames", "clips"):
+        assert (
+            build_spend_plan(plated, stage).plan_hash
+            == build_spend_plan(graph, stage).plan_hash
+        ), f"stamping a crowd plate reopened the approved {stage} plan"
+
+    assert (
+        stamp_content_hash(plated).authoring_hash
+        == stamp_content_hash(graph).authoring_hash
+    )
+
+
+def test_cast_renders_are_priced_where_the_renderer_actually_finds_them() -> None:
+    """Pricing must walk the same collection the renderer walks.
+
+    `render_references` draws a base plate, a plate per named age, and
+    every state under each age — reading `graph.ages[].states`. Pricing
+    read `cast.states`,
+    the flat legacy list, so on a graph whose states hang off the ages (where
+    the model says they belong) the entire cast rendered as paid work that was
+    never in the authorized plan. Measured on a one-cast project: 8 items
+    priced, 13 rendered.
+    """
+    from pipeline.graph.v5.models import (
+        CastAgeNode,
+        CastNode,
+        EntityState,
+        NarrativeGraphV5,
+        ProjectNode,
+    )
+    from pipeline.ensemble.spend import _expected
+
+    graph = NarrativeGraphV5(
+        project=ProjectNode(project_id="p", title="t"),
+        cast=[CastNode(cast_id="cast_lira", name="Lira", age_ids=["age_adult"])],
+        ages=[
+            CastAgeNode(
+                age_id="age_adult",
+                cast_id="cast_lira",
+                label="adult",
+                states=[
+                    EntityState(state_id="state_wet", age_id="age_adult", label="wet"),
+                    EntityState(state_id="state_dry", age_id="age_adult", label="dry"),
+                ],
+            )
+        ],
+    )
+
+    priced = _expected(graph, "references", multi_frame_r2v_verified=False)
+
+    assert "cast:cast_lira:base" in priced, "the base plate is rendered and must be priced"
+    assert "cast:cast_lira:age_adult:age" not in priced, (
+        "a lone age is the base — do not price a second age-change plate"
+    )
+    assert "cast:cast_lira:age_adult:state_wet" in priced
+    assert "cast:cast_lira:age_adult:state_dry" in priced
+    # Nothing is priced twice — a state reachable both flat and via its age is
+    # one render, so it is one line on the bill.
+    assert len(priced) == len(set(priced))
+
+
+def test_job_hold_ceiling_uses_the_full_media_plan(built_pipeline) -> None:
+    graph = built_pipeline._graph()
+    expected = build_spend_plan(graph, "frames").estimated_max_usd
+    assert job_spend_ceiling_usd(graph, "frame_generation") == expected
+    assert job_spend_ceiling_usd(graph, "script_generation") == 0
 
 
 def test_authorization_rejects_underfunding_and_is_plan_idempotent(
@@ -91,6 +178,10 @@ def test_gate_step_approval_is_spend_approval_and_rebinds_within_ceiling(
     assert result["gateApproval"]["status"] == "authorized"
     assert result["authorization"]["status"] == "authorized"
     assert float(result["gateApproval"]["authorizedMaxUsd"]) >= plan.estimated_max_usd
+    audit_row = authorization_database_row(result)
+    assert audit_row["id"] == result["authorization"]["authorizationId"]
+    assert audit_row["project_id"] == result["authorization"]["projectId"]
+    assert audit_row["stage"] == "references"
 
     # Exact plan still passes.
     assert require_spend_authorization(tmp_path, plan)["planHash"] == plan.plan_hash
@@ -214,6 +305,11 @@ def test_real_runtime_never_constructs_provider_without_authorization(
     assert called is False
 
 
+async def _stub_upload(_project_dir: Path, rel: str | Path) -> dict[str, object]:
+    """Stands in for a successful publish; the route requires a publisher."""
+    return {"storage_object_path": str(rel)}
+
+
 def _spend_route_client(project_dir: Path) -> TestClient:
     app = FastAPI()
     app.include_router(
@@ -223,6 +319,7 @@ def _spend_route_client(project_dir: Path) -> TestClient:
                 current_actor_id=lambda: "00000000-0000-0000-0000-000000000001",
                 get_persistence_bundle=lambda _client: None,
                 get_http_client=lambda: None,
+                sync_project_asset_if_needed=_stub_upload,
             )
         )
     )
@@ -396,3 +493,140 @@ def test_timeline_gate_conflicts_for_empty_film_clip_plan_without_recording_appr
     assert excinfo.value.status_code == 409
     assert "no payable items" in str(excinfo.value.detail)
     assert recorded == []
+
+
+# --- durable spend records (live incident 2026-07-27) ------------------------
+#
+# frame_generation failed four times with SpendAuthorizationError on three
+# different plan hashes and rendered zero frames. The stage prices provisional
+# beat slots at approval time and then authors frames inside the same job, so
+# the plan hash always moves and the rebind voucher is the only thing that can
+# authorize the real plan. Every Retry minted an authorization with no voucher,
+# and nothing published either record to Storage.
+
+
+def _recording_route_client(
+    project_dir: Path, *, fail_on: str = "", none_on: str = "", uploader: object = ...
+) -> tuple[TestClient, list[str]]:
+    uploaded: list[str] = []
+
+    async def _upload(_project_dir: Path, rel: str | Path) -> dict[str, object] | None:
+        rel_text = str(rel)
+        if fail_on and fail_on in rel_text:
+            raise RuntimeError("storage unavailable")
+        if none_on and none_on in rel_text:
+            # Exactly what the production helper does on ANY upload error:
+            # it logs and returns None rather than raising.
+            return None
+        uploaded.append(rel_text)
+        return {"storage_object_path": rel_text}
+
+    app = FastAPI()
+    app.include_router(
+        create_media_spend_router(
+            MediaSpendRouteDependencies(
+                assert_project=lambda _project_id: project_dir,
+                current_actor_id=lambda: "00000000-0000-0000-0000-000000000001",
+                get_persistence_bundle=lambda _client: None,
+                get_http_client=lambda: None,
+                sync_project_asset_if_needed=(_upload if uploader is ... else uploader),
+            )
+        )
+    )
+    return TestClient(app), uploaded
+
+
+def _authorize_current_frames_plan(client: TestClient, project_dir: Path, key: str):
+    plan = client.get(
+        f"/api/projects/{project_dir.name}/media-spend-plans/frames"
+    ).json()["plan"]
+    return client.post(
+        f"/api/projects/{project_dir.name}/media-spend-authorizations",
+        headers={"Idempotency-Key": key},
+        json={
+            "stage": "frames",
+            "planHash": plan["planHash"],
+            "maxUsd": plan["estimatedMaxUsd"],
+        },
+    )
+
+
+def test_authorize_route_writes_a_rebindable_voucher(built_pipeline) -> None:
+    """Without this the plan-hash drift after frame authoring is unauthorizable."""
+    from pipeline.ensemble.spend import gate_approval_rel_path, load_gate_spend_approval
+
+    project_dir = built_pipeline.project_dir
+    client, _ = _recording_route_client(project_dir)
+
+    # `built_pipeline` is shared, and the gate-approval tests above may have
+    # left a voucher behind. Clear it so this asserts what THIS route wrote.
+    (project_dir / gate_approval_rel_path("frames")).unlink(missing_ok=True)
+    assert load_gate_spend_approval(project_dir, "frames") is None
+
+    assert _authorize_current_frames_plan(client, project_dir, "k1").status_code == 200
+
+    voucher = load_gate_spend_approval(project_dir, "frames")
+    assert voucher is not None
+    assert voucher["status"] == "authorized"
+    assert voucher["stage"] == "frames"
+    # Provenance says which surface recorded the consent.
+    assert voucher["gate"] == "media_spend_authorization"
+
+
+def test_authorize_route_publishes_both_spend_records(built_pipeline) -> None:
+    """Storage is the worker's only source of truth; local disk is ephemeral."""
+    project_dir = built_pipeline.project_dir
+    client, uploaded = _recording_route_client(project_dir)
+
+    assert _authorize_current_frames_plan(client, project_dir, "k2").status_code == 200
+
+    assert "reports/media_spend_gate_approvals/frames.json" in uploaded
+    assert any(
+        rel.startswith("reports/media_spend_authorizations/frames_") for rel in uploaded
+    )
+
+
+def test_authorize_route_fails_loudly_when_the_voucher_cannot_be_published(
+    built_pipeline,
+) -> None:
+    """A 200 with an unpublished voucher is the exact state that burned four
+    minutes of authoring per attempt before dying at the render."""
+    project_dir = built_pipeline.project_dir
+    client, _ = _recording_route_client(project_dir, fail_on="media_spend_gate_approvals")
+
+    response = _authorize_current_frames_plan(client, project_dir, "k3")
+
+    assert response.status_code == 503
+    assert "no provider call was started" in response.json()["detail"]
+
+
+def test_spend_records_are_essential_uploads() -> None:
+    """`reports/` is non-essential wholesale; spend control state must not be.
+
+    A swallowed voucher upload let sync_project_tree report success while the
+    paid stage was left unrenderable.
+    """
+    from persistence.assets.core import is_nonessential_sync_rel
+
+    assert not is_nonessential_sync_rel("reports/media_spend_gate_approvals/frames.json")
+    assert not is_nonessential_sync_rel(
+        "reports/media_spend_authorizations/frames_" + "a" * 64 + ".json"
+    )
+    # The rest of reports/ keeps its non-essential treatment.
+    assert is_nonessential_sync_rel("reports/agent_outputs/whatever.json")
+
+
+def test_authorize_route_503s_when_the_upload_returns_none(built_pipeline) -> None:
+    """The production uploader NEVER raises -- it logs and returns None.
+
+    Guarding only on an exception made the durability check dead code, so the
+    endpoint answered 200 while the voucher never reached Storage. That is the
+    precise state this PR exists to prevent.
+    """
+    project_dir = built_pipeline.project_dir
+    client, _ = _recording_route_client(project_dir, none_on="media_spend_gate_approvals")
+
+    response = _authorize_current_frames_plan(client, project_dir, "k4")
+
+    assert response.status_code == 503
+    assert "no provider call was started" in response.json()["detail"]

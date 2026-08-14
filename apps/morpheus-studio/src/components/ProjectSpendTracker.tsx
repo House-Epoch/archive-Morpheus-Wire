@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Wallet } from 'lucide-react';
-import { getUsageHistory, type UsageJobEntry } from '../lib/economyApi';
-import { formatCredits, sumProjectCredits } from '../lib/projectSpend';
+import { getProjectCreditSpend, type ProjectCreditSpend } from '../lib/economyApi';
+import { formatCredits } from '../lib/projectSpend';
 import { getApiAccessToken } from '../services/api';
 
 const REFRESH_VISIBLE_MS = 30_000;
-const USAGE_PAGE_LIMIT = 100;
 
 interface ProjectSpendTrackerProps {
   projectId: string;
@@ -14,16 +13,17 @@ interface ProjectSpendTrackerProps {
 }
 
 /**
- * Project-studio spend tracker: running total of credits spent on this project
- * (settled/held charges, else estimated from token/API cost × markup).
+ * Project-studio spend tracker: running net of every wallet transaction
+ * attributed to this project. Usage-job pagination never affects this total.
  */
 export function ProjectSpendTracker({
   projectId,
   projectName,
   onClick,
 }: ProjectSpendTrackerProps) {
-  const [jobs, setJobs] = useState<UsageJobEntry[]>([]);
+  const [spend, setSpend] = useState<ProjectCreditSpend | null>(null);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const normalizedProjectId = String(projectId || '').trim();
 
   useEffect(() => {
@@ -37,18 +37,27 @@ export function ProjectSpendTracker({
       const token = getApiAccessToken();
       if (!token) {
         if (!cancelled) {
-          setJobs([]);
+          setSpend(null);
+          setFailed(true);
           setLoading(false);
         }
         return;
       }
-      const history = await getUsageHistory(
-        { accessToken: token, signal: controller.signal },
-        { limit: USAGE_PAGE_LIMIT },
-      ).catch(() => null);
-      if (cancelled) return;
-      setJobs(Array.isArray(history?.jobs) ? history.jobs : []);
-      setLoading(false);
+      try {
+        const result = await getProjectCreditSpend(normalizedProjectId, {
+          accessToken: token,
+          signal: controller.signal,
+        });
+        if (cancelled) return;
+        setSpend(result);
+        setFailed(false);
+      } catch {
+        if (cancelled) return;
+        setSpend(null);
+        setFailed(true);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
     };
 
     void tick();
@@ -69,27 +78,21 @@ export function ProjectSpendTracker({
     };
   }, [normalizedProjectId]);
 
-  const visibleJobs = useMemo(
-    () => (normalizedProjectId ? jobs : []),
-    [jobs, normalizedProjectId],
-  );
   const visibleLoading = Boolean(normalizedProjectId) && loading;
-  const total = useMemo(
-    () => sumProjectCredits(visibleJobs, normalizedProjectId),
-    [visibleJobs, normalizedProjectId],
-  );
-  const jobCount = useMemo(() => {
-    return visibleJobs.filter((job) => String(job.project_id || '') === normalizedProjectId).length;
-  }, [visibleJobs, normalizedProjectId]);
+  const total = Math.max(0, Number(spend?.net_credits) || 0);
+  const transactionCount = Math.max(0, Number(spend?.transaction_count) || 0);
 
-  const label = visibleLoading ? '…' : formatCredits(total);
+  const label = visibleLoading ? '…' : failed ? '—' : formatCredits(total);
   const name = (projectName || 'Project').trim() || 'Project';
-  const title = `${formatCredits(total, 2)} credits spent on ${name} across ${jobCount} pipeline job${jobCount === 1 ? '' : 's'}`;
+  const title = failed
+    ? `Credit use is unavailable for ${name}. It will retry automatically.`
+    : `${formatCredits(total, 2)} credits used on ${name} across ${transactionCount} wallet transaction${transactionCount === 1 ? '' : 's'}`;
 
   const className = [
     'nav-project-spend',
     total > 0 ? 'has-spend' : '',
     visibleLoading ? 'is-loading' : '',
+    failed ? 'is-error' : '',
   ]
     .filter(Boolean)
     .join(' ');

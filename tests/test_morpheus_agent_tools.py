@@ -41,6 +41,9 @@ def test_agent_tool_list_exposes_current_schema_actions() -> None:
     names = {tool["name"] for tool in build_project_tools()}
 
     assert "audit_storyboard_continuity" in names
+    assert "inventory_media" in names
+    assert "list_missing_media" in names
+    assert "plan_media_edit" in names
     assert "update_manifest_frame_blocks" in names
     assert "update_graph_node" in names
     assert "update_graph_nodes" in names
@@ -461,6 +464,7 @@ def test_question_phrasing_defers_action_verb_heuristic() -> None:
         assert (
             MorpheusAgent._ACTION_VERB_PATTERN.search(prompt)
             or MorpheusAgent._IMPLIED_CORRECTION_PATTERN.search(prompt)
+            or MorpheusAgent._looks_like_desired_change(prompt)
         ), prompt
 
 
@@ -522,7 +526,7 @@ def test_morpheus_requests_permission_before_mutation(tmp_path: Path) -> None:
     )
 
     assert isinstance(response, MorpheusResult)
-    assert "review the execution plan" in response.text.lower()
+    assert "review the agreement" in response.text.lower()
     assert response.approval_plan is not None
     assert "Lin is downstairs" in response.approval_plan["task"]
     assert response.approval_plan["status"] == "pending"
@@ -994,3 +998,112 @@ def test_entity_propagation_scope_falls_back_to_sweep_without_records(tmp_path: 
     assert report["frame_scope_source"] == "entity_sweep_fallback"
     assert report["frames_matched"]
     assert report["propagated"] is False
+
+
+# ── agent regeneration must not cost the operator their upload ────────
+#
+# The regeneration writes over the composite path, which is exactly where an
+# uploaded identity lives. Versioning the upload aside protects the pixels,
+# but only if the two failure modes below cannot strand the card.
+
+
+def _cast_regen_executor(project_dir: Path, monkeypatch):
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(project_dir)
+    return make_project_tool_executor(
+        project_root=project_dir,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+
+
+def test_failed_regeneration_restores_the_upload_and_leaves_the_node_alone(
+    tmp_path: Path, monkeypatch
+) -> None:
+    # _post_internal_api reports a timeout / 5xx as {"ok": false} instead of
+    # raising, so a failed render used to reach the graph patch and point
+    # composite_path at a file nothing had written — blanking the card.
+    import pipeline.llm.project_tools as project_tools
+
+    executor = _cast_regen_executor(tmp_path, monkeypatch)
+    composite = tmp_path / "cast" / "composites" / "cast_nova.png"
+    _write_test_image(composite)
+    original = composite.read_bytes()
+    upload_rel = "cast/composites/cast_nova.png"
+    # This GraphStore's CastNode has no `uploaded_base_identity` field, so the
+    # supplied identity is stated in the shape it does have: a locked status
+    # plus the composite path. cast_uploaded_reference_path reads both.
+    executor("update_graph_node", json.dumps({
+        "node_type": "cast", "node_id": "cast_nova",
+        "updates": {"composite_status": "user_uploaded", "composite_path": upload_rel},
+    }))
+
+    monkeypatch.setattr(
+        project_tools.httpx,
+        "post",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            project_tools.httpx.TimeoutException("sidecar busy")
+        ),
+    )
+
+    result = json.loads(executor("regenerate_cast_composite", json.dumps({"cast_id": "cast_nova"})))
+    assert result.get("ok") is False
+
+    # The operator's pixels are back where the card points, not stranded in a
+    # _replaced_ sibling with the node pointing at nothing.
+    assert composite.exists()
+    assert composite.read_bytes() == original
+    assert list(composite.parent.glob("cast_nova_replaced_*.png")) == []
+
+    # The node still declares the upload it declared before the attempt.
+    node = json.loads(executor("graph_read", json.dumps({"node_type": "cast", "node_id": "cast_nova"})))
+    assert node.get("composite_status") == "user_uploaded"
+    assert str(node.get("composite_path") or "") == upload_rel
+
+
+def test_unreadable_upload_falls_back_to_the_descriptor_prompt(
+    tmp_path: Path, monkeypatch
+) -> None:
+    # A recorded pointer to a file that is not readable here would otherwise
+    # assemble "edit the supplied photograph" AND drop the physical
+    # descriptors, then send reference_images: [] — an unconstrained stranger.
+    import pipeline.llm.project_tools as project_tools
+
+    executor = _cast_regen_executor(tmp_path, monkeypatch)
+    executor("update_graph_node", json.dumps({
+        "node_type": "cast", "node_id": "cast_nova",
+        "updates": {
+            "composite_status": "user_uploaded",
+            "composite_path": "cast/composites/cast_nova_gone.png",
+        },
+    }))
+
+    sent: dict[str, object] = {}
+
+    class _Response:
+        status_code = 200
+
+        @staticmethod
+        def raise_for_status() -> None:
+            return None
+
+        @staticmethod
+        def json() -> dict[str, object]:
+            return {"ok": True}
+
+    def _capture(url, json=None, **kwargs):  # noqa: A002 - httpx kwarg name
+        sent.update(json or {})
+        out = Path((json or {}).get("output_path") or "")
+        if out:
+            _write_test_image(out)
+        return _Response()
+
+    monkeypatch.setattr(project_tools.httpx, "post", _capture)
+
+    executor("regenerate_cast_composite", json.dumps({"cast_id": "cast_nova"}))
+
+    assert sent.get("reference_images") == []
+    prompt = str(sent.get("prompt") or "")
+    # Never claim a supplied photograph that is not attached.
+    assert "supplied" not in prompt.lower()
+    assert prompt.strip() != ""

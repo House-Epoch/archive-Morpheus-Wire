@@ -59,6 +59,9 @@ from pipeline.graph.api import (  # noqa: E402
     reset_correlation_id,
     trace_fields as _trace_fields,
 )
+from core import email_notifications  # noqa: E402
+from core import gate_reminders  # noqa: E402
+from web.sidecar_pipeline_jobs import default_job_complete_message  # noqa: E402
 from web.workspace_api import clear_pipeline_invalidations  # noqa: E402
 from core.circuit_breaker import get_breaker  # noqa: E402
 from pipeline.rep_health_coordinator import (  # noqa: E402
@@ -1254,6 +1257,13 @@ async def sync_graph_snapshot_to_local(
     """
     if persistence is None:
         return False
+    try:
+        from pipeline.storyatom.v15_graph import find_sandbox_dir
+
+        if find_sandbox_dir(project_dir) is not None:
+            return False
+    except Exception:  # noqa: BLE001 - legacy jobs keep their snapshot fallback
+        pass
     from persistence.graph_snapshots import write_local_graph_files
 
     graph_path = project_dir / "graph" / "narrative_graph.v5.json"
@@ -1541,11 +1551,47 @@ def _is_direct_graph_project(project_dir: Path) -> bool:
     take the completion path down with it.
     """
     try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        if open_story_atom_graph(project_dir).ready:
+            return True
         from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
 
         return bool(is_direct_graph(load_graph_v5(project_dir)))
     except Exception:  # noqa: BLE001 - completion must never depend on the import
         return False
+
+
+def _direct_graph_listing_fields(project_dir: Path) -> dict[str, Any] | None:
+    """The listing checkpoint for a graph-v5 project, from the gate ladder only.
+
+    Returns ``None`` when the ladder could not answer — the graph did not load,
+    or `ensemble_phase_status` declined it. The caller treats that as a
+    derivation failure and says so, rather than substituting a legacy guess.
+
+    Raises rather than catching: the caller already wraps every derivation in
+    one try/except that logs ``worker_project_listing_status_derivation_failed``
+    exactly once, and a second handler here would put two ERROR signals on one
+    cause.
+    """
+    from web.workspace_state import load_workspace_state
+
+    approvals = load_workspace_state(project_dir).get("approvals") or {}
+    from web.workspace_progress_storyatom import derive_storyatom_status
+
+    native = derive_storyatom_status(project_dir, approvals)
+    if native is not None:
+        return {"status": native[0], "progress": native[1]}
+    from web.workspace_progress_v5 import ensemble_runtime_progress
+
+    resolved = ensemble_runtime_progress(project_dir, approvals)
+    status = str((resolved or {}).get("status") or "").strip()
+    if not status:
+        return None
+    return {
+        "status": status,
+        "progress": max(0, min(100, int((resolved or {}).get("progress") or 0))),
+    }
 
 
 def _completed_project_listing_fields(project_dir: Path) -> dict[str, Any] | None:
@@ -1573,7 +1619,30 @@ def _completed_project_listing_fields(project_dir: Path) -> dict[str, Any] | Non
     # empty dict for a direct project is correct rather than merely tolerated.
     if not manifest and not _is_direct_graph_project(project_dir):
         return {}
+    # A project that HAS a graph-v5 artifact is graded by the gate ladder, full
+    # stop. `_status_from_phase_files` resolves that ladder first, but falls
+    # through to the legacy `resolve_clean_phase_status` heuristic whenever the
+    # v5 branch yields nothing -- and that heuristic reads approvals and
+    # artifact counts, not the facts the gate opens on. The two ladders then
+    # disagree about the same project, and this function is the writer of
+    # `user_projects`, so the disagreement becomes what the Studio directory
+    # advertises.
+    #
+    # Live on `Interknotted Issue 1` 2026-08-07: a completing frame_generation
+    # stamped the listing `timeline_review` / 75% on a graph whose ladder said
+    # `generating_frames` / 70%. The directory offered "Page Layout Approval",
+    # the Studio rendered the checkpoint off that listing row, and Accept could
+    # not be honoured -- the pages spend plan prices nothing when no page
+    # resolves to a panel. A gate no backend will accept is worse than no gate.
+    #
+    # So: for a v5 project the ladder answers or nobody does. `None` here is
+    # already the "derivation failed" signal the caller reports loudly.
+    direct = _is_direct_graph_project(project_dir) or (
+        project_dir / "graph" / "narrative_graph.v5.json"
+    ).is_file()
     try:
+        if direct:
+            return _direct_graph_listing_fields(project_dir)
         status, progress = _status_from_phase_files(project_dir, manifest)
     except Exception as exc:  # pragma: no cover - defensive completion path
         log_exception(
@@ -1702,7 +1771,16 @@ def _build_pipeline_command(
         from pipeline.ensemble.media_plan import VIDEO_RENDER_SCOPES
         from pipeline.project_runtime_config import active_project_scopes
 
-        graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json") if project_dir else {}
+        graph = {}
+        if project_dir:
+            try:
+                from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+                story_atom_active = open_story_atom_graph(project_dir).ready
+            except Exception:  # noqa: BLE001 - compatibility scope stays available
+                story_atom_active = False
+            if not story_atom_active:
+                graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json")
         project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
         scopes = set(active_project_scopes(config, str(project.get("scope") or "")))
         if VIDEO_RENDER_SCOPES & scopes:
@@ -1730,6 +1808,78 @@ def _artifact_progress(project_dir: Path, target_phase: int) -> dict[str, Any]:
     only observable progress. This bounded, phase-specific probe gives the
     watchdog an independent semantic signal and survives a marker regression.
     """
+    try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        story_atom = open_story_atom_graph(project_dir)
+        if story_atom.ready:
+            facts = story_atom.gate_facts()
+            if target_phase <= 3:
+                expected = 1
+                done = int(bool(facts["has_story"]))
+            elif target_phase == 4:
+                expected = int(facts["expected_reference_count"])
+                done = int(facts["rendered_reference_count"])
+            elif target_phase == 5:
+                units = story_atom.frames() or story_atom.panels()
+                expected = len(units)
+                done = sum(
+                    1
+                    for unit in units
+                    if story_atom.image_available(unit.cid)
+                    and story_atom.unit_is_current(unit)
+                )
+            else:
+                clip_units = [unit for unit in story_atom.frames() if unit.video_prompt]
+                page_ids = [
+                    str(page.get("cid") or "").strip()
+                    for page in story_atom.pages()
+                    if str(page.get("cid") or "").strip()
+                ]
+                expected = len(clip_units) + len(page_ids)
+                done = sum(
+                    1
+                    for unit in clip_units
+                    if story_atom.video_available(unit.cid)
+                    and story_atom.unit_is_current(unit, video=True)
+                )
+                # The page workflow writes the exact authored page path before
+                # its production-state checkpoint.  Observe that bounded path
+                # as an in-flight signal too: if checkpoint persistence is
+                # delayed or fails, a healthy multi-page render must not look
+                # semantically idle and be killed into a duplicate paid run.
+                page_paths = {
+                    page_id: project_dir / "comic" / "pages" / f"{page_id}.png"
+                    for page_id in page_ids
+                    if Path(page_id).name == page_id
+                }
+                done += sum(
+                    1
+                    for page_id in page_ids
+                    if story_atom.page_available(page_id)
+                    or (page_id in page_paths and page_paths[page_id].is_file())
+                )
+            state_path = project_dir / "graph" / "production_state.json"
+            observed_files = (
+                [path for path in page_paths.values() if path.is_file()]
+                if target_phase > 5
+                else []
+            )
+            latest = max(
+                [state_path.stat().st_mtime_ns if state_path.is_file() else 0]
+                + [path.stat().st_mtime_ns for path in observed_files]
+            )
+            return {
+                "phase": int(target_phase),
+                "done": done,
+                "expected": expected,
+                "fileCount": done,
+                "bytes": sum(path.stat().st_size for path in observed_files),
+                "latestMtimeNs": latest,
+            }
+    except Exception:  # noqa: BLE001 - legacy artifact probing remains available
+        pass
+
     graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json")
     expected_paths: list[str] = []
     recorded_paths: set[str] = set()
@@ -1842,26 +1992,71 @@ def _artifact_progress(project_dir: Path, target_phase: int) -> dict[str, Any]:
     }
 
 
+def _project_primary_scope(project_dir: Path, graph: dict) -> str:
+    """The one scope a project runs, preferring the graph's scalar.
+
+    Mirrors ``active_project_scopes``: the graph scalar leads, onboarding is the
+    fallback for graphs written before the field existed.
+    """
+    scope = str((graph.get("project") or {}).get("scope") or "").strip().lower()
+    if scope:
+        return scope
+    try:
+        from pipeline.project_runtime_config import read_project_scopes
+
+        return str((read_project_scopes(project_dir) or ["film"])[0]).strip().lower()
+    except Exception:  # noqa: BLE001 - contract must never crash the job
+        return "film"
+
+
 def _phase1_skeleton_success_contract_issues(project_dir: Path) -> list[str]:
-    # atom_outline / Stage 1 success = Story Atom 1–4 landed on graph-v5:
-    # schema v5 with at least one scene (scenes phase complete).
-    graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json")
-    if graph.get("schema_version") != 5:
-        return ["narrative_graph.v5.json missing or invalid after atom_outline (Story Atom 1–4)"]
-    # NarrativeGraphV5 defines scenes as a list; any other shape is an
-    # invalid graph, not a countable scene collection.
-    scenes = graph.get("scenes")
-    scene_count = len(scenes) if isinstance(scenes, list) else 0
-    if scene_count == 0:
+    # atom_outline / Stage 1 success = the scope's Story Atom stage-1 plan
+    # landed on graph-v5. That plan is NOT the same for every scope: a trailer
+    # stops after `enrich` and builds its containers in the stage-3 `cut`
+    # phase, so demanding scenes here failed every trailer job the moment the
+    # per-scope plans landed (live: "Interknotted ep1", 2026-08-04).
+    # Measured against Story Atom, which is the author. This used to count
+    # scenes on narrative_graph.v5.json — a derived artifact — so a translate
+    # that produced nothing reported the story itself as missing, and a project
+    # with a full synopsis, cast, locations and chronicle failed its own success
+    # contract with "0 scenes". Ask the writer whether it wrote, not the copy.
+    try:
+        from pipeline.storyatom.v15_graph import story_counts
+
+        counts = story_counts(project_dir)
+    except Exception:  # noqa: BLE001 - a contract must never crash the job
+        LOGGER.warning(
+            "phase1_contract_story_counts_failed project_dir=%s", project_dir, exc_info=True
+        )
+        return []
+
+    if not counts.get("nodes"):
         return [
-            "narrative_graph.v5.json has 0 scenes after atom_outline "
-            "(Story Atom stages world/story/enrich/scenes incomplete)"
+            "Story Atom produced no graph after atom_outline "
+            "(no story_atom/<id>/graph/project_graph.json, or it is unreadable)"
         ]
-    cast = graph.get("cast") if isinstance(graph.get("cast"), list) else []
-    locations = graph.get("locations") if isinstance(graph.get("locations"), list) else []
-    if not cast:
+
+    try:
+        from pipeline.storyatom.adapter import stage1_authors_scenes
+
+        # Scope comes from the project's own onboarding, not from a derived
+        # graph artifact — what the user asked for cannot depend on whether a
+        # translate succeeded.
+        expects_scenes = stage1_authors_scenes(_project_primary_scope(project_dir, {}))
+    except Exception:  # noqa: BLE001
+        expects_scenes = True
+
+    # A scope whose stage 1 authors scenes must have them. The chronicle counts
+    # too: Story Atom can land a full run of moments before the scene bags are
+    # written, and that project has a story by any honest reading.
+    if expects_scenes and not counts.get("scenes") and not counts.get("moments"):
+        return [
+            "Story Atom finished with no scenes or moments after atom_outline "
+            "(stages world/story/enrich/scenes incomplete)"
+        ]
+    if not counts.get("cast"):
         return ["atom_outline missing cast after Story Atom enrich"]
-    if not locations:
+    if not counts.get("locations"):
         return ["atom_outline missing locations after Story Atom world/enrich"]
     return []
 
@@ -1898,8 +2093,127 @@ def _project_deliverable_lanes(project_dir: Path, graph: dict) -> tuple[bool, bo
         return (True, False)
 
 
-def _gate_fact_success_contract_issues(project_dir: Path, target_phase: int) -> list[str]:
-    """Assert the gate fact this phase exists to satisfy is actually true.
+# The gate fact each OPERATION exists to make true.
+#
+# Keyed on the operation, not the target phase, because the two disagree: the
+# references gate spawns `script_generation` with target_phase=5
+# (web/sidecar_app.py) even though that job authors beats and renders nothing
+# by design -- `RENDER_BY_OPERATION["script_generation"] is None` and its gate
+# contract is `resume_phase=3` (pipeline/ensemble/spec.py). Grading it against
+# the phase-5 frames contract therefore failed EVERY first script-authoring
+# run: subprocess exits 0, beats land, job goes `error`. Seen on both the
+# broken 2026-07-27 project and the working 2026-07-26 one, which failed here
+# and then completed frame_generation normally.
+_GATE_FACT_BY_OPERATION = {
+    "reference_build": "references_rendered",
+    "script_generation": "beats_compiled",
+    "frame_generation": "frames_rendered",
+    "video_generation": "deliverable_lanes",
+}
+_GATE_FACT_BY_TARGET_PHASE = {
+    4: "references_rendered",
+    5: "frames_rendered",
+    6: "deliverable_lanes",
+}
+_GATE_FACT_FAILURE_TEXT = {
+    "references_rendered": (
+        "references_rendered is still false after reference_build -- rendered "
+        "media did not reach the graph (cast/prop/location reference stamps "
+        "missing), so the references gate can never open"
+    ),
+    "beats_compiled": (
+        "beats_compiled is still false after script_generation -- the "
+        "scope-specific Story Atom Stage 3 output is missing (film beats, "
+        "comic pages/panels, or trailer cuts), so the script gate can never open"
+    ),
+    "frames_rendered": (
+        "frames_rendered is still false after frame_generation -- one or more "
+        "authored frames carry no image_artifact_id, so the timeline gate can "
+        "never open"
+    ),
+}
+
+# A comic's phase 5 lays out pages instead of rendering frames, so the shared
+# text above describes a pass it never runs. Its real failure is a page the
+# render set would drop, which would ship a silently shorter issue.
+_COMIC_GATE_FACT_FAILURE_TEXT = {
+    "frames_rendered": (
+        "frames_rendered is still false after frame_generation -- one or more "
+        "authored pages resolve to no panel, so comic_page_render_set would "
+        "drop them and the issue would be drawn short; the timeline gate can "
+        "never open"
+    ),
+}
+
+
+# Operations that own no gate fact. A restyle re-draws media the project
+# already had and re-renders the clips those frames feed; it advances nothing,
+# so grading it on `deliverable_lanes` (its target phase's fact) would fail a
+# successful restyle on a project whose video lane was already incomplete, and
+# pass one that converted nothing on a project whose lane was already closed.
+# Its own report is the contract.
+_GATELESS_OPERATIONS = frozenset({"media_restyle"})
+
+
+def _required_gate_fact(operation: str, target_phase: int) -> str | None:
+    """Which fact to assert for this job, preferring the operation over the phase.
+
+    An unrecognised or absent operation keeps the old target-phase behaviour, so
+    legacy queue rows enqueued without one are graded exactly as before.
+    """
+    if str(operation or "").strip() in _GATELESS_OPERATIONS:
+        return None
+    required = _GATE_FACT_BY_OPERATION.get(str(operation or "").strip())
+    if required is not None:
+        return required
+    return _GATE_FACT_BY_TARGET_PHASE.get(target_phase)
+
+
+async def _storyatom_usage_success_contract_issues(
+    persistence: Any,
+    usage_handle: Any,
+    expected_calls: int,
+) -> list[str]:
+    """Require one durable, attributed cost row per new Story Atom call."""
+    expected = max(0, int(expected_calls or 0))
+    if expected == 0:
+        return []
+    if usage_handle is None or not str(getattr(usage_handle, "id", "") or "").strip():
+        return [
+            f"{expected} Story Atom provider call(s) were made without a durable "
+            "usage job, so wallet settlement cannot be evaluated"
+        ]
+    if not hasattr(persistence, "list_usage_unit_costs"):
+        return [
+            f"{expected} Story Atom provider call(s) were made but the durable "
+            "usage reader is unavailable"
+        ]
+    units = await persistence.list_usage_unit_costs(usage_handle.id)
+    recorded = sum(
+        1
+        for unit in units
+        if str(
+            (
+                unit.get("metadata") if isinstance(unit.get("metadata"), dict) else {}
+            ).get("source")
+            or ""
+        ).strip()
+        == "storyatom_harvest"
+    )
+    if recorded < expected:
+        return [
+            f"{expected} Story Atom provider call(s) were made but only {recorded} "
+            "durable billing row(s) were attributed to this usage job"
+        ]
+    return []
+
+
+def _gate_fact_success_contract_issues(
+    project_dir: Path,
+    target_phase: int,
+    operation: str = "",
+) -> list[str]:
+    """Assert the gate fact this JOB exists to satisfy is actually true.
 
     A media phase used to be declared complete purely because the subprocess
     exited 0 -- nothing re-read the graph it had just written. When a stamp was
@@ -1911,7 +2225,62 @@ def _gate_fact_success_contract_issues(project_dir: Path, target_phase: int) -> 
     The criterion here is deliberately the SAME function the Studio gates on
     (web.workspace_progress_v5._graph_facts), so "job complete" and "gate open"
     can no longer disagree.
+
+    ``operation`` is the queue row's job_key -- the same string
+    ``_build_pipeline_command`` passes as ``--operation``. It selects the fact,
+    because target_phase alone does not identify the work (see
+    _GATE_FACT_BY_OPERATION). Omitted or unrecognised, the target-phase
+    contract applies unchanged.
     """
+    required = _required_gate_fact(operation, target_phase)
+    if required is None:
+        return []
+    try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        story_atom = open_story_atom_graph(project_dir)
+        if story_atom.ready:
+            from pipeline.project_runtime_config import (
+                project_scopes_from_config,
+                read_onboarding_config,
+            )
+
+            facts = story_atom.gate_facts()
+            scopes = set(project_scopes_from_config(read_onboarding_config(project_dir)))
+            renders_video = bool(scopes & {"film", "short_story", "trailer"})
+            renders_comic = "comic" in scopes
+            native_fact = {
+                "references_rendered": bool(facts["references_complete"]),
+                "beats_compiled": bool(facts["beats_compiled"]),
+                "frames_rendered": bool(
+                    facts["frames_rendered"] or facts["has_pages"]
+                ),
+                "deliverable_lanes": (
+                    not renders_video or bool(facts["clips_complete"])
+                ) and (not renders_comic or bool(facts["pages_rendered"])),
+            }.get(required, True)
+            return [] if native_fact else [_GATE_FACT_FAILURE_TEXT.get(required, required)]
+        if story_atom.sandbox_dir is not None:
+            # A Story Atom package exists but is empty/unreadable.  That is an
+            # active native project with a broken authored graph, not an excuse
+            # to fall through to graph-v5 compatibility.  The old fallthrough
+            # returned [] when no v5 file existed, grading a paid empty call on
+            # exit code alone and marking script_generation complete.
+            return [
+                "the Story Atom authored package is present but contains no "
+                f"readable nodes after {operation or f'phase {target_phase}'} -- "
+                "the native gate fact could not be evaluated, so this job "
+                "cannot complete"
+            ]
+    except Exception as exc:  # noqa: BLE001 - compatibility branch remains available
+        log_exception(
+            LOGGER,
+            "worker_storyatom_gate_contract_failed",
+            exc,
+            level=logging.WARNING,
+            target_phase=target_phase,
+        )
+
     try:
         from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
         from web.workspace_progress_v5 import _deliverable_done, _graph_facts
@@ -1927,8 +2296,33 @@ def _gate_fact_success_contract_issues(project_dir: Path, target_phase: int) -> 
 
     graph = load_graph_v5(project_dir)
     if not is_direct_graph(graph):
-        # Legacy (non graph-v5) projects keep the previous exit-code contract.
-        return []
+        # Two very different things used to share this `return []`.
+        #
+        # A LEGACY project genuinely has no graph-v5 artifact and keeps the
+        # previous exit-code contract. But `load_graph_v5` also returns `{}`
+        # for a v5 project whose graph it could not read -- file missing from
+        # this pod, malformed JSON, a `schema_version` that is not 5 -- and for
+        # one whose engine marker is missing because `onboarding_config.json`
+        # did not resolve either. In that second case the contract silently
+        # stopped asserting anything, which is precisely the hole it exists to
+        # close: the media phase is graded on exit code alone again, and a job
+        # that wrote nothing goes `complete` behind a gate that can never open.
+        #
+        # Live on `Interknotted Issue 1` 2026-08-07: frame_generation ran ten
+        # seconds and reported complete on a comic with 30 authored pages, zero
+        # panels and zero frames -- a graph state `frames_rendered` rejects on
+        # either branch, so the contract cannot have evaluated it.
+        #
+        # The graph file on disk is the discriminator, because it is the one
+        # signal that survives a failed parse.
+        if not (project_dir / "graph" / "narrative_graph.v5.json").is_file():
+            return []
+        return [
+            "the graph-v5 artifact is present but did not load as a direct "
+            f"graph after {operation or f'phase {target_phase}'} -- the gate "
+            "fact could not be evaluated, so completing this job would grade a "
+            "media phase on its exit code alone"
+        ]
 
     try:
         facts = _graph_facts(graph, project_dir=project_dir)
@@ -1942,19 +2336,20 @@ def _gate_fact_success_contract_issues(project_dir: Path, target_phase: int) -> 
         )
         return []
 
-    if target_phase == 4 and not facts.get("references_rendered"):
-        return [
-            "references_rendered is still false after reference_build -- rendered "
-            "media did not reach the graph (cast/prop/location reference stamps "
-            "missing), so the references gate can never open"
-        ]
-    if target_phase == 5 and not facts.get("frames_rendered"):
-        return [
-            "frames_rendered is still false after frame_generation -- one or more "
-            "authored frames carry no image_artifact_id, so the timeline gate can "
-            "never open"
-        ]
-    if target_phase == 6:
+    required = _required_gate_fact(operation, target_phase)
+    if required is None:
+        return []
+
+    if required in _GATE_FACT_FAILURE_TEXT:
+        if not facts.get(required):
+            _, renders_comic = _project_deliverable_lanes(project_dir, graph)
+            texts = (
+                _COMIC_GATE_FACT_FAILURE_TEXT
+                if renders_comic and required in _COMIC_GATE_FACT_FAILURE_TEXT
+                else _GATE_FACT_FAILURE_TEXT
+            )
+            return [texts[required]]
+    elif required == "deliverable_lanes":
         # Every lane the active scopes ship must have closed, not just one of
         # them. The old `clips_done or pages_done` disagreed with the Studio's
         # _deliverable_done for a comic+trailer mix: the worker bridge renders
@@ -2248,6 +2643,69 @@ async def _requeue_transient_supabase_job(
             },
         )
     return True
+
+
+async def _settle_cancelled_job_hold(
+    hold_id: str | None,
+    project_id: str,
+    job_key: str,
+    usage_handle: Any | None,
+) -> None:
+    """Charge only durable output and release the rest of a canceled hold."""
+    resolved_hold = str(hold_id or "").strip()
+    if not resolved_hold:
+        return
+    try:
+        from core.economy_settlement import settle_failed_job
+
+        await settle_failed_job(
+            resolved_hold,
+            f"{project_id}:{job_key}",
+            usage_job_id=(usage_handle.id if usage_handle is not None else None),
+        )
+    except Exception as exc:  # noqa: BLE001 - cancellation must still terminate
+        LOGGER.warning(
+            "economy_cancelled_job_settlement_failed hold=%s project=%s job=%s err=%s",
+            resolved_hold,
+            project_id,
+            job_key,
+            exc,
+            exc_info=True,
+        )
+
+
+async def _settle_supervisor_failed_job_hold(job: dict[str, Any]) -> None:
+    """Release the exact hold when failure escapes the claimed-job body.
+
+    The normal terminal branches settle with their in-scope usage handle. A
+    supervisor exception happens outside that scope, so no exact usage attempt
+    is available. ``settle_failed_job(..., usage_job_id=None)`` deliberately
+    releases the hold in that case instead of charging unrelated retries of
+    the same stable project/job key.
+    """
+    project_id = str(job.get("project_id") or "").strip()
+    job_key = str(job.get("job_key") or job.get("id") or "").strip()
+    queue_data = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    hold_id = str(queue_data.get("economy_hold_id") or "").strip()
+    if not (project_id and job_key and hold_id):
+        return
+    try:
+        from core.economy_settlement import settle_failed_job
+
+        await settle_failed_job(
+            hold_id,
+            f"{project_id}:{job_key}",
+            usage_job_id=None,
+        )
+    except Exception as exc:  # noqa: BLE001 - supervisor must still free its slot
+        LOGGER.warning(
+            "economy_supervisor_job_settlement_failed hold=%s project=%s job=%s err=%s",
+            hold_id,
+            project_id,
+            job_key,
+            exc,
+            exc_info=True,
+        )
 
 
 class JobProgressState:
@@ -4044,6 +4502,88 @@ async def _append_worker_lifecycle_event(
                 await flush_result
 
 
+async def _maybe_send_phase_completion_email(
+    persistence,
+    *,
+    project_id: str,
+    job_key: str,
+    target_phase: int,
+    job: dict[str, Any] | None = None,
+) -> None:
+    """Email the project owner that a phase landed so they come back.
+
+    Errors never affect the job outcome (same contract as the lifecycle
+    event above), but the opt-out check fails CLOSED: the preference on
+    user_profiles.phase_complete_email_opt_in must be readable before
+    anything is sent, so a transient profiles outage can never override a
+    stored opt-out. A missing row is not a failed read — the user simply
+    never persisted a profile, and the column default (opt-in) applies.
+    """
+    if not email_notifications.email_notifications_configured():
+        return
+    job_row = job or {}
+    owner_email = str(job_row.get("owner_email") or "").strip()
+    owner_user_id = str(job_row.get("owner_user_id") or "").strip()
+    if not owner_user_id or persistence is None:
+        # Without the owner id the opt-out cannot be checked at all.
+        return
+    try:
+        profile_rows = await persistence.select_rows(
+            "user_profiles",
+            columns="phase_complete_email_opt_in",
+            filters={"user_id": f"eq.{owner_user_id}", "limit": "1"},
+        )
+    except Exception:
+        LOGGER.debug(
+            "Phase email preference unreadable for %s/%s; skipping send",
+            project_id,
+            job_key,
+            exc_info=True,
+        )
+        return
+    profile_opt_in = (
+        profile_rows[0].get("phase_complete_email_opt_in") if profile_rows else None
+    )
+
+    # The bell on the project wins; unset inherits the account default. Read
+    # separately from the profile because a failure to read the PROJECT
+    # preference must not be treated as an opt-out — the account-level answer is
+    # still authoritative in that case, and the profile read above already
+    # failed closed on its own error.
+    project_opt_in: bool | None = None
+    with suppress(Exception):
+        project_rows = await persistence.select_rows(
+            "morpheuswire_projects",
+            columns="gate_notify_opt_in",
+            filters={"id": f"eq.{project_id}", "limit": "1"},
+        )
+        if project_rows:
+            project_opt_in = project_rows[0].get("gate_notify_opt_in")
+
+    if not gate_reminders.notifications_enabled(project_opt_in, profile_opt_in):
+        return
+    project_name = ""
+    with suppress(Exception):
+        rows = await persistence.select_rows(
+            "user_projects",
+            columns="name,owner_email",
+            filters={"id": f"eq.{project_id}", "limit": "1"},
+        )
+        if rows:
+            project_name = str(rows[0].get("name") or "").strip()
+            if not owner_email:
+                owner_email = str(rows[0].get("owner_email") or "").strip()
+    if not owner_email:
+        return
+    await email_notifications.send_phase_complete_email(
+        to=owner_email,
+        project_id=project_id,
+        project_name=project_name,
+        target_phase=target_phase,
+        completion_message=default_job_complete_message(job_key, target_phase),
+    )
+
+
 async def _job_improvement_capture_decision(
     persistence,
     *,
@@ -4174,8 +4714,6 @@ async def _hydrate_workspace_state_from_user_projects(
         value = row.get(db_col)
         if value:
             approvals[ui_key] = str(value)
-    if not approvals:
-        return
     state_path = project_dir / "logs" / "ui_workspace_state.json"
     existing: dict[str, Any] = {}
     if state_path.is_file():
@@ -4185,15 +4723,74 @@ async def _hydrate_workspace_state_from_user_projects(
             existing = {}
     if not isinstance(existing, dict):
         existing = {}
-    existing_approvals = existing.get("approvals")
-    if not isinstance(existing_approvals, dict):
-        existing_approvals = {}
-    existing["approvals"] = {**existing_approvals, **approvals}
+    # Supabase is the durable approval authority.  Replace the hydrated cache
+    # exactly, including with an empty mapping after a full revocation.  A
+    # truthy overlay leaves revoked higher rungs behind and makes completion
+    # reconciliation stamp the project back onto a stale later gate.
+    existing["approvals"] = approvals
     state_path.parent.mkdir(parents=True, exist_ok=True)
     state_path.write_text(
         json.dumps(existing, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
+
+
+async def _storyatom_job_prerequisite_issues(
+    persistence: Any,
+    project_id: str,
+    job_key: str,
+    project_dir: Path,
+) -> list[str]:
+    """Fail paid/downstream jobs closed while an upstream author is active.
+
+    Approval timestamps can be written before the worker started by that
+    approval has reached its terminal sync.  Queue concurrency then lets two
+    jobs mutate and compact the same project tree at once.  Check both halves
+    of readiness: the durable producer row must not be active/failed, and the
+    current Story Atom checkpoint must carry the fact that producer owes.
+    Projects retained without historical queue rows are accepted when their
+    graph fact is current.
+    """
+    from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+    story_atom = open_story_atom_graph(project_dir)
+    if not story_atom.ready:
+        return []
+
+    producer_keys: tuple[str, ...]
+    required_fact: str
+    if job_key == "script_generation":
+        producer_keys = ("reference_build",)
+        required_fact = "references_complete"
+    elif job_key == "frame_generation":
+        producer_keys = ("script_generation",)
+        required_fact = "beats_compiled"
+    elif job_key == "video_generation":
+        producer_keys = ("script_generation", "frame_generation")
+        from pipeline.storyatom.adapter import storyatom_authors_pages
+
+        required_fact = (
+            "stage4_packaged"
+            if storyatom_authors_pages(project_dir)
+            else "frames_rendered"
+        )
+    else:
+        return []
+
+    issues: list[str] = []
+    get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
+    if get_pipeline_job is not None:
+        for producer_key in producer_keys:
+            row = await get_pipeline_job(project_id, producer_key)
+            if row is None:
+                continue
+            status = str(row.get("status") or "").strip().lower()
+            if status != "complete":
+                issues.append(f"{producer_key} status is {status or 'unknown'}")
+
+    if not bool(story_atom.gate_facts().get(required_fact)):
+        issues.append(f"current Story Atom fact {required_fact} is false")
+    return issues
 
 
 async def _run_claimed_job_body(
@@ -4324,6 +4921,32 @@ async def _run_claimed_job_body(
                 project_id=project_id,
                 job_key=job_key,
             )
+        # Refund the hold. This `return` sits ABOVE both settlement paths (the
+        # success settle_job and the failure release_hold further down), so a
+        # quarantined job used to leave its hold at 'held' forever. A job
+        # refused at claim time never spawned the subprocess and bought nothing
+        # from any provider, so the whole hold is owed back.
+        #
+        # Live on 2026-07-28: interknotted frame_generation accumulated 16 held
+        # rows / 226 credits this way -- every retry placed a fresh 9-credit
+        # hold and was quarantined 0.6s later without running.
+        _quarantine_hold_id = str(
+            (job.get("payload") or {}).get("economy_hold_id") or ""
+        ).strip() if isinstance(job.get("payload"), dict) else ""
+        if _quarantine_hold_id:
+            try:
+                from core.economy_settlement import release_hold as _economy_release_hold
+
+                await _economy_release_hold(
+                    _quarantine_hold_id, f"{project_id}:{job_key}"
+                )
+            except Exception as _econ_exc:
+                # WARNING, not debug: this is the refund path. A silent failure
+                # here means the user paid for a job that never ran.
+                LOGGER.warning(
+                    "economy_release_hold_failed hold=%s project=%s job=%s err=%s",
+                    _quarantine_hold_id, project_id, job_key, _econ_exc, exc_info=True,
+                )
         return
 
     # Admin Console: open an overarching usage_job for this pipeline run so
@@ -4340,6 +4963,10 @@ async def _run_claimed_job_body(
         except Exception:  # noqa: bare-except-ok
             resolved_team_id = None
     usage_handle = None
+    _claimed_queue_data = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    _usage_economy_hold_id = str(
+        _claimed_queue_data.get("economy_hold_id") or ""
+    ).strip()
     if tracker is not None:
         try:
             usage_handle = await tracker.start_job(
@@ -4354,6 +4981,10 @@ async def _run_claimed_job_body(
                     "worker_name": WORKER_NAME,
                     "target_phase": target_phase,
                     "source": "supabase_pipeline_worker",
+                    # Exact retry-attempt attribution for the Usage UI and
+                    # wallet settlement. project_id:run_id is intentionally
+                    # reused across retries and cannot identify an attempt.
+                    "economy_hold_id": _usage_economy_hold_id or None,
                 },
             )
         except Exception as exc:  # pragma: no cover - best-effort
@@ -4382,6 +5013,25 @@ async def _run_claimed_job_body(
     project_dir = await persistence.hydrate_project_tree(
         project_id, hydrate_root, force_refresh=True
     )
+    storyatom_usage_before: set[str] = set()
+    if job_key in {
+        "atom_outline",
+        "skeleton_generation",
+        "script_generation",
+        "frame_generation",
+        "video_generation",
+    }:
+        try:
+            from pipeline.storyatom.observability import usage_call_identities
+
+            storyatom_usage_before = usage_call_identities(project_dir)
+        except Exception:  # noqa: BLE001 - terminal contract below fails closed
+            LOGGER.warning(
+                "worker_storyatom_usage_baseline_failed project_id=%s job_key=%s",
+                project_id,
+                job_key,
+                exc_info=True,
+            )
     try:
         await _hydrate_workspace_state_from_user_projects(
             persistence, project_id, project_dir
@@ -4397,6 +5047,42 @@ async def _run_claimed_job_body(
             exc,
             project_id=project_id,
             job_key=job_key,
+        )
+    prerequisite_issues = await _storyatom_job_prerequisite_issues(
+        persistence,
+        project_id,
+        job_key,
+        project_dir,
+    )
+    if prerequisite_issues:
+        with suppress(Exception):
+            await persistence.append_pipeline_event(
+                project_id=project_id,
+                event="worker_prerequisite_incomplete",
+                level="error",
+                job_key=job_key,
+                message=(
+                    "Worker refused to start against an incomplete or active "
+                    "upstream Story Atom stage."
+                ),
+                details={
+                    "issues": prerequisite_issues,
+                    "target_phase": target_phase,
+                    "worker_name": WORKER_NAME,
+                },
+            )
+        if usage_handle is not None and tracker is not None:
+            with suppress(Exception):
+                await tracker.complete_job(
+                    usage_handle,
+                    status="failed",
+                    metadata={
+                        "reason": "worker_prerequisite_incomplete",
+                        "issues": prerequisite_issues,
+                    },
+                )
+        raise RuntimeError(
+            "worker_prerequisite_incomplete: " + "; ".join(prerequisite_issues)
         )
     # Clear stale pipeline invalidations for phases this job will rebuild.
     # Without this, `pipeline_runtime_progress` snaps `active_phase` back to
@@ -4797,6 +5483,12 @@ async def _run_claimed_job_body(
                 )
             except Exception as _exc:
                 LOGGER.debug("Usage tracker complete_job (cancel pre-spawn) failed: %s", _exc, exc_info=True)
+        await _settle_cancelled_job_hold(
+            economy_hold_id,
+            project_id,
+            job_key,
+            usage_handle,
+        )
         log_event(
             LOGGER,
             logging.WARNING,
@@ -4964,6 +5656,12 @@ async def _run_claimed_job_body(
                         )
                     except Exception as _exc:
                         LOGGER.debug("Usage tracker complete_job (cancel) failed: %s", _exc, exc_info=True)
+                await _settle_cancelled_job_hold(
+                    economy_hold_id,
+                    project_id,
+                    job_key,
+                    usage_handle,
+                )
                 log_event(LOGGER, logging.WARNING, "worker_job_cancelled", project_id=project_id, job_key=job_key)
                 return
             elif current is None:
@@ -5125,6 +5823,35 @@ async def _run_claimed_job_body(
                         job_key=job_key,
                         target_phase=target_phase,
                     )
+                if stuck_recovery_exhausted:
+                    # The job row is ``error`` now, but the Studio directory
+                    # renders from ``user_projects`` -- and until this line the
+                    # *completion* path was the only thing that ever refreshed
+                    # it. A job that died here therefore left the project
+                    # advertising ``generating_frames`` forever: no error to
+                    # read, no retry affordance, and a progress bar frozen
+                    # mid-run. Three projects sat in exactly that state, one of
+                    # them for eleven days. Re-derive the listing from what is
+                    # actually on disk so a failed run stops masquerading as a
+                    # running one. Best-effort: the job row already carries the
+                    # authoritative error, and a listing refresh that raises
+                    # must not bury it.
+                    try:
+                        await _sync_completed_project_listing(
+                            persistence,
+                            project_id,
+                            project_dir,
+                        )
+                    except Exception as listing_exc:
+                        log_exception(
+                            LOGGER,
+                            "worker_stuck_progress_listing_refresh_failed",
+                            listing_exc,
+                            level=logging.WARNING,
+                            project_id=project_id,
+                            job_key=job_key,
+                            target_phase=target_phase,
+                        )
                 try:
                     # Once another worker claims the released row, stop
                     # touching it entirely — the old unconditional
@@ -5327,6 +6054,54 @@ async def _run_claimed_job_body(
         await asyncio.gather(stdout_task, stderr_task)
 
         effective_returncode = int(proc.returncode or 0)
+        if effective_returncode == 0 and job_key in {
+            "atom_outline",
+            "skeleton_generation",
+            "script_generation",
+            "frame_generation",
+            "video_generation",
+        }:
+            try:
+                from pipeline.storyatom.observability import usage_call_identities
+
+                usage_after = usage_call_identities(project_dir)
+                new_storyatom_calls = usage_after - storyatom_usage_before
+                if new_storyatom_calls:
+                    usage_issues = await _storyatom_usage_success_contract_issues(
+                        persistence,
+                        usage_handle,
+                        len(new_storyatom_calls),
+                    )
+                    if usage_issues:
+                        effective_returncode = 1
+                        usage_summary = (
+                            "FAIL: Story Atom usage contract failed after subprocess "
+                            "success: " + "; ".join(usage_issues[:4])
+                        )
+                        stdout_tail.append(usage_summary)
+                        log_event(
+                            LOGGER,
+                            logging.ERROR,
+                            "worker_storyatom_usage_contract_failed",
+                            project_id=project_id,
+                            job_key=job_key,
+                            expected_calls=len(new_storyatom_calls),
+                            issues=usage_issues,
+                            usage_job_id=(usage_handle.id if usage_handle is not None else ""),
+                        )
+            except Exception as exc:  # noqa: BLE001 - accounting must fail closed
+                effective_returncode = 1
+                stdout_tail.append(
+                    "FAIL: Story Atom usage contract could not be evaluated after "
+                    f"subprocess success: {type(exc).__name__}: {exc}"
+                )
+                log_exception(
+                    LOGGER,
+                    "worker_storyatom_usage_contract_error",
+                    exc,
+                    project_id=project_id,
+                    job_key=job_key,
+                )
         if effective_returncode == 0 and target_phase == 1:
             contract_issues = _phase1_skeleton_success_contract_issues(project_dir)
             if contract_issues:
@@ -5349,7 +6124,9 @@ async def _run_claimed_job_body(
         # sync_project_tree(unlink_uploaded=True) below, so a failed contract
         # does not first delete the local media the heal path would need.
         if effective_returncode == 0 and target_phase in {4, 5, 6}:
-            gate_issues = _gate_fact_success_contract_issues(project_dir, target_phase)
+            gate_issues = _gate_fact_success_contract_issues(
+                project_dir, target_phase, operation=job_key
+            )
             if gate_issues:
                 effective_returncode = 1
                 gate_summary = (
@@ -5406,6 +6183,12 @@ async def _run_claimed_job_body(
             sync_result = await persistence.sync_project_tree(
                 project_dir,
                 unlink_uploaded=True,
+                # Story Atom's store.db is its authored source of truth.  It is
+                # safe to checkpoint only here, after the authoring child has
+                # exited and the gate contract has accepted its output.  The
+                # periodic sync above intentionally leaves this false so it
+                # never snapshots a live SQLite transaction.
+                include_story_atom_store=True,
                 heartbeat=_sync_heartbeat,
             )
             final_payload = progress_state.snapshot_payload(target_phase=target_phase)
@@ -5467,6 +6250,21 @@ async def _run_claimed_job_body(
                     "listing_progress": listing_fields.get("progress"),
                 },
             )
+            try:
+                await _maybe_send_phase_completion_email(
+                    persistence,
+                    project_id=project_id,
+                    job_key=job_key,
+                    target_phase=target_phase,
+                    job=job,
+                )
+            except Exception:
+                LOGGER.debug(
+                    "Phase completion email skipped for %s/%s",
+                    project_id,
+                    job_key,
+                    exc_info=True,
+                )
             # A completed preproduction_build intentionally does NOT chain
             # into reference_build here. The pipeline parks at entity_review
             # (the reference-upload window) so the operator can drop their
@@ -5824,7 +6622,11 @@ async def _run_claimed_job_body(
             if _econ_hold_id:
                 try:
                     from core.economy_settlement import settle_job as _economy_settle_job
-                    await _economy_settle_job(_econ_hold_id, f"{project_id}:{job_key}")
+                    await _economy_settle_job(
+                        _econ_hold_id,
+                        f"{project_id}:{job_key}",
+                        usage_job_id=(usage_handle.id if usage_handle is not None else None),
+                    )
                 except Exception as _econ_exc:
                     # WARNING, not debug: a settlement that never runs leaves the
                     # hold stuck at 'held' forever -- the user's credits are
@@ -5971,6 +6773,11 @@ async def _run_claimed_job_body(
                 await persistence.sync_project_tree(
                     project_dir,
                     unlink_uploaded=False,
+                    # The subprocess has exited, so the SQLite checkpoint is
+                    # closed and safe to retain even when an output contract
+                    # rejects the run. This keeps partial authored evidence
+                    # available for diagnosis and a deliberate retry.
+                    include_story_atom_store=True,
                     heartbeat=_failure_sync_heartbeat,
                 )
             except Exception as failure_sync_exc:
@@ -6155,13 +6962,17 @@ async def _run_claimed_job_body(
             _econ_hold_id_fail = economy_hold_id
             if _econ_hold_id_fail:
                 try:
-                    from core.economy_settlement import release_hold as _economy_release_hold
-                    await _economy_release_hold(_econ_hold_id_fail, f"{project_id}:{job_key}")
+                    from core.economy_settlement import settle_failed_job as _economy_settle_failed_job
+                    await _economy_settle_failed_job(
+                        _econ_hold_id_fail,
+                        f"{project_id}:{job_key}",
+                        usage_job_id=(usage_handle.id if usage_handle is not None else None),
+                    )
                 except Exception as _econ_exc:
-                    # WARNING, not debug: this is the refund path. A silent
-                    # failure here means a user paid for a job that failed.
+                    # WARNING, not debug: durable outputs from a failed stage
+                    # must be charged and the unused hold returned atomically.
                     LOGGER.warning(
-                        "economy_release_hold_failed hold=%s project=%s job=%s err=%s",
+                        "economy_failed_job_settlement_failed hold=%s project=%s job=%s err=%s",
                         _econ_hold_id_fail, project_id, job_key, _econ_exc, exc_info=True,
                     )
             log_event(
@@ -6539,6 +7350,8 @@ async def main() -> None:
             supervisor_failure_cause = "worker_exception"
             if "worker_hydrate_incomplete" in str(exc):
                 supervisor_failure_cause = "worker_hydrate_incomplete"
+            elif "worker_prerequisite_incomplete" in str(exc):
+                supervisor_failure_cause = "worker_prerequisite_incomplete"
             # Preserve existing payload keys (correlation_id, phaseNumbers,
             # prior_failure_cause, dead_lettered context, trace ids, etc.)
             # so supervisor-level failure metadata enriches rather than
@@ -6631,6 +7444,11 @@ async def main() -> None:
                         project_id=project_id,
                         job_key=job_key,
                     )
+            # Exceptions that escape run_claimed_job bypass both of its normal
+            # terminal settlement branches. The live comic export failures
+            # raised here during Storage sync and left three 18-credit holds
+            # stranded until operator reconciliation.
+            await _settle_supervisor_failed_job_hold(job)
             # Per-slot cooldown. Holds THIS task (and thus THIS slot)
             # open so the claim loop doesn't immediately hand the same
             # broken project back to the freed slot. With MAX_CONCURRENT_JOBS

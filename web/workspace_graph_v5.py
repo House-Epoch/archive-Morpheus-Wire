@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import tempfile
 from pathlib import Path
@@ -25,8 +26,72 @@ from pipeline.graph.v5.models import (
 )
 from web.workspace_dialogue import dedupe_dialogue_records
 
+LOGGER = logging.getLogger(__name__)
+
+
+def _resolved_payload(value: dict[str, Any]) -> dict[str, Any]:
+    """Apply agent injects to a raw graph payload, if it carries any.
+
+    This is the read boundary the Studio and Morpheus's own read tools share,
+    so an inject becomes visible to both at the same moment. Reading the
+    authored values here is what would make an agent edit invisible in the UI
+    and unverifiable by the agent — the exact pairing that produced a
+    fabricated "I read it back and it's already there".
+
+    The empty case returns the payload untouched. Nearly every project has no
+    injects and this sits on a hot path, so it must not pay to validate a whole
+    graph through pydantic to discover there was nothing to apply.
+    """
+    if not value.get("injects"):
+        return value
+    from pipeline.agent.graph_sdk import resolve_injects
+    from pipeline.graph.v5.models import NarrativeGraphV5
+
+    # A resolution failure used to be swallowed and the AUTHORED payload
+    # returned — which is what the paragraph above calls the exact pairing that
+    # produced a fabricated "I read it back and it's already there". Silently
+    # serving pre-edit values as if they were current is the worst available
+    # outcome: the user sees their change missing, the agent verifies against
+    # the same wrong read, and nothing anywhere records that resolution failed.
+    #
+    # It stays non-fatal, because a malformed inject must not brick a
+    # workspace, but it is now loud and it is labelled: readers can tell
+    # "no override applies" from "the override could not be applied".
+    try:
+        resolved = resolve_injects(NarrativeGraphV5.model_validate(value))
+    except Exception as exc:  # noqa: BLE001 - reported, then degraded
+        LOGGER.error(
+            "inject_resolution_failed injects=%d error=%s",
+            len(value.get("injects") or []),
+            exc,
+            exc_info=True,
+        )
+        degraded = dict(value)
+        degraded["inject_resolution_error"] = f"{type(exc).__name__}: {exc}"[:300]
+        return degraded
+    return resolved.model_dump(mode="json")
+
+
+def load_graph_v5_authored(project_dir: Path) -> dict[str, Any]:
+    """The graph exactly as Story Atom left it. Writers use this.
+
+    Injects are NOT applied. A writer that read the resolved graph would save
+    an agent override into the authored node and the override would stop being
+    reversible.
+    """
+    return _load_graph_v5_payload(project_dir, resolve=False)
+
 
 def load_graph_v5(project_dir: Path) -> dict[str, Any]:
+    """What the project currently says: authored, with agent injects resolved.
+
+    This is the reader default, shared by the Studio projection and Morpheus's
+    own read tools, so an edit becomes visible to both at the same moment.
+    """
+    return _load_graph_v5_payload(project_dir, resolve=True)
+
+
+def _load_graph_v5_payload(project_dir: Path, *, resolve: bool) -> dict[str, Any]:
     path = project_dir / "graph" / "narrative_graph.v5.json"
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
@@ -34,6 +99,8 @@ def load_graph_v5(project_dir: Path) -> dict[str, Any]:
         return {}
     if not isinstance(value, dict) or value.get("schema_version") != 5:
         return {}
+    if resolve:
+        value = _resolved_payload(value)
     project = value.get("project") if isinstance(value.get("project"), dict) else {}
     if not project.get("pipeline_engine"):
         try:
@@ -76,6 +143,20 @@ def load_graph_v5(project_dir: Path) -> dict[str, Any]:
 def is_direct_graph(graph: dict[str, Any]) -> bool:
     project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
     return str(project.get("pipeline_engine") or "").strip() in PIPELINE_ENGINE_ALIASES
+
+
+def project_is_direct_graph(project_dir: Path) -> bool:
+    """True for direct v0.2.1 ensemble projects, read straight off disk.
+
+    The one-liner every legacy-graph caller needs before it reaches for
+    `pipeline.graph.store.GraphStore`. On a direct project the canonical graph
+    is `graph/narrative_graph.v5.json`, and `graph/narrative_graph.json` is a
+    byte-for-byte mirror of it written by the snapshot dual-write
+    (`persistence/runtime.py`, `persistence/graph_snapshots.py`) — so the legacy
+    loader validates v5 lists against legacy dict registries and always raises
+    `GraphSchemaDriftError`. Callers use this to take the v5 branch instead.
+    """
+    return is_direct_graph(load_graph_v5(project_dir))
 
 
 def _project_state_row(item: dict[str, Any]) -> dict[str, Any]:
@@ -169,6 +250,60 @@ def _merge_registry(
     return merged
 
 
+def dialogue_speaker_label(
+    line: dict[str, Any],
+    cast_names: dict[str, str],
+    fallback: str = "",
+) -> str:
+    """Who to show as the speaker of one graph-v5 dialogue line.
+
+    Cast name first, then the name the vendor wrote, then the caller's
+    placeholder. The bare ``speaker_id`` is deliberately not in that chain: a
+    speaker who never resolved to a cast node has no entry in ``cast_names``,
+    and printing the raw id put "cast_17" in the script tab as though a
+    character were called that. Story Atom names every speaker it writes —
+    including the ones who are not cast, like a guard or a voice off-panel —
+    so ``speaker_name`` is the answer for exactly those lines.
+    """
+    speaker_id = str(line.get("speaker_id") or "").strip()
+    return (
+        cast_names.get(speaker_id, "")
+        or str(line.get("speaker_name") or "").strip()
+        or fallback
+    )
+
+
+def _is_cast_shaped_id(entity_id: str) -> bool:
+    """True when an id names a cast member by its namespace.
+
+    Story Atom mints principals as ``cast_``, walk-ons as ``xtr_`` and group
+    plates as ``crd_``; the graph keeps those prefixes verbatim (translate does
+    not rewrite ``crd_`` to ``cast_crd_``). Used where a mixed entity list has
+    to be split without consulting the cast registry — consulting it drops any
+    cast the registry is missing, which is a display bug dressed as a filter.
+    """
+    return str(entity_id or "").startswith(("cast_", "crd_", "xtr_"))
+
+
+def cast_projection_first_reference(item: dict[str, Any]) -> str:
+    """The image a cast card shows, from the graph's own record of it.
+
+    The tier-neutral ``base_reference_artifact_id`` comes first. Only it can
+    answer for a crowd: a crowd has no states and no ages, so the states scan
+    below (and the age fallback in ``cast_item``) found nothing, and the card
+    sat blank at "pending" no matter how many times the plate was rendered.
+    """
+    base = str(item.get("base_reference_artifact_id") or "").strip()
+    if base:
+        return base
+    for state in item.get("states") or []:
+        if isinstance(state, dict):
+            for artifact in state.get("reference_artifact_ids") or []:
+                if str(artifact).strip():
+                    return str(artifact)
+    return ""
+
+
 def project_graph_v5_for_workspace(
     graph: dict[str, Any],
     legacy: dict[str, Any] | None = None,
@@ -184,62 +319,80 @@ def project_graph_v5_for_workspace(
         if isinstance(item, dict) and item.get("cast_id")
     }
 
-    def _first_reference(item: dict[str, Any]) -> str:
-        for state in item.get("states") or []:
-            if isinstance(state, dict):
-                for artifact in state.get("reference_artifact_ids") or []:
-                    if str(artifact).strip():
-                        return str(artifact)
-        return ""
+    _first_reference = cast_projection_first_reference
 
     def cast_item(item: dict[str, Any]) -> dict[str, Any]:
         phenotype = item.get("phenotype") if isinstance(item.get("phenotype"), dict) else {}
         genotype = item.get("genotype") if isinstance(item.get("genotype"), dict) else {}
-        description = ", ".join(str(value) for value in phenotype.values() if str(value).strip())
+        # Role = dramatic function; station = shell summary (description).
+        role = str(item.get("role") or genotype.get("role") or "").strip()
+        station = str(
+            item.get("station")
+            or genotype.get("station")
+            or item.get("description")
+            or ""
+        ).strip()
+        description = station
+        tier = str(item.get("tier") or "key").strip().lower() or "key"
+        if tier not in {"key", "extra", "crowd"}:
+            tier = "key"
         reference = _first_reference(item)
         states = item.get("states")
         # Prefer first-class graph.ages when present; fall back to flat states.
+        # Crowds are group plates — skip age state trees in the studio rail.
         age_variants: dict[str, dict[str, Any]] = {}
-        for age in graph.get("ages") or []:
-            if not isinstance(age, dict):
-                continue
-            if str(age.get("cast_id") or "") != str(item.get("cast_id") or ""):
-                continue
-            source_age = str(age.get("source_age_id") or age.get("age_id") or "").strip()
-            if not source_age:
-                continue
-            states_map: dict[str, dict[str, Any]] = {}
-            for state in age.get("states") or []:
-                if isinstance(state, dict) and state.get("state_id"):
-                    states_map[str(state["state_id"])] = _project_state_row(state)
-            media = ""
-            for artifact in age.get("reference_artifact_ids") or []:
-                if str(artifact).strip():
-                    media = str(artifact)
-                    break
-            if not media:
-                for state_row in states_map.values():
-                    media = str(
-                        state_row.get("media_path")
-                        or state_row.get("image_path")
-                        or ""
-                    ).strip()
-                    if media:
+        if tier != "crowd":
+            for age in graph.get("ages") or []:
+                if not isinstance(age, dict):
+                    continue
+                if str(age.get("cast_id") or "") != str(item.get("cast_id") or ""):
+                    continue
+                source_age = str(age.get("source_age_id") or age.get("age_id") or "").strip()
+                if not source_age:
+                    continue
+                states_map: dict[str, dict[str, Any]] = {}
+                for state in age.get("states") or []:
+                    if isinstance(state, dict) and state.get("state_id"):
+                        states_map[str(state["state_id"])] = _project_state_row(state)
+                media = ""
+                for artifact in age.get("reference_artifact_ids") or []:
+                    if str(artifact).strip():
+                        media = str(artifact)
                         break
-            age_variants[source_age] = {
-                "tag": source_age,
-                "age_id": age.get("age_id") or source_age,
-                "source_age_id": source_age,
-                "label": age.get("label") or source_age.replace("_", " "),
-                "years": age.get("years") or "",
-                "physiological": age.get("physiological") or {},
-                "media_path": media,
-                "image_path": media,
-                "states": states_map,
-            }
-        if not age_variants:
-            age_variants = _age_variants_from_states(states)
-        flat_states = _states_by_id(states)
+                if not media:
+                    for state_row in states_map.values():
+                        media = str(
+                            state_row.get("media_path")
+                            or state_row.get("image_path")
+                            or ""
+                        ).strip()
+                        if media:
+                            break
+                age_variants[source_age] = {
+                    "tag": source_age,
+                    "age_id": age.get("age_id") or source_age,
+                    "source_age_id": source_age,
+                    "label": age.get("label") or source_age.replace("_", " "),
+                    "years": age.get("years") or "",
+                    "physiological": age.get("physiological") or {},
+                    "media_path": media,
+                    "image_path": media,
+                    "states": states_map,
+                }
+            if not age_variants:
+                age_variants = _age_variants_from_states(states)
+        if not reference:
+            # cast[].states is the optional denormalized mirror, and Story Atom
+            # v1.5 leaves it empty (its states hang off the age nodes), so
+            # _first_reference found nothing and every cast card rendered blank
+            # at "pending" while its own age card showed the very same picture.
+            # The age media was already resolved just above -- use it.
+            for age_raw in age_variants.values():
+                candidate = str(age_raw.get("media_path") or "").strip()
+                if candidate:
+                    reference = candidate
+                    break
+        flat_states = _states_by_id(states) if tier != "crowd" else {}
         if age_variants:
             for age_id, age_raw in age_variants.items():
                 for state_id in (age_raw.get("states") or {}):
@@ -250,11 +403,15 @@ def project_graph_v5_for_workspace(
             **item,
             "display_name": item.get("name") or item.get("cast_id"),
             "description": description,
+            "role": role,
+            "station": station,
+            "tier": tier,
+            "story_summary": station,
             "species": species,
             "genotype": genotype,
             "state_variants": flat_states,
             "age_variants": age_variants,
-            "age_ids": list(item.get("age_ids") or []),
+            "age_ids": list(item.get("age_ids") or []) if tier != "crowd" else [],
             "composite_path": reference,
             "composite_status": "complete" if reference else "",
             "storage_object_path": reference,
@@ -368,6 +525,15 @@ def project_graph_v5_for_workspace(
         for item in graph.get("scenes") or []
         if isinstance(item, dict) and item.get("scene_id")
     }
+    video_clip_by_frame: dict[str, dict[str, Any]] = {}
+    for clip in graph.get("video_clips") or []:
+        if not isinstance(clip, dict):
+            continue
+        hero_frame_id = str(clip.get("hero_frame_id") or "").strip()
+        artifact_id = str(clip.get("video_artifact_id") or "").strip()
+        if not hero_frame_id or not artifact_id or clip.get("status") != "complete":
+            continue
+        video_clip_by_frame.setdefault(hero_frame_id, clip)
 
     def frame_item(item: dict[str, Any]) -> dict[str, Any]:
         beat_id = str(item.get("beat_id") or "")
@@ -412,7 +578,6 @@ def project_graph_v5_for_workspace(
                     "name": cast_names.get(str(entry.get("cast_id")), str(entry.get("cast_id"))),
                 }
                 for entry in cast_blocking
-                if str(entry.get("cast_id")) in cast_names
             ]
         else:
             cast_visible = [
@@ -424,7 +589,13 @@ def project_graph_v5_for_workspace(
                     "name": cast_names.get(entity_id, entity_id),
                 }
                 for entity_id in visible
-                if entity_id in cast_names
+                # visible_entity_ids is a mixed bag that also names props and
+                # locations, so it has to be filtered — but filtering on the
+                # cast REGISTRY dropped any cast the graph had not registered,
+                # silently emptying a frame's cast list. Filter on what the id
+                # says it is instead; an unregistered one still comes through,
+                # labelled with its own id.
+                if entity_id in cast_names or _is_cast_shaped_id(entity_id)
             ]
         if prop_blocking:
             prop_visible = [
@@ -442,7 +613,10 @@ def project_graph_v5_for_workspace(
                     "state_id": str((bound.get(entity_id) or {}).get("state_id") or ""),
                 }
                 for entity_id in visible
-                if entity_id not in cast_names
+                # Mirror of the cast filter above: an id that reads as cast is
+                # cast even when it is unregistered, and must not fall through
+                # to the prop list as well.
+                if entity_id not in cast_names and not _is_cast_shaped_id(entity_id)
             ]
         camera_angle = (
             authored.get("angle")
@@ -450,6 +624,8 @@ def project_graph_v5_for_workspace(
             or camera.get("role")
             or ""
         )
+        rendered_clip = video_clip_by_frame.get(str(item.get("frame_id") or ""), {})
+        video_artifact_id = str(rendered_clip.get("video_artifact_id") or "").strip()
         return {
             **item,
             "parent_beat_id": beat_id,
@@ -471,7 +647,15 @@ def project_graph_v5_for_workspace(
             "prop_visible": prop_visible,
             "cast_blocking": cast_blocking,
             "prop_blocking": prop_blocking,
-            "dialogue_ids": list(beat.get("dialogue_ids") or []),
+            # The lines THIS shot speaks, falling back to the beat's for a graph
+            # whose frames carry no binding of their own. Handing every frame the
+            # beat's whole list captions each shot with the entire beat: a
+            # three-shot exchange showed all three lines three times, and the
+            # timeline could not say which picture said which. Story Atom places
+            # each line on the moment that speaks it, so the frame is the
+            # narrower and correct answer wherever it has one.
+            "dialogue_ids": list(item.get("dialogue_ids") or [])
+            or list(beat.get("dialogue_ids") or []),
             "narrative_beat": beat.get("resolving_action") or beat.get("initial_action") or "",
             "action_summary": beat.get("resolving_action") or "",
             "shot_description": item.get("image_prompt")
@@ -483,6 +667,12 @@ def project_graph_v5_for_workspace(
             "storage_object_path": item.get("image_artifact_id")
             or item.get("storage_object_path")
             or "",
+            # Film clips are first-class graph-v5 nodes rather than fields on
+            # FrameNode. Join the completed clip back to its hero frame so the
+            # workspace timeline can render video on a cold web replica using
+            # the durable Storage pointer.
+            "video_path": video_artifact_id,
+            "video_storage_object_path": video_artifact_id,
         }
 
     projected = {
@@ -499,7 +689,7 @@ def project_graph_v5_for_workspace(
             lambda item: {
                 **item,
                 "cast_id": item.get("speaker_id") or "",
-                "speaker": cast_names.get(str(item.get("speaker_id") or ""), item.get("speaker_id") or ""),
+                "speaker": dialogue_speaker_label(item, cast_names),
                 "raw_line": item.get("text") or "",
                 "line": item.get("text") or "",
                 "performance_direction": item.get("delivery") or "",
@@ -588,6 +778,12 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
         for item in graph.get("dialogue") or []
         if isinstance(item, dict) and item.get("dialogue_id")
     }
+    # Story Atom chronicle rows (chr_ -> evt_chr_), the outline's own prose.
+    story_events = {
+        str(item.get("event_id")): str(item.get("summary") or "")
+        for item in graph.get("events") or []
+        if isinstance(item, dict) and item.get("event_id")
+    }
     beats_by_scene: dict[str, list[dict[str, Any]]] = {}
     for beat in graph.get("beats") or []:
         if isinstance(beat, dict):
@@ -616,6 +812,21 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
             for text in [str(beat.get("initial_action") or "").strip()]
             if text
         ]
+        if not events:
+            # Outline runs before the script: atom_outline authors scenes and
+            # the chronicle, and beats only arrive at stage 3. Folding the flow
+            # out of beats alone therefore rendered every outline card empty on
+            # a freshly outlined project -- 6 scenes, 0 beats, and 18 chronicle
+            # rows sitting unread in graph.events.
+            #
+            # Story Atom's chr_ rows ARE the outline: scene.event_ids point at
+            # them (evt_chr_0001 ...) and each carries the scene's prose.
+            events = [
+                text
+                for event_id in scene.get("event_ids") or []
+                for text in [str(story_events.get(str(event_id), "")).strip()]
+                if text
+            ]
         beat_frames = []
         for beat in beats:
             beat_dialogue = [
@@ -627,9 +838,7 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
                 [
                     {
                         "dialogueId": str(line.get("dialogue_id") or ""),
-                        "speaker": cast_names.get(
-                            str(line.get("speaker_id") or ""), line.get("speaker_id") or ""
-                        ),
+                        "speaker": dialogue_speaker_label(line, cast_names),
                         "line": str(line.get("text") or ""),
                         "text": str(line.get("text") or ""),
                         "performanceDirection": str(line.get("delivery") or "").strip(),
@@ -724,9 +933,7 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
             [
                 {
                     "dialogueId": str(dialogue_id),
-                    "speaker": cast_names.get(
-                        str(line.get("speaker_id") or ""), line.get("speaker_id") or "Dialogue"
-                    ),
+                    "speaker": dialogue_speaker_label(line, cast_names, "Dialogue"),
                     "text": str(line.get("text") or ""),
                     "line": str(line.get("text") or ""),
                     "performanceDirection": str(line.get("delivery") or "").strip(),
@@ -816,9 +1023,13 @@ def render_script_markdown(graph: dict[str, Any]) -> str:
     for scene in scenes:
         scene_id = str(scene.get("scene_id") or "")
         lines.extend([f"## Scene {scene.get('ordinal')}: {scene.get('title') or scene_id}", ""])
-        # One paint per dialogue line per scene — re-linked beat copies stay silent.
+        # One paint per dialogue line per scene — re-linked beat copies stay
+        # silent. Keyed on the dialogue id ALONE: a body-text key also silenced
+        # a line a character legitimately says twice in a scene, and any short
+        # line two characters share ("No." / "Wait."). The duplicate records
+        # that key was really compensating for are now collapsed where they
+        # were created, in pipeline.storyatom.translate._speaker_blocked_lines.
         seen_scene_dialogue: set[str] = set()
-        seen_scene_bodies: set[str] = set()
         for beat in sorted(beats_by_scene.get(scene_id, []), key=lambda item: int(item.get("ordinal") or 0)):
             lines.extend(
                 [
@@ -837,16 +1048,14 @@ def render_script_markdown(graph: dict[str, Any]) -> str:
                 text = str(item.get("text") or "").strip()
                 if not text:
                     continue
-                speaker = cast_names.get(str(item.get("speaker_id") or ""), item.get("speaker_id") or "")
-                body_key = f"{str(speaker).casefold()}|{text.casefold()}"
                 if normalized_id and normalized_id in seen_scene_dialogue:
-                    continue
-                if body_key in seen_scene_bodies:
                     continue
                 if normalized_id:
                     seen_scene_dialogue.add(normalized_id)
-                seen_scene_bodies.add(body_key)
-                lines.append(f"**{speaker}:** {text}")
+                speaker = dialogue_speaker_label(item, cast_names)
+                # An unattributed line is still a spoken line: label it rather
+                # than painting "**:** …" and leaving the reader to guess.
+                lines.append(f"**{speaker or 'SPEAKER'}:** {text}")
             act_lines = (beat.get("act") or {}).get("lines") or []
             if act_lines:
                 lines.extend(["", "```spatial", *[str(line) for line in act_lines], "```", ""])
@@ -904,10 +1113,41 @@ def _write_graph_v5(project_dir: Path, graph: NarrativeGraphV5) -> NarrativeGrap
 
 
 def _direct_model(project_dir: Path) -> NarrativeGraphV5 | None:
-    payload = load_graph_v5(project_dir)
+    """The AUTHORED model — injects deliberately not applied.
+
+    Every writer goes through here and saves what it returns. Handing it the
+    resolved graph would write an agent's override into the authored node on
+    the next unrelated patch, so the override would stop being an override and
+    stop being reversible — the base would quietly absorb it.
+
+    Readers that want what the project currently says use `load_graph_v5`,
+    which resolves. Writers read authored, write authored, and let injects stay
+    a separate layer on top.
+    """
+    payload = load_graph_v5_authored(project_dir)
     if not is_direct_graph(payload):
         return None
     return NarrativeGraphV5.model_validate(payload)
+
+
+# Prose an author writes about how a cast member LOOKS. CastNode is _Strict
+# and has no free-text field — physical detail lives in the `phenotype` dict
+# alongside hair_length / height / stature — so without this every one of these
+# keys was rejected with "no field in this update is writable on the graph-v5
+# cast model". Live, that is the "model error on the cast node" that stopped
+# "give Ines a burn scar on her right forearm" from ever applying.
+#
+# Folded into `phenotype` rather than dropped: patch_direct_graph_node merges
+# dict values, so this adds the key without disturbing the descriptors already
+# there. `personality` is deliberately NOT here — it is not physical, and
+# filing it under phenotype would put it in the prompt path that renders a
+# face.
+_CAST_APPEARANCE_PROSE_KEYS = (
+    "description",
+    "appearance",
+    "physical_description",
+    "identity",
+)
 
 
 def _normalize_v5_updates(node_type: str, updates: dict[str, Any]) -> dict[str, Any]:
@@ -915,6 +1155,21 @@ def _normalize_v5_updates(node_type: str, updates: dict[str, Any]) -> dict[str, 
     normalized_type = str(node_type or "").strip().lower().rstrip("s")
     if normalized_type == "cast":
         aliases = {"display_name": "name", "state_variants": "states"}
+        prose = [
+            str(updates[key]).strip()
+            for key in _CAST_APPEARANCE_PROSE_KEYS
+            if str(updates.get(key) or "").strip()
+        ]
+        if prose:
+            updates = {
+                key: value
+                for key, value in updates.items()
+                if key not in _CAST_APPEARANCE_PROSE_KEYS
+            }
+            updates["phenotype"] = {
+                **(updates.get("phenotype") if isinstance(updates.get("phenotype"), dict) else {}),
+                "appearance": " ".join(prose),
+            }
     elif normalized_type == "location":
         aliases = {"state_variants": "states"}
     elif normalized_type == "prop":
@@ -1109,11 +1364,12 @@ def attach_direct_entity_image(
     if rel_path not in artifacts:
         artifacts.append(rel_path)
     base_state["reference_artifact_ids"] = artifacts
+    base_state["user_uploaded_reference"] = True
     return patch_direct_graph_node(
         project_dir,
         normalized_type,
         entity_id,
-        {"states": states},
+        {"states": states, "uploaded_base_identity": rel_path},
         reason=reason,
     )
 
@@ -1239,6 +1495,68 @@ def resolve_direct_entity_state_upload(
     return None
 
 
+def clear_direct_entity_reference(
+    project_dir: Path,
+    entity_type: str,
+    entity_id: str,
+    state_tag: str | None = None,
+    rel_path: str | None = None,
+) -> bool:
+    """Drop occupancy from graph-v5 so the card no longer shows the still."""
+    graph = _direct_model(project_dir)
+    if graph is None:
+        return False
+    normalized_type = str(entity_type or "").strip().lower().rstrip("s")
+    want_rel = str(rel_path or "").strip().replace("\\", "/")
+    age_part, state_part = _split_state_tag(state_tag or "")
+    changed = False
+
+    def _drop_refs(row: dict[str, Any]) -> bool:
+        refs = [str(item) for item in row.get("reference_artifact_ids") or [] if str(item).strip()]
+        if want_rel:
+            next_refs = [item for item in refs if item != want_rel]
+        else:
+            next_refs = []
+        touched = next_refs != refs or bool(row.get("user_uploaded_reference"))
+        if not touched:
+            return False
+        row["reference_artifact_ids"] = next_refs
+        row["user_uploaded_reference"] = False
+        return True
+
+    if normalized_type == "cast" and state_part:
+        ages = []
+        for age in list(getattr(graph, "ages", None) or []):
+            if str(getattr(age, "cast_id", "") or "") != entity_id:
+                ages.append(age)
+                continue
+            payload = age.model_dump(mode="json")
+            age_changed = False
+            for row in payload.get("states") or []:
+                if str(row.get("state_id") or "") == state_part:
+                    age_changed = _drop_refs(row) or age_changed
+            ages.append(age.__class__.model_validate(payload) if age_changed else age)
+            changed = changed or age_changed
+        cast_index = next((i for i, item in enumerate(graph.cast) if item.cast_id == entity_id), None)
+        update: dict[str, Any] = {"ages": ages}
+        if cast_index is not None:
+            payload = graph.cast[cast_index].model_dump(mode="json")
+            for row in payload.get("states") or []:
+                if str(row.get("state_id") or "") == state_part:
+                    changed = _drop_refs(row) or changed
+            collection = list(graph.cast)
+            collection[cast_index] = graph.cast[cast_index].__class__.model_validate(payload)
+            update["cast"] = collection
+        if changed:
+            _write_graph_v5(project_dir, NarrativeGraphV5.model_validate(graph.model_copy(update=update)))
+        return changed
+
+    if normalized_type in {"cast", "cast_age"} and not state_part:
+        # Base / age plate: drop composite occupancy on the matching node.
+        return False
+    return False
+
+
 def attach_direct_entity_state_image(
     project_dir: Path,
     entity_type: str,
@@ -1281,11 +1599,15 @@ def attach_direct_entity_state_image(
         nonlocal matched
         matched = True
         refs = [str(item) for item in row.get("reference_artifact_ids") or [] if str(item).strip()]
-        if rel_path in refs:
-            return False
-        refs.append(rel_path)
-        row["reference_artifact_ids"] = refs
-        return True
+        changed = False
+        if rel_path not in refs:
+            refs.append(rel_path)
+            row["reference_artifact_ids"] = refs
+            changed = True
+        if not row.get("user_uploaded_reference"):
+            row["user_uploaded_reference"] = True
+            changed = True
+        return changed
 
     if normalized_type == "cast":
         cast_index = next(
@@ -1452,9 +1774,48 @@ def delete_direct_entity(project_dir: Path, node_type: str, node_id: str) -> boo
         for frame in graph.frames
         if normalized_type != "location" or frame.location_id != node_id
     ]
-    updated = graph.model_copy(
-        update={collection_name: collection, "scenes": scenes, "beats": beats, "frames": frames}
-    )
+    # Rows the deleted entity OWNS or is merely referenced from, which the
+    # rewrite above does not reach. `_validate_graph` cross-checks both
+    # (models.py:705 for ages, :727 for critical_prop_ids), so leaving them
+    # made the model_validate below raise and turned a legitimate delete into
+    # an opaque 409. Ages belong to their cast, so they go with it; a critical
+    # prop reference is a pointer, so it is stripped the same way the scene and
+    # frame pointers above are.
+    ages = [item for item in graph.ages if normalized_type != "cast" or item.cast_id != node_id]
+    locations = collection if collection_name == "locations" else list(graph.locations)
+    if normalized_type == "prop":
+        locations = [
+            location.model_copy(
+                update={
+                    "critical_prop_ids": [
+                        value for value in location.critical_prop_ids if value != node_id
+                    ]
+                }
+            )
+            for location in locations
+        ]
+    update_fields: dict[str, Any] = {
+        collection_name: collection,
+        "scenes": scenes,
+        "beats": beats,
+        "frames": frames,
+        "ages": ages,
+    }
+    if collection_name != "locations":
+        update_fields["locations"] = locations
+    if normalized_type == "cast":
+        # cast.age_ids is subset-validated against the surviving ages
+        # (models.py:711), so a sibling cast holding an id we just dropped
+        # would fail the write. Only this cast's ages are removed, so trim the
+        # pointer lists to match rather than assume they cannot overlap.
+        surviving_age_ids = {item.age_id for item in ages}
+        update_fields[collection_name] = [
+            item.model_copy(
+                update={"age_ids": [value for value in item.age_ids if value in surviving_age_ids]}
+            )
+            for item in collection
+        ]
+    updated = graph.model_copy(update=update_fields)
     _write_graph_v5(project_dir, NarrativeGraphV5.model_validate(updated))
     return True
 
@@ -1469,5 +1830,6 @@ __all__ = [
     "load_graph_v5",
     "patch_direct_graph_node",
     "project_graph_v5_for_workspace",
+    "project_is_direct_graph",
     "render_script_markdown",
 ]

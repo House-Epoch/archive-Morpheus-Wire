@@ -53,6 +53,7 @@ from web import sidecar_ui_jobs as _sidecar_ui_jobs
 from web import sidecar_video_preflight as _sidecar_video_preflight
 from web import sidecar_worker_runtime as _sidecar_worker_runtime
 from web import sidecar_worker_payloads as _sidecar_worker_payloads
+from web.sidecar_workspace_snapshot import WorkspaceSnapshotExecutor
 from pipeline.ensemble.spec import uses_ensemble_engine
 from pipeline.runtime.processes import isolated_process_kwargs
 from pipeline.kernel.workflow_ledger import (
@@ -324,6 +325,14 @@ LOCAL_PIPELINE_SYNC_TO_SUPABASE = str(
     os.getenv("MORPHEUSWIRE_LOCAL_PIPELINE_SYNC_TO_SUPABASE") or ""
 ).strip().lower() in {"1", "true", "yes", "on"}
 QUEUE_EXECUTION_MODE_LABEL = "local_subprocess" if LOCAL_PIPELINE_EXECUTION else "queue"
+_PROJECT_WORKERS_READ_TIMEOUT_SECONDS = max(
+    0.1,
+    float(os.getenv("MORPHEUSWIRE_PROJECT_WORKERS_READ_TIMEOUT_SECONDS", "10") or 10),
+)
+_PIPELINE_CATCHUP_READ_TIMEOUT_SECONDS = max(
+    0.1,
+    float(os.getenv("MORPHEUSWIRE_PIPELINE_CATCHUP_READ_TIMEOUT_SECONDS", "8") or 8),
+)
 
 # Two-tier safety hold for prelaunch jobs (frame_generation / video_generation).
 # These jobs run a background prelaunch coroutine (applying review edits, rebuilding
@@ -1118,6 +1127,17 @@ def _creative_concept_payload(project_id: str) -> dict[str, Any]:
             }
         )
 
+    # The rest of the onboarding form. The wizard collects these and nothing
+    # ever showed them again, so the Outline panel had no way to tell the user
+    # what their project was actually set to -- least of all the media style,
+    # which decides how every image in the project is drawn.
+    scopes = onboarding.get("projectScopes")
+    if not isinstance(scopes, list):
+        scopes = [scopes] if isinstance(scopes, str) and scopes.strip() else []
+    project_scopes = [str(item).strip() for item in scopes if str(item).strip()]
+    if not project_scopes and str(onboarding.get("projectScope") or "").strip():
+        project_scopes = [str(onboarding["projectScope"]).strip()]
+
     return {
         "title": project_name,
         "logline": first_line or f"{project_name} concept",
@@ -1127,7 +1147,16 @@ def _creative_concept_payload(project_id: str) -> dict[str, Any]:
         "sourceText": source_summary,
         "sourceDocuments": _build_source_documents(project_dir),
         "visualReferences": visual_references,
+        "mediaStyle": str(onboarding.get("mediaStyle") or ""),
+        "mediaStylePrefix": str(onboarding.get("mediaStylePrefix") or ""),
+        "projectScopes": project_scopes,
+        "frameBudget": onboarding.get("frameBudget") or "auto",
+        "creativityLevel": str(onboarding.get("creativeFreedom") or ""),
+        "conceptSubmittedAt": str(onboarding.get("conceptSubmittedAt") or ""),
     }
+
+
+_workspace_snapshot_executor = WorkspaceSnapshotExecutor()
 
 
 async def _workspace_snapshot_async(project_id: str) -> dict[str, Any]:
@@ -1138,7 +1167,21 @@ async def _workspace_snapshot_async(project_id: str) -> dict[str, Any]:
     # _refresh_project_scaffold docstring for the rationale.
     await _refresh_project_scaffold(project_id)
     workers = await _project_workers_payload_async(project_id)
-    return _workspace_snapshot(project_id, workers=workers)
+    return await _workspace_snapshot_executor.build(
+        _workspace_snapshot,
+        project_id,
+        workers=workers,
+    )
+
+
+async def _output_workspace_snapshot_async(project_id: str) -> dict[str, Any]:
+    """Refresh durable files and build Output without a redundant worker query."""
+    await _refresh_project_scaffold(project_id)
+    return await _workspace_snapshot_executor.build(
+        _workspace_snapshot,
+        project_id,
+        workers=[],
+    )
 
 
 _timeline_runtime = _sidecar_timeline_runtime.SidecarTimelineRuntime(
@@ -1202,8 +1245,14 @@ def _resolve_entity_state_upload(
     entity_id: str,
     state_tag: str,
 ) -> tuple[str, str] | None:
+    from web.workspace_graph import resolve_story_atom_state_upload
     from web.workspace_graph_v5 import resolve_direct_entity_state_upload
 
+    story_atom = resolve_story_atom_state_upload(
+        project_dir, entity_type, entity_id, state_tag
+    )
+    if story_atom is not None:
+        return story_atom
     return resolve_direct_entity_state_upload(project_dir, entity_type, entity_id, state_tag)
 
 
@@ -1540,10 +1589,27 @@ _schedule_job_sync = _worker_runtime.schedule_job_sync
 
 
 async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]]:
-    return await _worker_runtime.project_workers_payload_async(
-        project_id,
-        local_project_workers_payload=_local_project_workers_payload,
-    )
+    try:
+        return await asyncio.wait_for(
+            _worker_runtime.project_workers_payload_async(
+                project_id,
+                local_project_workers_payload=_local_project_workers_payload,
+            ),
+            timeout=_PROJECT_WORKERS_READ_TIMEOUT_SECONDS,
+        )
+    except asyncio.TimeoutError:
+        # Worker rows are status decoration on a workspace snapshot, not a
+        # reason to deny the project itself. The next WS/poll pass retries;
+        # meanwhile return any attached local workers and keep every control
+        # request within the Studio's finite startup budget.
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "project_workers_read_timeout",
+            project_id=project_id,
+            timeout_seconds=_PROJECT_WORKERS_READ_TIMEOUT_SECONDS,
+        )
+        return _local_project_workers_payload()
 
 
 def _video_generation_preflight_error() -> str | None:
@@ -1576,6 +1642,14 @@ def _job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[str, 
     )
 
 
+def _job_is_user_stoppable(job: dict[str, Any]) -> bool:
+    """Whether Stop applies to one local job. A local job's id is its operation."""
+    return _sidecar_pipeline_jobs.target_phase_is_user_stoppable(
+        int(job.get("targetPhase") or 0),
+        str(job.get("id") or ""),
+    )
+
+
 async def _terminate_job_process(job: dict[str, Any]) -> None:
     await _sidecar_ui_jobs.terminate_job_process(job)
 
@@ -1602,7 +1676,7 @@ async def _cancel_ui_pipeline_job(
 def _running_cancellable_jobs() -> list[dict[str, Any]]:
     return _sidecar_ui_jobs.running_cancellable_jobs(
         ui_pipeline_jobs,
-        job_stop_phase_and_approvals=_job_stop_phase_and_approvals,
+        job_is_user_stoppable=_job_is_user_stoppable,
     )
 
 
@@ -1617,6 +1691,15 @@ async def _active_queue_jobs(project_id: str) -> list[dict[str, Any]] | None:
 
 async def _failed_queue_job(project_id: str, job_key: str) -> dict[str, Any] | None:
     return await _sidecar_queue_jobs.failed_queue_job(
+        project_id,
+        job_key,
+        persistence=get_pipeline_jobs_persistence(supabase_http_client),
+        log_exception=log_exception_with_context,
+    )
+
+
+async def _paused_queue_job(project_id: str, job_key: str) -> dict[str, Any] | None:
+    return await _sidecar_queue_jobs.paused_queue_job(
         project_id,
         job_key,
         persistence=get_pipeline_jobs_persistence(supabase_http_client),
@@ -1661,6 +1744,96 @@ async def _completed_queue_job_covers_dirty_state(
         persistence=get_pipeline_jobs_persistence(supabase_http_client),
         log_exception=log_exception_with_context,
     )
+
+
+# How stale a `complete` row must be before catch-up calls it a contradiction.
+# The graph sync that satisfies a gate fact lands moments after the queue row
+# flips, and catch-up runs on every /workers poll, so a young completion that
+# the ladder has not caught up with yet is a race, not a fault.
+_GATE_CONTRADICTION_MIN_AGE_SECONDS = 180.0
+
+
+async def _flag_completed_job_that_missed_its_gate(
+    project_id: str,
+    row: dict[str, Any],
+    *,
+    job_key: str,
+    target_phase: int,
+) -> None:
+    """A `complete` row for the job the ladder is still asking for is a fault.
+
+    `next_pipeline_target` is `ensemble_next_operation`, which is driven purely
+    by gate facts. If it names a job, that job's fact is still false. A queue row
+    saying the same job already completed is therefore not "the target is
+    covered" -- it is a job that claimed success without delivering what it
+    exists to deliver, and idling on it is permanent.
+
+    That combination wedged `Interknotted Issue 1` for twelve hours: phase 5
+    reported complete on a comic with zero panels, `frames_rendered` stayed
+    false, the ladder kept asking for `frame_generation`, and this branch kept
+    declining to run it. No job, no gate, no failure, and so no RETRY in the
+    Studio either -- the whole recovery surface keys on a row in `error`.
+
+    So put the row where the truth already is. `error` is the state the phase-5
+    gate contract should have written at completion; from there catch-up's own
+    `_failed_queue_job` branch requires an explicit operator retry (no re-queue
+    loop) and the Studio offers the button that triggers it. Idempotent: the
+    flip leaves the row in `error`, so this branch stops being reached.
+    """
+    from web.sidecar_pipeline_jobs import parse_utc_datetime
+
+    completed_at = parse_utc_datetime(
+        row.get("updated_at") or row.get("completed_at") or row.get("created_at")
+    )
+    if completed_at is None:
+        return
+    age = (datetime.now(timezone.utc) - completed_at).total_seconds()
+    if age < _GATE_CONTRADICTION_MIN_AGE_SECONDS:
+        return
+    persistence = get_pipeline_jobs_persistence(supabase_http_client)
+    if persistence is None:
+        return
+    payload = dict(row.get("payload") or {}) if isinstance(row.get("payload"), dict) else {}
+    payload["gate_contradiction"] = {
+        "job_key": job_key,
+        "target_phase": target_phase,
+        "detected_at": datetime.now(timezone.utc).isoformat(),
+    }
+    message = (
+        f"{job_key} reported complete but the gate it owes is still closed, so "
+        "the project could not advance. Retry the step."
+    )
+    log_event(
+        logging.getLogger("PipelineCatchup"),
+        logging.ERROR,
+        "pipeline_completion_did_not_satisfy_gate",
+        project_id=project_id,
+        job_key=job_key,
+        target_phase=target_phase,
+        completed_at=completed_at.isoformat(),
+        age_seconds=round(age, 1),
+        message=message,
+    )
+    try:
+        await persistence.update_pipeline_job(
+            project_id=project_id,
+            job_key=job_key,
+            status="error",
+            progress=100,
+            message=message,
+            active_phase=target_phase,
+            target_phase=target_phase,
+            payload=payload,
+        )
+    except Exception as exc:  # noqa: BLE001 - recovery must not break the poll
+        log_exception_with_context(
+            "PipelineCatchup",
+            "gate_contradiction_mark_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+            job_key=job_key,
+        )
 
 
 async def _clear_queue_invalidations_covered_by_completion(
@@ -1780,6 +1953,40 @@ def _catchup_signature_from_disk() -> str:
         sort_keys=True,
         default=str,
     )
+
+
+# 402 reasons the catch-up path may absorb. Each one is separately evented
+# before it is raised, so swallowing it still leaves the user an explanation.
+_ABSORBABLE_SPEND_BLOCKS = {
+    "insufficient_credits",
+    "team_quota_exceeded",
+    "economy_preflight_blocked",
+}
+
+
+def _spend_block_reason(exc: HTTPException) -> str | None:
+    """The structured spend-block error behind a 402, or None.
+
+    Status code alone is NOT enough: `_spawn_pipeline_phase_job` raises 402 for
+    BOTH the wallet refusal and `team_quota_exceeded`. Treating every 402 as
+    "insufficient credits" logged the wrong cause for a quota stall, and --
+    because the two are raised from different guards -- could absorb a block
+    that had emitted no event at all, leaving the events feed blank.
+
+    Catch-up is a background continuation invoked from ordinary reads
+    (/workers, /workspace, entity PATCH), so an unaffordable auto-chain used to
+    answer those requests with 402 and break the very panel the user needed to
+    see why nothing was progressing. Absorbing is right; absorbing blindly is
+    not.
+
+    Anything else -- a queue outage, a bug, an unrecognised 402 -- returns None
+    and keeps propagating.
+    """
+    if exc.status_code != 402:
+        return None
+    detail = exc.detail if isinstance(exc.detail, dict) else {}
+    reason = str(detail.get("error") or "").strip()
+    return reason if reason in _ABSORBABLE_SPEND_BLOCKS else None
 
 
 async def _ensure_pipeline_catchup(project_id: str) -> None:
@@ -2095,6 +2302,25 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
 
     job_name, target_phase = next_target
     if _queue_execution_enabled():
+        # A user Stop parks the row and waits for an explicit Resume. Checked
+        # BEFORE the failed-job guard because a cancel in flight
+        # (status='cancel_requested') is not an `error` row and slipped past
+        # every guard here — so catch-up re-queued the phase the user had just
+        # cancelled, usually on the workspace refresh the Stop button itself
+        # fires, and wrote cancel_requested=False over a request the worker had
+        # not yet read. See sidecar_queue_jobs.queue_job_is_user_paused.
+        paused_job = await _paused_queue_job(project_id, job_name)
+        if paused_job is not None:
+            log(
+                "PipelineCatchup",
+                "Skipped automatic catch-up because the user stopped this job; waiting for an explicit resume",
+                project_id=project_id,
+                job_name=job_name,
+                target_phase=target_phase,
+                job_status=str(paused_job.get("status") or ""),
+                paused_message=str(paused_job.get("message") or ""),
+            )
+            return
         failed_job = await _failed_queue_job(project_id, job_name)
         if failed_job is not None:
             log(
@@ -2131,9 +2357,49 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
                     or ""
                 ),
             )
+            # ...but "already completed the current target" cannot be true. The
+            # ladder only names a job whose gate fact is still false, so a
+            # `complete` row for it is a contradiction, not coverage. Left
+            # alone it is a permanent stall with no failure for the Studio to
+            # offer a retry against.
+            await _flag_completed_job_that_missed_its_gate(
+                project_id,
+                completed_job,
+                job_key=job_name,
+                target_phase=target_phase,
+            )
             return
     log("PipelineCatchup", "Scheduling pipeline catch-up", project_id=project_id, job_name=job_name, target_phase=target_phase)
-    await _spawn_pipeline_phase_job(job_name, target_phase, **_pipeline_spawn_kwargs(job_name, target_phase))
+    try:
+        await _spawn_pipeline_phase_job(job_name, target_phase, **_pipeline_spawn_kwargs(job_name, target_phase))
+    except HTTPException as exc:
+        _blocked_reason = _spend_block_reason(exc)
+        if _blocked_reason is None:
+            raise
+        log(
+            "PipelineCatchup",
+            f"Catch-up paused: {_blocked_reason}",
+            project_id=project_id,
+            job_name=job_name,
+            target_phase=target_phase,
+        )
+
+
+async def _ensure_pipeline_catchup_bounded(project_id: str) -> None:
+    """Keep opportunistic continuation from blocking workspace control reads."""
+    try:
+        await asyncio.wait_for(
+            _ensure_pipeline_catchup(project_id),
+            timeout=_PIPELINE_CATCHUP_READ_TIMEOUT_SECONDS,
+        )
+    except asyncio.TimeoutError:
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "pipeline_catchup_timeout",
+            project_id=project_id,
+            timeout_seconds=_PIPELINE_CATCHUP_READ_TIMEOUT_SECONDS,
+        )
 
 
 async def _mark_timeline_video_dirty(reason: str, *, source: str, subject_id: str | None = None) -> None:
@@ -2201,9 +2467,13 @@ _approval_runtime = _sidecar_approval_runtime.SidecarApprovalRuntime(
 _approval_key = _approval_runtime.approval_key
 _current_gate_for_approval_gate = _approval_runtime.current_gate_for_approval_gate
 _implied_approval_keys = _approval_runtime.implied_approval_keys
+_missing_prior_approval_keys = _approval_runtime.missing_prior_approval_keys
 _approval_keys_to_revoke = _approval_runtime.approval_keys_to_revoke
 _target_phase_threshold_for_gate_revoke = _approval_runtime.target_phase_threshold_for_gate_revoke
 _apply_gate_approval = _approval_runtime.apply_gate_approval
+_refresh_checkpoint_state_from_supabase = (
+    _approval_runtime.refresh_checkpoint_state_from_supabase
+)
 _sync_checkpoint_state_to_supabase = _approval_runtime.sync_checkpoint_state_to_supabase
 
 _CANONICAL_APPROVAL_GATE_BY_KEY = {
@@ -2237,42 +2507,98 @@ def _record_checkpoint_approval_revocations(
     )
 
 
-async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
-    project_dir = _assert_project(project_id)
-    state = _workspace_state()
+async def _authorize_paid_stage_spend(
+    project_dir: Path, stage: str, *, gate_name: str
+) -> None:
+    """Step approval *is* the spend approval for the next paid media stage.
 
-    def authorize_media_spend_for_gate(stage: str, *, gate_name: str) -> None:
-        """Step approval *is* the spend approval for the next paid media stage.
+    Writes a gate voucher + plan-bound authorization so auto-chained
+    workers (Stage 2 reference_build after preproduction) can re-bind
+    when the graph mutates within the approved ceiling. Wallet holds are
+    placed later when the job is spawned (economy preflight).
 
-        Writes a gate voucher + plan-bound authorization so auto-chained
-        workers (Stage 2 reference_build after preproduction) can re-bind
-        when the graph mutates within the approved ceiling. Wallet holds are
-        placed later when the job is spawned (economy preflight).
+    Both records are uploaded before this returns. They were previously
+    left for a later `sync_project_tree`, which for `frame_generation` only
+    runs after a successful prelaunch -- so a prelaunch failure stranded the
+    voucher on a pod disk that cloud-first hydration can never restore.
+    """
+    graph_path = project_dir / "graph" / "narrative_graph.v5.json"
+    from pipeline.ensemble.spend import (
+        SpendAuthorizationError,
+        authorization_database_row,
+        authorize_spend_for_gate_approval,
+        build_spend_plan,
+        finalize_spend_plan,
+        gate_approval_rel_path,
+        spend_authorization_rel_path,
+        spend_authorization_required,
+    )
+    from pipeline.graph.v5.models import NarrativeGraphV5
+
+    if not spend_authorization_required():
+        return
+
+    def _storyatom_plan(stage_name: str):
+        """Price this gate from the Story Atom graph — the thing that authored it.
+
+        The translated copy is not a reliable basis for money. On 2026-08-11 the
+        comic branch could not approve its entity gate at all: Story Atom had
+        written 2 cast, 5 locations and 3 props, the v5 copy carried none of
+        them, so the plan had no payable items and the gate 409'd. Pricing what
+        Story Atom actually authored gave the same project 13 items.
+
+        Returns ``None`` when there is no readable Story Atom graph, so the
+        caller falls back rather than treating "cannot tell" as "nothing to pay
+        for" — which would authorize a render for free.
         """
-        graph_path = project_dir / "graph" / "narrative_graph.v5.json"
-        if not graph_path.is_file():
-            return
-        from pipeline.ensemble.spend import (
-            SpendAuthorizationError,
-            authorize_spend_for_gate_approval,
-            build_spend_plan,
-            spend_authorization_required,
-        )
-        from pipeline.graph.v5.models import NarrativeGraphV5
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
 
-        if not spend_authorization_required():
-            return
-        # The timeline gate only requests clips spend when a video-render
-        # scope is active (_video_render_scope_active) and pages spend when
-        # the comic scope is active, so an empty selection here is a real
-        # conflict (no curated timeline frames / no pageable content), never
-        # the inactive-scope skip — build_spend_plan raises and we 409.
+        sa = open_story_atom_graph(project_dir)
+        if not sa.ready:
+            return None
         try:
-            # Tolerate transient cloud-first pointer fields stamped for UI
-            # readiness (storage_object_path, etc.) so gate spend checks do not
-            # hard-fail the approval ladder.
-            import json as _json
+            from pipeline.media.items import expected_items
 
+            items = expected_items(sa, stage_name)
+            if not items:
+                raise SpendAuthorizationError(
+                    f"{stage_name} cannot be priced: Story Atom has no payable items"
+                )
+            return finalize_spend_plan(
+                project_id=project_dir.name,
+                stage=stage_name,
+                authoring_hash=sa.authoring_hash(stage_name),
+                items=items,
+            )
+        except SpendAuthorizationError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - active projects must fail closed
+            logging.getLogger("SpendGate").warning(
+                "storyatom_gate_pricing_failed project=%s stage=%s",
+                project_dir.name,
+                stage_name,
+                exc_info=True,
+            )
+            raise SpendAuthorizationError(
+                f"{stage_name} cannot be priced from the Story Atom graph"
+            ) from exc
+    # The timeline gate only requests clips spend when a video-render
+    # scope is active (_video_render_scope_active) and pages spend when
+    # the comic scope is active, so an empty selection here is a real
+    # conflict (no curated timeline frames / no pageable content), never
+    # the inactive-scope skip — build_spend_plan raises and we 409.
+    try:
+        # Tolerate transient cloud-first pointer fields stamped for UI
+        # readiness (storage_object_path, etc.) so gate spend checks do not
+        # hard-fail the approval ladder.
+        import json as _json
+
+        plan = _storyatom_plan(stage)
+        if plan is None:
+            if not graph_path.is_file():
+                raise SpendAuthorizationError(
+                    f"{stage} cannot be priced: no Story Atom graph and no v5 graph"
+                )
             payload = _json.loads(graph_path.read_text(encoding="utf-8"))
             for frame in payload.get("frames") or []:
                 if isinstance(frame, dict):
@@ -2283,30 +2609,194 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             graph = NarrativeGraphV5.model_validate(payload)
             scoped = {"project_dir": project_dir} if stage in {"clips", "pages"} else {}
             plan = build_spend_plan(graph, stage, **scoped)
-            actor_id = str(current_request_user_ctx().get("id") or "").strip()
-            if not actor_id:
-                raise HTTPException(
-                    status_code=401,
-                    detail="Authentication is required to authorize media spend",
-                )
-            authorize_spend_for_gate_approval(
-                project_dir,
-                plan,
-                actor_id=actor_id,
-                gate=gate_name,
+        actor_id = str(current_request_user_ctx().get("id") or "").strip()
+        if not actor_id:
+            raise HTTPException(
+                status_code=401,
+                detail="Authentication is required to authorize media spend",
             )
-        except SpendAuthorizationError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        except (OSError, ValueError, RuntimeError) as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        record = authorize_spend_for_gate_approval(
+            project_dir,
+            plan,
+            actor_id=actor_id,
+            gate=gate_name,
+        )
+    except SpendAuthorizationError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    # Fatal on failure: approving the gate and then spawning a job whose
+    # spend record never reached Storage is the exact state that burned
+    # minutes of authoring before dying on SpendAuthorizationError.
+    for rel in (
+        gate_approval_rel_path(stage),
+        spend_authorization_rel_path(stage, plan.plan_hash),
+    ):
+        try:
+            published = await _sync_project_asset_if_needed(project_dir, rel)
+        except Exception as exc:  # noqa: BLE001 - surfaced as a retryable 503
+            published = None
+            _upload_error: Exception | None = exc
+        else:
+            _upload_error = None
+        # Check the RESULT, not just for a raised exception:
+        # sync_project_asset_if_needed logs and returns None on ANY upload
+        # failure (and when persistence is unavailable), so an exception-only
+        # guard never fired and this durability promise was not real.
+        if not published:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    f"Could not persist the spend authorization ({rel}); "
+                    "no provider call was started. Retry the approval."
+                ),
+            ) from _upload_error
+
+    # The runtime consumes the Storage copy, while finance/audit consumes this
+    # central row. Both must exist before the approval can start provider work.
+    bundle = get_persistence_bundle(supabase_http_client)
+    if bundle is not None:
+        try:
+            await bundle.client.upsert_rows(
+                "morpheuswire_media_spend_authorizations",
+                authorization_database_row(record),
+                on_conflict="project_id,stage,plan_hash",
+            )
+        except Exception as exc:
+            detail = str(exc)
+            missing_table = (
+                "PGRST205" in detail
+                or "morpheuswire_media_spend_authorizations" in detail
+                and ("schema cache" in detail or "Could not find the table" in detail)
+            )
+            if not missing_table:
+                raise HTTPException(
+                    status_code=503,
+                    detail=(
+                        "Spend authorization audit persistence failed; "
+                        "no provider call was started"
+                    ),
+                ) from exc
+
+
+async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
+    project_dir = _assert_project(project_id)
+    state = _workspace_state()
+
+    # Active projects have a real human approval ladder. Story Atom's early
+    # waves can contain facts (notably movement nodes) that a stale Studio or
+    # read model once mistook for a later stage. Fail closed before spend
+    # authorization or queue mutation if such a client asks to skip rungs.
+    # Retained projects keep the historical high-water/backfill behavior.
+    from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+    story_atom = open_story_atom_graph(project_dir)
+    if story_atom.ready:
+        if _queue_execution_enabled():
+            state = await _refresh_checkpoint_state_from_supabase(project_id, state)
+        stored_approvals = state.get("approvals")
+        missing_prior = _missing_prior_approval_keys(
+            gate,
+            dict(stored_approvals) if isinstance(stored_approvals, dict) else None,
+        )
+        if missing_prior:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "error": "approval_gate_out_of_sequence",
+                    "gate": str(gate or "").strip().lower(),
+                    "missing_approval_keys": list(missing_prior),
+                    "message": (
+                        "This project changed while the gate was open. Refresh the "
+                        "workspace and approve each review step in order."
+                    ),
+                },
+            )
+
+        # An approval timestamp proves that the operator clicked an earlier
+        # gate; it does not prove that the job started by that click has
+        # finished mutating the graph.  The old route checked timestamps only,
+        # so Script could start frame generation while script_generation was
+        # still running, and Timeline could start pages/clips while either
+        # upstream job was still rewriting the same Story Atom checkpoint.
+        # One job's terminal sync then unlinked reference plates under the
+        # other job: page 1 carried cast images and every later page did not.
+        if _queue_execution_enabled():
+            normalized_for_prerequisite = str(gate or "").strip().lower()
+            producer_keys: tuple[str, ...] = ()
+            required_fact = ""
+            if normalized_for_prerequisite in {"script", "script_review"}:
+                producer_keys = ("script_generation",)
+                required_fact = "beats_compiled"
+            elif normalized_for_prerequisite == "timeline":
+                producer_keys = ("script_generation", "frame_generation")
+                from pipeline.storyatom.adapter import storyatom_authors_pages
+
+                required_fact = (
+                    "stage4_packaged"
+                    if storyatom_authors_pages(project_dir)
+                    else "frames_rendered"
+                )
+
+            if producer_keys:
+                persistence = get_pipeline_jobs_persistence(supabase_http_client)
+                get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
+                rows: dict[str, dict[str, Any] | None] = {}
+                if get_pipeline_job is not None:
+                    for producer_key in producer_keys:
+                        rows[producer_key] = await get_pipeline_job(
+                            project_id, producer_key
+                        )
+                blockers = [
+                    {
+                        "job_key": producer_key,
+                        "status": str((rows.get(producer_key) or {}).get("status") or "missing"),
+                    }
+                    for producer_key in producer_keys
+                    if rows.get(producer_key) is not None
+                    and str((rows.get(producer_key) or {}).get("status") or "")
+                    .strip()
+                    .lower()
+                    != "complete"
+                ]
+                facts = story_atom.gate_facts()
+                if blockers or not bool(facts.get(required_fact)):
+                    raise HTTPException(
+                        status_code=409,
+                        detail={
+                            "error": "approval_gate_producer_incomplete",
+                            "gate": normalized_for_prerequisite,
+                            "required_fact": required_fact,
+                            "producer_jobs": list(producer_keys),
+                            "blockers": blockers,
+                            "message": (
+                                "The previous generation step is still running or its "
+                                "current output is incomplete. Wait for it to finish, "
+                                "refresh the workspace, then approve this review step."
+                            ),
+                        },
+                    )
+
+    async def authorize_media_spend_for_gate(stage: str, *, gate_name: str) -> None:
+        await _authorize_paid_stage_spend(project_dir, stage, gate_name=gate_name)
+
 
     # Back-compat alias used by older call sites / tests that still check for
     # a pre-existing plan-bound authorization rather than gate-step approve.
-    def require_media_spend(stage: str) -> None:
-        authorize_media_spend_for_gate(stage, gate_name=str(gate or "gate"))
+    async def require_media_spend(stage: str) -> None:
+        await authorize_media_spend_for_gate(stage, gate_name=str(gate or "gate"))
 
     def _video_render_scope_active() -> bool:
         """Legacy projects (no v5 graph) always render video via phase 6."""
+        from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        if open_story_atom_graph(project_dir).ready:
+            return bool(
+                set(active_project_scopes(read_onboarding_config(project_dir), "film"))
+                & {"film", "short_story", "trailer"}
+            )
         graph_path = project_dir / "graph" / "narrative_graph.v5.json"
         if not graph_path.is_file():
             return True
@@ -2319,8 +2809,37 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             return True
         return video_render_scope_active(graph, project_dir)
 
+    def _frame_render_scope_active() -> bool:
+        """Legacy projects (no v5 graph) always render frame images in phase 5."""
+        from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        if open_story_atom_graph(project_dir).ready:
+            return bool(
+                set(active_project_scopes(read_onboarding_config(project_dir), "film"))
+                & {"film", "short_story", "trailer", "music_video"}
+            )
+        graph_path = project_dir / "graph" / "narrative_graph.v5.json"
+        if not graph_path.is_file():
+            return True
+        from pipeline.ensemble.media_plan import frame_render_scope_active
+        from pipeline.graph.v5.models import NarrativeGraphV5
+
+        try:
+            graph = NarrativeGraphV5.model_validate_json(graph_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return True
+        return frame_render_scope_active(graph, project_dir)
+
     def _comic_render_scope_active() -> bool:
         """Legacy projects (no v5 graph) never ship the comic deliverable."""
+        from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        if open_story_atom_graph(project_dir).ready:
+            return "comic" in active_project_scopes(
+                read_onboarding_config(project_dir), "film"
+            )
         graph_path = project_dir / "graph" / "narrative_graph.v5.json"
         if not graph_path.is_file():
             return False
@@ -2337,12 +2856,12 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
     if normalized_gate == "timeline":
         renders_video = _video_render_scope_active()
         if renders_video:
-            require_media_spend("clips")
+            await require_media_spend("clips")
         # Comic-active mixes render pages inside the same phase-6 job
         # (worker_bridge --comic-pages), so the spend must be authorized
         # before the job spawns or the render 409s on missing authorization.
         if _comic_render_scope_active():
-            require_media_spend("pages")
+            await require_media_spend("pages")
         # Validate gate name explicitly (raises HTTPException on unknown gates).
         _approval_key(gate)
         approvals = _apply_gate_approval(state, gate)
@@ -2375,7 +2894,21 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             display_name="Spatial Scene Plan",
         )
     elif normalized_gate in {"script", "script_review"}:
-        require_media_spend("frames")
+        # Same inactive-scope skip the timeline gate above applies to clips and
+        # pages, and the one this gate was missing. A comic renders no frame
+        # images, so `spend._expected` returns () for the stage and
+        # build_spend_plan raises "frames plan has no payable items" -- which
+        # this route turns into a 409 and the Studio into a failed Accept, with
+        # no server-side error event to find it by. Every comic was therefore
+        # pinned at Script Approval no matter how often Accept was clicked
+        # (`Interknotted ep 1`, live 2026-08-04).
+        #
+        # PR #280 added this skip to GET /media-spend-plans/{stage}, which the
+        # Studio calls best-effort inside a try/catch -- it never unblocked the
+        # approve that actually refuses. An ACTIVE frame-rendering scope with
+        # nothing to price still 409s below.
+        if _frame_render_scope_active():
+            await require_media_spend("frames")
         approvals = _apply_gate_approval(state, gate)
         await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
         await _spawn_pipeline_phase_job(
@@ -2406,16 +2939,38 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         existing_approvals = state.get("approvals") or {}
         onboarding = load_json(PROJECT_DIR / "source_files" / "onboarding_config.json", {})
         direct_pipeline = uses_ensemble_engine(onboarding)
+        completed_script_is_current = False
+        if (
+            direct_pipeline
+            and references_gate
+            and existing_approvals.get("referencesApprovedAt")
+            and story_atom.ready
+            and bool(story_atom.gate_facts().get("beats_compiled"))
+        ):
+            completed_script_is_current = bool(
+                await _completed_queue_job_covers_dirty_state(
+                    project_id,
+                    "script_generation",
+                    target_phase=5,
+                    invalidations=load_pipeline_invalidations(project_dir),
+                )
+            )
         phase4_manifest_complete = _manifest_phase_complete(manifest, 4)
         if direct_pipeline and not phase4_manifest_complete:
-            # Direct v0.2.1 projects never write legacy manifest phase rows;
-            # references readiness lives on the graph-v5 artifact fields.
-            from web.workspace_graph_v5 import load_graph_v5 as _load_graph_v5
-            from web.workspace_progress_v5 import ensemble_references_rendered
+            from pipeline.storyatom.graph_handle import open_story_atom_graph
 
-            phase4_manifest_complete = ensemble_references_rendered(
-                _load_graph_v5(PROJECT_DIR)
-            )
+            story_atom = open_story_atom_graph(PROJECT_DIR)
+            if story_atom.ready:
+                phase4_manifest_complete = bool(
+                    story_atom.gate_facts()["references_complete"]
+                )
+            else:
+                from web.workspace_graph_v5 import load_graph_v5 as _load_graph_v5
+                from web.workspace_progress_v5 import ensemble_references_rendered
+
+                phase4_manifest_complete = ensemble_references_rendered(
+                    _load_graph_v5(PROJECT_DIR)
+                )
         # References gate: trust the manifest as the authoritative Phase 4
         # completion signal.  The previous dual-check (manifest AND artifact
         # evidence via _phase_ready_for_downstream) caused approval-gate
@@ -2449,6 +3004,14 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             approvals = _apply_gate_approval(state, gate)
             next_gate = "script" if direct_pipeline else None
             await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=next_gate)
+            if completed_script_is_current:
+                # Replaying an already-recorded References approval must not
+                # restore Story Atom to the Stage-3 checkpoint and erase the
+                # frames/pages a later step already authored.  This is a true
+                # idempotent replay: the current graph fact is present, the
+                # completed row post-dates every relevant invalidation, and no
+                # queue mutation or provider spend is needed.
+                return await _workspace_snapshot_async(project_id)
             await _spawn_pipeline_phase_job(
                 "script_generation" if direct_pipeline else "frame_generation",
                 5,
@@ -2459,7 +3022,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                 ),
             )
         elif pre_asset_gate or not phase4_manifest_complete:
-            require_media_spend("references")
+            await require_media_spend("references")
             approvals = dict(existing_approvals)
             timestamp = datetime.now(timezone.utc).isoformat()
             for implied_key in _implied_approval_keys("pre_assets"):
@@ -2489,15 +3052,62 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             )
     elif normalized_gate == "video":
         manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
-        readiness_error = _sidecar_pipeline_gates.video_approval_readiness_error(
-            manifest,
-            dict(state.get("approvals") or {}),
-            phase_complete=_phase_complete,
-        )
-        if readiness_error:
-            raise HTTPException(status_code=409, detail=readiness_error)
+        onboarding = load_json(PROJECT_DIR / "source_files" / "onboarding_config.json", {})
+        if uses_ensemble_engine(onboarding):
+            # Direct v0.2.1 projects never write legacy manifest phase rows, so
+            # the manifest-based readiness check below is false forever and this
+            # gate 409'd every time -- the status ladder would park the project
+            # at `video_review` (derived from graph-v5 facts) while approval was
+            # structurally impossible. Grade the gate on the same graph facts the
+            # ladder used to open it. Mirrors the phase-4 branch above.
+            approvals_now = dict(state.get("approvals") or {})
+            if not approvals_now.get("timelineApprovedAt"):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Timeline approval is required before video approval",
+                )
+            from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+            story_atom = open_story_atom_graph(PROJECT_DIR)
+            if story_atom.ready:
+                from pipeline.project_runtime_config import project_scopes_from_config
+
+                facts = story_atom.gate_facts()
+                scopes = set(project_scopes_from_config(onboarding))
+                deliverable_ready = (
+                    not bool(scopes & {"film", "short_story", "trailer"})
+                    or bool(facts["clips_complete"])
+                ) and ("comic" not in scopes or bool(facts["pages_rendered"]))
+            else:
+                from web.workspace_graph_v5 import load_graph_v5 as _load_graph_v5
+                from web.workspace_progress_v5 import ensemble_deliverable_rendered
+
+                deliverable_ready = ensemble_deliverable_rendered(
+                    _load_graph_v5(PROJECT_DIR), onboarding
+                )
+            if not deliverable_ready:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Video approval is not ready because rendered clip evidence is incomplete",
+                )
+        else:
+            readiness_error = _sidecar_pipeline_gates.video_approval_readiness_error(
+                manifest,
+                dict(state.get("approvals") or {}),
+                phase_complete=_phase_complete,
+            )
+            if readiness_error:
+                raise HTTPException(status_code=409, detail=readiness_error)
         approvals = _apply_gate_approval(state, gate)
         await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
+        # The video gate's spec continuation is export. Enqueue it in the
+        # approval request itself so progress does not depend on a later
+        # workspace GET happening to run the catch-up router.
+        await _spawn_pipeline_phase_job(
+            "export",
+            7,
+            **_pipeline_spawn_kwargs("export", 7),
+        )
     else:
         _approval_key(gate)
 
@@ -2580,6 +3190,7 @@ async def _spawn_pipeline_phase_job(
     skeleton_only: bool = False,
     force_phase6_regeneration: bool = False,
 ) -> dict[str, Any]:
+    requested_job_name = job_name
     phases = [int(phase_numbers)] if isinstance(phase_numbers, int) else [int(phase) for phase in phase_numbers]
     target_phase = max(phases)
     started_at = datetime.now(timezone.utc)
@@ -2603,12 +3214,20 @@ async def _spawn_pipeline_phase_job(
         # references readiness lives on the graph-v5 artifact fields.
         onboarding_config = load_json(project_dir / "source_files" / "onboarding_config.json", {})
         if uses_ensemble_engine(onboarding_config):
-            from web.workspace_graph_v5 import load_graph_v5 as _load_graph_v5
-            from web.workspace_progress_v5 import ensemble_references_rendered
+            from pipeline.storyatom.graph_handle import open_story_atom_graph
 
-            references_downstream_ready = ensemble_references_rendered(
-                _load_graph_v5(project_dir)
-            )
+            story_atom = open_story_atom_graph(project_dir)
+            if story_atom.ready:
+                references_downstream_ready = bool(
+                    story_atom.gate_facts()["references_complete"]
+                )
+            else:
+                from web.workspace_graph_v5 import load_graph_v5 as _load_graph_v5
+                from web.workspace_progress_v5 import ensemble_references_rendered
+
+                references_downstream_ready = ensemble_references_rendered(
+                    _load_graph_v5(project_dir)
+                )
     if target_phase == 5 and not references_downstream_ready:
         log(
             "Pipeline",
@@ -2637,6 +3256,110 @@ async def _spawn_pipeline_phase_job(
     _owner_user_id = _owner_ctx.get("id") or None
     _owner_email = _owner_ctx.get("email") or None
 
+    # Queue-state guards run BEFORE the quota and credit gates below, and they
+    # have to stay there.
+    #
+    # `economy_preflight_gate` debits the wallet and writes a `held` row, and
+    # that hold only becomes settleable once its id is stored on a job payload.
+    # So every short-circuit BETWEEN the hold and that write strands the
+    # credits: nothing sweeps `held` rows by age, and settlement is driven
+    # purely by id, so they never come back. Re-triggering a job that was
+    # already queued was enough to lose a hold — which is how `interknotted`
+    # accumulated 16 holds worth 226 credits (see web/routes/workers.py).
+    # Answering "already queued", "stopping" and "dead-lettered" up here means
+    # no hold is ever placed for a spawn that was never going to create a job.
+    _queue_persistence: Any = None
+    _existing_persisted: dict[str, Any] | None = None
+    _existing_payload: dict[str, Any] = {}
+    if _queue_execution_enabled():
+        _queue_persistence = get_pipeline_jobs_persistence(supabase_http_client)
+        if _queue_persistence is None:
+            raise RuntimeError("Supabase persistence is required for queue execution mode.")
+
+        _existing_rows = await _active_queue_jobs(project_id)
+        if _existing_rows is None:
+            # `_active_queue_jobs` answers None on a Supabase read error.
+            # Iterating it raised TypeError -> 500, and previously did so with
+            # the hold already placed. Refuse cleanly instead: not knowing the
+            # queue state is not the same as knowing it is empty.
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "error": "queue_state_unavailable",
+                    "job_key": job_name,
+                    "project_id": project_id,
+                    "message": "Cannot read the job queue right now. Retry shortly.",
+                },
+            )
+
+        _existing_active = next(
+            (row for row in _existing_rows if str(row.get("job_key") or "") == job_name),
+            None,
+        )
+        if _existing_active is not None:
+            return {
+                "id": str(_existing_active.get("job_key") or job_name),
+                "name": display_name or _default_job_name(job_name, target_phase),
+                "status": str(_existing_active.get("status") or "queued"),
+                "progress": int(_existing_active.get("progress") or 0),
+                "message": str(_existing_active.get("message") or ""),
+                "phaseNumbers": phases,
+                "activePhase": int(_existing_active.get("active_phase") or 0),
+                "targetPhase": int(_existing_active.get("target_phase") or target_phase),
+                "startedAt": str(
+                    _existing_active.get("started_at")
+                    or _existing_active.get("created_at")
+                    or started_at.isoformat()
+                ),
+            }
+
+        _get_pipeline_job = getattr(_queue_persistence, "get_pipeline_job", None)
+        _existing_persisted = (
+            await _get_pipeline_job(project_id, job_name)
+            if _get_pipeline_job is not None
+            else None
+        )
+        _existing_payload = (
+            _existing_persisted.get("payload")
+            if isinstance(_existing_persisted, dict)
+            and isinstance(_existing_persisted.get("payload"), dict)
+            else {}
+        )
+        if _existing_persisted is not None:
+            _existing_status = str(_existing_persisted.get("status") or "").strip().lower()
+            if _existing_status == "cancel_requested":
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "error": "job_cancel_in_progress",
+                        "job_key": job_name,
+                        "project_id": project_id,
+                        "status": _existing_status,
+                        "message": (
+                            f"Worker '{job_name}' is stopping. Wait for the cancel to "
+                            f"finalize, then retry. If it stays stuck, POST "
+                            f"/api/projects/{project_id}/workers/{job_name}/clear-failure."
+                        ),
+                    },
+                )
+            if _existing_payload.get("dead_lettered"):
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "error": "job_dead_lettered",
+                        "job_key": job_name,
+                        "project_id": project_id,
+                        "message": (
+                            f"Worker '{job_name}' is dead-lettered. "
+                            f"POST /api/projects/{project_id}/workers/{job_name}/clear-failure "
+                            "to clear the failure before re-queuing."
+                        ),
+                        "failure_cause": str(_existing_payload.get("failure_cause") or ""),
+                        "attempt_count": int(_existing_payload.get("attempt_count") or 0),
+                        "dead_lettered_at": str(_existing_payload.get("dead_lettered_at") or ""),
+                    },
+                )
+
     # Admin Console quota gate: refuse to spawn a phase job if the owning
     # team is already over its monthly jobs / tokens / cost ceiling. The
     # guard returns allowed=True for un-teamed projects, disabled Supabase
@@ -2651,6 +3374,22 @@ async def _spawn_pipeline_phase_job(
             expected_additional_jobs=1,
         )
         if not decision.allowed:
+            # Evented for the same reason as the wallet block below: catch-up
+            # absorbs this 402 so it cannot break /workers, which leaves the
+            # events feed as the only place the stall is explained.
+            log_event(
+                logging.getLogger("TierGuard"),
+                logging.ERROR,
+                "pipeline_job_blocked_team_quota",
+                project_id=project_id,
+                job_key=job_name,
+                target_phase=target_phase,
+                reason=decision.reason,
+                message=(
+                    f"{display_name or _default_job_name(job_name, target_phase)} is blocked: "
+                    f"the team quota is exhausted ({decision.reason})."
+                ),
+            )
             raise HTTPException(
                 status_code=402,
                 detail={
@@ -2665,36 +3404,228 @@ async def _spawn_pipeline_phase_job(
         log("TierGuard", f"quota_check_failed: {_tg_exc}", project_id=project_id)
 
     # Economy credit gate: estimate cost, check wallet, place hold.
+    # Legacy v5-only authoring (atom_outline/script_generation/sa_takeover) is
+    # unbilled so Story Atom can populate a real graph. Media jobs still pay.
     _economy_hold_id: str | None = None
     try:
-        from core.economy import (
-            economy_preflight_gate,
-            estimate_base_cost_for_phases,
-            min_hold_credits_for_phases,
+        from pipeline.storyatom.legacy_v5 import is_legacy_takeover_job
+        _legacy_takeover = is_legacy_takeover_job(project_dir, job_name)
+    except Exception:
+        _legacy_takeover = False
+    if _legacy_takeover:
+        log_event(
+            logging.getLogger('EconomyGate'),
+            logging.INFO,
+            'legacy_takeover_unbilled',
+            project_id=project_id,
+            job_key=job_name,
+            target_phase=target_phase,
         )
-
-        if _owner_user_id:
-            _econ_result = await economy_preflight_gate(
-                _owner_user_id,
-                f"{project_id}:{job_name}",
-                estimated_base_cost_usd=estimate_base_cost_for_phases(phases),
-                project_profile=None,
-                min_hold_credits=min_hold_credits_for_phases(phases),
+    if not _legacy_takeover:
+        try:
+            from core.economy import (
+                economy_preflight_gate,
+                job_preflight_cost_for_phases,
             )
-            if not _econ_result.allowed:
-                raise HTTPException(
-                    status_code=402,
-                    detail={
-                        "error": "insufficient_credits",
-                        "reason": _econ_result.reason,
-                        "economy": _econ_result.as_dict(),
-                    },
+            from pipeline.ensemble.spend import SpendAuthorizationError, job_spend_ceiling_usd
+            from pipeline.graph.v5.models import NarrativeGraphV5
+
+            if _owner_user_id:
+                _phase_estimate, _min_hold_credits = job_preflight_cost_for_phases(
+                    job_name, phases
                 )
-            _economy_hold_id = _econ_result.hold_id
-    except HTTPException:
-        raise
-    except Exception as _econ_exc:  # pragma: no cover - best-effort
-        log("EconomyGate", f"preflight_check_failed: {_econ_exc}", project_id=project_id)
+                _media_estimate = 0.0
+                _graph_path = project_dir / "graph" / "narrative_graph.v5.json"
+                _priced_from_storyatom = False
+                _storyatom_active = False
+                if job_name in {"reference_build", "frame_generation", "video_generation"}:
+                    # Price the job's ceiling off Story Atom, which authored the
+                    # work. The v5 fallback below stays until v5 is deleted, but it
+                    # is not a sound basis for money: on 2026-08-11 a comic whose
+                    # Story Atom graph held 2 cast, 5 locations and 3 props had an
+                    # empty v5 copy, so `job_spend_ceiling_usd` raised and the job
+                    # could not be spawned at all — "Cannot price the complete
+                    # reference_build plan: references plan has no payable items".
+                    try:
+                        from pipeline.media.items import job_ceiling_usd
+                        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+                        _sa = open_story_atom_graph(project_dir)
+                        if _sa.ready:
+                            _storyatom_active = True
+                            _ceiling = job_ceiling_usd(_sa, project_dir, job_name)
+                            if _ceiling is None:
+                                raise SpendAuthorizationError(
+                                    f"{job_name} has no payable Story Atom items"
+                                )
+                            _media_estimate = _ceiling
+                            _priced_from_storyatom = True
+                    except SpendAuthorizationError as exc:
+                        raise HTTPException(
+                            status_code=409,
+                            detail=f"Cannot price the complete {job_name} plan: {exc}",
+                        ) from exc
+                    except Exception as exc:  # noqa: BLE001 - active projects fail closed
+                        logging.getLogger("SpendGate").warning(
+                            "storyatom_job_ceiling_failed project=%s job=%s",
+                            project_id,
+                            job_name,
+                            exc_info=True,
+                        )
+                        if _storyatom_active:
+                            raise HTTPException(
+                                status_code=409,
+                                detail=f"Cannot price the complete {job_name} plan from Story Atom",
+                            ) from exc
+                if not _priced_from_storyatom and not _storyatom_active and _graph_path.is_file() and job_name in {
+                    "reference_build",
+                    "frame_generation",
+                    "video_generation",
+                }:
+                    try:
+                        _graph_payload = json.loads(_graph_path.read_text(encoding="utf-8"))
+                        for _frame in _graph_payload.get("frames") or []:
+                            if isinstance(_frame, dict):
+                                for _key in (
+                                    "storage_object_path",
+                                    "storage_bucket",
+                                    "video_storage_object_path",
+                                    "video_storage_bucket",
+                                ):
+                                    _frame.pop(_key, None)
+                        _spend_graph = NarrativeGraphV5.model_validate(_graph_payload)
+                        _media_estimate = job_spend_ceiling_usd(
+                            _spend_graph,
+                            job_name,
+                            project_dir=project_dir,
+                        )
+                    except SpendAuthorizationError as exc:
+                        raise HTTPException(
+                            status_code=409,
+                            detail=f"Cannot price the complete {job_name} plan: {exc}",
+                        ) from exc
+                    except (OSError, ValueError) as exc:
+                        raise HTTPException(
+                            status_code=409,
+                            detail=f"Cannot read the complete {job_name} spend plan",
+                        ) from exc
+                _job_ceiling = max(_phase_estimate, _media_estimate)
+                _econ_result = await economy_preflight_gate(
+                    _owner_user_id,
+                    f"{project_id}:{job_name}",
+                    estimated_base_cost_usd=_job_ceiling,
+                    project_profile=None,
+                    min_hold_credits=_min_hold_credits,
+                )
+                if not _econ_result.allowed:
+                    _econ_detail = _econ_result.as_dict()
+                    _econ_reason = str(_econ_result.reason or "").strip()
+                    # Only a balance refusal is a credits problem. The preflight also
+                    # denies with `hold_failed`, a persistence fault -- telling that
+                    # user to top up sends them to buy credits they already have.
+                    _is_credits = _econ_reason == "insufficient_credits"
+                    if _is_credits:
+                        # Shortfall against what the gate ACTUALLY requires -- the
+                        # buffered, floored hold -- not the raw estimate. Quoting the
+                        # estimate told a blocked user to top up less than the gate
+                        # demands, so their next attempt blocked again at the step.
+                        _required = int(
+                            _econ_detail.get("required_hold_credits")
+                            or _econ_detail.get("estimated_cost_credits")
+                            or 0
+                        )
+                        _short_credits = max(
+                            0, _required - int(_econ_detail.get("balance_credits") or 0)
+                        )
+                        _error_key = "insufficient_credits"
+                        _event_name = "pipeline_job_blocked_insufficient_credits"
+                        _message = (
+                            f"{display_name or _default_job_name(job_name, target_phase)} needs "
+                            f"{_required} credits but the wallet holds "
+                            f"{_econ_detail.get('balance_credits')}. "
+                            f"Top up {_short_credits} more to continue."
+                        )
+                    else:
+                        _required = 0
+                        _short_credits = 0
+                        _error_key = "economy_preflight_blocked"
+                        _event_name = "pipeline_job_blocked_economy_preflight"
+                        _message = (
+                            f"{display_name or _default_job_name(job_name, target_phase)} could not "
+                            f"start: the credit preflight failed ({_econ_reason or 'unknown'}). "
+                            "This is not a balance problem; retry shortly."
+                        )
+                    # Persist the block BEFORE raising. The 402 below only reaches a
+                    # user when a request is waiting on it; the automatic catch-up
+                    # path (`_ensure_pipeline_catchup`) has no caller, and no job row
+                    # is created either way -- so without this the project just stops
+                    # advancing with nothing in the workers panel to explain why.
+                    # ERROR so core.logging persists it to morpheuswire_pipeline_events,
+                    # which the Studio already reads through /api/projects/{id}/events.
+                    log_event(
+                        logging.getLogger("EconomyGate"),
+                        logging.ERROR,
+                        _event_name,
+                        project_id=project_id,
+                        job_key=requested_job_name,
+                        effective_job_key=job_name,
+                        target_phase=target_phase,
+                        reason=_econ_reason,
+                        balance_credits=int(_econ_detail.get("balance_credits") or 0),
+                        estimated_cost_credits=int(_econ_detail.get("estimated_cost_credits") or 0),
+                        required_hold_credits=_required,
+                        short_credits=_short_credits,
+                        message=_message,
+                    )
+                    raise HTTPException(
+                        status_code=402,
+                        detail={
+                            "error": _error_key,
+                            "reason": _econ_result.reason,
+                            "shortCredits": _short_credits,
+                            "economy": _econ_detail,
+                        },
+                    )
+                _economy_hold_id = _econ_result.hold_id
+        except HTTPException:
+            raise
+        except Exception as _econ_exc:
+            # NOT best-effort. This gate is the only thing that debits the wallet:
+            # `settle_job` is driven entirely by the hold id on the job payload, so
+            # falling through here queues paid work with `economy_hold_id: None`,
+            # and the worker's settlement block skips it. A wallet read that raises
+            # (RLS denial or schema drift after a migration, neither of which is
+            # retried) therefore rendered every job free of charge, for any balance
+            # including zero, leaving one non-persisted log line behind.
+            #
+            # Refuse instead, and persist the refusal at ERROR so it reaches
+            # morpheuswire_pipeline_events and the Studio, the way every other
+            # block on this path does.
+            log_event(
+                logging.getLogger("EconomyGate"),
+                logging.ERROR,
+                "pipeline_job_blocked_economy_preflight_error",
+                project_id=project_id,
+                job_key=requested_job_name,
+                effective_job_key=job_name,
+                target_phase=target_phase,
+                error=f"{type(_econ_exc).__name__}: {_econ_exc}"[:300],
+                message=(
+                    f"{display_name or _default_job_name(job_name, target_phase)} could not start: "
+                    "the credit preflight could not be completed. No work was charged or queued."
+                ),
+            )
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "error": "economy_preflight_unavailable",
+                    "job_key": job_name,
+                    "project_id": project_id,
+                    "message": (
+                        "Cannot verify credits right now, so nothing was started. Retry shortly."
+                    ),
+                },
+            ) from _econ_exc
 
     if _queue_execution_enabled():
         persistence = get_pipeline_jobs_persistence(supabase_http_client)
@@ -2744,6 +3675,35 @@ async def _spawn_pipeline_phase_job(
             else {}
         )
         if existing_persisted is not None:
+            existing_status = str(existing_persisted.get("status") or "").strip().lower()
+            # Never queue over a cancel the owning worker has not yet observed.
+            # This write sets status='queued' + cancel_requested=False, so it
+            # silently retracts the user's Stop: the worker's next poll reads a
+            # row it no longer owns, aborts via the ownership-lost path without
+            # finalizing, and the freshly queued row is claimed and run from the
+            # top. To the user, Stop restarted the phase.
+            #
+            # The catch-up scheduler no longer reaches here for a paused job,
+            # but /retry, the internal generation routes and any future caller
+            # share this function, so the invariant belongs at the write.
+            # Recovery for a genuinely wedged cancel (worker died mid-drain) is
+            # /clear-failure, which applies the same worker-liveness test the
+            # worker-side sweeper does.
+            if existing_status == "cancel_requested":
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "error": "job_cancel_in_progress",
+                        "job_key": job_name,
+                        "project_id": project_id,
+                        "status": existing_status,
+                        "message": (
+                            f"Worker '{job_name}' is stopping. Wait for the cancel to "
+                            f"finalize, then retry. If it stays stuck, POST "
+                            f"/api/projects/{project_id}/workers/{job_name}/clear-failure."
+                        ),
+                    },
+                )
             if existing_payload.get("dead_lettered"):
                 raise HTTPException(
                     status_code=409,
@@ -2833,6 +3793,7 @@ async def _spawn_pipeline_phase_job(
                     "worker_origin": _resolve_worker_origin(),
                     "dispatch_revision": _service_build_revision(),
                     "economy_hold_id": _economy_hold_id,
+                    "legacy_takeover": bool(_legacy_takeover),
                 },
                 worker_name="",
                 owner_user_id=_owner_user_id,
@@ -2918,6 +3879,7 @@ async def _spawn_pipeline_phase_job(
                             "worker_origin": _resolve_worker_origin(),
                             "dispatch_revision": _service_build_revision(),
                             "economy_hold_id": _economy_hold_id,
+                    "legacy_takeover": bool(_legacy_takeover),
                         },
                         worker_name="",
                         owner_user_id=_owner_user_id,
@@ -2928,12 +3890,13 @@ async def _spawn_pipeline_phase_job(
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:  # noqa: bare-except-ok
+                    prelaunch_detail = _sidecar_pipeline_jobs.prelaunch_failure_detail(exc)
                     await persistence.update_pipeline_job(
                         project_id=project_id,
                         job_key=job_name,
                         status="error",
                         progress=100,
-                        message=f"Prelaunch failed for {job['name']}: {exc}",
+                        message=f"Prelaunch failed for {job['name']}: {prelaunch_detail}",
                         active_phase=int(job.get("activePhase") or active_phase),
                         target_phase=target_phase,
                         cancel_requested=False,
@@ -2945,10 +3908,11 @@ async def _spawn_pipeline_phase_job(
                             "forcePhase6Regeneration": force_phase6_regeneration,
                             "prelaunchPending": False,
                             "prelaunch_pending": False,
-                            "prelaunchError": str(exc),
+                            "prelaunchError": prelaunch_detail,
                             "worker_origin": _resolve_worker_origin(),
                             "dispatch_revision": _service_build_revision(),
                             "economy_hold_id": _economy_hold_id,
+                    "legacy_takeover": bool(_legacy_takeover),
                         },
                         worker_name="",
                         owner_user_id=_owner_user_id,
@@ -3006,6 +3970,7 @@ async def _spawn_pipeline_phase_job(
                     "worker_origin": _resolve_worker_origin(),
                     "dispatch_revision": _service_build_revision(),
                     "economy_hold_id": _economy_hold_id,
+                    "legacy_takeover": bool(_legacy_takeover),
                 },
                 worker_name="",
                 attempt_count=0,
@@ -3288,7 +4253,7 @@ async def _spawn_pipeline_phase_job(
 app.include_router(
     create_workspace_router(
         WorkspaceRouteDependencies(
-            ensure_pipeline_catchup=_ensure_pipeline_catchup,
+            ensure_pipeline_catchup=_ensure_pipeline_catchup_bounded,
             workspace_snapshot=_workspace_snapshot_async,
         )
     )
@@ -3305,6 +4270,7 @@ app.include_router(
             current_actor_id=lambda: str(current_request_user_ctx().get("id") or ""),
             get_persistence_bundle=get_persistence_bundle,
             get_http_client=lambda: http_client,
+            sync_project_asset_if_needed=_sync_project_asset_if_needed,
         )
     )
 )
@@ -3375,6 +4341,7 @@ app.include_router(
             log_exception=log_exception_with_context,
             read_source_document_text=_read_source_document_text,
             project_file_url=_project_file_url,
+            spawn_pipeline_job=_spawn_pipeline_phase_job,
         )
     )
 )
@@ -3514,7 +4481,7 @@ app.include_router(
     create_output_router(
         OutputRouteDependencies(
             assert_project=_assert_project,
-            workspace_snapshot=_workspace_snapshot,
+            workspace_snapshot=_output_workspace_snapshot_async,
         )
     )
 )
@@ -3560,7 +4527,7 @@ app.include_router(
     create_worker_router(
         WorkerRouteDependencies(
             assert_project=_assert_project,
-            ensure_pipeline_catchup=_ensure_pipeline_catchup,
+            ensure_pipeline_catchup=_ensure_pipeline_catchup_bounded,
             project_workers_payload=_project_workers_payload_async,
             get_pipeline_events_persistence=lambda: get_pipeline_events_persistence(supabase_http_client),
             get_pipeline_jobs_persistence=lambda: get_pipeline_jobs_persistence(supabase_http_client),
@@ -3581,6 +4548,9 @@ app.include_router(
             failed_queue_job=_failed_queue_job,
             spawn_pipeline_phase_job=_spawn_pipeline_phase_job,
             pipeline_spawn_kwargs=_pipeline_spawn_kwargs,
+            authorize_paid_stage_spend=lambda project_dir, stage: _authorize_paid_stage_spend(
+                project_dir, stage, gate_name="retry"
+            ),
         )
     )
 )

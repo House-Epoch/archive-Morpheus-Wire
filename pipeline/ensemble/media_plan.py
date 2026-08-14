@@ -14,9 +14,16 @@ from pipeline.media_style import resolve_media_style_prefix
 from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
 
 
-# Scopes whose deliverable requires rendering video clips. Comic pages reuse
-# already-rendered beat frames, so comic never joins this set.
-VIDEO_RENDER_SCOPES = frozenset({"film", "music_video", "trailer"})
+# Scopes whose deliverable requires rendering video clips. A comic's
+# deliverable is the printed page, so comic never joins this set.
+VIDEO_RENDER_SCOPES = frozenset({"film", "short_story", "music_video", "trailer"})
+
+# Scopes that render individual frame images. A comic draws each page in one
+# call from the page's authored panel prose (Story Atom's `pages` phase
+# replaced beats and frames for that scope), so rendering the panels
+# separately would pay for images nothing consumes — the page is the render
+# unit, not a composite of them.
+FRAME_RENDER_SCOPES = frozenset({"film", "short_story", "music_video", "trailer"})
 
 
 def video_render_scope_active(
@@ -35,6 +42,21 @@ def video_render_scope_active(
     config = read_onboarding_config(Path(project_dir)) if project_dir is not None else {}
     scopes = active_project_scopes(config, graph.project.scope)
     return bool(VIDEO_RENDER_SCOPES & set(scopes))
+
+
+def frame_render_scope_active(
+    graph: NarrativeGraphV5,
+    project_dir: Path | str | None = None,
+) -> bool:
+    """Whether the active scope mix renders individual frame images.
+
+    False only for a comic-only mix, whose pages are drawn whole. A mix that
+    also ships film or a trailer still renders frames for those lanes, and the
+    comic pages simply gain the panel artwork as extra references.
+    """
+    config = read_onboarding_config(Path(project_dir)) if project_dir is not None else {}
+    scopes = active_project_scopes(config, graph.project.scope)
+    return bool(FRAME_RENDER_SCOPES & set(scopes))
 
 
 def comic_render_scope_active(
@@ -75,6 +97,10 @@ class ClipRenderPlan:
     prompt: str
     duration_seconds: float
     native_audio: bool = True
+    # First-class VideoClipNode id when planned via pack_frames_into_clips.
+    clip_id: str = ""
+    # Dialogue lines already placed in timed windows (optional; empty → beat script).
+    dialogue_text: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,10 +252,22 @@ def _clip_prompt(graph: NarrativeGraphV5, beat_id: str, frame_ids: list[str]) ->
                 + [item.entity_id for item in beat.cast_states]
             )
         )
+    # Everyone who speaks in this beat, in the order the frames show them. The
+    # frames carry the line-to-shot binding a beat rollup cannot, so a two-hander
+    # names the character who opens the exchange first; the rollup follows as the
+    # mop-up for any line no frame claimed. The words themselves are NOT put in
+    # this prompt — the handler prefixes `dialogue_text` ahead of the motion
+    # prompt and slims a DIALOGUE section back out of it, so naming the lines
+    # here would ship every one of them twice.
+    speaker_ids = [
+        dialogue_id
+        for frame_id in frame_ids
+        for dialogue_id in (frames[frame_id].dialogue_ids if frame_id in frames else [])
+    ] + list(beat.dialogue_ids)
     speakers = list(
         dict.fromkeys(
             cast_names.get(dialogue[item_id].speaker_id, dialogue[item_id].speaker_id)
-            for item_id in beat.dialogue_ids
+            for item_id in speaker_ids
             if item_id in dialogue and dialogue[item_id].speaker_id
         )
     )
@@ -438,11 +476,13 @@ def scoped_render_plan(
 
 __all__ = [
     "ClipRenderPlan",
+    "FRAME_RENDER_SCOPES",
     "Phase5Plan",
     "VIDEO_RENDER_SCOPES",
     "build_phase5_plan",
     "comic_page_render_set",
     "comic_render_scope_active",
+    "frame_render_scope_active",
     "narrative_beat_order",
     "page_panel_frame_ids",
     "scoped_render_plan",

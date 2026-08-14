@@ -690,6 +690,13 @@ def _provider_reported_cost_usd(response: Any) -> float | None:
         nested = response.get(key) if isinstance(response, dict) else getattr(response, key, None)
         if nested is not None:
             containers.append(nested)
+    # xAI's authoritative per-request field is denominated in USD ticks:
+    # 10,000,000,000 ticks = $1.00. Prefer it over generic cost fields because
+    # it already includes discounts, cached tokens, and server-side tools.
+    for container in containers:
+        ticks = _numeric_field(container, "cost_in_usd_ticks")
+        if ticks is not None:
+            return round(ticks / 10_000_000_000.0, 10)
     for container in containers:
         for key in (
             "charged_amount_usd",
@@ -702,6 +709,19 @@ def _provider_reported_cost_usd(response: Any) -> float | None:
             value = _numeric_field(container, key)
             if value is not None:
                 return round(value, 6)
+    return None
+
+
+def _provider_cost_ticks(response: Any) -> int | None:
+    containers = [response]
+    for key in ("usage", "billing", "cost_details"):
+        nested = response.get(key) if isinstance(response, dict) else getattr(response, key, None)
+        if nested is not None:
+            containers.append(nested)
+    for container in containers:
+        ticks = _numeric_field(container, "cost_in_usd_ticks")
+        if ticks is not None:
+            return int(ticks)
     return None
 
 
@@ -742,11 +762,13 @@ def _completed_usage_metadata(
     completed["model"] = str(response_model or model)
     completed["response_id"] = str(response_id or "")
     reported_cost = _provider_reported_cost_usd(response)
+    provider_ticks = _provider_cost_ticks(response)
     estimated = 0.0
     if estimate_token_cost is not None:
         estimated = estimate_token_cost(provider=provider, model=model, **usage)
     completed["estimated_cost_usd"] = float(estimated)
     completed["provider_reported_cost_usd"] = reported_cost
+    completed["provider_cost_ticks"] = provider_ticks
     completed["cost_source"] = (
         "provider_reported" if reported_cost is not None else "rate_card_estimate"
     )

@@ -212,10 +212,31 @@ class CostTracker:
         if extract_usage_from_response is None:
             return
         usage = extract_usage_from_response(response)
-        if not any(usage.values()):
-            return
         project_id, team_id, user_id, tier = resolve_attribution(context)
         metadata_out = dict(metadata or {})
+        provider_reported_cost_usd = metadata_out.get("provider_reported_cost_usd")
+        provider_cost_ticks = metadata_out.get("provider_cost_ticks")
+        if provider_key := str(provider or "xai").strip().lower():
+            usage_container = (
+                response.get("usage")
+                if isinstance(response, dict)
+                else getattr(response, "usage", None)
+            )
+            raw_ticks = (
+                usage_container.get("cost_in_usd_ticks")
+                if isinstance(usage_container, dict)
+                else getattr(usage_container, "cost_in_usd_ticks", None)
+            )
+            if provider_cost_ticks is None and raw_ticks is not None:
+                try:
+                    provider_cost_ticks = max(0, int(raw_ticks))
+                    provider_reported_cost_usd = (
+                        provider_cost_ticks / 10_000_000_000.0
+                    )
+                except (TypeError, ValueError):
+                    provider_cost_ticks = None
+        if not any(usage.values()) and provider_reported_cost_usd is None:
+            return
         if tier:
             metadata_out.setdefault("tier", tier)
         provider_key = str(provider or "xai").strip().lower() or "xai"
@@ -234,6 +255,8 @@ class CostTracker:
                 prompt_cache_key=cache_key or None,
                 tier=tier,
                 metadata=metadata_out or None,
+                provider_reported_cost_usd=provider_reported_cost_usd,
+                provider_cost_ticks=provider_cost_ticks,
                 **usage,
             )
         except Exception as exc:  # noqa: BLE001

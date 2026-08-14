@@ -136,3 +136,88 @@ def test_manifest_only_phase_one_projects_render_outline_cards(tmp_path):
     ]
     assert scene["end"] == "The archive lock opens."
     assert scene["dialogueExcerpt"] == {"speaker": "cast_nova", "text": "This lock remembers me."}
+
+
+def test_comic_script_lists_panels_in_page_order(tmp_path):
+    """Script tab analog of beats-in-scenes: Page 1's panels, then Page 2's."""
+    import json
+
+    sandbox = tmp_path / "story_atom" / "sw_test" / "graph"
+    sandbox.mkdir(parents=True)
+    (sandbox / "project_graph.json").write_text(
+        json.dumps(
+            {
+                "schema": "storyatom.graph/v1.5",
+                "nodes": [
+                    {"cid": "page_0001", "fields": {"number": 1}},
+                    {"cid": "page_0002", "fields": {"number": 2}},
+                    {
+                        "cid": "panel_page_0001_0002",
+                        "fields": {
+                            "page_id": "page_0001",
+                            "delivery_order": 2,
+                            "description": "second panel on page one",
+                            "edges": [{"to": "page_0001", "type": "belongs_to"}],
+                        },
+                    },
+                    {
+                        "cid": "dlg_0001",
+                        "fields": {
+                            "line": "I told you the High Forest throws the best parties!",
+                            "speaker": "cast_kirya",
+                            "delivery": "shouted over the music",
+                        },
+                    },
+                    {
+                        "cid": "cast_kirya",
+                        "fields": {"name": "Kirya"},
+                    },
+                    {
+                        "cid": "panel_page_0001_0001",
+                        "fields": {
+                            "page_id": "page_0001",
+                            "delivery_order": 1,
+                            "description": "first panel on page one",
+                            "dialogue": [{"id": "dlg_0001", "lettering": "balloon"}],
+                            "edges": [{"to": "page_0001", "type": "belongs_to"}],
+                        },
+                    },
+                    {
+                        "cid": "panel_page_0002_0001",
+                        "fields": {
+                            "page_id": "page_0002",
+                            "delivery_order": 1,
+                            "description": "first panel on page two",
+                            "edges": [{"to": "page_0002", "type": "belongs_to"}],
+                        },
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    items = workspace_outline._comic_panel_outline_items(tmp_path)
+    assert [item["name"] for item in items] == [
+        "Page 1 · Panel 1",
+        "Page 1 · Panel 2",
+        "Page 2 · Panel 1",
+    ]
+    assert items[0]["isPanel"] is True
+    assert items[0]["description"] == "first panel on page one"
+    assert items[0]["sceneId"] == "page_0001"
+    assert items[0]["hasDialogue"] is True
+    assert items[0]["dialogueLines"][0]["line"] == (
+        "I told you the High Forest throws the best parties!"
+    )
+    assert items[0]["dialogueLines"][0]["speaker"] == "Kirya"
+    assert items[1]["hasDialogue"] is False
+    assert items[1]["dialogueLines"] == []
+
+    sections = workspace_outline._attach_comic_panel_beats(
+        [{"title": "Beats", "kind": "beats", "items": []}],
+        tmp_path,
+    )
+    beats = next(section for section in sections if section["kind"] == "beats")
+    assert beats["title"] == "Panels"
+    assert len(beats["items"]) == 3

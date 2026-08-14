@@ -19,6 +19,19 @@ interface ErrorBoundaryState {
  * server-side telemetry sink so the failure is queryable in the
  * `screenwire_pipeline_events` table.
  */
+/**
+ * A failed `React.lazy` dynamic import (stale chunk 404 after a rolling
+ * deploy) rejects permanently in the module cache — "Try again" re-renders
+ * the same rejected import and can never succeed. Detect it so the UI can
+ * steer the user to the only fix: a reload that picks up the new bundle.
+ */
+function isStaleChunkError(error: Error): boolean {
+  const message = `${error.name} ${error.message}`;
+  return /ChunkLoadError|Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(
+    message,
+  );
+}
+
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   state: ErrorBoundaryState = { error: null, errorInfo: null };
 
@@ -52,6 +65,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     if (!this.state.error) {
       return this.props.children;
     }
+    const staleChunk = isStaleChunkError(this.state.error);
     return (
       <div
         role="alert"
@@ -68,12 +82,14 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       >
         <div style={{ maxWidth: '560px', width: '100%' }}>
           <h1 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '8px' }}>
-            Morpheus Wire hit an unexpected error.
+            {staleChunk
+              ? 'A new version of Morpheus Wire is available.'
+              : 'Morpheus Wire hit an unexpected error.'}
           </h1>
           <p style={{ fontSize: '14px', opacity: 0.8, marginBottom: '16px' }}>
-            The studio has been kept alive so you can recover. Try reloading
-            the page; if the error keeps happening, the message below will
-            help us diagnose the cause.
+            {staleChunk
+              ? 'The studio was updated while this tab was open, so part of the app could not load. Reload the page to pick up the new version.'
+              : 'The studio has been kept alive so you can recover. Try reloading the page; if the error keeps happening, the message below will help us diagnose the cause.'}
           </p>
           <pre
             style={{
@@ -105,20 +121,22 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             >
               Reload page
             </button>
-            <button
-              type="button"
-              onClick={this.handleReset}
-              style={{
-                padding: '8px 16px',
-                borderRadius: '6px',
-                border: '1px solid rgba(255, 255, 255, 0.12)',
-                background: 'transparent',
-                color: 'inherit',
-                cursor: 'pointer',
-              }}
-            >
-              Try again
-            </button>
+            {!staleChunk && (
+              <button
+                type="button"
+                onClick={this.handleReset}
+                style={{
+                  padding: '8px 16px',
+                  borderRadius: '6px',
+                  border: '1px solid rgba(255, 255, 255, 0.12)',
+                  background: 'transparent',
+                  color: 'inherit',
+                  cursor: 'pointer',
+                }}
+              >
+                Try again
+              </button>
+            )}
           </div>
         </div>
       </div>

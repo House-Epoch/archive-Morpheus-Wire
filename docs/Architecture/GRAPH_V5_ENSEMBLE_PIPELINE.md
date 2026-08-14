@@ -1,10 +1,14 @@
-# Graph-v5 Named-Agent Pipeline
+# Graph-v5 Named-Agent Compatibility Pipeline
 
-This is the implementation guide for the active `ensemble_v0_2_1` execution
-engine. The controlling product document is `docs/morpheus_wire_v0.2.1.md`.
+This is the implementation guide for the retained `ensemble_v0_2_1`
+compatibility engine. Active projects with a Story Atom graph package do not
+enter this runtime and do not translate to or depend on
+`graph/narrative_graph.v5.json`; they use `pipeline/storyatom/` plus CID-keyed
+Morpheus production state. The controlling product document is
+`docs/morpheus_wire_v0.2.1.md`.
 The retired `ensemble_v3_1` marker remains accepted as a migration alias.
 Historical maps and prior architecture drafts are context only; where they
-conflict with this guide or v0.2.1, the active graph-v5 contract wins.
+conflict with this guide or v0.2.1, the current product contract wins.
 
 ## Runtime entrypoints
 
@@ -41,12 +45,16 @@ new ensemble writes must not depend on them.
 | 2 | Spatial per location | compile BUILD, persist LocationConstruct/SpatialWorld, plan nine location views | Entity, References |
 | 3 | **Default:** Story Atom beats/frames → graph-v5 translate (acts start degraded; Spatial Act repair when native path available). **Opt-in ensemble:** one Beat call per scene + A statements | state forward-fill/flicker check; compile ACTS with at most three Beat repairs | Script |
 | 4 | none | six collision-aware camera roles, annotations, ActFrame hashes, ordered beat slots | Timeline |
-| 5 | trailer/comic/film scope plan | seven-reference priority and per-frame R2V fallback | Video after render |
+| 5 | trailer/comic/film/short-story scope plan | seven-reference priority and per-frame R2V fallback | Video after render |
 
 Story Atom is selected by onboarding `storyEngine` (default `storyatom`) or
 `MORPHEUSWIRE_STORY_ENGINE`. The adapter lives in `pipeline/storyatom/` and never
 imports `vendors/`. Successful Story Atom stage 3 harvests
 `reports/<project-slug>_wiki.pdf`.
+
+Onboarding scope `short_story` maps to Story Atom `short-film`; it retains the
+normal video render/export lane while using Story Atom's concentrated
+short-form authoring contract. `film` continues to map to `feature-length`.
 
 Under the ensemble author, Story is the sole author of `evt_*` nodes. Scenes
 reference those IDs. Beat is the timeline atom and maps 1:1 to a compiled act.

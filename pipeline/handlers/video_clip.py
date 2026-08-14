@@ -1,8 +1,8 @@
 """
 Video Clip Handler — Generate video clips from composed frames.
 
-Model: xai/grok-imagine-r2v (via Replicate API).
-Resolution: 720p | Duration: suggested_duration clamped to 1-10 seconds.
+Model: grok-imagine-video-1.5 on xAI's own API, reference-to-video mode.
+Resolution: 480p | Duration: suggested_duration clamped to 1-10 seconds.
 Prompt: dialogue text prefixed before the motion/action prompt.
 Audio: Grok natively generates synchronised dialogue + ambient audio.
 Output: video/clips/{frame_id}.mp4
@@ -13,23 +13,40 @@ Output: video/clips/{frame_id}.mp4
 @AI_WARN: Grok R2V supports 1-10s. Stage 2 authors suggested_duration
     as the direct video duration for the frame's rise/resolve action.
     The prompt MUST start with dialogue text for lip-sync.
+@AI_WARN: There is no Replicate fallback here, deliberately. All video goes
+    through xAI's API so clips cannot silently render on a second SKU at a
+    second price. If you add one back, the cost path must move with it —
+    see video_model_provider and pipeline/ensemble/spend._model_provider.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from contextlib import suppress
 from pathlib import Path
+from typing import Any
 
 from PIL import Image
 
+from pipeline.llm.xai_client import XAI_BASE_URL
 from pipeline.whisper_check import quote_dialogue_for_video_request
 from pipeline.video_api_audit import file_metadata, write_video_api_input_audit
 
 from media.paths import frame_video_path, video_input_frame_path
 
-from .base import BaseHandler, REPLICATE_API_BASE, _replicate_cost_shape, classify_replicate_error
+from .base import (
+    BaseHandler,
+    POLL_BACKOFF_FACTOR,
+    POLL_INITIAL_INTERVAL_S,
+    POLL_MAX_ATTEMPTS,
+    POLL_MAX_INTERVAL_S,
+    POLL_TRANSIENT_ERROR_RETRIES,
+    _replicate_cost_shape,
+    _tail_text,
+    _trace_fields,
+)
 from .models import (
     MODEL_ROUTES,
     VideoClipInput,
@@ -54,7 +71,52 @@ MAX_DURATION_S = 10
 VIDEO_INPUT_MAX_WIDTH = 1280
 VIDEO_INPUT_MAX_HEIGHT = 720
 VIDEO_INPUT_QUALITY = 82
+# docs.x.ai, reference-to-video: "A maximum of 7 reference images can be
+# provided per request." The same 7 Replicate's proxy of the model accepts —
+# this limit is the model's, not either API's, so one pack serves both.
 R2V_REFERENCE_IMAGE_LIMIT = 7
+
+# xAI's async video contract (docs.x.ai → Model Capabilities → Video →
+# Generation + Reference-to-Video, read 2026-08-05):
+#   POST /v1/videos/generations -> {"request_id": ...}
+#   GET  /v1/videos/{request_id} -> {"status": ..., "video": {"url": ...}}
+XAI_VIDEO_GENERATIONS_PATH = "/videos/generations"
+# Documented tiers are 1080p / 720p / 480p, and reference-to-video is capped
+# at 720p. 480p is the API's own default and xAI's stated "faster processing"
+# tier. It is NOT a saving: the model bills one flat $0.080/sec at every
+# resolution, so this trades pixels for turnaround, nothing else.
+XAI_VIDEO_RESOLUTION = "480p"
+# Documented statuses: pending / done / expired / failed. Only `done` yields a
+# video; `expired` and `failed` are terminal misses. Anything else — including
+# a status xAI adds later — means keep polling, because treating an unknown
+# status as terminal would abandon clips that are still rendering and still
+# billing. `cancelled` is not in the docs and is listed defensively.
+XAI_VIDEO_TERMINAL_FAILURE_STATUSES = frozenset({"expired", "failed", "cancelled", "canceled"})
+
+
+def _xai_error_text(body: dict[str, Any]) -> str:
+    """Flatten xAI's documented failure object into one line.
+
+    A failed poll returns ``{"error": {"code": ..., "message": ...}}``, not a
+    string — `code` is the part worth reading (`invalid_argument` means fix
+    the request, `service_unavailable` means retry), so it must not be lost to
+    a bare str() of the dict.
+    """
+    error = body.get("error")
+    if isinstance(error, dict):
+        code = str(error.get("code") or "").strip()
+        message = str(error.get("message") or "").strip()
+        return " ".join(part for part in (f"[{code}]" if code else "", message) if part)
+    return _tail_text(error or body.get("message") or "")
+
+
+class XAIVideoError(RuntimeError):
+    """A native xAI video request that cannot produce a clip.
+
+    Raised rather than returned so the fallback path catches one exception
+    type regardless of whether the submit POST, the polling loop, or the
+    terminal status is what went wrong.
+    """
 
 # Sections of the assembled motion prompt that are already rendered into
 # prompt_sheet_video.png and uploaded as a reference image — sending them
@@ -269,17 +331,206 @@ class VideoClipHandler(BaseHandler):
 
         return prepared
 
+    # ── Native xAI video (reference-to-video) ──────────────────
+
+    @staticmethod
+    def xai_video_payload(
+        *,
+        model: str,
+        prompt: str,
+        reference_uris: list[str],
+        duration: int,
+    ) -> dict[str, Any]:
+        """The native request body for one reference-to-video clip.
+
+        Deliberately the *reference* mode and not image-to-video: docs.x.ai
+        states only one mode may be active per request and that it is chosen
+        by which parameters are present, so sending `image_url` alongside
+        these would silently select the other mode. Reference mode is what
+        this lane wants — it lets the composed frame steer the clip "without
+        locking the first frame", which is how a beat can open on movement
+        already in progress rather than on a held still.
+
+        `reference_images` takes objects, not bare strings: the SDK's
+        `reference_image_urls=[...]` is a convenience that maps onto this.
+        Each entry may be an https URL, a base64 data URI, or a Files API id
+        — `upload_to_replicate` yields the data-URI form, which is why this
+        lane needs no file host of its own.
+        """
+        return {
+            "model": model,
+            "prompt": prompt,
+            "reference_images": [{"url": uri} for uri in reference_uris],
+            "duration": duration,
+            "aspect_ratio": "16:9",
+            "resolution": XAI_VIDEO_RESOLUTION,
+        }
+
+    async def _xai_video_submit(
+        self,
+        payload: dict[str, Any],
+        extra_headers: dict[str, str],
+    ) -> dict[str, Any]:
+        url = f"{XAI_BASE_URL}{XAI_VIDEO_GENERATIONS_PATH}"
+        headers = self._xai_headers(extra_headers)
+        try:
+            from observability.api_call_logger import record_api_call_async
+        except Exception:  # noqa: BLE001 - observability is optional
+            response = await self.client.post(url, json=payload, headers=headers)
+        else:
+            async with record_api_call_async(
+                provider="xai",
+                api_name="videos.generations",
+                method="POST",
+                endpoint=XAI_VIDEO_GENERATIONS_PATH,
+                request_payload=payload,
+                metadata={
+                    "model": payload.get("model"),
+                    "handler": self.handler_name,
+                    "prompt_text": payload.get("prompt"),
+                    **_trace_fields(extra_headers),
+                },
+            ) as api_call:
+                response = await self.client.post(url, json=payload, headers=headers)
+                try:
+                    body: Any = response.json()
+                except Exception:  # noqa: BLE001 - non-JSON error bodies
+                    body = {"text": _tail_text(response.text)}
+                api_call.set_response(body, status_code=response.status_code)
+        if response.status_code >= 400:
+            raise XAIVideoError(
+                f"xAI video submit failed with HTTP {response.status_code}: "
+                f"{_tail_text(response.text)}"
+            )
+        try:
+            submitted = response.json()
+        except Exception as exc:  # noqa: BLE001
+            raise XAIVideoError(
+                f"xAI video submit returned non-JSON: {_tail_text(response.text)}"
+            ) from exc
+        return submitted if isinstance(submitted, dict) else {}
+
+    async def _xai_video_poll(
+        self,
+        request_id: str,
+        *,
+        extra_headers: dict[str, str],
+    ) -> dict[str, Any]:
+        """Poll one native video job to `done`, or raise.
+
+        Bounded the same way the Replicate path is (`POLL_MAX_ATTEMPTS` with
+        the shared backoff), and tolerant of the same transient GET failures:
+        abandoning a job on one 5xx is what previously let upstream retries
+        start a second render while the first kept going — and billing.
+        """
+        url = f"{XAI_BASE_URL}/videos/{request_id}"
+        headers = {"Authorization": f"Bearer {self.xai_key}"}
+        interval = float(POLL_INITIAL_INTERVAL_S)
+        consecutive_failures = 0
+        last_status = ""
+
+        for attempt in range(1, POLL_MAX_ATTEMPTS + 1):
+            await asyncio.sleep(interval)
+            try:
+                response = await self.client.get(url, headers=headers)
+                response.raise_for_status()
+                body = response.json()
+            except Exception as exc:  # noqa: BLE001 - transient poll failures
+                consecutive_failures += 1
+                if consecutive_failures > POLL_TRANSIENT_ERROR_RETRIES:
+                    raise XAIVideoError(
+                        f"xAI video poll failed {consecutive_failures} consecutive "
+                        f"times for request {request_id}: {type(exc).__name__}: {exc}"
+                    ) from exc
+                interval = min(interval * POLL_BACKOFF_FACTOR, POLL_MAX_INTERVAL_S)
+                continue
+
+            consecutive_failures = 0
+            if not isinstance(body, dict):
+                body = {}
+            last_status = str(body.get("status") or "").strip().lower()
+            if last_status == "done":
+                body.setdefault("request_id", request_id)
+                return body
+            if last_status in XAI_VIDEO_TERMINAL_FAILURE_STATUSES:
+                raise XAIVideoError(
+                    f"xAI video request {request_id} ended as '{last_status}': "
+                    f"{_xai_error_text(body)}"
+                )
+            logger.debug(
+                "xai_video_poll request=%s attempt=%s status=%s",
+                request_id,
+                attempt,
+                last_status or "unknown",
+            )
+            interval = min(interval * POLL_BACKOFF_FACTOR, POLL_MAX_INTERVAL_S)
+
+        raise XAIVideoError(
+            f"xAI video request {request_id} still '{last_status or 'unknown'}' after "
+            f"{POLL_MAX_ATTEMPTS} polls"
+        )
+
+    async def _xai_video_generate(
+        self,
+        *,
+        model: str,
+        prompt: str,
+        reference_uris: list[str],
+        duration: int,
+        extra_headers: dict[str, str],
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Run one native clip end to end. Returns (payload, completed body)."""
+        if not self.xai_key:
+            raise XAIVideoError(
+                "XAI_API_KEY is required for native xAI video generation"
+            )
+        payload = self.xai_video_payload(
+            model=model,
+            prompt=prompt,
+            reference_uris=reference_uris,
+            duration=duration,
+        )
+        submitted = await self._xai_video_submit(payload, extra_headers)
+        request_id = str(
+            submitted.get("request_id") or submitted.get("id") or ""
+        ).strip()
+        if not request_id:
+            raise XAIVideoError(
+                f"xAI video submit returned no request_id: {_tail_text(submitted)}"
+            )
+        completed = await self._xai_video_poll(request_id, extra_headers=extra_headers)
+        return payload, completed
+
+    @staticmethod
+    def xai_video_url(completed: dict[str, Any]) -> str:
+        """The clip URL from a completed native response, or ""."""
+        video = completed.get("video") if isinstance(completed, dict) else None
+        if isinstance(video, dict):
+            url = video.get("url")
+            if isinstance(url, str) and url.strip():
+                return url.strip()
+        url = completed.get("url") if isinstance(completed, dict) else None
+        return url.strip() if isinstance(url, str) and url.strip() else ""
+
     async def generate(self, inp: VideoClipInput) -> VideoClipOutput:
         t0 = time.monotonic()
         route = MODEL_ROUTES[self.handler_name]
-        model = route.primary  # Replicate fallback
+        model = route.primary
 
         # Build output path
         output_path = inp.output_dir / frame_video_path(inp.frame_id)
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
-        # Clamp duration to safe range
-        duration = max(MIN_DURATION_S, min(MAX_DURATION_S, inp.suggested_duration))
+        # Request duration: caller plans clip length (VideoClipNode /
+        # continuous pack). Clamp to Grok Imagine 1.5 legal range only —
+        # do not substitute a different default when a positive plan is set.
+        try:
+            planned = int(inp.suggested_duration)
+        except (TypeError, ValueError):
+            planned = 5
+        if planned <= 0:
+            planned = 5
+        duration = max(MIN_DURATION_S, min(MAX_DURATION_S, planned))
 
         # Validate frame image exists
         if not inp.frame_image_path.exists():
@@ -397,63 +648,70 @@ class VideoClipHandler(BaseHandler):
                 with suppress(OSError):
                     scratch.unlink()
 
-        pred_input: dict = {
-            "prompt": full_prompt,
-            "reference_images": reference_uris,
-            "duration": duration,
-            "resolution": "720p",
-            "aspect_ratio": "16:9",
-        }
+        pred_input = self.xai_video_payload(
+            model=model,
+            prompt=full_prompt,
+            reference_uris=reference_uris,
+            duration=duration,
+        )
         request_headers = self._build_request_headers(
             run_id=inp.run_id or "",
             phase=inp.phase,
             frame_id=inp.frame_id,
         )
-        audit_path = write_video_api_input_audit(
-            inp.output_dir,
-            event="replicate_r2v_prediction_input",
-            run_id=inp.run_id or "",
-            phase=inp.phase,
-            frame_id=inp.frame_id,
-            model=model,
-            payload={
-                "handler": "video_clip",
-                "api": "replicate.predictions.create",
-                "endpoint": f"{REPLICATE_API_BASE}/models/{model}/predictions",
-                "model": model,
-                "headers": self._replicate_headers(request_headers),
-                "json_body": {"input": pred_input},
-                "input": pred_input,
-                "request_components": {
-                    "dialogue_text": inp.dialogue_text or "",
-                    "motion_prompt": inp.motion_prompt or "",
-                    "slim_motion_prompt": _slim_motion_prompt(
-                        inp.motion_prompt or "",
-                        drop_dialogue=bool(inp.dialogue_text and inp.dialogue_text.strip()),
-                    ),
-                    "prompt_sheet_video_text": prompt_sheet_video_text or "",
-                    "original_prompt_sheet_video_text": inp.prompt_sheet_video_text or "",
-                    "prompt_parts": prompt_parts,
-                    "full_prompt": full_prompt,
-                    "duration_requested": inp.suggested_duration,
-                    "duration_normalized": duration,
+
+        _request_components = {
+            "dialogue_text": inp.dialogue_text or "",
+            "motion_prompt": inp.motion_prompt or "",
+            "slim_motion_prompt": _slim_motion_prompt(
+                inp.motion_prompt or "",
+                drop_dialogue=bool(inp.dialogue_text and inp.dialogue_text.strip()),
+            ),
+            "prompt_sheet_video_text": prompt_sheet_video_text or "",
+            "original_prompt_sheet_video_text": inp.prompt_sheet_video_text or "",
+            "prompt_parts": prompt_parts,
+            "full_prompt": full_prompt,
+            "duration_requested": inp.suggested_duration,
+            "duration_normalized": duration,
+        }
+        _audit_files = {
+            "frame_image_path": file_metadata(inp.frame_image_path),
+            "prepared_frame_path": prepared_frame_metadata,
+            "reference_source_paths": [file_metadata(path) for path in inp.reference_images],
+            "reference_payload_paths": reference_path_metadata,
+        }
+        _reference_counts = {
+            "requested": len(inp.reference_images),
+            "conditioning": len(conditioning_refs),
+            "sent_to_provider": len(reference_uris),
+            "prompt_sheet_included": bool(prompt_sheet_path),
+        }
+
+        def _write_audit() -> None:
+            """Record the request exactly as xAI will receive it."""
+            written = write_video_api_input_audit(
+                inp.output_dir,
+                event="xai_r2v_request_input",
+                run_id=inp.run_id or "",
+                phase=inp.phase,
+                frame_id=inp.frame_id,
+                model=model,
+                payload={
+                    "handler": "video_clip",
+                    "api": "xai.videos.generations",
+                    "endpoint": f"{XAI_BASE_URL}{XAI_VIDEO_GENERATIONS_PATH}",
+                    "model": model,
+                    "provider": "xai",
+                    "headers": self._xai_headers(request_headers),
+                    "json_body": pred_input,
+                    "input": pred_input,
+                    "request_components": _request_components,
+                    "files": _audit_files,
+                    "reference_counts": _reference_counts,
                 },
-                "files": {
-                    "frame_image_path": file_metadata(inp.frame_image_path),
-                    "prepared_frame_path": prepared_frame_metadata,
-                    "reference_source_paths": [file_metadata(path) for path in inp.reference_images],
-                    "reference_payload_paths": reference_path_metadata,
-                },
-                "reference_counts": {
-                    "requested": len(inp.reference_images),
-                    "conditioning": len(conditioning_refs),
-                    "sent_to_replicate": len(reference_uris),
-                    "prompt_sheet_included": bool(prompt_sheet_path),
-                },
-            },
-        )
-        if audit_path:
-            logger.info("Video API input audit wrote %s", audit_path)
+            )
+            if written:
+                logger.info("Video API input audit wrote %s", written)
 
         # Generation ledger for the admin Debug View — the ordered reference
         # slots exactly as sent: composed frame first, conditioning refs in
@@ -479,58 +737,69 @@ class VideoClipHandler(BaseHandler):
                 "source": "video/ref_packs/" + inp.frame_id + "/prompt_sheet_video.png",
             })
 
+        _write_audit()
+
+        # One path, by direction: every clip is a native xAI grok-1.5
+        # reference-to-video call. There is no second provider to fall through
+        # to, so an outage fails this clip and says so rather than quietly
+        # rendering on a different SKU at a different price.
         try:
             with generation_ledger(
                 input_assets=ledger_assets,
                 prompt_text=full_prompt,
                 output_asset_path=str(output_path.relative_to(inp.output_dir)),
             ):
-                prediction = await self._replicate_predict(
-                    model,
-                    pred_input,
+                pred_input, completed = await self._xai_video_generate(
+                    model=model,
+                    prompt=full_prompt,
+                    reference_uris=reference_uris,
+                    duration=duration,
                     extra_headers=request_headers,
                 )
-                prediction = await self._resolve_prediction(
-                    prediction,
-                    extra_headers=request_headers,
-                )
-        except Exception as exc:
+                output_url = self.xai_video_url(completed)
+        except Exception as exc:  # noqa: BLE001 - reported, not raised
+            logger.warning(
+                "video_clip_failed frame=%s model=%s: %s", inp.frame_id, model, exc
+            )
             return VideoClipOutput(
                 success=False,
                 frame_id=inp.frame_id,
                 model_used=model,
-                error=str(exc),
+                error=f"{type(exc).__name__}: {exc}",
                 duration=duration,
                 elapsed_s=time.monotonic() - t0,
             )
 
-        if prediction.get("status") != "succeeded":
-            error_msg = prediction.get("error", "Video generation failed")
+        if not output_url:
             return VideoClipOutput(
                 success=False,
                 frame_id=inp.frame_id,
                 model_used=model,
-                error=error_msg,
-                error_detail=classify_replicate_error(error_msg),
+                error=f"xAI video completed with no video URL: {_tail_text(completed)}",
                 duration=duration,
                 elapsed_s=time.monotonic() - t0,
             )
 
-        multiplier, kind = _replicate_cost_shape(model, pred_input)
+        # Price the clip the provider actually returned, not the one requested:
+        # the completed response is the nearest thing to a per-job invoice this
+        # SKU offers, and a truncated clip bills short (xAI's own docs show a
+        # 10s request answered with "duration": 8).
+        multiplier, kind = _replicate_cost_shape(model, pred_input, completed)
         self._track_replicate_cost(
             model=model,
-            prediction=prediction,
+            prediction=completed,
             extra_headers=request_headers,
             per_call_multiplier=multiplier,
             request_kind=kind,
             billing_input=pred_input,
+            provider="xai",
             generation_metadata={
                 "asset_kind": "video_clip",
                 "generation_stage": "base",
                 "frame_id": inp.frame_id,
                 "output_asset_path": str(output_path.relative_to(inp.output_dir)),
                 "duration_seconds": duration,
-                "resolution": "720P",
+                "resolution": XAI_VIDEO_RESOLUTION.upper(),
                 "dialogue_chars": len(inp.dialogue_text or ""),
                 "motion_prompt_chars": len(inp.motion_prompt or ""),
                 "prompt_sheet_video_chars": len(inp.prompt_sheet_video_text or ""),
@@ -541,22 +810,12 @@ class VideoClipHandler(BaseHandler):
             },
         )
 
-        output_url = self.extract_output_url(prediction)
-        if not output_url:
-            return VideoClipOutput(
-                success=False,
-                frame_id=inp.frame_id,
-                model_used=model,
-                error="No output URL in prediction response",
-                duration=duration,
-                elapsed_s=time.monotonic() - t0,
-            )
-
         await self.download_output(output_url, output_path)
         logger.info(
-            "Video clip generated for frame %s — %ds at 720p via %s",
+            "Video clip generated for frame %s — %ds at %s via %s (xai)",
             inp.frame_id,
             duration,
+            XAI_VIDEO_RESOLUTION,
             model,
         )
 
@@ -566,7 +825,7 @@ class VideoClipHandler(BaseHandler):
             video_path=output_path,
             model_used=model,
             duration=duration,
-            resolution="720p",
+            resolution=XAI_VIDEO_RESOLUTION,
             elapsed_s=time.monotonic() - t0,
         )
 

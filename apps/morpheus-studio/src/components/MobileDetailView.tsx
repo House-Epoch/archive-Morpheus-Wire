@@ -8,11 +8,13 @@ import { OutlineReview } from './OutlineReview';
 import { OutputTab } from './OutputTab';
 import { ShotListView } from './ShotListView';
 import {
-  PROJECT_TABS,
   isReferenceUploadCheckpoint,
-  isTabUnlocked,
+  isTabInteractive,
+  projectTabsForScopes,
   REFERENCE_UPLOAD_TAB_IDS,
 } from '../lib/projectTabs';
+import { projectDisplayName } from '../lib/projectDisplay';
+import { dialogueEntriesForComicPage } from '../lib/dialogueDisplay';
 
 type TabPopCtx = {
   skeletonPlan: {
@@ -26,6 +28,7 @@ type TabPopCtx = {
   props: Array<unknown>;
   storyboardFrames: Array<{ imageUrl?: string | null; thumbnailUrl?: string | null }>;
   timelineFrames: Array<{ imageUrl?: string | null; videoUrl?: string | null }>;
+  comicPages: Array<{ imageUrl?: string | null }>;
   finalExport: string | null | undefined;
 };
 
@@ -35,6 +38,7 @@ function isMobileTabPopulated(tabId: TabType, ctx: TabPopCtx): boolean {
       return true;
     }
     case 'script':
+    case 'cut':
       return Boolean((ctx.scriptText ?? '').trim()) ||
         Boolean(ctx.skeletonPlan?.outlineSections?.some((section) =>
           section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
@@ -51,6 +55,9 @@ function isMobileTabPopulated(tabId: TabType, ctx: TabPopCtx): boolean {
       return ctx.storyboardFrames.length > 0;
     case 'video':
       return Boolean(ctx.finalExport) || ctx.timelineFrames.some((f) => f.videoUrl);
+    case 'pages':
+      // Same rule as the desktop strip: a page counts once it has been drawn.
+      return ctx.comicPages.some((page) => Boolean(page.imageUrl));
     case 'output':
       return (
         Boolean(ctx.finalExport) ||
@@ -61,8 +68,6 @@ function isMobileTabPopulated(tabId: TabType, ctx: TabPopCtx): boolean {
       return true;
   }
 }
-
-const tabs = PROJECT_TABS;
 
 interface FocusTarget {
   type: string;
@@ -276,6 +281,7 @@ export function MobileDetailView() {
     scriptText,
     dialogueBlocks,
     timelineFrames,
+    comicPages,
     reports,
     currentProject,
     setMobileView,
@@ -288,9 +294,26 @@ export function MobileDetailView() {
   // green-highlight the Cast / Locations / Props tabs and surface a compact
   // "Upload references (optional)" nudge.
   const referenceUploadWindow = isReferenceUploadCheckpoint(currentProject?.status);
-  const visibleActiveTab = isTabUnlocked(activeTabState, currentProject?.status)
-    ? activeTabState
-    : 'outline';
+  // Scope-shaped, like the desktop strip. This was the module-level film
+  // default, so it could not have followed the scope even in principle: a
+  // comic got Frames and Video on mobile and no way to reach its pages.
+  const tabs = projectTabsForScopes(currentProject?.projectScopes);
+  const activeTabPopulated = isMobileTabPopulated(activeTabState, {
+    skeletonPlan,
+    scriptText,
+    cast: entities.filter((e) => e.type === 'cast' || e.type === 'cast_variant'),
+    locations: entities.filter((e) => e.type === 'location'),
+    props: entities.filter((e) => e.type === 'prop'),
+    storyboardFrames,
+    timelineFrames,
+    comicPages,
+    finalExport: reports?.finalExport ?? null,
+  });
+  const visibleActiveTab =
+    isTabInteractive(activeTabState, currentProject?.status, activeTabPopulated)
+    && tabs.some((tab) => tab.id === activeTabState)
+      ? activeTabState
+      : 'outline';
   // See LeftPanel.tsx — cast panel includes per-state-tag variant rows.
   const cast = entities.filter(
     (e): e is Entity & { type: 'cast' | 'cast_variant' } =>
@@ -373,7 +396,8 @@ export function MobileDetailView() {
           </div>
         );
 
-      case 'script': {
+      case 'script':
+      case 'cut': {
         const hasShotListFrames = Boolean(skeletonPlan?.outlineSections?.some((section) =>
           section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
         ));
@@ -422,7 +446,43 @@ export function MobileDetailView() {
           </div>
         );
 
-      case 'video':
+      case 'video': {
+        const playable = timelineFrames.filter((frame) => Boolean(frame.videoUrl));
+        const preview = playable[0] ?? null;
+        const previewUrl = preview?.videoUrl || reports.finalExport || null;
+        if (previewUrl) {
+          return (
+            <div
+              data-testid="mobile-video-preview"
+              style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}
+            >
+              <video
+                src={previewUrl}
+                poster={preview?.thumbnailUrl || preview?.imageUrl || undefined}
+                controls
+                playsInline
+                preload="metadata"
+                aria-label={
+                  preview
+                    ? `Rendered timeline clip ${preview.sequence}`
+                    : 'Rendered final film'
+                }
+                style={{
+                  width: '100%',
+                  aspectRatio: '16/9',
+                  objectFit: 'contain',
+                  background: '#000',
+                  borderRadius: '10px',
+                }}
+              />
+              <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+                {preview
+                  ? `${playable.length} rendered timeline clip${playable.length === 1 ? '' : 's'}`
+                  : 'Final film'}
+              </div>
+            </div>
+          );
+        }
         return (
           <div
             style={{
@@ -437,6 +497,81 @@ export function MobileDetailView() {
             The film preview appears here once timeline clips are rendered.
           </div>
         );
+      }
+
+      case 'pages': {
+        // Lettering lives on the panels. Show every dlg_ edged to this
+        // page's panel_s, not a page-level rollup.
+        if (!comicPages.length) {
+          return (
+            <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-secondary)' }}>
+              <p>Comic pages appear here once the page layout is written.</p>
+            </div>
+          );
+        }
+        return (
+          <div
+            style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
+            data-testid="mobile-comic-pages-grid"
+          >
+            {comicPages.map((page, index) => {
+              const lines = dialogueEntriesForComicPage(
+                page,
+                dialogueBlocks,
+                storyboardFrames,
+                timelineFrames,
+              );
+              return (
+                <div
+                  key={page.id}
+                  data-testid={`comic-page-lettering-${page.id}`}
+                  style={{
+                    borderRadius: '10px',
+                    overflow: 'hidden',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  {page.imageUrl ? (
+                    <div style={{ aspectRatio: '3/4' }}>
+                      <OverflowMediaImage
+                        src={page.thumbnailUrl || page.imageUrl}
+                        alt={`Comic page ${page.number}`}
+                        eager={index < MOBILE_CARD_PRELOAD_LIMIT}
+                      />
+                    </div>
+                  ) : null}
+                  <div style={{ padding: '10px 12px' }}>
+                    <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                      Page {page.number} · {page.frameIds.length} panel
+                      {page.frameIds.length === 1 ? '' : 's'}
+                    </span>
+                    <ol
+                      data-testid={`comic-page-dialogue-${page.id}`}
+                      style={{ margin: '8px 0 0', padding: 0, listStyle: 'none' }}
+                    >
+                      {lines.length === 0 ? (
+                        <li style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                          No lettered lines on these panels.
+                        </li>
+                      ) : (
+                        lines.map((line) => (
+                          <li key={`${line.panelId}-${line.dialogueId}`} style={{ marginTop: '8px' }}>
+                            <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+                              P{line.panelIndex}
+                              {line.character ? ` · ${line.character}` : ''}
+                            </div>
+                            <p style={{ margin: '2px 0 0', fontSize: '13px' }}>{line.text}</p>
+                          </li>
+                        ))
+                      )}
+                    </ol>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        );
+      }
 
       case 'output':
         return <OutputTab />;
@@ -451,60 +586,30 @@ export function MobileDetailView() {
   };
 
   return (
-    <div
-      data-testid="mobile-detail-view"
-      style={{
-      display: 'flex',
-      flexDirection: 'column',
-      height: '100%',
-      background: 'var(--bg-primary)',
-    }}
-    >
-      {/* Header */}
-      <div style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        padding: '12px 16px',
-        borderBottom: '1px solid var(--border-subtle)',
-        background: 'var(--bg-secondary)',
-      }}>
-        <button 
+    <div className="mobile-view" data-testid="mobile-detail-view">
+      {/* Header. The title was a hard-coded "Production", which named
+          nothing; the project's own name is what tells you where you are.
+          The 60px spacer that used to fake-centre it is gone with it. */}
+      <header className="mobile-view-header">
+        <h2 className="mobile-view-title">
+          {currentProject ? projectDisplayName(currentProject) : 'Your project'}
+        </h2>
+        <button
+          type="button"
+          className="mobile-view-switch"
           data-testid="mobile-detail-open-chat"
           onClick={() => setMobileView('chat')}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            background: 'none',
-            border: 'none',
-            color: 'var(--text-primary)',
-            fontSize: '14px',
-            padding: '8px',
-          }}
         >
-          <MessageSquare size={20} />
+          <MessageSquare size={16} />
           <span>Chat</span>
         </button>
-        
-        <span style={{ fontSize: '16px', fontWeight: 600 }}>Production</span>
-        
-        <div style={{ width: '60px' }} />
-      </div>
+      </header>
 
       {/* Tabs */}
-      <div style={{
-        display: 'flex',
-        gap: '4px',
-        padding: '12px 16px',
-        borderBottom: '1px solid var(--border-subtle)',
-        overflowX: 'auto',
-        scrollbarWidth: 'none',
-      }}>
+      <div className="mobile-tab-strip">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = visibleActiveTab === tab.id;
-          const unlocked = isTabUnlocked(tab.id, currentProject?.status);
           // Mute tabs whose phase hasn't produced anything yet — same
           // logic as the desktop LeftPanel, naturally guiding the user
           // forward instead of into empty surfaces.
@@ -516,8 +621,10 @@ export function MobileDetailView() {
             props,
             storyboardFrames,
             timelineFrames,
+            comicPages,
             finalExport: reports?.finalExport ?? null,
           });
+          const unlocked = isTabInteractive(tab.id, currentProject?.status, populated);
           const isReferenceUploadTarget =
             referenceUploadWindow && REFERENCE_UPLOAD_TAB_IDS.has(tab.id) && populated;
           return (
@@ -528,42 +635,20 @@ export function MobileDetailView() {
               }}
               disabled={!unlocked}
               aria-disabled={!unlocked}
+              aria-current={isActive ? 'page' : undefined}
               data-populated={populated ? 'true' : 'false'}
+              className={[
+                'mobile-tab',
+                isActive ? 'is-active' : '',
+                isReferenceUploadTarget ? 'is-upload-target' : '',
+              ].filter(Boolean).join(' ')}
               title={
                 isReferenceUploadTarget
-                  ? `${tab.label} — upload your own references now (optional)`
+                  ? `${tab.label} — add your own images here`
                   : unlocked
                     ? tab.label
-                    : `${tab.label} — not populated yet`
+                    : `${tab.label} — nothing here yet`
               }
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                padding: '8px 12px',
-                background: isActive
-                  ? 'var(--accent)'
-                  : isReferenceUploadTarget
-                    ? 'rgba(59, 212, 160, 0.14)'
-                    : 'var(--bg-secondary)',
-                border: 'none',
-                borderRadius: '8px',
-                // Inset ring (not a real border) so the green highlight
-                // doesn't shift the tab strip's layout by a pixel.
-                boxShadow:
-                  isReferenceUploadTarget && !isActive
-                    ? 'inset 0 0 0 1px rgba(59, 212, 160, 0.6)'
-                    : undefined,
-                color: isActive
-                  ? 'var(--bg-primary)'
-                  : isReferenceUploadTarget
-                    ? 'var(--success)'
-                    : 'var(--text-secondary)',
-                fontSize: '12px',
-                fontWeight: isActive ? 500 : 400,
-                whiteSpace: 'nowrap',
-                opacity: isReferenceUploadTarget ? 1 : !unlocked ? 0.42 : 1,
-              }}
             >
               <Icon size={14} />
               {tab.label}
@@ -573,52 +658,20 @@ export function MobileDetailView() {
       </div>
 
       {referenceUploadWindow && someReferenceUploadTargetPopulated ? (
-        <div
-          data-testid="reference-upload-nudge-mobile"
-          role="status"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            margin: '10px 16px 0',
-            padding: '10px 12px',
-            border: '1px solid rgba(59, 212, 160, 0.45)',
-            borderRadius: '10px',
-            background: 'rgba(59, 212, 160, 0.1)',
-          }}
-        >
-          <Upload size={14} style={{ color: 'var(--success)', flex: '0 0 auto' }} />
-          <div style={{ minWidth: 0 }}>
-            <span style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)' }}>
-              Upload references (optional)
-            </span>
-            <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
-              Tap the green Cast, Locations, or Props tabs to add your own images.
-            </span>
-          </div>
+        <div className="mobile-upload-note" data-testid="reference-upload-nudge-mobile" role="status">
+          <Upload size={14} aria-hidden="true" />
+          {/* Was "Tap the green Cast, Locations, or Props tabs" — colour was
+              the only cue, which is no cue at all for a good number of
+              people. The tabs are named instead. */}
+          <p>
+            <strong>Got your own images?</strong> Add them under Cast, Locations or Props.
+            Anything you skip, we make for you.
+          </p>
         </div>
       ) : null}
 
       {/* Content */}
-      <div style={{
-        flex: 1,
-        overflowY: 'auto',
-        padding: '16px',
-      }}>
-        {renderContent()}
-      </div>
-
-      {/* Hint */}
-      <div style={{
-        padding: '10px 16px',
-        borderTop: '1px solid var(--border-subtle)',
-        background: 'var(--bg-secondary)',
-        textAlign: 'center',
-      }}>
-        <p style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-          Long press any item to focus the agent
-        </p>
-      </div>
+      <div className="mobile-view-body">{renderContent()}</div>
     </div>
   );
 }

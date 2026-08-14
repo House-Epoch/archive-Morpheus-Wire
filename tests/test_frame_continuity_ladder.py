@@ -101,7 +101,8 @@ def test_apply_frame_continuity_ladder_promotes_previous_frame_to_primary_input(
     assert "f_001" in updated["prompt"]
 
 
-def test_reference_pack_ships_prior_frames_last_behind_state_refs(tmp_path: Path) -> None:
+def test_reference_pack_ships_prior_frames_last_behind_state_refs(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "1")
     refs: list[Path] = []
     for idx in range(4, 0, -1):
         rel = Path("frames") / "composed" / f"f_{idx:03d}_gen.png"
@@ -134,7 +135,8 @@ def test_reference_pack_ships_prior_frames_last_behind_state_refs(tmp_path: Path
     assert "never render the stamp text" in packed.prompt_text
 
 
-def test_reference_pack_ships_directional_camera_view_first(tmp_path: Path) -> None:
+def test_reference_pack_ships_directional_camera_view_first(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "1")
     prior = tmp_path / "frames" / "composed" / "f_001_gen.png"
     _write_frame(prior)
     cast_ref = tmp_path / "cast" / "states" / "cast_nova_state_wet_coat.png"

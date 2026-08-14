@@ -14,6 +14,7 @@ from web.sidecar_pipeline_jobs import (
     parse_utc_datetime,
     pipeline_job_status_from_row,
     pipeline_status_for_phase,
+    prelaunch_failure_detail,
     queue_completion_covers_dirty_state,
     stop_phase_and_approvals_for_target_phase,
 )
@@ -34,6 +35,31 @@ def test_pipeline_job_labels_and_statuses() -> None:
     assert default_job_running_message("video_generation", 6, 6) == "Rendering film clips from approved frames..."
     assert default_job_complete_message("reference_build", 4) == "Entity reference rendering completed"
     assert default_job_complete_message("script_generation", 5) == "Script authoring completed"
+
+
+def test_atom_outline_phase_list_follows_the_scope_plan() -> None:
+    from web.sidecar_pipeline_jobs import atom_outline_phase_list
+
+    # SA v1.5 stage-1 plans are wave ids (adapter._SCOPE_STAGE_WAVES). Trailer
+    # and comic stop before wave 4 containers; film includes wave 4 (scenes).
+    assert atom_outline_phase_list(["trailer"]) == "1 → 2 → 2.5 → 3 → 3.2 → 3.5"
+    assert atom_outline_phase_list(["comic"]) == "1 → 2 → 2.5 → 3 → 3.2 → 3.5"
+    assert atom_outline_phase_list(["film"]) == "1 → 2 → 2.5 → 3 → 3.2 → 3.5 → 4"
+
+
+def test_atom_outline_message_stays_silent_when_the_scope_is_unknown() -> None:
+    from web.sidecar_pipeline_jobs import atom_outline_phase_list
+
+    # Better no phase list than the film one: a cold summary that has not
+    # resolved the scope must not assert a plan the project may not run.
+    assert atom_outline_phase_list(None) == ""
+    assert atom_outline_phase_list([]) == ""
+    assert atom_outline_phase_list([""]) == ""
+    assert default_job_running_message("atom_outline", 1, 1) == "Running Story Atom outline..."
+    assert (
+        default_job_running_message("atom_outline", 1, 1, ["trailer"])
+        == "Running Story Atom outline (1 → 2 → 2.5 → 3 → 3.2 → 3.5)..."
+    )
 
 
 def test_build_pipeline_job_command_requires_a_project_dir() -> None:
@@ -194,6 +220,25 @@ def test_build_pipeline_job_command_schedules_comic_pages_for_comic_scopes(tmp_p
     assert "--comic-pages" not in no_graph
 
 
+def test_build_pipeline_job_command_reads_the_scope_selection_without_a_graph(
+    tmp_path: Path,
+) -> None:
+    """A comic selection routes the phase-6 ladder with no graph on this pod.
+
+    The command is built on the web pod, which may hold a replica that never
+    hydrated `graph/narrative_graph.v5.json` (the worker pod runs the phases).
+    The missing scalar used to default the primary to film and get prepended to
+    the selection, so a comic-only project was handed `--compat-through-export`
+    and the clip render lane -- the film pipeline, for a project whose only
+    deliverable is a printed page.
+    """
+    comic_only = _phase6_command(
+        _ensemble_project(tmp_path / "comic", scope=None, project_scopes=["comic"])
+    )
+    assert "--comic-pages" in comic_only
+    assert "--compat-through-export" not in comic_only
+
+
 def test_build_pipeline_job_command_accepts_v31_migration_alias(tmp_path: Path) -> None:
     project = tmp_path / "project_1"
     source_dir = project / "source_files"
@@ -285,3 +330,67 @@ def test_queue_completion_covers_dirty_state() -> None:
         target_phase=6,
         invalidations={},
     )
+
+
+def test_prelaunch_failure_detail_carries_the_drifted_field() -> None:
+    """The job row must name the field, not just "schema drift"."""
+    from pipeline.graph.errors import GraphSchemaDriftError
+
+    exc = GraphSchemaDriftError(
+        "NarrativeGraph schema drift during GraphStore.load",
+        schema_class="NarrativeGraph",
+        field_path="project.frame_budget",
+        error_msg="Input should be a valid integer, unable to parse string as an integer",
+    )
+
+    text = prelaunch_failure_detail(exc)
+
+    assert text.startswith("NarrativeGraph schema drift during GraphStore.load (")
+    assert "field_path=project.frame_budget" in text
+    assert "schema_class=NarrativeGraph" in text
+
+
+def test_prelaunch_failure_detail_leaves_plain_exceptions_alone() -> None:
+    assert prelaunch_failure_detail(RuntimeError("boom")) == "boom"
+    assert prelaunch_failure_detail(RuntimeError()) == "RuntimeError"
+
+
+def test_prelaunch_failure_detail_never_persists_foreign_diagnostics() -> None:
+    """The result is written to the job message AND payload.prelaunchError.
+
+    Duck-typing on to_dict() meant any unrelated exception exposing one -- an
+    HTTP or storage client carrying a token, endpoint, or email -- would have
+    had it copied into the row and shown to the user.
+    """
+
+    class LeakyClientError(Exception):
+        def to_dict(self) -> dict[str, str]:
+            return {
+                "authorization": "Bearer sk-live-SECRET",
+                "endpoint": "https://internal.example/admin",
+                "user_email": "someone@example.com",
+            }
+
+    text = prelaunch_failure_detail(LeakyClientError("upstream refused"))
+
+    assert text == "upstream refused"
+    for leaked in ("sk-live-SECRET", "internal.example", "someone@example.com", "Bearer"):
+        assert leaked not in text
+
+
+def test_prelaunch_failure_detail_omits_the_offending_input_value() -> None:
+    """Only the allowlisted structural fields are appended, never graph content."""
+    from pipeline.graph.errors import GraphSchemaDriftError
+
+    exc = GraphSchemaDriftError(
+        "NarrativeGraph schema drift during GraphStore.load",
+        schema_class="NarrativeGraph",
+        field_path="project.title",
+        error_msg="Input should be a valid integer",
+    )
+    exc.input_value = "a private working title"  # type: ignore[attr-defined]
+
+    text = prelaunch_failure_detail(exc)
+
+    assert "field_path=project.title" in text
+    assert "a private working title" not in text

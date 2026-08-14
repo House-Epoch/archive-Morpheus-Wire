@@ -3,12 +3,216 @@ from __future__ import annotations
 import builtins
 import json
 import sys
+from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
 from workers import supabase_pipeline_worker as worker
+
+
+def _write_storyatom_comic(project_dir: Path) -> None:
+    config = project_dir / "source_files" / "onboarding_config.json"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(
+        json.dumps({"projectScope": "comic", "projectScopes": ["comic"]}),
+        encoding="utf-8",
+    )
+    graph = project_dir / "story_atom" / "comic" / "graph" / "project_graph.json"
+    graph.parent.mkdir(parents=True, exist_ok=True)
+    graph.write_text(
+        json.dumps(
+            {
+                "schema": "storyatom.graph/v1.5",
+                "nodes": [
+                    {"cid": "page_0001", "fields": {"number": 1}},
+                    {
+                        "cid": "panel_page_0001_0001",
+                        "fields": {"page_id": "page_0001", "description": "Panel"},
+                    },
+                    {
+                        "cid": "image_panel_page_0001_0001",
+                        "fields": {
+                            "of": "panel_page_0001_0001",
+                            "prompt": "Draw the panel",
+                        },
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+class _ProducerRows:
+    def __init__(self, statuses: dict[str, str]) -> None:
+        self.statuses = statuses
+
+    async def get_pipeline_job(self, _project_id: str, job_key: str):
+        status = self.statuses.get(job_key)
+        return {"job_key": job_key, "status": status} if status else None
+
+
+@pytest.mark.asyncio
+async def test_video_worker_refuses_to_overlap_a_running_script_author(
+    tmp_path: Path,
+) -> None:
+    _write_storyatom_comic(tmp_path)
+
+    issues = await worker._storyatom_job_prerequisite_issues(
+        _ProducerRows(
+            {"script_generation": "running", "frame_generation": "complete"}
+        ),
+        "comic",
+        "video_generation",
+        tmp_path,
+    )
+
+    assert issues == ["script_generation status is running"]
+
+
+@pytest.mark.asyncio
+async def test_video_worker_accepts_a_current_comic_after_both_producers_finish(
+    tmp_path: Path,
+) -> None:
+    _write_storyatom_comic(tmp_path)
+
+    issues = await worker._storyatom_job_prerequisite_issues(
+        _ProducerRows(
+            {"script_generation": "complete", "frame_generation": "complete"}
+        ),
+        "comic",
+        "video_generation",
+        tmp_path,
+    )
+
+    assert issues == []
+
+
+@pytest.mark.asyncio
+async def test_cancelled_job_settles_durable_output_and_releases_unused_hold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, str, str | None]] = []
+
+    async def settle_failed_job(hold_id, pipeline_job_id, *, usage_job_id):
+        calls.append((hold_id, pipeline_job_id, usage_job_id))
+
+    from core import economy_settlement
+
+    monkeypatch.setattr(economy_settlement, "settle_failed_job", settle_failed_job)
+
+    await worker._settle_cancelled_job_hold(
+        "hold-1",
+        "project-a",
+        "video_generation",
+        SimpleNamespace(id="usage-1"),
+    )
+
+    assert calls == [
+        ("hold-1", "project-a:video_generation", "usage-1"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_supervisor_failure_releases_the_exact_queue_hold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, str, str | None]] = []
+
+    async def settle_failed_job(hold_id, pipeline_job_id, *, usage_job_id):
+        calls.append((hold_id, pipeline_job_id, usage_job_id))
+
+    from core import economy_settlement
+
+    monkeypatch.setattr(economy_settlement, "settle_failed_job", settle_failed_job)
+
+    await worker._settle_supervisor_failed_job_hold(
+        {
+            "project_id": "project-a",
+            "job_key": "export",
+            "payload": {"economy_hold_id": "hold-export"},
+        }
+    )
+
+    assert calls == [("hold-export", "project-a:export", None)]
+
+
+@pytest.mark.asyncio
+async def test_supervisor_failure_without_a_hold_is_a_noop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def unexpected(*_args, **_kwargs):
+        raise AssertionError("settlement must not run without a queue hold")
+
+    from core import economy_settlement
+
+    monkeypatch.setattr(economy_settlement, "settle_failed_job", unexpected)
+
+    await worker._settle_supervisor_failed_job_hold(
+        {"project_id": "project-a", "job_key": "export", "payload": {}}
+    )
+
+
+@pytest.mark.asyncio
+async def test_workspace_hydration_replaces_revoked_durable_approvals(tmp_path: Path) -> None:
+    state_path = tmp_path / "logs" / "ui_workspace_state.json"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_text(
+        json.dumps(
+            {
+                "approvals": {
+                    "skeletonApprovedAt": "old",
+                    "preAssetsApprovedAt": "old",
+                    "referencesApprovedAt": "old",
+                    "scriptApprovedAt": "old",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    class FakePersistence:
+        async def select_rows(self, *_args, **_kwargs):
+            return [
+                {
+                    "skeleton_approved_at": "durable",
+                    "pre_assets_approved_at": None,
+                    "references_approved_at": None,
+                    "script_approved_at": None,
+                    "timeline_approved_at": None,
+                    "video_approved_at": None,
+                }
+            ]
+
+    await worker._hydrate_workspace_state_from_user_projects(
+        FakePersistence(), "project-a", tmp_path
+    )
+
+    hydrated = json.loads(state_path.read_text(encoding="utf-8"))
+    assert hydrated["approvals"] == {"skeletonApprovedAt": "durable"}
+
+
+@pytest.mark.asyncio
+async def test_workspace_hydration_clears_all_revoked_approvals(tmp_path: Path) -> None:
+    state_path = tmp_path / "logs" / "ui_workspace_state.json"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_text(
+        json.dumps({"approvals": {"scriptApprovedAt": "old"}}),
+        encoding="utf-8",
+    )
+
+    class FakePersistence:
+        async def select_rows(self, *_args, **_kwargs):
+            return [{column: None for column in worker._UI_APPROVAL_COLUMN_MAP}]
+
+    await worker._hydrate_workspace_state_from_user_projects(
+        FakePersistence(), "project-a", tmp_path
+    )
+
+    hydrated = json.loads(state_path.read_text(encoding="utf-8"))
+    assert hydrated["approvals"] == {}
 
 
 def test_utc_file_stamp_is_safe_for_windows_filenames() -> None:
@@ -84,6 +288,10 @@ async def test_completed_listing_syncs_for_direct_project_without_manifest(
     completes, atom_outline finished with a full graph while the listing row
     stayed pinned at generating_assets/30% -- no scenes, no gate, no error, no
     retry. Reproduced live on two fresh projects 2026-07-26.
+
+    A direct project is graded by the gate ladder rather than by
+    ``_status_from_phase_files``' legacy tail, so the seam patched here is
+    ``_direct_graph_listing_fields``; the sync behaviour under test is the same.
     """
     _write_direct_graph(tmp_path)
     assert not (tmp_path / "project_manifest.json").exists()
@@ -97,8 +305,8 @@ async def test_completed_listing_syncs_for_direct_project_without_manifest(
 
     monkeypatch.setattr(
         worker,
-        "_status_from_phase_files",
-        lambda _project_dir, _manifest: ("skeleton_review", 20),
+        "_direct_graph_listing_fields",
+        lambda _project_dir: {"status": "skeleton_review", "progress": 20},
     )
     persistence = FakePersistence()
 
@@ -600,6 +808,10 @@ async def test_derivation_exception_does_not_double_signal(
     Two ERROR-class signals for one cause blur alerting and metrics. The
     contract event is reserved for "nothing was derivable" -- the silent-wedge
     condition -- which is a different thing from "the derivation crashed".
+
+    A direct project derives through `_direct_graph_listing_fields`, which
+    deliberately does NOT catch: the single handler in
+    `_completed_project_listing_fields` is what keeps this one signal.
     """
     _write_direct_graph(tmp_path)
     events: list[str] = []
@@ -614,10 +826,10 @@ async def test_derivation_exception_does_not_double_signal(
         lambda _logger, event, _exc, **fields: events.append(event),
     )
 
-    def _boom(_project_dir, _manifest):
+    def _boom(_project_dir):
         raise RuntimeError("derivation exploded")
 
-    monkeypatch.setattr(worker, "_status_from_phase_files", _boom)
+    monkeypatch.setattr(worker, "_direct_graph_listing_fields", _boom)
 
     class FakePersistence:
         async def update_user_project_listing_fields(self, project_id, fields):

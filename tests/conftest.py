@@ -33,6 +33,10 @@ if not _ALLOW_NETWORK:
         "REPLICATE_API_TOKEN",
         "XAI_API_KEY",
         "STRIPE_SECRET_KEY",
+        "STRIPE_PUBLISHABLE_KEY",
+        "STRIPE_TEST_SANDBOX_SECRET",
+        "STRIPE_TEST_SANDBOX_PUBLISHABLE",
+        "STRIPE_WEBHOOK_SECRET",
     ):
         os.environ.pop(_credential_key, None)
     os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
@@ -307,3 +311,17 @@ def pytest_sessionfinish(session, exitstatus):
                   f"{summary.get('frame_count')} frames) -> {report_out}")
     except Exception as exc:  # noqa: bare-except-ok - observability must never break the suite
         print(f"\n[observability] Test_report skipped: {exc}")
+
+
+@pytest.fixture
+def directional_engine(monkeypatch):
+    """Opt into the 3D geometry solver.
+
+    The directional engine is the forward-looking spatial build and is off by
+    default: an ordinary run keeps the Story Atom camera facing and the beat
+    staging blocking rather than re-solving them. Tests that assert
+    engine-projected values must enable it explicitly.
+    """
+    monkeypatch.setenv("MORPHEUSWIRE_PREFERRED_SPATIAL", "1")
+    monkeypatch.delenv("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", raising=False)
+    return True

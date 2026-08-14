@@ -94,7 +94,9 @@ def assemble_prompt_stack(
         raise KeyError(f"unknown ensemble role: {role}")
     role_path, directive_path, contract_name = ROLE_CONTRACTS[role]
     semantic_path = ROLE_SEMANTICS[role]
-    scope_key = "film" if scope == "music_video" else scope
+    # Story Atom owns the short-form density contract. The downstream ensemble
+    # uses the film directives for both video forms.
+    scope_key = "film" if scope in {"short_story", "music_video"} else scope
     if scope_key not in {"film", "comic", "trailer"}:
         scope_key = "film"
     if creativity not in {"strict", "balanced", "creative"}:

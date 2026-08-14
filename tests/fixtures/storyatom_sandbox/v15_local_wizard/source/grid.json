@@ -1,0 +1,24 @@
+{
+  "format": "storyatom.grid/v1.5",
+  "row_width": 72,
+  "files": [
+    "pitch.md"
+  ],
+  "rows": [
+    {
+      "r": 1,
+      "indent": 0,
+      "text": "A cartographer finds a blue door that opens onto a starlit corridor     ",
+      "file": "pitch.md"
+    },
+    {
+      "r": 2,
+      "indent": 0,
+      "text": "under a rain-slick harbour town.                                        ",
+      "file": "pitch.md"
+    }
+  ],
+  "assets": [],
+  "row_count": 2,
+  "asset_count": 0
+}

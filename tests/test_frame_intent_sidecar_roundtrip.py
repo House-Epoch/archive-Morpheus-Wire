@@ -157,7 +157,7 @@ def test_frame_intent_hydrates_scene_intent(tmp_path) -> None:
     assert warnings == []
 
 
-def test_frame_intent_drives_engine_geometry(tmp_path) -> None:
+def test_frame_intent_drives_engine_geometry(tmp_path, directional_engine) -> None:
     project_dir = tmp_path
     (project_dir / "creative_output").mkdir(parents=True, exist_ok=True)
     ml._persist_frame_intent_sidecar(project_dir, _frame_intent_payload())

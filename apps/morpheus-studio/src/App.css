@@ -4,6 +4,37 @@
   color: var(--text-primary);
 }
 
+.legacy-takeover-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 16px 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(255, 199, 92, 0.08);
+  border: 1px solid rgba(255, 199, 92, 0.3);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.legacy-takeover-banner p {
+  margin: 0;
+}
+
+.legacy-takeover-banner-action {
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 199, 92, 0.45);
+  background: rgba(255, 199, 92, 0.12);
+  color: var(--text-primary);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
 .mw-full-error-toast {
   width: min(560px, calc(100vw - 32px));
   align-items: flex-start !important;
@@ -4400,28 +4431,31 @@
   margin-left: 10px;
 }
 
+/* Help sits beside the project name in the top bar. It used to be pink,
+   which in this palette is the failure colour — a permanent "something is
+   wrong" dot next to every project name. It is a quiet control now, and
+   lights up in the accent colour like every other one. */
 .help-menu-trigger {
   width: 28px;
   height: 28px;
   display: grid;
   place-items: center;
   border: 0;
-  border-radius: 0;
+  border-radius: 999px;
   background: transparent;
-  color: rgba(255, 139, 160, 0.7);
+  color: var(--text-muted);
   cursor: pointer;
   transition: color 140ms ease, transform 140ms ease, filter 140ms ease;
 }
 
 .help-menu-trigger:hover {
   background: transparent;
-  color: rgba(255, 154, 174, 0.7);
-  filter: drop-shadow(0 0 10px rgba(255, 139, 160, 0.22));
+  color: var(--accent);
 }
 
 .help-menu-trigger.is-open {
   background: transparent;
-  color: rgba(255, 154, 174, 0.7);
+  color: var(--accent);
 }
 
 .help-menu-icon {
@@ -5355,15 +5389,23 @@
 
 /* Navigation */
 .navigation {
+  /* One height for every pill-shaped control in the bar. Six different
+     heights (44/40/38/34/34/28) used to sit on the same baseline, which is
+     what made the bar read as unaligned even where the centring was right.
+     Adjust here, not on the individual controls. */
+  --nav-control-h: 38px;
+  /* Width reserved opposite the help button so the centre pill lands on the
+     bar's true centre — see .nav-center::before. Mirrors .help-menu-trigger. */
+  --nav-help-slot: 28px;
   position: fixed;
   top: 18px;
-  left: 20px;
-  right: 20px;
+  left: var(--shell-gutter);
+  right: var(--shell-gutter);
   z-index: 120;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 16px;
+  gap: var(--space-4);
   height: 64px;
   min-height: 64px;
   padding: 0 18px;
@@ -5390,8 +5432,27 @@
 
 .nav-center {
   display: flex;
+  align-items: center;
   justify-content: center;
+  gap: 10px;
   min-width: 0;
+}
+
+/* The help button used to sit inside the centred group, so `justify-content:
+   center` centred (pill + gap + button) as a unit and left the pill itself
+   19px left of the bar's centre. This phantom mirrors the button's footprint
+   on the opposite side, so the pill lands dead centre while the button keeps
+   riding beside it. */
+.nav-center::before {
+  content: '';
+  flex: 0 0 var(--nav-help-slot);
+  height: 1px;
+}
+
+/* The 10px separation is the .nav-center gap now; keeping the margin too
+   would double it and re-break the symmetry above. */
+.nav-center .help-menu-anchor {
+  margin-left: 0;
 }
 
 .nav-actions {
@@ -5439,9 +5500,11 @@
 }
 
 .nav-brand-icon-only {
+  display: grid;
+  place-items: center;
   width: 38px;
   height: 38px;
-  object-fit: contain;
+  flex-shrink: 0;
   filter: drop-shadow(0 12px 24px rgba(123, 92, 255, 0.34));
 }
 
@@ -5541,7 +5604,7 @@
 }
 
 .nav-back-btn {
-  min-height: 40px;
+  min-height: var(--nav-control-h);
   padding: 0 14px;
   display: inline-flex;
   align-items: center;
@@ -5554,9 +5617,24 @@
   cursor: pointer;
 }
 
-.nav-back-btn:hover {
+.nav-back-btn:hover:not(:disabled) {
   border-color: var(--border-hover);
   background: rgba(255, 255, 255, 0.08);
+}
+
+/* Stood down while a dialog or full-screen viewer is up — it leaves the
+   project, and it is the button nearest the hand of someone trying to
+   dismiss the thing on top. Visibly quiet rather than gone, so the chrome
+   does not jump when the overlay closes.
+
+   Scoped through .navigation on purpose: index.css has a global
+   `button:disabled { opacity: .6 }` at the same specificity as a bare
+   class + pseudo-class, and it loads after this file, so anything less
+   specific silently lost to it. */
+.navigation button.nav-exit-muted {
+  opacity: 0.35;
+  cursor: default;
+  pointer-events: none;
 }
 
 .nav-back-text {
@@ -5567,7 +5645,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 34px;
+  min-height: var(--nav-control-h);
   max-width: min(420px, 46vw);
   padding: 0 14px;
   border-radius: 999px;
@@ -5625,9 +5703,13 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 50px;
-  min-width: 50px;
-  height: 56px;
+  /* Was 50x56 around a 44px trigger, which padded the button asymmetrically
+     against the 8px .nav-actions-row gap and stretched the whole actions row
+     to 56px. Hugging the trigger lets the row gap do the spacing, and makes
+     .nav-profile-dropdown's `top: calc(100% + 8px)` measure from the button
+     instead of from empty box. */
+  width: var(--nav-control-h);
+  min-width: var(--nav-control-h);
 }
 
 /* Top-bar wallet — credits in wallet only (project selection + studio) */
@@ -5636,7 +5718,7 @@
   align-items: center;
   gap: 6px;
   flex: 0 0 auto;
-  min-height: 34px;
+  min-height: var(--nav-control-h);
   padding: 0 12px;
   border-radius: 999px;
   border: 1px solid rgba(52, 211, 153, 0.32);
@@ -5699,8 +5781,9 @@ button.nav-credits-wallet:hover {
   align-items: center;
   gap: 8px;
   flex: 0 0 auto;
-  min-height: 34px;
-  margin-top: 4px;
+  min-height: var(--nav-control-h);
+  /* `margin-top: 4px` here pushed the tracker 2px below the Back button it
+     shares a centred flex row with. */
   padding: 4px 10px 4px 5px;
   border-radius: 12px;
   border: 1px solid rgba(123, 92, 255, 0.34);
@@ -5783,8 +5866,8 @@ button.nav-project-spend:hover {
 }
 
 .nav-profile-trigger {
-  width: 44px;
-  height: 44px;
+  width: var(--nav-control-h);
+  height: var(--nav-control-h);
   display: grid;
   place-items: center;
   flex: 0 0 auto;
@@ -5795,7 +5878,9 @@ button.nav-project-spend:hover {
   cursor: pointer;
   position: relative;
   z-index: 3;
-  transform: translateY(-5px);
+  /* A resting `translateY(-5px)` floated the avatar 5px above the credits
+     badge sitting right next to it — the most visible misalignment in the
+     bar. The lift now only happens on hover, matching .nav-project-spend. */
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.24);
   transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
 }
@@ -5804,7 +5889,7 @@ button.nav-project-spend:hover {
 .nav-profile-trigger[aria-expanded='true'] {
   background: rgba(101, 211, 255, 0.12);
   border-color: var(--accent-border);
-  transform: translateY(-6px);
+  transform: translateY(-1px);
 }
 
 .nav-profile-trigger.has-avatar {
@@ -5956,11 +6041,11 @@ button.nav-project-spend:hover {
 }
 
 .nav-profile-section {
-  padding: 8px 8px 2px;
+  padding: var(--space-3) var(--space-2) var(--space-1);
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 8.5px;
+  font-size: 10px;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--text-muted);
   user-select: none;
@@ -6214,6 +6299,10 @@ button.nav-project-spend:hover {
 
 .nav-create-btn {
   min-width: 148px;
+  /* .btn-accent is 44px tall elsewhere; in the bar it has to sit on the
+     same baseline as the credits badge and profile button. */
+  min-height: var(--nav-control-h);
+  height: var(--nav-control-h);
 }
 
 .nav-continue-btn {
@@ -7077,7 +7166,10 @@ button.nav-project-spend:hover {
   display: flex;
   align-items: end;
   justify-content: space-between;
-  gap: 20px;
+  /* Title and its actions wrap onto separate rows instead of crowding
+     into one line that neither of them fits on. */
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-5);
 }
 
 .project-directory-title {
@@ -7333,6 +7425,18 @@ button.nav-project-spend:hover {
   font-family: 'IBM Plex Mono', monospace;
   font-size: 10px;
   color: var(--text-muted);
+}
+.directory-recent-list-meta.is-error,
+.directory-feature-health.is-error {
+  color: #ff8f8f;
+}
+.directory-recent-list-meta.is-paused,
+.directory-feature-health.is-paused {
+  color: #ffc36b;
+}
+.directory-recent-list-meta.is-waiting,
+.directory-feature-health.is-waiting {
+  color: #ffe28a;
 }
 .directory-recent-list-dot {
   width: 9px;
@@ -7938,6 +8042,41 @@ button.nav-project-spend:hover {
     0 6px 12px rgba(0, 0, 0, 0.34);
 }
 
+.directory-project-card-health {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 3;
+  max-width: calc(100% - 40px);
+  padding: 5px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(6, 11, 18, 0.82);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.directory-project-card-health.is-error {
+  border-color: rgba(255, 105, 105, 0.58);
+  color: #ffb0b0;
+}
+
+.directory-project-card-health.is-paused {
+  border-color: rgba(255, 179, 71, 0.55);
+  color: #ffd18d;
+}
+
+.directory-project-card-health.is-waiting {
+  border-color: rgba(255, 220, 108, 0.48);
+  color: #ffe28a;
+}
+
 .directory-project-card-image,
 .directory-project-card-gradient {
   position: absolute;
@@ -8331,9 +8470,27 @@ button.nav-project-spend:hover {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 18px;
+  padding: var(--space-5);
   background: rgba(2, 6, 10, 0.72);
   backdrop-filter: blur(18px);
+  /* A dialog taller than a short window (laptop, phone in landscape) used
+     to be clipped with no way to reach its buttons. Let the overlay
+     scroll, and cap the dialog to the window it sits in. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Whatever class a dialog uses, it is capped to the window it sits in
+   rather than running off the bottom. Scrolling is left to each dialog:
+   most already manage their own (the billing modal scrolls its body, not
+   its frame), so forcing it here would double the scrollbars. */
+.modal-overlay > * {
+  max-height: calc(100dvh - (2 * var(--space-5)));
+}
+
+/* The one overlay child with no scroll of its own. */
+.modal-overlay > .admin-console-card {
+  overflow-y: auto;
 }
 
 .modal-content,
@@ -8341,7 +8498,8 @@ button.nav-project-spend:hover {
   width: 100%;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: hidden auto;
+  max-height: calc(100dvh - (2 * var(--space-5)));
   background: linear-gradient(180deg, rgba(14, 22, 34, 0.96), rgba(7, 12, 18, 0.98));
   border: 1px solid var(--border-subtle);
   border-radius: 30px;
@@ -8350,7 +8508,7 @@ button.nav-project-spend:hover {
 
 .modal-content {
   max-width: 520px;
-  padding: 28px;
+  padding: var(--space-6);
 }
 
 /* Delete-project confirmation dialog. Uses the same glass panel as
@@ -8359,14 +8517,16 @@ button.nav-project-spend:hover {
 .modal-dialog {
   width: 100%;
   max-width: 460px;
-  padding: 24px 26px;
+  max-height: calc(100dvh - (2 * var(--space-5)));
+  overflow-y: auto;
+  padding: var(--space-6);
   background: linear-gradient(180deg, rgba(14, 22, 34, 0.96), rgba(7, 12, 18, 0.98));
   border: 1px solid var(--border-subtle);
   border-radius: 20px;
   box-shadow: var(--shadow-panel);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-3);
 }
 
 .modal-dialog-danger {
@@ -8590,12 +8750,15 @@ button.nav-project-spend:hover {
 /* Workspace */
 .project-workspace-shell {
   position: relative;
-  padding: 0 20px 20px;
+  padding: 0 var(--shell-gutter) var(--shell-gutter);
 }
 
 .project-workspace,
 .project-workspace-mobile {
-  height: calc(100vh - 104px);
+  /* dvh, not vh: on a phone the browser's collapsing address bar makes vh
+     taller than the window actually is, so the bottom strip sat under the
+     chrome until the user scrolled. */
+  height: calc(100dvh - 104px);
 }
 
 .project-workspace {
@@ -8650,11 +8813,19 @@ button.nav-project-spend:hover {
 
 .detail-tabs {
   display: flex;
-  gap: 8px;
-  padding: 14px;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--border-subtle);
   overflow-x: auto;
+  /* The strip scrolls sideways, so its tabs must keep their own width
+     rather than being squeezed to fit — squeezing is what turned the
+     labels into unreadable slivers on a narrow panel. */
+  flex-wrap: nowrap;
   scrollbar-width: none;
+}
+
+.detail-tabs > * {
+  flex: 0 0 auto;
 }
 
 .detail-tabs::-webkit-scrollbar {
@@ -8663,16 +8834,18 @@ button.nav-project-spend:hover {
 
 .tab {
   min-height: 38px;
-  padding: 0 14px;
+  padding: 0 var(--space-4);
   border-radius: 999px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px;
+  /* Uppercase mono at 10px with wide tracking was the hardest text in the
+     studio to read. One step up, one step tighter, same footprint. */
+  font-size: var(--text-micro);
   font-weight: 500;
   text-transform: uppercase;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.09em;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -8747,93 +8920,37 @@ button.nav-project-spend:hover {
   }
 }
 
-/* "Upload references (optional)" nudge — sits between the tab strip and
-   the content during the reference-upload checkpoint. Phase-scoped (clears
-   itself when the project advances) and dismissible for the session. */
+/* "Upload references (optional)" nudge — one thin line between the tab
+   strip and the content during the reference-upload checkpoint. It carries
+   no controls: the pulsing green tabs above are the affordance, so this is
+   a status strip, sized like one. Phase-scoped (clears when the project
+   advances). */
 .reference-upload-nudge {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  margin: 12px 14px 0;
-  padding: 12px 14px;
-  border: 1px solid rgba(59, 212, 160, 0.45);
-  border-radius: 12px;
-  background: linear-gradient(180deg, rgba(59, 212, 160, 0.12), rgba(59, 212, 160, 0.04));
-  box-shadow: 0 0 0 1px rgba(59, 212, 160, 0.08), 0 12px 28px rgba(0, 0, 0, 0.28);
-}
-.reference-upload-nudge-icon {
-  display: flex;
   align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  flex: 0 0 auto;
-  border-radius: 9px;
-  color: var(--success);
-  background: rgba(59, 212, 160, 0.16);
-}
-.reference-upload-nudge-copy {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.reference-upload-nudge-title {
-  display: block;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  color: var(--text-primary);
-}
-.reference-upload-nudge-copy p {
-  margin: 4px 0 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-secondary);
-}
-.reference-upload-nudge-actions {
-  display: flex;
-  flex-wrap: wrap;
   gap: 8px;
-  margin-top: 10px;
-}
-.reference-upload-nudge-target {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(59, 212, 160, 0.4);
-  background: rgba(59, 212, 160, 0.08);
-  color: var(--success);
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 11px;
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-.reference-upload-nudge-target:hover {
-  background: rgba(59, 212, 160, 0.18);
-  border-color: var(--success);
-}
-.reference-upload-nudge-target strong {
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.reference-upload-nudge-dismiss {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
+  margin: 8px 14px 0;
+  padding: 0 10px;
   height: 24px;
-  border: none;
+  border: 1px solid rgba(59, 212, 160, 0.3);
   border-radius: 6px;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  background: rgba(59, 212, 160, 0.08);
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
 }
-.reference-upload-nudge-dismiss:hover {
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--text-primary);
+.reference-upload-nudge svg {
+  flex: 0 0 auto;
+  color: var(--success);
+}
+/* Narrow panels clip the tail rather than wrapping to a second line — the
+   first clause carries the instruction. */
+.reference-upload-nudge span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Contextual launcher for the timeline media-tools tour, tinted so it
@@ -9064,6 +9181,67 @@ button.nav-project-spend:hover {
   color: var(--text-primary);
   pointer-events: none;
   z-index: 3;
+}
+
+.cast-card-age-chevron {
+  position: absolute;
+  top: 50%;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 50%;
+  background: rgba(8, 12, 18, 0.72);
+  color: rgba(255, 255, 255, 0.92);
+  cursor: pointer;
+  transform: translateY(-50%);
+  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.cast-card-age-chevron.is-prev {
+  left: 8px;
+}
+
+.cast-card-age-chevron.is-next {
+  right: 8px;
+}
+
+.cast-card-age-chevron:hover,
+.cast-card-age-chevron:focus-visible {
+  background: rgba(8, 12, 18, 0.92);
+  border-color: var(--accent-border, rgba(255, 255, 255, 0.4));
+  outline: none;
+}
+
+.cast-card-age-label {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 72px);
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(8, 12, 18, 0.72);
+  color: rgba(255, 255, 255, 0.94);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  transform: translateX(-50%);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.cast-card-age-count {
+  color: rgba(255, 255, 255, 0.62);
+  font-weight: 500;
 }
 
 .cast-card-selected-mark {
@@ -10610,6 +10788,35 @@ button.nav-project-spend:hover {
   flex: 0 0 auto;
 }
 
+/* Prop card: a uniform 1:1 box whether empty or occupied. A prop's one final
+   image is the all-states grid, and that renders square (the pipeline's
+   PROP_REFERENCE_ASPECT_RATIO) because a grid of equal cells wants a square
+   canvas — not the 9:16 the cast lane defaults to. Populated prop cards
+   already picked 1:1 up from the .has-image rule below; pinning it here so
+   the empty card, which was sized by its 3:4 image slot plus the info block
+   beneath it, stops standing taller than its populated siblings. */
+.entity-card-prop {
+  min-width: 0;
+  aspect-ratio: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.entity-card-prop:not(.has-image) .entity-card-image.prop {
+  aspect-ratio: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.entity-card-prop:not(.has-image) .entity-card-info {
+  flex: 0 0 auto;
+}
+
+.entity-card-image.prop {
+  aspect-ratio: 1 / 1;
+}
+
 .entity-card:hover {
   border-color: var(--accent-border);
   transform: translateY(-2px);
@@ -10773,6 +10980,28 @@ button.nav-project-spend:hover {
   border-color: var(--accent-border);
   background: rgba(101, 211, 255, 0.16);
   transform: translateY(-1px);
+}
+
+.entity-card-menu-btn {
+  position: absolute;
+  top: 50px;
+  left: 10px;
+  z-index: 3;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(7, 12, 18, 0.74);
+  color: var(--text-primary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+}
+
+.entity-card-menu-btn:hover {
+  border-color: var(--accent-border);
+  background: rgba(101, 211, 255, 0.16);
 }
 
 .entity-card-empty-state {
@@ -11078,6 +11307,9 @@ button.nav-project-spend:hover {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  /* Narrow panel: the export pair drops to its own row together rather than
+     splitting one button off under the other. */
+  flex-wrap: wrap;
 }
 
 .storyboard-toolbar-count {
@@ -11086,6 +11318,12 @@ button.nav-project-spend:hover {
   text-transform: uppercase;
   letter-spacing: 0.12em;
   color: var(--text-muted);
+}
+
+.storyboard-download-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .storyboard-download-link {
@@ -11252,6 +11490,129 @@ button.nav-project-spend:hover {
     radial-gradient(circle at top right, rgba(101, 211, 255, 0.08), transparent 38%);
 }
 
+/* The authored frame node, shown in full inside a fixed-height card.
+   The card is a grid cell, so this detail must not set the card's height -- a
+   thirty-line prompt would stretch one cell and tear the row it sits in. It
+   fills what is left under the meta line and scrolls inside that. */
+.frame-atom {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+
+.frame-atom-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: clamp(150px, 30vh, 320px);
+  overflow-y: auto;
+  /* Reaching the end of this list must not start scrolling the tab behind it. */
+  overscroll-behavior: contain;
+  /* Room for the copy button, so it never sits on top of the first value. */
+  padding-right: 26px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+
+.frame-atom-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.frame-atom-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+}
+
+.frame-atom-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.34);
+}
+
+.frame-atom-copy {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(10, 15, 23, 0.86);
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0.72;
+  transition: opacity 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.frame-atom:hover .frame-atom-copy {
+  opacity: 1;
+}
+
+.frame-atom-copy:hover {
+  color: var(--text-primary);
+  border-color: var(--accent-border);
+}
+
+.frame-atom-copy.is-copied {
+  color: var(--success);
+  border-color: var(--success);
+  opacity: 1;
+}
+
+.frame-atom-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+}
+
+.frame-atom-row {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+
+/* Prose gets the full width; a label column would leave it in a gutter. */
+.frame-atom-row.is-block {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+
+.frame-atom-row dt {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.frame-atom-row dd {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.frame-atom-row.is-block dd {
+  color: var(--text-primary);
+}
+
+.frame-atom-fallback {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
 .storyboard-panel-meta {
   display: flex;
   align-items: center;
@@ -11291,6 +11652,184 @@ button.nav-project-spend:hover {
 .storyboard-panel-caption {
   padding: 10px 14px;
   font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* Comic page card (Pages tab).
+   The frames grid uses .storyboard-panel; a page is a different object —
+   portrait 3:4 rather than 16:9, and captioned with its page number and
+   panel count rather than a shot description — so it has its own card, the
+   same reasoning that gave the comic its own ComicPageStrip.
+   These rules did not exist: the markup referenced .storyboard-card* class
+   names that were never added to any stylesheet, so the card was an unstyled
+   button and the nested sub-label ran inline straight after the page number.
+   "Page 1" followed by "1 panels" read as "Page 11 panels" — which looks like
+   a wrong page number rather than two labels with no separation. */
+.storyboard-card {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border-radius: 22px;
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.03);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.28);
+  cursor: pointer;
+  transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+
+.storyboard-card:hover {
+  border-color: var(--accent-border);
+  transform: translateY(-1px);
+}
+
+.storyboard-card img {
+  width: 100%;
+  /* The proportions the page was drawn and will be printed at: 2:3, the
+     portrait GPT Image 2 offers (RESOLUTION_SPECS "comic_page" in
+     pipeline/handlers/models.py, and what write_comic_pdf cuts each sheet to).
+     This tile said 3:4 — the US trim the lane asked for before the model that
+     draws it could not take that ratio — so the grid disagreed with the render
+     while lib/comicPageStrip.ts had already been corrected to 2:3. `contain`
+     because a page is the finished artwork: cropping it to fill a tile cuts
+     panels off. */
+  aspect-ratio: 2 / 3;
+  object-fit: contain;
+  background: rgba(0, 0, 0, 0.24);
+  display: block;
+}
+
+/* Four pages across, where the frames grid beside it runs three.
+   A page is 2:3, so at the frames grid's column width the tile is 405px tall
+   inside a 360px `.detail-content` — correcting the aspect from 3:4 without
+   narrowing the tile would have left LESS of a page visible than the wrong
+   aspect did (the 3:4 tile was 360px and already overflowed by 41px). At four
+   columns the tile is about 200x300, so a whole page and its caption fit on
+   screen. The frames grid keeps three: a frame is 16:9 and short. */
+.comic-pages-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.comic-pages-lettering {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.comic-page-lettering-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 28%) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.comic-page-lettering-row.is-selected {
+  border-color: var(--accent-border);
+}
+
+.comic-page-lettering-art {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.comic-page-lettering-art img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+
+.comic-page-lettering-pending {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 3 / 4;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.comic-page-dialogue {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.comic-page-dialogue-empty {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.comic-page-dialogue-line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 2px;
+}
+
+.comic-page-dialogue-panel {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  padding-top: 2px;
+}
+
+.comic-page-dialogue-speaker {
+  grid-column: 2;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.comic-page-dialogue-text {
+  grid-column: 2;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+/* One line, the page number, as short as it can be.
+   `.detail-content` is 360px tall while the page image alone is 360px, so the
+   caption is the whole difference between seeing a page and seeing most of
+   one. It used to be a two-part row (page number + panel count) at 10px/14px
+   padding = 39px; the panel count now lives on the card's tooltip and under
+   the page in the lightbox, where there is room for it. */
+.storyboard-card-label {
+  display: block;
+  padding: 3px 10px 4px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  line-height: 1.3;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+}
+
+/* The page the strip is pointed at. */
+.storyboard-card.is-selected {
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 1px var(--accent-border), 0 18px 42px rgba(0, 0, 0, 0.28);
+}
+
+.storyboard-card.is-selected .storyboard-card-label {
   color: var(--text-secondary);
 }
 
@@ -11652,6 +12191,52 @@ button.outline-section-item {
   border-radius: 12px;
   border: 1px solid rgba(255, 255, 255, 0.06);
   background: #0b0e14;
+}
+
+/* Story Atom's dialogue line count, above the shot list it is about. Amber
+   rather than red: lines were lost, but the run itself succeeded and the rest
+   of the tab is still worth reading. */
+.dialogue-coverage-notice {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(245, 158, 11, 0.34);
+  background: rgba(245, 158, 11, 0.08);
+  color: var(--text-primary);
+}
+
+.dialogue-coverage-notice-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #f59e0b;
+}
+
+.dialogue-coverage-notice-phase {
+  margin-left: auto;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.dialogue-coverage-notice-list {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.dialogue-coverage-notice-link {
+  display: inline-block;
+  margin-top: 8px;
+  font-size: 12px;
+  color: #f59e0b;
 }
 
 .left-idea-summary {
@@ -14027,6 +14612,44 @@ button.outline-section-item {
   line-height: 1.45;
 }
 
+/* The price sits directly under the task and above the steps: the last thing
+   read before the Accept button, not a detail buried under a procedure list. */
+.morpheus-approval-cost {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 9px 10px;
+  border: 1px solid rgba(120, 190, 255, 0.28);
+  border-radius: 6px;
+  background: rgba(70, 140, 220, 0.12);
+}
+
+.morpheus-approval-cost.is-unpriced {
+  border-color: rgba(255, 190, 100, 0.3);
+  background: rgba(200, 140, 40, 0.12);
+}
+
+.morpheus-approval-cost-amount {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.morpheus-approval-cost-scope {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.morpheus-approval-cost-note {
+  flex-basis: 100%;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
 .morpheus-approval-steps {
   margin: 10px 0 0;
   padding-left: 18px;
@@ -14084,6 +14707,136 @@ button.outline-section-item {
 .morpheus-approval-action.reinstruct {
   border-color: rgba(101, 211, 255, 0.4);
   background: rgba(101, 211, 255, 0.1);
+}
+
+.morpheus-agreement-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.morpheus-agreement-modal {
+  width: min(100%, 480px);
+  max-height: min(88vh, 720px);
+  overflow: auto;
+  padding: 16px 16px 14px;
+  border: 1px solid rgba(245, 177, 71, 0.4);
+  border-radius: 10px;
+  background: var(--surface-elevated, #1a1a1c);
+  color: var(--text-primary);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+}
+
+.morpheus-agreement-charges {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.morpheus-agreement-charge {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.18);
+  font-size: 12px;
+}
+
+.morpheus-agreement-charge.is-total {
+  border-color: rgba(120, 190, 255, 0.28);
+  background: rgba(70, 140, 220, 0.12);
+  font-weight: 600;
+}
+
+.morpheus-agreement-charge-label {
+  color: var(--text-secondary);
+}
+
+.morpheus-agreement-expand {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  padding: 8px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.morpheus-agreement-expand svg {
+  transition: transform 120ms ease;
+}
+
+.morpheus-agreement-expand svg.is-open {
+  transform: rotate(180deg);
+}
+
+.morpheus-agreement-detail,
+.morpheus-agreement-items ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.morpheus-agreement-item-group + .morpheus-agreement-item-group {
+  margin-top: 8px;
+}
+
+.morpheus-agreement-item-kind {
+  margin-bottom: 2px;
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.morpheus-agreement-why {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.morpheus-agreement-why label {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.morpheus-job-total {
+  margin-top: 8px;
+  padding: 9px 10px;
+  border: 1px solid rgba(16, 185, 129, 0.36);
+  border-radius: 6px;
+  background: rgba(16, 185, 129, 0.1);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.morpheus-agreement-why textarea {
+  width: 100%;
+  min-height: 72px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.22);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  resize: vertical;
 }
 
 .chat-bubble {
@@ -14368,10 +15121,14 @@ button.outline-section-item {
 
 .agent-input {
   flex: 1;
-  min-height: 50px;
-  max-height: 140px;
+  /* Two lines, not one and a half. At 50px the box was shorter than its
+     own placeholder, so the second line was sliced through the middle
+     (measured live: 54px of room for 79px of text). */
+  min-height: 76px;
+  max-height: 160px;
   resize: none;
-  padding: 14px 16px;
+  padding: var(--space-3) var(--space-4);
+  line-height: 1.45;
   border-radius: 22px;
   border: 1px solid var(--border-subtle);
   background: rgba(6, 11, 18, 0.72);
@@ -14419,7 +15176,14 @@ button.outline-section-item {
   position: relative;
   display: flex;
   flex-direction: column;
-  min-height: 210px;
+  /* Measured on a 759px-tall laptop: this strip claimed 210px of a 655px
+     workspace — a third of it, for one row of 112px thumbnails — while the
+     panel above had 360px of window for 749px of content. Trimming the
+     chrome (header 62→54, content padding 22/18→12/12) lets the strip
+     settle around 190px, so ~24px goes back to the panel without the
+     thumbnails losing a pixel. The split itself is still fixed; making it
+     draggable is the real fix and a bigger change than this. */
+  min-height: 184px;
 }
 
 .timeline-bar.clip-modal-open {
@@ -14428,25 +15192,31 @@ button.outline-section-item {
 
 .timeline-bar-header {
   position: relative;
-  min-height: 62px;
+  min-height: 54px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 14px;
-  padding: 0 16px;
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-2) var(--space-4);
   border-bottom: 1px solid var(--border-subtle);
 }
 
 .timeline-bar-side {
   display: flex;
   align-items: center;
-  gap: 12px;
+  /* Wrap rather than overflow: on a narrow panel these controls used to
+     push each other off the edge of the header instead of taking a
+     second row. min-height above lets the header grow to suit. */
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
   min-width: 0;
 }
 
 .timeline-bar-side-right {
   justify-content: flex-end;
-  min-width: 260px;
+  /* Was a hard 260px floor inside a minmax(0, 1fr) column, so the header
+     could not shrink past it and the middle column got crushed first. */
+  min-width: 0;
 }
 
 .timeline-header-btn {
@@ -14630,7 +15400,7 @@ button.outline-section-item {
   flex: 1;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 22px 20px 18px;
+  padding: var(--space-3) var(--space-5) var(--space-3);
   background:
     radial-gradient(ellipse at left center, var(--timeline-edge-left-core, transparent) 0%, var(--timeline-edge-left-color, transparent) 42%, transparent 100%) left center / 15% 100% no-repeat,
     radial-gradient(ellipse at right center, var(--timeline-edge-right-core, transparent) 0%, var(--timeline-edge-right-color, transparent) 42%, transparent 100%) right center / 15% 100% no-repeat;
@@ -16034,11 +16804,6 @@ button.outline-section-item {
   font-size: clamp(34px, 6vw, 58px);
 }
 
-.wizard-subtitle {
-  margin-top: 10px;
-  color: var(--text-secondary);
-}
-
 .wizard-progress {
   display: inline-flex;
   align-items: center;
@@ -16109,11 +16874,6 @@ button.outline-section-item {
 
 .step-title {
   font-size: clamp(24px, 4vw, 34px);
-}
-
-.wizard-step-copy {
-  color: var(--text-secondary);
-  margin-top: -4px;
 }
 
 .wizard-stack {
@@ -16426,7 +17186,10 @@ button.outline-section-item {
 .media-style-modal-overlay {
   position: fixed;
   inset: 0;
-  z-index: 90;
+  /* Was 90, which is under .navigation's 120 — the top bar sat on top of
+     this dialog and stayed clickable through it. Every other overlay in the
+     app is above the nav; this one was the exception. */
+  z-index: 240;
   display: grid;
   place-items: center;
   padding: 24px;
@@ -16480,6 +17243,74 @@ button.outline-section-item {
 .media-style-grid {
   display: grid;
   gap: 10px;
+}
+
+/* Full wizard step: all looks on one grid so the choice is not buried. */
+.media-style-step-grid {
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 12px;
+  margin-top: 8px;
+  max-height: min(58vh, 560px);
+  overflow-y: auto;
+  padding: 4px 2px 12px;
+}
+
+.wizard-step-lead {
+  margin: 0 0 12px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.45;
+  max-width: 42rem;
+}
+
+.wizard-field-hint {
+  margin: 0 0 10px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.frame-budget-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 18px 0 8px;
+}
+
+.frame-budget-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 10px;
+}
+
+.frame-budget-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 78px;
+  padding: 12px;
+  border-radius: 16px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.frame-budget-card strong {
+  font-size: 15px;
+}
+
+.frame-budget-card span {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+.frame-budget-card.selected {
+  border-color: var(--accent-border);
+  background: rgba(101, 211, 255, 0.08);
 }
 
 .media-style-modal-grid {
@@ -16542,12 +17373,6 @@ button.outline-section-item {
   border-radius: 999px;
   background: rgba(101, 211, 255, 0.95);
   color: #07111b;
-}
-
-.wizard-note {
-  margin-top: 8px;
-  font-size: 11px;
-  color: var(--text-muted);
 }
 
 .frame-target-control {
@@ -16662,9 +17487,25 @@ button.outline-section-item {
   cursor: not-allowed;
 }
 
+.creativity-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
 .creativity-grid {
   display: grid;
-  gap: 12px;
+  /* Three short cards, so three across on anything wider than a phone.
+     The column count used to be set inline from a JS width read that
+     always resolved to 2 while the style string asked for 3. */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+@media (max-width: 720px) {
+  .creativity-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .storyboard-panel.is-hero {
@@ -16883,7 +17724,7 @@ button.outline-section-item {
 
 .scope-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -16932,12 +17773,6 @@ button.outline-section-item {
   font-size: 14px;
 }
 
-.scope-card-copy small {
-  color: var(--text-muted);
-  font-size: 10px;
-  line-height: 1.35;
-}
-
 .scope-coming-soon {
   position: absolute;
   top: 8px;
@@ -16951,31 +17786,26 @@ button.outline-section-item {
   text-transform: uppercase;
 }
 
-.scope-primary-badge {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  padding: 3px 6px;
-  border-radius: 999px;
-  background: var(--accent-dim);
-  color: var(--accent);
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 8px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
 @media (max-width: 720px) {
   .scope-grid {
     grid-template-columns: 1fr;
   }
 }
 
+/* Matches .scope-card above — same row, same icon tile, same radius —
+   because the two sit on the same screen and ask the same kind of
+   question. */
 .creativity-card {
-  padding: 16px;
-  border-radius: 20px;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-height: 86px;
+  padding: var(--space-4);
+  border-radius: 18px;
   border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.03);
+  color: var(--text-primary);
+  text-align: left;
   cursor: pointer;
 }
 
@@ -16988,19 +17818,13 @@ button.outline-section-item {
   background: rgba(101, 211, 255, 0.08);
 }
 
-.creativity-card-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 10px;
-}
-
 .creativity-card-icon {
   width: 36px;
   height: 36px;
+  flex: 0 0 auto;
   display: grid;
   place-items: center;
-  border-radius: 14px;
+  border-radius: 12px;
   background: rgba(255, 255, 255, 0.06);
   color: var(--text-secondary);
 }
@@ -17010,28 +17834,21 @@ button.outline-section-item {
   color: #07111b;
 }
 
+.creativity-card-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
 .creativity-card-title {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
 }
 
 .creativity-card-description {
   font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.creativity-card-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 12px;
-}
-
-.creativity-card-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 11px;
+  line-height: 1.45;
   color: var(--text-secondary);
 }
 
@@ -17915,19 +18732,21 @@ button.outline-section-item {
   }
 
   .detail-tabs {
-    padding: 11px 12px;
+    padding: var(--space-3);
     gap: 6px;
   }
 
   .tab {
-    min-height: 32px;
-    padding: 0 11px;
-    font-size: 9px;
-    letter-spacing: 0.1em;
+    min-height: 34px;
+    padding: 0 var(--space-3);
+    /* Do not drop below the type floor to buy back a few pixels — the
+       strip already scrolls horizontally, so it does not need to. */
+    font-size: var(--text-micro);
+    letter-spacing: 0.07em;
   }
 
   .detail-content {
-    padding: 14px;
+    padding: var(--space-4);
   }
 }
 
@@ -17968,12 +18787,11 @@ button.outline-section-item {
   }
 
   .navigation {
-    top: 12px;
-    left: 12px;
-    right: 12px;
+    --nav-control-h: 32px;
+    top: var(--space-3);
     height: 60px;
     min-height: 60px;
-    padding: 0 12px;
+    padding: 0 var(--space-3);
   }
 
   .nav-brand-mark,
@@ -17998,7 +18816,7 @@ button.outline-section-item {
   }
 
   .nav-back-btn {
-    width: 40px;
+    width: var(--nav-control-h);
     padding: 0;
     justify-content: center;
   }
@@ -18013,13 +18831,11 @@ button.outline-section-item {
   }
 
   .nav-credits-wallet {
-    min-height: 30px;
     padding: 0 10px;
     font-size: 11.5px;
   }
 
   .nav-project-spend {
-    min-height: 30px;
     max-width: min(160px, 42vw);
   }
 
@@ -19110,6 +19926,8 @@ button.outline-section-item {
 }
 .edit-media-reference-header-controls {
   min-width: 0;
+  /* Never squeezed, never wrapped away from its own header row. */
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
@@ -19275,14 +20093,26 @@ button.outline-section-item {
 .edit-media-reference-upload {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 5px 7px;
-  border-radius: 6px;
+  /* The label swaps "Upload" -> "Uploading..." the moment a file is chosen.
+     The button used to be sized by its content, so it grew ~36px mid-upload;
+     its header is flex-wrap:wrap with space-between, so that growth bumped
+     the controls onto a second row, jumped the header's height, and snapped
+     back when the upload finished — the flicker that reads as the label
+     colliding with the button. Reserving the wide state means the swap
+     changes nothing but the glyphs. */
+  /* Measured: "Uploading..." lays out at 122px in this face and size. */
+  min-width: 124px;
+  min-height: var(--tap-min);
+  padding: 5px var(--space-3);
+  border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(255, 255, 255, 0.04);
   color: var(--text-primary);
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 9px;
+  /* Was 9px, under the 11px customer-facing floor. */
+  font-size: var(--text-micro);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   cursor: pointer;
@@ -20707,6 +21537,24 @@ button.outline-section-item {
   color: var(--text-secondary);
 }
 
+.observer-terminal-exit {
+  margin-top: 6px;
+  padding: 8px 18px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  font-size: 13px;
+  font-weight: 600;
+  color: #38bdf8;
+  text-decoration: none;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.observer-terminal-exit:hover,
+.observer-terminal-exit:focus-visible {
+  border-color: #38bdf8;
+  color: #7dd3fc;
+}
+
 /* Share-project modal — observer view links */
 
 .share-project-modal {
@@ -21506,6 +22354,247 @@ button.outline-section-item {
   border: 1px solid rgba(178, 193, 214, 0.28);
 }
 
+/* ── Project setup panel ──────────────────────────────────────────────────
+   The onboarding form, read back on the Outline tab. Reads as a settings
+   strip rather than a story card: the outline below is the content, this is
+   the configuration it was made under. */
+.outline-onboarding-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: rgba(13, 19, 29, 0.72);
+  border: 1px solid rgba(178, 193, 214, 0.18);
+}
+
+.outline-onboarding-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.outline-onboarding-kicker {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(238, 242, 249, 0.5);
+}
+
+.outline-onboarding-toggle {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(178, 193, 214, 0.28);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.outline-onboarding-toggle:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.outline-onboarding-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 28px;
+  margin: 0;
+}
+.outline-onboarding-fields > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.outline-onboarding-fields dt {
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(238, 242, 249, 0.45);
+}
+.outline-onboarding-fields dd {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.outline-style-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(178, 193, 214, 0.14);
+}
+.outline-style-picker-note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.outline-style-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+}
+
+.outline-style-card {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(178, 193, 214, 0.2);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+.outline-style-card:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+.outline-style-card.is-active {
+  border-color: var(--success);
+  background: rgba(59, 212, 160, 0.1);
+  color: var(--text-primary);
+  cursor: default;
+}
+.outline-style-card:disabled:not(.is-active) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.outline-style-card-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A style the project already rendered: switching back restores its branch
+   and costs nothing, which is worth saying on the card itself. */
+.outline-style-card-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+
+.outline-onboarding-notice,
+.outline-onboarding-error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.outline-onboarding-notice {
+  color: var(--success);
+}
+.outline-onboarding-error {
+  color: var(--danger, #ff6b6b);
+}
+
+/* ── Restyle confirmation ─────────────────────────────────────────────── */
+.outline-restyle-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(4, 7, 12, 0.66);
+  backdrop-filter: blur(2px);
+}
+
+.outline-restyle-dialog {
+  width: min(460px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 22px;
+  border-radius: 18px;
+  border: 1px solid rgba(178, 193, 214, 0.28);
+  background: rgba(13, 19, 29, 0.98);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+.outline-restyle-dialog h3 {
+  margin: 0;
+  font-size: 16px;
+  color: var(--text-primary);
+}
+.outline-restyle-dialog p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.outline-restyle-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px;
+  list-style: none;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.outline-restyle-lines li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.outline-restyle-lines strong {
+  flex: 0 0 auto;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.outline-restyle-short {
+  color: var(--danger, #ff6b6b) !important;
+}
+
+.outline-restyle-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.outline-restyle-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(178, 193, 214, 0.28);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+.outline-restyle-actions button.is-primary {
+  border-color: var(--accent);
+  background: rgba(101, 211, 255, 0.14);
+  color: var(--text-primary);
+}
+.outline-restyle-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .outline-summary-line,
 .outline-narrative-heading {
   display: flex;
@@ -21833,5 +22922,1024 @@ button.outline-section-item {
   .location-main-card,
   .location-tab-panel .location-sublocation-list {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ── comic page strip ─────────────────────────────────────────────────────
+   The comic scope's timeline. Shares .timeline-bar chrome with the video
+   timeline so the shell reads the same, but lays out drawn pages at 3:4 —
+   the proportions they were generated and will be printed at — instead of
+   sizing thumbnails by clip duration. */
+.comic-page-strip-rail {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 10px 16px 14px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+.comic-page-strip-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.comic-page-strip-thumb {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(18, 34, 58, 0.92);
+  background: rgba(10, 18, 34, 0.96);
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.22);
+}
+
+.comic-page-strip-item:hover .comic-page-strip-thumb {
+  border-color: var(--accent-border);
+}
+
+/* The page the strip is pointed at, and the one prev/next step from. */
+.comic-page-strip-item.is-selected .comic-page-strip-thumb {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 16px 34px rgba(0, 0, 0, 0.22);
+}
+
+.comic-page-strip-item.is-selected .comic-page-strip-number {
+  color: var(--text-primary);
+}
+
+/* Reads "7 / 23" once a page is selected, so stepping has a position and not
+   just a moving highlight. */
+.comic-page-strip-position {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  color: var(--text-muted);
+  min-width: 46px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.comic-page-strip-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* A page that has not rendered yet still holds its slot, so the strip shows
+   the shape of the issue rather than collapsing to only what is finished. */
+.comic-page-strip-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  color: var(--text-muted);
+}
+
+.comic-page-strip-number {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  color: var(--text-muted);
+}
+
+.comic-page-strip-empty {
+  padding: 18px 16px;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+/* ── Apply-reference-to-states modal ───────────────────────────────────
+   Inherits the edit-media modal chrome (backdrop, header, footer); only
+   the body — preview strip, state checklist, bulk row — is new. */
+.apply-reference-modal {
+  width: 460px;
+}
+.apply-reference-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.apply-reference-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.apply-reference-preview-image,
+.apply-reference-preview-empty {
+  width: 56px;
+  height: 56px;
+  flex: 0 0 auto;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.04);
+}
+.apply-reference-preview-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+}
+.apply-reference-preview-caption {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.apply-reference-preview-caption strong {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+.apply-reference-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.apply-reference-section-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-secondary, #9bb0c0);
+}
+
+.apply-reference-section-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary, #9bb0c0);
+}
+
+.apply-reference-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.apply-reference-group-label {
+  margin: 8px 0 2px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.apply-reference-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+  padding: 6px;
+}
+.apply-reference-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+.apply-reference-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.apply-reference-row input {
+  accent-color: var(--accent, #6ea8fe);
+  cursor: pointer;
+}
+.apply-reference-row-label {
+  flex: 1 1 auto;
+  text-transform: capitalize;
+}
+/* An occupied state reads as a warning, not as disabled — it is still
+   tickable, and ticking it replaces the image already there. */
+.apply-reference-row-occupied .apply-reference-row-label {
+  color: var(--text-secondary);
+}
+.apply-reference-row-note {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #d8a657;
+  white-space: nowrap;
+}
+.apply-reference-bulk {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.apply-reference-background-note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.apply-reference-bulk-button {
+  min-height: 30px;
+  padding: 0 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  color: var(--text-primary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+.apply-reference-bulk-button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+}
+.apply-reference-bulk-button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ==========================================================================
+   Mobile studio chrome
+   --------------------------------------------------------------------------
+   The phone layout was built entirely from inline styles: hard-coded pixels,
+   its own square 8px tab chips, its own header treatment, none of the tokens
+   or the glass surfaces the desktop uses. That is what made it read as a
+   different, older product. The chrome lives here now, on the same scale as
+   everything else, so it can be tuned in one place.
+   ========================================================================== */
+
+.mobile-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg-primary);
+}
+
+.mobile-view-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-secondary);
+}
+
+.mobile-view-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Centre the chat pane's title between its two buttons; the detail pane has
+   one button, so its title leads. */
+.mobile-agent-chat-title-centered .mobile-view-title,
+.mobile-view-header > .mobile-view-switch + .mobile-view-title {
+  text-align: center;
+}
+
+/* Switching panes is the most-used control on the phone, so it looks like a
+   control: a real pill at a real tap size, not naked text. */
+.mobile-view-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mobile-view-switch:active {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.mobile-tab-strip {
+  display: flex;
+  gap: 6px;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mobile-tab-strip::-webkit-scrollbar {
+  display: none;
+}
+
+/* Pills, matching the desktop tab strip rather than the old square chips. */
+.mobile-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mobile-tab.is-active {
+  background: rgba(101, 211, 255, 0.12);
+  border-color: var(--accent-border);
+  color: var(--accent-strong);
+}
+
+.mobile-tab.is-upload-target:not(.is-active) {
+  background: rgba(59, 212, 160, 0.12);
+  border-color: rgba(59, 212, 160, 0.55);
+  color: var(--success);
+}
+
+.mobile-tab:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.mobile-view-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-4);
+}
+
+.mobile-upload-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: var(--space-3) var(--space-4) 0;
+  padding: var(--space-3);
+  border: 1px solid rgba(59, 212, 160, 0.4);
+  border-radius: var(--radius-md);
+  background: rgba(59, 212, 160, 0.09);
+  color: var(--success);
+}
+
+.mobile-upload-note p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.mobile-upload-note strong {
+  color: var(--text-primary);
+}
+
+.mobile-focus-note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid rgba(59, 212, 160, 0.35);
+  background: rgba(59, 212, 160, 0.1);
+  color: var(--success);
+  font-size: 13px;
+}
+
+.mobile-focus-note strong {
+  color: var(--text-primary);
+}
+
+.mobile-focus-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--success);
+  animation: pulse 1.6s infinite;
+}
+
+/* ==========================================================================
+   Short viewports
+   --------------------------------------------------------------------------
+   The studio budgets its height in fixed pixels: 84px of nav clearance,
+   a workspace of `100vh - 104px`, then a bottom strip that sizes to its
+   own thumbnails. On a tall monitor that is fine. On a laptop at 100%
+   zoom — around 700-800px of page — the strip still claims ~200px of a
+   656px workspace and the panel above is left showing 374px of a 10,000px
+   outline.
+
+   Nothing here changes the layout's shape; it just spends less of a short
+   window on chrome. Measured on a 1512x760 page: the panel goes from 439px
+   to ~500px, entirely out of padding and thumbnail height.
+   ========================================================================== */
+@media (max-height: 820px) {
+  .navigation {
+    top: 10px;
+  }
+
+  .main-content {
+    padding-top: 72px;
+  }
+
+  /* 72 of nav clearance above + the shell's 20px gutter below. Get this
+     sum wrong and the page grows a scrollbar for the difference. */
+  .project-workspace,
+  .project-workspace-mobile {
+    height: calc(100dvh - 92px);
+  }
+
+  .timeline-bar {
+    min-height: 0;
+  }
+
+  .timeline-bar-header {
+    min-height: 46px;
+  }
+
+  .timeline-bar-content {
+    padding: var(--space-2) var(--space-5);
+  }
+
+  /* The strip's real floor is its thumbnails, not its min-height, so this
+     is the measurement that actually gives the panel above its room back.
+     Only the film strip is reachable from CSS — the comic strip sets its
+     page height inline from COMPACT_PAGE_HEIGHT (ComicPageStrip.tsx), so a
+     rule here would silently lose to the style attribute. Left alone rather
+     than fought with !important. */
+  .timeline-frame-thumb.compact {
+    height: 74px;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Narrow top bar
+   --------------------------------------------------------------------------
+   Below ~700px the nav is `1fr auto`, and `auto` is the actions column: the
+   progress button, the wallet and the avatar together demand ~300px. The 1fr
+   left column then collapses to whatever is left — measured at 23px on a
+   390px phone — but its children (brand, Back, the project spend pill) are
+   all flex-shrink:0, so they spilled straight out of their own column and the
+   progress button rendered on top of them.
+
+   Give the left column its intrinsic width and let the actions column be the
+   one that yields, then drop the piece that is genuinely redundant: the spend
+   pill repeats what the wallet badge beside it already says.
+   -------------------------------------------------------------------------- */
+@media (max-width: 700px) {
+  .navigation {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--space-2);
+  }
+
+  .nav-project-spend {
+    display: none;
+  }
+
+  /* .progress-button carries `min-width: 158px` (wide enough for the
+     "~30min wait" label). min-width beats max-width, so capping the width
+     alone did nothing and the button kept spilling out of its column and
+     over the Back button. Release the floor before capping the ceiling. */
+  .nav-progress-button {
+    min-width: 0;
+    max-width: min(150px, 34vw);
+  }
+}
+
+/* ── Outline story brief ────────────────────────────────────────────────
+   Story Atom's fields, socketed onto the Outline. Reading-first: long prose
+   gets a comfortable measure, the moment list reads as a numbered run of
+   events, and a gap is drawn rather than hidden. */
+
+.story-brief {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  margin: 20px 0 28px;
+}
+
+.story-brief-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.story-brief-heading {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent, #65d3ff);
+}
+
+.story-brief-premise {
+  margin: 0;
+  max-width: 68ch;
+  font-size: 17px;
+  line-height: 1.55;
+  color: var(--text-primary, #eaf2f8);
+}
+
+.story-brief-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px 24px;
+  margin-top: 4px;
+}
+
+.story-brief-field-label {
+  display: block;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary, #a4b5c8);
+  margin-bottom: 4px;
+}
+
+.story-brief-field-text {
+  margin: 0;
+  max-width: 62ch;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-primary, #eaf2f8);
+}
+
+.story-brief-counts {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.story-brief-count {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 84px;
+  padding: 12px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.story-brief-count strong {
+  font-size: 22px;
+  line-height: 1.1;
+  color: var(--text-primary, #eaf2f8);
+}
+
+.story-brief-count span {
+  margin-top: 2px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary, #a4b5c8);
+}
+
+.story-brief-themes,
+.story-brief-threads {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.story-brief-themes strong,
+.story-brief-threads strong {
+  display: block;
+  font-size: 14px;
+  color: var(--text-primary, #eaf2f8);
+}
+
+.story-brief-themes p,
+.story-brief-threads p {
+  margin: 4px 0 0;
+  max-width: 66ch;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary, #a4b5c8);
+}
+
+.story-brief-moments {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  counter-reset: moment;
+}
+
+.story-brief-moments li {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 4px 12px;
+  align-items: baseline;
+  padding: 10px 12px;
+  border-radius: 10px;
+}
+
+.story-brief-moments li:nth-child(odd) {
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.story-brief-moment-index {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--accent, #65d3ff);
+}
+
+.story-brief-moment-line {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-primary, #eaf2f8);
+}
+
+.story-brief-moment-cast {
+  grid-column: 2;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--text-secondary, #a4b5c8);
+}
+
+.story-brief-moment-dialogue {
+  grid-column: 2;
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.story-brief-moment-dialogue li {
+  display: block;
+  padding: 0;
+  background: none;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-primary, #eaf2f8);
+}
+
+.story-brief-moment-dialogue strong {
+  color: var(--accent, #65d3ff);
+  font-weight: 600;
+}
+
+/* A gap is stated, never hidden. */
+.story-brief-gap {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  font-size: 12px;
+  color: var(--text-secondary, #a4b5c8);
+}
+
+/* ── Gate notification bell ─────────────────────────────────────────────
+   Green = armed, yellow = quiet. Colour is the glance; the tooltip is the
+   answer — never rely on hue alone to tell someone what state they are in. */
+
+.gate-bell-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.gate-bell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.gate-bell:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.gate-bell--on {
+  color: #48d597;
+  border-color: rgba(72, 213, 151, 0.42);
+  background: rgba(72, 213, 151, 0.12);
+}
+
+.gate-bell--off {
+  color: #e3b341;
+  border-color: rgba(227, 179, 65, 0.38);
+  background: rgba(227, 179, 65, 0.1);
+}
+
+.gate-bell:not(:disabled):hover {
+  border-color: currentColor;
+}
+
+.gate-bell:focus-visible {
+  outline: 2px solid var(--accent, #65d3ff);
+  outline-offset: 2px;
+}
+
+.gate-bell-tooltip {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  width: max-content;
+  max-width: 260px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #10161d;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-primary, #eaf2f8);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gate-bell {
+    transition: none;
+  }
+}
+
+.character-editor-modal {
+  width: min(720px, calc(100vw - 24px));
+  max-height: min(680px, calc(100vh - 24px));
+  overflow: hidden;
+}
+
+.character-editor-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.character-editor-kicker {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.character-editor-ages {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+  padding: 10px 14px 0;
+  overflow-x: auto;
+}
+
+.character-editor-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(180px, 0.85fr);
+  gap: 12px;
+  min-height: 0;
+  flex: 1 1 auto;
+  padding: 12px 14px 0;
+}
+
+.character-editor-hero {
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  background: #0b1118;
+  overflow: hidden;
+}
+
+.character-editor-hero img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: min(220px, 28vh);
+  object-fit: contain;
+  background: #0b1118;
+}
+
+.character-editor-inspector {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 10px;
+}
+
+.character-editor-age,
+.character-editor-library-tile,
+.character-editor-slot {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  width: 88px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  background: rgba(7, 12, 18, 0.55);
+  color: inherit;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.character-editor-age img,
+.character-editor-library-tile img,
+.character-editor-slot img {
+  display: block;
+  width: 100%;
+  height: 52px;
+  object-fit: cover;
+}
+
+.character-editor-age span,
+.character-editor-library-tile span,
+.character-editor-slot span {
+  padding: 3px 5px 5px;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.character-editor-age.is-selected,
+.character-editor-slot.is-selected {
+  border-color: var(--accent);
+}
+
+.character-editor-plate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.character-editor-details {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.character-editor-details dt {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.character-editor-details dd {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.character-editor-story-atom dd {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  overflow: hidden;
+}
+
+.character-editor-strips {
+  display: grid;
+  gap: 8px;
+  flex: 0 0 auto;
+  max-height: 42%;
+  padding: 10px 14px 12px;
+  overflow: auto;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  margin-top: 12px;
+}
+
+.character-editor-strip h3 {
+  margin: 0 0 6px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.character-editor-library,
+.character-editor-slots {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.character-editor-empty,
+.character-editor-hero-empty {
+  display: grid;
+  place-items: center;
+  min-height: 52px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.character-editor-hero-empty {
+  height: min(220px, 28vh);
+  gap: 6px;
+  padding: 12px;
+  text-align: center;
+}
+
+.character-editor-slot.is-drop-target {
+  outline: 1px dashed var(--accent);
+}
+
+.character-editor-library-empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+@media (max-width: 720px) {
+  .character-editor-modal {
+    width: min(100%, calc(100vw - 16px));
+    max-height: calc(100vh - 16px);
+  }
+
+  .character-editor-body {
+    grid-template-columns: 1fr;
+    flex: 0 1 auto;
+    overflow: auto;
+  }
+
+  .character-editor-hero img,
+  .character-editor-hero-empty {
+    max-height: min(160px, 24vh);
+    height: min(160px, 24vh);
+  }
+
+  .character-editor-story-atom dd {
+    -webkit-line-clamp: 3;
+  }
+
+  .character-editor-strips {
+    max-height: none;
+  }
+
+  .character-editor-age,
+  .character-editor-library-tile,
+  .character-editor-slot {
+    width: 64px;
+  }
+
+  .character-editor-age img,
+  .character-editor-library-tile img,
+  .character-editor-slot img {
+    height: 44px;
+  }
+}
+
+@media (max-width: 420px) {
+  .character-editor-modal {
+    width: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    height: 100%;
+    border-radius: 0;
+  }
+
+  .edit-media-modal-backdrop:has(.character-editor-modal) {
+    align-items: stretch;
+    padding: 0;
   }
 }

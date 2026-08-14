@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { EmailOtpType, Session, SupabaseClient } from '@supabase/supabase-js';
 import { useMorpheusStore } from './store';
+import { useShallow } from 'zustand/react/shallow';
 // Type-only import (erased at build) — keeps react-joyride in its lazy chunk.
 import type { TutorialSurface } from './components/TutorialOverlay';
 import { Navigation } from './components/Navigation';
@@ -67,8 +68,7 @@ import {
   fetchAuthBootstrap,
   fetchAuthConfig,
   isPasswordRecoveryEvent,
-  lookupWhitelistAccess,
-  requestBetaAccess,
+  lookupAccountStatus,
   redeemTrialInvite,
   reportAuthTelemetry,
 } from './lib/auth';
@@ -81,7 +81,9 @@ import {
   registerAuthFailure,
 } from './lib/authSecurity';
 import { emitTabEvent, onTabEvent } from './lib/tabSync';
+import { deepLinkProjectView, openDeepLinkedProject } from './lib/deepLinkProject';
 import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, AuthViewerState, UserProfile } from './types/auth';
+import type { Project } from './types';
 import './App.css';
 import './components/Compliance.css';
 
@@ -89,6 +91,7 @@ type AccessMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password
 type AppSurface = 'studio' | 'admin_console' | 'landing' | 'news_more' | 'profile';
 const STUDIO_PROJECT_HISTORY_VIEW = 'project';
 const STUDIO_PROJECT_PAGE_LIMIT = 16;
+const DEFAULT_SUPPORT_EMAIL = 'info@morpheuswire.io';
 
 function formatAuthRedirectError() {
   const location = readAuthLocationState();
@@ -222,9 +225,32 @@ function writeSurfaceToLocation(surface: AppSurface, replace = false) {
     url.searchParams.set('surface', 'profile');
   } else if (surface === 'studio') {
     url.searchParams.set('surface', 'studio');
+  } else if (surface === 'landing') {
+    // Keep landing explicit so a signed-in "view marketing" choice is not
+    // re-derived as studio on the next auth bootstrap pass.
+    url.searchParams.set('surface', 'landing');
   } else {
     url.searchParams.delete('surface');
   }
+  // The /admin-console pathname alias re-derives admin_console on reload,
+  // so leaving it in place while switching surface desyncs URL and UI
+  // (e.g. "go to landing" deletes the param but keeps the path). Normalize
+  // to / whenever we are not on the admin surface.
+  const normalizedPath = url.pathname.replace(/\/+$/, '') || '/';
+  if (
+    surface !== 'admin_console' &&
+    (normalizedPath === '/admin-console' || normalizedPath === '/adminconsole')
+  ) {
+    url.pathname = '/';
+  }
+  if (surface === 'landing') {
+    // A consumed ?project= deep link would otherwise force the studio
+    // surface again on the next reload of a landing URL.
+    url.searchParams.delete('project');
+  }
+  // Landing-page fragments (#access-form, #top) are surface-local; carrying
+  // them across pushes leaves stale anchors in every shared URL.
+  url.hash = '';
   const next = `${url.pathname}${url.search}${url.hash}`;
   if (replace) {
     window.history.replaceState({}, document.title, next);
@@ -274,6 +300,31 @@ function readShareTokenFromLocation(): string | null {
   const url = new URL(window.location.href);
   const token = url.searchParams.get('share')?.trim();
   return token || null;
+}
+
+function readProjectIdFromLocation(): string | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  const url = new URL(window.location.href);
+  const projectId = url.searchParams.get('project')?.trim();
+  return projectId || null;
+}
+
+function clearProjectIdFromLocation() {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has('project')) {
+    return;
+  }
+  url.searchParams.delete('project');
+  window.history.replaceState(
+    window.history.state,
+    document.title,
+    `${url.pathname}${url.search}${url.hash}`,
+  );
 }
 
 function readTrialInviteFromLocation(): { email: string; token: string } | null {
@@ -351,16 +402,27 @@ function StudioRuntime({
     currentProject,
     selectProject,
     setProjects,
-    userDismissedAutoSelect,
-  } = useMorpheusStore();
+    isBillingOpen,
+    isExportWizardOpen,
+  } = useMorpheusStore(
+    useShallow((s) => ({
+      currentView: s.currentView,
+      setCurrentView: s.setCurrentView,
+      currentProject: s.currentProject,
+      selectProject: s.selectProject,
+      setProjects: s.setProjects,
+      isBillingOpen: s.billing.open,
+      isExportWizardOpen: s.isExportWizardOpen,
+    })),
+  );
   const currentProjectId = currentProject?.id ?? null;
   const currentProjectStatus = currentProject?.status ?? null;
-  // Init from the persisted "user wants home" flag so a fresh tab after the
-  // user explicitly went home doesn't re-trigger the auto-select branch on
-  // mount. Without this, the bridge reconciliation snaps the user back
-  // into the project they just left because returnToProjects() is async and
-  // the backend may still report the project as currentProjectId.
-  const autoSelectedBackendRef = useRef(userDismissedAutoSelect);
+  // /?project=<id> deep link. Captured once on mount and consumed by the
+  // first reconciliation below — before this, the param was parsed only to
+  // pick the studio surface and then silently ignored, so a shared project
+  // URL dropped the recipient on the home directory (or into their own
+  // last-open project).
+  const deepLinkProjectIdRef = useRef<string | null>(readProjectIdFromLocation());
   const showNavigation = true;
 
   useEffect(() => {
@@ -402,22 +464,65 @@ function StudioRuntime({
         }
 
         const bridgeProjects = projectPage.items;
+        // Read the live row inside the effect. Depending on the currentProject
+        // object re-ran this reconcile on every wizard field write (Surprise
+        // me mutates currentProject.creativityLevel) and rebound the server
+        // default (`balanced`) over the pick.
+        const liveProject = useMorpheusStore.getState().currentProject;
         const isTransientOnboardingProject =
-          Boolean(currentProjectId && currentProject && currentView === 'onboarding') &&
+          Boolean(currentProjectId && liveProject && currentView === 'onboarding') &&
           ['onboarding', 'draft'].includes(String(currentProjectStatus || '').toLowerCase());
         // This fetch only covers the first page of a paginated list, so a
         // project opened from pagination page 2+ is legitimately absent here.
         // Absence proves deletion only when the page holds the complete list.
         const pageHasAllProjects = projectPage.total <= bridgeProjects.length;
         const shouldCarryCurrentProject =
-          Boolean(currentProject) &&
+          Boolean(liveProject) &&
           !bridgeProjects.some((project) => project.id === currentProjectId) &&
           (!pageHasAllProjects || isTransientOnboardingProject);
         const reconciledProjects =
-          shouldCarryCurrentProject && currentProject
-            ? [currentProject, ...bridgeProjects]
+          shouldCarryCurrentProject && liveProject
+            ? [liveProject, ...bridgeProjects]
             : bridgeProjects;
         setProjects(reconciledProjects);
+
+        const deepLinkId = deepLinkProjectIdRef.current;
+        if (deepLinkId) {
+          // One shot: whether it resolves or not, don't fight the user's
+          // later navigation over a stale URL param.
+          deepLinkProjectIdRef.current = null;
+          let target = reconciledProjects.find((project) => project.id === deepLinkId) ?? null;
+          if (!target) {
+            // The first page only holds the newest projects, so a link to an
+            // older one (a phase-completion email CTA, a saved URL) must be
+            // fetched by id before it can be honoured.
+            target = await bridgeService.getProject(deepLinkId).catch(() => null);
+            if (cancelled) {
+              return;
+            }
+            if (target) {
+              setProjects([target, ...reconciledProjects]);
+            }
+          }
+          const opened = await openDeepLinkedProject<Project>({
+            target,
+            currentProjectId,
+            backendProjectId: backendState?.currentProjectId || null,
+            bindProject: (projectId) => bridgeService.selectProject(projectId).catch(() => null),
+            selectProject,
+            consumeProjectLink: clearProjectIdFromLocation,
+            openTargetView: (project) => setCurrentView(deepLinkProjectView(project.status)),
+            isCancelled: () => cancelled,
+          });
+          if (cancelled) {
+            return;
+          }
+          if (opened) {
+            return;
+          }
+          // Unknown id (deleted project, foreign link) or select failed —
+          // fall through to the normal flow rather than dead-ending.
+        }
 
         const persistedStillValid = currentProjectId
           ? reconciledProjects.some((project) => project.id === currentProjectId)
@@ -427,8 +532,12 @@ function StudioRuntime({
           ? reconciledProjects.find((project) => project.id === currentProjectId) || null
           : null;
 
-        if (persistedProject && persistedStillValid) {
-          const activeProjectId = backendState?.currentProjectId || null;
+        if (persistedProject && persistedStillValid && backendState) {
+          // Only rebind when the backend-state fetch actually succeeded.
+          // On a bridge blip backendState is null; treating that as "no
+          // active project" would fire selectProject on every effect run —
+          // an unbounded select/hydrate loop against a struggling gateway.
+          const activeProjectId = backendState.currentProjectId || null;
           if (activeProjectId !== persistedProject.id) {
             const rebound = await bridgeService.selectProject(persistedProject.id).catch(() => null);
             if (cancelled) {
@@ -441,28 +550,28 @@ function StudioRuntime({
           }
         }
 
-        // Only auto-select the active backend once per app boot, and only
-        // while the user is still on the home surface. This still lets the
-        // app recover after auth/bootstrap finishes, but avoids snapping the
-        // user back into a project after they intentionally returned home.
-        // userDismissedAutoSelect is the persisted version of that intent so
-        // the recovery doesn't trigger across page reloads either.
-        if (
-          !autoSelectedBackendRef.current
-          && !userDismissedAutoSelect
-          && !currentProjectId
-          && currentView === 'home'
-        ) {
-          const activeProjectId = backendState?.currentProjectId || null;
-          const activeProject = activeProjectId
-            ? bridgeProjects.find((project) => project.id === activeProjectId) || null
-            : null;
-          if (activeProject) {
-            autoSelectedBackendRef.current = true;
-            selectProject(activeProject);
-            return;
-          }
-        }
+        // NO auto-select. Reaching the directory with no project selected is a
+        // destination, not a state to recover from.
+        //
+        // This used to open `backendState.currentProjectId` — the server's
+        // "active project" pointer — whenever the user landed on home without
+        // one. It was guarded by `userDismissedAutoSelect`, a persisted "the
+        // user chose to leave" flag, except NOTHING EVER SET THAT FLAG: the
+        // setter existed on the store and had no call sites, so the guard was
+        // always false and the branch always fired.
+        //
+        // Two user-visible bugs came out of that. Opening the studio dropped
+        // you into the last project instead of the picker. And Back was worse:
+        // it clears the project locally and fires `returnToProjects()`
+        // fire-and-forget, so while that POST is in flight the server still
+        // names the project you just left — this effect read that stale
+        // pointer and put you straight back in. The store comment predicted
+        // exactly this ("leaving a project would just snap the user right back
+        // in because returnToProjects() is async").
+        //
+        // A deep link still opens its project: that path is
+        // `deepLinkProjectIdRef`, handled above and driven by an explicit URL,
+        // not by whatever the server happened to have open last.
 
         if (currentProjectId && !persistedStillValid) {
           selectProject(null);
@@ -483,44 +592,29 @@ function StudioRuntime({
       cancelled = true;
     };
   }, [
-    currentProject,
     currentProjectId,
     currentProjectStatus,
     currentView,
     selectProject,
     setCurrentView,
     setProjects,
-    userDismissedAutoSelect,
     viewer.allowed,
     viewer.email,
   ]);
 
-  useEffect(() => {
-    if (!currentProjectId || !currentProject) {
-      return;
-    }
-    if (currentView === 'project') {
-      return;
-    }
-    // The store persists currentProject so the user's last project is
-    // remembered across reloads. But we should NOT auto-jump back into the
-    // workspace if the user explicitly went home — they may have hit reload
-    // from the projects list intentionally. Treat the dismissed flag as
-    // "user wants the home surface" and clear the stale currentProject.
-    if (userDismissedAutoSelect) {
-      selectProject(null);
-      return;
-    }
-    // Auto-resume only ACTIVE projects. Drafts and onboarding state
-    // are too easy to leave half-finished, and ambushing the user
-    // back into a months-old wizard step on a routine `/` visit
-    // hides the home / Admin Console / New Project affordances. Stay on
-    // home in those cases so the user picks the card they want.
-    if (currentProjectStatus === 'onboarding' || currentProjectStatus === 'draft') {
-      return;
-    }
-    setCurrentView('project');
-  }, [currentProject, currentProjectId, currentProjectStatus, currentView, setCurrentView, selectProject, userDismissedAutoSelect]);
+  // The "resume the persisted project" effect that used to live here is gone.
+  //
+  // `currentProject` is persisted; `currentView` was NOT. So every reload came
+  // back as view='home' holding a project, and this effect read that as "the
+  // user was interrupted" and jumped into the workspace — which is why opening
+  // the studio landed on the last project instead of the picker. Its only
+  // guard was `userDismissedAutoSelect`, whose setter had no call sites, so it
+  // never fired.
+  //
+  // `currentView` is persisted now (store partialize), which answers the same
+  // question honestly: a reload inside a project comes back inside it because
+  // that is where the user was, and Back writes view='home' so the next visit
+  // opens the directory. Neither needs inferring from a leftover project.
 
   useEffect(() => {
     if (currentView !== 'project' || !currentProjectId) {
@@ -530,11 +624,35 @@ function StudioRuntime({
   }, [currentProjectId, currentView]);
 
   useEffect(() => {
-    const handleProjectHistoryBack = (event: PopStateEvent) => {
-      if (currentView !== 'project') {
+    const handleProjectHistoryNav = (event: PopStateEvent) => {
+      if (isStudioProjectHistoryState(event.state)) {
+        // Navigating INTO a project history entry (browser Forward after
+        // backing out, or Back/Forward between two project entries).
+        // Without this branch those presses silently move the history
+        // pointer while the UI stays put — Forward was permanently dead.
+        const targetId =
+          isPlainHistoryState(event.state) && typeof event.state.morpheusProjectId === 'string'
+            ? event.state.morpheusProjectId
+            : null;
+        if (!targetId || (currentView === 'project' && targetId === currentProjectId)) {
+          return;
+        }
+        const target = useMorpheusStore
+          .getState()
+          .projects.find((project) => project.id === targetId);
+        if (!target) {
+          // Project not in the loaded page (pagination / deleted) — leave
+          // the UI alone rather than jumping to a project we can't render.
+          return;
+        }
+        selectProject(target);
+        setCurrentView('project');
+        if (bridgeService.isAvailable()) {
+          void bridgeService.selectProject(target.id).catch(() => undefined);
+        }
         return;
       }
-      if (isStudioProjectHistoryState(event.state)) {
+      if (currentView !== 'project') {
         return;
       }
       selectProject(null);
@@ -546,11 +664,11 @@ function StudioRuntime({
       }
     };
 
-    window.addEventListener('popstate', handleProjectHistoryBack);
+    window.addEventListener('popstate', handleProjectHistoryNav);
     return () => {
-      window.removeEventListener('popstate', handleProjectHistoryBack);
+      window.removeEventListener('popstate', handleProjectHistoryNav);
     };
-  }, [currentView, selectProject, setCurrentView]);
+  }, [currentProjectId, currentView, selectProject, setCurrentView]);
 
   // Studio onboarding tour, react-joyride@3 (React 19 compatible).
   // The Help menu's "Tour the studio" button calls handleStartTour
@@ -600,13 +718,19 @@ function StudioRuntime({
           onSignOut={onSignOut}
         />
       ) : null}
-      <Suspense fallback={null}>
-        <TutorialOverlay
-          surface={tourSurface ?? 'home'}
-          run={tourSurface !== null}
-          onFinish={handleTourFinish}
-        />
-      </Suspense>
+      {/* Mount-gated: rendering these unconditionally fetched their lazy
+          chunks (tour vendor + billing + export wizard, ~90 KB) on every
+          studio load for UI that was closed. The dynamic import now fires
+          only when each surface is actually opened. */}
+      {tourSurface !== null && (
+        <Suspense fallback={null}>
+          <TutorialOverlay
+            surface={tourSurface}
+            run
+            onFinish={handleTourFinish}
+          />
+        </Suspense>
+      )}
 
       <main className={`main-content ${showNavigation ? '' : 'without-navigation'}`.trim()}>
         {currentView === 'home' && <HomeScreen />}
@@ -621,12 +745,16 @@ function StudioRuntime({
           </Suspense>
         )}
       </main>
-      <Suspense fallback={null}>
-        <VideoExportWizard />
-      </Suspense>
-      <Suspense fallback={null}>
-        <BillingModal />
-      </Suspense>
+      {isExportWizardOpen && (
+        <Suspense fallback={null}>
+          <VideoExportWizard />
+        </Suspense>
+      )}
+      {isBillingOpen && (
+        <Suspense fallback={null}>
+          <BillingModal />
+        </Suspense>
+      )}
       {/* CONCURRENCY_ROADMAP E3 — minimal build-version footer.
           Reads the commit sha vite stamped at build time so "what's
           live?" is a one-glance check during incident triage.
@@ -746,6 +874,12 @@ function App() {
   const [accessMode, setAccessMode] = useState<AccessMode>('lookup');
   const [loadingConfig, setLoadingConfig] = useState(true);
   const [loadingBootstrap, setLoadingBootstrap] = useState(false);
+  // True after a bootstrap fetch rejected. Distinguishes "bootstrap not
+  // fetched yet" (keep the loader up) from "bootstrap failed" (show the
+  // landing gate with the error) — without it, the render between session
+  // resolution and the bootstrap effect flashes the unauthenticated
+  // "Request access" page at every signed-in cold boot.
+  const [bootstrapFailed, setBootstrapFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   // Boot recovery: `bootAttempt` re-runs the two boot effects when the user
@@ -753,6 +887,10 @@ function App() {
   // boot has been running longer than expected.
   const [bootAttempt, setBootAttempt] = useState(0);
   const [bootSlow, setBootSlow] = useState(false);
+  // Identity already hydrated by the bootstrap payload. Declared before both
+  // boot effects so local-dev auth can mark its inline bootstrap complete and
+  // avoid immediately issuing the same request a second time.
+  const bootstrappedUserIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     const handleSurfaceChange = () => {
@@ -804,6 +942,37 @@ function App() {
         }
         setAuthConfig(config);
 
+        if (config.localDevAuth) {
+          const accessToken = 'morpheuswire-local-dev';
+          const payload = await fetchAuthBootstrap(accessToken);
+          if (cancelled) {
+            return;
+          }
+          const now = Math.floor(Date.now() / 1000);
+          const devEmail = payload.viewer.email || 'local-dev@localhost';
+          bootstrappedUserIdRef.current = 'morpheuswire-local-dev';
+          setBootstrap(payload);
+          setSession({
+            access_token: accessToken,
+            token_type: 'bearer',
+            expires_in: 86400,
+            expires_at: now + 86400,
+            refresh_token: 'morpheuswire-local-dev',
+            user: {
+              id: 'morpheuswire-local-dev',
+              aud: 'authenticated',
+              role: 'authenticated',
+              email: devEmail,
+              app_metadata: { provider: 'local-dev' },
+              user_metadata: { local_dev: true },
+              identities: [],
+              created_at: new Date(now * 1000).toISOString(),
+            },
+          } as Session);
+          setEmail(devEmail);
+          return;
+        }
+
         if (!config.authEnabled) {
           setAccessMode('lookup');
           setStatusMessage(`Authentication is not configured. Please contact ${config.supportEmail}.`);
@@ -827,13 +996,13 @@ function App() {
               hasAccount: redeemed.hasAccount,
               role: 'trial',
               grantExpiresAt: redeemed.grantExpiresAt,
-              recommendedFlow: 'credentials',
+              recommendedFlow: redeemed.hasAccount ? 'sign_in' : 'sign_up',
             });
             setEmail(redeemed.email);
             setAccessMode('credentials');
             trialInviteStatusMessage = redeemed.hasAccount
-              ? 'Trial invite activated. Sign in with the invited email to continue.'
-              : 'Trial invite activated. Create a password with the invited email to continue.';
+              ? 'Your invite is active. Sign in to continue.'
+              : 'Your invite is active. Pick a password to finish setting up.';
           } catch (error) {
             trialInviteStatusMessage = error instanceof Error ? error.message : 'Unable to redeem this trial invite.';
           } finally {
@@ -846,7 +1015,13 @@ function App() {
         const { data } = await client.auth.getSession();
         let resolvedSession = data.session;
 
-        if (!resolvedSession && !resolvedStatusMessage && location.isConfirmPath) {
+        // Attempt verification whenever the confirm link carries token
+        // material — even with an existing session. Skipping it when a
+        // DIFFERENT account is signed in on this browser silently dropped
+        // the confirmation (user B's token stayed unconsumed while the app
+        // carried on as user A).
+        const confirmHasToken = Boolean((location.tokenHash && location.type) || location.code);
+        if (!resolvedStatusMessage && location.isConfirmPath && (confirmHasToken || !resolvedSession)) {
           if (location.tokenHash && location.type) {
             const { data: verificationData, error } = await client.auth.verifyOtp({
               token_hash: location.tokenHash,
@@ -961,8 +1136,6 @@ function App() {
   // tabs, and a transient network blip during that refetch kicked them to
   // the invite page. Guard against it by only re-hydrating when the signed-in
   // user identity actually changes.
-  const bootstrappedUserIdRef = useRef<string | null>(null);
-
   useEffect(() => {
     if (!authConfig?.authEnabled) {
       return;
@@ -974,6 +1147,7 @@ function App() {
     if (!userId || typeof accessToken !== 'string' || accessToken.length === 0) {
       bootstrappedUserIdRef.current = null;
       setBootstrap(null);
+      setBootstrapFailed(false);
       return;
     }
 
@@ -987,6 +1161,7 @@ function App() {
 
     let cancelled = false;
     setLoadingBootstrap(true);
+    setBootstrapFailed(false);
 
     async function hydrateViewer() {
       try {
@@ -997,16 +1172,18 @@ function App() {
         bootstrappedUserIdRef.current = resolvedUserId;
         setBootstrap(payload);
         if (!payload.viewer.allowed) {
+          // Signup is open, so this is now rare: an account an admin has
+          // suspended. Say what to do about it rather than naming the
+          // internal state it is in.
           setAccessMode('lookup');
           setStatusMessage(
-            payload.viewer.trialExpired
-              ? 'Your trial window has ended. Request BETA access below and the team will review continued access.'
-              : 'This account is not on the active whitelist yet. Request access below and the team will review it.',
+            `This account is on hold. Email ${payload.supportEmail || DEFAULT_SUPPORT_EMAIL} and we'll sort it out.`,
           );
         }
       } catch (error) {
         if (!cancelled) {
-          setStatusMessage(error instanceof Error ? error.message : 'Unable to verify whitelist access.');
+          setBootstrapFailed(true);
+          setStatusMessage(error instanceof Error ? error.message : 'Could not load your account. Try again.');
           setAccessMode('lookup');
         }
       } finally {
@@ -1056,7 +1233,7 @@ function App() {
         ? 0.85
         : 1;
 
-  const supportEmail = bootstrap?.supportEmail || authConfig?.supportEmail || 'info@morpheuswire.io';
+  const supportEmail = bootstrap?.supportEmail || authConfig?.supportEmail || DEFAULT_SUPPORT_EMAIL;
   const authLocation = readAuthLocationState();
   const protectionMessage = getAuthProtectionState(email).message;
 
@@ -1069,6 +1246,37 @@ function App() {
       });
     }
   };
+
+  // Signed-in users who land on a bare URL (no surface=) open the studio shell
+  // instead of the marketing page. Explicit ?surface=landing keeps marketing.
+  useEffect(() => {
+    if (!session?.access_token || !bootstrap?.viewer.allowed) {
+      return;
+    }
+    if (surface !== 'landing') {
+      return;
+    }
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const explicit = new URL(window.location.href).searchParams.get('surface');
+    if (explicit === 'landing') {
+      return;
+    }
+    moveToSurface('studio', true);
+  }, [session?.access_token, bootstrap?.viewer.allowed, surface]);
+
+  // A non-admin landing on ?surface=admin-console (or /admin-console) gets
+  // the studio render, but nothing corrected the URL — every reload and
+  // history round-trip re-derived the admin surface while showing the
+  // studio. Normalize the URL to match what actually renders.
+  const canSeeAdminPanel = bootstrap?.viewer.canSeeAdminPanel ?? null;
+  useEffect(() => {
+    if (surface === 'admin_console' && canSeeAdminPanel === false) {
+      setSurface('studio');
+      writeSurfaceToLocation('studio', true);
+    }
+  }, [surface, canSeeAdminPanel]);
 
   // Internal reset — does not broadcast to other tabs. Used both when
   // the user triggers sign-out here and when we receive a sign-out
@@ -1106,47 +1314,27 @@ function App() {
   const handleLookupSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const normalized = email.trim().toLowerCase();
-    if (!normalized || !authConfig?.authEnabled) {
+    if (!normalized) {
+      // A silent return here looks like a dead button.
+      setStatusMessage('Enter your email address to continue.');
+      return;
+    }
+    if (!authConfig?.authEnabled) {
       return;
     }
 
     setBusy(true);
     setStatusMessage(null);
     try {
-      const payload = await lookupWhitelistAccess(normalized);
+      // Signup is open, so this only picks which form to show: the
+      // password field for a returning account, or the create-account
+      // fields for a new one.
+      const payload = await lookupAccountStatus(normalized);
       setLookup(payload);
       setEmail(payload.email);
-      if (payload.recommendedFlow === 'invite_only') {
-        const trialEnded = payload.role === 'trial' && Boolean(payload.grantExpiresAt);
-        // Non-whitelisted email: capture the request into beta_signups
-        // so an operator can review + invite while the user stays on the
-        // landing access surface.
-        try {
-          await requestBetaAccess({ email: normalized });
-          setStatusMessage(
-            trialEnded
-              ? "Your trial window has ended. We've logged your BETA access request for review."
-              : "Thanks - we've logged your request. Invitations usually go out within a week.",
-          );
-        } catch {
-          // Don't block the user-facing flow on a persistence error;
-          // the landing page still keeps support contact visible.
-        }
-        setAccessMode('lookup');
-      } else {
-        setAccessMode('credentials');
-        // Whitelisted but never signed up: nudge the portal to open
-        // directly on the sign-up tab with a clarifying status line.
-        // This replaces the previous "hit forgot-password, wait, get
-        // nothing" dead-end flow for new members.
-        if (!payload.hasAccount) {
-          setStatusMessage(
-            'Your email is approved. Create a password below to activate your account.',
-          );
-        }
-      }
+      setAccessMode('credentials');
     } catch (error) {
-      setStatusMessage(error instanceof Error ? error.message : 'Unable to check whitelist access.');
+      setStatusMessage(error instanceof Error ? error.message : 'Could not reach the sign-in service. Try again.');
     } finally {
       setBusy(false);
     }
@@ -1156,6 +1344,13 @@ function App() {
     const normalized = email.trim().toLowerCase();
     if (!supabaseClient || !authConfig?.authEnabled || !normalized) {
       setStatusMessage(`Authentication is not configured. Please contact ${supportEmail}.`);
+      return;
+    }
+
+    if (!password) {
+      // Don't send an empty password to Supabase: it fails as "invalid
+      // credentials" and burns a lockout attempt on a fumbled Enter press.
+      setStatusMessage('Enter your password to sign in.');
       return;
     }
 
@@ -1176,6 +1371,9 @@ function App() {
         throw error;
       }
       clearAuthFailures(normalized);
+      // Always open the product shell after a successful sign-in — do not leave
+      // the user on the marketing landing with an "Open studio" second click.
+      moveToSurface('studio', true);
     } catch (error) {
       const raw = error instanceof Error ? error.message : '';
       const lowerMessage = raw.toLowerCase();
@@ -1189,7 +1387,7 @@ function App() {
         || lowerMessage.includes('network request failed');
       if (looksLikeNetworkFailure) {
         setStatusMessage(
-          'Cannot reach the authentication service (Failed to fetch). Stay on http://localhost:3000 with the local gateway running, disable blockers for supabase.co, then retry.',
+          "We couldn't reach the sign-in service. Check your connection, turn off any ad or tracker blocker for this site, and try again.",
         );
         reportAuthTelemetry({
           event: 'signin_failed',
@@ -1205,21 +1403,19 @@ function App() {
         || lowerMessage.includes('invalid credentials')
         || lowerMessage.includes('bad request');
 
-      // If Supabase rejects credentials AND we know this email is
-      // whitelisted but has no auth.users row yet, route them to
-      // sign-up instead of burning lockout attempts. This is the same
-      // case handleForgotPassword already handles — a whitelisted user
-      // who has never completed signup can't sign in (no row to match
-      // the password against) and can't reset (no row to recover).
-      // The only viable action is to create the account.
+      // If Supabase rejects the credentials AND this email has no account
+      // yet, route the user to sign-up instead of burning lockout
+      // attempts. Same dead end handleForgotPassword covers: with no
+      // account there is nothing to match a password against and nothing
+      // to recover, so the only useful next step is creating one.
       if (looksLikeCredentialMismatch) {
         try {
-          const fresh = await lookupWhitelistAccess(normalized);
+          const fresh = await lookupAccountStatus(normalized);
           setLookup(fresh);
-          if (fresh.hasGrant && !fresh.hasAccount) {
+          if (!fresh.hasAccount) {
             setAccessMode('credentials');
             setStatusMessage(
-              'No account exists for this email yet. Create a password below to activate your approved access.',
+              "There's no account for this email yet. Pick a password below to create one.",
             );
             reportAuthTelemetry({
               event: 'signin_redirected_to_signup',
@@ -1236,7 +1432,7 @@ function App() {
       }
 
       const updatedProtection = registerAuthFailure(normalized);
-      setStatusMessage(updatedProtection.message || 'Unable to sign in with those credentials.');
+      setStatusMessage(updatedProtection.message || "That email and password don't match. Try again.");
       reportAuthTelemetry({
         event: 'signin_failed',
         email: normalized,
@@ -1269,7 +1465,7 @@ function App() {
         password,
         options: {
           emailRedirectTo: buildAppRedirect(AUTH_ACTION_PATH, {
-            next: '/',
+            next: '/?surface=studio',
           }),
         },
       });
@@ -1277,18 +1473,21 @@ function App() {
         throw error;
       }
       clearAuthFailures(normalized);
-      setStatusMessage(
-        data.session
-          ? 'Account created. Restoring your studio session.'
-          : `Account created for ${normalized}. Check your email to confirm the account, then sign in.`,
-      );
+      if (data.session) {
+        setStatusMessage('Account created. Opening your studio.');
+        moveToSurface('studio', true);
+      } else {
+        setStatusMessage(
+          `Account created. Check ${normalized} for a confirmation link, then sign in.`,
+        );
+      }
     } catch (error) {
       const raw = error instanceof Error ? error.message : '';
       const message = raw.toLowerCase();
       if (message.includes('already') || message.includes('registered')) {
-        setStatusMessage('An account already exists for that email. Sign in or use forgot password.');
+        setStatusMessage('That email already has an account. Sign in, or reset your password.');
       } else {
-        setStatusMessage('Unable to create the account with that email.');
+        setStatusMessage("We couldn't create an account for that email. Try again.");
       }
       reportAuthTelemetry({
         event: 'signup_failed',
@@ -1310,23 +1509,23 @@ function App() {
     setBusy(true);
     setStatusMessage(null);
     try {
-      // Re-check the whitelist + auth.users status before firing the
-      // reset. Supabase's resetPasswordForEmail is a silent no-op when
-      // the email has no auth.users row (anti-enumeration) — that path
-      // used to look like "email sent" but never actually delivered.
-      // Route those users to sign-up instead.
+      // Re-check whether an account exists before firing the reset.
+      // Supabase's resetPasswordForEmail is a silent no-op for an email
+      // with no account (anti-enumeration) — that path used to look like
+      // "email sent" but never actually delivered. Route those users to
+      // sign-up instead.
       let currentLookup = lookup;
       try {
-        currentLookup = await lookupWhitelistAccess(normalized);
+        currentLookup = await lookupAccountStatus(normalized);
         setLookup(currentLookup);
       } catch {
         // Lookup failure is non-fatal — fall through to the reset call
         // so behavior degrades to the old flow instead of blocking.
       }
-      if (currentLookup && currentLookup.hasGrant && !currentLookup.hasAccount) {
+      if (currentLookup && !currentLookup.hasAccount) {
         setAccessMode('credentials');
         setStatusMessage(
-          'No account exists for this email yet. Create a password below to activate your approved access.',
+          "There's no account for this email yet. Pick a password below to create one.",
         );
         reportAuthTelemetry({
           event: 'reset_redirected_to_signup',
@@ -1344,10 +1543,10 @@ function App() {
       if (error) {
         throw error;
       }
-      setStatusMessage(`Password reset instructions sent to ${normalized}.`);
+      setStatusMessage(`Reset link sent to ${normalized}. Check your inbox.`);
     } catch (error) {
       const raw = error instanceof Error ? error.message : '';
-      setStatusMessage('Unable to send password reset instructions right now.');
+      setStatusMessage("We couldn't send the reset link right now. Try again in a moment.");
       reportAuthTelemetry({
         event: 'reset_email_failed',
         email: normalized,
@@ -1426,7 +1625,7 @@ function App() {
   }
 
   if (observerShareToken) {
-    // View-only share link — no session, whitelist, or bootstrap required.
+    // View-only share link — no session, access grant, or bootstrap required.
     // The token itself is the credential; the gateway scopes it to a single
     // project and rejects every mutating request.
     return (
@@ -1439,7 +1638,7 @@ function App() {
   if (loadingConfig) {
     return (
       <AccessLoadingScreen
-        message="Checking authentication settings and whitelist configuration."
+        message="Starting up."
         progress={bootProgress}
         showSlowNotice={bootSlow}
         onRetry={retryBoot}
@@ -1447,10 +1646,19 @@ function App() {
     );
   }
 
-  if (session?.access_token && loadingBootstrap) {
+  // Keep the loader up until the bootstrap has either arrived or failed —
+  // there is a render gap between session resolution and the bootstrap
+  // effect's first run where loadingBootstrap is still false. Falling
+  // through there flashed the unauthenticated landing page on every
+  // signed-in cold boot (and right after each sign-in).
+  if (
+    session?.access_token &&
+    authConfig?.authEnabled &&
+    (loadingBootstrap || (!bootstrap && !bootstrapFailed))
+  ) {
     return (
       <AccessLoadingScreen
-        message="Verifying whitelist access and restoring your studio session."
+        message="Opening your studio."
         progress={bootProgress}
         showSlowNotice={bootSlow}
         onRetry={retryBoot}
@@ -1513,6 +1721,11 @@ function App() {
               setLookup(null);
               setStatusMessage(null);
               setAccessMode('lookup');
+              // Leaving the reset flow must also leave /update-password —
+              // otherwise a reload re-derives reset mode forever.
+              if (isPasswordRecoveryLocation()) {
+                clearRecoveryLocation();
+              }
             }}
             onSignIn={(password) => {
               void handleSignIn(password);
@@ -1537,7 +1750,11 @@ function App() {
           <NewsMorePage
             viewer={bootstrap.viewer}
             supportEmail={supportEmail}
-            onBack={() => moveToSurface('studio')}
+            // replace: the in-page Back arrow substitutes the current
+            // history entry instead of pushing "studio" on top of it, so
+            // the browser Back button afterwards leaves the loop instead
+            // of returning to the page the user just backed out of.
+            onBack={() => moveToSurface('studio', true)}
             onOpenLanding={() => moveToSurface('landing')}
           />
         </Suspense>
@@ -1552,7 +1769,7 @@ function App() {
             supportEmail={supportEmail}
             initialProfile={profileOverride ?? bootstrap.profile ?? null}
             initialPrivacyPreferences={bootstrap.privacyPreferences ?? null}
-            onBack={() => moveToSurface('studio')}
+            onBack={() => moveToSurface('studio', true)}
           />
         </Suspense>
       );
@@ -1566,7 +1783,7 @@ function App() {
             supportEmail={supportEmail}
             accessToken={session.access_token}
             supabaseClient={supabaseClient}
-            onBack={() => moveToSurface('studio')}
+            onBack={() => moveToSurface('studio', true)}
             onOpenLanding={() => moveToSurface('landing')}
             onSignOut={() => {
               void resetAccessFlow();
@@ -1601,9 +1818,7 @@ function App() {
         supportEmail={supportEmail}
         statusMessage={statusMessage}
         protectionMessage={protectionMessage}
-        recommendedCredentialTab={
-          lookup && lookup.hasGrant && !lookup.hasAccount ? 'sign_up' : 'sign_in'
-        }
+        recommendedCredentialTab={lookup?.recommendedFlow === 'sign_up' ? 'sign_up' : 'sign_in'}
         onEmailChange={setEmail}
         onLookupSubmit={handleLookupSubmit}
         onCredentialModeChange={(mode) => setAccessMode(mode)}
@@ -1611,6 +1826,11 @@ function App() {
           setLookup(null);
           setStatusMessage(null);
           setAccessMode('lookup');
+          // Leaving the reset flow must also leave /update-password —
+          // otherwise a reload re-derives reset mode forever.
+          if (isPasswordRecoveryLocation()) {
+            clearRecoveryLocation();
+          }
         }}
         onSignIn={(password) => {
           void handleSignIn(password);

@@ -59,6 +59,17 @@ logger = logging.getLogger("pipeline.handlers.frame")
 LOCAL_FRAME_RENDER_SIZES = {
     ("16:9", "4K"): (3840, 2160),
     ("16:9", "2K"): (2048, 1152),
+    # Comic pages render portrait; without an entry the local sentinel path
+    # would silently fall back to a landscape frame size. 2:3 is the page shape
+    # (RESOLUTION_SPECS "comic_page" — the portrait GPT Image 2 offers); 3:4
+    # stays for pages drawn before that route changed, and 9:16 for any caller
+    # still asking for the taller portrait.
+    ("2:3", "4K"): (2560, 3840),
+    ("2:3", "2K"): (1536, 2304),
+    ("3:4", "4K"): (2880, 3840),
+    ("3:4", "2K"): (1536, 2048),
+    ("9:16", "4K"): (2160, 3840),
+    ("9:16", "2K"): (1152, 2048),
 }
 
 
@@ -213,6 +224,39 @@ def _assert_location_ref_strict(inp: FrameInput, pack) -> None:
             )
 
 
+def _assert_cast_ref_strict(inp: FrameInput, pack) -> None:
+    """Harness assertion at the API boundary (MORPHEUSWIRE_DIRECTIONAL_STRICT):
+    every cast reference the resolver handed us must actually ship.
+
+    The pack refuses cast references that are not state images (identity
+    composites are Phase 4 source assets). A resolver that falls back to one
+    therefore produces a frame with NO cast identity reference, which the model
+    answers by inventing a face — the failure this guard exists to make loud.
+    Page-composition packs are exempt: panel artwork carries cast continuity
+    and composites ship there by design."""
+    import os
+
+    if getattr(inp, "reference_mode", "frame") == "page_panels":
+        return
+    if os.getenv("MORPHEUSWIRE_DIRECTIONAL_STRICT", "").strip().lower() not in {
+        "1", "true", "yes", "on",
+    }:
+        return
+    dropped = [
+        e
+        for e in (getattr(pack, "provenance", None) or [])
+        if e.get("bucket") == "cast" and not e.get("packed")
+    ]
+    sources = [str(s) for entry in dropped for s in (entry.get("sources") or [])]
+    if sources:
+        raise RuntimeError(
+            f"frame {inp.frame_id}: strict cast check — {len(sources)} cast "
+            f"reference(s) refused by the state-image contract and shipped no "
+            f"identity image ({', '.join(sources)}); expected a cast/variants/ "
+            "or cast/states/ plate"
+        )
+
+
 class FrameHandler(BaseHandler):
     """
     Generate composed frame images with reference-guided generation.
@@ -221,13 +265,28 @@ class FrameHandler(BaseHandler):
     1. Upload all reference images (cast + prop + location)
     2. Generate at 16:9 1K via nano-banana-2-lite (fallback: pro)
     3. On transient 4K failure: capacity rescue — 2K + allow_fallback_model
+
+    A comic page renders through this handler too (``reference_mode`` is
+    ``page_panels``) but on the ``comic_page`` route: 3:4 4K on
+    nano-banana-2, not 16:9 1K on the lite tier.
     """
 
     handler_name = "frame"
 
     async def generate(self, inp: FrameInput) -> FrameOutput:
         t0 = time.monotonic()
-        spec = RESOLUTION_SPECS[self.handler_name]
+        # A comic page is not a frame: it is the deliverable itself, drawn at
+        # print proportions and the highest tier, and nothing downstream
+        # conditions on it (which is what caps frames at 1K).
+        #
+        # ONE route name for both lookups. The resolution spec branched here
+        # and the model chain did not, so a page was drawn at page
+        # proportions and 4K -- and on
+        # nano-banana-2-lite, the cheap tier the frame lane uses because frames
+        # are conditioning images. A page is the only output a reader looks at
+        # directly; it is the last thing that should ride the economy model.
+        route_name = "comic_page" if inp.reference_mode == "page_panels" else self.handler_name
+        spec = RESOLUTION_SPECS[route_name]
 
         # Build output path
         output_path = inp.output_dir / frame_image_path(inp.frame_id, f".{inp.output_format}")
@@ -278,6 +337,7 @@ class FrameHandler(BaseHandler):
         )
         upload_paths: list[Path] = list(packed_refs.reference_images)
         _assert_location_ref_strict(inp, packed_refs)
+        _assert_cast_ref_strict(inp, packed_refs)
         _record_ref_provenance(inp, packed_refs, stage="initial")
 
         # Upload references as data URIs
@@ -297,6 +357,12 @@ class FrameHandler(BaseHandler):
             "resolution": spec.resolution,  # "4K"
             "output_format": inp.output_format,
         }
+        # GPT Image 2 has no `resolution`; it has a quality tier, and the comic
+        # page lane asks for the top one. Sent only when the route declares it,
+        # and dropped again for any model that does not take it — a stray input
+        # key is a rejected prediction, not an ignored one.
+        if spec.quality:
+            full_prompt_input["quality"] = spec.quality
         pred_input: dict = dict(full_prompt_input)
         if image_uris:
             pred_input["image_input"] = image_uris
@@ -328,7 +394,7 @@ class FrameHandler(BaseHandler):
                 output_asset_path=rel_output_path,
             ):
                 prediction, model_used = await self._run_model_chain(
-                    self.handler_name,
+                    route_name,
                     pred_input,
                     extra_headers=request_headers,
                     generation_metadata={
@@ -382,7 +448,7 @@ class FrameHandler(BaseHandler):
                     output_asset_path=rel_output_path,
                 ):
                     prediction, model_used = await self._run_model_chain(
-                        self.handler_name,
+                        route_name,
                         retry_input,
                         extra_headers=request_headers,
                         generation_metadata={

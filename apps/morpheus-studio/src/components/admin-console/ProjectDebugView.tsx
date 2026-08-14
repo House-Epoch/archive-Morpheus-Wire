@@ -525,7 +525,7 @@ function StageDetailPanel({
                     <td>{p.frame_id || p.asset_id || p.beat_id || '—'}</td>
                     <td>
                       {typeof p.total_tokens === 'number'
-                        ? `${p.total_tokens.toLocaleString()} tok · ${formatUsd(p.cost_usd ?? p.estimated_cost_usd ?? 0, 6)} ${p.cost_source === 'provider_reported' ? 'provider charged' : p.cost_source === 'rate_card_estimate' ? 'estimated' : 'unpriced'}`
+                        ? `${p.total_tokens.toLocaleString()} tok · ${formatUsd(p.cost_usd ?? p.estimated_cost_usd ?? 0, 6)} ${p.cost_source === 'invoice_reconciled' ? 'invoice reconciled' : p.cost_source === 'provider_reported' ? 'provider charged' : p.cost_source === 'rate_card_estimate' ? 'estimated' : 'unpriced'}`
                         : p.token_usage && typeof p.token_usage === 'object'
                           ? `${Number(p.token_usage.input_tokens || 0) + Number(p.token_usage.output_tokens || 0)} tok`
                           : '—'}

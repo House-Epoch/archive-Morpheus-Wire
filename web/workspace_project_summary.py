@@ -83,4 +83,5 @@ def _build_project_summary(
         "progress": progress,
         "coverImageUrl": _project_file_url(project_dir, cover_rel),
         "coverSummary": cover_meta.get("summary") or manifest_cover.get("summary"),
+        "coverGenerationStatus": cover_meta.get("generationStatus") or manifest_cover.get("generationStatus"),
     }

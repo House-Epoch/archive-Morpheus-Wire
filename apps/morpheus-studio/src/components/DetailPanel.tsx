@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useMorpheusStore } from '../store';
 import API, { preloadMediaWindow } from '../services/api';
+import { FrameAtomDetails } from './FrameAtomDetails';
 import { MediaImage } from './MediaImage';
 import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 import { OutlineReview } from './OutlineReview';
@@ -21,22 +22,40 @@ import {
   Check,
   Clock,
   AlertCircle,
+  AlertTriangle,
   Upload,
   Image as ImageIcon,
   FileText,
+  ChevronLeft,
+  ChevronRight,
+  MoreHorizontal,
 } from 'lucide-react';
+import { ApplyReferenceToStatesModal } from './ApplyReferenceToStatesModal';
+import { CastContextMenu, type CastMenuAction, type CastMenuTarget } from './CastContextMenu';
+import { CharacterEditorModal, type EditorSlot } from './CharacterEditorModal';
+import {
+  ageBaseCandidates,
+  applyStateTag,
+  branchApplyCandidates,
+  type AgeBaseCandidate,
+  type StateApplyCandidate,
+} from './applyReferenceToStates';
+import { prepareImageUpload } from '../lib/prepareImageUpload';
+import { dialogueEntriesForComicPage } from '../lib/dialogueDisplay';
+import { buildCastAgePages, CAST_BASE_AGE_PAGE_ID } from './castAgePages';
 import type {
+  CastMember,
+  DialogueCoverageReport,
   Entity,
   Location,
   LocationCardinalDirection,
   LocationDirectionalCell,
   SelectedItem,
-  TabType,
 } from '../types';
 import {
   projectTabsForScopes,
+  isTabInteractive,
   isTabPopulated,
-  isTabUnlocked,
   isReferenceGenerationComplete,
   tabUnlockHint,
   isReferenceUploadCheckpoint,
@@ -61,6 +80,46 @@ function TabWaitSurface({ message }: { message: string }) {
         totalDurationSeconds={52}
         bottomNote="Writing the first useful version"
       />
+    </div>
+  );
+}
+
+/**
+ * Story Atom's line count, where the lines are.
+ *
+ * A dropped line is the one authoring fault with no visible symptom — a silent
+ * panel and a panel that lost its balloon are the same picture — so the count
+ * is the only evidence it happened. It was written to `reports/` and logged on
+ * a worker, which is to say told to nobody: a comic shipped having lost both of
+ * its authored lines to the project brief, green the whole way (2026-08-05).
+ *
+ * Renders nothing when the count is clean, so the tab is unchanged for a run
+ * that placed everything it wrote.
+ */
+function DialogueCoverageNotice({ report }: { report?: DialogueCoverageReport | null }) {
+  const losses = report?.losses ?? [];
+  if (!losses.length) return null;
+  return (
+    <div className="dialogue-coverage-notice" data-testid="dialogue-coverage-notice" role="status">
+      <div className="dialogue-coverage-notice-head">
+        <AlertTriangle size={14} aria-hidden="true" />
+        <strong>
+          {report?.lost === 1 ? '1 dialogue check failed' : `${report?.lost} dialogue checks failed`}
+        </strong>
+        <span className="dialogue-coverage-notice-phase">
+          {[report?.stage, report?.phase].filter(Boolean).join(' · ')}
+        </span>
+      </div>
+      <ul className="dialogue-coverage-notice-list">
+        {losses.map((loss) => (
+          <li key={loss}>{loss}</li>
+        ))}
+      </ul>
+      {report?.url ? (
+        <a className="dialogue-coverage-notice-link" href={report.url} target="_blank" rel="noreferrer">
+          Full coverage report
+        </a>
+      ) : null}
     </div>
   );
 }
@@ -190,6 +249,10 @@ interface VideoPlayerSlot {
   poster: string | null;
 }
 
+// Distinguishes two uploads aimed at the same card. Module-scoped so it keeps
+// counting across a panel remount, which an in-flight upload can outlive.
+let referenceUploadSeq = 0;
+
 const EMPTY_VIDEO_PLAYER_SLOT: VideoPlayerSlot = {
   src: null,
   poster: null,
@@ -203,6 +266,7 @@ export function DetailPanel() {
     storyboardFrames,
     timelineFrames,
     comicPages,
+    selectedComicPageId,
     beatFrameSets,
     selectedFrameId,
     setSelectedFrameId,
@@ -216,6 +280,8 @@ export function DetailPanel() {
     selectedItems,
     uploadEntityImage,
     updateEntity,
+    beginReferenceUpload,
+    endReferenceUpload,
     injectFocusToChat,
     reports,
     isObserver,
@@ -227,9 +293,31 @@ export function DetailPanel() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoPreviewRefs = useRef<Array<HTMLVideoElement | null>>([null, null]);
   const [uploadTargetEntity, setUploadTargetEntity] = useState<string | null>(null);
+  /** In-flight reference drop awaiting the operator's apply-to-states answer. */
+  const [pendingStateApply, setPendingStateApply] = useState<{
+    entityId: string;
+    entityName: string;
+    stateTag: string | null;
+    primaryLabel: string;
+    branchLabel: string;
+    candidates: StateApplyCandidate[];
+    ageBases: AgeBaseCandidate[];
+    file: File;
+    previewUrl: string;
+  } | null>(null);
+  // Both answers close the modal, so clearing pendingStateApply is what frees
+  // the preview blob — here, rather than in the handlers, so an unmount with
+  // the modal still open releases it too instead of holding it for the life of
+  // the document.
+  useEffect(() => {
+    const url = pendingStateApply?.previewUrl;
+    if (!url) return;
+    return () => URL.revokeObjectURL(url);
+  }, [pendingStateApply?.previewUrl]);
   const [isVideoPreviewPlaying, setIsVideoPreviewPlaying] = useState(false);
   const [videoPlaybackMode, setVideoPlaybackMode] = useState<'isolate' | 'playthrough'>('isolate');
-  const [isDownloadingStoryboardZip, setIsDownloadingStoryboardZip] = useState(false);
+  /** Which Frames-tab export is in flight, if any (one at a time). */
+  const [storyboardExportKind, setStoryboardExportKind] = useState<'zip' | 'pdf' | null>(null);
   const [shouldAutoplayQueuedVideo, setShouldAutoplayQueuedVideo] = useState(false);
   const [activeVideoSlot, setActiveVideoSlot] = useState<0 | 1>(0);
   const [videoPlayerSlots, setVideoPlayerSlots] = useState<[VideoPlayerSlot, VideoPlayerSlot]>([
@@ -242,30 +330,77 @@ export function DetailPanel() {
   // Keep this local to the panel so selecting a state does not open a modal
   // or disturb the selected/chat focus state.
   const [activeCastStateByMember, setActiveCastStateByMember] = useState<Record<string, string>>({});
+  const [activeCastAgeByMember, setActiveCastAgeByMember] = useState<Record<string, string>>({});
+  const [castMenu, setCastMenu] = useState<{
+    position: { x: number; y: number };
+    target: CastMenuTarget;
+  } | null>(null);
+  const [characterEditor, setCharacterEditor] = useState<{
+    memberId: string;
+    ageId: string;
+    stateTag: string | null;
+  } | null>(null);
   const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');
+  const castAges = entities.filter((e) => e.type === 'cast_age');
   const locations = entities.filter((e): e is Entity & { type: 'location' } => e.type === 'location');
   const props = entities.filter((e): e is Entity & { type: 'prop' } => e.type === 'prop');
+  // Outline items reference cast, locations and props by graph id. The
+  // Script tab used to print those ids as-is ("cast_lyra", "loc_high_forest"),
+  // so hand it the names the user actually sees everywhere else.
+  const entityNames = useMemo(
+    () => Object.fromEntries(entities.filter((e) => e.id && e.name).map((e) => [e.id, e.name])),
+    [entities],
+  );
   // The script/entity-review checkpoint is the window where uploading your
   // own cast / location / prop references is the active, optional move
-  // (before the pipeline generates the missing ones). Drives the green tab
-  // highlight and the "Upload references (optional)" nudge below.
+  // (before the pipeline generates the missing ones). Drives the pulsing
+  // green tab highlight and the thin nudge bar below it.
   const referenceUploadWindow = !isObserver && isReferenceUploadCheckpoint(currentProject?.status);
-  const referenceUploadTargets: Array<{ tab: TabType; label: string; count: number; Icon: typeof Users }> = [
-    { tab: 'cast', label: 'Cast', count: cast.length, Icon: Users },
-    { tab: 'locations', label: 'Locations', count: locations.length, Icon: MapPin },
-    { tab: 'props', label: 'Props', count: props.length, Icon: Package },
-  ];
-  // Only surface categories that actually have cards to attach references to —
-  // an empty category has nothing to upload against, so it shouldn't be a CTA.
-  const populatedReferenceUploadTargets = referenceUploadTargets.filter((target) => target.count > 0);
+  // Only say it while there is something to attach references to — with no
+  // cast, locations or props on the board there is nothing to drop onto.
   const showReferenceUploadNudge =
-    referenceUploadWindow && populatedReferenceUploadTargets.length > 0;
+    referenceUploadWindow && cast.length + locations.length + props.length > 0;
 
+  // A tab has to be both unlocked AND part of this project's strip. The scope
+  // arrives after the tab does -- a summary served off the durable row opens
+  // the workspace film-shaped and a later snapshot corrects it to comic -- so
+  // Frames or Video can be the active tab at the moment the strip stops
+  // offering it, leaving the panel parked on a surface a comic never fills and
+  // the strip with nothing lit.
   useEffect(() => {
-    if (!isTabUnlocked(activeTab, currentProject?.status)) {
+    const available = projectTabsForScopes(currentProject?.projectScopes);
+    const populated = isTabPopulated(activeTab, {
+      projectStatus: currentProject?.status,
+      scopes: currentProject?.projectScopes,
+      skeletonPlan,
+      scriptText,
+      cast: entities.filter((e) => e.type === 'cast' || e.type === 'cast_variant'),
+      locations: entities.filter((e) => e.type === 'location'),
+      props: entities.filter((e) => e.type === 'prop'),
+      storyboardFrames,
+      timelineFrames,
+      comicPages,
+      finalExport: reports?.finalExport ?? null,
+    });
+    if (
+      !isTabInteractive(activeTab, currentProject?.status, populated)
+      || !available.some((tab) => tab.id === activeTab)
+    ) {
       setActiveTab('outline');
     }
-  }, [activeTab, currentProject?.status, setActiveTab]);
+  }, [
+    activeTab,
+    comicPages,
+    currentProject?.projectScopes,
+    currentProject?.status,
+    entities,
+    reports?.finalExport,
+    scriptText,
+    setActiveTab,
+    skeletonPlan,
+    storyboardFrames,
+    timelineFrames,
+  ]);
   const selectedTimelineFrame = selectedFrameId
     ? timelineFrames.find((frame) => frame.id === selectedFrameId) ?? null
     : null;
@@ -592,6 +727,24 @@ export function DetailPanel() {
     setLightboxOpen(true);
   }, []);
 
+  // The strip points at a page; the grid is where the page is readable. Without
+  // this, selecting page 14 moved a border the operator could not see — a
+  // 23-page issue runs far past the fold in a 360px panel. Aligned to the top
+  // of the card rather than the nearest edge because a page is taller than the
+  // panel, and the top is where it starts.
+  useEffect(() => {
+    if (activeTab !== 'pages' || !selectedComicPageId) return;
+    // Matched on the dataset rather than interpolated into a selector: page
+    // ids come from the graph, and a selector needs CSS.escape to take one
+    // safely — which is not defined everywhere this renders.
+    const card = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '[data-testid="comic-pages-grid"] [data-page-id]',
+      ),
+    ).find((node) => node.dataset.pageId === selectedComicPageId);
+    card?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [activeTab, selectedComicPageId, comicPages]);
+
   // Shift+left-click → toggle highlight + prime the chat agent.
   // Multi-select via successive Shift+left-clicks. Bare left-click
   // remains the lightbox-open gesture (handled inline at each card's
@@ -665,51 +818,323 @@ export function DetailPanel() {
       uploadEntityImage(entityId, URL.createObjectURL(file));
       return;
     }
-    if (stateTag) {
-      // Unlike the base path there is no card status to flip, so a loading
-      // toast is the in-flight signal — without it a slow upload looks like
-      // a dead drop and invites duplicate re-drops.
-      const stateLabel = stateTag.replace(/_/g, ' ').replace(':', ' / ');
-      const pendingToast = toast.loading(`Uploading ${stateLabel} reference...`);
-      try {
-        await API.entities.uploadImage(currentProject.id, entityId, file, undefined, stateTag);
-        // The uploaded image belongs to one state card, not the base
-        // portrait — refresh the entity so its stateVariants pick up the
-        // new variant imageUrl.
-        const fresh = await API.entities.get(currentProject.id, entityId);
-        updateEntity(entityId, { stateVariants: fresh.stateVariants, status: fresh.status });
-      } catch (error) {
-        console.error('Failed to upload entity state reference:', error);
-        toast.error('State reference upload failed', {
-          description:
-            error instanceof Error
-              ? `${error.message} — the state card remains uncommitted until you retry.`
-              : 'The state card remains uncommitted until you retry.',
-        });
-      } finally {
-        toast.dismiss(pendingToast);
-      }
+
+    // First step of every reference upload: keep a 2K still. Done before the
+    // apply modal so the preview the operator sees is the file we send.
+    let uploadFile = file;
+    try {
+      uploadFile = await prepareImageUpload(file);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not read that image.');
       return;
     }
-    updateEntity(entityId, { status: 'generating' });
+
+    // Offer to occupy the rest of this age branch with the same image before
+    // uploading. Cast and prop only; a location's cells are six views of one
+    // place, not interchangeable plates of one subject.
+    const entity = entities.find((item) => item.id === entityId);
+    const parentCastId =
+      entity?.type === 'cast_age'
+        ? String(entity.parentId || entity.metadata?.parent_cast_id || '')
+        : '';
+    const member =
+      entity?.type === 'cast'
+        ? entity
+        : entity?.type === 'cast_age'
+          ? entities.find((item) => item.id === parentCastId)
+          : entity;
+    if (member && (member.type === 'cast' || member.type === 'prop')) {
+      const pageId =
+        entity?.type === 'cast_age'
+          ? entity.id
+          : stateTag
+            ? String(
+                (member.stateVariants || []).find((item) => item.tag === stateTag)?.ageTag || '',
+              )
+            : 'base';
+      const candidates = branchApplyCandidates(member.stateVariants, stateTag, pageId);
+      const ageBases =
+        member.type === 'cast' ? ageBaseCandidates(member, castAges, entityId) : [];
+      if (candidates.length > 0 || ageBases.length > 0) {
+        const primary = stateTag
+          ? (member.stateVariants || []).find((item) => item.tag === stateTag)
+          : undefined;
+        const agePrimary =
+          entity?.type === 'cast_age'
+            ? String(entity.metadata?.label || entity.metadata?.band || entity.name.split('·').pop() || 'age').replace(/_/g, ' ').trim()
+            : '';
+        setPendingStateApply({
+          entityId,
+          entityName: member.name,
+          stateTag,
+          primaryLabel: stateTag
+            ? String(primary?.stateTag || stateTag).replace(/^.*:/, '').replace(/_/g, ' ')
+            : entity?.type === 'cast_age'
+              ? `${agePrimary} base`
+              : 'identity base',
+          branchLabel:
+            entity?.type === 'cast_age'
+              ? agePrimary
+              : candidates.length > 0 && candidates.every((item) => item.ageTag === candidates[0]?.ageTag)
+                ? candidates[0]?.ageTag || ''
+                : '',
+          candidates,
+          ageBases,
+          file: uploadFile,
+          previewUrl: URL.createObjectURL(uploadFile),
+        });
+        return;
+      }
+    }
+
+    await runImageUpload(entityId, stateTag, uploadFile);
+  };
+
+  /**
+   * Perform the upload itself, optionally fanning out to `applyStateTags`.
+   *
+   * Runs detached: callers fire it and return, so the panel stays live and the
+   * apply modal is already gone by the time the first byte leaves. The only
+   * thing that must not slip past an in-flight upload is the pipeline itself,
+   * which is what the store's referenceUploads entry holds shut (the approve
+   * button reads it — see lib/referenceUploads.ts). Every exit path releases
+   * that entry in a finally, failures included.
+   */
+  const runImageUpload = async (
+    entityId: string,
+    stateTag: string | null,
+    file: File,
+    applyStateTags?: string[],
+    applyAgeBaseIds?: string[],
+  ) => {
+    if (!currentProject) return;
+    let uploadFile = file;
     try {
-      const result = await API.entities.uploadImage(currentProject.id, entityId, file);
-      uploadEntityImage(entityId, result.imageUrl);
+      uploadFile = await prepareImageUpload(file);
     } catch (error) {
-      console.error('Failed to upload entity image:', error);
-      toast.error('Entity image upload failed', {
+      toast.error(error instanceof Error ? error.message : 'Could not read that image.');
+      return;
+    }
+    // Pin the project this upload belongs to. The operator can leave for
+    // another project mid-flight now, and a late response must not write its
+    // entity into whatever workspace is on screen when it lands.
+    const projectId = currentProject.id;
+    const dropEntity = entities.find((item) => item.id === entityId);
+    const stateOwnerId =
+      dropEntity?.type === 'cast_age'
+        ? String(dropEntity.parentId || dropEntity.metadata?.parent_cast_id || '')
+        : entityId;
+    const ownerVariants =
+      entities.find((item) => item.id === (stateOwnerId || entityId))?.stateVariants || [];
+    const apiStateTag = stateTag
+      ? applyStateTag(
+          stateTag,
+          ownerVariants.find(
+            (item) => item.tag === stateTag || applyStateTag(item.tag, item.ageTag) === stateTag,
+          )?.ageTag,
+        )
+      : null;
+    const fanOut = applyStateTags && applyStateTags.length > 0 ? applyStateTags : undefined;
+    const ageBases = (applyAgeBaseIds || []).filter((id) => id && id !== entityId);
+    const entityName = entities.find((item) => item.id === entityId)?.name || 'reference';
+    const stateLabel = stateTag ? stateTag.replace(/_/g, ' ').replace(':', ' / ') : '';
+    // Unique per upload, not per card: re-dropping on a card that is still
+    // uploading starts a second request, and if the two shared an id the
+    // faster one would release the gate while the slower was still writing.
+    referenceUploadSeq += 1;
+    const uploadId = `reference-upload:${projectId}:${entityId}:${stateTag || 'base'}:${referenceUploadSeq}`;
+    const uploadLabel = `${entityName}${stateLabel ? ` — ${stateLabel}` : ''}`;
+    // State cards this upload writes. A drop on a state card counts itself; a
+    // drop on the base portrait does not, because the portrait is not one of
+    // the states — it only ever reaches them through the fan-out.
+    const stateWrites = (stateTag ? 1 : 0) + (fanOut?.length ?? 0) + ageBases.length;
+    /** Store writes are skipped once the workspace has moved on. */
+    const stillOnProject = () => useMorpheusStore.getState().currentProject?.id === projectId;
+
+    beginReferenceUpload({
+      id: uploadId,
+      projectId,
+      entityId,
+      label: uploadLabel,
+      stateCount: stateWrites,
+    });
+
+    /**
+     * Pull the entity back after a committed write.
+     *
+     * Never throws. The upload has already succeeded by the time this runs, so
+     * letting a failed read reach the upload's catch would replace a reported
+     * success with "upload failed — the card remains uncommitted", which is
+     * the one thing that is not true: the backend has the image. The cards
+     * catch up on the next workspace poll either way.
+     */
+    const refreshEntity = async (updates: (fresh: Entity) => Partial<Entity>) => {
+      try {
+        const fresh = await API.entities.get(projectId, entityId);
+        if (stillOnProject()) {
+          updateEntity(entityId, updates(fresh));
+        }
+      } catch (error) {
+        console.warn('Reference upload committed but the entity refresh failed:', error);
+      }
+    };
+
+    try {
+      if (apiStateTag) {
+        const result = await API.entities.uploadImage(
+          projectId, entityId, uploadFile, undefined, apiStateTag, fanOut,
+        );
+        await refreshEntity((fresh) => ({
+          stateVariants: fresh.stateVariants,
+          status: fresh.status,
+        }));
+        if (result.failedStates?.length) {
+          toast.error('Some states did not take the image', {
+            description: result.failedStates
+              .map((item) => item.stateTag || item.error || 'unknown')
+              .join(', '),
+          });
+        }
+      } else {
+        if (stillOnProject()) {
+          updateEntity(entityId, { status: 'generating' });
+        }
+        // Age plates are their own entity. apply_state_tags only lives on the
+        // parent cast, so a drop on Child/Adult must not send the fan-out
+        // with the age-base write — that 400'd and dropped the whole upload.
+        const fanOutOnPrimary = stateOwnerId === entityId ? fanOut : undefined;
+        const result = await API.entities.uploadImage(
+          projectId, entityId, uploadFile, undefined, undefined, fanOutOnPrimary,
+        );
+        if (stillOnProject()) {
+          uploadEntityImage(entityId, result.imageUrl);
+        }
+        if (result.failedStates?.length) {
+          toast.error('Some states did not take the image', {
+            description: result.failedStates
+              .map((item) => item.stateTag || item.error || 'unknown')
+              .join(', '),
+          });
+        }
+        if (fanOut && stateOwnerId === entityId) {
+          await refreshEntity((fresh) => ({ stateVariants: fresh.stateVariants }));
+        }
+      }
+      if (fanOut && stateOwnerId && stateOwnerId !== entityId) {
+        const [first, ...rest] = fanOut;
+        await API.entities.uploadImage(
+          projectId, stateOwnerId, uploadFile, undefined, first, rest,
+        );
+        const fresh = await API.entities.get(projectId, stateOwnerId);
+        if (stillOnProject()) {
+          updateEntity(stateOwnerId, { stateVariants: fresh.stateVariants });
+        }
+      }
+      for (const ageId of ageBases) {
+        const result = await API.entities.uploadImage(projectId, ageId, uploadFile);
+        if (stillOnProject()) {
+          uploadEntityImage(ageId, result.imageUrl);
+        }
+      }
+    } catch (error) {
+      console.error('Failed to upload entity reference:', error);
+      toast.error(`${uploadLabel} upload failed`, {
         description:
           error instanceof Error
             ? `${error.message} — the card remains uncommitted until you retry.`
             : 'The card remains uncommitted until you retry.',
       });
-      updateEntity(entityId, { status: 'error' });
+      if (!stateTag && stillOnProject()) {
+        updateEntity(entityId, { status: 'error' });
+      }
+    } finally {
+      endReferenceUpload(uploadId);
     }
   };
 
   const handleFileSelect = (entityId: string) => {
     setUploadTargetEntity(entityId);
     fileInputRef.current?.click();
+  };
+
+  const castSlotUploadRef = (memberId: string, ageId: string, stateTag: string | null) => {
+    if (stateTag) return `${memberId}::${stateTag}`;
+    return ageId === CAST_BASE_AGE_PAGE_ID ? memberId : ageId;
+  };
+
+  const refreshCastMember = async (memberId: string) => {
+    if (!currentProject) return;
+    try {
+      const fresh = await API.entities.get(currentProject.id, memberId);
+      updateEntity(memberId, {
+        imageUrl: fresh.imageUrl,
+        thumbnailUrl: fresh.thumbnailUrl,
+        stateVariants: fresh.stateVariants,
+        status: fresh.status,
+      });
+    } catch (error) {
+      console.warn('Could not refresh cast after plate change:', error);
+    }
+  };
+
+  const clearCastPlate = async (memberId: string, ageId: string, stateTag: string | null) => {
+    if (!currentProject) return;
+    const member = entities.find((item) => item.id === memberId);
+    const variant = (member?.stateVariants || []).find((item) => item.tag === stateTag);
+    const apiState = stateTag ? applyStateTag(stateTag, variant?.ageTag || (ageId !== CAST_BASE_AGE_PAGE_ID ? ageId : '')) : undefined;
+    const entityId = !stateTag && ageId !== CAST_BASE_AGE_PAGE_ID ? ageId : memberId;
+    try {
+      await API.entities.clearImage(currentProject.id, entityId, apiState);
+      if (entityId !== memberId) {
+        updateEntity(entityId, { imageUrl: undefined, thumbnailUrl: undefined, status: 'pending' });
+      }
+      await refreshCastMember(memberId);
+      toast.success('Image cleared. The next generate will use the parent still.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not clear that image.');
+    }
+  };
+
+  const placeCastPlate = async (memberId: string, source: EditorSlot, dest: EditorSlot) => {
+    if (!source.imageUrl || (source.ageId === dest.ageId && source.stateTag === dest.stateTag)) {
+      return;
+    }
+    try {
+      const response = await fetch(source.imageUrl);
+      const blob = await response.blob();
+      const file = new File([blob], `${dest.label || 'plate'}.png`, { type: blob.type || 'image/png' });
+      await handleImageUpload(castSlotUploadRef(memberId, dest.ageId, dest.stateTag), file);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not copy that plate.');
+    }
+  };
+
+  const openCastMenu = (
+    event: React.MouseEvent,
+    target: CastMenuTarget,
+  ) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setCastMenu({ position: { x: event.clientX, y: event.clientY }, target });
+  };
+
+  const handleCastMenuAction = (action: CastMenuAction, target: CastMenuTarget) => {
+    setCastMenu(null);
+    if (action === 'editor') {
+      setCharacterEditor({
+        memberId: target.memberId,
+        ageId: target.ageId,
+        stateTag: target.stateTag,
+      });
+      return;
+    }
+    if (action === 'replace') {
+      handleFileSelect(castSlotUploadRef(target.memberId, target.ageId, target.stateTag));
+      return;
+    }
+    if (action === 'clear') {
+      void clearCastPlate(target.memberId, target.ageId, target.stateTag);
+    }
   };
 
   const handlePlayVideoPreview = () => {
@@ -777,7 +1202,7 @@ export function DetailPanel() {
       ''
     ).trim();
     if (!raw) {
-      return 'Location description will land here once the entity pack is enriched.';
+      return 'A description of this place will appear here.';
     }
     const cut = raw.search(/\n(?:Exterior:|Interior:|space_kind:|\[exterior\]|\[interior\])/i);
     let mainOnly = (cut >= 0 ? raw.slice(0, cut) : raw).trim();
@@ -835,10 +1260,13 @@ export function DetailPanel() {
 
   const entityCardDescription = (entity: Entity) => {
     if (entity.type === 'cast' || entity.type === 'cast_variant') {
+      // Shell summary is Story Atom station (who they are in the story).
       return (
+        entityMetadataText(entity, 'station') ||
         entityMetadataText(entity, 'story_summary', 'storySummary') ||
         entity.storySummary?.trim() ||
-        'Cast story summary will land here once the entity pack is enriched.'
+        entity.description?.trim() ||
+        'A short summary of this character will appear here.'
       );
     }
     if (entity.type === 'location') {
@@ -848,7 +1276,7 @@ export function DetailPanel() {
       return (
         entityMetadataText(entity, 'description') ||
         entity.description?.trim() ||
-        'Prop description will land here once the entity pack is enriched.'
+        'A description of this prop will appear here.'
       );
     }
     return entity.description?.trim() || entity.storySummary?.trim() || '';
@@ -869,6 +1297,7 @@ export function DetailPanel() {
     const isDragOver = dragState.isDragging && dragState.entityId === uploadRef;
     const isCastEntity = entity.type === 'cast';
     const isWideEntity = entity.type === 'location';
+    const isPropEntity = entity.type === 'prop';
     const variantLabel = variantOverride
       ? variantOverride.tag.replace(/_/g, ' ')
       : null;
@@ -899,13 +1328,18 @@ export function DetailPanel() {
     return (
       <div
         key={cardKey}
-        className={`entity-card ${isCastEntity ? 'entity-card-cast' : ''} ${isWideEntity ? 'entity-card-wide' : ''} ${entityImageUrl ? 'has-image' : ''} ${isSelected ? 'is-selected' : ''} ${isDragOver ? 'is-drag-over' : ''} ${variantOverride ? 'entity-card-variant' : ''}`}
+        className={`entity-card ${isCastEntity ? 'entity-card-cast' : ''} ${isWideEntity ? 'entity-card-wide' : ''} ${isPropEntity ? 'entity-card-prop' : ''} ${entityImageUrl ? 'has-image' : ''} ${isSelected ? 'is-selected' : ''} ${isDragOver ? 'is-drag-over' : ''} ${variantOverride ? 'entity-card-variant' : ''}`}
         data-testid={cardTestId}
         data-variant-tag={variantOverride?.tag ?? undefined}
         data-variant-status={variantOverride?.status ?? undefined}
         onClick={(e) => {
           const item: SelectedItem = {
-            type: entity.type === 'cast_variant' ? 'cast' : entity.type,
+            type:
+              entity.type === 'location'
+                ? 'location'
+                : entity.type === 'prop'
+                  ? 'prop'
+                  : 'cast',
             id: entity.id,
             name: entity.name,
           };
@@ -931,7 +1365,7 @@ export function DetailPanel() {
         onDragLeave={(e) => handleDragLeave(e, uploadRef)}
         onDrop={(e) => handleDrop(e, uploadRef)}
       >
-        <div className={`entity-card-image ${isCastEntity ? 'cast' : ''} ${isWideEntity ? 'wide' : ''}`}>
+        <div className={`entity-card-image ${isCastEntity ? 'cast' : ''} ${isWideEntity ? 'wide' : ''} ${isPropEntity ? 'prop' : ''}`}>
           {!isObserver && (
             <button
               type="button"
@@ -1550,9 +1984,16 @@ export function DetailPanel() {
         subtitle: `View cell · ${cell.label}`,
       })),
     ];
-    const modeLabel = artifact?.mode
-      ? String(artifact.mode).replace(/_/g, ' ')
-      : 'Sub-location';
+    // The raw mode is a layout code (`spatial_tour_2x3`). What the reader
+    // cares about is how many angles of the place they are looking at.
+    const modeLabel =
+      artifact?.mode === 'spatial_tour_2x3'
+        ? '6 views'
+        : artifact?.mode === 'cardinal_2x2'
+          ? '4 views'
+          : artifact?.mode
+            ? String(artifact.mode).replace(/_/g, ' ')
+            : 'Part of this place';
     return (
       <section className="location-sublocation-card" key={entity.id} data-testid={`location-sublocation-card-${entity.id}`}>
         <div className="location-sublocation-header">
@@ -1626,19 +2067,27 @@ export function DetailPanel() {
       case 'outline':
         return <OutlineReview />;
 
-      case 'script': {
+      // A trailer's cut phase writes the same scene and beat containers the
+      // beat phase does — a movement becomes a scene, a montage run becomes a
+      // beat — so both tabs review the same shot list.
+      case 'script':
+      case 'cut': {
         const hasShotListFrames = Boolean(skeletonPlan?.outlineSections?.some((section) =>
           section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
         ));
         return (
           scriptText || hasShotListFrames ? (
-            <ShotListView
-              skeletonPlan={skeletonPlan}
-              scriptText={scriptText}
-              dialogueBlocks={dialogueBlocks}
-              storyboardFrames={storyboardFrames}
-              timelineFrames={timelineFrames}
-            />
+            <>
+              <DialogueCoverageNotice report={reports?.dialogueCoverage} />
+              <ShotListView
+                skeletonPlan={skeletonPlan}
+                scriptText={scriptText}
+                dialogueBlocks={dialogueBlocks}
+                storyboardFrames={storyboardFrames}
+                timelineFrames={timelineFrames}
+                entityNames={entityNames}
+              />
+            </>
           ) : (
             <TabWaitSurface message="Preparing the script..." />
           )
@@ -1646,25 +2095,30 @@ export function DetailPanel() {
       }
 
       case 'cast': {
-        // One card per cast member: full-size base portrait + a narrow
-        // scrollable column of state thumbnails beside it. Clicking a state
-        // swaps that image into the large in-tab viewer; the lightbox remains
-        // available from the main portrait when explicitly opened.
+        // One card per cast member. The big portrait is the current age
+        // *base* (identity first, then each age via chevrons). The side
+        // scroller only lists that page's states.
         const renderCastMemberCard = (member: Entity, index: number) => {
-          const baseUrl = member.thumbnailUrl || member.imageUrl || null;
+          const agePages = buildCastAgePages(member, castAges);
+          const activeAgeId = activeCastAgeByMember[member.id] || CAST_BASE_AGE_PAGE_ID;
+          const agePage = agePages.find((page) => page.id === activeAgeId) || agePages[0];
+          const agePageIndex = Math.max(0, agePages.findIndex((page) => page.id === agePage.id));
+          const canPageAges = agePages.length > 1;
+          const baseUrl = agePage.imageUrl;
           // The state rail stays visible during the reference-upload window:
           // each state thumb is a drop target, so the user can supply their
           // own image per state (base, wardrobe, age...) before the pipeline
           // auto-generates the ones they skipped.
-          const states = (member.stateVariants || []).filter(
-            (variant) => variant.tag && variant.tag !== 'base',
-          );
+          const states = agePage.states;
+          const ageLabel = agePage.id === CAST_BASE_AGE_PAGE_ID ? 'Base' : agePage.label;
+          const portraitUploadRef =
+            agePage.id === CAST_BASE_AGE_PAGE_ID ? member.id : agePage.id;
           const lightboxItems: LightboxItem[] = [
             {
-              id: member.id,
-              name: member.name,
+              id: `${member.id}:${agePage.id}`,
+              name: agePage.id === CAST_BASE_AGE_PAGE_ID ? member.name : `${member.name} — ${ageLabel}`,
               imageUrl: baseUrl,
-              subtitle: 'Cast',
+              subtitle: agePage.id === CAST_BASE_AGE_PAGE_ID ? 'Cast' : `Cast age · ${ageLabel}`,
             },
             ...states.map((variant) => {
               const label = variant.tag.replace(/_/g, ' ');
@@ -1677,18 +2131,52 @@ export function DetailPanel() {
             }),
           ];
           const isSelected = isItemSelected(member.id);
-          const isDragOver = dragState.isDragging && dragState.entityId === member.id;
+          const isDragOver =
+            dragState.isDragging &&
+            (dragState.entityId === member.id || dragState.entityId === portraitUploadRef);
           const summaryText = entityCardDescription(member);
-          const hasStatesRail = states.length > 0;
+          const castRole =
+            (member as CastMember).role?.trim() ||
+            entityMetadataText(member, 'role') ||
+            '';
+          const castTier =
+            entityMetadataText(member, 'tier') ||
+            (member.metadata && typeof member.metadata.tier === 'string'
+              ? member.metadata.tier
+              : '') ||
+            'key';
+          const castGender =
+            (member as CastMember).gender?.trim() ||
+            entityMetadataText(member, 'gender') ||
+            '';
+          const typeLabel = [
+            castRole
+              ? castRole
+              : castTier === 'crowd'
+                ? 'Crowd'
+                : castTier === 'extra'
+                  ? 'Extra'
+                  : 'Cast',
+            castGender,
+          ].filter(Boolean).join(' · ');
+          const hasStatesRail =
+            castTier !== 'crowd' && agePages.some((page) => page.states.length > 0);
           const activeStateTag = activeCastStateByMember[member.id] || 'base';
           const activeState = states.find((variant) => variant.tag === activeStateTag) || null;
           const activeImageUrl = activeState?.imageUrl || baseUrl;
           const activeStateLabel = activeState
             ? activeState.tag.replace(/_/g, ' ')
-            : 'base';
+            : ageLabel.toLowerCase();
           const activeDisplayName = activeState
             ? `${member.name} — ${activeStateLabel}`
-            : member.name;
+            : agePage.id === CAST_BASE_AGE_PAGE_ID
+              ? member.name
+              : `${member.name} — ${ageLabel}`;
+          const goToAgePage = (delta: number) => {
+            const next = agePages[(agePageIndex + delta + agePages.length) % agePages.length];
+            setActiveCastAgeByMember((previous) => ({ ...previous, [member.id]: next.id }));
+            setActiveCastStateByMember((previous) => ({ ...previous, [member.id]: 'base' }));
+          };
 
           const openAt = (lightboxIndex: number) => {
             if (lightboxItems.length === 0) return;
@@ -1708,9 +2196,9 @@ export function DetailPanel() {
                     : '1px solid var(--border-subtle)',
                 boxShadow: isSelected ? '0 0 12px rgba(16, 185, 129, 0.4)' : undefined,
               }}
-              onDragOver={(e) => handleDragOver(e, member.id)}
-              onDragLeave={(e) => handleDragLeave(e, member.id)}
-              onDrop={(e) => handleDrop(e, member.id)}
+              onDragOver={(e) => handleDragOver(e, portraitUploadRef)}
+              onDragLeave={(e) => handleDragLeave(e, portraitUploadRef)}
+              onDrop={(e) => handleDrop(e, portraitUploadRef)}
             >
               <div className="cast-card-layout">
                 <div
@@ -1719,6 +2207,15 @@ export function DetailPanel() {
                   tabIndex={0}
                   data-testid={`cast-card-base-${member.id}`}
                   aria-label={`Preview ${member.name}`}
+                  onContextMenu={(e) => {
+                    if (isObserver) return;
+                    openCastMenu(e, {
+                      memberId: member.id,
+                      ageId: agePage.id,
+                      stateTag: activeStateTag === 'base' ? null : activeStateTag,
+                      hasImage: Boolean(activeImageUrl),
+                    });
+                  }}
                   onClick={(e) => {
                     const item: SelectedItem = {
                       type: 'cast',
@@ -1739,19 +2236,74 @@ export function DetailPanel() {
                   }}
                 >
                   {!isObserver && (
-                    <button
-                      type="button"
-                      className="entity-card-upload-btn"
-                      data-testid={`entity-dropzone-${member.id}`}
-                      aria-label={`Upload reference image for ${member.name}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleFileSelect(member.id);
-                      }}
-                    >
-                      <Upload size={15} />
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className="entity-card-upload-btn"
+                        data-testid={`entity-dropzone-${member.id}`}
+                        aria-label={`Upload reference image for ${activeDisplayName}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleFileSelect(portraitUploadRef);
+                        }}
+                      >
+                        <Upload size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        className="entity-card-menu-btn"
+                        data-testid={`cast-card-menu-${member.id}`}
+                        aria-label={`Options for ${activeDisplayName}`}
+                        onClick={(e) => {
+                          openCastMenu(e, {
+                            memberId: member.id,
+                            ageId: agePage.id,
+                            stateTag: activeStateTag === 'base' ? null : activeStateTag,
+                            hasImage: Boolean(activeImageUrl),
+                          });
+                        }}
+                      >
+                        <MoreHorizontal size={15} />
+                      </button>
+                    </>
                   )}
+                  {canPageAges ? (
+                    <>
+                      <button
+                        type="button"
+                        className="cast-card-age-chevron is-prev"
+                        data-testid={`cast-card-age-prev-${member.id}`}
+                        aria-label={`Previous age of ${member.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          goToAgePage(-1);
+                        }}
+                      >
+                        <ChevronLeft size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        className="cast-card-age-chevron is-next"
+                        data-testid={`cast-card-age-next-${member.id}`}
+                        aria-label={`Next age of ${member.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          goToAgePage(1);
+                        }}
+                      >
+                        <ChevronRight size={16} />
+                      </button>
+                      <span
+                        className="cast-card-age-label"
+                        data-testid={`cast-card-age-label-${member.id}`}
+                      >
+                        {ageLabel}
+                        <span className="cast-card-age-count">
+                          {agePageIndex + 1}/{agePages.length}
+                        </span>
+                      </span>
+                    </>
+                  ) : null}
                   {activeImageUrl ? (
                     <OverflowMediaImage
                       src={activeImageUrl}
@@ -1765,7 +2317,7 @@ export function DetailPanel() {
                       onClick={(e) => {
                         e.stopPropagation();
                         if (isObserver) return;
-                        handleFileSelect(member.id);
+                        handleFileSelect(portraitUploadRef);
                       }}
                     >
                       <Users size={30} style={{ color: 'var(--text-muted)' }} />
@@ -1800,7 +2352,11 @@ export function DetailPanel() {
                           {getStatusIcon(activeState?.status || member.status)}
                         </div>
                         <span className="entity-card-type entity-card-type-overlay">
-                          {activeState ? `Cast state · ${activeStateLabel}` : 'Cast'}
+                          {activeState
+                            ? `Cast state · ${activeStateLabel}`
+                            : agePage.id === CAST_BASE_AGE_PAGE_ID
+                              ? typeLabel
+                              : `Cast age · ${ageLabel}`}
                         </span>
                         <p className="entity-card-story-summary entity-card-story-summary-overlay">
                           {summaryText}
@@ -1813,7 +2369,7 @@ export function DetailPanel() {
                         <span className="entity-card-name">{member.name}</span>
                         {getStatusIcon(member.status)}
                       </div>
-                      <span className="entity-card-type">Cast</span>
+                      <span className="entity-card-type">{typeLabel}</span>
                       <p className="entity-card-story-summary">{summaryText}</p>
                     </div>
                   )}
@@ -1867,6 +2423,15 @@ export function DetailPanel() {
                           onDragOver={(e) => handleDragOver(e, stateUploadRef)}
                           onDragLeave={(e) => handleDragLeave(e, stateUploadRef)}
                           onDrop={(e) => handleDrop(e, stateUploadRef)}
+                          onContextMenu={(e) => {
+                            if (isObserver) return;
+                            openCastMenu(e, {
+                              memberId: member.id,
+                              ageId: agePage.id,
+                              stateTag: variant.tag,
+                              hasImage: Boolean(variant.imageUrl),
+                            });
+                          }}
                           onClick={(e) => {
                             e.stopPropagation();
                             // During the reference-upload window an empty
@@ -2005,16 +2570,28 @@ export function DetailPanel() {
               </div>
             ) : (
               <div className="location-photo-list" data-testid="location-photo-list">
-                {[...rootLocations, ...orphanSublocations].map((location, index) => (
+                {[...rootLocations, ...orphanSublocations].map((location, index) => {
+                  const children = sublocationsByParent.get(location.id) ?? [];
+                  const showOwnViews = children.length === 0 && Boolean(
+                    location.locationGrid?.cells?.length
+                    || location.locationGrid?.grids?.interior?.available
+                    || location.locationGrid?.grids?.exterior?.available
+                  );
+                  return (
                   <section className="location-group" key={location.id} data-testid={`location-group-${location.id}`}>
                     {renderLocationMainCard(location, index)}
-                    {(sublocationsByParent.get(location.id) ?? []).length > 0 ? (
+                    {children.length > 0 ? (
                       <div className="location-sublocation-list" data-testid={`location-sublocations-${location.id}`}>
-                        {(sublocationsByParent.get(location.id) ?? []).map((sublocation, subIndex) => renderSublocationGrid(sublocation, index + subIndex))}
+                        {children.map((sublocation, subIndex) => renderSublocationGrid(sublocation, index + subIndex))}
+                      </div>
+                    ) : showOwnViews ? (
+                      <div className="location-sublocation-list" data-testid={`location-views-${location.id}`}>
+                        {renderSublocationGrid(location, index)}
                       </div>
                     ) : null}
                   </section>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -2022,40 +2599,26 @@ export function DetailPanel() {
       }
 
       case 'props': {
-        const propStateCards: Array<{
-          prop: typeof props[number];
-          variant: { tag: string; status: 'ready' | 'pending' | 'skipped'; imageUrl?: string | null; description?: string | null } | null;
-        }> = [];
-        props.forEach((prop) => {
-          propStateCards.push({ prop, variant: null });
-          // State cards stay visible during the reference-upload window so
-          // the user can drop a reference per prop state; anything left
-          // empty is auto-generated after the entity gate is approved.
-          (prop.stateVariants || []).forEach((variant) => {
-            if (!variant.tag || variant.tag === 'base') return;
-            propStateCards.push({
-              prop,
-              variant: {
-                tag: variant.tag,
-                status: variant.status,
-                imageUrl: variant.imageUrl,
-                description: variant.description,
-              },
-            });
-          });
-        });
-        const propLightboxItems: LightboxItem[] = propStateCards.map(({ prop, variant }) => ({
-          id: variant ? `${prop.id}:${variant.tag}` : prop.id,
-          name: variant ? `${prop.name} — ${variant.tag.replace(/_/g, ' ')}` : prop.name,
-          imageUrl: variant ? variant.imageUrl : prop.thumbnailUrl || prop.imageUrl,
-          subtitle: variant ? `Prop state · ${variant.tag.replace(/_/g, ' ')}` : 'Prop',
+        // ONE card per prop — never one per state. A prop is a single object
+        // whose states are variations of it, so the renderer produces exactly
+        // one artifact: the all-states grid covering the base state and every
+        // authored variant in one image (media_runtime._render_prop_state_grid).
+        // Every prop state stamps that SAME grid path, so the old per-state
+        // cards showed the identical picture N+1 times and offered N dead
+        // upload slots. Cast keeps per-state cards because cast states really
+        // are separate renders; props do not.
+        const propLightboxItems: LightboxItem[] = props.map((prop) => ({
+          id: prop.id,
+          name: prop.name,
+          imageUrl: prop.thumbnailUrl || prop.imageUrl,
+          subtitle: 'Prop',
         }));
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className="entity-grid">
-              {propStateCards.length > 0 ? (
-                propStateCards.map(({ prop, variant }, index) =>
-                  renderEntityCard(prop, 'Prop', index, variant, propLightboxItems, index),
+              {props.length > 0 ? (
+                props.map((prop, index) =>
+                  renderEntityCard(prop, 'Prop', index, null, propLightboxItems, index),
                 )
               ) : (
                 <div style={{ 
@@ -2090,28 +2653,48 @@ export function DetailPanel() {
           imageUrl: frame.thumbnailUrl || frame.imageUrl,
           subtitle: frame.shotType ? `Shot · ${frame.shotType.replace(/_/g, ' ')}` : 'Frame',
         }));
-        const storyboardDownloadDisabled = !currentProject || storyboardFrames.length === 0 || isDownloadingStoryboardZip;
-        const downloadStoryboardZip = async () => {
-          if (!currentProject || storyboardFrames.length === 0 || isDownloadingStoryboardZip) {
+        // Both exports read `imageUrl` server-side and 404 when nothing has
+        // rendered, so a board of prompt-only frames must not offer them.
+        const hasExportableFrameImage = storyboardFrames.some((frame) => Boolean(frame.imageUrl));
+        const storyboardDownloadDisabled = !currentProject || !hasExportableFrameImage || storyboardExportKind !== null;
+        // The two Frames-tab export styles: assets you can re-prompt from
+        // (image + its prompt .txt) and a board you can read (six per sheet).
+        const STORYBOARD_EXPORTS = {
+          zip: {
+            label: 'Images + prompts',
+            fetch: API.storyboard.downloadImagesZip,
+            fallbackName: (name: string) => `${name}_frame_images.zip`,
+            failure: 'Failed to download the frame images ZIP.',
+          },
+          pdf: {
+            label: 'Storyboard PDF',
+            fetch: API.storyboard.downloadStoryboardPdf,
+            fallbackName: (name: string) => `${name}_storyboard.pdf`,
+            failure: 'Failed to build the storyboard PDF.',
+          },
+        } as const;
+        const downloadStoryboardExport = async (kind: keyof typeof STORYBOARD_EXPORTS) => {
+          if (!currentProject || !hasExportableFrameImage || storyboardExportKind !== null) {
             return;
           }
-          setIsDownloadingStoryboardZip(true);
+          const exportStyle = STORYBOARD_EXPORTS[kind];
+          setStoryboardExportKind(kind);
           try {
-            const { blob, filename } = await API.storyboard.downloadImagesZip(currentProject.id);
+            const { blob, filename } = await exportStyle.fetch(currentProject.id);
             const objectUrl = URL.createObjectURL(blob);
             const anchor = document.createElement('a');
             anchor.href = objectUrl;
-            anchor.download = filename || `${currentProject.name || currentProject.id}_frame_images.zip`;
+            anchor.download = filename || exportStyle.fallbackName(currentProject.name || currentProject.id);
             anchor.rel = 'noopener';
             document.body.appendChild(anchor);
             anchor.click();
             anchor.remove();
             window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
           } catch (error) {
-            console.error('Failed to download storyboard ZIP:', error);
-            toast.error(error instanceof Error ? error.message : 'Failed to download frame ZIP.');
+            console.error(`Failed to download storyboard ${kind}:`, error);
+            toast.error(error instanceof Error ? error.message : exportStyle.failure);
           } finally {
-            setIsDownloadingStoryboardZip(false);
+            setStoryboardExportKind(null);
           }
         };
         return (
@@ -2136,17 +2719,22 @@ export function DetailPanel() {
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
-                className={`storyboard-download-link${storyboardDownloadDisabled ? ' is-disabled' : ''}`.trim()}
-                disabled={storyboardDownloadDisabled}
-                onClick={() => {
-                  void downloadStoryboardZip();
-                }}
-              >
-                <Download size={15} />
-                {isDownloadingStoryboardZip ? 'Preparing...' : 'Download ZIP'}
-              </button>
+              <div className="storyboard-download-group" role="group" aria-label="Export frames">
+                {(['zip', 'pdf'] as const).map((kind) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    className={`storyboard-download-link${storyboardDownloadDisabled ? ' is-disabled' : ''}`.trim()}
+                    disabled={storyboardDownloadDisabled}
+                    onClick={() => {
+                      void downloadStoryboardExport(kind);
+                    }}
+                  >
+                    {kind === 'zip' ? <Download size={15} /> : <FileText size={15} />}
+                    {storyboardExportKind === kind ? 'Preparing...' : STORYBOARD_EXPORTS[kind].label}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="storyboard-grid">
               {storyboardFrames.map((frame, index) => {
@@ -2186,8 +2774,18 @@ export function DetailPanel() {
                           <span className="storyboard-panel-sequence">#{frame.sequence}</span>
                           <span className="storyboard-panel-shot">{shotLabel}</span>
                         </div>
-                        <p className="storyboard-panel-copy">{promptView ? promptText : frame.description}</p>
-                        {promptView && frame.locationId ? <span className="storyboard-panel-context">{frame.locationId}</span> : null}
+                        {promptView ? (
+                          // The whole authored node, not the one line that used
+                          // to be here. When a frame comes back wrong, the
+                          // reason is in these fields.
+                          <FrameAtomDetails
+                            atom={frame.storyAtom}
+                            fallbackText={promptText}
+                            label={`frame ${frame.sequence} details`}
+                          />
+                        ) : (
+                          <p className="storyboard-panel-copy">{frame.description}</p>
+                        )}
                       </div>
                     )}
                     {frameImageUrl && !promptView && (
@@ -2204,7 +2802,7 @@ export function DetailPanel() {
                         <Check size={14} style={{ color: 'var(--bg-primary)' }} />
                       </div>
                     )}
-                    {isHero ? <span className="storyboard-panel-hero-mark">Timeline hero</span> : null}
+                    {isHero ? <span className="storyboard-panel-hero-mark">On the timeline</span> : null}
                   </div>
                 );
               })}
@@ -2214,49 +2812,83 @@ export function DetailPanel() {
       }
 
       case 'pages': {
-        // Comic stage-6 deliverable. A comic-only project renders no clips, so
-        // the Video panel it used to be handed reads timelineFrames[].videoUrl
-        // and is permanently empty; pages are the thing the user actually made.
-        const rendered = comicPages.filter((page) => page.imageUrl);
-        if (!rendered.length) {
+        // Comic stage-6 deliverable. Lettering lives on the panels, not the
+        // page node — list every dlg_ edged to this page's panel_s so the
+        // drawn page can be checked against its balloons.
+        if (!comicPages.length) {
           return (
             <div className="detail-empty">
               <BookOpen size={28} />
-              <p>Comic pages appear here once the page render finishes.</p>
+              <p>Comic pages appear here once the page layout is written.</p>
             </div>
           );
         }
+        const lightboxItems = comicPages
+          .filter((page) => page.imageUrl)
+          .map((item) => ({
+            id: item.id,
+            name: `Page ${item.number}`,
+            imageUrl: item.imageUrl,
+            subtitle: `${item.frameIds.length} panels`,
+          }));
         return (
-          <div className="storyboard-grid" data-testid="comic-pages-grid">
-            {rendered.map((page, pageIndex) => (
-              <button
-                key={page.id}
-                type="button"
-                className="storyboard-card"
-                onClick={() =>
-                  openLightbox(
-                    rendered.map((item) => ({
-                      id: item.id,
-                      name: `Page ${item.number}`,
-                      imageUrl: item.imageUrl,
-                      subtitle: `${item.frameIds.length} panels`,
-                    })),
-                    pageIndex,
-                  )
-                }
-                title={`Page ${page.number}`}
-              >
-                <img
-                  src={page.thumbnailUrl || page.imageUrl || ''}
-                  alt={`Comic page ${page.number}`}
-                  loading="lazy"
-                />
-                <span className="storyboard-card-label">
-                  Page {page.number}
-                  <span className="storyboard-card-sub">{page.frameIds.length} panels</span>
-                </span>
-              </button>
-            ))}
+          <div className="comic-pages-lettering" data-testid="comic-pages-grid">
+            {comicPages.map((page) => {
+              const lines = dialogueEntriesForComicPage(
+                page,
+                dialogueBlocks,
+                storyboardFrames,
+                timelineFrames,
+              );
+              const lightboxIndex = lightboxItems.findIndex((item) => item.id === page.id);
+              return (
+                <article
+                  key={page.id}
+                  className={`comic-page-lettering-row ${
+                    page.id === selectedComicPageId ? 'is-selected' : ''
+                  }`.trim()}
+                  data-page-id={page.id}
+                  data-testid={`comic-page-lettering-${page.id}`}
+                >
+                  <button
+                    type="button"
+                    className="comic-page-lettering-art"
+                    onClick={() => {
+                      if (lightboxIndex >= 0) {
+                        openLightbox(lightboxItems, lightboxIndex);
+                      }
+                    }}
+                    title={`Page ${page.number} — ${page.frameIds.length} panels`}
+                  >
+                    {page.imageUrl ? (
+                      <img
+                        src={page.thumbnailUrl || page.imageUrl}
+                        alt={`Comic page ${page.number}`}
+                        loading="lazy"
+                      />
+                    ) : (
+                      <span className="comic-page-lettering-pending">Page {page.number}</span>
+                    )}
+                    <span className="storyboard-card-label">Page {page.number}</span>
+                  </button>
+                  <ol className="comic-page-dialogue" data-testid={`comic-page-dialogue-${page.id}`}>
+                    {lines.length === 0 ? (
+                      <li className="comic-page-dialogue-empty">No lettered lines on these panels.</li>
+                    ) : (
+                      lines.map((line) => (
+                        <li key={`${line.panelId}-${line.dialogueId}`} className="comic-page-dialogue-line">
+                          <span className="comic-page-dialogue-panel">P{line.panelIndex}</span>
+                          {line.character ? (
+                            <span className="comic-page-dialogue-speaker">{line.character}</span>
+                          ) : null}
+                          <p className="comic-page-dialogue-text">{line.text}</p>
+                        </li>
+                      ))
+                    )}
+                  </ol>
+                </article>
+              );
+            })}
           </div>
         );
       }
@@ -2420,6 +3052,7 @@ export function DetailPanel() {
           // de-populates (e.g. mid-resync).
           const populated = isTabPopulated(tab.id, {
             projectStatus: currentProject?.status,
+            scopes: currentProject?.projectScopes,
             skeletonPlan,
             scriptText,
             cast: entities.filter(
@@ -2433,7 +3066,7 @@ export function DetailPanel() {
             finalExport: reports?.finalExport ?? null,
           });
           const isActive = activeTab === tab.id;
-          const interactive = isTabUnlocked(tab.id, currentProject?.status);
+          const interactive = isTabInteractive(tab.id, currentProject?.status, populated);
           // During the reference-upload checkpoint, green-highlight the
           // upload tabs (Cast / Locations / Props) so the "optional, do it
           // now" window is unmissable — but only when the tab is actually
@@ -2469,32 +3102,14 @@ export function DetailPanel() {
 
       {showReferenceUploadNudge ? (
         <div className="reference-upload-nudge" data-testid="reference-upload-nudge" role="status">
-          <div className="reference-upload-nudge-icon" aria-hidden="true">
-            <Upload size={16} />
-          </div>
-          <div className="reference-upload-nudge-copy">
-            <span className="reference-upload-nudge-title">Upload references (optional)</span>
-            <p>
-              Drag and drop your own images onto cast, location, and prop cards — drop onto the
-              base portrait or onto any state thumbnail to assign the image to that state. You can
-              drop multiple images for different states; anything you skip is auto-generated when
-              you continue.
-            </p>
-            <div className="reference-upload-nudge-actions">
-              {populatedReferenceUploadTargets.map(({ tab, label, count, Icon }) => (
-                <button
-                  key={tab}
-                  type="button"
-                  className="reference-upload-nudge-target"
-                  onClick={() => setActiveTab(tab)}
-                >
-                  <Icon size={13} />
-                  <span>{label}</span>
-                  <strong>{count}</strong>
-                </button>
-              ))}
-            </div>
-          </div>
+          {/* One thin line, no controls. The quick-links that used to sit here
+              duplicated the tab strip directly above, which is already pulsing
+              green on exactly the tabs they pointed at. */}
+          <Upload size={12} aria-hidden="true" />
+          <span>
+            Got your own images? Drop them on any cast, location or prop card — anything you skip,
+            we make for you.
+          </span>
         </div>
       ) : null}
 
@@ -2511,6 +3126,77 @@ export function DetailPanel() {
         isOpen={lightboxOpen}
         onClose={() => setLightboxOpen(false)}
       />
+
+      {/* Reference drop landed; ask which of this age branch's other states
+          the same image should occupy before sending it. */}
+      {castMenu ? (
+        <CastContextMenu
+          position={castMenu.position}
+          target={castMenu.target}
+          onChoose={handleCastMenuAction}
+          onDismiss={() => setCastMenu(null)}
+        />
+      ) : null}
+
+      {characterEditor ? (() => {
+        const editorMember = entities.find((item) => item.id === characterEditor.memberId);
+        if (!editorMember) return null;
+        const editorPages = buildCastAgePages(editorMember, castAges);
+        return (
+          <CharacterEditorModal
+            member={editorMember}
+            agePages={editorPages}
+            initialAgeId={characterEditor.ageId}
+            initialStateTag={characterEditor.stateTag}
+            onClose={() => setCharacterEditor(null)}
+            onReplace={(ageId, stateTag) => {
+              handleFileSelect(castSlotUploadRef(editorMember.id, ageId, stateTag));
+            }}
+            onClear={(ageId, stateTag) => {
+              void clearCastPlate(editorMember.id, ageId, stateTag);
+            }}
+            onPlace={(source, dest) => {
+              void placeCastPlate(editorMember.id, source, dest);
+            }}
+          />
+        );
+      })() : null}
+
+      {pendingStateApply ? (
+        <ApplyReferenceToStatesModal
+          entityName={pendingStateApply.entityName}
+          primaryLabel={pendingStateApply.primaryLabel}
+          branchLabel={pendingStateApply.branchLabel}
+          candidates={pendingStateApply.candidates}
+          ageBases={pendingStateApply.ageBases}
+          previewUrl={pendingStateApply.previewUrl}
+          onApply={(choice) => {
+            const pending = pendingStateApply;
+            // Close first, upload after. The question the modal existed to ask
+            // has been answered; holding the operator here through eight file
+            // writes made the bulk path slower to sit through than doing the
+            // states one at a time. The upload keeps the approve gate shut by
+            // itself (store.referenceUploads), so leaving early cannot outrun
+            // it. Clearing pendingStateApply also revokes the preview blob via
+            // the effect above — no manual revoke needed on either path.
+            setPendingStateApply(null);
+            void runImageUpload(
+              pending.entityId,
+              pending.stateTag,
+              pending.file,
+              choice.stateTags,
+              choice.ageBaseIds,
+            );
+          }}
+          onSkip={() => {
+            const pending = pendingStateApply;
+            // Dismissing is "just the card I dropped on", never "discard my
+            // upload" — the operator already chose the file.
+            setPendingStateApply(null);
+            void runImageUpload(pending.entityId, pending.stateTag, pending.file);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

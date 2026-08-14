@@ -143,7 +143,7 @@ FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     # grok-latest → grok-4.3 alias. Reasoning billed at output rate.
     ("xai", "grok-latest"):                   PricingRow("xai", "grok-latest",                   1.25, 2.50, 2.50, 0.20),
     ("xai", "grok-4.3"):                      PricingRow("xai", "grok-4.3",                      1.25, 2.50, 2.50, 0.20),
-    ("xai", "grok-4.5"):                      PricingRow("xai", "grok-4.5",                      2.00, 6.00, 6.00, 0.50),
+    ("xai", "grok-4.5"):                      PricingRow("xai", "grok-4.5",                      2.00, 6.00, 6.00, 0.30),
     # Grok 4.20 family now lists at the same $1.25/$2.50 card as 4.3.
     ("xai", "grok-4.20-0309-reasoning"):      PricingRow("xai", "grok-4.20-0309-reasoning",      1.25, 2.50, 2.50, 0.20),
     ("xai", "grok-4.20-0309-non-reasoning"):  PricingRow("xai", "grok-4.20-0309-non-reasoning",  1.25, 2.50, 2.50, 0.20),
@@ -168,25 +168,59 @@ FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     # Alias of quality — same $0.05 (see normalize_pricing_model).
     ("xai", "grok-imagine-image-pro"):        PricingRow("xai", "grok-imagine-image-pro",        per_call_usd=0.05, unit="image"),
     ("xai", "grok-imagine-image-quality"):    PricingRow("xai", "grok-imagine-image-quality",    per_call_usd=0.05, unit="image"),
-    # Native video SKUs (if called outside Replicate). 480p base; handlers
-    # scale 720p. Official: $0.05/s 480p, $0.07/s 720p (ratio 1.4).
+    # Native video SKUs (api.x.ai/v1/videos, called outside Replicate).
+    #
+    # CORRECTION 2026-08-05: these rows previously carried a comment claiming
+    # xAI publishes ONE flat per-second price with no resolution tier. That is
+    # wrong. docs.x.ai/developers/pricing and the per-model pages both list a
+    # tier table, and the headline "$0.080 / sec" is the 480p rate, not a flat
+    # one:
+    #
+    #     grok-imagine-video-1.5   480p $0.08   720p $0.14   1080p $0.25
+    #     grok-imagine-video       480p $0.05   720p $0.07
+    #
+    # These rows are therefore the 480p BASE, exactly like the Replicate rows
+    # below, and handlers must scale them by resolution
+    # (see handlers/base._VIDEO_RESOLUTION_MULTIPLIERS). Recording a 720p clip
+    # at the base row under-bills it by 75%.
+    #
+    # Media input is billed separately and is NOT in these rows: 1.5 charges
+    # $0.01 per input image, which a 7-slot reference pack incurs on every
+    # clip (see _video_reference_image_cost_usd).
     ("xai", "grok-imagine-video"):            PricingRow("xai", "grok-imagine-video",            per_call_usd=0.05, unit="second"),
     ("xai", "grok-imagine-video-1.5"):        PricingRow("xai", "grok-imagine-video-1.5",        per_call_usd=0.08, unit="second"),
 
     # ── Replicate flat-rate generation ─────────────────────────────────────
     ("replicate", "prunaai/p-image"):          PricingRow("replicate", "prunaai/p-image",          per_call_usd=0.005, unit="image"),
     ("replicate", "prunaai/p-image-upscale"):  PricingRow("replicate", "prunaai/p-image-upscale",  per_call_usd=0.005, unit="image"),
+    # Media-style restyle. Twice p-image's rate, per the model page's own
+    # "$0.01 per output image" — and note the restyle is billed to the user at
+    # 0.05 credits ($0.005), i.e. under cost by design (core.financials
+    # RESTYLE_CREDITS_PER_IMAGE). This row is what WE pay and must stay honest.
+    ("replicate", "prunaai/p-image-edit"):     PricingRow("replicate", "prunaai/p-image-edit",     per_call_usd=0.01,  unit="image"),
     ("replicate", "google/nano-banana-2"):     PricingRow("replicate", "google/nano-banana-2",     per_call_usd=0.039, unit="image"),
-    ("replicate", "google/nano-banana-2-lite"): PricingRow("replicate", "google/nano-banana-2-lite", per_call_usd=0.039, unit="image"),
+    ("replicate", "google/nano-banana-2-lite"): PricingRow("replicate", "google/nano-banana-2-lite", per_call_usd=0.034, unit="image"),
     # 1K/2K base; handlers double for 4K ($0.30).
     ("replicate", "google/nano-banana-pro"):   PricingRow("replicate", "google/nano-banana-pro",   per_call_usd=0.15,  unit="image"),
     ("replicate", "bytedance/seedream-4.5"):   PricingRow("replicate", "bytedance/seedream-4.5",   per_call_usd=0.04,  unit="image"),
     ("replicate", "xai/grok-imagine-video"):   PricingRow("replicate", "xai/grok-imagine-video",   per_call_usd=0.05,  unit="second"),
-    # 480p base $0.05/s; handlers scale 1.4x for 720p ($0.07/s).
+    # 480p base $0.05/s; handlers scale 1.4x for 720p ($0.07/s). The native
+    # rows above tier the same way — this was long believed to be a Replicate
+    # quirk, but it is the model's own pricing on both APIs.
     ("replicate", "xai/grok-imagine-r2v"):     PricingRow("replicate", "xai/grok-imagine-r2v",     per_call_usd=0.05,  unit="second"),
     ("replicate", "xai/grok-imagine-video-extension"): PricingRow("replicate", "xai/grok-imagine-video-extension", per_call_usd=0.05, unit="second"),
     ("replicate", "bytedance/seedance-2.0-fast"): PricingRow("replicate", "bytedance/seedance-2.0-fast", per_call_usd=0.022, unit="second"),
-    # GPT Image 2 via Replicate — quality=high landscape grid estimate.
+    # GPT Image 2 via Replicate — the comic page route's model (quality="high",
+    # one image per call). UNVERIFIED: Replicate publishes no per-image number
+    # for this SKU and its own model page carries none, so this is a deliberate
+    # over-estimate — third-party trackers put high-tier output well under it.
+    #
+    # This row is not only the ceiling: recorded cost is rate_card x multiplier
+    # (handlers/base._track_replicate_cost never reads the prediction's own
+    # metrics), so whatever is here is what the customer is charged. Erring
+    # high protects the preflight hold and over-bills the ledger by the same
+    # margin; replace it with an authoritative number when one exists, and the
+    # `quality` recorded on each cost row is what makes that derivable.
     ("replicate", "openai/gpt-image-2"):       PricingRow("replicate", "openai/gpt-image-2",       per_call_usd=0.25,  unit="image"),
 
     # ── Transcription (runs on every dialogue clip in Phase 6) ─────────────
@@ -497,13 +531,35 @@ class UsageTracker:
         self._task: asyncio.Task[None] | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._project_attribution_cache: dict[str, tuple[str | None, str | None]] = {}
+        # Sync wrappers use a throwaway event loop. Starting the background
+        # consumer there can dequeue a row and then be cancelled as the loop
+        # closes, losing the row before the CLI's final flush can see it.
+        self._sync_submission_depth = 0
 
     # ---- lifecycle ----
 
     def ensure_running(self, loop: asyncio.AbstractEventLoop | None = None) -> None:
+        # A drain task is only worth anything on a loop that will actually RUN.
+        # `asyncio.get_event_loop()` does not raise when there is no running
+        # loop — on 3.12 it returns a brand-new, never-started one — so the old
+        # unconditional call bound `self._loop` to a dead loop and created
+        # `_drain` on it. Python said so out loud at exit ("Task was destroyed
+        # but it is pending: UsageTracker._drain"), and the damage was upstream:
+        # `_submit_coroutine` sees a non-None `_loop`, takes the create_task
+        # branch onto that dead loop, and every usage row is silently dropped
+        # before it is ever queued — which is what `drain_pending` was written
+        # to rescue. Leaving `_loop` as None keeps the synchronous fallback in
+        # `_submit_coroutine` reachable, which is the path that actually writes.
         if self._task is not None and not self._task.done():
             return
-        resolved_loop = loop or asyncio.get_event_loop()
+        resolved_loop = loop
+        if resolved_loop is None:
+            try:
+                resolved_loop = asyncio.get_running_loop()
+            except RuntimeError:
+                return
+        if not resolved_loop.is_running():
+            return
         self._loop = resolved_loop
         self._task = resolved_loop.create_task(self._drain())
 
@@ -757,10 +813,24 @@ class UsageTracker:
         tier: str | None = None,
         metadata: dict[str, Any] | None = None,
         estimated_cost_usd: float | None = None,
+        provider_reported_cost_usd: float | None = None,
+        provider_cost_ticks: int | None = None,
     ) -> None:
         resolved_project = project_id or (usage_job.project_id if usage_job else None)
         resolved_team = team_id or (usage_job.team_id if usage_job else None)
         resolved_user = user_id or (usage_job.user_id if usage_job else None)
+        # Fall back to the ambient UsageContext, the same way usage_job_id does
+        # below. Sync callers inside the orchestrator subprocess (the Story Atom
+        # usage harvest, most notably) pass neither an explicit project nor a
+        # usage_job handle, so their rows landed with project/team/user all
+        # NULL — billable via usage_job_id, but invisible to every per-project
+        # and per-team cost view. The orchestrator already publishes all three
+        # at boot via set_current_context; nothing was reading them.
+        if resolved_project is None or resolved_team is None or resolved_user is None:
+            ambient = get_current_context()
+            resolved_project = resolved_project or (ambient.project_id or None)
+            resolved_team = resolved_team or (ambient.team_id or None)
+            resolved_user = resolved_user or (ambient.user_id or None)
         if resolved_team is None or resolved_user is None:
             project_team, project_owner = await self._attribution_for_project(resolved_project)
             resolved_team = resolved_team or project_team
@@ -823,6 +893,17 @@ class UsageTracker:
             "reasoning_cost_usd": component_costs["reasoning_cost_usd"],
             "cached_input_cost_usd": component_costs["cached_input_cost_usd"],
             "estimated_cost_usd": round(float(estimated_cost_usd), 6),
+            "rate_card_estimate_usd": round(float(estimated_cost_usd), 6),
+            "provider_reported_cost_usd": (
+                round(float(provider_reported_cost_usd), 10)
+                if provider_reported_cost_usd is not None
+                else None
+            ),
+            "provider_cost_ticks": (
+                max(0, int(provider_cost_ticks))
+                if provider_cost_ticks is not None
+                else None
+            ),
             "request_id": request_id,
             "prompt_cache_key": prompt_cache_key,
             "metadata": metadata_out,
@@ -841,6 +922,8 @@ class UsageTracker:
         request_kind: str = "image",
         per_call_multiplier: float = 1.0,
         metadata: dict[str, Any] | None = None,
+        provider_reported_cost_usd: float | None = None,
+        provider_cost_ticks: int | None = None,
     ) -> float:
         """Record a per-call (non-token) generation charge. Returns the
         estimated cost so the caller can log it alongside the asset."""
@@ -855,6 +938,18 @@ class UsageTracker:
         resolved_project = project_id or (usage_job.project_id if usage_job else None)
         resolved_team = team_id or (usage_job.team_id if usage_job else None)
         resolved_user = user_id or (usage_job.user_id if usage_job else None)
+        # Fall back to the ambient UsageContext, the same way usage_job_id does
+        # below. Sync callers inside the orchestrator subprocess (the Story Atom
+        # usage harvest, most notably) pass neither an explicit project nor a
+        # usage_job handle, so their rows landed with project/team/user all
+        # NULL — billable via usage_job_id, but invisible to every per-project
+        # and per-team cost view. The orchestrator already publishes all three
+        # at boot via set_current_context; nothing was reading them.
+        if resolved_project is None or resolved_team is None or resolved_user is None:
+            ambient = get_current_context()
+            resolved_project = resolved_project or (ambient.project_id or None)
+            resolved_team = resolved_team or (ambient.team_id or None)
+            resolved_user = resolved_user or (ambient.user_id or None)
         if resolved_team is None or resolved_user is None:
             project_team, project_owner = await self._attribution_for_project(resolved_project)
             resolved_team = resolved_team or project_team
@@ -874,6 +969,17 @@ class UsageTracker:
             "request_kind": request_kind,
             "per_call_cost_usd": cost,
             "estimated_cost_usd": cost,
+            "rate_card_estimate_usd": cost,
+            "provider_reported_cost_usd": (
+                round(float(provider_reported_cost_usd), 10)
+                if provider_reported_cost_usd is not None
+                else None
+            ),
+            "provider_cost_ticks": (
+                max(0, int(provider_cost_ticks))
+                if provider_cost_ticks is not None
+                else None
+            ),
             "metadata": metadata_out,
         }
         await self._enqueue(TOKEN_USAGE_TABLE, payload)
@@ -904,7 +1010,8 @@ class UsageTracker:
     # ---- internal queue helper ----
 
     async def _enqueue(self, table: str, row: dict[str, Any]) -> None:
-        self.ensure_running()
+        if self._sync_submission_depth <= 0:
+            self.ensure_running()
         queue = self._queue
         try:
             queue.put_nowait((table, row))
@@ -986,15 +1093,62 @@ def _submit_coroutine(coro: Any) -> None:
     if loop is not None and loop.is_running():
         asyncio.run_coroutine_threadsafe(coro, loop)
         return
+    # `asyncio.get_event_loop()` was the bug: it only raises RuntimeError when
+    # a loop is both absent AND unset, so on the orchestrator subprocess it
+    # quietly handed back a never-started loop, `create_task` parked the
+    # coroutine on it, and the row died there — no exception, no log, no queue
+    # entry for `flush_usage_tracker_sync` to find. `get_running_loop` is the
+    # one that tells the truth, so the synchronous fallback below is reachable.
     try:
-        asyncio.get_event_loop().create_task(coro)
+        running = asyncio.get_running_loop()
     except RuntimeError:
-        # No running loop: last-resort synchronous drain. Swallow errors — the
-        # data is advisory.
+        running = None
+    if running is not None:
+        running.create_task(coro)
+        return
+    # No running loop anywhere: drain synchronously. Swallow errors — the data
+    # is advisory, but losing it silently is what this branch exists to stop.
+    async def _submit_and_drain() -> None:
+        """Run one sync submission without a cancellable background drain."""
+        tracker._sync_submission_depth += 1  # noqa: SLF001
+        submission_error: BaseException | None = None
+        submission_traceback = None
         try:
-            asyncio.run(coro)
-        except Exception as _exc:
-            logger.warning("Synchronous usage drain failed: %s", _exc, exc_info=True)
+            try:
+                await coro
+            except BaseException as exc:  # noqa: bare-except-ok - re-raised after drain
+                submission_error = exc
+                submission_traceback = exc.__traceback__
+            try:
+                await tracker.drain_pending()
+            except asyncio.CancelledError as drain_exc:
+                if submission_error is None:
+                    raise
+                logger.warning(
+                    "Synchronous usage drain was cancelled after submission error: %s",
+                    drain_exc,
+                    exc_info=True,
+                )
+            except Exception as drain_exc:
+                if submission_error is None:
+                    raise
+                logger.warning(
+                    "Synchronous usage drain also failed after submission error: %s",
+                    drain_exc,
+                    exc_info=True,
+                )
+        finally:
+            tracker._sync_submission_depth = max(  # noqa: SLF001
+                0,
+                tracker._sync_submission_depth - 1,  # noqa: SLF001
+            )
+        if submission_error is not None:
+            raise submission_error.with_traceback(submission_traceback)
+
+    try:
+        asyncio.run(_submit_and_drain())
+    except Exception as _exc:
+        logger.warning("Synchronous usage drain failed: %s", _exc, exc_info=True)
 
 
 def record_token_usage_sync(**kwargs: Any) -> None:

@@ -28,10 +28,10 @@ interface BrandBackdropProps {
  * Wire breathing around their work without it competing for attention.
  *
  * Performance: AnimatedLogo self-animates by mutating its <path d>
- * attribute inside its own throttled rAF loop — no React re-renders
- * per frame, and it pauses when hidden or off-screen. Surfaces that
- * need to suppress it (e.g. video preview) can override z-index or
- * visibility from their own scope.
+ * attribute inside an immortal throttled rAF loop — no React re-renders
+ * per frame. A hidden tab pauses the clock; the loop itself never dies.
+ * Surfaces that need to suppress it (e.g. video preview) can override
+ * z-index or visibility from their own scope.
  */
 export function BrandBackdrop({
   opacity = 0.06,

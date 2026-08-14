@@ -47,6 +47,12 @@ def _write_direct_v5_graph(project_dir: Path) -> None:
     )
 
 
+def _write_story_atom_graph(project_dir: Path) -> None:
+    graph = project_dir / "story_atom" / "sa" / "graph" / "project_graph.json"
+    graph.parent.mkdir(parents=True, exist_ok=True)
+    graph.write_text('{"nodes":[{"cid":"frame_0001","fields":{"composition":"A"}}]}', encoding="utf-8")
+
+
 def test_video_generation_preflight_skips_direct_v5_projects(tmp_path: Path) -> None:
     """Ensemble projects have no legacy narrative_graph.json; the legacy
     preflight must not fail them (it would spawn a doomed repair job)."""
@@ -55,6 +61,19 @@ def test_video_generation_preflight_skips_direct_v5_projects(tmp_path: Path) -> 
     error = video_generation_preflight_error(
         tmp_path,
         graph_store_factory=lambda _project_dir: FakeGraphStore(None, load_error=RuntimeError("missing graph")),
+    )
+
+    assert error is None
+
+
+def test_video_generation_preflight_skips_story_atom_without_v5(tmp_path: Path) -> None:
+    _write_story_atom_graph(tmp_path)
+
+    error = video_generation_preflight_error(
+        tmp_path,
+        graph_store_factory=lambda _project_dir: FakeGraphStore(
+            None, load_error=AssertionError("legacy reader used")
+        ),
     )
 
     assert error is None

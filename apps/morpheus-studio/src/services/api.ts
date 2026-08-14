@@ -8,6 +8,7 @@ import type {
   Entity,
   StoryboardFrame,
   TimelineFrame,
+  ComicPage,
   BeatFrameSet,
   DialogueBlock,
   WorkerStatus,
@@ -177,13 +178,28 @@ function runtimeWsBaseForProject(projectId: string): string {
   return runtimePath;
 }
 
+export function isGatewayEndpoint(endpoint: string): boolean {
+  // Gateway routes live on the origin, never under /runtime/:projectId.
+  // After select, apiBaseUrl becomes /runtime/<id>, and joining a /bridge/
+  // path onto it 404s (live 2026-08-12: first workspace GET succeeded,
+  // the post-select refresh hit /runtime/.../bridge/.../workspace).
+  return endpoint.startsWith('/bridge/') || endpoint.startsWith('/api/feedback/');
+}
+
 function requestBaseForEndpoint(endpoint: string): string {
+  if (isGatewayEndpoint(endpoint)) {
+    return bridgeBaseUrl;
+  }
   const endpointProjectId = projectIdFromEndpoint(endpoint);
   const baseProjectId = projectIdFromRuntimeBase(apiBaseUrl);
   if (endpointProjectId && baseProjectId && baseProjectId !== endpointProjectId) {
     return runtimeApiBaseForProject(endpointProjectId);
   }
   return apiBaseUrl;
+}
+
+export function resolveApiRequestUrl(endpoint: string): string {
+  return `${requestBaseForEndpoint(endpoint)}${endpoint}`;
 }
 
 function webSocketBaseForProject(projectId: string): string {
@@ -194,14 +210,39 @@ function webSocketBaseForProject(projectId: string): string {
   return wsBaseUrl;
 }
 
-function shouldAttachAccessToken(parsed: URL): boolean {
+// Every deliverable the studio assembles and streams per request, rather than
+// serving from a file under /file/. The Output tab downloads these with a bare
+// `fetch` — it needs the blob to give the download a filename — so no
+// Authorization header is attached and the token has to ride on the URL.
+//
+// This list is the whole reason a download works or 401s, and it had only ever
+// grown to the two storyboard routes while `web/routes/frame_review.py` added
+// three more. Live 2026-08-08 the Output tab showed a red `HTTP 401` on the
+// comic pages ZIP of a finished 23-page issue; `video/clips.zip` and
+// `bible/entities.zip` were broken the same way and had never been reported.
+// `archiveEndpointsCoverRoutes` in the sibling test reads the route file and
+// fails when a new archive route lands without an entry here.
+export const PROJECT_ARCHIVE_ENDPOINTS = [
+  'storyboard/images.zip',
+  'storyboard/storyboard.pdf',
+  'comic/pages.zip',
+  'video/clips.zip',
+  'bible/entities.zip',
+] as const;
+
+const PROJECT_ARCHIVE_PATH = new RegExp(
+  `^(?:/runtime/[^/]+)?/api/projects/[^/]+/(?:${PROJECT_ARCHIVE_ENDPOINTS.map(
+    (endpoint) => endpoint.replace(/\./g, '\\.'),
+  ).join('|')})$`,
+);
+
+export function shouldAttachAccessToken(parsed: URL): boolean {
   const path = parsed.pathname;
   return (
     path.startsWith('/bridge/projects/') ||
     /^\/runtime\/[^/]+\/api\/projects\/[^/]+\/(?:file|thumbnail)\//.test(path) ||
     /^\/api\/projects\/[^/]+\/(?:file|thumbnail)\//.test(path) ||
-    /^\/runtime\/[^/]+\/api\/projects\/[^/]+\/storyboard\/images\.zip$/.test(path) ||
-    /^\/api\/projects\/[^/]+\/storyboard\/images\.zip$/.test(path)
+    PROJECT_ARCHIVE_PATH.test(path)
   );
 }
 
@@ -232,10 +273,16 @@ const rebindCooldownUntil = new Map<string, number>();
 const REBIND_FAILURE_COOLDOWN_MS = 5000;
 const selectRecentlyStartedUntil = new Map<string, number>();
 const SELECT_REBIND_SUPPRESSION_MS = 30_000;
+let desiredProjectRuntimeId: string | null = null;
 
 export function markProjectRuntimeSelectStarted(projectId: string): void {
   if (!projectId) return;
+  desiredProjectRuntimeId = projectId;
   selectRecentlyStartedUntil.set(projectId, Date.now() + SELECT_REBIND_SUPPRESSION_MS);
+  // The UI selects the project before the bridge's cold runtime response
+  // returns. Bind optimistically so media normalization and websocket setup
+  // cannot keep using the previous project's /runtime prefix in that gap.
+  configureBackendBase(runtimeApiBaseForProject(projectId));
 }
 
 async function rebindProjectRuntime(projectId: string): Promise<boolean> {
@@ -284,7 +331,9 @@ async function rebindProjectRuntime(projectId: string): Promise<boolean> {
         rebindCooldownUntil.set(projectId, Date.now() + REBIND_FAILURE_COOLDOWN_MS);
         return false;
       }
-      configureBackendBase(payload.apiBaseUrl);
+      if (!configureBackendBaseForProject(projectId, payload.apiBaseUrl)) {
+        return false;
+      }
       rebindCooldownUntil.delete(projectId);
       return true;
     } catch {
@@ -332,6 +381,16 @@ export function configureBackendBase(apiUrl: string): void {
   setApiBaseUrl(apiUrl);
   const derivedWs = apiUrl.replace(/^http/i, 'ws');
   setWsBaseUrl(`${derivedWs}/ws`);
+}
+
+export function configureBackendBaseForProject(projectId: string, apiUrl: string): boolean {
+  if (!projectId || !apiUrl) return false;
+  if (desiredProjectRuntimeId && desiredProjectRuntimeId !== projectId) {
+    return false;
+  }
+  desiredProjectRuntimeId = projectId;
+  configureBackendBase(apiUrl);
+  return true;
 }
 
 export function setApiAccessToken(token: string | null): void {
@@ -385,7 +444,7 @@ export async function openSharedProject(token: string): Promise<SharedProjectPay
   }
   const payload = (await response.json()) as SharedProjectPayload;
   markProjectRuntimeSelectStarted(payload.projectId);
-  configureBackendBase(payload.apiBaseUrl);
+  configureBackendBaseForProject(payload.projectId, payload.apiBaseUrl);
   return payload;
 }
 
@@ -712,6 +771,12 @@ export const MEDIA_PREVIEW_TRANSFORM: MediaTransformOptions = {
   quality: 80,
   format: 'webp',
 };
+// NOTE: comic pages are sized SERVER-side, not through these transforms.
+// `comic/pages/` is not in MEDIA_KIND_PREFIXES, so parseProjectMediaSource
+// returns null for a page and resolveProjectMediaUrl falls back to the plain
+// routed URL — a transform passed for a page would be silently ignored. The
+// portrait sizing therefore lives at the one place that does take effect:
+// project_thumbnail_url's call in web/workspace_timeline.py.
 export const MEDIA_ENTITY_PREVIEW_TRANSFORM: MediaTransformOptions = {
   width: 640,
   height: 640,
@@ -1015,7 +1080,7 @@ function normalizeProject(project: Project): Project {
   };
 }
 
-function normalizeAssetUrl(url: string | null | undefined): string | undefined {
+export function normalizeAssetUrl(url: string | null | undefined): string | undefined {
   if (!url) {
     return undefined;
   }
@@ -1023,7 +1088,11 @@ function normalizeAssetUrl(url: string | null | undefined): string | undefined {
     return withAccessTokenQuery(url);
   }
   if (url.startsWith('/')) {
-    return withAccessTokenQuery(`${apiBaseUrl}${url}`);
+    const endpointProjectId = projectIdFromEndpoint(url);
+    const assetBase = endpointProjectId
+      ? runtimeApiBaseForProject(endpointProjectId)
+      : apiBaseUrl;
+    return withAccessTokenQuery(`${assetBase}${url}`);
   }
   return withAccessTokenQuery(url);
 }
@@ -1126,13 +1195,17 @@ export function preloadMediaWindow(
   }>,
 ): void {
   items.forEach((item) => {
-    // Preload both the thumb and the full image when both are known. The
-    // thumb is what renders in card / timeline strips (cheap, small), and
-    // the full image is what the detail-panel hero pulls when the user
-    // clicks through. Prefetching both warms the browser cache for the
-    // common "scan the timeline, open one frame" flow without a round trip.
+    // Preload the thumbnail — that is what renders in card / timeline
+    // strips. Only fall back to the full image when no thumb exists (it
+    // is then the render source). Eagerly pulling EVERY full-res frame
+    // composite (~MBs each, see MediaImage's cache note) multiplied a
+    // workspace open into tens of MB of background transfer and defeated
+    // the in-viewport lazy loading; the detail-panel hero fetch on click
+    // is the right time to pay for full resolution.
     preloadImageAsset(item.thumbnailUrl);
-    preloadImageAsset(item.imageUrl || item.posterUrl);
+    if (!item.thumbnailUrl) {
+      preloadImageAsset(item.imageUrl || item.posterUrl);
+    }
     if (item.videoUrl) {
       preloadVideoAsset(item.videoUrl, item.posterUrl || item.imageUrl);
     }
@@ -1312,11 +1385,35 @@ async function normalizeTimelineFrameAsync(frame: TimelineFrame): Promise<Timeli
   };
 }
 
+async function normalizeComicPageAsync(page: ComicPage): Promise<ComicPage> {
+  // No transform argument: see the MEDIA_KIND_PREFIXES note above — a page is
+  // not a resolvable media kind, so the server's own portrait thumbnail is the
+  // sizing, and what this adds is the runtime base + access token every other
+  // media list already gets.
+  const [imageUrl, thumbnailUrl] = await Promise.all([
+    resolveProjectMediaUrl(page.imageUrl),
+    resolveProjectMediaUrl(page.thumbnailUrl || page.imageUrl),
+  ]);
+  return {
+    ...page,
+    imageUrl: imageUrl ?? null,
+    thumbnailUrl: thumbnailUrl ?? null,
+  };
+}
+
 async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<WorkspaceSnapshot> {
   if (!snapshot || typeof snapshot !== 'object' || !isProjectLike((snapshot as Partial<WorkspaceSnapshot>).project)) {
     throw new Error('Workspace payload is invalid or incomplete. The active runtime may not be selected yet.');
   }
-  const [project, creativeConcept, entities, storyboardFrames, timelineFrames, reports] = await Promise.all([
+  const [
+    project,
+    creativeConcept,
+    entities,
+    storyboardFrames,
+    timelineFrames,
+    comicPages,
+    reports,
+  ] = await Promise.all([
     normalizeProjectAsync(snapshot.project),
     snapshot.creativeConcept
       ? normalizeCreativeConceptAsync(snapshot.creativeConcept)
@@ -1324,6 +1421,12 @@ async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<Workspac
     Promise.all((snapshot.entities || []).map(normalizeEntityAsync)),
     Promise.all((snapshot.storyboardFrames || []).map(normalizeStoryboardFrameAsync)),
     Promise.all((snapshot.timelineFrames || []).map(normalizeTimelineFrameAsync)),
+    // Pages were the one media list that skipped this, so their URLs reached
+    // the DOM as bare `/api/projects/...` paths with no runtime base and no
+    // access token: every page in a finished 30-page issue rendered as a
+    // broken image (live 2026-08-05), while cast, locations and frames — which
+    // all go through the same helper — loaded fine.
+    Promise.all((snapshot.comicPages || []).map(normalizeComicPageAsync)),
     snapshot.reports
       ? Promise.all(
           Object.entries(snapshot.reports).map(async ([key, value]) => [key, await resolveProjectMediaUrl(value)] as const)
@@ -1345,6 +1448,7 @@ async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<Workspac
     entities,
     storyboardFrames,
     timelineFrames,
+    comicPages,
     beatFrameSets,
     timelineBeatSlots: snapshot.timelineBeatSlots || [],
     messages: (snapshot.messages || []).map(normalizeAgentMessage),
@@ -1392,8 +1496,20 @@ export const ProjectsAPI = {
 };
 
 export const WorkspaceAPI = {
-  get: async (projectId: string): Promise<WorkspaceSnapshot> =>
-    normalizeWorkspace(await fetchApi(`/api/projects/${projectId}/workspace`)),
+  get: async (projectId: string, signal?: AbortSignal): Promise<WorkspaceSnapshot> => {
+    try {
+      return normalizeWorkspace(
+        await fetchApi(`/bridge/projects/${projectId}/workspace`, { signal }),
+      );
+    } catch (error) {
+      if (signal?.aborted) {
+        throw error;
+      }
+      return normalizeWorkspace(
+        await fetchApi(`/api/projects/${projectId}/workspace`, { signal }),
+      );
+    }
+  },
   diagnostics: (projectId: string): Promise<Record<string, unknown>> =>
     fetchApi(`/api/projects/${projectId}/diagnostics`),
   greenlight: (projectId: string): Promise<Record<string, unknown>> =>
@@ -1440,7 +1556,10 @@ export const CreativeConceptAPI = {
     // projectScopes carries the full ordered multi-select.
     projectScope: Project['projectScope'];
     projectScopes?: Project['projectScope'][];
-    beatCount: number | string;
+    /** Preferred: total stills target for Story Atom / ensemble (`auto` or int). */
+    frameBudget?: number | string;
+    /** Legacy: beats × 6 → frameBudget when frameBudget omitted. */
+    beatCount?: number | string;
     creativityLevel: CreativityLevel;
     visualReferences?: VisualReferenceSeed[];
   }): Promise<CreativeConcept> =>
@@ -1462,6 +1581,64 @@ export const CreativeConceptAPI = {
       imageUrl: await resolveProjectMediaUrl(result.imageUrl || undefined),
     }));
   },
+};
+
+// ============================================================================
+// Media Style API — the onboarding style, changeable after the fact
+// ============================================================================
+
+/** What a style change would do, priced. Mirrors web.media_style_service. */
+export interface MediaStyleQuote {
+  mediaStyle: string;
+  mediaStylePrefix: string;
+  /** 'free' (nothing rendered) | 'restore' (branch exists) | 'restyle' (paid) */
+  mode: 'free' | 'restore' | 'restyle';
+  imageCount: number;
+  restyleCredits: number;
+  clipCount: number;
+  branchAvailable: boolean;
+  currentMediaStyle: string;
+  creditsPerImage: number;
+}
+
+export interface MediaStyleBranch {
+  mediaStyle: string;
+  createdAt: string;
+  stillCount: number;
+  clipCount: number;
+}
+
+export interface MediaStyleState {
+  mediaStyle: string;
+  mediaStylePrefix: string;
+  renderedStills: number;
+  renderedClips: number;
+  changeIsFree: boolean;
+  branches: MediaStyleBranch[];
+}
+
+export interface MediaStyleChangeResult extends MediaStyleQuote {
+  archivedBranch: string;
+  restoredBranch: string;
+  restoredCount: number;
+  missingCount: number;
+  needsRestyleJob: boolean;
+}
+
+export const MediaStyleAPI = {
+  get: (projectId: string): Promise<MediaStyleState> =>
+    fetchApi<MediaStyleState>(`/api/projects/${projectId}/media-style`),
+
+  quote: (projectId: string, style: string): Promise<MediaStyleQuote> =>
+    fetchApi<MediaStyleQuote>(
+      `/api/projects/${projectId}/media-style/quote?style=${encodeURIComponent(style)}`,
+    ),
+
+  set: (projectId: string, style: string): Promise<MediaStyleChangeResult> =>
+    fetchApi<MediaStyleChangeResult>(`/api/projects/${projectId}/media-style`, {
+      method: 'POST',
+      body: JSON.stringify({ mediaStyle: style }),
+    }),
 };
 
 export const ContextReviewAPI = {
@@ -1537,11 +1714,19 @@ export const PAID_STAGES_BY_GATE: Readonly<
   timeline: ['clips', 'pages'],
 };
 
-/** Worker job keys that spend provider budget when retried. */
-export const PAID_STAGE_BY_WORKER: Readonly<Partial<Record<string, MediaSpendStage>>> = {
-  reference_build: 'references',
-  frame_generation: 'frames',
-  video_generation: 'clips',
+/**
+ * Worker job keys that spend provider budget when retried.
+ *
+ * A job does not map to ONE stage: video_generation renders clips for a film,
+ * pages for a comic, and both for a comic+trailer mix. Listing every stage the
+ * job might render is safe because the server answers `plan: null` for a stage
+ * the active scopes do not render, and `authorizeStage` treats that as a no-op
+ * — the same shape as PAID_STAGES_BY_GATE.timeline above.
+ */
+export const PAID_STAGES_BY_WORKER: Readonly<Partial<Record<string, readonly MediaSpendStage[]>>> = {
+  reference_build: ['references'],
+  frame_generation: ['frames'],
+  video_generation: ['clips', 'pages'],
 };
 
 function dispatchEconomyRefresh(): void {
@@ -1627,6 +1812,27 @@ export const WorkflowAPI = {
 // Entities API (Cast, Locations, Props)
 // ============================================================================
 
+/** Outcome of applying one uploaded image to one additional entity state. */
+export interface AppliedStateResult {
+  stateTag: string;
+  applied: boolean;
+  label?: string;
+  path?: string;
+  imageUrl?: string;
+  /** Filename the state's previous image was versioned aside to, if any. */
+  replaced?: string;
+  error?: string;
+}
+
+export interface EntityUploadResult {
+  imageUrl: string;
+  cancelledJobs?: string[];
+  /** Present only when applyStateTags was sent. */
+  appliedStates?: AppliedStateResult[];
+  appliedStateCount?: number;
+  failedStates?: AppliedStateResult[];
+}
+
 export const EntitiesAPI = {
   // GET /api/projects/:id/entities - List all entities
   //
@@ -1664,7 +1870,20 @@ export const EntitiesAPI = {
   // Pass stateTag ("state_id" or "age_id:state_id") to target one specific
   // entity state instead of the base reference — the server writes the file
   // to that state's canonical variant path so reference generation skips it.
-  uploadImage: (projectId: string, entityId: string, file: File, label?: string, stateTag?: string): Promise<{ imageUrl: string }> => {
+  //
+  // applyStateTags occupies additional states with the SAME image, so one
+  // photograph can fill a whole age branch in a single action. Cast and prop
+  // only. The response names every target and its outcome; a state that could
+  // not be written comes back under failedStates rather than failing the call,
+  // because the primary upload has already landed by then.
+  uploadImage: (
+    projectId: string,
+    entityId: string,
+    file: File,
+    label?: string,
+    stateTag?: string,
+    applyStateTags?: string[],
+  ): Promise<EntityUploadResult> => {
     const formData = new FormData();
     formData.append('image', file);
     if (label?.trim()) {
@@ -1673,11 +1892,15 @@ export const EntitiesAPI = {
     if (stateTag?.trim()) {
       formData.append('state_tag', stateTag.trim());
     }
-    return fetchApi<{ imageUrl: string }>(`/api/projects/${projectId}/entities/${entityId}/upload`, {
+    const fanOut = (applyStateTags || []).map((tag) => tag.trim()).filter(Boolean);
+    if (fanOut.length > 0) {
+      formData.append('apply_state_tags', JSON.stringify(fanOut));
+    }
+    return fetchApi<EntityUploadResult>(`/api/projects/${projectId}/entities/${entityId}/upload`, {
       method: 'POST',
       body: formData,
       headers: {},
-    }).then((result) => ({ imageUrl: normalizeAssetUrl(result.imageUrl) || result.imageUrl }));
+    }).then((result) => ({ ...result, imageUrl: normalizeAssetUrl(result.imageUrl) || result.imageUrl }));
   },
 
   // POST /api/projects/:id/entities/:entityId/generate - Generate AI image
@@ -1687,6 +1910,20 @@ export const EntitiesAPI = {
   // POST /api/projects/:id/entities/generate-all - Generate all entity images
   generateAll: (projectId: string): Promise<void> =>
     fetchApi(`/api/projects/${projectId}/entities/generate-all`, { method: 'POST' }),
+
+  /** Unoccupy a base or state plate. The story node stays. */
+  clearImage: (
+    projectId: string,
+    entityId: string,
+    stateTag?: string,
+  ): Promise<{ ok: boolean; cid?: string; cleared?: string | null }> => {
+    const query = stateTag?.trim()
+      ? `?state_tag=${encodeURIComponent(stateTag.trim())}`
+      : '';
+    return fetchApi(`/api/projects/${projectId}/entities/${entityId}/reference${query}`, {
+      method: 'DELETE',
+    });
+  },
 };
 
 export const GraphAPI = {
@@ -1750,10 +1987,17 @@ export const StoryboardAPI = {
     }).then((result) => ({ imageUrl: normalizeAssetUrl(result.imageUrl) || result.imageUrl }));
   },
 
+  // Frames tab export style 1: every frame image plus a .txt of its prompt.
   downloadImagesZipUrl: (projectId: string): string =>
     normalizeAssetUrl(`/api/projects/${projectId}/storyboard/images.zip`) || `/api/projects/${projectId}/storyboard/images.zip`,
   downloadImagesZip: (projectId: string): Promise<{ blob: Blob; filename?: string }> =>
     fetchApiBlob(`/api/projects/${projectId}/storyboard/images.zip`),
+
+  // Frames tab export style 2: paged storyboard, six frames per sheet.
+  downloadStoryboardPdfUrl: (projectId: string): string =>
+    normalizeAssetUrl(`/api/projects/${projectId}/storyboard/storyboard.pdf`) || `/api/projects/${projectId}/storyboard/storyboard.pdf`,
+  downloadStoryboardPdf: (projectId: string): Promise<{ blob: Blob; filename?: string }> =>
+    fetchApiBlob(`/api/projects/${projectId}/storyboard/storyboard.pdf`),
 };
 
 // ============================================================================
@@ -2036,10 +2280,11 @@ export const AgentChatAPI = {
     type: string;
     id: string;
     name: string;
-  } | null): Promise<void> =>
+  } | null, signal?: AbortSignal): Promise<void> =>
     fetchApi(`/api/projects/${projectId}/chat/focus`, {
       method: 'POST',
       body: JSON.stringify({ focus }),
+      signal,
     }),
 
   // DELETE /api/projects/:id/chat - Clear current (or specified) conversation's messages.
@@ -2140,8 +2385,8 @@ export function isDeadLetteredJobError(err: unknown): boolean {
 
 export const WorkersAPI = {
   // GET /api/projects/:id/workers - Get worker statuses
-  getStatus: (projectId: string): Promise<WorkerStatus[]> =>
-    fetchApi(`/api/projects/${projectId}/workers`),
+  getStatus: (projectId: string, signal?: AbortSignal): Promise<WorkerStatus[]> =>
+    fetchApi(`/api/projects/${projectId}/workers`, { signal }),
 
   // GET /api/projects/:id/events - Recent structured pipeline events
   // (errors, warnings, checkpoints, substages) backed by the
@@ -2166,7 +2411,11 @@ export const WorkersAPI = {
     fetchApi(`/api/projects/${projectId}/events/${eventId}`),
 
   // POST /api/projects/:id/workers/cancel - Cancel all workers
-  cancelAll: (projectId: string): Promise<void> =>
+  // Answers which jobs it actually flagged. An empty list is a refusal, not a
+  // success: the route walks the project's active jobs and skips any it does
+  // not consider stoppable, so a caller that only checks for a thrown error
+  // reports "stopped" over a run that is still going.
+  cancelAll: (projectId: string): Promise<{ cancelled: string[] }> =>
     fetchApi(`/api/projects/${projectId}/workers/cancel`, { method: 'POST' }),
 
   // POST /api/projects/:id/workers/:workerId/clear-failure - Reset a failed /
@@ -2176,10 +2425,12 @@ export const WorkersAPI = {
     fetchApi(`/api/projects/${projectId}/workers/${workerId}/clear-failure`, { method: 'POST' }),
 
   // POST /api/projects/:id/workers/:workerId/retry - Retry a failed worker
-  // Approving/retrying a paid worker is also the spend yes for that stage.
+  // Approving/retrying a paid worker is also the spend yes for the stages it
+  // renders. A stage this project's scopes do not render answers plan:null and
+  // authorizeStage no-ops, so listing both video lanes costs nothing.
   retry: async (projectId: string, workerId: string): Promise<void> => {
-    const paidStage = PAID_STAGE_BY_WORKER[String(workerId || '').trim()];
-    if (paidStage) {
+    const paidStages = PAID_STAGES_BY_WORKER[String(workerId || '').trim()] ?? [];
+    for (const paidStage of paidStages) {
       try {
         await MediaSpendAPI.authorizeStage(projectId, paidStage);
       } catch (err) {
@@ -2394,9 +2645,13 @@ export class WebSocketService {
     socket.onclose = (event) => {
       if (generation !== this.connectionGeneration) return;
       console.log('[WebSocket] Disconnected', event.code);
+      // Schedule the reconnect BEFORE notifying listeners: emit runs
+      // arbitrary app callbacks, and a throwing listener must not be able
+      // to skip the reconnect and leave the socket permanently dead.
+      if (!this.intentionallyClosed) {
+        this.attemptReconnect(event.code);
+      }
       this.emit('disconnected', { code: event.code });
-      if (this.intentionallyClosed) return;
-      this.attemptReconnect(event.code);
     };
 
     socket.onerror = (error) => {
@@ -2496,7 +2751,16 @@ export class WebSocketService {
   }
 
   private emit(event: string, data: unknown): void {
-    this.listeners.get(event)?.forEach((callback) => callback(data));
+    this.listeners.get(event)?.forEach((callback) => {
+      try {
+        callback(data);
+      } catch (err) {
+        // Isolate listener failures: one throwing handler must not block
+        // the remaining listeners for this event, escape into the WS event
+        // dispatch, or get mislabeled as a message parse failure upstream.
+        console.error(`[WebSocket] Listener for "${event}" threw:`, err);
+      }
+    });
   }
 
   send(message: unknown): void {

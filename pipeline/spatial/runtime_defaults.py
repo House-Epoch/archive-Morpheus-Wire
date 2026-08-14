@@ -51,17 +51,31 @@ def native_spatial_required() -> bool:
             return False
     except Exception:  # noqa: BLE001
         pass
+    # Default must match NATIVE3D_REQUIRED_DEFAULT ("0"). It previously said
+    # True, so correctness depended on ensure_pipeline_visual_standards()
+    # having already stamped the env -- any caller that reached this before
+    # standards were applied got "native3d required" on a product path where
+    # spatial is optional and off.
     return _env_truthy(
         os.getenv("MORPHEUSWIRE_NATIVE3D_REQUIRED"),
-        default=True,
+        default=_env_truthy(NATIVE3D_REQUIRED_DEFAULT),
     )
 
 
 def require_frame_spatial_reference() -> bool:
     """Whether Phase 5 may hard-fail on incomplete cam previs.
 
-    Always False when scene construction is bypassed or preferred spatial is off
-    (defense in depth per design PR-01 hard contract).
+    False when scene construction is bypassed. When preferred spatial is off
+    this defers to :func:`native_spatial_required`, which is False on the
+    default product path -- so a normal spatial-off run can never hard-fail.
+    It stays True only for the contradictory config where an operator
+    explicitly sets NATIVE3D_REQUIRED=1 while spatial is disabled; blocking
+    there is deliberate (see
+    tests/test_engine_contract_freeze.py::test_ensure_frame_cam_previs_blocks_when_required_but_preferred_off).
+
+    The previous docstring claimed "always False when preferred spatial is
+    off", which the code never did; the wording is corrected rather than the
+    behaviour, because the guard is intentional.
     """
     ensure_pipeline_visual_standards()
     try:
@@ -145,6 +159,13 @@ def ensure_frame_cam_previs(
             pass
 
         if not preferred_spatial_on():
+            # Spatial off is a deliberate product configuration, so this is a
+            # clean skip (Morpheuswire.io.md:449 -- "skip SpatialLang BUILD +
+            # act previs only") UNLESS the operator explicitly asked for
+            # native3d, which is a contradictory config worth blocking on.
+            # native_spatial_required() now defaults to NATIVE3D_REQUIRED_DEFAULT
+            # ("0"), so the default product path returns ok=True here; before,
+            # its default=True could report a failure nobody asked for.
             summary["ok"] = not native_spatial_required()
             summary["skipped_reason"] = "preferred_off"
             summary["missing_before"] = 0

@@ -16,22 +16,27 @@ import {
   UserCircle,
   Wallet,
 } from 'lucide-react';
-import { Wordmark } from './MorpheusLogo';
+import { AnimatedLogo, Wordmark } from './MorpheusLogo';
 import { HelpMenu } from './HelpMenu';
 import { CreditsBadge } from './CreditsBadge';
 import { ProjectSpendTracker } from './ProjectSpendTracker';
 import { ProgressButton } from './ProgressButton';
 import { GateCostEstimate } from './GateCostEstimate';
+import { GateNotifyBell } from './GateNotifyBell';
+import { toast } from 'sonner';
 import { isStatusUnavailableWorker, workerStatusUnavailable } from './workerActivityState';
 import { getEconomyBalance, type EconomyBalance } from '../lib/economyApi';
 import type { AuthViewerState, UserProfile } from '../types/auth';
 import {
-  checkpointLabelForGate,
+  gateLabelForScopes,
   continueTitleForGate,
+  humanizeWorkerFailure,
   type WorkflowGate,
 } from '../lib/pipelineDisplay';
+import { pendingUploadsForProject, referenceUploadLockTitle } from '../lib/referenceUploads';
+import { isPipelineFailureActionable } from '../lib/projectPipelineState';
 
-function getContinueGate(status?: string | null): Extract<WorkflowGate, 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline'> | null {
+function getContinueGate(status?: string | null): Extract<WorkflowGate, 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video'> | null {
   if (status === 'skeleton_review') {
     return 'skeleton';
   }
@@ -49,6 +54,15 @@ function getContinueGate(status?: string | null): Extract<WorkflowGate, 'skeleto
   }
   if (status === 'timeline_review') {
     return 'timeline';
+  }
+  // Fifth and final human rung. The backend emits `video_review`
+  // (workspace_progress_v5.ensemble_phase_status) and the display layer has
+  // always handled the 'video' gate -- WorkflowGate includes it and
+  // continueButtonLabelForGate returns 'Approve' for it -- but this mapping
+  // was never added, so the Approve button stayed permanently disabled and a
+  // finished project could not be approved into export.
+  if (status === 'video_review') {
+    return 'video';
   }
   return null;
 }
@@ -69,22 +83,22 @@ interface NavigationProps {
 }
 
 function formatBlockedReason(reason: string): string {
-  // Map machine-readable failure_cause values onto human copy. Centralising
-  // keeps the same vocabulary used by run_pipeline.block_phase + the worker's
-  // _classify_failure_cause mapping. Unknown reasons fall back to a sentence-
-  // cased version so a new code shipped on the backend without a UI release
-  // still renders something readable.
+  // Machine-readable failure_cause values become one plain sentence that
+  // says what stopped and what to do next — no vendor names, no internal
+  // phase numbers, no jargon the reader has to decode. Unknown reasons
+  // fall back to a sentence-cased version so a new code shipped on the
+  // backend without a UI release still renders something readable.
   const mapping: Record<string, string> = {
-    reference_assets_incomplete: 'Reference assets did not finish — some cast, location, or prop images failed to render',
-    video_clips_incomplete: 'Video clip generation finished but produced no clips — the model API likely rejected every frame',
-    composed_frames_incomplete: 'Frame composition finished but produced no images — the model API likely rejected every frame',
+    reference_assets_incomplete: 'Some reference images did not come out. Retry to make the missing ones.',
+    video_clips_incomplete: 'No clips came out of this render. Retry to try again.',
+    composed_frames_incomplete: 'No images came out of this render. Retry to try again.',
     // Soft, recoverable validator gates — phrased as "needs your input"
-    // so a user knows the pipeline is paused waiting on a fix, not crashed.
-    graph_validation: 'Validator needs your input — open chat in apply mode and ask Morpheus to fix the flagged item',
-    pipeline_fail: 'Pipeline blocked — open the activity feed for the actionable detail and ask Morpheus to repair',
-    phase_4_references_blocked: 'Reference project blocked — review the failed assets and re-run, or ask Morpheus to regenerate them',
-    phase_6_video_generation_blocked: 'Video generation blocked — every clip failed (likely Replicate outage); retry shortly',
-    unknown: 'Pipeline blocked — see the activity feed for details',
+    // so a user knows the work is paused waiting on a fix, not crashed.
+    graph_validation: 'Something in the story needs a fix. Ask Morpheus in chat to sort it out.',
+    pipeline_fail: 'This step stopped early. Check the activity feed, or ask Morpheus to retry it.',
+    phase_4_references_blocked: 'The reference images stopped early. Retry, or ask Morpheus to remake them.',
+    phase_6_video_generation_blocked: 'Video is unavailable right now. Try again in a few minutes.',
+    unknown: 'This step stopped early. Check the activity feed for details.',
   };
   if (mapping[reason]) {
     return mapping[reason];
@@ -105,6 +119,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     currentProject,
     selectProject,
     hydrateWorkspace,
+    addMessage,
     setIsExportWizardOpen,
     activeTab,
     timelineFrames,
@@ -117,7 +132,21 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     openBilling,
     entities,
     skeletonPlan,
+    referenceUploads,
+    openOverlays,
   } = useMorpheusStore();
+  // Back does not step back one level — it closes the project and returns to
+  // the directory. With a dialog or a full-screen viewer up, it is also the
+  // nearest thing to a "close" button on screen, so reaching for it threw
+  // people out of the project they were working in. It stands down until
+  // whatever is on top has been dismissed.
+  const overlayOpen = openOverlays.length > 0;
+  // Reference drops no longer hold the operator in the detail panel, so the
+  // gate is the last thing standing between an in-flight photograph and a
+  // phase that would generate a stand-in for it. Approve stays shut until the
+  // uploads land.
+  const uploadsInFlight = pendingUploadsForProject(referenceUploads, currentProject?.id);
+  const uploadLockTitle = referenceUploadLockTitle(uploadsInFlight);
   const castCount = entities.filter(
     (e) => e.type === 'cast' || e.type === 'cast_variant',
   ).length;
@@ -133,27 +162,40 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     const status = String(w?.status || '').toLowerCase();
     return status === 'running' || status === 'queued' || status === 'idle';
   });
+  const projectStatus = String(currentProject?.status || '').toLowerCase();
+  const hasAuthoritativeStageArtifacts =
+    projectStatus === 'generating_video' && timelineFrames.some((frame) => Boolean(frame.videoUrl));
   // A failed `/workers` poll is a connectivity blip, not a failed pipeline
   // job: its synthetic id is not queueable, so RETRY could never succeed.
   // Skip it here so a transient 503 cannot turn the button red.
   const failedWorker =
     (workers || []).find(
-      (w) => String(w?.status || '').toLowerCase() === 'error' && !isStatusUnavailableWorker(w),
+      (w) =>
+        isPipelineFailureActionable(currentProject?.status || 'draft', w?.status, {
+          hasAuthoritativeStageArtifacts,
+        }) &&
+        !isStatusUnavailableWorker(w),
     ) || null;
   // Prefer recovery UI only when nothing is in flight (avoid flashing RETRY
   // during healthy auto-heal). Pipeline should rarely land here.
   const hasFailed =
     !hasInflightWorker &&
     (Boolean(failedWorker) || Boolean(pipelineBlocked));
+  // The queue stores the worker's raw failure text, and this went straight
+  // into the retry button's tooltip and its screen-reader label. Seen live on
+  // a finished comic: `Worker error: Supabase request failed: PUT
+  // /storage/v1/object/project-assets/…/comic_pages.zip -> 400
+  // {"statusCode":"413","error":"Payload too large",…}`. humanizeWorkerFailure
+  // already existed for exactly this and every other panel used it — the top
+  // bar was the one place that didn't.
+  const rawFailure = failedWorker?.message || failedWorker?.subProgress?.lastFailureMessage || null;
   const failureMessage =
-    failedWorker?.message ||
-    failedWorker?.subProgress?.lastFailureMessage ||
+    (rawFailure ? humanizeWorkerFailure(rawFailure) : null) ||
     (pipelineBlocked
       ? `${pipelineBlocked.phaseLabel}: ${formatBlockedReason(pipelineBlocked.reason)}`
       : null);
   const retryWorkerId = failedWorker?.id || null;
   // Frame stills + film render: ProgressButton play/pause transport.
-  const projectStatus = String(currentProject?.status || '').toLowerCase();
   const isFrameOrVideoStage =
     projectStatus === 'generating_frames' || projectStatus === 'generating_video';
   const pausedWorker =
@@ -194,7 +236,9 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     timelineFrames.find((frame) => frame.videoUrl)?.videoUrl ||
     null;
   const showExportAction = showProjectChrome && currentProject?.status === 'complete' && activeTab === 'video';
-  const runtimeLabel = 'Morpheus Wire web runtime';
+  // Home has no project to name, so the centre pill says where you are
+  // instead of naming the runtime that serves the page.
+  const runtimeLabel = 'Your projects';
 
   const continueGate = showProjectChrome ? getContinueGate(currentProject?.status) : null;
   const finalFramesReady = currentProject?.status !== 'timeline_review'
@@ -207,11 +251,56 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   // at complete). No more hiding the primary control mid-run.
   const showProgressButton = showProjectChrome && Boolean(currentProject);
   const showCreateAction = currentView === 'home' && !showProjectChrome;
+  const [notifyEnabled, setNotifyEnabled] = useState(
+    () => profile?.phase_complete_email_opt_in ?? true,
+  );
+  const [notifyReady, setNotifyReady] = useState(false);
   const continueErrorLabel =
     continueError && continueError.length > 96 ? `${continueError.slice(0, 93)}...` : continueError;
 
   const handleStartCreating = () => {
     window.dispatchEvent(new CustomEvent('morpheus:new-project'));
+  };
+
+  useEffect(() => {
+    const projectId = currentProject?.id;
+    if (!showProgressButton || !projectId || !bridgeService.isAvailable()) {
+      setNotifyReady(false);
+      return;
+    }
+    let cancelled = false;
+    setNotifyReady(false);
+    void bridgeService
+      .getProjectNotify(projectId)
+      .then((result) => {
+        if (cancelled) return;
+        setNotifyEnabled(Boolean(result.enabled));
+        setNotifyReady(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setNotifyEnabled(profile?.phase_complete_email_opt_in ?? true);
+        setNotifyReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentProject?.id, profile?.phase_complete_email_opt_in, showProgressButton]);
+
+  const handleNotifyToggle = async (next: boolean) => {
+    const projectId = currentProject?.id;
+    if (!projectId) return;
+    const previous = notifyEnabled;
+    setNotifyEnabled(next);
+    try {
+      const result = await bridgeService.setProjectNotify(projectId, next);
+      setNotifyEnabled(Boolean(result.enabled));
+    } catch (error) {
+      setNotifyEnabled(previous);
+      toast.error('Could not save email reminders', {
+        description: error instanceof Error ? error.message : 'Try again in a moment.',
+      });
+    }
   };
 
   // Refresh the wallet snapshot every time the menu opens so the balance a
@@ -250,6 +339,11 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   }, [profileOpen]);
 
   const handleBackToProjects = () => {
+    // Belt and braces with the `disabled` attribute: a keyboard activation
+    // landing in the same tick a dialog opens must not leave the project.
+    if (overlayOpen) {
+      return;
+    }
     setContinueError(null);
     // Navigate back to the directory IMMEDIATELY. Previously we
     // awaited bridgeService.returnToProjects() before setting
@@ -268,6 +362,10 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   };
 
   const handleOpenLandingPage = () => {
+    // Same reasoning as Back: the wordmark leaves the studio too.
+    if (overlayOpen) {
+      return;
+    }
     setContinueError(null);
     const shouldNotifyBackend = Boolean(currentProject) || currentView !== 'home';
     if (currentProject) {
@@ -300,11 +398,30 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     try {
       const snapshot = await API.workflow.approve(currentProject.id, continueGate);
       hydrateWorkspace(snapshot);
+      if (continueGate === 'skeleton') {
+        // Approving the outline opens the reference-upload window, and that
+        // window is easy to walk straight past — the next gate looks like more
+        // waiting rather than the one moment your own images can still lead the
+        // render. Say so in chat, where the user is already looking.
+        //
+        // Tagged to `entity_review` because that is the gate the project just
+        // moved to, which is what keeps the note on screen: `setMessages`
+        // preserves system checkpoints only while their gate is the active one.
+        addMessage({
+          role: 'system',
+          content: 'Now is the time to upload references if you have them.',
+          checkpoint: {
+            gate: 'entity_review',
+            actions: [],
+            projectId: currentProject.id,
+          },
+        });
+      }
     } catch (error) {
       console.error(`Failed to continue ${continueGate}:`, error);
       const message = errorMessageFromUnknown(error, 'Failed to continue the pipeline.');
       setContinueError(message);
-      showFullErrorToast(`Could not continue from ${checkpointLabelForGate(continueGate)}`, message, {
+      showFullErrorToast(`Could not continue from ${gateLabelForScopes(continueGate, currentProject?.projectScopes)}`, message, {
         id: `continue-gate:${currentProject.id}:${continueGate}`,
       });
     } finally {
@@ -361,7 +478,15 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
       } else {
         // Pause = cancel_requested on the active job (same path as WorkerStopButton).
         try {
-          await API.workers.cancelAll(projectId);
+          const result = await API.workers.cancelAll(projectId);
+          // A 200 carrying an empty `cancelled` list is the runtime declining,
+          // not obeying — it walks the project's active jobs and skips any it
+          // does not consider stoppable. WorkerStopButton already treats that
+          // as a failure and falls through to the bridge; this path did not,
+          // so Pause could report success while generation carried on.
+          if (!result?.cancelled?.length) {
+            throw new Error('The runtime paused no jobs.');
+          }
         } catch (primaryError) {
           console.warn('Runtime pause failed, falling back to bridge:', primaryError);
           await bridgeService.cancelProjectJobsViaBridge(projectId);
@@ -399,6 +524,11 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     Boolean(continueGate) && finalFramesReady && !showExportAction && !isStagePaused;
 
   const handleProgressButtonClick = () => {
+    // Belt and braces with ProgressButton's own lock: a keyboard activation
+    // that lands in the same tick an upload starts must not slip through.
+    if (uploadsInFlight.length > 0 && gateOpen) {
+      return;
+    }
     // A non-blocking failure must not hijack an open gate. Retry still wins
     // when the gate is shut -- that is the genuine recovery path.
     if (hasFailed && !gateOpen) {
@@ -435,14 +565,18 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     <nav className="navigation">
       <div className="nav-side nav-side-left">
         <button
-          className="nav-brand"
+          className={`nav-brand ${overlayOpen ? 'nav-exit-muted' : ''}`.trim()}
           type="button"
           data-testid="nav-brand-home"
           aria-label="Open Morpheus Wire landing page"
           onClick={handleOpenLandingPage}
+          disabled={overlayOpen}
+          aria-disabled={overlayOpen}
         >
           {showProjectChrome ? (
-            <img className="nav-brand-icon-only" src="/morpheus-icon-canonical.svg" alt="" aria-hidden="true" />
+            <span className="nav-brand-icon-only" aria-hidden="true">
+              <AnimatedLogo density="high" glow size={38} />
+            </span>
           ) : (
             <Wordmark size={36} tagline="Dream · Prompt · See" />
           )}
@@ -450,9 +584,12 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
         {showProjectChrome && currentProject ? (
           <div className="nav-project-controls">
             <button
-              className="nav-back-btn"
+              className={`nav-back-btn ${overlayOpen ? 'nav-exit-muted' : ''}`.trim()}
               data-testid="nav-back-to-projects"
               onClick={handleBackToProjects}
+              disabled={overlayOpen}
+              aria-disabled={overlayOpen}
+              title={overlayOpen ? 'Close what is open first' : 'Back to your projects'}
             >
               <ChevronLeft size={18} />
               <span className="nav-back-text">Back</span>
@@ -494,12 +631,12 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
               className="btn-accent nav-create-btn"
               type="button"
               data-testid="home-start-creating"
-              aria-label="Create new film project"
-              title="Create new film project"
+              aria-label="Start a new project"
+              title="Start a new project"
               onClick={handleStartCreating}
             >
               <Plus size={16} />
-              <span className="nav-create-label">New Project</span>
+              <span className="nav-create-label">New project</span>
             </button>
           ) : showProjectChrome && currentProject ? (
             <>
@@ -525,6 +662,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   // status), and `continueDisabled` above already guards the
                   // click handler without consulting hasFailed.
                   canApprove={gateOpen}
+                  uploadsPending={uploadsInFlight.length}
                   continueGate={continueGate}
                   hasFailed={hasFailed && !isStagePaused}
                   failureMessage={failureMessage}
@@ -545,24 +683,35 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   sceneCount={sceneCount}
                   beatBudget={currentProject.beatBudget}
                   title={
-                    hasFailed && !isStagePaused
-                      ? failureMessage || 'Retry failed project'
+                    // Names the entity being uploaded, which the button's own
+                    // generic lock copy cannot; ProgressButton prefers this.
+                    uploadLockTitle
+                      ? uploadLockTitle
+                      : hasFailed && !isStagePaused
+                      ? failureMessage || 'Something stopped early. Click to try again.'
                       : isStagePaused
-                        ? 'Paused — click to resume frame/video generation'
+                        ? 'Paused. Click to pick up where it left off.'
                         : isFrameOrVideoStage && hasInflightWorker
-                          ? 'Click to pause frame/video generation'
+                          ? 'Click to pause'
                           : showExportAction
                             ? exportUrl
-                              ? 'Export the current film output'
-                              : 'Export becomes available once the render is ready'
+                              ? 'Download or share your film'
+                              : 'Ready to download once the render finishes'
                             : continueGate
                               ? finalFramesReady
                                 ? continueTitleForGate(continueGate)
-                                : `${beatFrameSets.filter((beatSet) => beatSet.ready).length}/${beatFrameSets.length} beats have all authored frame images and a timeline hero`
+                                : `Pick a main image for every beat first — ${beatFrameSets.filter((beatSet) => beatSet.ready).length} of ${beatFrameSets.length} done`
                               : undefined
                   }
                   onClick={handleProgressButtonClick}
                   data-testid="workflow-continue-button"
+                />
+              ) : null}
+              {showProgressButton ? (
+                <GateNotifyBell
+                  enabled={notifyEnabled}
+                  disabled={!notifyReady}
+                  onToggle={handleNotifyToggle}
                 />
               ) : null}
             </>
@@ -626,7 +775,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                       </button>
                     </div>
 
-                  <div className="nav-profile-section" aria-hidden="true">Credits &amp; Usage</div>
+                  <div className="nav-profile-section" aria-hidden="true">Credits</div>
                   <button
                     type="button"
                     className="nav-profile-row"
@@ -639,7 +788,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   >
                     <Activity size={14} />
                     <span>Usage</span>
-                    <em>Per-job costs</em>
+                    <em>What you spent</em>
                   </button>
                   <button
                     type="button"
@@ -651,10 +800,10 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                     }}
                   >
                     <Wallet size={14} />
-                    <span>Billing &amp; Credits</span>
+                    <span>Billing</span>
                   </button>
 
-                  <div className="nav-profile-section" aria-hidden="true">Workspace</div>
+                  <div className="nav-profile-section" aria-hidden="true">Account</div>
                   <button
                     type="button"
                     className="nav-profile-row"
@@ -665,7 +814,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                     }}
                   >
                     <Settings size={14} />
-                    <span>Account Settings</span>
+                    <span>Settings</span>
                   </button>
                   {onOpenNewsMore ? (
                     <button
@@ -678,7 +827,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                       }}
                     >
                       <Newspaper size={14} />
-                      <span>News &amp; More</span>
+                      <span>What&rsquo;s new</span>
                     </button>
                   ) : null}
                   {viewer?.canSeeAdminPanel && onOpenAdminConsole ? (
@@ -692,7 +841,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                       }}
                     >
                       <Shield size={14} />
-                      <span>Admin Console</span>
+                      <span>Admin console</span>
                       <em>Staff</em>
                     </button>
                   ) : null}
@@ -706,7 +855,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                     }}
                   >
                     <HelpCircle size={14} />
-                    <span>Help &amp; Support</span>
+                    <span>Help</span>
                   </button>
 
                   {onSignOut ? (
@@ -722,7 +871,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                         }}
                       >
                         <LogOut size={14} />
-                        <span>Sign Out</span>
+                        <span>Sign out</span>
                       </button>
                     </>
                   ) : null}

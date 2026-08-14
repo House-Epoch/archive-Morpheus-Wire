@@ -15,6 +15,7 @@ export type PollingAction =
   | 'generating_script'
   | 'generating_frames'
   | 'generating_video'
+  | 'generating_export'
   | 'review'
   | 'user_action_burst'
   | 'hidden';
@@ -30,6 +31,7 @@ export const DEFAULT_POLLING_STRATEGY: Required<PollingStrategy> = {
   generating_script: 4_000,
   generating_frames: 3_000,
   generating_video: 6_000,
+  generating_export: 6_000,
   review: 30_000,
   user_action_burst: 1_500,
   hidden: 60_000,
@@ -98,31 +100,49 @@ export function useAdaptivePolling<T>(
   const [lastFetchedAt, setLastFetchedAt] = useState<string | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isFetchingRef = useRef(false);
+  // Cleared on unmount so an in-flight fetch can't setState on a dead
+  // component (and retain its payload) after the caller navigates away.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
-  // Keep opts in a ref so the recursive setTimeout always reads the
-  // latest values without needing them as effect deps (avoids the C3
-  // teardown-per-tick problem).
+  // Keep opts AND the fetcher in refs so the recursive setTimeout always
+  // reads the latest values without needing them as effect deps (avoids
+  // the C3 teardown-per-tick problem). Callers pass inline fetchers whose
+  // identity changes every render; if `refresh` depended on it, the
+  // polling effect below would tear down and refetch on every render —
+  // a back-to-back request loop instead of the configured cadence.
   const optsRef = useRef(opts);
+  const fetcherRef = useRef(fetcher);
   useEffect(() => {
     optsRef.current = opts;
-  }, [opts]);
+    fetcherRef.current = fetcher;
+  }, [opts, fetcher]);
 
   const refresh = useCallback(async () => {
     if (isFetchingRef.current) return;
     isFetchingRef.current = true;
-    setLoading(true);
+    if (mountedRef.current) setLoading(true);
     try {
-      const result = await fetcher();
-      setData(result);
-      setLastFetchedAt(new Date().toISOString());
-      setError(null);
+      const result = await fetcherRef.current();
+      if (mountedRef.current) {
+        setData(result);
+        setLastFetchedAt(new Date().toISOString());
+        setError(null);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (mountedRef.current) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
       isFetchingRef.current = false;
     }
-  }, [fetcher]);
+  }, []);
 
   useEffect(() => {
     if (!opts.enabled) {

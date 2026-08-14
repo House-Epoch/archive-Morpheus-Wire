@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,6 +9,7 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from media.paths import entity_upload_media_path
 from web.routes.entities import EntityRouteDependencies, create_entity_router
 
 
@@ -81,6 +83,7 @@ def _client_for(
         entity_id: str,
         entity_type: str,
         raw_bytes: bytes,
+        **_kwargs: Any,
     ) -> tuple[Path, list[str]]:
         if saved_uploads is not None:
             saved_uploads.append((entity_id, entity_type, raw_bytes))
@@ -348,7 +351,7 @@ def test_entity_upload_tags_syncs_attaches_and_cancels_downstream_queue_jobs(
     assert response.status_code == 200
     assert response.json() == {
         "imageUrl": "/api/project/file/media/cast_nova.png",
-        "cancelledJobs": ["frame-job"],
+        "cancelledJobs": ["old-reference", "frame-job"],
     }
     assert saved_uploads == [("cast_nova", "cast", b"image-bytes")]
     assert tagged == [("cast_nova.png", "Uploaded Nova", True)]
@@ -372,10 +375,15 @@ def test_entity_upload_tags_syncs_attaches_and_cancels_downstream_queue_jobs(
     ]
     assert cancelled == [
         (
+            "old-reference",
+            "Reference image uploaded; downstream generation will restart with the latest source.",
+            False,
+        ),
+        (
             "frame-job",
             "Reference image uploaded; downstream generation will restart with the latest source.",
             False,
-        )
+        ),
     ]
     assert events == [
         (
@@ -384,7 +392,7 @@ def test_entity_upload_tags_syncs_attaches_and_cancels_downstream_queue_jobs(
                 "project_id": "project-a",
                 "entity_type": "cast",
                 "entity_id": "cast_nova",
-                "job_keys": ["frame-job"],
+                "job_keys": ["old-reference", "frame-job"],
             },
         )
     ]
@@ -502,3 +510,321 @@ def test_cast_variant_row_upload_routes_to_parent_state(
             "modified_by": "ui_upload",
         }
     ]
+
+
+# ── apply one upload across an age branch ────────────────────────────
+#
+# An operator uploading one photograph usually means it for more than one
+# card: the same actor is the same person in every wardrobe state of an age
+# branch. Uploading once per state meant re-picking the same file for each,
+# and any state they stopped short of rendered a generated interpretation of
+# someone whose photograph was already on file.
+
+
+def _branch_state_targets() -> dict[tuple[str, str, str], tuple[str, str]]:
+    return {
+        ("cast", "cast_nova", f"age_old:{state}"): (
+            f"cast/variants/cast_nova_age_old_{state}.png",
+            f"Nova — {state.title()}",
+        )
+        for state in ("on_duty", "storm", "ruined")
+    }
+
+
+def _tag_recorder(monkeypatch: Any) -> list[tuple[str, str, bool]]:
+    tagged: list[tuple[str, str, bool]] = []
+    monkeypatch.setitem(
+        sys.modules,
+        "media.image_tagger",
+        SimpleNamespace(
+            tag_image=lambda target, label, _project_dir, *, force: tagged.append(
+                (Path(target).name, label, force)
+            )
+        ),
+    )
+    return tagged
+
+
+def test_upload_applies_to_every_ticked_state_in_the_branch(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    _tag_recorder(monkeypatch)
+    saved_state_uploads: list[tuple[str, bytes]] = []
+    state_attached: list[dict[str, Any]] = []
+    synced_assets: list[str] = []
+
+    response = _client_for(
+        tmp_path / "project-a",
+        saved_state_uploads=saved_state_uploads,
+        state_attached=state_attached,
+        synced_assets=synced_assets,
+        state_targets=_branch_state_targets(),
+    ).post(
+        "/api/projects/project-a/entities/cast_nova/upload",
+        data={
+            "state_tag": "age_old:on_duty",
+            "apply_state_tags": json.dumps(["age_old:storm", "age_old:ruined"]),
+        },
+        files={"image": ("nova.jpg", b"state-bytes", "image/jpeg")},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["appliedStateCount"] == 2
+    assert [item["stateTag"] for item in body["appliedStates"]] == [
+        "age_old:storm",
+        "age_old:ruined",
+    ]
+    assert all(item["applied"] for item in body["appliedStates"])
+    assert "failedStates" not in body
+
+    # The same bytes land on each state's canonical variant path, so the
+    # renderer's exists/stamped skip guards honour every one of them.
+    assert saved_state_uploads == [
+        ("cast/variants/cast_nova_age_old_on_duty.png", b"state-bytes"),
+        ("cast/variants/cast_nova_age_old_storm.png", b"state-bytes"),
+        ("cast/variants/cast_nova_age_old_ruined.png", b"state-bytes"),
+    ]
+    assert [item["state_tag"] for item in state_attached] == [
+        "age_old:on_duty",
+        "age_old:storm",
+        "age_old:ruined",
+    ]
+    assert synced_assets == [
+        "cast/variants/cast_nova_age_old_on_duty.png",
+        "cast/variants/cast_nova_age_old_storm.png",
+        "cast/variants/cast_nova_age_old_ruined.png",
+    ]
+
+
+def test_upload_never_applies_to_its_own_state_twice(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    # The modal can legitimately send the dropped card back in the list.
+    _tag_recorder(monkeypatch)
+    saved_state_uploads: list[tuple[str, bytes]] = []
+
+    response = _client_for(
+        tmp_path / "project-a",
+        saved_state_uploads=saved_state_uploads,
+        state_targets=_branch_state_targets(),
+    ).post(
+        "/api/projects/project-a/entities/cast_nova/upload",
+        data={
+            "state_tag": "age_old:on_duty",
+            "apply_state_tags": json.dumps(
+                ["age_old:on_duty", "age_old:storm", "age_old:storm"]
+            ),
+        },
+        files={"image": ("nova.jpg", b"state-bytes", "image/jpeg")},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["appliedStateCount"] == 1
+    assert saved_state_uploads == [
+        ("cast/variants/cast_nova_age_old_on_duty.png", b"state-bytes"),
+        ("cast/variants/cast_nova_age_old_storm.png", b"state-bytes"),
+    ]
+
+
+def test_a_base_upload_can_seed_the_whole_branch(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    _tag_recorder(monkeypatch)
+    saved_state_uploads: list[tuple[str, bytes]] = []
+    attached: list[dict[str, Any]] = []
+
+    response = _client_for(
+        tmp_path / "project-a",
+        saved_state_uploads=saved_state_uploads,
+        attached=attached,
+        state_targets=_branch_state_targets(),
+    ).post(
+        "/api/projects/project-a/entities/cast_nova/upload",
+        data={"apply_state_tags": json.dumps(["age_old:storm", "age_old:ruined"])},
+        files={"image": ("nova.jpg", b"base-bytes", "image/jpeg")},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["appliedStateCount"] == 2
+    # The base identity attach still runs — the fan-out is additive.
+    assert [item["entity_id"] for item in attached] == ["cast_nova", "cast_nova"]
+    assert saved_state_uploads == [
+        ("cast/variants/cast_nova_age_old_storm.png", b"base-bytes"),
+        ("cast/variants/cast_nova_age_old_ruined.png", b"base-bytes"),
+    ]
+
+
+def test_an_occupied_state_is_versioned_aside_not_clobbered(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    _tag_recorder(monkeypatch)
+    project_dir = tmp_path / "project-a"
+    occupied = project_dir / "cast" / "variants" / "cast_nova_age_old_storm.png"
+    occupied.parent.mkdir(parents=True, exist_ok=True)
+    occupied.write_bytes(b"the operators previous pick")
+
+    response = _client_for(
+        project_dir,
+        state_targets=_branch_state_targets(),
+    ).post(
+        "/api/projects/project-a/entities/cast_nova/upload",
+        data={
+            "state_tag": "age_old:on_duty",
+            "apply_state_tags": json.dumps(["age_old:storm"]),
+        },
+        files={"image": ("nova.jpg", b"new-bytes", "image/jpeg")},
+    )
+
+    assert response.status_code == 200
+    entry = response.json()["appliedStates"][0]
+    assert entry["applied"] is True
+    assert entry["replaced"].startswith("cast_nova_age_old_storm_replaced_")
+    assert occupied.read_bytes() == b"new-bytes"
+    preserved = list(occupied.parent.glob("cast_nova_age_old_storm_replaced_*.png"))
+    assert len(preserved) == 1
+    assert preserved[0].read_bytes() == b"the operators previous pick"
+
+
+def test_one_unresolvable_state_does_not_sink_the_others(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    # The primary write has already succeeded by the time the fan-out runs;
+    # losing the good targets because one state was renamed is worse than a
+    # partial apply the response names precisely.
+    _tag_recorder(monkeypatch)
+    saved_state_uploads: list[tuple[str, bytes]] = []
+
+    response = _client_for(
+        tmp_path / "project-a",
+        saved_state_uploads=saved_state_uploads,
+        state_targets=_branch_state_targets(),
+    ).post(
+        "/api/projects/project-a/entities/cast_nova/upload",
+        data={
+            "state_tag": "age_old:on_duty",
+            "apply_state_tags": json.dumps(
+                ["age_old:storm", "age_old:vanished", "age_old:ruined"]
+            ),
+        },
+        files={"image": ("nova.jpg", b"state-bytes", "image/jpeg")},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["appliedStateCount"] == 2
+    assert [item["stateTag"] for item in body["failedStates"]] == ["age_old:vanished"]
+    assert body["failedStates"][0]["error"] == "state not found"
+    assert [path for path, _ in saved_state_uploads] == [
+        "cast/variants/cast_nova_age_old_on_duty.png",
+        "cast/variants/cast_nova_age_old_storm.png",
+        "cast/variants/cast_nova_age_old_ruined.png",
+    ]
+
+
+def test_apply_state_tags_rejects_path_separators_and_overlong_lists(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    _tag_recorder(monkeypatch)
+    saved_state_uploads: list[tuple[str, bytes]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        saved_state_uploads=saved_state_uploads,
+        state_targets=_branch_state_targets(),
+    )
+
+    # A state tag addresses a graph node, never a path.
+    response = client.post(
+        "/api/projects/project-a/entities/cast_nova/upload",
+        data={
+            "state_tag": "age_old:on_duty",
+            "apply_state_tags": json.dumps(["../../etc/passwd", "age_old/x", "age_old:storm"]),
+        },
+        files={"image": ("nova.jpg", b"state-bytes", "image/jpeg")},
+    )
+    assert response.status_code == 200
+    assert [item["stateTag"] for item in response.json()["appliedStates"]] == [
+        "age_old:storm"
+    ]
+
+    over_limit = client.post(
+        "/api/projects/project-a/entities/cast_nova/upload",
+        data={
+            "state_tag": "age_old:on_duty",
+            "apply_state_tags": json.dumps([f"age_old:s{n}" for n in range(65)]),
+        },
+        files={"image": ("nova.jpg", b"state-bytes", "image/jpeg")},
+    )
+    assert over_limit.status_code == 400
+    assert "maximum is 64" in over_limit.json()["detail"]
+
+
+def test_age_card_upload_path_is_a_cast_plate_not_a_prop() -> None:
+    assert entity_upload_media_path("cast_age", "age_lyron_adult") == (
+        "cast/composites/age_lyron_adult_ref.png"
+    )
+    assert entity_upload_media_path(
+        "cast_age", "age_lyron_adult", cast_id="cast_lyron"
+    ) == "cast/composites/cast_lyron_age_lyron_adult_ref.png"
+    assert not entity_upload_media_path("cast_age", "age_lyron_adult").startswith("props/")
+
+
+def test_age_plate_upload_fans_states_to_the_parent_cast(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    # The new cast card drops an age portrait on the age_ entity. Select all
+    # still means the parent's state plates, not a 400 on cast_age.
+    _tag_recorder(monkeypatch)
+    saved_uploads: list[tuple[str, str, bytes]] = []
+    saved_state_uploads: list[tuple[str, bytes]] = []
+    attached: list[dict[str, Any]] = []
+    state_attached: list[dict[str, Any]] = []
+
+    response = _client_for(
+        tmp_path / "project-a",
+        entities={
+            "cast_nova": {"id": "cast_nova", "type": "cast", "name": "Nova"},
+            "age_nova_old": {
+                "id": "age_nova_old",
+                "type": "cast_age",
+                "name": "Nova · Old",
+                "parentId": "cast_nova",
+                "metadata": {"parent_cast_id": "cast_nova", "label": "Old"},
+            },
+        },
+        saved_uploads=saved_uploads,
+        saved_state_uploads=saved_state_uploads,
+        attached=attached,
+        state_attached=state_attached,
+        state_targets=_branch_state_targets(),
+    ).post(
+        "/api/projects/project-a/entities/age_nova_old/upload",
+        data={"apply_state_tags": json.dumps(["age_old:storm", "age_old:ruined"])},
+        files={"image": ("nova.jpg", b"age-bytes", "image/jpeg")},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["appliedStateCount"] == 2
+    # Single age lane: the drop occupies the parent base, then mirrors onto the age cid.
+    assert saved_uploads == [("cast_nova", "cast", b"age-bytes")]
+    assert [item["entity_id"] for item in attached] == [
+        "cast_nova",
+        "cast_nova",
+        "age_nova_old",
+    ]
+    assert [item["state_tag"] for item in state_attached] == [
+        "age_old:storm",
+        "age_old:ruined",
+    ]
+    assert all(item["entity_id"] == "cast_nova" for item in state_attached)
+
+
+def test_apply_state_tags_is_rejected_for_locations(tmp_path: Path) -> None:
+    response = _client_for(tmp_path / "project-a").post(
+        "/api/projects/project-a/entities/loc_platform/upload",
+        data={"apply_state_tags": json.dumps(["north"])},
+        files={"image": ("plat.jpg", b"bytes", "image/jpeg")},
+    )
+    assert response.status_code == 400
+    assert "cast and prop" in response.json()["detail"]

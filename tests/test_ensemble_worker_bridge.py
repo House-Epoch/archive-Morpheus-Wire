@@ -18,10 +18,11 @@ def _args(
     *,
     compat_export: bool = False,
     comic_pages: bool = False,
+    project_dir: Path | None = None,
 ):
     argv = [
         "--project-dir",
-        str(Path("/projects/project_1")),
+        str(project_dir or Path("/projects/project_1")),
         "--project-id",
         "project_1",
         "--target-phase",
@@ -44,7 +45,23 @@ def test_no_operation_ever_invokes_the_legacy_orchestrator() -> None:
     for operation in worker_bridge.DIRECT_PHASE_BY_OPERATION:
         for _, command in build_command_plan(_args(operation, target_phase=6)):
             assert "orchestrator.py" not in " ".join(command)
-            assert command[1:3] == ["-m", "pipeline.ensemble.cli"]
+            assert command[1:3] in (
+                ["-m", "pipeline.ensemble.cli"],
+                ["-m", "pipeline.media.cli"],
+                ["-m", "pipeline.storyatom"],
+            )
+
+
+def test_picture_clip_and_page_renders_use_the_story_atom_media_cli() -> None:
+    frame = build_command_plan(_args("frame_generation"))[1][1]
+    film = build_command_plan(_args("video_generation", target_phase=6))[1][1]
+    comic = build_command_plan(
+        _args("video_generation", target_phase=6, comic_pages=True)
+    )[1][1]
+
+    assert frame[1:3] == ["-m", "pipeline.media.cli"]
+    assert film[1:3] == ["-m", "pipeline.media.cli"]
+    assert comic[1:3] == ["-m", "pipeline.media.cli"]
 
 
 def test_atom_outline_operation_runs_phases_zero_through_one() -> None:
@@ -52,21 +69,21 @@ def test_atom_outline_operation_runs_phases_zero_through_one() -> None:
     plan = build_command_plan(_args("atom_outline", target_phase=1))
     assert len(plan) == 1
     label, command = plan[0]
-    assert label == "Graph-v5_authoring_phase_1"
-    assert _flag_value(command, "--from-phase") == "0"
-    assert _flag_value(command, "--through-phase") == "1"
+    assert label == "Story_Atom_authoring_stage_1"
+    assert command[1:3] == ["-m", "pipeline.storyatom"]
+    assert _flag_value(command, "--stage") == "1"
+    assert "--package-wiki" in command
 
 
 def test_legacy_skeleton_generation_alias_maps_to_atom_outline() -> None:
     plan = build_command_plan(_args("skeleton_generation", target_phase=1))
     assert len(plan) == 1
-    assert _flag_value(plan[0][1], "--through-phase") == "1"
+    assert _flag_value(plan[0][1], "--stage") == "1"
 
 
 def test_preproduction_operation_runs_phase_two_only() -> None:
     plan = build_command_plan(_args("preproduction_build", target_phase=3))
-    assert [label for label, _ in plan] == ["Graph-v5_authoring_phase_2"]
-    assert _flag_value(plan[0][1], "--through-phase") == "2"
+    assert plan == []
 
 
 def test_reference_operation_runs_native_reference_render() -> None:
@@ -77,34 +94,52 @@ def test_reference_operation_runs_native_reference_render() -> None:
 
 def test_script_operation_runs_phase_three_per_scene_beats() -> None:
     plan = build_command_plan(_args("script_generation"))
-    assert [label for label, _ in plan] == ["Graph-v5_authoring_phase_3"]
-    assert _flag_value(plan[0][1], "--from-phase") == "3"
-    assert _flag_value(plan[0][1], "--through-phase") == "3"
+    assert [label for label, _ in plan] == ["Story_Atom_authoring_stage_3"]
+    assert _flag_value(plan[0][1], "--stage") == "3"
+    assert "--package-wiki" in plan[0][1]
 
 
 def test_frame_operation_runs_mechanical_phase_four_then_native_render() -> None:
     plan = build_command_plan(_args("frame_generation"))
     assert [label for label, _ in plan] == [
-        "Graph-v5_authoring_phase_4",
+        "Story_Atom_authoring_stage_4",
         "Native_media_render_frames",
     ]
-    assert _flag_value(plan[0][1], "--through-phase") == "4"
+    assert _flag_value(plan[0][1], "--stage") == "4"
+    assert "--package-wiki" not in plan[0][1]
     assert _flag_value(plan[1][1], "--render") == "frames"
+
+
+def test_comic_frame_operation_authors_panels_without_rendering_frames(
+    tmp_path: Path,
+) -> None:
+    config = tmp_path / "source_files" / "onboarding_config.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        '{"projectScope":"comic","projectScopes":["comic"]}',
+        encoding="utf-8",
+    )
+
+    plan = build_command_plan(_args("frame_generation", project_dir=tmp_path))
+
+    assert [label for label, _ in plan] == ["Story_Atom_authoring_stage_4"]
+    assert _flag_value(plan[0][1], "--stage") == "4"
 
 
 def test_video_operation_runs_phase_five_then_native_clips() -> None:
     plan = build_command_plan(_args("video_generation", target_phase=6))
     assert [label for label, _ in plan] == [
-        "Graph-v5_authoring_phase_5",
+        "Story_Atom_authoring_stage_5",
         "Native_media_render_clips",
     ]
+    assert "--package-wiki" not in plan[0][1]
     assert _flag_value(plan[1][1], "--render") == "clips"
 
 
 def test_video_compat_flag_runs_verified_graph_v5_export() -> None:
     plan = build_command_plan(_args("video_generation", target_phase=6, compat_export=True))
     assert [label for label, _ in plan] == [
-        "Graph-v5_authoring_phase_5",
+        "Story_Atom_authoring_stage_5",
         "Native_media_render_clips",
     ]
 
@@ -114,7 +149,7 @@ def test_film_comic_mix_renders_pages_between_clips_and_export() -> None:
         _args("video_generation", target_phase=6, compat_export=True, comic_pages=True)
     )
     assert [label for label, _ in plan] == [
-        "Graph-v5_authoring_phase_5",
+        "Story_Atom_authoring_stage_5",
         "Native_media_render_clips",
         "Native_media_render_pages",
     ]
@@ -124,10 +159,22 @@ def test_film_comic_mix_renders_pages_between_clips_and_export() -> None:
 def test_comic_only_renders_pages_then_export_without_clips() -> None:
     plan = build_command_plan(_args("video_generation", target_phase=6, comic_pages=True))
     assert [label for label, _ in plan] == [
-        "Graph-v5_authoring_phase_5",
+        "Story_Atom_authoring_stage_5",
         "Native_media_render_pages",
     ]
     assert _flag_value(plan[1][1], "--render") == "pages"
+
+
+def test_phase6_retry_forces_native_clip_and_page_regeneration(monkeypatch) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_FORCE_PHASE6_REGEN", "1")
+
+    film = build_command_plan(_args("video_generation", target_phase=6))
+    comic = build_command_plan(
+        _args("video_generation", target_phase=6, comic_pages=True)
+    )
+
+    assert "--force" in film[1][1]
+    assert "--force" in comic[1][1]
 
 
 def test_ui_target_phase_fallback_maps_to_operations() -> None:
@@ -135,7 +182,7 @@ def test_ui_target_phase_fallback_maps_to_operations() -> None:
     assert [label for label, _ in plan] == ["Native_media_render_references"]
     plan = build_command_plan(_args(None, target_phase=6))
     assert [label for label, _ in plan] == [
-        "Graph-v5_authoring_phase_5",
+        "Story_Atom_authoring_stage_5",
         "Native_media_render_clips",
     ]
 
@@ -159,3 +206,4 @@ def test_export_is_its_own_operation_not_a_phase_six_child() -> None:
     plan = build_command_plan(_args("export", target_phase=7))
     assert [label for label, _ in plan] == ["Native_media_render_export"]
     assert _flag_value(plan[0][1], "--render") == "export"
+    assert plan[0][1][1:3] == ["-m", "pipeline.media.cli"]

@@ -350,6 +350,16 @@ def fetch_graph_snapshot_sync(
 
 
 def sync_graph_snapshot_to_local(project_dir: Path, *, force: bool = False) -> bool:
+    # Story Atom's package plus Morpheus production state are hydrated from
+    # project assets/Object Storage. Never recreate a narrative-v5 runtime
+    # mirror merely because a migration-era snapshot row still exists.
+    try:
+        from pipeline.storyatom.v15_graph import find_sandbox_dir
+
+        if find_sandbox_dir(project_dir) is not None:
+            return False
+    except Exception:  # noqa: BLE001 - preserve legacy hydration on uncertainty
+        pass
     if not prefer_remote_graph_source():
         return False
 
@@ -631,10 +641,18 @@ def schedule_graph_snapshot_sync(
 
     async def _runner() -> None:
         try:
+            from pipeline.storyatom.graph_edit import resolve_project_graph_path
+
+            story_graph = resolve_project_graph_path(project_dir)
+            if story_graph is not None:
+                targets = [story_graph, project_dir / "graph" / "production_state.json"]
+                for target in targets:
+                    if target.is_file():
+                        rel = target.relative_to(project_dir).as_posix()
+                        await persistence.ensure_asset_synced(project_dir, rel, local_path=target)
+                return
             await persistence.upsert_graph_snapshot(project_dir, reason=reason)
-            # Dual-path: v5 is canonical for ensemble/Story Atom; legacy json is
-            # still read by older hydrate paths. Mid-job Studio refreshes need
-            # both so CAST/LOCATIONS/PROPS stamps appear without a hard reload.
+            # Narrative mirrors remain the compatibility path for old projects.
             for rel in (
                 "graph/narrative_graph.v5.json",
                 "graph/narrative_graph.json",
@@ -771,7 +789,13 @@ def schedule_graph_persistence(
 
     async def _runner() -> None:
         try:
-            await persistence.ensure_project(project_dir, include_graph_snapshot=True)
+            from pipeline.storyatom.graph_edit import resolve_project_graph_path
+
+            story_graph = resolve_project_graph_path(project_dir)
+            await persistence.ensure_project(
+                project_dir,
+                include_graph_snapshot=story_graph is None,
+            )
             await persistence.record_graph_op(
                 project_id=project_dir.name,
                 operation=operation,
@@ -780,6 +804,13 @@ def schedule_graph_persistence(
                 actor=actor,
                 payload=payload,
             )
+            if story_graph is not None:
+                targets = [story_graph, project_dir / "graph" / "production_state.json"]
+                for target in targets:
+                    if target.is_file():
+                        rel = target.relative_to(project_dir).as_posix()
+                        await persistence.ensure_asset_synced(project_dir, rel, local_path=target)
+                return
             await persistence.upsert_graph_snapshot(project_dir, reason=operation)
             # Sync the two coordination files that every downstream consumer
             # (worker hydration, web scaffold refresh) needs.  This makes local

@@ -99,20 +99,27 @@ from pipeline.graph.v5.models import (
 )
 from pipeline.project_runtime_config import (
     STORY_ENGINE_STORYATOM,
+    SUPPORTED_PROJECT_SCOPES,
     active_project_scopes,
     project_scopes_from_config,
     story_engine_from_config,
 )
+from pipeline.storyatom.entity_hydrate import hydrate_entities_from_storyatom
 from pipeline.storyatom.adapter import (
     StoryAtomEngine,
     StoryAtomError,
+    StoryAtomRunResult,
     SubprocessStoryAtomEngine,
+    installed_story_atom_ref,
     package_wiki,
     run_stage1,
     run_stage3,
     run_stage4,
+    storyatom_authors_pages,
 )
 from pipeline.storyatom.translate import (
+    dialogue_coverage_losses,
+    load_dialogue_coverage,
     translate_stage1,
     translate_stage3,
     translate_stage4,
@@ -159,6 +166,26 @@ from pipeline.llm.xai_client import StructuredOutputValidationError
 
 
 logger = logging.getLogger(__name__)
+
+
+def _vendor_context(result: StoryAtomRunResult) -> str:
+    """Vendor provenance to prefix a Story Atom stage failure with.
+
+    A wire/vendor version mismatch is otherwise invisible in the failure: the
+    wire sends a phase name, the vendor's argparse rejects it with exit 2, and
+    the operator sees a truncated `usage:` string with nothing saying which
+    Story Atom produced it. Naming the installed commit -- and calling out the
+    argparse signature explicitly -- turns that into a one-line diagnosis.
+    """
+    ref = installed_story_atom_ref() or "unknown"
+    prefix = f"story_atom ref {ref}; "
+    if result.returncode == 2 and "usage:" in (result.stderr_tail or ""):
+        prefix += (
+            "the vendor rejected the arguments the wire sent, which means this "
+            "image's Story Atom does not know these phases -- check the pin "
+            "against Dockerfile STORY_ATOM_REF; "
+        )
+    return prefix
 
 
 class StructuredClient(Protocol):
@@ -627,7 +654,7 @@ class EnsemblePipeline:
 
         scopes = project_scopes_from_config(self.config)
         for item in scopes:
-            if item not in {"film", "comic", "trailer", "music_video"}:
+            if item not in SUPPORTED_PROJECT_SCOPES:
                 raise ValueError(f"unsupported project scope: {item}")
         # The strict graph keeps a scalar primary scope; the full active list
         # stays in onboarding_config and is re-read at execution time (a new
@@ -925,6 +952,146 @@ class EnsemblePipeline:
             self.storyatom_engine = SubprocessStoryAtomEngine()
         return self.storyatom_engine
 
+    def _carry_forward(
+        self,
+        translated: NarrativeGraphV5,
+        previous: NarrativeGraphV5,
+        *,
+        phase: int,
+        **extra: Any,
+    ) -> NarrativeGraphV5:
+        """Re-authoring replaces Story Atom's output. It must not replace OURS.
+
+        A translated checkpoint is a fresh graph built from vendor output, so
+        every repo-owned field on it is empty. Each stage remembered to carry
+        ``dirty`` and none of them carried ``injects`` — the word appeared
+        nowhere in this module or in translate.py. So a phase re-run silently
+        destroyed every agent edit on the project, which is the exact failure
+        the inject model exists to prevent, and worse than an in-place edit:
+        that would at least have been visibly overwritten.
+
+        Centralised rather than repeated at each ``model_copy`` site, because
+        the bug was three stages independently forgetting the same field, and a
+        fourth stage would have forgotten it too.
+
+        Injects whose target no longer exists after re-authoring are harmless —
+        ``resolve_injects`` skips an inject it cannot locate — so they are
+        carried unconditionally rather than filtered against the new id set.
+        """
+        return translated.model_copy(
+            update={
+                "injects": list(previous.injects),
+                "dirty": carry_over_dirty(previous, REBUILT_KINDS_BY_PHASE[phase]),
+                **extra,
+            }
+        )
+
+    @staticmethod
+    def _storyatom_stage1_is_hollow(graph: NarrativeGraphV5) -> bool:
+        """True when translate produced nothing Studio outline can show."""
+        has_cast = bool(graph.cast)
+        has_scenes = bool(graph.scenes)
+        has_synopsis = bool(str(graph.story.synopsis or "").strip())
+        has_narratives = bool(graph.story.narratives)
+        return not (has_cast or has_scenes or has_synopsis or has_narratives)
+
+    def _ensure_storyatom_project_graph(
+        self, sandbox_dir: Path, project_id: str
+    ) -> None:
+        """Force package export if waves left only store.db (no project_graph)."""
+        sandbox = Path(sandbox_dir)
+        graph_path = sandbox / "graph" / "project_graph.json"
+        store_path = sandbox / "store.db"
+        if graph_path.is_file() and graph_path.stat().st_size > 2:
+            try:
+                from pipeline.storyatom.v15_graph import refresh_project_graph_if_store_ahead
+
+                refresh_project_graph_if_store_ahead(sandbox)
+            except Exception:  # noqa: BLE001 - translate still reads whatever is on disk
+                logger.warning(
+                    "storyatom_store_projection_refresh_failed sandbox=%s",
+                    sandbox,
+                    exc_info=True,
+                )
+            return
+        # Legacy / fixture sandboxes ship coalesced v1 JSON (world/entities/scenes)
+        # without project_graph.json or store.db. Translate still prefers those
+        # files, so do not force a package pass that the fixture cannot perform.
+        legacy_markers = (
+            sandbox / "graph" / "world.json",
+            sandbox / "graph" / "entities.json",
+            sandbox / "graph" / "scenes.json",
+            sandbox / "graph" / "story.json",
+        )
+        if any(path.is_file() for path in legacy_markers):
+            return
+        if not store_path.is_file() and not graph_path.is_file():
+            raise StoryAtomError(
+                f"story-atom stage 1 sandbox missing store.db and project_graph.json "
+                f"at {sandbox}; cannot translate"
+            )
+        if not store_path.is_file() and graph_path.is_file():
+            # Tiny/corrupt graph without a store — still unusable for re-package.
+            if graph_path.stat().st_size <= 2:
+                raise StoryAtomError(
+                    f"story-atom stage 1 project_graph.json is empty at {graph_path}"
+                )
+            return
+
+        # Best-effort package via the same engine instance as the stage run.
+        # STORYATOM_SANDBOX_ROOT is the parent of the per-project sandbox folder.
+        engine = self._storyatom_engine()
+        sa_id = str(project_id or sandbox.name).strip() or sandbox.name
+        try:
+            export = engine.package(
+                sandbox_root=sandbox.parent,
+                project_id=sa_id,
+            )
+        except Exception as exc:  # noqa: BLE001 - surface as stage error
+            raise StoryAtomError(
+                f"story-atom package export after stage 1 raised: {exc}"
+            ) from exc
+        if not graph_path.is_file() or graph_path.stat().st_size <= 2:
+            raise StoryAtomError(
+                "story-atom package export after stage 1 failed and "
+                f"project_graph.json is still missing/empty at {graph_path}; "
+                f"ok={getattr(export, 'ok', None)} "
+                f"{getattr(export, 'stderr_tail', '') or getattr(export, 'stdout_tail', '') or ''}"
+            )
+
+    def _assert_stage1_graph_persisted(self, expected: NarrativeGraphV5) -> None:
+        """Re-read disk after save; refuse a hollow file after a full translate."""
+        path = self.graph_path
+        if not path.is_file():
+            raise StoryAtomError(
+                f"story-atom stage 1 save did not create {path}"
+            )
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            on_disk = NarrativeGraphV5.model_validate(payload)
+        except Exception as exc:  # noqa: BLE001
+            raise StoryAtomError(
+                f"story-atom stage 1 wrote unreadable graph at {path}: {exc}"
+            ) from exc
+        if self._storyatom_stage1_is_hollow(on_disk) and not self._storyatom_stage1_is_hollow(
+            expected
+        ):
+            # Attempt one repair write of the in-memory graph.
+            self._save_graph(phase=1)
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+                on_disk = NarrativeGraphV5.model_validate(payload)
+            except Exception as exc:  # noqa: BLE001
+                raise StoryAtomError(
+                    f"story-atom stage 1 repair re-read failed at {path}: {exc}"
+                ) from exc
+            if self._storyatom_stage1_is_hollow(on_disk):
+                raise StoryAtomError(
+                    "story-atom stage 1 on-disk narrative_graph.v5.json is hollow "
+                    f"after save+repair (cast={len(on_disk.cast)} scenes="
+                    f"{len(on_disk.scenes)}); refusing empty Outline state"
+                )
+
     def _phase1_storyatom(self) -> NarrativeGraphV5:
         """Atom outline: Story Atom phases 1–4 (world/story/enrich/scenes).
 
@@ -945,21 +1112,58 @@ class EnsemblePipeline:
         result = run_stage1(self.project_dir, self._storyatom_engine())
         if not result.ok:
             raise StoryAtomError(
-                "story-atom stage 1 (atom_outline: world/story/enrich/scenes) failed "
+                # The plan is per-scope now (a trailer stops after `enrich`),
+                # so name the phases that actually ran rather than the film one.
+                "story-atom stage 1 (atom_outline) failed "
                 f"with returncode {result.returncode} "
                 f"(phases: {', '.join(result.phases) or 'intake'}); "
+                f"{_vendor_context(result)}"
                 f"stderr tail: {result.stderr_tail.strip() or '(empty)'}"
             )
+        # Package export must exist before translate — waves alone leave store.db
+        # without project_graph.json and MW harvests empty.
+        sa_project_id = str(
+            getattr(result, "project_id", "") or Path(result.sandbox_dir).name
+        )
+        self._ensure_storyatom_project_graph(result.sandbox_dir, sa_project_id)
         translated = translate_stage1(
             result.sandbox_dir,
             project_name=graph.project.title,
             project_id=graph.project.project_id,
             existing_graph=graph,
         )
-        self.graph = translated.model_copy(
-            update={"dirty": carry_over_dirty(graph, REBUILT_KINDS_BY_PHASE[1])}
-        )
+        if self._storyatom_stage1_is_hollow(translated):
+            raise StoryAtomError(
+                "story-atom stage 1 returned an empty graph-v5 harvest "
+                "(no cast, scenes, or synopsis) after a successful vendor run; "
+                "refusing to persist a hollow narrative_graph.v5.json that would "
+                "blank Outline/Script. "
+                f"sandbox={result.sandbox_dir}"
+            )
+        self.graph = self._carry_forward(translated, graph, phase=1)
+        # Store the checkpoint COMPLETE. Story Atom's cast, ages, states, props
+        # and locations are written into the authored graph here, once, before
+        # it is saved — so every later reader gets a whole graph off disk
+        # instead of each one reconstructing the same entities on every read.
+        #
+        # It belongs on the authored graph, not on the render-side copy: that
+        # one has injects resolved, and persisting from there would bake an
+        # agent's override into the authored base and stop it being reversible.
+        try:
+            hydrated = hydrate_entities_from_storyatom(self.graph, self.project_dir)
+            if any(hydrated.values()):
+                logger.info(
+                    "stage1_graph_hydrated_from_storyatom cast=%d ages=%d locations=%d props=%d",
+                    hydrated["cast"],
+                    hydrated["ages"],
+                    hydrated["locations"],
+                    hydrated["props"],
+                )
+        except Exception:  # noqa: BLE001 - never fail a good authoring run on this
+            logger.warning("stage1_graph_hydrate_failed", exc_info=True)
         self._save_graph(phase=1)
+        # Post-save guard: never leave the on-disk file thinner than memory.
+        self._assert_stage1_graph_persisted(translated)
         # Studio outline/review UI: always project Story Atom 1–4 graph facts.
         materialize_atom_outline_artifacts(self.project_dir, self._graph())
         self._harvest_storyatom_observability(stage="stage1")
@@ -981,6 +1185,7 @@ class EnsemblePipeline:
             raise StoryAtomError(
                 "story-atom stage 3 failed with returncode "
                 f"{result.returncode} (phases: {', '.join(result.phases) or 'run'}); "
+                f"{_vendor_context(result)}"
                 f"stderr tail: {result.stderr_tail.strip() or '(empty)'}"
             )
         translated = translate_stage3(result.sandbox_dir, graph)
@@ -997,17 +1202,15 @@ class EnsemblePipeline:
             spatial_world = spatial_world.model_copy(
                 update={"registry_hash": load_registry().sha256}
             )
-        self.graph = translated.model_copy(
-            update={
-                "spatial_world": spatial_world,
-                # Same carry-over as the inline phase 3: scene/beat/act/frame
-                # records clear with the rerun; entity records survive to
-                # drive a scoped reference re-render.
-                "dirty": carry_over_dirty(graph, REBUILT_KINDS_BY_PHASE[3]),
-            }
+        # Same carry-over as the inline phase 3: scene/beat/act/frame records
+        # clear with the rerun; entity records survive to drive a scoped
+        # reference re-render.
+        self.graph = self._carry_forward(
+            translated, graph, phase=3, spatial_world=spatial_world
         )
         self._save_graph(phase=3)
         self._harvest_storyatom_observability(stage="stage3")
+        self._report_storyatom_dialogue_coverage(result.sandbox_dir, stage="stage3")
         self._package_storyatom_wiki()
         return self._graph()
 
@@ -1020,14 +1223,27 @@ class EnsemblePipeline:
             raise StoryAtomError(
                 "story-atom stage 4 failed with returncode "
                 f"{result.returncode} (phases: {', '.join(result.phases) or 'run'}); "
+                f"{_vendor_context(result)}"
                 f"stderr tail: {result.stderr_tail.strip() or '(empty)'}"
             )
         translated = translate_stage4(result.sandbox_dir, graph)
+        # Film/trailer need frame records. Comic pictures are panels (projected
+        # as frames) or page geometry — empty frames with authored pages is OK.
+        from pipeline.storyatom.adapter import (
+            project_scope as _sa_project_scope,
+            scope_authors_film_frames,
+            scope_authors_pages,
+        )
+
+        sa_scope = _sa_project_scope(self.project_dir, self.config)
         if translated.beats and not translated.frames:
-            raise StoryAtomError(
-                "story-atom stage 4 completed without authored frame records; "
-                "refusing to continue with synthetic camera slots"
-            )
+            if scope_authors_pages(sa_scope) and translated.pages:
+                pass  # comic: pages carry panel lettering without film frames
+            elif scope_authors_film_frames(sa_scope) or not translated.pages:
+                raise StoryAtomError(
+                    "story-atom stage 4 completed without authored frame records; "
+                    "refusing to continue with synthetic camera slots"
+                )
         spatial_world = translated.spatial_world
         if prior_spatial.status == "built" and prior_spatial.construct_ref_map:
             spatial_world = prior_spatial
@@ -1035,14 +1251,12 @@ class EnsemblePipeline:
             spatial_world = spatial_world.model_copy(
                 update={"registry_hash": load_registry().sha256}
             )
-        self.graph = translated.model_copy(
-            update={
-                "spatial_world": spatial_world,
-                "dirty": carry_over_dirty(graph, REBUILT_KINDS_BY_PHASE[4]),
-            }
+        self.graph = self._carry_forward(
+            translated, graph, phase=4, spatial_world=spatial_world
         )
         self._save_graph(phase=4)
         self._harvest_storyatom_observability(stage="stage4")
+        self._report_storyatom_dialogue_coverage(result.sandbox_dir, stage="stage4")
         return self._graph()
 
     def _harvest_storyatom_observability(self, *, stage: str) -> None:
@@ -1061,6 +1275,58 @@ class EnsemblePipeline:
             summary.get("skipped"),
             summary.get("usagePath") or summary.get("status"),
         )
+
+    def _report_storyatom_dialogue_coverage(
+        self, sandbox_dir: Path, *, stage: str
+    ) -> None:
+        """Say what Story Atom's line count found, and write it down.
+
+        Every other authoring fault leaves something visibly wrong in the
+        artifact. A dropped line does not: a silent panel and a panel that lost
+        its balloon are the same picture, so the run finishes green and the
+        piece reads quieter than it was written. Story Atom counts the lines hop
+        by hop for exactly that reason, and the count only does its job if
+        somebody is told — so this logs it and persists it beside the other
+        stage evidence.
+
+        Never fatal. A coverage number is a report about the authoring, not a
+        gate on it, and a run that has already produced its beats should not die
+        over the arithmetic that describes them.
+        """
+        try:
+            coverage = load_dialogue_coverage(sandbox_dir)
+            if not coverage:
+                return
+            losses = dialogue_coverage_losses(coverage)
+            stages = ", ".join(
+                f"{item.get('name')}={item.get('lines')}"
+                for item in coverage.get("stages") or []
+                if isinstance(item, dict)
+            )
+            logger.info(
+                "story-atom dialogue coverage (%s, %s phase): %s",
+                stage,
+                coverage.get("phase") or "unknown",
+                stages or "no stages reported",
+            )
+            for loss in losses:
+                logger.warning("story-atom dialogue coverage %s: %s", stage, loss)
+            report_path = (
+                self.project_dir / "reports" / "storyatom_dialogue_coverage.json"
+            )
+            report_path.parent.mkdir(parents=True, exist_ok=True)
+            report_path.write_text(
+                json.dumps(
+                    {"schemaVersion": 1, "stage": stage, "losses": losses, **coverage},
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+        except Exception as exc:  # noqa: BLE001 - a count must not fail the phase
+            logger.warning(
+                "story-atom dialogue coverage report failed for %s: %s", stage, exc
+            )
 
     def _package_storyatom_wiki(self) -> None:
         """Best-effort wiki harvest: a wiki failure never fails the phase."""
@@ -2277,9 +2543,9 @@ class EnsemblePipeline:
         )
         authoring: dict[str, Any] = {}
         if "comic" in scopes:
-            plan = replace(plan, pages=self._phase5_comic_pass(graph, authoring))
+            plan = replace(plan, pages=self._comic_page_layout(graph, authoring))
         if "trailer" in scopes:
-            selected_beats = self._phase5_trailer_pass(graph, authoring)
+            selected_beats = self._trailer_selected_beats(graph, authoring)
             clips_by_beat = {item.beat_id: item for item in plan.clips}
             trailer_clips = tuple(clips_by_beat[beat_id] for beat_id in selected_beats)
             plan = replace(plan, trailer_clips=trailer_clips)
@@ -2310,6 +2576,57 @@ class EnsemblePipeline:
         self.phase5_plan = plan
         self._save_graph(phase=5)
         return plan
+
+    def _comic_page_layout(
+        self, graph: NarrativeGraphV5, authoring: dict[str, Any]
+    ) -> tuple[PageNode, ...]:
+        """The pages this issue is made of.
+
+        Story Atom's `pages` phase IS the comic's layout pass, and deliberately
+        a single one: panel count, panel size and the page turn are one
+        decision taken over the whole issue, because deciding them per unit
+        produced an issue that was 49% undrawable (vendor pipeline.phase_pages).
+        It authors the panels, places the dialogue, and writes the result as the
+        scenes, beats and frames the comic is made of.
+
+        The wire's own `page_batch` agent predates that — it was the layout back
+        when the wire authored its own story — so running it afterwards lays the
+        issue out twice, exactly as `trailer_cut` cut a trailer twice (see
+        :meth:`_trailer_selected_beats`). It re-derives pages scene by scene
+        from a graph that already has them, and its own validator then rejects
+        the result: live 2026-08-05, `Interknotted ep 1` died at
+
+            ValueError: page page_scene_003_2 frame frame_beat_scene_003_01_...
+            is not attached to one of its beats
+
+        after three repair attempts, taking the whole video_generation job with
+        it. The page ids in that error are the tell — the graph's pages were
+        page_001..page_030 from the vendor, and nothing on the graph is named
+        page_scene_003_2.
+
+        Under the Story Atom engine the authored pages ARE the layout. The
+        retained in-process ensemble lane keeps its own page_batch pass, which
+        is still the right answer when the wire did the authoring.
+
+        Leaving ``authoring`` without a "comic" key is deliberate and matches
+        the trailer: nothing reads it (only the "trailer" selection is consumed,
+        by media_plan.scoped_render_plan and
+        workspace_progress_v5._clip_selection_beat_ids).
+
+        The engine alone is NOT the question, which is why this asks
+        ``storyatom_authors_pages`` rather than whether comic is an active
+        scope. The vendor's phase plan comes from the PRIMARY ``projectScope``
+        (adapter.project_scope), so a film+comic mix runs the film plan and
+        never runs `pages` at all -- its graph carries no vendor layout, and
+        short-circuiting on the engine alone would hand the render an empty
+        issue. Those pages are the wire's to lay out, from the beats and frames
+        the film plan authored.
+        """
+        if self._story_engine() == STORY_ENGINE_STORYATOM and storyatom_authors_pages(
+            self.project_dir
+        ):
+            return tuple(graph.pages)
+        return self._phase5_comic_pass(graph, authoring)
 
     def _phase5_comic_pass(
         self, graph: NarrativeGraphV5, authoring: dict[str, Any]
@@ -2354,6 +2671,37 @@ class EnsemblePipeline:
             ))
             for page in self._page_nodes_from_output(output)
         )
+
+    def _trailer_selected_beats(
+        self, graph: NarrativeGraphV5, authoring: dict[str, Any]
+    ) -> tuple[str, ...]:
+        """The beats a trailer renders clips for.
+
+        Story Atom's `cut` phase IS the trailer's editorial pass: at stage 3 it
+        selects shots across the finished graph and orders them for effect,
+        writing the result as the very scenes and beats the trailer is made of.
+
+        The wire's own `trailer_cut` agent predates that — it was the selection
+        back when the wire authored its own story — so running it afterwards cut
+        the piece twice: it threw away what the vendor had chosen and capped
+        every trailer at exactly three clips, because
+        :meth:`_validate_trailer_cut_output` requires one hook, one escalation
+        and one button and nothing else. Live 2026-08-04: a cut of 12 beats and
+        19 frames rendered 3 clips.
+
+        Under the Story Atom engine the authored beat order IS the selection.
+        The retained in-process ensemble lane keeps its own trailer_cut pass,
+        which is still the right answer when the wire did the authoring.
+
+        Leaving ``authoring`` without a "trailer" key is deliberate: every
+        reader of ``reports/scope_authoring.json`` treats an absent selection as
+        "no narrowing applies" and falls back to the full beat set — which is
+        now exactly the truth (media_plan.scoped_render_plan returns the plan
+        unchanged; workspace_progress_v5._clip_selection_beat_ids returns None).
+        """
+        if self._story_engine() == STORY_ENGINE_STORYATOM:
+            return tuple(beat.beat_id for beat in narrative_beat_order(graph))
+        return self._phase5_trailer_pass(graph, authoring)
 
     def _phase5_trailer_pass(
         self, graph: NarrativeGraphV5, authoring: dict[str, Any]
@@ -3939,6 +4287,21 @@ class EnsemblePipeline:
 
     def _save_graph(self, *, phase: int | None = None) -> None:
         import tempfile
+
+        from pipeline.storyatom.legacy_v5 import (
+            SOURCE_STORY_ATOM,
+            LegacyV5ReadOnlyError,
+            assert_v5_writable,
+            classify_story_source,
+        )
+
+        source = classify_story_source(self.project_dir)
+        if source == SOURCE_STORY_ATOM:
+            return
+        try:
+            assert_v5_writable(self.project_dir)
+        except LegacyV5ReadOnlyError:
+            return
 
         # NEVER rebind self.graph here.
         #

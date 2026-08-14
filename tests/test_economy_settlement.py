@@ -287,10 +287,130 @@ def _run_settle(monkeypatch, persistence):
     return asyncio.run(economy_settlement.settle_job("hold-1", f"{PROJECT}:{JOB_KEY}"))
 
 
+def test_production_atomic_settlement_owns_wallet_and_ledger_delta(monkeypatch):
+    class AtomicPersistence(FakeSettlementPersistence):
+        def __init__(self):
+            super().__init__(hold_credits=23, actual_cost=0.65)
+            self.atomic_call = None
+
+        async def settle_hold_atomic(self, hold_id, **kwargs):
+            self.atomic_call = {"hold_id": hold_id, **kwargs}
+            return {"transitioned": True}
+
+        async def settle_hold(self, *args, **kwargs):  # pragma: no cover
+            raise AssertionError("atomic production path must own transition")
+
+        async def credit_credits(self, *args, **kwargs):  # pragma: no cover
+            raise AssertionError("atomic production path must own refund")
+
+        async def debit_credits(self, *args, **kwargs):  # pragma: no cover
+            raise AssertionError("atomic production path must own overage")
+
+    persistence = AtomicPersistence()
+    result = _run_settle(monkeypatch, persistence)
+
+    assert result["actual_credits"] == 19
+    assert persistence.atomic_call["actual_cost_usd"] == pytest.approx(0.65)
+    assert persistence.atomic_call["settled_credits"] == 19
+
+
+def test_settle_lost_flip_leaves_the_wallet_untouched(monkeypatch):
+    """The status flip is the lock: losing it must skip refund AND overage.
+
+    Production 2026-07-28: every settle/release upsert failed a NOT NULL
+    constraint (partial INSERT half of the upsert), the error was swallowed to
+    a warning, and refunds landed while holds stayed 'held' -- 101 rows /
+    1318 credits stuck, and any repeat settlement would have refunded again.
+    Settlement now flips the hold first via a status='held'-filtered PATCH and
+    only the caller that wins the flip touches the wallet.
+    """
+
+    class LostFlipPersistence(FakeSettlementPersistence):
+        async def settle_hold(self, hold_id, *, actual_cost_usd, settled_credits):
+            return []  # another actor already transitioned the hold
+
+    persistence = LostFlipPersistence(hold_credits=23, actual_cost=0.65, loss_cost=0.0)
+    result = _run_settle(monkeypatch, persistence)
+
+    assert result is None
+    assert persistence.credits == []
+    assert persistence.debits == []
+
+
+def test_settle_failed_flip_leaves_the_wallet_untouched(monkeypatch):
+    """A raising status write must not be treated as settled."""
+
+    class BrokenFlipPersistence(FakeSettlementPersistence):
+        async def settle_hold(self, hold_id, *, actual_cost_usd, settled_credits):
+            raise RuntimeError("constraint violation")
+
+    persistence = BrokenFlipPersistence(hold_credits=23, actual_cost=0.65, loss_cost=0.0)
+    result = _run_settle(monkeypatch, persistence)
+
+    assert result is None
+    assert persistence.credits == []
+    assert persistence.debits == []
+
+
+def test_release_lost_flip_skips_the_refund(monkeypatch):
+    """release_hold: same exactly-once contract as settle_job."""
+    from core import economy_settlement
+
+    class LostFlipPersistence(FakeSettlementPersistence):
+        async def release_hold(self, hold_id):
+            return []
+
+    persistence = LostFlipPersistence(hold_credits=9, actual_cost=0.0, loss_cost=0.0)
+    monkeypatch.setenv("MORPHEUSWIRE_ECONOMY_ENABLED", "true")
+    monkeypatch.setattr(economy_settlement, "get_economy_persistence", lambda: persistence)
+
+    result = asyncio.run(
+        economy_settlement.release_hold("hold-1", f"{PROJECT}:{JOB_KEY}")
+    )
+
+    assert result is None
+    assert persistence.credits == []
+
+
+def test_hold_transitions_are_filtered_patches_not_upserts():
+    """settle_hold/release_hold must PATCH on id+status=held, never upsert.
+
+    An upsert's INSERT half must satisfy every NOT NULL column; the partial
+    payload cannot, so the old writer failed 100% of the time (23502) and no
+    hold ever left 'held'. The held filter is also the optimistic lock the
+    settlement helpers rely on.
+    """
+    from persistence.economy import Economy
+
+    calls: list[dict] = []
+
+    class StubEconomy(Economy):
+        def __init__(self):  # bypass client construction
+            pass
+
+        async def update_rows(self, table, *args, payload=None, filters=None):
+            calls.append({"table": table, "payload": payload, "filters": filters})
+            return [{"id": "hold-1"}]
+
+        async def upsert_rows(self, *args, **kwargs):  # pragma: no cover
+            raise AssertionError("hold transitions must not use upsert_rows")
+
+    econ = StubEconomy()
+    asyncio.run(econ.settle_hold("hold-1", actual_cost_usd=0.5, settled_credits=9))
+    asyncio.run(econ.release_hold("hold-1"))
+
+    assert len(calls) == 2
+    for call in calls:
+        assert call["filters"]["id"] == "eq.hold-1"
+        assert call["filters"]["status"] == "eq.held"
+    assert calls[0]["payload"]["status"] == "settled"
+    assert calls[1]["payload"]["status"] == "released"
+
+
 def test_settle_refunds_excess_without_marker_debit(monkeypatch):
     # Actual cost $0.65 → 19 credits billed at the financial-model ratio
-    # (ceil(0.65 * 1.75 / 0.06), core/financials.job_credits_billed). Credit
-    # count is uniform across tiers — the 35% markup on the hold row is ledger
+    # (ceil(0.65 * 2.8571 / 0.10), core/financials.job_credits_billed). Credit
+    # count is uniform across tiers — the markup on the hold row is ledger
     # metadata only. Held 23 credits: the credit is the billing unit, so
     # economy_preflight_gate places whole-credit holds (ceil of the 22.75
     # estimate + 20% buffer). This persistence fake predates
@@ -321,12 +441,8 @@ def test_settled_credits_are_whole_numbers(monkeypatch):
     assert isinstance(persistence.settled_with["settled_credits"], int)
 
 
-def test_settle_bills_each_media_generation_separately(monkeypatch):
-    """Per-generation billing: ten $0.005 upscales are ten credits.
-
-    Summing to $0.05 first and converting once would settle them as two
-    (ceil(0.05 * 1.75 / 0.06)), undercharging the wallet by eight.
-    """
+def test_settle_bills_media_from_aggregate_canonical_cost(monkeypatch):
+    """Ten $0.005 rows settle from their $0.05 aggregate as two credits."""
 
     class UnitCostPersistence(FakeSettlementPersistence):
         async def list_job_unit_costs(self, pipeline_job_id):
@@ -335,9 +451,9 @@ def test_settle_bills_each_media_generation_separately(monkeypatch):
     persistence = UnitCostPersistence(hold_credits=2, actual_cost=0.05, loss_cost=0.0)
     result = _run_settle(monkeypatch, persistence)
 
-    assert result["actual_credits"] == 10
-    assert result["overage"] == 8
-    assert persistence.debits == [(8, "job_settle")]
+    assert result["actual_credits"] == 2
+    assert result["overage"] == 0
+    assert persistence.debits == []
 
 
 def test_settle_bills_llm_text_in_aggregate_not_per_call(monkeypatch):
@@ -418,3 +534,108 @@ def test_release_hold_logs_platform_loss(monkeypatch):
     assert result["released_credits"] == pytest.approx(2.0)
     assert result["platform_loss_usd"] == pytest.approx(0.80)
     assert persistence.credits == [(pytest.approx(2.0), "hold_release")]
+
+
+def test_success_settlement_reads_only_the_exact_usage_attempt(monkeypatch):
+    class ExactAttemptPersistence(FakeSettlementPersistence):
+        def __init__(self):
+            super().__init__(hold_credits=10, actual_cost=9.99)
+            self.cost_reference = None
+
+        async def list_job_unit_costs(self, pipeline_job_id, *, since=None):
+            self.cost_reference = (pipeline_job_id, since)
+            return [{"cost_usd": 0.16, "request_kind": "video"}]
+
+        async def sum_job_loss_cost(self, pipeline_job_id, *, since=None):
+            assert pipeline_job_id == USAGE_JOB_UUID
+            assert since is None
+            return 0.0
+
+    persistence = ExactAttemptPersistence()
+    from core import economy_settlement
+
+    monkeypatch.setenv("MORPHEUSWIRE_ECONOMY_ENABLED", "true")
+    monkeypatch.setattr(
+        economy_settlement, "get_economy_persistence", lambda: persistence
+    )
+    result = asyncio.run(
+        economy_settlement.settle_job(
+            "hold-1",
+            f"{PROJECT}:{JOB_KEY}",
+            usage_job_id=USAGE_JOB_UUID,
+        )
+    )
+
+    assert persistence.cost_reference == (USAGE_JOB_UUID, None)
+    assert result["usage_job_id"] == USAGE_JOB_UUID
+    assert result["actual_base_cost_usd"] == pytest.approx(0.16)
+    assert result["actual_credits"] > 0
+
+
+def test_failed_job_settles_durable_outputs_and_refunds_only_unused_hold(monkeypatch):
+    class DurableFailurePersistence(FakeSettlementPersistence):
+        def __init__(self):
+            super().__init__(hold_credits=30, actual_cost=0.0)
+
+        async def list_durable_usage_unit_costs(self, usage_job_id, project_id):
+            assert usage_job_id == FAILED_ATTEMPT_UUID
+            assert project_id == PROJECT
+            return [
+                {"cost_usd": 0.16, "request_kind": "video"},
+                {"cost_usd": 0.16, "request_kind": "video"},
+                {"cost_usd": 0.35, "request_kind": "video"},
+            ]
+
+        async def sum_job_total_api_cost(self, pipeline_job_id):
+            assert pipeline_job_id == FAILED_ATTEMPT_UUID
+            return 0.70  # $0.67 durable + $0.03 platform loss
+
+    persistence = DurableFailurePersistence()
+    from core import economy_settlement
+
+    monkeypatch.setenv("MORPHEUSWIRE_ECONOMY_ENABLED", "true")
+    monkeypatch.setattr(
+        economy_settlement, "get_economy_persistence", lambda: persistence
+    )
+    result = asyncio.run(
+        economy_settlement.settle_failed_job(
+            "hold-1",
+            f"{PROJECT}:{JOB_KEY}",
+            usage_job_id=FAILED_ATTEMPT_UUID,
+        )
+    )
+
+    assert result["durable_outputs_only"] is True
+    assert result["actual_base_cost_usd"] == pytest.approx(0.67)
+    assert result["actual_credits"] == 20
+    assert result["refunded"] == 10
+    assert result["platform_loss_usd"] == pytest.approx(0.03)
+    assert persistence.credits == [(10, "hold_release")]
+
+
+def test_failed_job_with_no_durable_output_releases_the_full_hold(monkeypatch):
+    class NoDurableFailurePersistence(FakeSettlementPersistence):
+        async def list_durable_usage_unit_costs(self, usage_job_id, project_id):
+            return []
+
+    persistence = NoDurableFailurePersistence(
+        hold_credits=9,
+        actual_cost=0.0,
+        loss_cost=0.25,
+    )
+    from core import economy_settlement
+
+    monkeypatch.setenv("MORPHEUSWIRE_ECONOMY_ENABLED", "true")
+    monkeypatch.setattr(
+        economy_settlement, "get_economy_persistence", lambda: persistence
+    )
+    result = asyncio.run(
+        economy_settlement.settle_failed_job(
+            "hold-1",
+            f"{PROJECT}:{JOB_KEY}",
+            usage_job_id=FAILED_ATTEMPT_UUID,
+        )
+    )
+
+    assert result["released_credits"] == pytest.approx(9)
+    assert persistence.credits == [(9, "hold_release")]

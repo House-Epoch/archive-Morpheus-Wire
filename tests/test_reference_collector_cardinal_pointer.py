@@ -140,7 +140,7 @@ def _build_graph(facing: str, *, llm_camera_facing: str = "") -> NarrativeGraph:
 
 
 @pytest.mark.parametrize("facing", ["north", "east", "west", "south"])
-def test_pointer_resolves_to_engine_facing_variant(facing: str, tmp_path: Path, monkeypatch) -> None:
+def test_pointer_resolves_to_engine_facing_variant(facing: str, tmp_path: Path, monkeypatch, directional_engine) -> None:
     report_dir = tmp_path / "continuity"
     monkeypatch.setenv("MORPHEUSWIRE_CONTINUITY_REPORT_DIR", str(report_dir))
 

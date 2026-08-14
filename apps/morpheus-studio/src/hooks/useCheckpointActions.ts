@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
+import { pendingUploadsForProject, referenceUploadLockTitle } from '../lib/referenceUploads';
 import type { AgentMessage } from '../types';
 
 export type CheckpointAction = NonNullable<AgentMessage['checkpoint']>['actions'][number];
@@ -17,7 +18,13 @@ export function useCheckpointActions(
     resolveCheckpoint,
     setMessages,
     currentConversationId,
+    referenceUploads,
   } = useMorpheusStore();
+  // The chat checkpoint approves the same gate the nav button does, so it
+  // takes the same reference-upload lock. Leaving this one open would make the
+  // nav lock decorative — the pipeline would still be one click from rendering
+  // over a photograph that is mid-flight.
+  const uploadsInFlight = pendingUploadsForProject(referenceUploads, currentProject?.id);
   const [checkpointError, setCheckpointError] = useState<string | null>(null);
   const [checkpointAction, setCheckpointAction] = useState<CheckpointAction | null>(null);
 
@@ -32,7 +39,9 @@ export function useCheckpointActions(
             ? 'script'
             : currentProject?.status === 'timeline_review'
               ? 'timeline'
-              : null;
+              : currentProject?.status === 'video_review'
+                ? 'video'
+                : null;
 
   const activeCheckpoint = useMemo(
     () =>
@@ -56,6 +65,10 @@ export function useCheckpointActions(
     const feedback = inputValue.trim();
     if (action === 'edit' && !feedback) {
       setCheckpointError('Add a short change request before sending an edit.');
+      return;
+    }
+    if (action === 'accept' && uploadsInFlight.length > 0) {
+      setCheckpointError(referenceUploadLockTitle(uploadsInFlight));
       return;
     }
     setCheckpointError(null);
@@ -108,5 +121,10 @@ export function useCheckpointActions(
     checkpointError,
     checkpointAction,
     handleCheckpointAction,
+    /** Non-null while background reference uploads hold the accept action. */
+    referenceUploadLock:
+      uploadsInFlight.length > 0
+        ? { count: uploadsInFlight.length, title: referenceUploadLockTitle(uploadsInFlight) }
+        : null,
   };
 }

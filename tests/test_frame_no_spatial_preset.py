@@ -16,8 +16,8 @@ def test_frame_no_spatial_template_loads_product_mandates() -> None:
     text = frame_no_spatial_hidden_instruction()
     assert text.startswith("[get a new image existing in the world")
     assert "NEVER reproduce multi-panel grid layout from location refs" in text
-    assert "cast_state continuity from image_input order" in text
-    assert "low confidence guidance" in text
+    assert "canonical cast_state references" in text
+    assert "low confidence guidance" not in text
     # Module file and fallback constant stay aligned.
     assert text == FRAME_NO_SPATIAL_HIDDEN_INSTRUCTION.strip() or text.startswith(
         FRAME_NO_SPATIAL_HIDDEN_INSTRUCTION[:40]
@@ -33,6 +33,7 @@ def test_storyatom_shot_prompt_uses_no_spatial_lead() -> None:
             focal_length="35mm",
         ),
         time_of_day_note="dawn",
+        atmosphere="Ground crew carts rattle past the hangar mouth.",
         cast_blocking=[
             SimpleNamespace(
                 cast_id="cast_a",
@@ -60,10 +61,12 @@ def test_storyatom_shot_prompt_uses_no_spatial_lead() -> None:
         location_description="vast open hangar",
         cast_names={"cast_a": "Ava"},
     )
-    assert prompt.startswith(frame_still_hidden_instruction())
-    assert "anime cel-shaded film still" in prompt
+    assert prompt.startswith("anime cel-shaded film still")
+    assert frame_still_hidden_instruction() in prompt
+    assert prompt.index("anime cel-shaded film still") < prompt.index(frame_still_hidden_instruction())
     assert "Shot: Wide of the hangar doors opening" in prompt
     assert "Camera: low angle; doors; 35mm" in prompt
+    assert "Atmosphere: Ground crew carts rattle past the hangar mouth." in prompt
     assert "Ava" in prompt
     assert "NEVER reproduce multi-panel grid layout" in prompt
     # Old lead must not ship.

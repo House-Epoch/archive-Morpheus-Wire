@@ -554,6 +554,44 @@ def _require_http_client(deps: ReplicateApiDependencies) -> httpx.AsyncClient:
     return client
 
 
+def _is_loop_death(exc: BaseException) -> bool:
+    """Shared AsyncClient used from a closed / foreign loop (Windows + chat-in-thread)."""
+    if not isinstance(exc, RuntimeError):
+        return False
+    msg = str(exc).lower()
+    return "event loop is closed" in msg or "different event loop" in msg
+
+
+async def _request_with_loop_recovery(
+    client: httpx.AsyncClient,
+    method: str,
+    url: str,
+    *,
+    timeout: httpx.Timeout,
+    **kwargs: Any,
+) -> httpx.Response:
+    """POST/GET via the shared client; on loop death, retry once on a fresh client.
+
+    Chat runs in ``asyncio.to_thread``. xAI calls in that thread do
+    ``asyncio.run()`` (temp loop, then close it). The sidecar's lifespan
+    ``http_client`` keeps pooled connections bound to that dead loop.
+    The next Replicate POST then dies on ``aread``/``aclose`` with
+    ``RuntimeError: Event loop is closed`` — live on Wren's coat edit.
+    Persistence already recreates stale-loop clients; this is the same
+    defence for Replicate.
+    """
+    try:
+        return await getattr(client, method)(url, timeout=timeout, **kwargs)
+    except RuntimeError as exc:
+        if not _is_loop_death(exc):
+            raise
+        logging.getLogger("Replicate").warning(
+            "replicate_shared_client_loop_dead method=%s retrying_fresh", method
+        )
+        async with httpx.AsyncClient(timeout=timeout) as fresh:
+            return await getattr(fresh, method)(url, timeout=timeout, **kwargs)
+
+
 @gateway_retry
 async def replicate_predict(
     model: str,
@@ -577,7 +615,9 @@ async def replicate_predict(
         try:
             from observability.api_call_logger import record_api_call_async
         except Exception:  # noqa: bare-except-ok - API-call audit is optional
-            resp = await client.post(
+            resp = await _request_with_loop_recovery(
+                client,
+                "post",
                 f"https://api.replicate.com/v1/models/{model}/predictions",
                 json={"input": pred_input},
                 headers=headers,
@@ -596,7 +636,9 @@ async def replicate_predict(
                     **deps.replicate_trace_fields(headers),
                 },
             ) as api_call:
-                resp = await client.post(
+                resp = await _request_with_loop_recovery(
+                    client,
+                    "post",
                     f"https://api.replicate.com/v1/models/{model}/predictions",
                     json={"input": pred_input},
                     headers=headers,
@@ -687,7 +729,9 @@ async def poll_replicate_prediction(
             try:
                 from observability.api_call_logger import record_api_call_async
             except Exception:  # noqa: bare-except-ok - API-call audit is optional
-                resp = await client.get(url, headers=headers, timeout=_REPLICATE_POLL_TIMEOUT)
+                resp = await _request_with_loop_recovery(
+                    client, "get", url, headers=headers, timeout=_REPLICATE_POLL_TIMEOUT
+                )
                 resp.raise_for_status()
                 data = resp.json()
             else:
@@ -703,7 +747,9 @@ async def poll_replicate_prediction(
                         **deps.replicate_trace_fields(headers),
                     },
                 ) as api_call:
-                    resp = await client.get(url, headers=headers, timeout=_REPLICATE_POLL_TIMEOUT)
+                    resp = await _request_with_loop_recovery(
+                        client, "get", url, headers=headers, timeout=_REPLICATE_POLL_TIMEOUT
+                    )
                     api_call.set_response(_safe_response_json(resp), status_code=resp.status_code)
                     resp.raise_for_status()
                     data = resp.json()

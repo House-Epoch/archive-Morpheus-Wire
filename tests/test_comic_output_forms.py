@@ -12,6 +12,8 @@ import pytest
 from PIL import Image
 
 from pipeline.ensemble.media_plan import comic_page_render_set, page_panel_frame_ids
+from pipeline.handlers.models import MODEL_ROUTES
+from pipeline.media_style import resolve_media_style_prefix
 from pipeline.ensemble.media_runtime import (
     RENDER_OPERATIONS,
     EnsembleMediaRuntime,
@@ -225,14 +227,19 @@ def test_render_pages_renders_planned_pages_without_network(tmp_path: Path) -> N
         (tmp_path / "reports" / "media_plans" / "pages.json").read_text(encoding="utf-8")
     )
     assert persisted["expectedItems"] == [f"page:{item}" for item in EXPECTED_PAGE_IDS]
-    # Prompts consumed comic_page.md with every placeholder substituted.
+    # A page is drawn in one call from the fixed lead, the media style and the
+    # page's own panel prose — it is not assembled from rendered panels.
     assert len(factory.inputs) == 3
     for inp in factory.inputs:
         for placeholder in ("{n}", "{beat_ids}", "{style_token_qualities}", "{compositor_layout}", "{speaker -> line}"):
             assert placeholder not in inp.prompt
-        assert "comic page" in inp.prompt
-        assert "1 panels in a balanced left-to-right grid" in inp.prompt
-        assert inp.reference_images, "page render must ship its panel frame references"
+        assert inp.prompt.startswith(EnsembleMediaRuntime.COMIC_PAGE_LEAD)
+        # The media-style prefix leads the body, directly after the lead.
+        assert inp.prompt[len(EnsembleMediaRuntime.COMIC_PAGE_LEAD):].startswith(
+            resolve_media_style_prefix("", graph.project.media_style)
+        )
+        assert "Reading order left-right, top-bottom." in inp.prompt
+        assert inp.reference_mode == "page_panels"
         assert all(path.exists() for path in inp.reference_images)
     # Graph checkpoint contract: page media write-backs restamp stable.
     stamped = stamp_content_hash(graph)
@@ -255,17 +262,41 @@ def test_render_pages_is_idempotent(tmp_path: Path) -> None:
     assert [item for item in second.skipped if item.startswith("comic/pages/")]
 
 
-def test_render_pages_fails_loudly_without_rendered_frames(tmp_path: Path) -> None:
+def test_render_pages_draws_the_page_without_any_rendered_frames(tmp_path: Path) -> None:
+    # Pages replaced frames as the comic render unit: Story Atom's `pages`
+    # phase authors the panels as prose and the page is drawn from that in one
+    # call, so a project with no frame renders on disk is the normal case
+    # rather than the failure it used to be.
     graph = _story_order_graph("comic")  # no frame renders on disk
+    factory = _PageFactory()
+    runtime = _runtime(tmp_path, graph, factory)
+
+    report = asyncio.run(runtime.render_pages())
+
+    assert report.complete
+    assert not report.failures
+    assert factory.inputs, "the page still has to reach the handler"
+    for inp in factory.inputs:
+        assert inp.prompt.startswith(EnsembleMediaRuntime.COMIC_PAGE_LEAD)
+
+
+def test_render_pages_plans_nothing_when_no_page_declares_a_panel(tmp_path: Path) -> None:
+    graph = _story_order_graph("comic")
+    # Strip the panels every page would otherwise inherit from its beats.
+    for beat in graph.beats:
+        beat.timeline_slot.frames = []
+        beat.timeline_slot.frame_ids = []
+    for page in graph.pages:
+        page.frame_ids = []
+        page.beat_ids = []
     runtime = _runtime(tmp_path, graph)
 
     report = asyncio.run(runtime.render_pages())
 
+    # comic_page_render_set drops panel-less pages before the render set, so
+    # the plan is empty rather than each page failing individually.
     assert not report.complete
-    assert set(report.failures) == {f"page:{item}" for item in EXPECTED_PAGE_IDS}
-    assert all(
-        "no rendered beat frames" in report.item_errors[item] for item in report.failures
-    )
+    assert report.failures == ["pages:plan"]
 
 
 def test_render_pages_rejects_inactive_comic_scope(tmp_path: Path) -> None:
@@ -334,12 +365,14 @@ def test_render_pages_real_frame_handler_ships_panel_semantics(
     monkeypatch.setattr(frame_module, "build_reference_pack", capture_pack)
 
     model_calls: list[dict] = []
+    routes: list[str] = []
 
     def factory(name: str, **_kwargs) -> FrameHandler:
         assert name == "frame"
         handler = FrameHandler(replicate_token="stub-token", xai_key="stub-key")
 
         async def fake_run_model_chain(handler_name, base_input, **_chain_kwargs):
+            routes.append(handler_name)
             model_calls.append(dict(base_input))
             out = tmp_path / "stub_outputs" / f"out_{len(model_calls)}.png"
             out.parent.mkdir(parents=True, exist_ok=True)
@@ -385,11 +418,28 @@ def test_render_pages_real_frame_handler_ships_panel_semantics(
         assert all(
             _is_cast_state_ref(Path(entry["sources"][0])) for entry in cast_entries
         )
-        # The prompt's panel count matches exactly what shipped, and the
-        # preamble names each panel slot.
-        assert f"Input: {len(panel_sources)} frames" in call["prompt"]
+        # The pack preamble still names each panel slot for whatever panel
+        # artwork ships; the prompt itself is the authored page, not a count of
+        # input frames.
         assert "panel 1 source frame" in call["prompt"]
+        assert EnsembleMediaRuntime.COMIC_PAGE_LEAD in call["prompt"]
         assert len(call["image_input"]) == len(shipped)
+        # A page is the deliverable, drawn at the portrait GPT Image 2 offers
+        # and at its top quality tier — not the 1K a frame is capped to for r2v
+        # conditioning. `resolution` rides along for the nano-banana fallbacks,
+        # and is dropped again for the primary, which has no such knob.
+        assert call["aspect_ratio"] == "2:3"
+        assert call["quality"] == "high"
+        assert call["resolution"] == "4K"
+
+    # ...and on the page's own MODEL, not just the page's resolution. The spec
+    # branched to "comic_page" while the model chain still passed handler_name,
+    # so every page was drawn at print proportions and 4K on
+    # nano-banana-2-lite — the economy tier the frame lane uses precisely
+    # because a frame is a conditioning image and a page is the thing a reader
+    # looks at. Asserting the resolution alone is what let that survive.
+    assert routes == ["comic_page"] * len(EXPECTED_PAGE_IDS)
+    assert MODEL_ROUTES["comic_page"].primary == "openai/gpt-image-2"
 
 
 def test_run_render_operation_dispatches_pages(monkeypatch, tmp_path: Path) -> None:
@@ -448,15 +498,32 @@ def test_render_export_comic_builds_pages_zip_and_pdf(tmp_path: Path) -> None:
     with zipfile.ZipFile(io.BytesIO(zip_path.read_bytes())) as archive:
         names = set(archive.namelist())
         index = json.loads(archive.read("page_index.json").decode("utf-8"))
+        delivered_pages = [archive.read(name) for name in sorted(names) if name.endswith(".jpg")]
     assert {
-        "pages/001_page_scene_zulu_opening_01.png",
-        "pages/002_page_scene_zulu_opening_02.png",
-        "pages/003_page_scene_alpha_finale_01.png",
+        "pages/001_page_scene_zulu_opening_01.jpg",
+        "pages/002_page_scene_zulu_opening_02.jpg",
+        "pages/003_page_scene_alpha_finale_01.jpg",
         "page_index.json",
     } == names
     assert index["pageCount"] == 3
     assert index["missingCount"] == 0
     assert index["emptyPages"] == ["page_scene_alpha_finale_02"]
+    assert index["deliveryFormat"] == "JPEG"
+    assert index["jpegQuality"] == 95
+    assert index["jpegChromaSubsampling"] == "4:4:4"
+    assert index["sourcePagesPreserved"] is True
+    assert all(payload.startswith(b"\xff\xd8\xff") for payload in delivered_pages)
+    assert [Image.open(io.BytesIO(payload)).size for payload in delivered_pages] == [
+        (64, 32),
+        (64, 32),
+        (64, 32),
+    ]
+    # The authoritative source pages remain the original PNG objects.
+    assert all(
+        (tmp_path / page.media_artifact_id).read_bytes().startswith(b"\x89PNG")
+        for page in graph.pages
+        if page.media_artifact_id
+    )
     exports = {node.export_id: node for node in graph.exports}
     assert set(exports) == {"export_comic"}
     assert exports["export_comic"].scope == "comic"
@@ -521,15 +588,24 @@ def test_build_frame_images_zip_walks_the_project_dir(tmp_path: Path) -> None:
     with zipfile.ZipFile(assembly.archive_path) as archive:
         names = archive.namelist()
         index = json.loads(archive.read("frame_index.json").decode("utf-8"))
-    # Story order (scene ordinals), not scene-id string order.
-    assert names[:3] == [
+    # Story order (scene ordinals), not scene-id string order. Each image is
+    # followed by the .txt carrying the prompt that produced it.
+    assert names[:6] == [
         "frames/001_frame_beat_opening_first_01.png",
+        "frames/001_frame_beat_opening_first_01.txt",
         "frames/002_frame_beat_opening_second_01.png",
+        "frames/002_frame_beat_opening_second_01.txt",
         "frames/003_frame_beat_finale_only_01.png",
+        "frames/003_frame_beat_finale_only_01.txt",
     ]
     assert index["imageCount"] == 3
     assert index["missingCount"] == 0
     assert index["projectId"] == "project_story_order"
+    assert [row["promptPath"] for row in index["frames"]] == [
+        "frames/001_frame_beat_opening_first_01.txt",
+        "frames/002_frame_beat_opening_second_01.txt",
+        "frames/003_frame_beat_finale_only_01.txt",
+    ]
 
 
 def test_build_video_clips_zip_walks_the_project_dir(tmp_path: Path) -> None:

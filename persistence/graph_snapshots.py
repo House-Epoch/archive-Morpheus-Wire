@@ -50,14 +50,21 @@ def _utc_now() -> str:
 
 
 def resolve_local_graph_path(project_dir: Path) -> Path | None:
-    """Prefer graph-v5 (ensemble / Story Atom), then legacy narrative_graph.json.
+    """Return the narrative snapshot source for a legacy project.
 
-    Pipeline writes ``graph/narrative_graph.v5.json``. Older snapshot/sync code
-    only knew ``narrative_graph.json``, so atom_outline completions never
-    landed in ``morpheuswire_project_graph_snapshots`` even when Storage assets
-    were present. Prefer v5 so Supabase stays the source of truth for web.
+    Story Atom projects persist their authored ``project_graph*.json`` package
+    and Morpheus ``production_state.json`` through project assets/Object
+    Storage. A residual narrative-v5 file is migration debris for those
+    projects, never an active snapshot source.
     """
     root = Path(project_dir)
+    try:
+        from pipeline.storyatom.v15_graph import find_sandbox_dir
+
+        if find_sandbox_dir(root) is not None:
+            return None
+    except Exception:  # noqa: BLE001 - legacy projects keep their old path
+        pass
     for relative in (
         "graph/narrative_graph.v5.json",
         "graph/narrative_graph.json",
@@ -93,7 +100,10 @@ def graph_content_score(graph: Any) -> int:
 
 
 def write_local_graph_files(project_dir: Path, graph_payload: dict[str, Any]) -> Path:
-    """Atomically write the preferred graph path(s) for web + worker readers."""
+    """Atomically write narrative graph mirrors for legacy projects only."""
+    from pipeline.storyatom.legacy_v5 import assert_v5_writable
+
+    assert_v5_writable(project_dir, graph_payload)
     graph_dir = Path(project_dir) / "graph"
     graph_dir.mkdir(parents=True, exist_ok=True)
     raw = json.dumps(graph_payload, indent=2, ensure_ascii=False) + "\n"

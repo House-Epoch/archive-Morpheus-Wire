@@ -19,13 +19,13 @@ export type ProjectStatus =
 
 export type CreativityLevel = 'strict' | 'balanced' | 'creative';
 
-export type ProjectScope = 'film' | 'comic' | 'trailer';
+export type ProjectScope = 'film' | 'short_story' | 'comic' | 'trailer';
 
 export type BeatBudget = 'auto' | number;
 
-export type EntityType = 'cast' | 'cast_variant' | 'location' | 'prop';
+export type EntityType = 'cast' | 'cast_age' | 'cast_variant' | 'location' | 'prop';
 
-export type TabType = 'outline' | 'script' | 'cast' | 'locations' | 'props' | 'storyboard' | 'video' | 'pages' | 'output';
+export type TabType = 'outline' | 'script' | 'cut' | 'cast' | 'locations' | 'props' | 'storyboard' | 'video' | 'pages' | 'output';
 
 /** A rendered comic page (graph-v5 PageNode) as the studio sees it. */
 export interface ComicPage {
@@ -42,6 +42,15 @@ export interface ComicPage {
 }
 
 export type GenerationMode = 'guided' | 'assisted' | 'open';
+
+export interface ProjectPipelineJobSummary {
+  key: string;
+  status: string;
+  progress: number;
+  message?: string | null;
+  cancelRequested?: boolean;
+  updatedAt?: Date | null;
+}
 
 export type MediaView = 'prompt' | 'image' | 'video';
 
@@ -91,8 +100,14 @@ export interface Project {
   beatBudget: BeatBudget;
   generationMode: GenerationMode;
   progress: number;
+  pipelineJob?: ProjectPipelineJobSummary | null;
   coverImageUrl?: string | null;
   coverSummary?: string | null;
+  coverGenerationStatus?: string | null;
+  /** How this project stores story: Story Atom, sealed v5, or empty. */
+  storySource?: 'story_atom' | 'legacy_v5' | 'empty' | 'unknown' | string;
+  /** True when a sealed v5 snapshot can be taken over by an unbilled SA run. */
+  legacyTakeoverAvailable?: boolean;
 }
 
 export interface CreativeConcept {
@@ -104,6 +119,15 @@ export interface CreativeConcept {
   sourceText?: string;
   sourceDocuments?: SourceDocument[];
   visualReferences?: VisualReferenceSeed[];
+  // The rest of what the onboarding wizard collected. Read-back only — the
+  // wizard writes these through CreativeConceptAPI.set (and the media style
+  // through MediaStyleAPI once media exists, which is a priced change).
+  mediaStyle?: string;
+  mediaStylePrefix?: string;
+  projectScopes?: string[];
+  frameBudget?: number | string;
+  creativityLevel?: string;
+  conceptSubmittedAt?: string;
 }
 
 export interface SourceDocument {
@@ -397,7 +421,14 @@ export interface Entity {
 export interface CastMember extends Entity {
   type: 'cast';
   age?: number;
+  /** Story Atom role (protagonist, extra, …) — card type line. */
   role?: string;
+  /** Story Atom station — shell summary body. */
+  station?: string;
+  /** Story Atom gender — male / female / non binary. */
+  gender?: string;
+  /** key | extra | crowd */
+  tier?: 'key' | 'extra' | 'crowd' | string;
   appearance?: string;
 }
 
@@ -433,6 +464,14 @@ export interface StoryboardFrame {
   imageUrl?: string;
   thumbnailUrl?: string;
   status: 'pending' | 'generating' | 'complete' | 'approved';
+  /**
+   * The authored Story Atom frame/panel node, whole: shot, view, focus,
+   * staging, bearing, light, weather, sound, palette, motion phase, the
+   * resolved `references` (who is in the shot and in which state) and the
+   * packaged prompt the renderer is sent. Deliberately loose — a field Story
+   * Atom adds later should reach the card without a type edit here.
+   */
+  storyAtom?: Record<string, unknown>;
 }
 
 export interface TimelineFrame {
@@ -642,6 +681,7 @@ export interface AgentMessage {
   focusTargets?: AgentFocusItem[];
   attachments?: AgentMessageAttachment[];
   approvalPlan?: AgentApprovalPlan;
+  settlement?: AgentJobTotal;
 }
 
 export interface AgentApprovalPlan {
@@ -654,6 +694,84 @@ export interface AgentApprovalPlan {
   acceptLabel?: string;
   declineLabel?: string;
   reinstructLabel?: string;
+  /**
+   * Computed by `estimate_edit_cost` during planning, never written by the
+   * model. Absent when the agent could not resolve a priceable target — the
+   * card then says so rather than implying the edit is free.
+   */
+  cost?: AgentEditCost;
+  /** Jobs vs LLM-rewrite split + expandable items. */
+  form?: AgentAgreementForm;
+}
+
+export interface AgentAgreementItem {
+  kind: string;
+  id: string;
+}
+
+export interface AgentAgreementCharge {
+  kind?: string;
+  label: string;
+  count?: number;
+  credits_billed?: number;
+  estimate?: boolean;
+  will_be_charged?: boolean;
+  display?: string;
+  order?: string;
+  counts?: Record<string, number>;
+  note?: string;
+  lines?: Array<{
+    stage?: string;
+    label?: string;
+    count?: number;
+    credits_billed?: number;
+  }>;
+}
+
+export interface AgentAgreementForm {
+  kind?: 'morpheus_agreement_form' | string;
+  phase?: 'quote' | 'actual' | string;
+  title?: string;
+  agreement?: string;
+  task?: string;
+  items?: AgentAgreementItem[];
+  charges?: {
+    jobs?: AgentAgreementCharge;
+    rewrites?: AgentAgreementCharge;
+    display_total?: string;
+    total_credits_billed?: number;
+  };
+}
+
+export interface AgentJobTotal {
+  kind?: 'morpheus_job_total' | string;
+  phase?: 'actual' | string;
+  media_credits?: number;
+  llm_credits?: number;
+  job_total?: number;
+  order?: string;
+  source?: string;
+  display?: string;
+}
+
+export interface AgentEditCost {
+  credits_billed?: number;
+  credits_exact?: number;
+  total_usd?: number;
+  affected?: {
+    entities?: string[];
+    frames?: string[];
+    clips?: string[];
+    pages?: string[];
+    deferred_frames?: string[];
+    total_nodes?: number;
+  };
+  lines?: Array<{
+    stage?: string;
+    label?: string;
+    count?: number;
+    credits_billed?: number;
+  }>;
 }
 
 export interface AgentMessageAttachment {
@@ -817,6 +935,23 @@ export interface WorkspaceReports {
   projectCoverMeta?: string | null;
   greenlightReport?: string | null;
   uiPhaseReport?: string | null;
+  dialogueCoverage?: DialogueCoverageReport | null;
+}
+
+/**
+ * Story Atom's hop-by-hop count of the spoken lines that survived authoring.
+ *
+ * A dropped line leaves no trace in the artifact — a silent panel and a panel
+ * that lost its balloon are the same picture — so this count is the only thing
+ * that can say it happened. `losses` carries one sentence per hop that lost or
+ * duplicated lines, already severity-prefixed by the vendor.
+ */
+export interface DialogueCoverageReport {
+  losses: string[];
+  lost: number;
+  stage: string;
+  phase: string;
+  url?: string | null;
 }
 
 // GET /api/projects/:id/output — Stage 6 read model (web/workspace_output.py).
@@ -824,7 +959,9 @@ export interface WorkspaceReports {
 // on-disk truth so pending deliverables render without inventing downloads.
 export interface WorkspaceOutputItem {
   id: string;
-  form: 'video' | 'comic' | 'images';
+  // `reference` is the material every project has regardless of scope — the
+  // script, the Story Atom wiki, the bible's rendered entity media.
+  form: 'video' | 'comic' | 'images' | 'reference';
   scope: ProjectScope | null;
   kind: 'video' | 'archive' | 'document';
   label: string;
@@ -1007,14 +1144,91 @@ export interface WorkflowObservabilityReport {
   links?: { json?: string; markdown?: string };
 }
 
+/** One spoken line already assigned to a chronicle moment via ``dlg_``. */
+export interface OutlineDialogueLine {
+  id: string;
+  text: string;
+  speaker: string;
+}
+
+/** One chronicle moment — the readable line Story Atom already wrote. */
+export interface OutlineMoment {
+  id: string;
+  line: string;
+  lane: string;
+  grain: string;
+  participants: string[];
+  lane_seq: number | null;
+  dialogue?: string[];
+  dialogueLines?: OutlineDialogueLine[];
+}
+
+export interface OutlineNarrative {
+  id: string;
+  title: string;
+  spine: string;
+  resolution: string;
+}
+
+export interface OutlineTheme {
+  id: string;
+  name: string;
+  statement: string;
+}
+
+/**
+ * Outline sockets: UI elements pointed at Story Atom graph fields.
+ *
+ * `values` is keyed by socket id (`outline.synopsis.premise`). `unresolved`
+ * names the sockets that found nothing — reported so a missing field shows as
+ * a named gap instead of a surface that silently shrinks.
+ */
+export interface OutlineSockets {
+  surface: string;
+  values: Record<string, unknown>;
+  labels: Record<string, string>;
+  unresolved: string[];
+  ready: boolean;
+}
+
+/**
+ * A socket surface: UI elements pointed at Story Atom graph fields.
+ *
+ * `values` is keyed by socket id. `unresolved` names sockets that found
+ * nothing, so a missing field shows as a named gap rather than a surface that
+ * silently shrinks.
+ */
+export interface SocketSurface {
+  surface: string;
+  values: Record<string, unknown>;
+  labels: Record<string, string>;
+  unresolved: string[];
+  ready: boolean;
+}
+
 export interface WorkspaceSnapshot {
   project: Project;
   creativeConcept: CreativeConcept;
   skeletonPlan: SkeletonPlan;
+  outlineSockets?: OutlineSockets | null;
+  /**
+   * Who each entity IS, from Story Atom. What has been RENDERED of them stays
+   * on `entities` — Story Atom mints media per picture, never per entity, so
+   * image paths and render status have no socket and never will.
+   */
+  entitySockets?: SocketSurface | null;
+  /** Script surface sockets (scenes, beats, movements, dialogue) from Story Atom. */
+  scriptSockets?: SocketSurface | null;
+  /** Media leaves (frame_/panel_/image_/video_) from Story Atom wave 8+. */
+  mediaSockets?: SocketSurface | null;
   scriptText: string;
   entities: Entity[];
   storyboardFrames: StoryboardFrame[];
   timelineFrames: TimelineFrame[];
+  // The comic scope's render output. Optional because only a comic-active
+  // project has any; the store already read it off the snapshot, but the type
+  // never declared it, so nothing caught normalizeWorkspace dropping it.
+  comicPages?: ComicPage[];
   beatFrameSets?: BeatFrameSet[];
   timelineBeatSlots?: TimelineBeatSlot[];
   dialogueBlocks: DialogueBlock[];

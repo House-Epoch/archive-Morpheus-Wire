@@ -17,6 +17,12 @@ class GenerateImageRequest(BaseModel):
     reference_images: list[str] = Field(default_factory=list)
     cast_id: Optional[str] = None
     media_style: Optional[str] = None
+    # Resolved media-style prefix TEXT, when the caller has one. The cast_image
+    # handler guarantees the prompt leads with the style envelope and resolves
+    # through this before ``media_style``, so a project whose onboarding
+    # supplied a custom prefix is led with that text rather than the table
+    # entry its slug maps to. Absent -> resolved from ``media_style``.
+    media_style_prefix: str = ""
     run_id: Optional[str] = None
     phase: str = ""
 
