@@ -394,6 +394,110 @@ def test_active_story_atom_treats_corrupt_approval_state_as_unapproved(
     assert caught.value.detail["error"] == "approval_gate_out_of_sequence"
 
 
+def test_script_approval_waits_for_the_script_generation_job(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    project_dir, _empty_v5 = _story_atom_comic_with_empty_v5(tmp_path)
+    approvals = {
+        "skeletonApprovedAt": "one",
+        "preAssetsApprovedAt": "two",
+        "referencesApprovedAt": "three",
+    }
+
+    class StoryAtom:
+        ready = True
+
+        @staticmethod
+        def gate_facts():
+            return {"beats_compiled": True}
+
+    class Jobs:
+        async def get_pipeline_job(self, _project_id, job_key):
+            assert job_key == "script_generation"
+            return {"job_key": job_key, "status": "running"}
+
+    async def refresh(_project_id, _state):
+        return {"approvals": approvals}
+
+    monkeypatch.setattr(server, "_assert_project", lambda _pid: project_dir)
+    monkeypatch.setattr(server, "_workspace_state", lambda: {"approvals": approvals})
+    monkeypatch.setattr(server, "_queue_execution_enabled", lambda: True)
+    monkeypatch.setattr(server, "_refresh_checkpoint_state_from_supabase", refresh)
+    monkeypatch.setattr(server, "get_pipeline_jobs_persistence", lambda _client: Jobs())
+    monkeypatch.setattr(
+        "pipeline.storyatom.graph_handle.open_story_atom_graph",
+        lambda _project_dir: StoryAtom(),
+    )
+
+    with pytest.raises(server.HTTPException) as caught:
+        asyncio.run(server._continue_workflow_gate(project_dir.name, "script"))
+
+    assert caught.value.status_code == 409
+    assert caught.value.detail["error"] == "approval_gate_producer_incomplete"
+    assert caught.value.detail["blockers"] == [
+        {"job_key": "script_generation", "status": "running"}
+    ]
+
+
+def test_replayed_reference_approval_does_not_rerun_current_script_generation(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    project_dir, _empty_v5 = _story_atom_comic_with_empty_v5(tmp_path)
+    approvals = {
+        "skeletonApprovedAt": "one",
+        "preAssetsApprovedAt": "two",
+        "referencesApprovedAt": "three",
+    }
+    spawned: list[str] = []
+
+    class StoryAtom:
+        ready = True
+
+        @staticmethod
+        def gate_facts():
+            return {"references_complete": True, "beats_compiled": True}
+
+    async def refresh(_project_id, _state):
+        return {"approvals": approvals}
+
+    async def noop(*_args, **_kwargs):
+        return None
+
+    async def completed(*_args, **_kwargs):
+        return {"job_key": "script_generation", "status": "complete"}
+
+    async def spawn(job_name, *_args, **_kwargs):
+        spawned.append(job_name)
+
+    async def snapshot(_project_id):
+        return {"id": project_dir.name}
+
+    monkeypatch.setattr(server, "PROJECT_DIR", project_dir)
+    monkeypatch.setattr(server, "_assert_project", lambda _pid: project_dir)
+    monkeypatch.setattr(server, "_workspace_state", lambda: {"approvals": approvals})
+    monkeypatch.setattr(server, "_queue_execution_enabled", lambda: True)
+    monkeypatch.setattr(server, "_refresh_checkpoint_state_from_supabase", refresh)
+    monkeypatch.setattr(server, "_refresh_project_scaffold", noop)
+    monkeypatch.setattr(server, "_completed_queue_job_covers_dirty_state", completed)
+    monkeypatch.setattr(server, "_sync_checkpoint_state_to_supabase", noop)
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", spawn)
+    monkeypatch.setattr(server, "_workspace_snapshot_async", snapshot)
+    monkeypatch.setattr(server, "_apply_gate_approval", lambda _state, _gate: approvals)
+    monkeypatch.setattr(
+        "pipeline.storyatom.graph_handle.open_story_atom_graph",
+        lambda _project_dir: StoryAtom(),
+    )
+
+    result = asyncio.run(
+        server._continue_workflow_gate(project_dir.name, "references")
+    )
+
+    assert result == {"id": project_dir.name}
+    assert spawned == []
+
+
 def test_active_story_atom_lane_without_items_is_not_free(tmp_path: Path) -> None:
     project_dir, empty_v5 = _story_atom_comic_with_empty_v5(tmp_path)
     onboarding_path = project_dir / "source_files" / "onboarding_config.json"

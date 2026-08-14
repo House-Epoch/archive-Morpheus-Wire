@@ -453,6 +453,90 @@ def test_story_atom_asset_path_detection_is_scoped_to_authored_package() -> None
     assert is_scaffold_hydrate_path("story_atom/sa/graph/project_graph.json") is True
 
 
+def test_targeted_media_hydrate_downloads_reference_assets(tmp_path: Path) -> None:
+    client = _client()
+    rows = [
+        {
+            "logical_path": "cast/variants/cast_ada_state_ready.png",
+            "storage_bucket": "assets",
+            "storage_object_path": "project/cast/variants/cast_ada_state_ready.png",
+            "updated_at": "2026-08-14T00:00:00+00:00",
+        }
+    ]
+    downloads: list[str] = []
+
+    async def fake_list(_project_id, *, asset_kinds=None):
+        assert asset_kinds == ["cast_asset", "location_asset", "prop_asset"]
+        return rows
+
+    async def fake_download(_bucket, object_path):
+        downloads.append(object_path)
+        return b"cast-reference"
+
+    async def noop(*_args, **_kwargs):
+        return False
+
+    client.list_project_assets = fake_list
+    client.download_storage_object = fake_download
+    client._rehydrate_asset_by_logical_path = noop
+    client._restore_onboarding_selection = noop
+
+    project = asyncio.run(
+        client.hydrate_project_tree(
+            "comic",
+            tmp_path,
+            asset_kinds=["cast_asset", "location_asset", "prop_asset"],
+        )
+    )
+
+    assert downloads == ["project/cast/variants/cast_ada_state_ready.png"]
+    assert (project / "cast/variants/cast_ada_state_ready.png").read_bytes() == b"cast-reference"
+
+
+def test_explicit_scaffold_hydrate_still_skips_story_atom_scratch(tmp_path: Path) -> None:
+    client = _client()
+    rows = [
+        {
+            "logical_path": "story_atom/sa/agents/wave_5/output.json",
+            "storage_bucket": "assets",
+            "storage_object_path": "project/story_atom/sa/agents/wave_5/output.json",
+        },
+        {
+            "logical_path": "story_atom/sa/graph/project_graph.json",
+            "storage_bucket": "assets",
+            "storage_object_path": "project/story_atom/sa/graph/project_graph.json",
+        },
+    ]
+    downloads: list[str] = []
+
+    async def fake_list(_project_id, *, asset_kinds=None):
+        assert asset_kinds == ["project_file", "graph_artifact"]
+        return rows
+
+    async def fake_download(_bucket, object_path):
+        downloads.append(object_path)
+        return b'{}'
+
+    async def noop(*_args, **_kwargs):
+        return False
+
+    client.list_project_assets = fake_list
+    client.download_storage_object = fake_download
+    client._rehydrate_asset_by_logical_path = noop
+    client._restore_onboarding_selection = noop
+
+    project = asyncio.run(
+        client.hydrate_project_tree(
+            "comic",
+            tmp_path,
+            asset_kinds=["project_file", "graph_artifact"],
+        )
+    )
+
+    assert downloads == ["project/story_atom/sa/graph/project_graph.json"]
+    assert not (project / "story_atom/sa/agents/wave_5/output.json").exists()
+
+
 def _max_path_spend_auth(tmp_path: Path) -> tuple[Path, str]:
     """Build the owner/project/hash layout that lands on Windows MAX_PATH."""
     owner = "9835f239-5a5d-4797-a1b2-b3f8915e6e44"

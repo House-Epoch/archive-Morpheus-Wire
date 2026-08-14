@@ -2691,7 +2691,8 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
     # Retained projects keep the historical high-water/backfill behavior.
     from pipeline.storyatom.graph_handle import open_story_atom_graph
 
-    if open_story_atom_graph(project_dir).ready:
+    story_atom = open_story_atom_graph(project_dir)
+    if story_atom.ready:
         if _queue_execution_enabled():
             state = await _refresh_checkpoint_state_from_supabase(project_id, state)
         stored_approvals = state.get("approvals")
@@ -2712,6 +2713,70 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                     ),
                 },
             )
+
+        # An approval timestamp proves that the operator clicked an earlier
+        # gate; it does not prove that the job started by that click has
+        # finished mutating the graph.  The old route checked timestamps only,
+        # so Script could start frame generation while script_generation was
+        # still running, and Timeline could start pages/clips while either
+        # upstream job was still rewriting the same Story Atom checkpoint.
+        # One job's terminal sync then unlinked reference plates under the
+        # other job: page 1 carried cast images and every later page did not.
+        if _queue_execution_enabled():
+            normalized_for_prerequisite = str(gate or "").strip().lower()
+            producer_keys: tuple[str, ...] = ()
+            required_fact = ""
+            if normalized_for_prerequisite in {"script", "script_review"}:
+                producer_keys = ("script_generation",)
+                required_fact = "beats_compiled"
+            elif normalized_for_prerequisite == "timeline":
+                producer_keys = ("script_generation", "frame_generation")
+                from pipeline.storyatom.adapter import storyatom_authors_pages
+
+                required_fact = (
+                    "stage4_packaged"
+                    if storyatom_authors_pages(project_dir)
+                    else "frames_rendered"
+                )
+
+            if producer_keys:
+                persistence = get_pipeline_jobs_persistence(supabase_http_client)
+                get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
+                rows: dict[str, dict[str, Any] | None] = {}
+                if get_pipeline_job is not None:
+                    for producer_key in producer_keys:
+                        rows[producer_key] = await get_pipeline_job(
+                            project_id, producer_key
+                        )
+                blockers = [
+                    {
+                        "job_key": producer_key,
+                        "status": str((rows.get(producer_key) or {}).get("status") or "missing"),
+                    }
+                    for producer_key in producer_keys
+                    if rows.get(producer_key) is not None
+                    and str((rows.get(producer_key) or {}).get("status") or "")
+                    .strip()
+                    .lower()
+                    != "complete"
+                ]
+                facts = story_atom.gate_facts()
+                if blockers or not bool(facts.get(required_fact)):
+                    raise HTTPException(
+                        status_code=409,
+                        detail={
+                            "error": "approval_gate_producer_incomplete",
+                            "gate": normalized_for_prerequisite,
+                            "required_fact": required_fact,
+                            "producer_jobs": list(producer_keys),
+                            "blockers": blockers,
+                            "message": (
+                                "The previous generation step is still running or its "
+                                "current output is incomplete. Wait for it to finish, "
+                                "refresh the workspace, then approve this review step."
+                            ),
+                        },
+                    )
 
     async def authorize_media_spend_for_gate(stage: str, *, gate_name: str) -> None:
         await _authorize_paid_stage_spend(project_dir, stage, gate_name=gate_name)
@@ -2874,6 +2939,22 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         existing_approvals = state.get("approvals") or {}
         onboarding = load_json(PROJECT_DIR / "source_files" / "onboarding_config.json", {})
         direct_pipeline = uses_ensemble_engine(onboarding)
+        completed_script_is_current = False
+        if (
+            direct_pipeline
+            and references_gate
+            and existing_approvals.get("referencesApprovedAt")
+            and story_atom.ready
+            and bool(story_atom.gate_facts().get("beats_compiled"))
+        ):
+            completed_script_is_current = bool(
+                await _completed_queue_job_covers_dirty_state(
+                    project_id,
+                    "script_generation",
+                    target_phase=5,
+                    invalidations=load_pipeline_invalidations(project_dir),
+                )
+            )
         phase4_manifest_complete = _manifest_phase_complete(manifest, 4)
         if direct_pipeline and not phase4_manifest_complete:
             from pipeline.storyatom.graph_handle import open_story_atom_graph
@@ -2923,6 +3004,14 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             approvals = _apply_gate_approval(state, gate)
             next_gate = "script" if direct_pipeline else None
             await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=next_gate)
+            if completed_script_is_current:
+                # Replaying an already-recorded References approval must not
+                # restore Story Atom to the Stage-3 checkpoint and erase the
+                # frames/pages a later step already authored.  This is a true
+                # idempotent replay: the current graph fact is present, the
+                # completed row post-dates every relevant invalidation, and no
+                # queue mutation or provider spend is needed.
+                return await _workspace_snapshot_async(project_id)
             await _spawn_pipeline_phase_job(
                 "script_generation" if direct_pipeline else "frame_generation",
                 5,

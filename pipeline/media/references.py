@@ -40,6 +40,10 @@ CAST_VARIANTS = Path("cast") / "variants"
 _IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
 
 
+class MissingCastReferenceError(RuntimeError):
+    """A declared cast state has no local image available for conditioning."""
+
+
 def _split_owning_cid(stem: str) -> tuple[str, str]:
     """The most specific Story Atom node a cast reference filename names.
 
@@ -92,6 +96,7 @@ def frame_reference_paths(
     reference_ids: dict[str, Any],
     *,
     index: dict[str, dict[str, str]] | None = None,
+    strict_cast: bool = False,
 ) -> list[Path]:
     """Reference images for one shot, in the order the product sends them.
 
@@ -115,40 +120,50 @@ def frame_reference_paths(
     production = load_production_state(root)
     paths: list[Path] = []
     seen: set[str] = set()
+    missing_cast: list[str] = []
 
-    def _add(rel: str) -> None:
+    def _add(rel: str) -> bool:
         if not rel or rel in seen:
-            return
+            return bool(rel in seen)
         candidate = root / rel
         if candidate.is_file():
             seen.add(rel)
             paths.append(candidate)
+            return True
+        return False
 
     for entry in reference_ids.get("cast") or []:
         state_id = str(entry.get("state_id") or "").strip()
         cast_id = str(entry.get("cast_id") or "").strip()
         production_rel = artifact_rel(production, state_id, "image_artifact_id")
         record = cast_index.get(state_id) if state_id else None
-        if production_rel:
-            _add(production_rel)
+        if production_rel and _add(production_rel):
             continue
-        if record is not None and record.get("kind") == "cast_state":
-            _add(record["path"])
+        if (
+            record is not None
+            and record.get("kind") == "cast_state"
+            and _add(record["path"])
+        ):
             continue
         if cast_id.startswith(("xtr_", "crd_")):
             extra_rel = artifact_rel(production, cast_id, "image_artifact_id")
             extra_record = cast_index.get(cast_id)
-            if extra_rel:
-                _add(extra_rel)
+            if extra_rel and _add(extra_rel):
                 continue
-            if extra_record is not None:
-                _add(extra_record["path"])
+            if extra_record is not None and _add(extra_record["path"]):
                 continue
+        missing_cast.append(state_id or cast_id or "(unnamed cast)")
         LOGGER.info(
             "frame_reference_state_unrendered cast=%s age=%s state=%s",
             entry.get("cast_id"),
             entry.get("age_id"),
             state_id or "(none named)",
+        )
+
+    if strict_cast and missing_cast:
+        raise MissingCastReferenceError(
+            "declared cast references are unavailable locally: "
+            + ", ".join(dict.fromkeys(missing_cast))
         )
 
     for cid in [
@@ -165,6 +180,7 @@ def frame_reference_paths(
 __all__ = [
     "CAST_COMPOSITES",
     "CAST_VARIANTS",
+    "MissingCastReferenceError",
     "cast_reference_index",
     "frame_reference_paths",
 ]

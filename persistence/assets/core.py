@@ -2301,6 +2301,25 @@ class Assets(Economy):
                 kinds = list(self._SCAFFOLD_ASSET_KINDS)
             else:
                 kinds = None
+            # Explicit media-kind hydration is a worker input request, not a
+            # web scaffold refresh.  The old condition keyed on
+            # ``asset_kinds is not None`` and consequently filtered
+            # cast/location/prop rows through ``is_scaffold_hydrate_path``.
+            # Those paths all look non-scaffold by design, so the media CLI's
+            # targeted hydrate downloaded zero references and comic pages
+            # rendered from prose alone.  Keep scratch suppression only when
+            # every requested kind belongs to the scaffold family.
+            requested_kind_set = {
+                str(kind or "").strip() for kind in (kinds or []) if str(kind or "").strip()
+            }
+            narrow_scaffold_paths = bool(
+                scaffold_only
+                or (
+                    asset_kinds is not None
+                    and requested_kind_set
+                    and requested_kind_set.issubset(set(self._SCAFFOLD_ASSET_KINDS))
+                )
+            )
             assets = await self.list_project_assets(project_id, asset_kinds=kinds)
             story_atom_ready = _local_story_atom_ready(project_dir) or any(
                 _is_story_atom_graph_asset_path(asset.get("logical_path") or "")
@@ -2323,20 +2342,17 @@ class Assets(Economy):
                     continue
                 if story_atom_ready and rel in _LEGACY_NARRATIVE_GRAPH_PATHS:
                     continue
-                # Every narrowed (web-side) hydrate, whether it narrowed by
+                # Every narrowed web-scaffold hydrate, whether selected by
                 # `scaffold_only` or by an explicit `asset_kinds` list — the
-                # gateway's replica pull passes the latter, so keying this on
-                # `scaffold_only` alone left the slower of the two paths
-                # downloading all 2,161 scratch files anyway.
+                # gateway's replica pull passes the latter. Explicit media
+                # kinds are excluded because those calls restore provider
+                # inputs such as cast plates.
                 #
                 # The worker's full hydrate (`scaffold_only=False` and no
                 # `asset_kinds`) still takes everything: it is what rebuilds
                 # the per-agent usage rollup that turns provider spend into
                 # credits, and that genuinely reads `agents/*/main.usage.json`.
-                if (
-                    (scaffold_only or asset_kinds is not None)
-                    and not is_scaffold_hydrate_path(rel)
-                ):
+                if narrow_scaffold_paths and not is_scaffold_hydrate_path(rel):
                     skipped_scratch += 1
                     continue
                 # Versioned artifacts (graph/cast_bible/versions/*.json,
