@@ -146,7 +146,7 @@ def _render_command(args: argparse.Namespace, render: str) -> list[str]:
     # Every media operation executes directly from Story Atom plus Morpheus
     # production state.
     if render in {"references", "frames", "clips", "pages", "export", "restyle"}:
-        return [
+        command = [
             sys.executable,
             "-m",
             "pipeline.media.cli",
@@ -155,6 +155,10 @@ def _render_command(args: argparse.Namespace, render: str) -> list[str]:
             "--render",
             render,
         ]
+        force_phase6 = str(os.getenv("MORPHEUSWIRE_FORCE_PHASE6_REGEN") or "").strip().lower()
+        if render in {"clips", "pages"} and force_phase6 in {"1", "true", "yes", "on"}:
+            command.append("--force")
+        return command
     raise ValueError(f"unsupported native media operation: {render}")
 
 
