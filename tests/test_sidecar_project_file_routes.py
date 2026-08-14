@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -71,11 +72,15 @@ def test_project_thumbnail_route_uses_local_thumbnail_target(tmp_path: Path) -> 
     (tmp_path / "frames").mkdir()
     (tmp_path / "frames" / "f_001.png").write_bytes(b"png")
     thumbnail_calls: list[tuple[Path, str, dict[str, Any]]] = []
+    request_thread_ids: list[int] = []
+    render_thread_ids: list[int] = []
 
     async def ensure_default_project_dir() -> Path:
+        request_thread_ids.append(threading.get_ident())
         return tmp_path
 
     def thumbnail_response(project_dir: Path, rel_path: str, **kwargs: Any) -> JSONResponse:
+        render_thread_ids.append(threading.get_ident())
         thumbnail_calls.append((project_dir, rel_path, kwargs))
         return JSONResponse({"thumbnail": True})
 
@@ -106,6 +111,8 @@ def test_project_thumbnail_route_uses_local_thumbnail_target(tmp_path: Path) -> 
             {"width": 320, "height": 180, "fit": "contain", "fmt": "jpeg", "quality": 72},
         )
     ]
+    assert request_thread_ids and render_thread_ids
+    assert render_thread_ids[0] != request_thread_ids[0]
 
 
 def test_project_thumbnail_route_mirrors_remote_asset(tmp_path: Path) -> None:

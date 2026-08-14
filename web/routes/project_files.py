@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,6 +25,21 @@ class ProjectFileRouteDependencies:
 
 def create_project_file_router(deps: ProjectFileRouteDependencies) -> APIRouter:
     router = APIRouter()
+    # Pillow decode/resize/WebP encode is synchronous CPU work. Calling it
+    # inline from an async route blocked the entire web event loop when a cold
+    # workspace requested dozens of thumbnails at once (live: successful
+    # cold renders averaged 16s while unrelated requests queued behind them).
+    # Keep a small per-process work pool and run the blocking portion in
+    # threads. The browser can queue more requests, but only this many source
+    # downloads/renders contend for CPU and memory at once.
+    try:
+        thumbnail_concurrency = max(
+            1,
+            min(8, int(os.getenv("THUMBNAIL_RENDER_CONCURRENCY", "4"))),
+        )
+    except (TypeError, ValueError):
+        thumbnail_concurrency = 4
+    thumbnail_work_slots = asyncio.Semaphore(thumbnail_concurrency)
 
     async def thumbnail_for_project(
         project_dir: Path,
@@ -34,33 +51,35 @@ def create_project_file_router(deps: ProjectFileRouteDependencies) -> APIRouter:
         fmt: str,
         quality: int | None,
     ) -> Any:
-        normalized = Path(requested_path).as_posix().lstrip("./")
-        local_target = (project_dir / normalized).resolve()
-        target = local_target
-        persistence = deps.get_assets_persistence(deps.get_http_client())
-        if (
-            not target.exists()
-            and persistence is not None
-            and deps.should_persist_rel_path(normalized)
-        ):
-            try:
-                target = await persistence.mirror_remote_asset_to_cache(project_dir, normalized)
-            except FileNotFoundError:
-                pass
-        thumbnail_root = (
-            project_dir
-            if target == local_target
-            else project_dir / ".cache" / "supabase_mirror"
-        )
-        return deps.thumbnail_response(
-            thumbnail_root,
-            normalized,
-            width=width,
-            height=height,
-            fit=fit,
-            fmt=fmt,
-            quality=quality,
-        )
+        async with thumbnail_work_slots:
+            normalized = Path(requested_path).as_posix().lstrip("./")
+            local_target = (project_dir / normalized).resolve()
+            target = local_target
+            persistence = deps.get_assets_persistence(deps.get_http_client())
+            if (
+                not target.exists()
+                and persistence is not None
+                and deps.should_persist_rel_path(normalized)
+            ):
+                try:
+                    target = await persistence.mirror_remote_asset_to_cache(project_dir, normalized)
+                except FileNotFoundError:
+                    pass
+            thumbnail_root = (
+                project_dir
+                if target == local_target
+                else project_dir / ".cache" / "supabase_mirror"
+            )
+            return await asyncio.to_thread(
+                deps.thumbnail_response,
+                thumbnail_root,
+                normalized,
+                width=width,
+                height=height,
+                fit=fit,
+                fmt=fmt,
+                quality=quality,
+            )
 
     @router.get("/api/project/file/{requested_path:path}")
     async def get_project_file(requested_path: str) -> Any:
