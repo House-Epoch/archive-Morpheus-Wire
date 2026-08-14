@@ -281,6 +281,7 @@ class EnsembleMediaRuntime:
         self._reference_generate_limit = 6
         self._reference_lane_semaphores: dict[str, asyncio.Semaphore] = {}
         self._page_generate_semaphore: asyncio.Semaphore | None = None
+        self._frame_generate_semaphore: asyncio.Semaphore | None = None
         self._page_publish_lock: asyncio.Lock | None = None
         # (kind, target_id) pairs this run has already re-rendered. Subtracted
         # by _merge_disk_dirty so a mid-render checkpoint cannot resurrect a
@@ -397,6 +398,44 @@ class EnsembleMediaRuntime:
                 max(1, min(configured, 16))
             )
         return self._page_generate_semaphore
+
+    _FRAME_GENERATE_LIMIT = 6
+
+    def _frame_semaphore(self) -> asyncio.Semaphore:
+        """Bound concurrent frame provider calls.
+
+        The frame lane was the only media lane with no bound at all. References
+        (``_reference_semaphore``), pages (``_page_semaphore``) and restyle all
+        gate their fan-out; ``_render_storyatom_frames`` handed a whole reuse
+        wave straight to ``asyncio.gather``.
+
+        A wave is only small when ``blocking_agent`` (Story Atom wave 7) marked
+        shots as sharing ≥75% of the picture -- those chain sequentially off the
+        previous still. When it marks nothing, *every* frame is independent and
+        the entire film becomes one wave: The Orchids Gambit has 54 frames, none
+        carrying ``position.reuse``, so the lane opened 54 simultaneous calls,
+        each with its own handler from ``handler_factory``. That is the exact
+        shape ``_page_semaphore`` already exists to prevent -- a rate-limit
+        refusal rather than a fast render, and with nothing drawn the whole job
+        looks like a silent stall.
+
+        Six matches the reference lane's default, which is the closest
+        comparable: many independent image calls against the same provider.
+        """
+        if self._frame_generate_semaphore is None:
+            try:
+                configured = int(
+                    os.getenv(
+                        "MORPHEUSWIRE_FRAME_CONCURRENCY",
+                        str(self._FRAME_GENERATE_LIMIT),
+                    )
+                )
+            except ValueError:
+                configured = self._FRAME_GENERATE_LIMIT
+            self._frame_generate_semaphore = asyncio.Semaphore(
+                max(1, min(configured, 12))
+            )
+        return self._frame_generate_semaphore
 
     def _page_publish_gate(self) -> asyncio.Lock:
         """Serialize the per-page graph publish.
@@ -4525,17 +4564,22 @@ class EnsembleMediaRuntime:
                 for path in self._frame_reference_images(graph, frame)
             ]
             handler = self._handler("frame")
-            async with handler:
-                output = await handler.generate(
-                    FrameInput(
-                        frame_id=frame.frame_id,
-                        prompt=prompt,
-                        prompt_sheet_nodes_text=packet,
-                        reference_images=ref_paths,
-                        output_dir=self.project_dir,
-                        reference_mode="frame",
+            # Bound the fan-out. A reuse wave is one shot wide only when
+            # blocking_agent chained it; an unchained film arrives as a single
+            # wave of every frame, and without this the lane opened one
+            # provider call per frame simultaneously. See _frame_semaphore.
+            async with self._frame_semaphore():
+                async with handler:
+                    output = await handler.generate(
+                        FrameInput(
+                            frame_id=frame.frame_id,
+                            prompt=prompt,
+                            prompt_sheet_nodes_text=packet,
+                            reference_images=ref_paths,
+                            output_dir=self.project_dir,
+                            reference_mode="frame",
+                        )
                     )
-                )
             if not output.image_path:
                 raise MediaRuntimeError(
                     f"frame {frame.frame_id} image provider returned no image"
