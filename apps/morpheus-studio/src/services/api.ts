@@ -577,6 +577,49 @@ function transformCacheSuffix(transform?: MediaTransformOptions): string {
   return parts.length ? `::${parts.join('-')}` : '';
 }
 
+/**
+ * Route UI-sized project images through the gateway thumbnail service.
+ *
+ * Supabase Image Transformation is an optional product capability. When it is
+ * unavailable, its SDK-compatible signer falls back to the original object,
+ * which can turn a 200px tile into a multi-megabyte PNG download. The project
+ * gateway already has a Pillow-backed, immutable-cache thumbnail endpoint, so
+ * use that endpoint for every explicit UI transform and reserve signed object
+ * URLs for originals and video.
+ */
+export function projectThumbnailProxyUrl(
+  url: string | null | undefined,
+  transform?: MediaTransformOptions,
+): string | undefined {
+  if (!url || !transform) {
+    return undefined;
+  }
+  try {
+    const parsed = new URL(url, urlBase());
+    const routeMatch = parsed.pathname.match(
+      /^(?:\/runtime\/[^/]+)?\/api\/projects\/[^/]+\/(?:file|thumbnail)\/(.+)$/,
+    );
+    const relativePath = routeMatch?.[1] || '';
+    if (!relativePath || !/\.(?:png|jpe?g|webp|gif|bmp)$/i.test(relativePath)) {
+      return undefined;
+    }
+
+    parsed.pathname = parsed.pathname.replace(/\/(?:file|thumbnail)\//, '/thumbnail/');
+    if (transform.width) parsed.searchParams.set('w', String(Math.round(transform.width)));
+    if (transform.height) parsed.searchParams.set('h', String(Math.round(transform.height)));
+    if (transform.resize) {
+      // The gateway calls this parameter `fit`; `fill` is equivalent to its
+      // cover mode and is kept here for compatibility with the public type.
+      parsed.searchParams.set('fit', transform.resize === 'fill' ? 'cover' : transform.resize);
+    }
+    if (transform.format) parsed.searchParams.set('format', transform.format);
+    if (transform.quality) parsed.searchParams.set('q', String(Math.round(transform.quality)));
+    return withAccessTokenQuery(parsed.toString());
+  } catch {
+    return undefined;
+  }
+}
+
 interface MediaBatchEntry {
   cacheKey: string;
   fallback: string;
@@ -711,6 +754,10 @@ async function resolveProjectMediaUrl(
   if (/^(?:data:|blob:)/i.test(normalized)) {
     return normalized;
   }
+  const thumbnailProxyUrl = projectThumbnailProxyUrl(normalized, transform);
+  if (thumbnailProxyUrl) {
+    return thumbnailProxyUrl;
+  }
   const parsed = parseProjectMediaSource(normalized);
   if (!parsed || (!apiAccessToken && !apiShareToken) || !parsed.filename) {
     return fallback;
@@ -744,8 +791,10 @@ async function resolveProjectMediaUrl(
 // guessing. THUMBNAIL=cast strip / frame strip / left-rail card; PREVIEW=
 // detail panel preview; FULL=hero / fullscreen.
 //
-// CONCURRENCY_ROADMAP B2 — sized per surface so the Supabase Smart CDN
-// caches the right variant for the place it'll actually be drawn.
+// CONCURRENCY_ROADMAP B2 — sized per surface so the gateway thumbnail cache
+// stores the right variant for the place it'll actually be drawn. A CDN can
+// cache these immutable responses in front of the gateway without changing
+// the URL contract.
 // 16:9 for timeline frames (matches Replicate's default landscape
 // output, no letterbox crop). Square for cast/location/prop cards
 // (the existing card grid). 960px wide is roughly 2x the largest
