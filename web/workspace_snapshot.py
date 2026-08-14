@@ -350,7 +350,15 @@ def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, An
         now = time.monotonic()
         cache_key = None
 
-    snapshot = _build_workspace_snapshot_uncached(project_id, project_dir)
+    # Every focused builder below reads the same Story Atom package through a
+    # different projection. Mature packages are large enough that repeatedly
+    # decoding them can exceed the UI's 75s open timeout. Scope the decoded
+    # graph to this one snapshot; filesystem signatures still govern the
+    # outer snapshot cache and the next request sees any changed checkpoint.
+    from pipeline.storyatom.v15_graph import story_atom_graph_read_scope
+
+    with story_atom_graph_read_scope():
+        snapshot = _build_workspace_snapshot_uncached(project_id, project_dir)
 
     if cache_key is not None:
         try:
