@@ -346,6 +346,13 @@ class StoryAtomGraph:
         if "frame" in want:
             for row in self.nodes("frame_"):
                 units.append(self._picture_from_row(row, kind="frame"))
+            # SA v1.5 film/short-film authors events (`evt_`), not `frame_`
+            # cids. Live Orchids Gambit (2026-08-14) packaged 54 `evt_` and
+            # zero `frame_`, so run_image_generation planned nothing and
+            # Replicate never received a frame call.
+            if not units:
+                for row in self.nodes("evt_"):
+                    units.append(self._picture_from_row(row, kind="frame"))
         if "panel" in want:
             for row in self.nodes("panel_"):
                 units.append(self._picture_from_row(row, kind="panel"))
