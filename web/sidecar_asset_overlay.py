@@ -353,7 +353,23 @@ async def overlay_asset_index_onto_local_graph(
     project_dir = projects_root / project_id
     from web.workspace_sockets import storyatom_sandbox_dir
 
-    story_atom_project = storyatom_sandbox_dir(project_dir) is not None
+    story_atom_sandbox = storyatom_sandbox_dir(project_dir)
+    story_atom_project = story_atom_sandbox is not None
+    story_atom_graph: dict[str, Any] | None = None
+    if story_atom_sandbox is not None:
+        try:
+            from pipeline.storyatom.v15_graph import load_project_graph
+
+            # The asset index can contain hundreds of media rows. Resolving each
+            # one used to decode the same authored graph again, synchronously,
+            # which starved the sidecar event loop until the gateway returned
+            # 504. One refresh has one immutable graph view; share it across the
+            # complete overlay pass.
+            story_atom_graph = load_project_graph(story_atom_sandbox)
+        except Exception:  # noqa: BLE001 - row resolution retains lazy fallback
+            logging.getLogger("AssetIndexOverlay").warning(
+                "Story Atom graph preload failed for %s", project_id, exc_info=True
+            )
     production = (
         load_production_state(project_dir)
         if story_atom_project
@@ -436,6 +452,7 @@ async def overlay_asset_index_onto_local_graph(
             production,
             asset_kind=asset_kind,
             logical_path=logical_norm,
+            story_atom_graph=story_atom_graph,
         )
         if not cids:
             production_decisions.append(f"skip_no_storyatom_cid:{logical_norm}")

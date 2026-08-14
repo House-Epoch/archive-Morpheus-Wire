@@ -231,6 +231,53 @@ async def test_story_atom_overlay_maps_storage_only_legacy_names_to_native_cids(
 
 
 @pytest.mark.asyncio
+async def test_story_atom_overlay_loads_authored_graph_once_for_all_asset_rows(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project_id = "project_sa_single_graph_read"
+    project_dir = tmp_path / project_id
+    native_cids = ["frame_scene_0001_0001", "frame_scene_0001_0002"]
+    _write_story_atom(
+        project_dir,
+        [
+            {"cid": cid, "fields": {"composition": f"shot {index}"}}
+            for index, cid in enumerate(native_cids, start=1)
+        ],
+    )
+    rows = [
+        {
+            "asset_kind": "frame_image",
+            "logical_path": f"frames/composed/frame_beat_01_{cid}_gen.png",
+            "storage_bucket": "project-assets",
+            "storage_object_path": f"{project_id}/frames/composed/{cid}.png",
+        }
+        for cid in native_cids
+    ]
+    from pipeline.storyatom import v15_graph
+
+    original_load = v15_graph.load_project_graph
+    graph_reads = 0
+
+    def counted_load(sandbox: Path | None) -> dict[str, Any] | None:
+        nonlocal graph_reads
+        graph_reads += 1
+        return original_load(sandbox)
+
+    monkeypatch.setattr(v15_graph, "load_project_graph", counted_load)
+
+    await overlay_asset_index_onto_local_graph(
+        project_id,
+        FakeAssetPersistence(rows),
+        tmp_path,
+    )
+
+    assert graph_reads == 1
+    production = load_production_state(project_dir)
+    assert set(native_cids) <= set(production["artifacts"])
+
+
+@pytest.mark.asyncio
 async def test_story_atom_overlay_recovers_comic_pages_for_pending_spend(
     tmp_path: Path,
 ) -> None:
