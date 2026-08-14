@@ -116,6 +116,16 @@ class StoryAtomGraph:
     production: dict[str, Any]
     media_style: str = ""
     media_style_prefix: str = ""
+    _nodes_by_prefix_cache: dict[str, tuple[dict[str, Any], ...]] = field(
+        default_factory=dict,
+        init=False,
+        repr=False,
+    )
+    _pictures_by_kind_cache: dict[str, tuple[PictureUnit, ...]] = field(
+        default_factory=dict,
+        init=False,
+        repr=False,
+    )
 
     # ── construction ────────────────────────────────────────────────────
 
@@ -164,7 +174,19 @@ class StoryAtomGraph:
         }
 
     def nodes(self, prefix: str) -> list[dict[str, Any]]:
-        return _nodes_by_prefix(self.graph, prefix)
+        normalized = str(prefix or "")
+        cached = self._nodes_by_prefix_cache.get(normalized)
+        if cached is None:
+            # Flattening is not a filter alone: it recursively compares raw
+            # and rehydrated field bags for every matching node. Pictures call
+            # nodes() for image/video/sound/dialogue lookups, so recomputing it
+            # per panel made a mature comic workspace quadratic and kept the
+            # gateway CPU-bound beyond its 75s client deadline.
+            cached = tuple(_nodes_by_prefix(self.graph, normalized))
+            self._nodes_by_prefix_cache[normalized] = cached
+        # Callers sort the returned rows for presentation. Keep cache order
+        # private while reusing the already-flattened row dictionaries.
+        return list(cached)
 
     def _store_has_prefix(self, prefix: str) -> bool:
         if self.sandbox_dir is None:
@@ -356,18 +378,9 @@ class StoryAtomGraph:
         want = {str(k).strip().lower() for k in (kinds or ("frame", "panel")) if str(k).strip()}
         units: list[PictureUnit] = []
         if "frame" in want:
-            for row in self.nodes("frame_"):
-                units.append(self._picture_from_row(row, kind="frame"))
-            # SA v1.5 film/short-film authors events (`evt_`), not `frame_`
-            # cids. Live Orchids Gambit (2026-08-14) packaged 54 `evt_` and
-            # zero `frame_`, so run_image_generation planned nothing and
-            # Replicate never received a frame call.
-            if not units:
-                for row in self.nodes("evt_"):
-                    units.append(self._picture_from_row(row, kind="frame"))
+            units.extend(self._pictures_for_kind("frame"))
         if "panel" in want:
-            for row in self.nodes("panel_"):
-                units.append(self._picture_from_row(row, kind="panel"))
+            units.extend(self._pictures_for_kind("panel"))
         units.sort(
             key=lambda u: (
                 u.delivery_order is None,
@@ -376,6 +389,22 @@ class StoryAtomGraph:
             )
         )
         return units
+
+    def _pictures_for_kind(self, kind: str) -> tuple[PictureUnit, ...]:
+        cached = self._pictures_by_kind_cache.get(kind)
+        if cached is not None:
+            return cached
+        prefix = "frame_" if kind == "frame" else "panel_"
+        rows = self.nodes(prefix)
+        # SA v1.5 film/short-film authors events (`evt_`), not `frame_`
+        # cids. Live Orchids Gambit (2026-08-14) packaged 54 `evt_` and zero
+        # `frame_`, so run_image_generation planned nothing and Replicate
+        # never received a frame call.
+        if kind == "frame" and not rows:
+            rows = self.nodes("evt_")
+        built = tuple(self._picture_from_row(row, kind=kind) for row in rows)
+        self._pictures_by_kind_cache[kind] = built
+        return built
 
     def frames(self) -> list[PictureUnit]:
         return self.pictures(kinds=("frame",))

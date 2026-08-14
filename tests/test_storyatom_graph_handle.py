@@ -30,6 +30,49 @@ def _write_sa_sandbox(project_dir: Path, nodes: list[dict]) -> Path:
     return sandbox
 
 
+def test_handle_caches_flattened_prefixes_and_picture_units(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    from collections import Counter
+
+    from pipeline.storyatom import graph_handle
+
+    calls: Counter[str] = Counter()
+    original = graph_handle._nodes_by_prefix
+
+    def tracking_nodes(graph: dict, prefix: str):
+        calls[prefix] += 1
+        return original(graph, prefix)
+
+    monkeypatch.setattr(graph_handle, "_nodes_by_prefix", tracking_nodes)
+    graph = {
+        "nodes": [
+            {"cid": "panel_1", "fields": {"dialogue": ["dlg_1"]}},
+            {"cid": "image_panel_1", "fields": {"prompt": "draw it"}},
+            {"cid": "dlg_1", "fields": {"panel_id": "panel_1", "line": "Hello"}},
+        ]
+    }
+    handle = graph_handle.StoryAtomGraph(
+        project_dir=tmp_path,
+        sandbox_dir=None,
+        graph=graph,
+        production={"artifacts": {}},
+    )
+
+    first = handle.panels()
+    second = handle.panels()
+
+    assert [panel.cid for panel in first] == ["panel_1"]
+    assert first == second
+    assert calls["panel_"] == 1
+    assert calls["image_"] == 1
+    assert calls["video_"] == 1
+    assert calls["sound_"] == 1
+    assert calls["dlg_"] == 1
+    assert calls["dlgx_"] == 1
+
+
 def test_open_graph_and_script_from_scenes_and_movements(tmp_path: Path) -> None:
     project = tmp_path / "proj"
     project.mkdir()
