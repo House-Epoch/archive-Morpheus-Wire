@@ -127,6 +127,49 @@ def test_outline_movements_do_not_impersonate_comic_layout_authoring(
     assert derive_storyatom_status(project) == ("skeleton_review", 20)
 
 
+def test_short_story_outline_stays_at_skeleton_until_prior_gates(
+    tmp_path: Path,
+) -> None:
+    """atom_outline writes scenes + chr_ chrono. That is not Script Review.
+
+    Live: The Orchids Gambit (2026-08-14) finished outline, workspace said
+    script_review, Approve sent gate=script, sidecar 409d
+    approval_gate_out_of_sequence.
+    """
+    project = _project(
+        tmp_path,
+        [
+            {"cid": "scene_0001", "fields": {"title": "The pavilion"}},
+            {"cid": "chr_0001", "fields": {"text": "Mei watches Lin tend orchids."}},
+            {"cid": "cast_mei", "fields": {"name": "Mei"}},
+        ],
+        scope="short_story",
+    )
+
+    facts = open_story_atom_graph(project).gate_facts()
+    assert facts["has_story"] is True
+    assert facts["stage3_authored"] is True
+    assert derive_storyatom_status(project) == ("skeleton_review", 20)
+    assert derive_storyatom_status(
+        project, {"skeletonApprovedAt": "one"}
+    ) == ("entity_review", 42)
+    assert derive_storyatom_status(
+        project,
+        {
+            "skeletonApprovedAt": "one",
+            "preAssetsApprovedAt": "two",
+        },
+    ) == ("generating_references", 50)
+    assert derive_storyatom_status(
+        project,
+        {
+            "skeletonApprovedAt": "one",
+            "preAssetsApprovedAt": "two",
+            "referencesApprovedAt": "three",
+        },
+    ) == ("script_review", 66)
+
+
 def test_trailer_stage3_requires_authored_cuts_not_outline_scenes(
     tmp_path: Path,
 ) -> None:

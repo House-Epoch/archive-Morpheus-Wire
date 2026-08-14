@@ -119,7 +119,13 @@ def derive_storyatom_status(
         status = "timeline_review"
     elif _approved(approvals, "script"):
         status = "generating_frames"
-    elif facts["stage3_authored"]:
+    # Stage 3 can already look authored after atom_outline. Short-film /
+    # short_story outline waves write scenes plus chr_ chrono bullets, and
+    # stage3_authored treats that pair as script-ready. Without this guard
+    # the workspace jumps to Script Review before Outline / Entity /
+    # References were approved, Studio sends gate=script, and the sidecar
+    # 409s approval_gate_out_of_sequence (The Orchids Gambit, 2026-08-14).
+    elif facts["stage3_authored"] and _approved(approvals, "references"):
         status = "script_review"
     elif _approved(approvals, "references"):
         status = "generating_script"
