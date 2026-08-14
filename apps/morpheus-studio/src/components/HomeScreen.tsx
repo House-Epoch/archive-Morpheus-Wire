@@ -30,6 +30,10 @@ import {
   type ProjectDeleteOutcome,
 } from '../lib/projectDeleteQueue';
 import { useOverlayLock } from '../hooks/useOverlayLock';
+import {
+  clearRecoveredProjectDirectoryError,
+  PROJECT_DIRECTORY_LOAD_ERROR,
+} from '../lib/projectDirectoryRecovery';
 
 const HOME_SPLASH_MIN_DURATION_MS = 3500;
 const HOME_SPLASH_SESSION_KEY = 'morpheus-home-splash-seen';
@@ -473,15 +477,23 @@ export function HomeScreen() {
             limit: RECENT_PROJECT_LIMIT + 2,
             offset: 0,
             sort: 'last_opened',
+          }).catch((error) => {
+            // Recents are an enhancement, not a reason to take down the
+            // authoritative project directory. Keep the prior recents when
+            // this optional ordering request has a transient failure.
+            console.warn('Failed to refresh recent Morpheus projects:', error);
+            return null;
           }),
         ]);
         if (!cancelled) {
           setDisplayProjects(withoutPendingDeletes(page.items));
           setProjectListTotal(page.total);
-          const recents = withoutPendingDeletes(recentPage.items).filter(
-            (project) => project.lastOpenedAt,
-          );
-          setRecentOpenedProjects(recents);
+          const recents = recentPage
+            ? withoutPendingDeletes(recentPage.items).filter((project) => project.lastOpenedAt)
+            : null;
+          if (recents) {
+            setRecentOpenedProjects(recents);
+          }
           // Take the headline card from the server's ordering too, not from
           // localStorage. `last_opened_at` is stamped by the select route
           // (mark_opened=True) on EVERY open, however the project was reached;
@@ -491,9 +503,14 @@ export function HomeScreen() {
           // boot — and the two disagreed, which is how the header ended up
           // announcing a project the user had not touched in hours while they
           // had been working in another one all along.
-          if (recents.length > 0) {
+          if (recents && recents.length > 0) {
             setLastOpenedProjectId(recents[0].id);
           }
+          // A failed initial request used to leave this banner stuck forever,
+          // even though the 20-second background poll had recovered and was
+          // returning 200s. Clear only this transport error; do not erase an
+          // unrelated create/upload/delete error.
+          setActionError(clearRecoveredProjectDirectoryError);
           setIsInitialProjectListLoading(false);
           setIsProjectPageLoading(false);
         }
@@ -501,13 +518,15 @@ export function HomeScreen() {
         console.error('Failed to load Morpheus projects:', error);
         if (!cancelled) {
           if (surfaceErrors) {
-            setActionError('Could not load your projects. Refresh to try again.');
+            setActionError(PROJECT_DIRECTORY_LOAD_ERROR);
           }
-          setDisplayProjects(
-            bridgeService.isAvailable() ? [] : withoutPendingDeletes(projectsRef.current),
-          );
-          setProjectListTotal(bridgeService.isAvailable() ? 0 : projectsRef.current.length);
-          setRecentOpenedProjects([]);
+          // Project summaries are already stored in the quota-safe persisted
+          // Zustand slice with credential-bearing cover tokens stripped. Use
+          // that local browser copy as stale data instead of blanking the
+          // directory during a transient gateway failure.
+          const cachedProjects = withoutPendingDeletes(projectsRef.current);
+          setDisplayProjects(cachedProjects);
+          setProjectListTotal(cachedProjects.length);
           setIsInitialProjectListLoading(false);
           setIsProjectPageLoading(false);
         }
