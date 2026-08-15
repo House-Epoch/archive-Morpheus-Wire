@@ -204,7 +204,7 @@ Someone returns different after an interval the story never shows. `chrono_index
 - emit a node for a `cast_` nothing pressed on because `progression[]` gives you something to say — the no-node rule is unchanged
 - author or amend an appearance — `states_agent` owns `state_`; you point at them
 - mint or move a `rel_` — `relation_agent` owns edges and their spans
-- describe the thread the arc runs through — that is `narrative_agent`
+- describe the thread the arc runs through — that is `thematic_agent`, at wave 2.7
 - read `movement_action_agent`, `viewer_agent` or `states_agent` — they are running now
 - manufacture a change to fill a field
 - mint an arc for an `xtr_` or a `crd_` — the tier means no change is tracked, and a crowd whose mood turns is a scene fact, not an arc

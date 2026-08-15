@@ -253,7 +253,7 @@ Two cheap second angles, if you want them. Compare your entries per row across t
 - mint a person to hold a line — cast_agent owns existence, and `speaker_gap` is how you say someone is missing
 - mint a `dlg_` for a wordless reply — a shrug that answers a question is not a saying, and movement_action_agent records it at wave 3.5
 - describe the relationship between speaker and addressee — relation_agent does that at wave 3, citing your ids
-- read a line for what it means or for how much the piece rests on it — thematic_agent hangs themes on your ids and narrative_agent weighs them, both at wave 3
+- read a line for what it means or for how much the piece rests on it — thematic_agent hangs themes on your ids and weighs what the piece rests on, both at wave 3
 - place a line in an event or a scene — chrono_agent claims it at wave 3
 - segment the source, or declare where a scene begins — scene_agent does that at wave 4
 - mint `dlgx_` ids — `dlgx_agent` authors dialogue at wave 3.2, and it does not touch your nodes any more than you touch its namespace

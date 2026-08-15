@@ -46,7 +46,7 @@ It needs the whole of wave 3 and none of wave 3.5.
 
 A line cannot be written by someone who does not know who these people are to each
 other. `relation_agent` says how they stand, `faction_agent` says what belonging does to
-a person, `narrative_agent` says what the scene turns on and what is pushing against
+a person, `thematic_agent` says what the scene turns on and what is pushing against
 what, `chrono_agent` says what is happening in this stretch, and `dialogue_agent` at 2.5
 supplies several hundred worked examples of how this source's people actually talk.
 That is the entire brief for writing a line, and it is complete at the end of wave 3 and
@@ -585,4 +585,4 @@ See [[Context Assembly v1.5#7 · Coordinates]].
 
 ## Related
 
-[[Pipeline v1.5]] · [[Context Assembly v1.5]] · [[Canon and Naming v1.5]] · [[dialogue_agent]] · [[cast_agent]] · [[relation_agent]] · [[narrative_agent]] · [[chrono_agent]] · [[beat_agent]] · [[frame_agent]] · [[Creative Freedom]] · [[Scope]]
+[[Pipeline v1.5]] · [[Context Assembly v1.5]] · [[Canon and Naming v1.5]] · [[dialogue_agent]] · [[cast_agent]] · [[relation_agent]] · [[thematic_agent]] · [[chrono_agent]] · [[beat_agent]] · [[frame_agent]] · [[Creative Freedom]] · [[Scope]]

@@ -157,7 +157,7 @@ Two arcs built independently can describe the same moment incompatibly. That is 
 - ❌ author events not in `chrono_index`
 - ❌ author or amend states — [[states_agent]] owns `state_`; this agent points at them
 - ❌ mint or move a `rel_` — [[relation_agent]] owns edges and their spans
-- ❌ describe the thread the arc runs through — [[narrative_agent]]
+- ❌ describe the thread the arc runs through — [[thematic_agent]], at 2.7
 - ❌ read [[movement_action_agent]] or [[viewer_agent]] — they are running now
 - ❌ manufacture a change to fill a field
 - ❌ subdivide, re-cut or renumber `chr_` — a phase is a span over the index, not a grain for it
@@ -177,4 +177,4 @@ Two arcs built independently can describe the same moment incompatibly. That is 
 
 ## Related
 
-[[Pipeline v1.5]] · [[Context Assembly v1.5]] · [[relation_agent]] · [[cast_agent]] · [[states_agent]] · [[faction_agent]] · [[chrono_agent]] · [[viewer_agent]] · [[movement_action_agent]] · [[assistant_agent]] · [[narrative_agent]] · [[Appearance States]]
+[[Pipeline v1.5]] · [[Context Assembly v1.5]] · [[relation_agent]] · [[cast_agent]] · [[states_agent]] · [[faction_agent]] · [[chrono_agent]] · [[viewer_agent]] · [[movement_action_agent]] · [[assistant_agent]] · [[thematic_agent]] · [[Appearance States]]

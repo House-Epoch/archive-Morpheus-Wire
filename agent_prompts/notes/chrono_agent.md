@@ -307,7 +307,7 @@ The case for going cheap here is real and worth keeping on the page. High volume
 
 ## What runs beside it
 
-[[narrative_agent]] runs at **wave 3, in parallel with this agent** — not after it, so the story layer produces its **own** reading of the shape rather than weighting what chrono already listed. It cites coordinate ranges rather than `chr_` ids, because `chr_` ids do not exist yet when it runs, and the two artifacts are joined at wave 3.5 **by coordinates**. What is gained is two independent readings of one text; where they agree, the agreement is evidence rather than an inheritance. What is lost is the guarantee that no thread references an event chrono missed — covered by [[assistant_agent]]'s **gate report**, for which an event ranged by a `nar_` thread and absent here is exactly the reportable case. `contradiction_agent` was the wave that used to do this and it is retired, so the check is now produced **on demand** rather than at 3.5 on a schedule — a run nobody gates never performs it, which is the honest cost of the trade rather than a gap in it.
+[[thematic_agent]] runs at **wave 2.7, before this agent** — and that is a reversal of what this note used to say. It ran in parallel at wave 3, so the story layer produced its own reading of the shape while chrono independently grained the source beside it, and the two were joined at 3.5 by coordinates. Two independent readings were the gain; the cost, which was not stated, is that **the agent deciding what an event IS could not see which turns were indispensable.** An index blind to the semantic map swallows a key turn inside an oversized event, splits one into fragments, or separates a showcase from the action that makes it mean anything — and nothing downstream can tell, because the index is the only account of what the events are. The map is now upstream and load-bearing: `nar_`, `ke_`, `cfl_` and `thm_` are in the payload as **constraint and evidence**, never as an index. Chrono remains the only authority on `chr_` and on event grain, and a `ke_` is a moment the piece cannot lose rather than an event. The gate report still carries the disagreements it always did.
 
 ## Must not
 
@@ -322,8 +322,8 @@ The case for going cheap here is real and worth keeping on the page. High volume
 - ❌ split a movement because its extent runs wide — what turns inside it is [[beat_agent]]'s at wave 5
 - ❌ declare a lane for history the source only refers to — that is [[lore_agent]]'s, and a lane is owed only where the out-of-sequence moment has rows of its own
 - ❌ interpret meaning, theme or significance — [[thematic_agent]]
-- ❌ assign weight or importance — [[narrative_agent]] does that, beside it, on its own reading
-- ❌ group events into threads — [[narrative_agent]]
+- ❌ assign weight or importance — [[thematic_agent]] does that at 2.7, and its reading is in this payload
+- ❌ group events into threads — [[thematic_agent]]
 - ❌ segment into scenes — a container decision at wave 4
 - ❌ author motion between events — [[movement_action_agent]] at 3.5
 - ❌ quote dialogue — claim `dlg_` ids; never reproduce the line
@@ -342,4 +342,4 @@ The case for going cheap here is real and worth keeping on the page. High volume
 
 ## Related
 
-[[Pipeline v1.5]] · [[Context Assembly v1.5]] · [[Architecture v1.5]] · [[dialogue_agent]] · [[narrative_agent]] · [[assistant_agent]] · [[movement_action_agent]] · [[viewer_agent]] · [[scene_agent]] · [[cuts_agent]] · [[page_agent]] · [[Scope]] · [[Density Band]] · [[Pacing]] · [[Pipeline shape beats prompt text]]
+[[Pipeline v1.5]] · [[Context Assembly v1.5]] · [[Architecture v1.5]] · [[dialogue_agent]] · [[thematic_agent]] · [[choreography_agent]] · [[assistant_agent]] · [[movement_action_agent]] · [[viewer_agent]] · [[scene_agent]] · [[cuts_agent]] · [[page_agent]] · [[Scope]] · [[Density Band]] · [[Pacing]] · [[Pipeline shape beats prompt text]]

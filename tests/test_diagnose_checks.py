@@ -569,7 +569,12 @@ class Coordinates(unittest.TestCase):
         self.assertEqual(mode("viewer_agent"), frozenset({C.MODE_EVIDENCE}))
         # An extract that emits evidence, and a compose that emits extent.
         self.assertEqual(mode("relation_agent"), frozenset({C.MODE_EVIDENCE}))
-        self.assertEqual(mode("narrative_agent"), frozenset({C.MODE_EXTENT}))
+        # thematic_agent absorbed narrative_agent and carries BOTH modes: a
+        # `ke_` extent and a showcase extent say *the moment is here*, while a
+        # theme's evidence says *this reading rests on these rows*.
+        self.assertEqual(
+            mode("thematic_agent"), frozenset({C.MODE_EXTENT, C.MODE_EVIDENCE})
+        )
         # The one lens that emits both and says so.
         self.assertEqual(
             mode("thematic_agent"), frozenset({C.MODE_EXTENT, C.MODE_EVIDENCE})

@@ -84,10 +84,12 @@ SIX = {
     "lane_": (ORDINAL, "chrono_agent", "3"),
     "rel_": (ORDINAL, "relation_agent", "3"),
     "fac_": (NAMED, "faction_agent", "3"),
-    "nar_": (NAMED, "narrative_agent", "3"),
-    "ke_": (NAMED, "narrative_agent", "3"),
-    "cfl_": (NAMED, "narrative_agent", "3"),
-    "thm_": (NAMED, "thematic_agent", "3"),
+    # One reading, four graph facts. narrative_agent was merged into
+    # thematic_agent and the pair moved to 2.7, before the index that consumes them.
+    "nar_": (NAMED, "thematic_agent", "2.7"),
+    "ke_": (NAMED, "thematic_agent", "2.7"),
+    "cfl_": (NAMED, "thematic_agent", "2.7"),
+    "thm_": (NAMED, "thematic_agent", "2.7"),
     "lore_": (NAMED, "lore_agent", "3"),
     "arc_": (NAMED, "arc_agent", "3.5"),
     "vw_": (ORDINAL, "viewer_agent", "3.5"),

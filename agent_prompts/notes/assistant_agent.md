@@ -81,9 +81,9 @@ That is what makes a gate a gate rather than a pile of new nodes. A person stopp
 What it hunts:
 
 - **Dangling references** — a `thm_` riding on a prop nobody declared, a `dlg_` attributed to a `cast_` id that does not exist, a `rel_` with a missing endpoint. These surface wave-1 and wave-2 omissions, which are the **permanent** ones: a person left undeclared vanishes along with every line they speak, and this is the only place that becomes visible.
-- **Coordinate collisions** — two lenses claiming incompatible things about the same rows. [[narrative_agent]] treats r0456–r0470 as a turning point; [[chrono_agent]] indexed no event there at all.
+- **Coordinate collisions** — two lenses claiming incompatible things about the same rows. [[thematic_agent]] treats r0456–r0470 as a turning point; [[chrono_agent]] indexed no event there at all.
 - **Unclaimed source** — stretches of the grid no lens touched. The dark regions. This is the coverage check, arrived at by **reading extents rather than counting them**, and a source region nothing touched is a region nothing downstream can ever draw.
-- **Timeline disagreements** — [[narrative_agent]] and [[chrono_agent]] ran blind and in parallel, and may order the same event differently or place it in a different lane.
+- **Timeline disagreements** — [[thematic_agent]] and [[chrono_agent]] ran blind and in parallel, and may order the same event differently or place it in a different lane.
 - **Mis-tiered cast** — a `crd_` that [[dialogue_agent]] gave words to. A crowd may be the speaker of an `implied` line, where the source says the room answered and never says what it said; it can never be handed a quotation, because there is no mouth to draw one coming out of. An `xtr_` with a line is **not** this finding any more — the extra tier is now the expected home for a body that speaks in passing, and reading every one as a fault buried the finding that mattered under the ones that did not. It cannot be fixed in place; it can only be reported and re-run.
 - **Register conflicts** — [[aesthetic_agent]] naming one thing and [[visuals_agent]] specifying another, since those two also ran blind. A look that refuses saturation, and a palette built on it.
 
@@ -186,4 +186,4 @@ Directive: *never answer "I cannot find that". Answer "here is what I could chan
 
 ## Related
 
-[[Architecture v1.5]] · [[Canon and Naming v1.5]] · [[Context Assembly v1.5]] · [[Pipeline v1.5]] · [[states_agent]] · [[cast_agent]] · [[chrono_agent]] · [[narrative_agent]] · [[Agent Roster v1.5]] · [[Story Graph]] · [[A count is not a quality signal]]
+[[Architecture v1.5]] · [[Canon and Naming v1.5]] · [[Context Assembly v1.5]] · [[Pipeline v1.5]] · [[states_agent]] · [[cast_agent]] · [[chrono_agent]] · [[thematic_agent]] · [[Agent Roster v1.5]] · [[Story Graph]] · [[A count is not a quality signal]]

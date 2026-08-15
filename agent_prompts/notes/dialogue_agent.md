@@ -32,7 +32,7 @@ The fix is structural, not textual: pull the one lens everything wants to cite o
 
 - [[chrono_agent]] events can **claim** the `dlg_` ids delivered in them, inline. An event that carries speech says so in the bullet, and a `dlg_` claimed by no event becomes visible as a line the index never placed
 - [[relation_agent]] can cite `dlg_` ids as evidence for address and hierarchy. Vocatives are the best evidence of a relationship in any source — who gets a title, who gets a first name, who stops using a title partway through — and until now that agent could only cite coordinates and hope the join at 3.5 landed on the right line
-- [[narrative_agent]] can point at lines rather than ranges. A thread whose turn is a refusal now names the refusal
+- [[thematic_agent]] can point at lines rather than ranges. A thread whose turn is a refusal now names the refusal
 - [[thematic_agent]] can carry a theme on a spoken line — `carriers[]` takes a `dlg_` id directly instead of a range that resolves to one later
 
 It still runs blind to wave 3, in the other direction: `rel_`, `fac_` and `thm_` do not exist when it runs, so addressee resolution is read off the source — the vocative, the turn order, who is physically present — never off a relation edge. That is unchanged and deliberate. The dependency is one-way, which is what makes the new position safe.
@@ -301,4 +301,4 @@ Directive for the measurement, if it is ever taken: *score a cheap run on indire
 
 ## Related
 
-[[Pipeline v1.5]] · [[Context Assembly v1.5]] · [[cast_agent]] · [[chrono_agent]] · [[relation_agent]] · [[narrative_agent]] · [[thematic_agent]] · [[faction_agent]] · [[scene_agent]] · [[viewer_agent]] · [[Dialogue Coverage]] · [[Creative Freedom]]
+[[Pipeline v1.5]] · [[Context Assembly v1.5]] · [[cast_agent]] · [[chrono_agent]] · [[relation_agent]] · [[thematic_agent]] · [[faction_agent]] · [[scene_agent]] · [[viewer_agent]] · [[Dialogue Coverage]] · [[Creative Freedom]]

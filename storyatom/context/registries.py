@@ -62,7 +62,7 @@ from storyatom.store.query import registry
 __all__ = [
     "CUT_PREFIXES",
     "DIALOGUE_PREFIXES",
-    "CHOREOGRAPHY_PREFIXES",
+    "PRE_INDEX_PREFIXES",
     "WAVE_1_PREFIXES",
     "WAVE_2_PREFIXES",
     "WAVE_3_5_PREFIXES",
@@ -103,14 +103,21 @@ WAVE_2_PREFIXES: tuple[str, ...] = _minted_at("2")        # cast_ age_ xtr_ crd_
 # is empty, and 4b is exactly what it was before.
 DIALOGUE_PREFIXES: tuple[str, ...] = _minted_at("2.5") + ("dlgx_",)
 
-# Story-space continuity, minted before chrono. It gets a segment of its own
-# rather than riding with the lens registries because of where it has to be
-# READABLE: `chrono_agent` is the first consumer and runs at wave 3, so a prefix
-# filed under "wave-3 registries" would reach chrono one wave after the agent
-# that needs it most. The rule that places everything else places this too — a
-# registry carries only namespaces minted by waves strictly earlier than this one
-# — and 2.7 is strictly earlier than 3.
-CHOREOGRAPHY_PREFIXES: tuple[str, ...] = _minted_at("2.7")   # cho_
+# The two readings taken before the index, and they are one segment because they
+# are one idea: everything here exists so that `chrono_agent` can decide what an
+# event IS while holding what the story physically requires and what it turns on.
+# `cho_` is the physical half, `nar_`/`ke_`/`cfl_`/`thm_` the semantic one.
+#
+# It gets a segment of its own rather than riding with the lens registries
+# because of where it has to be READABLE: chrono is the first consumer and runs
+# at wave 3, so a prefix filed under "wave-3 registries" would reach the agent
+# that needs it most one wave after it needed it. The rule that places everything
+# else places these too — a registry carries only namespaces minted by waves
+# strictly earlier than this one — and 2.7 is strictly earlier than 3.
+#
+# Derived from the wave rather than listed, so a namespace moved to 2.7 lands
+# here without anybody remembering this paragraph.
+PRE_INDEX_PREFIXES: tuple[str, ...] = _minted_at("2.7")   # cho_ nar_ ke_ cfl_ thm_
 
 WAVE_3_PREFIXES: tuple[str, ...] = _minted_at("3")        # chr_ lane_ rel_ fac_ nar_ …
 WAVE_3_5_PREFIXES: tuple[str, ...] = _minted_at("3.5")    # arc_ vw_ mov_ state_
@@ -153,11 +160,12 @@ _SEGMENTS: tuple[_RegistrySegment, ...] = (
     # `mov_`, `vw_` and `state_` are load-bearing for waves 4, 6 and 7 in §2. The
     # index is unchanged, so nothing that reads a segment by number is affected.
     _RegistrySegment(
-        SEG_CHOREOGRAPHY, "choreography",
-        "STORY-SPACE — `cho_` is where everybody is and what physical "
-        "continuity connects one position to the next. Read before the index, "
-        "never after it",
-        "2.7", CHOREOGRAPHY_PREFIXES,
+        SEG_CHOREOGRAPHY, "before the index",
+        "BEFORE THE INDEX — `cho_` is where everybody is and what physical "
+        "continuity connects one position to the next; `nar_` `ke_` `cfl_` "
+        "`thm_` are what the story turns on and what it argues through those "
+        "turns. Both are read before the index and never after it",
+        "2.7", PRE_INDEX_PREFIXES,
     ),
     _RegistrySegment(
         SEG_LENSES, "wave-3 registries", "LENS REGISTRIES — the blind readings",

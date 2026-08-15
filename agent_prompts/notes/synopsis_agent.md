@@ -15,7 +15,7 @@ model: grok-4.3
 Wave 1. Grouped — the fifth lens, parallel with [[aesthetic_agent]], [[visuals_agent]], [[cultures_agent]] and [[species_agent]]. Says what the story **is**. 📖
 
 > [!abstract] Nothing in this system knew what the story was
-> [[chrono_agent]] indexes 1,503 rows of source into story events having never been told what the piece is about. [[scene_agent]] groups those events into scenes without knowing the shape it is grouping toward. [[arc_agent]], [[narrative_agent]] and [[thematic_agent]] do produce readings — and all three run at wave 3 or later, so nothing upstream of them has any account of the story at all. This lens is that account, written where it costs least and reaches furthest.
+> [[chrono_agent]] indexes 1,503 rows of source into story events having never been told what the piece is about. [[scene_agent]] groups those events into scenes without knowing the shape it is grouping toward. [[arc_agent]], [[thematic_agent]] and [[thematic_agent]] do produce readings — and all three run at wave 3 or later, so nothing upstream of them has any account of the story at all. This lens is that account, written where it costs least and reaches furthest.
 
 ## Role
 
@@ -113,14 +113,14 @@ Full grammar: [[Canon and Naming v1.5]].
 
 **A synopsis says what the story IS. Every other lens says what the story CONTAINS, and each of them says it at a location.**
 
-The mechanism is structural, not exhortative: the node carries **no coordinate range and no id**. Coordinates are the universal join key in this system — [[narrative_agent]] cites ranges precisely so 3.5 can resolve them onto chrono's index. A node with no coordinates cannot be resolved against, cannot be joined to and cannot be cited, and therefore **cannot compete with the index**.
+The mechanism is structural, not exhortative: the node carries **no coordinate range and no id**. Coordinates are the universal join key in this system — [[thematic_agent]] cites ranges precisely so 3.5 can resolve them onto chrono's index. A node with no coordinates cannot be resolved against, cannot be joined to and cannot be cited, and therefore **cannot compete with the index**.
 
 `diagnose`'s `check_coordinates` reads the mode out of the role prompt's own `## Coordinates` section. This one says `You emit **none**`, so `COORDINATES_MODE_NONE` fires on any node that carries a range — the prohibition is checked rather than trusted.
 
 One line each, what the four lenses this brushes own that the synopsis does not:
 
 - **[[chrono_agent]]** owns the complete ordered index — every event as a bullet with an extent, in source order, lane-tagged, every row of the source inside some bullet. The synopsis names no event, and no sentence in it is true *because of* the order things happened.
-- **[[narrative_agent]]** owns the threads, the moments the piece cannot lose, and the oppositions with their escalations. Its own prompt defines the output as *"a skeleton with citations … a sentence pointing at nothing is decoration."* The synopsis owns exactly the sentence that points at nothing, which is why that must be the only thing in it.
+- **[[thematic_agent]]** owns the threads, the moments the piece cannot lose, the oppositions with their escalations, and what the piece argues through them — four families in one reading, at wave 2.7. Its own prompt defines the output as *"a skeleton with citations … a sentence pointing at nothing is decoration."* The synopsis owns exactly the sentence that points at nothing, which is why that must be the only thing in it.
 - **[[thematic_agent]]** owns what the piece is about *and exactly where it says so*; a theme is only a theme there when it has showcases with `carriers[]`. So the synopsis **must not name a theme** — an unlocated theme is the "essay" thematic's prompt forbids, and writing one at wave 1 hands every downstream lens a theme thematic never sanctioned.
 - **[[arc_agent]]** owns what is different about *one named person* by the end, anchored on the `chr_` and `rel_` ids where it turned, one call per `cast_`. The synopsis's `changes` is about the piece, names no turns, and can be resolved onto no anchor.
 
@@ -150,7 +150,7 @@ The same rule the author gave [[aesthetic_agent]], for the same reason: no compa
 
 - **Segment**: `_SEGMENTS[0]` — `SEG_WAVE1 = 3.0`, *"WAVE-1 REGISTRIES — the ground"*, `after="1"`.
 - **Who does not see it**: wave 1 itself. `wave_registries` skips a segment where `now <= wave_number(spec.after)`, so wave 1 has no segment 3 at all and the five lenses stay blind to each other, exactly as their prompts promise.
-- **Who does**: every agent from wave 2 on — all 25 of them, including [[chrono_agent]], [[narrative_agent]], [[thematic_agent]], [[arc_agent]] and [[scene_agent]].
+- **Who does**: every agent from wave 2 on — all 25 of them, including [[chrono_agent]], [[thematic_agent]], [[thematic_agent]], [[arc_agent]] and [[scene_agent]].
 
 ### What it does to the cache
 
@@ -170,7 +170,7 @@ Segment 3 sits inside both hashed regions (`PREFIX_THROUGH = SEG_MANDATE`, `SHAR
 
 ## Open
 
-- **`narrative_agent.logline`.** Narrative's role prompt asks for three top-level fields on the `narrative_registry`: `logline`, `time_span` and `genre`. `logline` — *"the piece in one line"* — is the same claim as this lens's `premise`, made three waves later. It is dormant today for a structural reason rather than a safe one: the output mandate's envelope is `{nodes, edges, has_more}` and a registry-level field has nowhere to land. Measured on the live run, `logline` appears twice in `agents/wave_3/narrative_agent/prefix.md` and **zero times in any output file**; `select count(*) from nodes where fields like '%logline%'` returns 0, and the same for `time_span`. The right resolution is that `logline` is **deleted** from [[narrative_agent]], not that it lands somewhere — narrative's own strongest named failure is *"You will write a synopsis and call it a structure."* A lens whose largest failure mode is writing a synopsis should not have a field asking it for one. Owner's call.
+- **`thematic_agent.logline`.** The merged lens's role prompt asks for three top-level fields on the `thematic_registry`: `logline`, `time_span` and `genre`. `logline` — *"the piece in one line"* — is the same claim as this lens's `premise`, made three waves later. It is dormant today for a structural reason rather than a safe one: the output mandate's envelope is `{nodes, edges, has_more}` and a registry-level field has nowhere to land. Measured on the live run, `logline` appears twice in `agents/wave_3/thematic_agent/prefix.md` and **zero times in any output file**; `select count(*) from nodes where fields like '%logline%'` returns 0, and the same for `time_span`. The right resolution is that `logline` is **deleted** from [[thematic_agent]], not that it lands somewhere — that lens's own strongest named failure is *"You will write a synopsis and call it a structure."* A lens whose largest failure mode is writing a synopsis should not have a field asking it for one. Owner's call.
 - **A `SINGLETON` form in canon.** `Namespace` can say ordinal-vs-named and can say who mints it; it cannot say *exactly one*. A second `syn_` node would be a legal id that `validate` returns `[]` for. This is not a new hole — `vis_` has it today (*"One visual file. One per piece"*) — and the check belongs in `diagnose` reading the namespace's row count, not in the id grammar. A form would need a per-namespace flag that only one row would ever set, and `aes_` deliberately *permits* a second register.
 - **Where the synopsis is rendered for a person.** `wiki/model.py`'s `_WORLD_PREFIXES` does not carry `syn_`, so the node is in the graph and in the payload but not in the reader's document. Wiki is owned elsewhere.
 
@@ -184,11 +184,11 @@ Segment 3 sits inside both hashed regions (`PREFIX_THROUGH = SEG_MANDATE`, `SHAR
 - ❌ decide a structure — acts, parts, halves, turning points
 - ❌ name a theme — [[thematic_agent]], with the places it shows
 - ❌ trace one person's change and where it turned — [[arc_agent]]
-- ❌ name threads, key moments or oppositions with sides — [[narrative_agent]]
+- ❌ name threads, key moments or oppositions with sides — [[thematic_agent]]
 - ❌ reference another work, or use a genre label instead of a description
 - ❌ describe look, palette, way of living or bodies — the four lenses running beside it
 - ❌ emit more than one node, or any id but `syn_main`
 
 ## Related
 
-[[Pipeline v1.5]] · [[Context Assembly v1.5]] · [[Canon and Naming v1.5]] · [[aesthetic_agent]] · [[chrono_agent]] · [[narrative_agent]] · [[thematic_agent]] · [[arc_agent]] · [[scene_agent]] · [[Scope]]
+[[Pipeline v1.5]] · [[Context Assembly v1.5]] · [[Canon and Naming v1.5]] · [[aesthetic_agent]] · [[chrono_agent]] · [[thematic_agent]] · [[arc_agent]] · [[scene_agent]] · [[Scope]]

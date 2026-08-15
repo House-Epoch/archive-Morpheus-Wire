@@ -1,14 +1,28 @@
 ---
 aliases: [thematic agent, thematic_agent, theme lens, showcases]
-tags: [type/agent, project/story-atom, plan/v1.5, wave/3]
+tags: [type/agent, project/story-atom, plan/v1.5, wave/2.7]
 created: 2026-08-08
 updated: 2026-08-08
-wave: 3
+wave: 2.7
 kind: interpret
-namespace: thm_
+namespace: nar_, ke_, cfl_, thm_
 model: grok-4.3
 ---
 # thematic_agent
+
+> [!important] Merged with `narrative_agent`, and moved before the index
+> `narrative_agent` owned `nar_` / `ke_` / `cfl_` and this lens owned `thm_`, and the two ran as **blind siblings at wave 3** over the same moments — two halves of one question, with no mechanism to reconcile them when they diverged. What a moment argues depends on which thread it sits in and what is contested there, so the second half cannot be answered honestly without the first in hand.
+>
+> One agent owns all four now. **Four namespaces, not one:** a thread, a turn, a pressure and an argument are four different graph facts, and merging the lenses is not a reason to merge what they say. `scene_agent` wants `nar_` and `ke_`; `dlgx_agent` wants `cfl_`; `viewer_agent` wants `nar_`. Flattening them would make every one of those reads a filter over an undifferentiated bag.
+>
+> **The merge deletes a real wart.** A thread used to cite its themes *by name*, as strings, resolved to `thm_` ids at wave 3.5 — a join key that existed only because the lens writing threads could not see the lens writing themes. One call means a thread cites `thm_` ids directly and a showcase cites `nar_` ids directly. Nothing resolves a name, nothing collides on a generic one, and a theme a thread points at exists by construction.
+
+> [!important] It runs at 2.7 now, and `chrono_agent` reads it
+> It used to run *beside* chrono at wave 3, which meant the agent deciding what an event **is** could not see which turns were indispensable. An index blind to the semantic map swallows a key turn inside an oversized event, splits one indispensable beat into fragments, loses a conflict escalation, or separates a showcase from the action that makes it mean anything — and nothing downstream can tell, because the index is the only account of what the events are.
+>
+> The map is **constraint and evidence**, never an index. Chrono stays the only authority on `chr_` and on event grain, and a `ke_` is a moment the piece cannot lose rather than an event.
+>
+> No loop, and it is the wave number rather than a promise: `chr_` is minted at 3 and this lens runs at 2.7, so there is no index in its payload to cite. It is a blind sibling of [[choreography_agent]] — physical continuity there, semantic weight here, and chrono reads both.
 
 > **The prompt itself:** [[prompts/thematic_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
 
@@ -106,7 +120,7 @@ Themes are read from the source, so their coordinates are **evidence**. But a **
 
 Short-film scope already asks agents to *"name the centre and test every scene against it"* — a prompt requesting something with no home in the graph. `thm_` ids give it one.
 
-A reading can now point at a theme instead of arguing with prose: a scene that serves no `thm_` is a scene somebody can name. It is a person or [[assistant_agent]] doing the naming, never a score — [[Scope Fitness Judge]] and [[Scope Adherence]] were v1's after-the-fact measures and both are deleted, because scoring a run's conformance is code judging content. CREATIVE's *"lock the core emotional arc first"* has somewhere to lock it. And [[narrative_agent]], running beside this lens at wave 3, cites themes on every thread — it cannot cite `thm_` ids, since neither lens can see the other's output, so it cites by **name** and 3.5 resolves the names to ids. That resolution is cheap and the disagreements it exposes are useful: a theme narrative names that this lens never found is a real signal, surfaced by [[assistant_agent]]'s gate report rather than silently reconciled.
+A reading can now point at a theme instead of arguing with prose: a scene that serves no `thm_` is a scene somebody can name. It is a person or [[assistant_agent]] doing the naming, never a score — [[Scope Fitness Judge]] and [[Scope Adherence]] were v1's after-the-fact measures and both are deleted, because scoring a run's conformance is code judging content. CREATIVE's *"lock the core emotional arc first"* has somewhere to lock it. A thread cites its themes as `thm_` **ids**, because the same call mints both — the name-resolution step at 3.5 existed only while two blind lenses had to refer to each other, and it is gone.
 
 The thing v1 kept asking for as prose becomes a node.
 
@@ -114,7 +128,6 @@ The thing v1 kept asking for as prose becomes a node.
 
 - ❌ rank or score themes — every theme found is recorded
 - ❌ resolve what the source leaves open; an unresolved theme is recorded as unresolved
-- ❌ group events into threads or name what opposes what — [[narrative_agent]], beside it
 - ❌ prescribe how a scene should be shot — that is frames' job reading this, not this agent's job writing it
 - ❌ describe a character's change — [[arc_agent]] at 3.5
 - ❌ moralise about the source
@@ -127,4 +140,4 @@ The thing v1 kept asking for as prose becomes a node.
 
 ## Related
 
-[[Pipeline v1.5]] · [[Context Assembly v1.5]] · [[narrative_agent]] · [[prop_agent]] · [[location_agent]] · [[assistant_agent]] · [[viewer_agent]] · [[frame_agent]] · [[Scope Fitness Judge]] · [[Creative Freedom]]
+[[Pipeline v1.5]] · [[Context Assembly v1.5]] · [[choreography_agent]] · [[chrono_agent]] · [[prop_agent]] · [[location_agent]] · [[assistant_agent]] · [[viewer_agent]] · [[frame_agent]] · [[Scope Fitness Judge]] · [[Creative Freedom]]

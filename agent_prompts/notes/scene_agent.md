@@ -41,4 +41,4 @@ Partition progress points into natural sequences; attach primary narrative; orde
 
 ## Related
 
-[[chrono_agent]] · [[beat_agent]] · [[narrative_agent]] · Node Field Contract · Ratified Decisions §17
+[[chrono_agent]] · [[beat_agent]] · [[thematic_agent]] · Node Field Contract · Ratified Decisions §17

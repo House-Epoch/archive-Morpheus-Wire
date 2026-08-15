@@ -143,4 +143,4 @@ It was previously placed after the cut, on the argument that audience knowledge 
 
 ## Related
 
-[[Pipeline v1.5]] · [[Context Assembly v1.5]] · [[chrono_agent]] · [[narrative_agent]] · [[lore_agent]] · [[dialogue_agent]] · [[arc_agent]] · [[movement_action_agent]] · [[scene_agent]] · [[cuts_agent]] · [[page_agent]] · [[Knowledge State]] · [[Pacing]]
+[[Pipeline v1.5]] · [[Context Assembly v1.5]] · [[chrono_agent]] · [[thematic_agent]] · [[lore_agent]] · [[dialogue_agent]] · [[arc_agent]] · [[movement_action_agent]] · [[scene_agent]] · [[cuts_agent]] · [[page_agent]] · [[Knowledge State]] · [[Pacing]]

@@ -39,6 +39,13 @@ Segments 1–6 are byte-identical for every agent in a wave. They cache once and
 >
 > They ride in segment 5, under the same rule that places everything else: **a registry carries only namespaces minted by waves strictly earlier than this one.** So segment 5 holds wave 3's nine prefixes from wave 3.2 on, and wave 3.5's four as well from wave 4 on. The index does not change, so nothing that reads a segment by number is affected, and the ordering property the whole section rests on is untouched — 3.5's namespaces appear at a later wave than 3's, which is exactly what most-stable-first requires. `storyatom/context/registries.py` derives both sets from `canon.NAMESPACES` rather than transcribing them, which is why a prefix added to the canon reaches the payload without anyone remembering this paragraph.
 
+> [!important] 4c carries two readings and one idea
+> Both exist so that [[chrono_agent]] can decide what an event **is** while holding what the story physically requires and what it turns on. `cho_` is the physical half; `nar_` / `ke_` / `cfl_` / `thm_` the semantic one. They are blind siblings at 2.7 — neither reads the other, and chrono reads both.
+>
+> The semantic half used to be **two** lenses running beside chrono at wave 3. `narrative_agent` owned threads, key events and conflicts; `thematic_agent` owned themes. Two halves of one question, read blind over the same moments, with no mechanism to reconcile them — and running *beside* the index meant the agent deciding what an event is could not see which turns were indispensable. An index blind to that swallows a key turn inside an oversized event or splits one into fragments, and nothing downstream can tell, because the index is the only account of what the events are.
+>
+> The merge also deletes a join that only existed because of the split: a thread cited its themes **by name**, resolved to `thm_` ids at 3.5, because the lens writing threads could not see the lens writing themes. One call means direct ids.
+
 > [!important] 4c is where the pipeline stopped reconstructing and started reading
 > Story-space — where every body is, what connects one position to the next, and the bridge the story needs where the prose skipped one — used to be [[movement_action_agent]]'s at wave 3.5. It was in the wrong place, and the wrongness was structural rather than a matter of quality: at 3.5 the index is already minted, so a lens that discovers a conversation continuing down a hallway, or an exit that has to land somewhere, records the finding and cannot act on it. What the events *are* had been decided by [[chrono_agent]] running without any of it.
 >
@@ -118,13 +125,12 @@ Every agent note states its **load-bearing subset** — the part of the uniform 
 | 2 | `location_agent` | source · `cul_` · `aes_` · `vis_` | architecture is culture; the wrap is written in a palette |
 | 2 | `prop_agent` | source · `cul_` · `aes_` | an object is made by someone before it is used |
 | **2.5** | `dialogue_agent` | source · `cast_` | cannot attribute without a name tag — and everything after it points at `dlg_` |
+| **2.7** | **`thematic_agent`** | **source · `cast_` · `loc_` · `prop_` · `dlg_`** | **merged from `narrative_agent` + `thematic_agent` and moved before the index. Threads, indispensable turns, pressures and arguments are one reading — what a moment argues depends on which thread it sits in — and chrono needs all four to know which turns it must not cut through** |
 | **2.7** | **`choreography_agent`** | **source · `cast_` · `xtr_` · `crd_` · `loc_` wrap **· `subloc_`** · `prop_` · `dlg_`** | **where everybody is, and what physical continuity connects each position to the next — read before the index so the index can hold it** |
 
-| 3 | `chrono_agent` | source · `cast_` `loc_` `prop_` `dlg_` **· `cho_`** · **scope's `event_grain_directive`** | bullets are written in ids and claim the lines delivered in them |
+| 3 | `chrono_agent` | source · `cast_` `loc_` `prop_` `dlg_` **· `cho_` · `nar_` · `ke_` · `cfl_` · `thm_`** · **scope's `event_grain_directive`** | bullets are written in ids and claim the lines delivered in them |
 | 3 | `relation_agent` | source · `cast_` · `dlg_` | vocatives are the best evidence in any source, and now citable by id |
 | 3 | `faction_agent` | source · `cast_` `cul_` | a group's attire and its cultures reach its members |
-| 3 | `narrative_agent` | source · `cast_` `loc_` `prop_` `dlg_` | threads run through entities; conflicts often escalate entirely in dialogue |
-| 3 | `thematic_agent` | source · `prop_` `loc_` `dlg_` | themes ride on objects and places, sometimes on a line |
 | 3 | `lore_agent` | source · `loc_` `prop_` `cul_` `dlg_` | history is legible in residue; contested accounts are spoken |
 | **3.2** | `dlgx_agent` | `cast_`'s **voice block** · the whole `dlg_` extract · `chr_` · `rel_` · `cfl_` | voice and the corpus are the difference between writing *a* line and writing *this person's* line |
 | 3.5 | `arc_agent` | `rel_` · `chr_` · `cast_` · `dlg_` **· `dlgx_`** · `fac_` | an arc is relations that moved, and lines are where they move |

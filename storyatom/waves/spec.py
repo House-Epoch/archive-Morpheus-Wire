@@ -587,6 +587,26 @@ _TABLE: tuple[AgentSpec, ...] = (
           ("cho_",),
           (SOURCE, "cast_", "xtr_", "crd_", "loc_", "subloc_", "prop_", "dlg_")),
 
+    # The semantic map, merged and moved up beside story-space. `narrative_agent`
+    # and `thematic_agent` ran as blind siblings at wave 3 over the same moments,
+    # asking two halves of one question — what the story turns on, and what it is
+    # arguing through those turns — and the second cannot be answered honestly
+    # without the first in hand. So it was duplicated interpretation, twice
+    # billed, with no mechanism to reconcile the two readings when they diverged.
+    #
+    # Moving it here is the same correction the row above is. At wave 3 it ran
+    # BESIDE chrono, so the agent deciding what an event IS could not see which
+    # turns were indispensable — and an index that cannot see them swallows a key
+    # turn inside an oversized event, or splits one into fragments, with nothing
+    # downstream able to tell that it happened.
+    #
+    # A blind sibling of choreography and that is correct: neither reads the
+    # other, one is physical and one is semantic, and they share a cache prefix.
+    # The whole of the dependency is that chrono reads both.
+    _spec("thematic_agent", "2.7", "interpret",
+          ("nar_", "ke_", "cfl_", "thm_"),
+          (SOURCE, "cast_", "loc_", "prop_", "dlg_")),
+
     # ---- Wave 3 · six blind lenses -----------------------------------------
     # chrono is the only scope-sensitive agent in this wave, and the only one in
     # the first half of the pipeline. Scope reaches it as an
@@ -607,7 +627,8 @@ _TABLE: tuple[AgentSpec, ...] = (
     # kitchen and then, with nothing in between, one of them at a sink.
     _spec("chrono_agent", "3", "index",
           ("chr_", "lane_"),
-          (SOURCE, "cast_", "loc_", "prop_", "dlg_", "cho_", SCOPE),
+          (SOURCE, "cast_", "loc_", "prop_", "dlg_", "cho_",
+           "nar_", "ke_", "cfl_", "thm_", SCOPE),
           scope_sensitive=True),
     _spec("relation_agent", "3", "extract",
           ("rel_",),
@@ -615,12 +636,6 @@ _TABLE: tuple[AgentSpec, ...] = (
     _spec("faction_agent", "3", "declare",
           ("fac_",),
           (SOURCE, "cast_", "cul_")),
-    _spec("narrative_agent", "3", "compose",
-          ("nar_", "ke_", "cfl_"),
-          (SOURCE, "cast_", "loc_", "prop_", "dlg_")),
-    _spec("thematic_agent", "3", "interpret",
-          ("thm_",),
-          (SOURCE, "prop_", "loc_", "dlg_")),
     _spec("lore_agent", "3", "interpret",
           ("lore_",),
           (SOURCE, "loc_", "prop_", "cul_", "dlg_")),

@@ -125,7 +125,8 @@ class TestPayloadSegment(unittest.TestCase):
         self.assertIn(SEG_CHOREOGRAPHY, assembly.SEGMENT_ORDER)
 
     def test_the_prefix_is_derived_from_canon_rather_than_transcribed(self) -> None:
-        self.assertEqual(registries.CHOREOGRAPHY_PREFIXES, ("cho_",))
+        """4c carries both pre-index readings — the physical and the semantic."""
+        self.assertIn("cho_", registries.PRE_INDEX_PREFIXES)
 
     def test_it_reaches_the_index_and_not_the_lens_that_wrote_it(self) -> None:
         store = Store(Path(":memory:"), "harbour")

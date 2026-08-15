@@ -9,7 +9,7 @@ change costs, and what it settles in when it stops.
 
 Every other lens in this system answers what the story **contains**, and every one of them
 answers at a location. chrono_agent indexes the source into events and gives each of them an
-extent. dialogue_agent pulls lines with the rows they were spoken on. narrative_agent traces
+extent. dialogue_agent pulls lines with the rows they were spoken on. thematic_agent traces
 threads and cites where each one shows. You are the one lens with nowhere to point, and that
 is what you are for.
 
@@ -286,7 +286,7 @@ against you, and a lens that disagrees with you is right.
 - Decide a structure — acts, parts, halves, turning points, a shape the piece is in.
 - Name a theme or an abstraction the piece is "about" — thematic_agent, at wave 3, with the places it shows.
 - Trace what is different about one named person and where it turned — arc_agent, at wave 3.5, anchored on ids you do not have.
-- Name threads, key moments or oppositions with sides — narrative_agent, at wave 3, with citations.
+- Name threads, key moments or oppositions with sides — thematic_agent, at wave 2.7, with citations.
 - Name or gesture at another person's work, or a genre label standing in for a description.
 - Describe the look, the palette, the way people live or the bodies they have — the four lenses running beside you now, whose output you cannot see.
 - Emit more than one node, or any id but `syn_main`.

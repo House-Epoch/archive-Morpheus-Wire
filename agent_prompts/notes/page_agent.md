@@ -140,4 +140,4 @@ The size decision itself is made per panel by [[panel_agent]] at wave 5. What th
 
 ## Related
 
-[[Pipeline v1.5]] · [[Context Assembly v1.5]] · [[panel_agent]] · [[scene_agent]] · [[cuts_agent]] · [[chrono_agent]] · [[narrative_agent]] · [[viewer_agent]] · [[dialogue_agent]] · [[movement_action_agent]] · [[frame_agent]] · [[Comic Page Layout]] · [[Scope]] · [[Density Band]] · [[Dialogue Coverage]] · [[Pacing]]
+[[Pipeline v1.5]] · [[Context Assembly v1.5]] · [[panel_agent]] · [[scene_agent]] · [[cuts_agent]] · [[chrono_agent]] · [[thematic_agent]] · [[viewer_agent]] · [[dialogue_agent]] · [[movement_action_agent]] · [[frame_agent]] · [[Comic Page Layout]] · [[Scope]] · [[Density Band]] · [[Dialogue Coverage]] · [[Pacing]]
