@@ -185,12 +185,19 @@ __all__ = [
     "owner_of_namespace",
     "patch_targets_for",
     "picture_wave_for",
+    "PICTURE_NAMESPACES",
 ]
 
 # What an agent's output *is*, structurally. Everything mints nodes except the
 # four wave-7 lenses, which patch fields on nodes `frame_agent` already wrote.
 NODES = "nodes"
 PATCHES = "patches"
+
+# The namespaces that ARE a picture. Two, because a comic's atom is already a
+# drawn image and a film's is not — `panel_agent` composes at wave 5 what
+# `frame_agent` composes at wave 6. Everything at wave 7 and later reads these
+# back rather than authoring them, which is what `composes_pictures` is asking.
+PICTURE_NAMESPACES: tuple[str, ...] = ("frame_", "panel_")
 
 # The four shapes, and every one of them is a division of the work into units
 # that each get one call. There is deliberately no shape here for "ask again":
@@ -336,6 +343,28 @@ class AgentSpec:
         it — which is the shape of the contract this column exists to close.
         """
         return self.chunk_handoff in CHAINED_HANDOFFS
+
+    @property
+    def composes_pictures(self) -> bool:
+        """Does this agent author the pictures, or read back pictures somebody else authored?
+
+        Derived, never declared, and it decides one thing: whether a working set
+        resolves presence from the graph or inherits it from the compositions.
+
+        `applies[]` says an extra or a crowd is canonically **in the event**. It
+        does not say the camera can see them, and nothing upstream of a frame
+        knows: that is the composition's decision, made against view, geometry,
+        shot scale, staging, depth and occlusion. So the agent minting the
+        picture needs the raw relation — it is the party making the call — and
+        every agent downstream of it needs the *answer*, which is the presence
+        the frames put in shot and is already written on the frames they are
+        handed. A wave-9 clip planner that re-read `applies` would be restaging a
+        scene wave 6 has already staged, and the two would disagree exactly where
+        the composition had decided something: a crowd frame_agent judged
+        unrevealable from a close against an isolating wall would walk back into
+        the moving picture because the crowd is, factually, still in the room.
+        """
+        return bool(set(self.namespaces) & set(PICTURE_NAMESPACES))
 
     @property
     def patch_fields(self) -> tuple[str, ...]:
@@ -701,10 +730,24 @@ _TABLE: tuple[AgentSpec, ...] = (
     # the shots are fields on the `cut_` that IS the chunk. Naming the two that
     # do not apply costs nothing — a namespace no agent minted resolves to no
     # nodes — and naming only one would be a table right for a single medium.
+    # `xtr_` and `crd_` are load-bearing and their absence was the same silent
+    # contract failure `subloc_` was, one namespace further out. The role prompt
+    # has named them in `subjects[]` since it was written — "`cast_` at an `age_`,
+    # plus `xtr_` and `crd_` ids" — and the working set is filtered strictly to
+    # this list, so every extra and every crowd in the piece was dropped before
+    # the call that composes the picture they stand in. A frame cannot put a body
+    # in shot that its payload does not contain, and nothing downstream reports
+    # the absence, because a room composed empty is a room that reads as empty.
+    #
+    # Neither of them arrives the way anything else on this list does, which is
+    # why adding the prefixes is necessary and not sufficient. Presence is owned
+    # by nothing and named by nothing: it reaches the chunk through `applies[]`,
+    # written on the crowd and pointing at the events. `working_set.resolve`
+    # walks that relation as a third hop; see the module docstring.
     _spec("frame_agent", "6", "render",
           ("frame_",),
           ("beat_", "evt_", "panel_", "mov_", "loc_", "subloc_", "state_",
-           "dlg_", "dlgx_", "vis_"),
+           "dlg_", "dlgx_", "xtr_", "crd_", "vis_"),
           fanout=FANOUT_PER_CHUNK, scope_sensitive=True),
 
     # ---- Wave 7 · frame lenses · four in parallel over one chunk -----------
@@ -782,9 +825,20 @@ _TABLE: tuple[AgentSpec, ...] = (
     # video_{frame}. Reads the full container + every picture/edge + complete
     # image/video/sound leaves + mov_ movement/action/performance output.
     # Fan-out unit is the scope's wave-4 container (scene/page/cut).
+    #
+    # `xtr_` and `crd_` are here so the extras and the crowd a frame put in shot
+    # arrive as objects rather than as bare ids in `subjects[]` — the clip has to
+    # keep an extra's identity across a cut and a crowd's density and character
+    # across a primary-to-extension handoff, and neither is knowable from an id.
+    # They arrive through the FORWARD hop only: `composes_pictures` is False
+    # here, so the working set reads the presence the frames manifested and never
+    # the `applies[]` relation behind it. Inheriting the composition is the whole
+    # point — a crowd wave 6 judged unrevealable is not a crowd wave 9 may put
+    # back, and re-reading applicability is exactly how it would.
     _spec("video_prompt_agent", "9", "render", (),
           ("video_", "media_", "image_", "sound_", "frame_", "panel_",
-           "scene_", "page_", "cut_", "mov_", "dlg_", "dlgx_", "aes_", "cast_"),
+           "scene_", "page_", "cut_", "mov_", "dlg_", "dlgx_", "aes_", "cast_",
+           "xtr_", "crd_"),
           fanout=FANOUT_PER_CHUNK, scope_sensitive=True,
           patches_field="video_prompt,video_extension_prompts,video_prompt_plan"),
 )

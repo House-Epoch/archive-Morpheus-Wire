@@ -53,11 +53,13 @@ from storyatom.graph.resolve import NodeIndex, field_ids
 from storyatom.store.db import Edge, Node, Store
 
 __all__ = [
+    "APPLIES_OVER",
     "DERIVED",
     "POINTERS",
     "Declared",
     "DeriveResult",
     "Pointer",
+    "applies_fields",
     "declared_edges",
     "derived_by",
     "is_derived",
@@ -271,6 +273,40 @@ POINTERS: tuple[Pointer, ...] = (
 def pointers_for(prefix: str) -> tuple[Pointer, ...]:
     """Every declared pointer written on one namespace."""
     return tuple(p for p in POINTERS if p.prefix == prefix)
+
+
+#: The one relation in the vocabulary that routes a node onto events it is not
+#: owned by. `belongs_to` and `owns` say where a node sits in the naming tree;
+#: `cites` and `delivers` say what it points at. `applies_over` says something
+#: neither of those can: *this object is present across these events*, written
+#: on the object and pointing at the events. Wardrobe reaches an event that way
+#: and so does presence — one crowd, many `applies` — which is why the table has
+#: four rows of it and why they are the four a working set has to read backwards.
+APPLIES_OVER = "applies_over"
+
+
+def applies_fields(prefix: str, *, into: str) -> tuple[str, ...]:
+    """The fields on `prefix` that route it onto nodes in `into`, in table order.
+
+    The table is the whole of the policy here, exactly as it is for `materialise`.
+    A join that hard-coded `xtr_.applies` and `crd_.applies` would be a join that
+    knows which agent mints presence, and presence is minted twice: a wave-2 body
+    roster declares the extras and crowds the source establishes, and
+    `presence_agent` maps them onto events after chrono while minting whatever
+    the source left implied. Both write the same field on the same namespace, and
+    a reader that asked *which fields declare this relation* never has to know
+    which of them ran.
+
+    Empty for a namespace that declares no such field, which is the answer for
+    nearly all of them.
+    """
+    return tuple(
+        pointer.field
+        for pointer in POINTERS
+        if pointer.prefix == prefix
+        and pointer.type == APPLIES_OVER
+        and into in pointer.targets
+    )
 
 
 @dataclass(frozen=True)
