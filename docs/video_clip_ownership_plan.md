@@ -2,6 +2,18 @@
 
 Status: proposed implementation northstar
 
+> **Superseding corrections.** This note predated several binding decisions and is corrected here so that the PR body, the role prompt, the schema, the validator, the tests and this document all describe one contract.
+>
+> **Durations are `2..10` primary and `2..15` extension, integer seconds.** The minimum is **2** everywhere — an earlier draft of this note said `1`. Ten and fifteen are ceilings rather than targets, and a primary need not reach ten before an extension is used.
+>
+> **Video's direct intake includes active `arc_` and the canonical cast voice baseline.** Resolve the active Arc progression for the cast represented by the clip's underlying `chr_` events, and the canonical voice (`pitch`, `timbre`, `tone`, `delivery`, plus legitimate age-stage variation) for every speaker, *before* planning clips. The reasoning order below predates both and is read subject to this.
+>
+> **Arc is continuity context and voice is identity — neither is authority over what happens.** `mov_` remains the authored physical-performance authority and `frame_` the visual-anchor authority. Video may modulate delivery from authored event, arc and performance context; it must not invent character development or redefine a voice from mood or dialogue text.
+>
+> **Presence is inherited, never rebuilt.** Video takes the frame-authored manifestation of `xtr_` / `crd_` and preserves it across the clip and its extension where geometry and action support it. It does not return to raw `applies[]` and restage.
+>
+> **Package compilation is not in this PR.** This one authors the clip/video planning output; PR #50 deterministically packages that output for external providers.
+
 ## Core distinction
 
 `frame_` is an authored visual anchor/composition.
@@ -14,8 +26,8 @@ Extensions belong to the same clip. They are provider invocations continuing fro
 
 ## Hard provider constraints
 
-- Primary generation duration is a whole integer number of seconds: `1..10` inclusive.
-- Optional extension duration is a whole integer number of seconds: `1..15` inclusive.
+- Primary generation duration is a whole integer number of seconds: `2..10` inclusive.
+- Optional extension duration is a whole integer number of seconds: `2..15` inclusive.
 - Ten seconds is a ceiling, never a target.
 - Fifteen extension seconds is a ceiling, never a target.
 - Duration is chosen from the authored action, dialogue, camera movement, performance, and dramatic pacing. Do not round a semantic plan after the fact in a way that crushes dialogue or action; choose a valid whole-second plan deliberately.
@@ -155,8 +167,8 @@ The video agent owns semantic planning:
 The runtime owns mechanical integrity:
 
 - duration fields are integers;
-- primary duration is `1..10`;
-- extension duration is `1..15` when present;
+- primary duration is `2..10`;
+- extension duration is `2..15` when present;
 - all frame ids exist;
 - every container frame is covered exactly once by primary clip ownership;
 - owned frame ranges are consecutive and preserve delivery order;
@@ -179,8 +191,8 @@ The expected planning order is:
 4. Estimate dialogue/performance timing before fixing clip boundaries.
 5. Identify coherent continuous-generation spans of consecutive frames.
 6. Choose the smallest rational set of clips.
-7. Choose whole-second primary durations (`1..10`).
-8. Where necessary, preplan a whole-second extension (`1..15`) or choose a new clip if continuity should break.
+7. Choose whole-second primary durations (`2..10`).
+8. Where necessary, preplan a whole-second extension (`2..15`) or choose a new clip if continuity should break.
 9. If an extension is used, plan the primary's final three seconds so every cast member required by the extension is visibly established there.
 10. Author one unified timestamped frame/action/dialogue/camera timeline for each primary and extension segment.
 11. Render provider-ready prompts from that plan without changing its semantics.
