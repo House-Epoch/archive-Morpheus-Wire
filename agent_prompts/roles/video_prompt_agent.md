@@ -149,10 +149,19 @@ Every extension repeats the grammar with `extension_duration_s`, `max_duration_s
 | `video_extension_prompts` | Ordered list — empty, or one continuation from the tail |
 | `video_prompt_plan` | `storyatom.clip_plan.v1` object covering every clip in the container |
 | `format` | `storyatom.clip_plan.v1` |
+| `max_primary_s` | `10`. The plan declares the window it was planned against |
+| `max_extension_s` | `15`. Not the primary's ceiling — they are two invocations |
+| `clip_count` | How many clips this container is partitioned into |
+| `clips` | One entry per clip, in delivery order |
+| `sequence` | 1-based position of this clip in the container |
+| `clip_id` | Canonical id of this clip |
 | `container_id` | Owning `scene_` / `page_` / `cut_` cid |
 | `frame_ids` | Consecutive authored frames this clip owns |
+| `represented_chr` | `chr_` events the owned frames depict |
 | `duration_s` | Primary integer `2..10` |
 | `timeline` | The primary's unified timeline — frames, action, dialogue, reaction, camera as one list, local clock from `0` |
+| `tail_visible_cast` | Bodies established in the primary's final three seconds |
+| `extension` | The prospective continuation, or `null` where the primary holds it |
 | `extension.duration_s` | Extension integer `2..15` when an extension exists |
 | `extension.timeline` | The extension's own local clock, also from `0` |
 | `total_duration_s` | Derived. Never authoritative. |

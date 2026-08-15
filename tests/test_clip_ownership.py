@@ -919,6 +919,7 @@ class TestDeclaredContracts(unittest.TestCase):
 
 # --------------------------------------------------------------------------- #
 # 9 · Dialogue continued across one clip's two invocations
+# 9 · Dialogue continued across one clip's two invocations
 # --------------------------------------------------------------------------- #
 
 class TestContinuedDialogue(unittest.TestCase):
@@ -983,6 +984,150 @@ class TestContinuedDialogue(unittest.TestCase):
             FRAMES, authored_dialogue=self.AUTHORED,
         ))
         self.assertIn("dialogue_placed_twice", found)
+# 10 · The worked example
+# --------------------------------------------------------------------------- #
+
+class TestTheWorkedExampleTeachesTheClipModel(unittest.TestCase):
+    """The example is the only part of the prompt an agent copies verbatim.
+
+    It survived the model change untouched: the role prompt, the schema and the
+    code all moved to clip ownership while `agent_prompts/examples/` still held
+    `storyatom.video_prompt_plan.v2` — a plan keyed `frame_id` with one entry per
+    picture, `index`/`source` clips and float seconds. An agent handed a
+    contradiction between the contract and the worked example has no way to know
+    the example is the stale half, and imitation is the cheaper of the two.
+
+    Nothing checked it, either. `test_the_stored_plan_validates_against_its
+    _schema` builds a plan in code and validates *that*, which passes happily
+    while the shipped example does not parse. So the checks here read the file.
+    """
+
+    def example(self) -> dict:
+        import json
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        raw = (root / "agent_prompts" / "examples" / "video_prompt_agent.json")
+        return json.loads(raw.read_text(encoding="utf-8"))
+
+    def plan(self) -> dict:
+        for patch in self.example()["patches"]:
+            if patch["field"] == "video_prompt_plan":
+                return patch["value"]
+        self.fail("the example emits no video_prompt_plan")
+
+    def test_the_example_plan_validates_against_the_schema(self) -> None:
+        """The defect, stated as the thing that would have caught it."""
+        import json
+        from pathlib import Path
+
+        try:
+            import jsonschema
+        except ImportError:
+            self.skipTest("jsonschema is not installed")
+
+        root = Path(__file__).resolve().parents[1]
+        schema = json.loads(
+            (root / "schemas" / "clip_plan.schema.json").read_text(encoding="utf-8")
+        )
+        jsonschema.validate(self.plan(), schema)
+
+    def test_the_example_declares_the_clip_plan_format(self) -> None:
+        self.assertEqual(self.plan()["format"], "storyatom.clip_plan.v1")
+
+    def test_the_example_owns_more_than_one_frame(self) -> None:
+        """A one-frame example teaches the per-picture model by omission — the
+        agent never sees the case the whole change exists for."""
+        widest = max(len(one["frame_ids"]) for one in self.plan()["clips"])
+        self.assertGreater(widest, 1)
+
+    def test_the_example_durations_are_whole_seconds(self) -> None:
+        for one in self.plan()["clips"]:
+            with self.subTest(clip=one["clip_id"]):
+                self.assertIsInstance(one["duration_s"], int)
+                extension = one.get("extension")
+                if extension is not None:
+                    self.assertIsInstance(extension["duration_s"], int)
+
+    def test_the_example_extension_declares_its_own_ceiling(self) -> None:
+        """A ceiling of 10 on an invocation whose window is `2..15` tells the
+        provider the plan is already over the limit.
+
+        The key is `max_duration_s` and the value is a whole second — `max_clip_s`
+        printed as `10.00` was the float-seconds grammar the integer-only duration
+        contract replaced.
+        """
+        primary, extensions = self.rendered()
+        self.assertIn(f"max_duration_s={PRIMARY_MAX_SECONDS}", primary)
+        for text in extensions:
+            with self.subTest(prompt=text[:40]):
+                self.assertIn(f"max_duration_s={EXTENSION_MAX_SECONDS}", text)
+
+    def rendered(self) -> tuple[str, list[str]]:
+        primary = ""
+        extensions: list[str] = []
+        for patch in self.example()["patches"]:
+            if patch["field"] == "video_prompt":
+                primary = patch["value"]
+            elif patch["field"] == "video_extension_prompts":
+                extensions = list(patch["value"])
+        return primary, extensions
+
+    def test_the_example_prompts_are_headed_by_the_clip(self) -> None:
+        """The header is the whole difference a reader of the output sees."""
+        primary, extensions = self.rendered()
+        for text in [primary, *extensions]:
+            with self.subTest(prompt=text[:40]):
+                self.assertTrue(text.startswith("clip="), text[:80])
+                self.assertIn("frames=", text.splitlines()[0])
+                self.assertIn("owns=", text.splitlines()[0])
+
+    def test_the_example_scope_contract_is_not_per_picture(self) -> None:
+        """The one line the provider actually obeys. `generate only this
+        frame/shot` is the deleted model surviving where it does the most
+        damage — and it contradicts a header naming two frames directly above."""
+        primary, extensions = self.rendered()
+        for text in [primary, *extensions]:
+            with self.subTest(prompt=text[:40]):
+                self.assertNotIn("generate only this frame/shot", text)
+
+    def test_the_example_split_line_rejoins_to_one_authored_line(self) -> None:
+        """A line continued into its own extension is not two lines. If the
+        halves do not rejoin, the example is teaching paraphrase.
+
+        `text=` is the authored words alone. The speaker rides beside it as its
+        own `speaker=` token rather than a `"Name: "` prefix, because a speaker
+        label is a record of who is talking and not something anybody says out
+        loud — the estimator used to count it as speech.
+        """
+        primary, extensions = self.rendered()
+        spoken = [
+            line.split("text=", 1)[1]
+            for text in [primary, *extensions]
+            for line in text.splitlines()
+            if line.strip().startswith("dialogue_t=") and "text=" in line
+        ]
+        self.assertEqual(len(spoken), 2, spoken)
+        self.assertEqual(
+            " ".join(spoken),
+            "Three crates short on the manifest, and the harbour master signed "
+            "it anyway, which is the part I would like explained.",
+        )
+
+    def test_every_plan_key_the_example_uses_is_named_in_the_emit_table(self) -> None:
+        """The narrow failure that surfaced all of this — kept here so the
+        contract table and the worked example stay one document."""
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        text = (root / "agent_prompts" / "roles" / "video_prompt_agent.md").read_text(
+            encoding="utf-8"
+        )
+        plan = self.plan()
+        keys = set(plan) | {k for one in plan["clips"] for k in one}
+        for key in sorted(keys):
+            with self.subTest(key=key):
+                self.assertIn(f"`{key}`", text)
 
 
 if __name__ == "__main__":  # pragma: no cover

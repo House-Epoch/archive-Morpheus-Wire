@@ -1,30 +1,168 @@
 {
   "patches": [
     {
-      "cid": "video_frame_scene_0001_0001",
+      "cid": "video_frame_scene_0003_0001",
       "field": "video_prompt",
-      "value": "video_prompt format=storyatom.video_prompt.v2 container=scene_0001 frame=frame_scene_0001_0001 delivery=1 clip=1/2 duration_s=10.00 total_duration_s=14.00 clip_s=10.00 max_clip_s=10.00 source=initial_frame\nt=0.00-10.00s clip_s=10.00 frame=frame_scene_0001_0001 delivery=1 dlg=dlg_0001\ngeneration_mode=image_to_video\ncontinuity_contract=animate the supplied Story Atom frame\nscope_contract=generate only this frame/shot; scene-order rows are context and must not become extra cuts\nevent=Ren sets a hand on the ledger.\nmovement_action_grounding\n  mov_chr_0001_0001 kind=action\n    actors=cast_ren\n    performance=Slow, final, no flourish.\naction_timeline\n  action_t=0.00-2.50s phase=anticipation detail=Hand lifts above the cover.\n  action_t=2.50-7.50s phase=execution detail=Palm settles on the leather.\ndialogue_timeline\n  dialogue_t=0.90-9.80s text=Ren: Close the ledger before the harbour master returns and finds what we changed.\ntail_handoff=leave a stable extendable final frame; the authored line and hand-settle continue into clip 2\n"
+      "value": "clip=clip_scene_0003_0001 frames=frame_scene_0003_0001,frame_scene_0003_0002 owns=2 primary_duration_s=8\nvoice=cast_lyra pitch=low timbre=warm tone=steady delivery=measured age=age_lyra_adult\nactive_arc=arc_lyra\nmanifested_presence=xtr_dockhand,crd_quay\nvideo_prompt format=storyatom.video_prompt.v2 container=scene_0003 clip=clip_scene_0003_0001 frames=frame_scene_0003_0001,frame_scene_0003_0002 owns=2 invocation=1/2 primary_duration_s=8 max_duration_s=10 source=initial_frame\nt=0.00-8s dlg=dlg_0042\ngeneration_mode=image_to_video\ncontinuity_contract=animate the supplied Story Atom frame\nscope_contract=this clip owns the frames named above and is ONE continuous generation; move between owned anchors without cutting, and treat delivery neighbours outside this clip as context that must not become extra shots\ngrounding_contract=prefer authored event, movement action, performance, and phases over generic motion; invent no dialogue, action, cast, prop, camera, or weather\ntail_visibility_contract=in the final 3s establish cast_lyra, xtr_dockhand, crd_quay visibly on camera; the extension continues from this tail and a body not established here is a body the provider has to invent\nopening_anchor frame=frame_scene_0003_0001 delivery=1\n  scene_container={\"events\":[\"chr_0031\"],\"number\":3}\n  frame_fields={\"angle\":\"level\",\"composition\":\"Lyra at the rail, the dockhand a body behind her\",\"delivery_order\":1,\"evt_id\":\"chr_0031\",\"shot\":\"medium\",\"subjects\":[\"cast_lyra at age_lyra_adult\",\"xtr_dockhand\",\"crd_quay\"],\"view\":\"rad_180\"}\n  camera_shot=medium|level|rad_180\n  location=—\n  condition=—\n  scene_order_context\n    current delivery=1 frame=frame_scene_0003_0001 camera=medium|level|rad_180 event=— edges=[]\n    after delivery=2 frame=frame_scene_0003_0002 camera=medium|level|rad_180 event=— edges=[]\n  evt_id=chr_0031\n  movement_action_grounding\n    mov_chr_0031_0001 kind=action\n      actors=cast_lyra\n      description=She turns the page and does not look up.\n      action=She turns the page and does not look up.\n      performance=Unhurried; the hand is certain before the voice is.\n      phases\n        anticipation=Fingers find the page corner.\n        execution=The page turns; she keeps reading.\n        aftermath=Her hand stays flat on the paper.\n  composition=Lyra at the rail, the dockhand a body behind her\n  camera={\"angle\":\"level\",\"shot\":\"medium\",\"view\":\"rad_180\"}\n  sound_grounding={\"ambience\":\"\",\"dialogue_ids\":[\"dlg_0042\"],\"effects\":[],\"perspective\":\"\",\"silence\":\"\",\"speakers\":[{\"branch\":\"person\",\"cast_id\":\"cast_lyra\",\"disposition\":null,\"missing\":false,\"name\":\"Lyra\",\"under_pressure\":null,\"voice\":{\"delivery\":\"measured\",\"pitch\":\"low\",\"timbre\":\"warm\",\"tone\":\"steady\"}},{\"branch\":\"person\",\"cast_id\":\"xtr_dockhand\",\"disposition\":null,\"missing\":false,\"name\":\"a dockhand\",\"under_pressure\":null,\"voice\":{}}],\"voice_treatment\":\"\"}\n  cast_grounding=[\"cast_lyra at age_lyra_adult\"]\n  frame_edges=[]\nowned_anchor frame=frame_scene_0003_0002 delivery=2\n  scene_container={\"events\":[\"chr_0031\"],\"number\":3}\n  frame_fields={\"angle\":\"level\",\"composition\":\"the same rail, the quay deeper in frame\",\"delivery_order\":2,\"evt_id\":\"chr_0031\",\"shot\":\"medium\",\"subjects\":[\"cast_lyra at age_lyra_adult\",\"xtr_dockhand\",\"crd_quay\"],\"view\":\"rad_180\"}\n  camera_shot=medium|level|rad_180\n  location=—\n  condition=—\n  scene_order_context\n    before delivery=1 frame=frame_scene_0003_0001 camera=medium|level|rad_180 event=— edges=[]\n    current delivery=2 frame=frame_scene_0003_0002 camera=medium|level|rad_180 event=— edges=[]\n  evt_id=chr_0031\n  movement_action_grounding\n    mov_chr_0031_0001 kind=action\n      actors=cast_lyra\n      description=She turns the page and does not look up.\n      action=She turns the page and does not look up.\n      performance=Unhurried; the hand is certain before the voice is.\n      phases\n        anticipation=Fingers find the page corner.\n        execution=The page turns; she keeps reading.\n        aftermath=Her hand stays flat on the paper.\n  composition=the same rail, the quay deeper in frame\n  camera={\"angle\":\"level\",\"shot\":\"medium\",\"view\":\"rad_180\"}\n  sound_grounding={\"ambience\":\"\",\"dialogue_ids\":[\"dlg_0042\"],\"effects\":[],\"perspective\":\"\",\"silence\":\"\",\"speakers\":[{\"branch\":\"person\",\"cast_id\":\"cast_lyra\",\"disposition\":null,\"missing\":false,\"name\":\"Lyra\",\"under_pressure\":null,\"voice\":{\"delivery\":\"measured\",\"pitch\":\"low\",\"timbre\":\"warm\",\"tone\":\"steady\"}},{\"branch\":\"person\",\"cast_id\":\"xtr_dockhand\",\"disposition\":null,\"missing\":false,\"name\":\"a dockhand\",\"under_pressure\":null,\"voice\":{}}],\"voice_treatment\":\"\"}\n  cast_grounding=[\"cast_lyra at age_lyra_adult\"]\n  frame_edges=[]\nframe_timeline\n  frame_t=0.00-3.20s kind=frame_hold frames=frame_scene_0003_0001\n  frame_t=3.20-3.90s kind=frame_transition frames=frame_scene_0003_0001,frame_scene_0003_0002\n  frame_t=3.90-3.90s kind=frame_reached frames=frame_scene_0003_0002\n  frame_t=3.90-8.00s kind=frame_hold frames=frame_scene_0003_0002\naction_timeline\n  action_t=0.00-2.50s kind=action frames=frame_scene_0003_0001 detail=Fingers find the page corner.\n  action_t=2.50-8.00s kind=action frames=frame_scene_0003_0001,frame_scene_0003_0002 detail=The page turns; she keeps reading.\ndialogue_timeline\n  dialogue_t=0.90-7.60s dlg=dlg_0042 speaker=cast_lyra frames=frame_scene_0003_0001 text=Three crates short on the manifest, and the harbour master signed it anyway,\ntail_handoff=at 8s leave a stable, extendable final frame with unresolved authored dialogue/action continuing into the extension\n"
     },
     {
-      "cid": "video_frame_scene_0001_0001",
+      "cid": "video_frame_scene_0003_0001",
       "field": "video_extension_prompts",
       "value": [
-        "video_prompt format=storyatom.video_prompt.v2 container=scene_0001 frame=frame_scene_0001_0001 delivery=1 clip=2/2 duration_s=4.00 total_duration_s=14.00 clip_s=4.00 max_clip_s=10.00 source=previous_clip_tail\nt=0.00-4.00s clip_s=4.00 frame=frame_scene_0001_0001 delivery=1 dlg=dlg_0001\ngeneration_mode=extend_video_from_tail\ncontinuity_contract=preserve identity, camera, light, action momentum, and vocal performance\naction_timeline\n  action_t=0.00-3.20s phase=aftermath detail=Fingers still; weight settles on the book.\ndialogue_timeline\n  dialogue_t=0.00-2.80s text=Ren: before anyone sees it.\ntail_handoff=complete the authored line and settle naturally\n"
+        "clip=clip_scene_0003_0001 frames=frame_scene_0003_0001,frame_scene_0003_0002 owns=2 extension_duration_s=6\nvoice=cast_lyra pitch=low timbre=warm tone=steady delivery=measured age=age_lyra_adult\nactive_arc=arc_lyra\nmanifested_presence=xtr_dockhand,crd_quay\nvideo_prompt format=storyatom.video_prompt.v2 container=scene_0003 clip=clip_scene_0003_0001 frames=frame_scene_0003_0001,frame_scene_0003_0002 owns=2 invocation=2/2 extension_duration_s=6 max_duration_s=15 source=primary_tail\nt=0.00-6s dlg=dlg_0042\ngeneration_mode=extend_video_from_tail\ncontinuity_contract=begin from the primary tail; preserve identity, wardrobe, camera axis, light, weather, spatial edges, manifested presence, action momentum, vocal identity and performance; continue one semantic performance rather than restarting anticipation/execution/aftermath\nscope_contract=this clip owns the frames named above and is ONE continuous generation; move between owned anchors without cutting, and treat delivery neighbours outside this clip as context that must not become extra shots\ngrounding_contract=prefer authored event, movement action, performance, and phases over generic motion; invent no dialogue, action, cast, prop, camera, or weather\ntail_visibility_contract=cast_lyra, xtr_dockhand, crd_quay were established in the primary's final 3s; continue those same bodies and do not re-introduce them\nopening_anchor frame=frame_scene_0003_0001 delivery=1\n  scene_container={\"events\":[\"chr_0031\"],\"number\":3}\n  frame_fields={\"angle\":\"level\",\"composition\":\"Lyra at the rail, the dockhand a body behind her\",\"delivery_order\":1,\"evt_id\":\"chr_0031\",\"shot\":\"medium\",\"subjects\":[\"cast_lyra at age_lyra_adult\",\"xtr_dockhand\",\"crd_quay\"],\"view\":\"rad_180\"}\n  camera_shot=medium|level|rad_180\n  location=—\n  condition=—\n  scene_order_context\n    current delivery=1 frame=frame_scene_0003_0001 camera=medium|level|rad_180 event=— edges=[]\n    after delivery=2 frame=frame_scene_0003_0002 camera=medium|level|rad_180 event=— edges=[]\n  evt_id=chr_0031\n  movement_action_grounding\n    mov_chr_0031_0001 kind=action\n      actors=cast_lyra\n      description=She turns the page and does not look up.\n      action=She turns the page and does not look up.\n      performance=Unhurried; the hand is certain before the voice is.\n      phases\n        anticipation=Fingers find the page corner.\n        execution=The page turns; she keeps reading.\n        aftermath=Her hand stays flat on the paper.\n  composition=Lyra at the rail, the dockhand a body behind her\n  camera={\"angle\":\"level\",\"shot\":\"medium\",\"view\":\"rad_180\"}\n  sound_grounding={\"ambience\":\"\",\"dialogue_ids\":[\"dlg_0042\"],\"effects\":[],\"perspective\":\"\",\"silence\":\"\",\"speakers\":[{\"branch\":\"person\",\"cast_id\":\"cast_lyra\",\"disposition\":null,\"missing\":false,\"name\":\"Lyra\",\"under_pressure\":null,\"voice\":{\"delivery\":\"measured\",\"pitch\":\"low\",\"timbre\":\"warm\",\"tone\":\"steady\"}},{\"branch\":\"person\",\"cast_id\":\"xtr_dockhand\",\"disposition\":null,\"missing\":false,\"name\":\"a dockhand\",\"under_pressure\":null,\"voice\":{}}],\"voice_treatment\":\"\"}\n  cast_grounding=[\"cast_lyra at age_lyra_adult\"]\n  frame_edges=[]\nowned_anchor frame=frame_scene_0003_0002 delivery=2\n  scene_container={\"events\":[\"chr_0031\"],\"number\":3}\n  frame_fields={\"angle\":\"level\",\"composition\":\"the same rail, the quay deeper in frame\",\"delivery_order\":2,\"evt_id\":\"chr_0031\",\"shot\":\"medium\",\"subjects\":[\"cast_lyra at age_lyra_adult\",\"xtr_dockhand\",\"crd_quay\"],\"view\":\"rad_180\"}\n  camera_shot=medium|level|rad_180\n  location=—\n  condition=—\n  scene_order_context\n    before delivery=1 frame=frame_scene_0003_0001 camera=medium|level|rad_180 event=— edges=[]\n    current delivery=2 frame=frame_scene_0003_0002 camera=medium|level|rad_180 event=— edges=[]\n  evt_id=chr_0031\n  movement_action_grounding\n    mov_chr_0031_0001 kind=action\n      actors=cast_lyra\n      description=She turns the page and does not look up.\n      action=She turns the page and does not look up.\n      performance=Unhurried; the hand is certain before the voice is.\n      phases\n        anticipation=Fingers find the page corner.\n        execution=The page turns; she keeps reading.\n        aftermath=Her hand stays flat on the paper.\n  composition=the same rail, the quay deeper in frame\n  camera={\"angle\":\"level\",\"shot\":\"medium\",\"view\":\"rad_180\"}\n  sound_grounding={\"ambience\":\"\",\"dialogue_ids\":[\"dlg_0042\"],\"effects\":[],\"perspective\":\"\",\"silence\":\"\",\"speakers\":[{\"branch\":\"person\",\"cast_id\":\"cast_lyra\",\"disposition\":null,\"missing\":false,\"name\":\"Lyra\",\"under_pressure\":null,\"voice\":{\"delivery\":\"measured\",\"pitch\":\"low\",\"timbre\":\"warm\",\"tone\":\"steady\"}},{\"branch\":\"person\",\"cast_id\":\"xtr_dockhand\",\"disposition\":null,\"missing\":false,\"name\":\"a dockhand\",\"under_pressure\":null,\"voice\":{}}],\"voice_treatment\":\"\"}\n  cast_grounding=[\"cast_lyra at age_lyra_adult\"]\n  frame_edges=[]\nframe_timeline\n  frame_t=0.00-6.00s kind=frame_hold frames=frame_scene_0003_0002\naction_timeline\n  action_t=0.00-3.40s kind=action frames=frame_scene_0003_0002 detail=Her hand stays flat on the paper.\ndialogue_timeline\n  dialogue_t=0.00-2.90s dlg=dlg_0042 speaker=cast_lyra frames=frame_scene_0003_0002 text=which is the part I would like explained.\ntail_handoff=complete the authored dialogue/action and settle naturally; do not start a new event\n"
       ]
     },
     {
-      "cid": "video_frame_scene_0001_0001",
+      "cid": "video_frame_scene_0003_0001",
       "field": "video_prompt_plan",
       "value": {
-        "format": "storyatom.video_prompt_plan.v2",
-        "container_id": "scene_0001",
-        "frame_id": "frame_scene_0001_0001",
-        "max_clip_s": 10.0,
-        "total_duration_s": 14.0,
-        "clip_count": 2,
+        "format": "storyatom.clip_plan.v1",
+        "max_primary_s": 10,
+        "max_extension_s": 15,
+        "clip_count": 1,
         "clips": [
-          {"index": 1, "duration_s": 10.0, "source": "initial_frame"},
-          {"index": 2, "duration_s": 4.0, "source": "previous_clip_tail"}
+          {
+            "sequence": 1,
+            "clip_id": "clip_scene_0003_0001",
+            "container_id": "scene_0003",
+            "frame_ids": [
+              "frame_scene_0003_0001",
+              "frame_scene_0003_0002"
+            ],
+            "represented_chr": [
+              "chr_0031"
+            ],
+            "duration_s": 8,
+            "total_duration_s": 14,
+            "tail_visible_cast": [
+              "cast_lyra",
+              "xtr_dockhand",
+              "crd_quay"
+            ],
+            "voices": [
+              {
+                "cast_id": "cast_lyra",
+                "pitch": "low",
+                "timbre": "warm",
+                "tone": "steady",
+                "delivery": "measured",
+                "age_id": "age_lyra_adult"
+              }
+            ],
+            "active_arc": [
+              "arc_lyra"
+            ],
+            "manifested_presence": [
+              "xtr_dockhand",
+              "crd_quay"
+            ],
+            "timeline": [
+              {
+                "kind": "frame_hold",
+                "start": 0.0,
+                "end": 3.2,
+                "frame_ids": [
+                  "frame_scene_0003_0001"
+                ]
+              },
+              {
+                "kind": "action",
+                "start": 0.0,
+                "end": 2.5,
+                "frame_ids": [
+                  "frame_scene_0003_0001"
+                ],
+                "text": "Fingers find the page corner."
+              },
+              {
+                "kind": "dialogue",
+                "start": 0.9,
+                "end": 7.6,
+                "dialogue_id": "dlg_0042",
+                "speaker": "cast_lyra",
+                "frame_ids": [
+                  "frame_scene_0003_0001"
+                ],
+                "text": "Three crates short on the manifest, and the harbour master signed it anyway,"
+              },
+              {
+                "kind": "action",
+                "start": 2.5,
+                "end": 8.0,
+                "frame_ids": [
+                  "frame_scene_0003_0001",
+                  "frame_scene_0003_0002"
+                ],
+                "text": "The page turns; she keeps reading."
+              },
+              {
+                "kind": "frame_transition",
+                "start": 3.2,
+                "end": 3.9,
+                "frame_ids": [
+                  "frame_scene_0003_0001",
+                  "frame_scene_0003_0002"
+                ]
+              },
+              {
+                "kind": "frame_reached",
+                "start": 3.9,
+                "end": 3.9,
+                "frame_ids": [
+                  "frame_scene_0003_0002"
+                ]
+              },
+              {
+                "kind": "frame_hold",
+                "start": 3.9,
+                "end": 8.0,
+                "frame_ids": [
+                  "frame_scene_0003_0002"
+                ]
+              }
+            ],
+            "extension": {
+              "required": true,
+              "duration_s": 6,
+              "source": "primary_tail",
+              "tail_visibility_window_s": 3,
+              "required_visible_cast": [
+                "cast_lyra",
+                "xtr_dockhand",
+                "crd_quay"
+              ],
+              "timeline": [
+                {
+                  "kind": "frame_hold",
+                  "start": 0.0,
+                  "end": 6.0,
+                  "frame_ids": [
+                    "frame_scene_0003_0002"
+                  ]
+                },
+                {
+                  "kind": "dialogue",
+                  "start": 0.0,
+                  "end": 2.9,
+                  "dialogue_id": "dlg_0042",
+                  "speaker": "cast_lyra",
+                  "frame_ids": [
+                    "frame_scene_0003_0002"
+                  ],
+                  "text": "which is the part I would like explained."
+                },
+                {
+                  "kind": "action",
+                  "start": 0.0,
+                  "end": 3.4,
+                  "frame_ids": [
+                    "frame_scene_0003_0002"
+                  ],
+                  "text": "Her hand stays flat on the paper."
+                }
+              ]
+            }
+          }
         ]
       }
     }
