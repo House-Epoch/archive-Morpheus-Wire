@@ -227,10 +227,21 @@ _TABLE: tuple[Namespace, ...] = (
     Namespace("lane_", ORDINAL, None, "chrono_agent", "3", SOURCE, padded=False),
     Namespace("rel_", ORDINAL, None, "relation_agent", "3", SOURCE),
     Namespace("fac_", NAMED, None, "faction_agent", "3", None),
-    Namespace("nar_", NAMED, None, "narrative_agent", "3", None),
-    Namespace("ke_", NAMED, None, "narrative_agent", "3", None),
-    Namespace("cfl_", NAMED, None, "narrative_agent", "3", None),
-    Namespace("thm_", NAMED, None, "thematic_agent", "3", None),
+    # The semantic map, and it is one reading rather than two. `narrative_agent`
+    # and `thematic_agent` were blind siblings at wave 3 answering overlapping
+    # questions over the same moments — what the story turns on, and what it is
+    # arguing through those turns — and the second cannot be answered honestly
+    # without the first. One agent owns all four now.
+    #
+    # Four namespaces and not one, because a thread, a turn, a pressure and an
+    # argument are four different graph facts. `scene_agent` wants `nar_` and
+    # `ke_`; `dlgx_agent` wants `cfl_`; `viewer_agent` and `page_agent` want
+    # `nar_`. Flattening them would make every one of those reads a filter over
+    # an undifferentiated bag.
+    Namespace("nar_", NAMED, None, "thematic_agent", "2.7", None),
+    Namespace("ke_", NAMED, None, "thematic_agent", "2.7", None),
+    Namespace("cfl_", NAMED, None, "thematic_agent", "2.7", None),
+    Namespace("thm_", NAMED, None, "thematic_agent", "2.7", None),
     Namespace("lore_", NAMED, None, "lore_agent", "3", None),
     Namespace("arc_", NAMED, None, "arc_agent", "3.5", None),
     # §6 gives vw_ as "ordinal · keyed to chr_" rather than naming an order.
@@ -301,7 +312,7 @@ _PREFIXES_BY_LENGTH: tuple[str, ...] = tuple(
 
 
 TAG_VOCABULARY: dict[str, tuple[str, ...]] = {
-    "wave":         ("1", "2", "2.5", "3", "3.2", "3.5", "4", "5", "6", "7", "8", "9"),
+    "wave":         ("1", "2", "2.5", "2.7", "3", "3.2", "3.5", "4", "5", "6", "7", "8", "9"),
     "kind":         ("declare", "extract", "index", "interpret", "compose", "judge", "render", "edit"),
     "scope":        ("full-feature", "feature-length", "short-film", "comic", "trailer"),
     "attested":     ("stated", "implied", "required"),
