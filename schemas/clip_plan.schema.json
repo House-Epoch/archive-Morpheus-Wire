@@ -1,142 +1,145 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "storyatom.clip_plan.v1",
-  "title": "Clip plan",
-  "description": "One entry per authored clip. A clip is one continuous moving-image generation and may own several consecutive authored frames; a new frame does not mean a new clip. Durations are whole seconds and the primary and extension are stored separately, because they are two provider invocations with two windows — a total is derived and never authoritative.",
+  "title": "Agent-authored clip plan",
+  "description": "The Video agent's authored generation plan. Deterministic code validates this object but never chooses its clip boundaries, durations, extension, timing, staging, performance, voice, Arc, or manifested presence.",
   "type": "object",
-  "required": [
-    "format",
-    "clip_count",
-    "clips"
-  ],
+  "required": ["format", "clip_count", "clips"],
   "properties": {
-    "format": {
-      "const": "storyatom.clip_plan.v1"
-    },
-    "max_primary_s": {
-      "const": 10
-    },
-    "max_extension_s": {
-      "const": 15
-    },
-    "clip_count": {
-      "type": "integer",
-      "minimum": 0
-    },
+    "format": {"const": "storyatom.clip_plan.v1"},
+    "max_primary_s": {"const": 10},
+    "max_extension_s": {"const": 15},
+    "clip_count": {"type": "integer", "minimum": 0},
     "clips": {
       "type": "array",
-      "items": {
-        "type": "object",
-        "required": [
-          "sequence",
-          "clip_id",
-          "frame_ids",
-          "duration_s"
-        ],
-        "properties": {
-          "sequence": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "clip_id": {
-            "type": "string"
-          },
-          "container_id": {
-            "type": "string"
-          },
-          "frame_ids": {
-            "type": "array",
-            "minItems": 1,
-            "items": {
-              "type": "string"
-            },
-            "description": "Consecutive and delivery-order preserving. Every authored frame belongs to exactly one primary clip."
-          },
-          "represented_chr": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "duration_s": {
-            "type": "integer",
-            "minimum": 2,
-            "maximum": 10,
-            "description": "Ceiling, not target. Authored, never derived."
-          },
-          "total_duration_s": {
-            "type": "integer",
-            "description": "Derived on read. Never authoritative."
-          },
-          "tail_visible_cast": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "voices": {
-            "type": "array",
-            "description": "Canonical vocal identity copied from cast_/age_. Never inferred from mood or line text.",
-            "items": {
-              "type": "object",
-              "required": ["cast_id"],
-              "properties": {
-                "cast_id": { "type": "string" },
-                "pitch": { "type": "string" },
-                "timbre": { "type": "string" },
-                "tone": { "type": "string" },
-                "delivery": { "type": "string" },
-                "age_id": { "type": "string" }
-              }
-            }
-          },
-          "active_arc": {
-            "type": "array",
-            "items": { "type": "string" },
-            "description": "arc_ ids attached by declared cast_id and chr_ range. Continuity context only."
-          },
-          "manifested_presence": {
-            "type": "array",
-            "items": { "type": "string" },
-            "description": "xtr_/crd_ the owned frames already put in shot. Inherited, never rebuilt from applies[]."
-          },
-          "extension": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "type": "object",
-                "required": [
-                  "required",
-                  "duration_s"
-                ],
-                "properties": {
-                  "required": {
-                    "type": "boolean"
-                  },
-                  "duration_s": {
-                    "type": "integer",
-                    "minimum": 2,
-                    "maximum": 15
-                  },
-                  "source": {
-                    "const": "primary_tail"
-                  },
-                  "tail_visibility_window_s": {
-                    "const": 3
-                  },
-                  "required_visible_cast": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    },
-                    "description": "Must be a subset of tail_visible_cast: a body not established in the final three seconds is one the provider must invent."
-                  }
-                }
-              }
-            ]
-          }
+      "items": {"$ref": "#/definitions/clip"}
+    }
+  },
+  "definitions": {
+    "timelineEntry": {
+      "type": "object",
+      "required": ["kind", "start", "end"],
+      "properties": {
+        "kind": {
+          "enum": [
+            "frame_hold",
+            "frame_transition",
+            "frame_reached",
+            "cut",
+            "action",
+            "dialogue",
+            "reaction",
+            "camera_motion"
+          ]
+        },
+        "start": {"type": "number", "minimum": 0},
+        "end": {"type": "number", "minimum": 0},
+        "frame_ids": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "dialogue_id": {"type": "string"},
+        "speaker": {"type": "string"},
+        "text": {"type": "string"}
+      }
+    },
+    "voice": {
+      "type": "object",
+      "required": ["cast_id"],
+      "properties": {
+        "cast_id": {"type": "string", "pattern": "^cast_"},
+        "pitch": {"type": "string"},
+        "timbre": {"type": "string"},
+        "tone": {"type": "string"},
+        "delivery": {"type": "string"},
+        "age_id": {"type": "string", "pattern": "^age_"}
+      }
+    },
+    "extension": {
+      "type": "object",
+      "required": [
+        "required",
+        "duration_s",
+        "source",
+        "tail_visibility_window_s",
+        "required_visible_cast",
+        "timeline"
+      ],
+      "properties": {
+        "required": {"const": true},
+        "duration_s": {"type": "integer", "minimum": 2, "maximum": 15},
+        "source": {"const": "primary_tail"},
+        "tail_visibility_window_s": {"const": 3},
+        "required_visible_cast": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^cast_"}
+        },
+        "timeline": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/definitions/timelineEntry"}
+        }
+      }
+    },
+    "clip": {
+      "type": "object",
+      "required": [
+        "sequence",
+        "clip_id",
+        "container_id",
+        "frame_ids",
+        "duration_s",
+        "timeline",
+        "extension"
+      ],
+      "properties": {
+        "sequence": {"type": "integer", "minimum": 1},
+        "clip_id": {"type": "string"},
+        "container_id": {"type": "string"},
+        "frame_ids": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "pattern": "^frame_"},
+          "description": "Agent-authored exhaustive consecutive ownership in delivery order."
+        },
+        "represented_chr": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^chr_"}
+        },
+        "duration_s": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 10,
+          "description": "Chosen by the Video agent. Runtime only validates the declared value."
+        },
+        "timeline": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/definitions/timelineEntry"},
+          "description": "Agent-authored primary local timeline."
+        },
+        "tail_visible_cast": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^cast_"},
+          "description": "Agent-authored cast visibly established within the primary's final three seconds."
+        },
+        "voices": {
+          "type": "array",
+          "items": {"$ref": "#/definitions/voice"}
+        },
+        "active_arc": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^arc_"}
+        },
+        "manifested_presence": {
+          "type": "array",
+          "items": {"type": "string", "pattern": "^(xtr_|crd_)"}
+        },
+        "extension": {
+          "oneOf": [
+            {"type": "null"},
+            {"$ref": "#/definitions/extension"}
+          ]
         }
       }
     }
