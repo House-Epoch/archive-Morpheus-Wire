@@ -1,17 +1,18 @@
-"""Clip-local, dialogue-safe video prompts (wave 9).
+"""Clip-owned, dialogue-safe video prompts (wave 9).
 
-After wave-8 media assemble, each picture has a ``video_`` leaf. Wave 9 reads
-the complete scene container, every ordered picture and edge, movement/action
-output, atmosphere, sound, cast, and dialogue. It then authors a distinct plan
-for each picture:
+A `frame_` is an authored visual anchor. A **clip** is one continuous
+moving-image generation and may own several consecutive frames. Wave 9
+partitions one container into clips, then authors:
 
-* ``video_prompt`` — the initial image-to-video clip, locally timed from 0.00;
-* ``video_extension_prompts`` — ordered, locally timed continuation clips; and
-* ``video_prompt_plan`` — the machine-readable durations and handoff contract.
+* ``video_prompt`` — the primary generation, locally timed from 0.00;
+* ``video_extension_prompts`` — one prospective continuation from the tail;
+* ``video_prompt_plan`` — the stored clip plan (`storyatom.clip_plan.v1`).
 
-No generated clip exceeds ten seconds. Dialogue and action that need more time
-continue in a new prompt grounded on the preceding clip's tail frame; they are
-never hidden behind a scene-total timeline or a provider-unsupported duration.
+Primary duration is an integer ``2..10``. Extension duration is an integer
+``2..15``. Voice, Arc, and Presence ride as resolved context: the four voice
+fields are copied from ``cast_`` / ``age_``, active ``arc_`` is attached by
+declared ``cast_id`` / ``chr_`` range, and ``xtr_`` / ``crd_`` are inherited
+from the owned frames — never rebuilt from ``applies[]``.
 """
 
 from __future__ import annotations
@@ -28,9 +29,11 @@ from storyatom.package.clip import (
     PRIMARY_MAX_SECONDS,
     PRIMARY_MIN_SECONDS,
     TAIL_VISIBILITY_WINDOW_S,
+    VOICE_FIELDS,
     Clip,
     ClipExtension,
     TimelineEntry,
+    VoiceBaseline,
     clip_plan_field,
     validate_plan,
 )
@@ -842,11 +845,10 @@ def _format_mov_lines(mov: dict[str, Any], *, indent: str = "    ") -> list[str]
 # Clip ownership — the operative model
 # --------------------------------------------------------------------------- #
 #
-# Everything above this line planned per picture, and `FrameVideoPromptPlan` is
-# that model. It is superseded: the unit of one generation is the **clip**, which
-# may own several consecutive authored frames. `group_continuous_segments`
-# already computed that partition and the old planner then discarded it, looping
-# over beats instead — so the grouping existed and only the *ownership* did not.
+# The unit of one generation is the **clip**, which may own several consecutive
+# authored frames. `group_continuous_segments` already computed that partition
+# and the old planner then discarded it, looping over beats instead — so the
+# grouping existed and only the *ownership* did not.
 #
 # What follows is the deterministic **scaffold**. It produces a defensible clip
 # partition for a run with no LLM key, and `video_prompt_agent` supersedes it
@@ -855,6 +857,11 @@ def _format_mov_lines(mov: dict[str, Any], *, indent: str = "    ") -> list[str]
 # than an answer to be kept. The scaffold exists so that an offline run produces
 # something honest instead of nothing — a path that silently disappears is how a
 # run reports success having generated no video at all.
+#
+# Voice, Arc, and Presence are resolved here as **context**, not invented. The
+# four voice fields are copied from `cast_` / `age_`. Active `arc_` is attached
+# by declared `cast_id` and declared `chr_` range. Manifested `xtr_` / `crd_`
+# are read off the owned frames. None of them walks `applies[]`.
 
 
 def _whole_seconds(value: float, low: int, high: int) -> int:
@@ -925,6 +932,7 @@ def build_container_clips(
                 required_visible_cast=tail,
             )
 
+        events = _clip_events(group)
         clips.append(Clip(
             clip_id=f"clip_{container_id}_{group.group_id:04d}",
             frame_ids=tuple(group.frame_ids),
@@ -933,7 +941,10 @@ def build_container_clips(
             extension=extension,
             tail_visible_cast=_clip_cast(group.beats[-1]),
             container_id=container_id,
-            represented_chr=_clip_events(group),
+            represented_chr=events,
+            voices=_clip_voices(base, group),
+            active_arc=_clip_arcs(base, group, events),
+            manifested_presence=_clip_presence(group),
         ))
     del base
     return clips
@@ -959,6 +970,161 @@ def _clip_events(group: ContinuousGroup) -> tuple[str, ...]:
             if cid.startswith("chr_") and cid not in found:
                 found.append(cid)
     return tuple(found)
+
+
+def _subject_cids(group: ContinuousGroup) -> list[str]:
+    """Ids the owned frames put in shot, in encounter order.
+
+    Read off `subjects` on the picture and the image leaf. That is the
+    manifestation. Walking `applies[]` on an `xtr_` / `crd_` node would restage
+    the room from event applicability, which is exactly the hop this layer
+    must not take.
+    """
+    found: list[str] = []
+    for beat in group.beats:
+        for value in (
+            beat.image.get("subjects"),
+            (beat.frame.fields or {}).get("subjects"),
+        ):
+            for text in _values_of(value):
+                for _, _, cid in canon.find_cids(str(text)):
+                    if cid not in found:
+                        found.append(cid)
+    return found
+
+
+def _clip_voices(store: Store, group: ContinuousGroup) -> tuple[VoiceBaseline, ...]:
+    """Canonical voice per speaker, copied from `cast_` and overlaid by `age_`.
+
+    The four fields are identity. An `age_` that declares its own pitch / timbre
+    / tone / delivery is the legitimate stage variation; fields it leaves empty
+    stay on the `cast_` baseline. Nothing here invents a voice from mood or
+    line text.
+    """
+    subjects = _subject_cids(group)
+    pairings: dict[str, str] = {}
+    last_cast = ""
+    for cid in subjects:
+        if cid.startswith("cast_"):
+            last_cast = cid
+        elif cid.startswith("age_") and last_cast and last_cast not in pairings:
+            pairings[last_cast] = cid
+    voices: list[VoiceBaseline] = []
+    for cast_id in (cid for cid in subjects if cid.startswith("cast_")):
+        node = store.node(cast_id)
+        fields = dict((node.fields or {}) if node is not None else {})
+        age_id = pairings.get(cast_id, "")
+        if age_id:
+            age = store.node(age_id)
+            if age is not None:
+                age_fields = age.fields or {}
+                for key in VOICE_FIELDS:
+                    overlay = str(age_fields.get(key) or "").strip()
+                    if overlay:
+                        fields[key] = overlay
+        voices.append(VoiceBaseline(
+            cast_id=cast_id,
+            pitch=str(fields.get("pitch") or ""),
+            timbre=str(fields.get("timbre") or ""),
+            tone=str(fields.get("tone") or ""),
+            delivery=str(fields.get("delivery") or ""),
+            age_id=age_id,
+        ))
+    return tuple(voices)
+
+
+def _declared_chr_ids(fields: dict[str, Any]) -> tuple[set[str], list[tuple[int, int]]]:
+    """Declared `chr_` coverage. Never scans prose, never uses `turns[]`.
+
+    `turns[]` names where a person *changed*, not the stretch they occupy.
+    Coverage is `progression[]` / `chr_ids[]` / `chr_start` / `chr_end`.
+    `from` / `to` are prose on the thin arc and are ignored unless they are
+    already a `chr_` id.
+    """
+    ids: set[str] = set()
+    ranges: list[tuple[int, int]] = []
+
+    def take(value: Any) -> None:
+        if isinstance(value, str) and value.startswith("chr_"):
+            ids.add(value)
+
+    for key in ("chr_ids", "chr_start", "chr_end"):
+        value = fields.get(key)
+        if isinstance(value, (list, tuple)):
+            for item in value:
+                take(item)
+        else:
+            take(value)
+    for key in ("from", "to"):
+        take(fields.get(key))
+    for entry in fields.get("progression") or []:
+        if not isinstance(entry, dict):
+            take(entry)
+            continue
+        start = entry.get("chr_start")
+        end = entry.get("chr_end")
+        take(start)
+        take(end)
+        for item in entry.get("chr_ids") or []:
+            take(item)
+        start_n = _chr_ordinal(start) if isinstance(start, str) else None
+        end_n = _chr_ordinal(end) if isinstance(end, str) else None
+        if start_n is not None and end_n is not None:
+            lo, hi = (start_n, end_n) if start_n <= end_n else (end_n, start_n)
+            ranges.append((lo, hi))
+    return ids, ranges
+
+
+def _chr_ordinal(cid: str) -> int | None:
+    if not isinstance(cid, str) or not cid.startswith("chr_"):
+        return None
+    digits = "".join(ch for ch in cid[4:] if ch.isdigit())
+    return int(digits) if digits else None
+
+
+def _clip_arcs(
+    store: Store,
+    group: ContinuousGroup,
+    represented_chr: tuple[str, ...],
+) -> tuple[str, ...]:
+    """Active `arc_` for the cast this clip actually carries.
+
+    Attached by declared `cast_id` and, when the node names a `chr_` range,
+    by intersection with the clip's represented events. Prose in `from` / `to`
+    is never scanned. An arc whose declared range does not cover this clip is
+    not this clip's continuity context.
+    """
+    subject_casts = {cid for cid in _subject_cids(group) if cid.startswith("cast_")}
+    represented = set(represented_chr)
+    represented_ord = {
+        n for n in (_chr_ordinal(cid) for cid in represented_chr) if n is not None
+    }
+    found: list[str] = []
+    for node in store.nodes(prefix="arc_"):
+        fields = node.fields or {}
+        owner = str(fields.get("cast_id") or "")
+        if not owner.startswith("cast_") or owner not in subject_casts:
+            continue
+        ids, ranges = _declared_chr_ids(fields)
+        if ids or ranges:
+            hit = bool(ids & represented)
+            if not hit and ranges and represented_ord:
+                hit = any(
+                    lo <= n <= hi for lo, hi in ranges for n in represented_ord
+                )
+            if not hit:
+                continue
+        if node.cid not in found:
+            found.append(node.cid)
+    return tuple(found)
+
+
+def _clip_presence(group: ContinuousGroup) -> tuple[str, ...]:
+    """`xtr_` / `crd_` the owned frames already put in shot."""
+    return tuple(
+        cid for cid in _subject_cids(group)
+        if cid.startswith("xtr_") or cid.startswith("crd_")
+    )
 
 
 def _values_of(value: Any):
@@ -995,6 +1161,25 @@ def _clip_timeline(group: ContinuousGroup, primary: int) -> tuple[TimelineEntry,
         ))
         at = end
     return tuple(entries)
+
+
+def _intake_header(clip: Clip) -> str:
+    """Voice / Arc / Presence lines the provider prompt must not invent."""
+    lines: list[str] = []
+    for voice in clip.voices:
+        bits = [f"voice={voice.cast_id}"]
+        for key in VOICE_FIELDS:
+            value = getattr(voice, key)
+            if value:
+                bits.append(f"{key}={_one_line(value)}")
+        if voice.age_id:
+            bits.append(f"age={voice.age_id}")
+        lines.append(" ".join(bits))
+    if clip.active_arc:
+        lines.append("active_arc=" + ",".join(clip.active_arc))
+    if clip.manifested_presence:
+        lines.append("manifested_presence=" + ",".join(clip.manifested_presence))
+    return (chr(10).join(lines) + chr(10)) if lines else ""
 
 
 def render_clip_prompts(
@@ -1041,7 +1226,8 @@ def render_clip_prompts(
             f"owns={len(clip.frame_ids)} "
             f"{'primary' if index == 1 else 'extension'}_duration_s={int(window)}"
         )
-        rendered.append(f"{header}\n{body}")
+        extra = _intake_header(clip)
+        rendered.append(f"{header}\n{extra}{body}" if extra else f"{header}\n{body}")
     return rendered[0], tuple(rendered[1:])
 
 

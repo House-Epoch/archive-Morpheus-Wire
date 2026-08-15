@@ -74,6 +74,32 @@
               "type": "string"
             }
           },
+          "voices": {
+            "type": "array",
+            "description": "Canonical vocal identity copied from cast_/age_. Never inferred from mood or line text.",
+            "items": {
+              "type": "object",
+              "required": ["cast_id"],
+              "properties": {
+                "cast_id": { "type": "string" },
+                "pitch": { "type": "string" },
+                "timbre": { "type": "string" },
+                "tone": { "type": "string" },
+                "delivery": { "type": "string" },
+                "age_id": { "type": "string" }
+              }
+            }
+          },
+          "active_arc": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "arc_ ids attached by declared cast_id and chr_ range. Continuity context only."
+          },
+          "manifested_presence": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "xtr_/crd_ the owned frames already put in shot. Inherited, never rebuilt from applies[]."
+          },
           "extension": {
             "oneOf": [
               {

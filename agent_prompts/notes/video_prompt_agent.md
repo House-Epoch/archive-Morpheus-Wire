@@ -32,4 +32,4 @@ model: grok-4.3
 >
 > Arc holds behavioural consistency across generated time, which drifts hardest across an extension. Neither adds a beat: `mov_` remains the authored physical performance, the frames remain the authored anchors, the authored lines remain the exact words. Where any of them appears to disagree, the authored node is what happens.
 >
-> Presence is **inherited** from the frame-authored manifestation and never rebuilt from raw `applies[]`.
+> Presence is **inherited** from the frame-authored manifestation and never rebuilt from raw `applies[]`. `xtr_` and `crd_` are load-bearing so a manifested extra arrives as an object rather than a bare id; they do not open an applicability hop. A crowd wave 6 left off-camera stays off-camera.

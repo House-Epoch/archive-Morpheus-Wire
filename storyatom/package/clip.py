@@ -25,6 +25,12 @@ old planner derived seconds from `SECONDS_PER_FRAME` and a speech model, which i
 a runtime deciding pacing. The same arithmetic survives as a sanity check that
 *reports*: a clip whose declared duration cannot hold its own authored dialogue is
 a finding, not a number to overwrite.
+
+Voice, Arc, and Presence ride as **resolved context**, never as invented
+performance. The four voice fields are copied from `cast_` / `age_`. Active
+`arc_` ids are the ones that already cover the clip's `chr_`. Manifested
+`xtr_` / `crd_` are the ones the owned frames already put in shot — never a
+fresh walk of `applies[]`.
 """
 
 from __future__ import annotations
@@ -39,10 +45,12 @@ __all__ = [
     "PRIMARY_MIN_SECONDS",
     "TAIL_VISIBILITY_WINDOW_S",
     "TIMELINE_KINDS",
+    "VOICE_FIELDS",
     "Clip",
     "ClipExtension",
     "Finding",
     "TimelineEntry",
+    "VoiceBaseline",
     "clip_plan_field",
     "validate_partition",
     "validate_plan",
@@ -65,6 +73,10 @@ EXTENSION_MAX_SECONDS = 15
 #: this window: a continuation is grounded on the tail, and a body that is not in
 #: it is a body the provider has to invent.
 TAIL_VISIBILITY_WINDOW_S = 3
+
+#: Canonical vocal identity. Copied from declared `cast_` / `age_` fields;
+#: never inferred from line text or scene mood.
+VOICE_FIELDS: tuple[str, ...] = ("pitch", "timbre", "tone", "delivery")
 
 #: What one entry on the unified timeline is doing. Exact spellings may evolve;
 #: the distinctions must survive, because they are the difference between a clip
@@ -114,6 +126,35 @@ class TimelineEntry:
 
 
 @dataclass(frozen=True)
+class VoiceBaseline:
+    """Canonical vocal identity for one speaker, copied from the graph.
+
+    The four fields are identity. Delivery may later be *shaped* by authored
+    Arc/Movement context in the prompt; the identity itself is never rewritten
+    here, because that would be a different character arriving in the same body.
+    """
+
+    cast_id: str
+    pitch: str = ""
+    timbre: str = ""
+    tone: str = ""
+    delivery: str = ""
+    age_id: str = ""
+
+    def as_field(self) -> dict[str, str]:
+        payload = {
+            "cast_id": self.cast_id,
+            "pitch": self.pitch,
+            "timbre": self.timbre,
+            "tone": self.tone,
+            "delivery": self.delivery,
+        }
+        if self.age_id:
+            payload["age_id"] = self.age_id
+        return payload
+
+
+@dataclass(frozen=True)
 class ClipExtension:
     """A provider continuation from the primary tail — same clip family."""
 
@@ -141,6 +182,15 @@ class Clip:
     tail_visible_cast: tuple[str, ...] = ()
     container_id: str = ""
     represented_chr: tuple[str, ...] = ()
+    #: Voice identity copied from `cast_` / `age_`. Empty when the graph has not
+    #: declared the four fields — reported as a gap, never filled from mood.
+    voices: tuple[VoiceBaseline, ...] = ()
+    #: Arc nodes that already cover this clip's represented `chr_` / cast.
+    #: Continuity context only; never a source of new action.
+    active_arc: tuple[str, ...] = ()
+    #: `xtr_` / `crd_` the owned frames already manifested. Inherited, never
+    #: rebuilt from raw `applies[]`.
+    manifested_presence: tuple[str, ...] = ()
 
     @property
     def total_duration_s(self) -> int:
@@ -233,7 +283,7 @@ def validate_partition(clips: list[Clip], delivered: list[str]) -> list[Finding]
 
 
 # --------------------------------------------------------------------------- #
-# Durations, timelines, tail, dialogue
+# Durations, timelines, tail, dialogue, intakes
 # --------------------------------------------------------------------------- #
 
 def validate_plan(
@@ -242,7 +292,7 @@ def validate_plan(
     *,
     authored_dialogue: dict[str, str] | None = None,
 ) -> list[Finding]:
-    """Structure only: partition, durations, timelines, tail, dialogue.
+    """Structure only: partition, durations, timelines, tail, dialogue, intakes.
 
     `authored_dialogue` maps every `dlg_`/`dlgx_` id the container delivers to its
     exact text. Passing it turns on the completeness check — no authored word
@@ -254,6 +304,7 @@ def validate_plan(
         findings.extend(_durations(clip))
         findings.extend(_timeline(clip))
         findings.extend(_tail(clip))
+        findings.extend(_intakes(clip))
     if authored_dialogue is not None:
         findings.extend(_dialogue(clips, authored_dialogue))
     return findings
@@ -362,6 +413,40 @@ def _tail(clip: Clip) -> list[Finding]:
     return findings
 
 
+def _intakes(clip: Clip) -> list[Finding]:
+    """Voice / Arc / Presence ids are well-formed. Nothing is invented.
+
+    A voice without a `cast_` id is a voice belonging to nobody. An `arc_` id
+    that is not an `arc_` is not character continuity. Presence that is not
+    `xtr_` / `crd_` is not inherited frame manifestation.
+    """
+    findings: list[Finding] = []
+    for voice in clip.voices:
+        if not str(voice.cast_id).startswith("cast_"):
+            findings.append(Finding(
+                "voice_cast_unknown", clip.clip_id,
+                f"{voice.cast_id!r} is not a cast_ id",
+            ))
+        if voice.age_id and not str(voice.age_id).startswith("age_"):
+            findings.append(Finding(
+                "voice_age_unknown", clip.clip_id,
+                f"{voice.age_id!r} is not an age_ id",
+            ))
+    for cid in clip.active_arc:
+        if not str(cid).startswith("arc_"):
+            findings.append(Finding(
+                "arc_ref_unknown", clip.clip_id,
+                f"{cid} is attached as arc and is not an arc_ id",
+            ))
+    for cid in clip.manifested_presence:
+        if not (str(cid).startswith("xtr_") or str(cid).startswith("crd_")):
+            findings.append(Finding(
+                "presence_ref_unknown", clip.clip_id,
+                f"{cid} is attached as manifested presence and is not xtr_/crd_",
+            ))
+    return findings
+
+
 def _dialogue(clips: list[Clip], authored: dict[str, str]) -> list[Finding]:
     """Every authored line placed exactly once, with its text unchanged.
 
@@ -434,6 +519,9 @@ def clip_plan_field(clips: list[Clip]) -> dict[str, Any]:
                 "duration_s": clip.duration_s,
                 "total_duration_s": clip.total_duration_s,
                 "tail_visible_cast": list(clip.tail_visible_cast),
+                "voices": [voice.as_field() for voice in clip.voices],
+                "active_arc": list(clip.active_arc),
+                "manifested_presence": list(clip.manifested_presence),
                 "extension": None if clip.extension is None else {
                     "required": clip.extension.required,
                     "duration_s": clip.extension.duration_s,

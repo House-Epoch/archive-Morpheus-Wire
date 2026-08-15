@@ -795,9 +795,15 @@ _TABLE: tuple[AgentSpec, ...] = (
     # comes back expansive at the tail because nothing told the provider it
     # should not. Neither is authority over what happens — `mov_` remains the
     # authored physical performance and `frame_` the visual anchor.
+    #
+    # `xtr_` and `crd_` arrive so the extras and the crowd a frame put in shot
+    # are objects rather than bare ids in `subjects[]`. Video inherits that
+    # manifestation; it does not restage from `applies[]`. This agent mints no
+    # picture namespace, so adding the prefixes does not open an applicability
+    # hop — it only lets the manifested ids resolve.
           ("video_", "media_", "image_", "sound_", "frame_", "panel_",
            "scene_", "page_", "cut_", "mov_", "dlg_", "dlgx_", "aes_",
-           "cast_", "age_", "arc_"),
+           "cast_", "age_", "arc_", "xtr_", "crd_"),
           fanout=FANOUT_PER_CHUNK, scope_sensitive=True,
           patches_field="video_prompt,video_extension_prompts,video_prompt_plan"),
 )

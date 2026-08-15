@@ -6,7 +6,7 @@ Status: proposed implementation northstar
 >
 > **Durations are `2..10` primary and `2..15` extension, integer seconds.** The minimum is **2** everywhere — an earlier draft of this note said `1`. Ten and fifteen are ceilings rather than targets, and a primary need not reach ten before an extension is used.
 >
-> **Video's direct intake includes active `arc_` and the canonical cast voice baseline.** Resolve the active Arc progression for the cast represented by the clip's underlying `chr_` events, and the canonical voice (`pitch`, `timbre`, `tone`, `delivery`, plus legitimate age-stage variation) for every speaker, *before* planning clips. The reasoning order below predates both and is read subject to this.
+> **Video's direct intake includes active `arc_` and the canonical cast voice baseline.** Resolve the active Arc progression for the cast represented by the clip's underlying `chr_` events, and the canonical voice (`pitch`, `timbre`, `tone`, `delivery`, plus legitimate age-stage variation) for every speaker, *before* planning clips. The reasoning order below is the binding 14-step order from the PR body.
 >
 > **Arc is continuity context and voice is identity — neither is authority over what happens.** `mov_` remains the authored physical-performance authority and `frame_` the visual-anchor authority. Video may modulate delivery from authored event, arc and performance context; it must not invent character development or redefine a voice from mood or dialogue text.
 >
@@ -161,6 +161,9 @@ The video agent owns semantic planning:
 - choosing action timing;
 - choosing dialogue timing;
 - preserving comfortable or tension-sensitive performance pacing;
+- applying active Arc as continuity context;
+- preserving canonical cast voice while shaping delivery from authored context;
+- inheriting frame-manifested `xtr_` / `crd_` presence;
 - planning primary-tail cast visibility for extensions;
 - describing the timestamped moving image.
 
@@ -175,6 +178,8 @@ The runtime owns mechanical integrity:
 - timestamps stay inside the relevant segment duration;
 - dialogue ids and speakers exist;
 - no dialogue is mechanically lost or duplicated across segment assignment;
+- Arc refs resolve to the represented `chr_` / cast;
+- cast voice fields resolve from canonical cast/age data;
 - extension handoff metadata is structurally complete;
 - extension-required cast is a subset of primary-tail-visible cast;
 - serialization into provider prompt syntax.
@@ -185,31 +190,36 @@ The runtime must not decide artistic duration, pacing, shot grouping, or staging
 
 The expected planning order is:
 
-1. Read the complete container and ordered frame sequence.
-2. Read linked `mov_`, dialogue, cast/presence, state, location, atmosphere, sound, and frame edges.
-3. Understand the full authored action/performance across the frame sequence.
-4. Estimate dialogue/performance timing before fixing clip boundaries.
-5. Identify coherent continuous-generation spans of consecutive frames.
-6. Choose the smallest rational set of clips.
-7. Choose whole-second primary durations (`2..10`).
-8. Where necessary, preplan a whole-second extension (`2..15`) or choose a new clip if continuity should break.
-9. If an extension is used, plan the primary's final three seconds so every cast member required by the extension is visibly established there.
-10. Author one unified timestamped frame/action/dialogue/camera timeline for each primary and extension segment.
-11. Render provider-ready prompts from that plan without changing its semantics.
+1. Read the complete container and ordered frames.
+2. Read linked `mov_` for represented `chr_`.
+3. Resolve active `arc_` for participating cast.
+4. Resolve canonical cast voice baseline and legitimate age-stage voice variation.
+5. Read dialogue, state, presence manifestation, location, atmosphere, sound, and frame edges.
+6. Understand the full authored action/performance and character continuity.
+7. Estimate dialogue/performance timing before fixing boundaries.
+8. Identify coherent continuous-generation spans.
+9. Choose the smallest rational clip set.
+10. Choose integer primary durations `2..10`.
+11. Where needed, preplan extension durations `2..15` or choose a new clip.
+12. Plan primary-tail cast visibility for extension continuity.
+13. Author unified timestamped frame/action/dialogue/camera/performance timelines bounded by declared durations.
+14. Render provider-ready prompts without changing semantics.
 
 ## Prompt northstar
 
 The role prompt should communicate this core instruction directly:
 
-> You are the video continuity and temporal planning agent. You receive the complete ordered frame sequence for one container. Frames are authored visual anchors, not generation boundaries. Partition the frames into the smallest rational set of continuous video clips. A clip may maintain, transition through, or arrive at multiple consecutive authored frames. Do not make a new clip merely because another frame exists.
+> You are the terminal video continuity and temporal planning agent. Frames are authored visual anchors, not generation boundaries. `mov_` records how happenings are physically performed. `arc_` tells you who participating cast are through this stretch of the story. `cast_`/`age_` provide canonical voice identity. Use all of them without rewriting any of them.
 >
-> Choose each primary clip duration as a whole integer number of seconds from 1 through 10 based on the actual action, dialogue, camera movement, emotional timing, and performance. Ten seconds is a ceiling, not a target. If the same continuous performance needs additional time, preplan one extension of a whole integer 1 through 15 seconds. Provider limits change the generation plan, never the performance.
+> Partition consecutive frames into the smallest rational set of continuous clips. Preserve authored action, character behavior, dialogue, voice identity, state, presence, and environment. Provider limits change the generation plan, never the performance.
+>
+> Choose each primary clip duration as a whole integer number of seconds from 2 through 10 based on the actual action, dialogue, camera movement, emotional timing, Arc context, and performance. Ten seconds is a ceiling, not a target. If the same continuous performance needs additional time, preplan one extension of a whole integer 2 through 15 seconds. Provider limits change the generation plan, never the performance.
 >
 > Before clip boundaries are final, account for every authored `dlg_` and `dlgx_` line and the performance time it needs. Preserve comfortable, urgent, hesitant, tense, comedic, emotional, or otherwise authored cadence. Never compress dialogue simply to fit a provider maximum. Choose a better clip boundary or extension plan.
 >
 > For each primary and extension, write a timestamped moving-image description. Tag every frame maintained, transitioned toward, reached, or cut to, and tag every dialogue line with its canonical id, speaker, and local timing. Frames are anchors inside motion, not static time blocks.
 >
-> Plan extensions before writing the primary. Any cast member required in an extension must be visibly established within the final three seconds of the primary generation. Compose the primary tail deliberately to make that continuation valid. Extensions continue the same clip from its tail and preserve identity, appearance, space, camera continuity, action momentum, atmosphere, presence, and vocal performance.
+> Plan extensions before writing the primary. Any cast member required in an extension must be visibly established within the final three seconds of the primary generation. Compose the primary tail deliberately to make that continuation valid. Extensions continue the same clip from its tail and preserve identity, appearance, space, camera continuity, action momentum, atmosphere, frame-manifested presence, and vocal performance.
 >
 > Every supplied frame must belong to exactly one primary clip plan, in delivery order. Do not omit, duplicate, reorder, invent, or assign non-consecutive frames to one clip.
 
@@ -225,3 +235,6 @@ A successful implementation makes the following statements true:
 6. Long dialogue is deliberately distributed across clips/extensions without rushed performance or missing words.
 7. Extensions are preplanned and guarantee required cast visibility inside the primary's final three seconds.
 8. AI owns semantic timing/grouping; deterministic code validates structure rather than directing cinematography.
+9. Active `arc_` is direct character-continuity intake and never replaces `mov_`.
+10. Canonical cast voice (`pitch`, `timbre`, `tone`, `delivery`, plus legitimate age-stage variation) reaches Video and is not reconstructed from mood.
+11. Frame-manifested `xtr_` / `crd_` presence is inherited rather than rebuilt from `applies[]`.

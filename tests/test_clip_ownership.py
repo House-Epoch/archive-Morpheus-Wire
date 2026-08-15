@@ -30,9 +30,11 @@ from storyatom.package.clip import (
     PRIMARY_MIN_SECONDS,
     TAIL_VISIBILITY_WINDOW_S,
     TIMELINE_KINDS,
+    VOICE_FIELDS,
     Clip,
     ClipExtension,
     TimelineEntry,
+    VoiceBaseline,
     clip_plan_field,
     validate_partition,
     validate_plan,
@@ -444,9 +446,21 @@ class TestScaffoldAndIntakes(unittest.TestCase):
         from storyatom.waves.spec import AGENTS
 
         load = AGENTS["video_prompt_agent"].load_bearing
-        for prefix in ("cast_", "age_", "arc_", "mov_", "frame_"):
+        for prefix in ("cast_", "age_", "arc_", "mov_", "frame_", "xtr_", "crd_"):
             with self.subTest(prefix=prefix):
                 self.assertIn(prefix, load)
+
+    def test_wave_nine_does_not_compose_pictures(self) -> None:
+        """Adding xtr_/crd_ to load-bearing must not open an applies[] hop.
+
+        The hop is reserved for the agent that authors the picture. This agent
+        mints no picture namespace, so presence arrives as objects for ids the
+        frames already manifested.
+        """
+        from storyatom.waves.spec import AGENTS
+
+        spec = AGENTS["video_prompt_agent"]
+        self.assertEqual(spec.namespaces, ())
 
     def test_the_voice_baseline_is_four_declared_fields_on_cast(self) -> None:
         """Structured, so nothing here parses prose for a voice."""
@@ -468,7 +482,10 @@ class TestScaffoldAndIntakes(unittest.TestCase):
         import json
         from pathlib import Path
 
-        import jsonschema
+        try:
+            import jsonschema
+        except ImportError:
+            self.skipTest("jsonschema is not installed")
 
         root = Path(__file__).resolve().parents[1]
         schema = json.loads(
@@ -543,6 +560,227 @@ class TestScaffoldAndIntakes(unittest.TestCase):
         # Voice may be modulated, never redefined.
         self.assertIn("modulate delivery", text)
         self.assertIn("the authored node is what happens", text)
+        self.assertIn("Do not restage the room from raw `applies[]`", text)
+        self.assertNotIn("for **every picture**", text)
+        self.assertNotIn("at most **10.00 seconds**", text)
+        self.assertNotIn("from 1 through 10", text)
+
+
+class TestResolvedIntakes(unittest.TestCase):
+    """Voice, Arc, and Presence are copied from the graph, never invented.
+
+    These are the two regressions the last review asked for, plus the voice
+    overlay the contract already named: Presence is inherited from the frame,
+    not rebuilt from `applies[]`; Arc attaches by declared `cast_id` / `chr_`
+    range, not by scanning prose.
+    """
+
+    def store(self, *, subjects=None, evt="chr_0031"):
+        from pathlib import Path
+
+        from storyatom.store.db import Store
+
+        store = Store(Path(":memory:"), "harbour")
+        self.addCleanup(store.close)
+        store.write_node(cid="scene_0003", type="scene", wave="4",
+                         authored_by="scene_agent", run="r",
+                         fields={"number": 3, "events": [evt]})
+        store.write_node(
+            cid="cast_lyra", type="cast", wave="2",
+            authored_by="cast_agent", run="r",
+            fields={
+                "name": "Lyra",
+                "pitch": "mid, and it holds",
+                "timbre": "clear",
+                "tone": "even",
+                "delivery": "finishes the thought",
+                "ages": ["age_lyra_adult"],
+            },
+        )
+        store.write_node(
+            cid="age_lyra_adult", type="age", wave="2",
+            authored_by="cast_agent", run="r",
+            fields={
+                "band": "adult",
+                "pitch": "lower than it used to be",
+                "delivery": "leaves a beat before the last word",
+            },
+        )
+        store.write_node(
+            cid="xtr_dockhand", type="xtr", wave="3.5",
+            authored_by="presence_agent", run="r",
+            fields={"applies": [evt], "name": "a dockhand at the rail"},
+        )
+        store.write_node(
+            cid="crd_quay", type="crd", wave="3.5",
+            authored_by="presence_agent", run="r",
+            fields={"applies": [evt], "how_many": "a working quay"},
+        )
+        store.write_node(
+            cid="xtr_unseen", type="xtr", wave="3.5",
+            authored_by="presence_agent", run="r",
+            fields={"applies": [evt], "name": "someone in the warehouse"},
+        )
+        store.write_node(
+            cid="arc_lyra", type="arc", wave="3.5",
+            authored_by="arc_agent", run="r",
+            fields={
+                "cast_id": "cast_lyra",
+                "from": "still trying to look unshaken",
+                "to": "defensive about looking inexperienced",
+                "progression": [{
+                    "chr_start": "chr_0020",
+                    "chr_end": "chr_0040",
+                    "text": "Space is affecting her more than she expected.",
+                }],
+            },
+        )
+        store.write_node(
+            cid="arc_other", type="arc", wave="3.5",
+            authored_by="arc_agent", run="r",
+            fields={
+                "cast_id": "cast_lyra",
+                "progression": [{
+                    "chr_start": "chr_0001",
+                    "chr_end": "chr_0010",
+                    "text": "An earlier phase that does not cover this clip.",
+                }],
+            },
+        )
+        if subjects is None:
+            subjects = ["cast_lyra at age_lyra_adult", "xtr_dockhand", "crd_quay"]
+        for n in range(1, 4):
+            store.write_node(
+                cid=f"frame_scene_0003_{n:04d}", type="frame", wave="6",
+                authored_by="frame_agent", run="r",
+                fields={"delivery_order": n, "evt_id": evt, "shot": "medium",
+                        "angle": "level", "view": "rad_180",
+                        "subjects": subjects, "composition": "she is at the rail"},
+            )
+        return store
+
+    def test_voice_is_copied_from_cast_and_overlaid_by_age(self) -> None:
+        """Stage variation replaces only the fields the age actually declared."""
+        from storyatom.package.video_prompt import build_container_clips
+
+        one = build_container_clips(self.store(), "scene_0003")[0]
+        self.assertEqual(len(one.voices), 1)
+        voice = one.voices[0]
+        self.assertEqual(voice.cast_id, "cast_lyra")
+        self.assertEqual(voice.age_id, "age_lyra_adult")
+        self.assertEqual(voice.pitch, "lower than it used to be")
+        self.assertEqual(voice.timbre, "clear")  # age left this empty
+        self.assertEqual(voice.tone, "even")
+        self.assertEqual(voice.delivery, "leaves a beat before the last word")
+        self.assertEqual(VOICE_FIELDS, ("pitch", "timbre", "tone", "delivery"))
+
+    def test_voice_without_an_age_stays_on_the_cast_baseline(self) -> None:
+        from storyatom.package.video_prompt import build_container_clips
+
+        one = build_container_clips(
+            self.store(subjects=["cast_lyra"]), "scene_0003",
+        )[0]
+        voice = one.voices[0]
+        self.assertEqual(voice.age_id, "")
+        self.assertEqual(voice.pitch, "mid, and it holds")
+        self.assertEqual(voice.delivery, "finishes the thought")
+
+    def test_arc_attaches_by_cast_and_declared_chr_range(self) -> None:
+        """chr_0031 sits inside 0020..0040. The earlier phase does not attach."""
+        from storyatom.package.video_prompt import build_container_clips
+
+        one = build_container_clips(self.store(), "scene_0003")[0]
+        self.assertIn("arc_lyra", one.active_arc)
+        self.assertNotIn("arc_other", one.active_arc)
+
+    def test_arc_does_not_attach_from_prose(self) -> None:
+        """from/to are character positions. Scanning them for ids is restaging."""
+        from storyatom.package.video_prompt import build_container_clips
+
+        store = self.store()
+        store.write_node(
+            cid="arc_prose", type="arc", wave="3.5",
+            authored_by="arc_agent", run="r",
+            fields={
+                "cast_id": "cast_nobody",
+                "from": "mentions chr_0031 and cast_lyra in passing and must not count",
+                "to": "still mentioning chr_0031",
+            },
+        )
+        one = build_container_clips(store, "scene_0003")[0]
+        self.assertNotIn("arc_prose", one.active_arc)
+
+    def test_presence_is_inherited_from_the_frame(self) -> None:
+        from storyatom.package.video_prompt import build_container_clips
+
+        one = build_container_clips(self.store(), "scene_0003")[0]
+        self.assertIn("xtr_dockhand", one.manifested_presence)
+        self.assertIn("crd_quay", one.manifested_presence)
+
+    def test_presence_is_not_rebuilt_from_applies(self) -> None:
+        """xtr_unseen applies to the same chr_ but the frame did not put it
+        in shot. Restaging from applies[] would walk it back into the clip."""
+        from storyatom.package.video_prompt import build_container_clips
+
+        one = build_container_clips(self.store(), "scene_0003")[0]
+        self.assertNotIn("xtr_unseen", one.manifested_presence)
+
+    def test_the_prompt_carries_the_resolved_intakes(self) -> None:
+        from storyatom.package.video_prompt import (
+            build_container_clips,
+            render_clip_prompts,
+        )
+
+        store = self.store()
+        one = build_container_clips(store, "scene_0003")[0]
+        primary, _ = render_clip_prompts(store, one)
+        self.assertIn("voice=cast_lyra", primary)
+        self.assertIn("pitch=lower than it used to be", primary)
+        self.assertIn("age=age_lyra_adult", primary)
+        self.assertIn("active_arc=arc_lyra", primary)
+        self.assertIn("manifested_presence=", primary)
+        self.assertIn("xtr_dockhand", primary)
+        self.assertIn("crd_quay", primary)
+        self.assertNotIn("xtr_unseen", primary)
+
+    def test_malformed_intake_ids_are_reported(self) -> None:
+        one = clip(
+            "clip_a", FRAMES,
+            voices=(VoiceBaseline(cast_id="lyra", pitch="mid"),),
+            active_arc=("not_an_arc",),
+            manifested_presence=("cast_lyra",),
+        )
+        found = kinds(validate_plan([one], FRAMES))
+        self.assertIn("voice_cast_unknown", found)
+        self.assertIn("arc_ref_unknown", found)
+        self.assertIn("presence_ref_unknown", found)
+
+    def test_the_stored_plan_carries_the_intakes(self) -> None:
+        one = clip(
+            "clip_a", FRAMES[:2],
+            voices=(VoiceBaseline(cast_id="cast_lyra", pitch="mid",
+                                  timbre="clear", tone="even",
+                                  delivery="steady", age_id="age_lyra_adult"),),
+            active_arc=("arc_lyra",),
+            manifested_presence=("xtr_dockhand", "crd_quay"),
+        )
+        stored = clip_plan_field([one])["clips"][0]
+        self.assertEqual(stored["voices"][0]["cast_id"], "cast_lyra")
+        self.assertEqual(stored["voices"][0]["age_id"], "age_lyra_adult")
+        self.assertEqual(stored["active_arc"], ["arc_lyra"])
+        self.assertEqual(stored["manifested_presence"], ["xtr_dockhand", "crd_quay"])
+
+    def test_the_design_note_no_longer_says_one_second(self) -> None:
+        from pathlib import Path
+
+        text = (Path(__file__).resolve().parents[1]
+                / "docs" / "video_clip_ownership_plan.md").read_text(encoding="utf-8")
+        self.assertNotIn("from 1 through 10", text)
+        self.assertNotIn("1 through 15", text)
+        self.assertIn("from 2 through 10", text)
+        self.assertIn("2 through 15", text)
+        self.assertIn("Resolve active `arc_`", text)
+        self.assertIn("does not return to raw `applies[]`", text)
 
 
 if __name__ == "__main__":  # pragma: no cover
