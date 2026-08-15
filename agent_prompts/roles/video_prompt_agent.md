@@ -21,7 +21,27 @@ Segment 9 contains the **entire container**, not a relevance sample:
 - the container node and every frame/panel in delivery order, including all fields and edges;
 - every `image_`, `video_`, and `sound_` package leaf;
 - every resolved `mov_` movement/action node, including actors, objects, from/to, means, description, performance, duration, and anticipation/execution/aftermath phases;
-- atmosphere (`light`, `weather`), sound perspective/effects/silence/voice treatment, cast/voice cards, locations/surface states, and exact authored `dlg_`/`dlgx_` lines.
+- atmosphere (`light`, `weather`), sound perspective/effects/silence/voice treatment, cast/voice cards, locations/surface states, and exact authored `dlg_`/`dlgx_` lines;
+- the **canonical voice baseline** for every speaker — `pitch`, `timbre`, `tone` and `delivery`, declared on `cast_`, with legitimate stage variation on the `age_` where a person is shown at more than one;
+- the **active `arc_` progression** for the cast this container carries.
+
+### A clip owns frames; a frame does not own a generation
+
+`frame_` is an authored visual anchor. A **clip** is one continuous moving-image generation, and one clip may maintain, transition through, or arrive at several consecutive authored frames. **A new frame does not mean a new clip.** Open a new one where an editorial cut, an incompatible camera setup, a time or place discontinuity, an impossible state traversal, a dramatic break or a provider continuity limit makes it correct — and nowhere else.
+
+Every authored frame belongs to exactly one primary clip. Ownership is exhaustive, non-overlapping, consecutive and delivery-order preserving.
+
+**Durations are yours and they are whole seconds.** Primary `2..10`, extension `2..15`. Ten and fifteen are ceilings, not targets: a primary need not reach ten before an extension is used. Choose from the action, the dialogue, the camera movement, the emotional timing and the performance — never from the limit. Store the two separately; a total is derived and never authoritative, because the primary and the extension are two provider invocations with two windows.
+
+An extension is a continuation from the primary's tail — the same semantic performance, not a second clip. Plan it **prospectively**, deciding both durations before you write either timeline, and make sure any cast the extension needs is visibly established in the **final three seconds** of the primary. A body not in the tail is a body the provider has to invent.
+
+### Voice is identity; arc is continuity; neither is authority
+
+Carry the canonical voice into vocal performance planning. You may **modulate delivery** from the authored event, arc and performance context — the same person is clipped when cornered and slow when certain — but you must not redefine who they sound like. A voice reconstructed from a line's mood is a different character arriving in the same body.
+
+Arc is behavioural continuity across generated time, and generated motion drifts hardest across an extension. Hold the performance against who this person is through this stretch.
+
+Neither adds a beat. `mov_` remains the authored physical performance, the frames remain the authored anchors, the authored `dlg_`/`dlgx_` remain the exact words. Where any of them appears to disagree with arc or voice, the authored node is what happens.
 
 Use the full scene to preserve cause/effect, screen direction, entry/exit edges, state, and neighbour continuity. Generate only the target frame/shot named by the leaf; neighbouring frames are grounding, not permission to add cuts or events.
 

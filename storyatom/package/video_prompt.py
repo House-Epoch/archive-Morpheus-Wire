@@ -21,10 +21,26 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from storyatom import canon
+from storyatom.package.clip import (
+    EXTENSION_MAX_SECONDS,
+    EXTENSION_MIN_SECONDS,
+    PRIMARY_MAX_SECONDS,
+    PRIMARY_MIN_SECONDS,
+    TAIL_VISIBILITY_WINDOW_S,
+    Clip,
+    ClipExtension,
+    TimelineEntry,
+    clip_plan_field,
+    validate_plan,
+)
 from storyatom.store.db import Node, Store
 
 __all__ = [
     "MAX_GROUP_SECONDS",
+    "attach_container_clip_prompts",
+    "build_container_clips",
+    "render_clip_prompts",
     "SECONDS_PER_FRAME",
     "VIDEO_PROMPT_FIELD",
     "attach_container_video_prompts",
@@ -1247,3 +1263,293 @@ def _format_mov_lines(mov: dict[str, Any], *, indent: str = "    ") -> list[str]
     elif isinstance(phases, str) and phases.strip():
         lines.append(f"{indent}  phases={_one_line(phases)}")
     return lines
+
+
+# --------------------------------------------------------------------------- #
+# Clip ownership — the operative model
+# --------------------------------------------------------------------------- #
+#
+# Everything above this line planned per picture, and `FrameVideoPromptPlan` is
+# that model. It is superseded: the unit of one generation is the **clip**, which
+# may own several consecutive authored frames. `group_continuous_segments`
+# already computed that partition and the old planner then discarded it, looping
+# over beats instead — so the grouping existed and only the *ownership* did not.
+#
+# What follows is the deterministic **scaffold**. It produces a defensible clip
+# partition for a run with no LLM key, and `video_prompt_agent` supersedes it
+# when one is present: partitioning, durations, pacing and performance are the
+# agent's, and every number this scaffold picks is a floor to be replaced rather
+# than an answer to be kept. The scaffold exists so that an offline run produces
+# something honest instead of nothing — a path that silently disappears is how a
+# run reports success having generated no video at all.
+
+
+def _whole_seconds(value: float, low: int, high: int) -> int:
+    """A float duration as the integer provider window nearest it, inside bounds.
+
+    Rounded up rather than to nearest: a clip cut a half-second short of its own
+    action is a clip the provider truncates, and the ceiling is the cheaper
+    error. Clamped, because the window is the provider's and no arithmetic here
+    may leave it.
+    """
+    return max(low, min(high, math.ceil(value - 1e-9)))
+
+
+def build_container_clips(
+    store: Store,
+    container_id: str,
+    *,
+    seconds_per_frame: float = SECONDS_PER_FRAME,
+) -> list[Clip]:
+    """A deterministic clip partition over one container's frames.
+
+    The partition is `group_continuous_segments`' — beats join the open clip
+    while the camera setup continues and the window has room — which is exactly
+    the rule the PR asks for stated the other way round: **a new frame does not
+    start a clip; a discontinuity does.**
+
+    Durations are whole seconds inside the provider windows. Where the material
+    a clip carries exceeds the primary ceiling, the remainder becomes a
+    prospective extension rather than a second clip, because a continuation from
+    the tail is the same semantic performance and a new clip is an editorial cut.
+    Beyond both ceilings the excess is **reported by `validate_plan`, not
+    silently dropped** — a scaffold that quietly truncates authored dialogue is
+    the failure this module was written around in the first place.
+    """
+    base = getattr(store, "base", store)
+    frames = frames_for_container(store, container_id)
+    beats = _collect_beats(store, frames, seconds_per_frame=seconds_per_frame)
+    if not beats:
+        return []
+
+    clips: list[Clip] = []
+    for group in group_continuous_segments(beats, max_group_seconds=MAX_GROUP_SECONDS):
+        wanted = sum(beat.clip_s for beat in group.beats)
+        primary = _whole_seconds(wanted, PRIMARY_MIN_SECONDS, PRIMARY_MAX_SECONDS)
+        overflow = wanted - primary
+
+        extension: ClipExtension | None = None
+        if overflow > 1e-9:
+            # Cast the tail establishes is what an extension may continue, and
+            # the scaffold reads it off the last beat rather than deciding it:
+            # who the camera can see at second seven is staging.
+            tail = _clip_cast(group.beats[-1])
+            extension = ClipExtension(
+                required=True,
+                duration_s=_whole_seconds(
+                    overflow, EXTENSION_MIN_SECONDS, EXTENSION_MAX_SECONDS
+                ),
+                tail_visibility_window_s=TAIL_VISIBILITY_WINDOW_S,
+                required_visible_cast=tail,
+            )
+
+        clips.append(Clip(
+            clip_id=f"clip_{container_id}_{group.group_id:04d}",
+            frame_ids=tuple(group.frame_ids),
+            duration_s=primary,
+            timeline=_clip_timeline(group, primary),
+            extension=extension,
+            tail_visible_cast=_clip_cast(group.beats[-1]),
+            container_id=container_id,
+            represented_chr=_clip_events(group),
+        ))
+    del base
+    return clips
+
+
+def _clip_cast(beat: FrameBeat) -> tuple[str, ...]:
+    """Cast the frame puts in shot, read off the picture and never inferred."""
+    found: list[str] = []
+    for value in (beat.image.get("subjects"), (beat.frame.fields or {}).get("subjects")):
+        for text in _values_of(value):
+            for _, _, cid in canon.find_cids(text):
+                if cid.startswith("cast_") and cid not in found:
+                    found.append(cid)
+    return tuple(found)
+
+
+def _clip_events(group: ContinuousGroup) -> tuple[str, ...]:
+    """The `chr_` this clip represents, in the order its frames meet them."""
+    found: list[str] = []
+    for beat in group.beats:
+        evt = (beat.frame.fields or {}).get("evt_id")
+        for _, _, cid in canon.find_cids(str(evt or "")):
+            if cid.startswith("chr_") and cid not in found:
+                found.append(cid)
+    return tuple(found)
+
+
+def _values_of(value: Any):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _values_of(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _values_of(item)
+
+
+def _clip_timeline(group: ContinuousGroup, primary: int) -> tuple[TimelineEntry, ...]:
+    """One timeline over the clip's own clock, tagging the anchor at each moment.
+
+    The scaffold's reading is the plain one: each owned frame is held for its
+    share of the window, and the move between two of them is a transition rather
+    than a cut, because they are inside one continuous generation by
+    construction. An agent that knows the material will say something better —
+    which reaction lands, where the camera travels — and this is the floor.
+    """
+    entries: list[TimelineEntry] = []
+    total = sum(beat.clip_s for beat in group.beats) or 1.0
+    at = 0.0
+    for index, beat in enumerate(group.beats):
+        share = primary * (beat.clip_s / total)
+        end = min(float(primary), at + share)
+        entries.append(TimelineEntry(
+            kind="frame_hold" if index == 0 else "frame_transition",
+            start=round(at, 2),
+            end=round(end, 2),
+            frame_ids=(beat.frame.cid,),
+        ))
+        at = end
+    return tuple(entries)
+
+
+def render_clip_prompts(
+    store: Store,
+    clip: Clip,
+    *,
+    seconds_per_frame: float = SECONDS_PER_FRAME,
+) -> tuple[str, tuple[str, ...]]:
+    """One provider-ready primary prompt, and its extension where one is planned.
+
+    The grammar is the one already in this module, with the header naming the
+    clip and the frames it owns rather than a single picture — which is the whole
+    difference a reader of the output will see, and the reason a clip that owns
+    three anchors no longer arrives as three unrelated generations.
+    """
+    base = getattr(store, "base", store)
+    frames = frames_for_container(store, clip.container_id)
+    beats = _collect_beats(store, frames, seconds_per_frame=seconds_per_frame)
+    owned = [beat for beat in beats if beat.frame.cid in set(clip.frame_ids)]
+    if not owned:
+        return "", ()
+    container = base.node(clip.container_id)
+
+    windows: list[float] = [float(clip.duration_s)]
+    if clip.extension is not None:
+        windows.append(float(clip.extension.duration_s))
+
+    rendered: list[str] = []
+    for index, window in enumerate(windows, start=1):
+        cues, _ = _dialogue_timeline(
+            owned[0].video, owned[0].sound_leaf, default_seconds=seconds_per_frame
+        )
+        body = _render_clip_prompt(
+            beat=owned[0],
+            beats=beats,
+            container_id=clip.container_id,
+            container=container,
+            clip_index=index,
+            clip_durations=tuple(windows),
+            cues=cues,
+        )
+        header = (
+            f"clip={clip.clip_id} frames={','.join(clip.frame_ids)} "
+            f"owns={len(clip.frame_ids)} "
+            f"{'primary' if index == 1 else 'extension'}_duration_s={int(window)}"
+        )
+        rendered.append(f"{header}\n{body}")
+    return rendered[0], tuple(rendered[1:])
+
+
+def attach_container_clip_prompts(
+    store: Store,
+    *,
+    run: str = "package",
+    author: str = PACKAGE_AGENT,
+    seconds_per_frame: float = SECONDS_PER_FRAME,
+    containers: list[str] | None = None,
+) -> dict[str, Any]:
+    """Write one clip's plan onto the `video_` leaf of the frame that opens it.
+
+    Wave 8 mints a `video_` leaf per picture, and a clip owns several — so the
+    plan lands on the leaf of the clip's **first** frame, and every other leaf it
+    covers records which clip generates it. Leaving those silent would make a
+    frame inside a multi-frame clip indistinguishable from a frame nothing
+    generates, which is the exact ambiguity the partition check exists to catch.
+
+    Findings are returned rather than raised, and nothing is repaired.
+    """
+    base = getattr(store, "base", store)
+    names = containers if containers is not None else _containers_with_frames(base)
+    written: list[str] = []
+    findings: list[dict[str, str]] = []
+
+    for container_id in names:
+        clips = build_container_clips(
+            store, container_id, seconds_per_frame=seconds_per_frame
+        )
+        if not clips:
+            continue
+        delivered = [f.cid for f in frames_for_container(store, container_id)]
+        for finding in validate_plan(clips, delivered):
+            findings.append({
+                "kind": finding.kind, "where": finding.where, "detail": finding.detail,
+            })
+        plan = clip_plan_field(clips)
+        for clip in clips:
+            primary, extensions = render_clip_prompts(
+                store, clip, seconds_per_frame=seconds_per_frame
+            )
+            owner = write_video_prompt(
+                store, clip.frame_ids[0], primary,
+                extension_prompts=extensions, prompt_plan=plan,
+                run=run, author=author,
+            )
+            if owner is not None:
+                written.append(owner)
+            for covered in clip.frame_ids[1:]:
+                marked = _mark_covered(store, covered, clip, run=run, author=author)
+                if marked is not None:
+                    written.append(marked)
+
+    return {"written": written, "findings": findings}
+
+
+def _mark_covered(
+    store: Store, picture_id: str, clip: Clip, *, run: str, author: str
+) -> str | None:
+    """Record on a covered picture's leaf which clip generates it.
+
+    Not a prompt. A leaf inside a multi-frame clip has no generation of its own,
+    and writing one would be the second answer to *what is one generation* that
+    this whole model exists to remove.
+    """
+    video_cid = f"video_{picture_id}"
+    node = store.node(video_cid)
+    if node is None:
+        return None
+    fields = dict(node.fields or {})
+    fields["generated_by_clip"] = clip.clip_id
+    fields["clip_frame_index"] = clip.frame_ids.index(picture_id) + 1
+    store.write_node(
+        cid=video_cid, type=node.type or "video", wave=VIDEO_PROMPT_WAVE,
+        authored_by=author, run=run, fields=fields, scope=node.scope,
+        tags={"wave": VIDEO_PROMPT_WAVE, "kind": "render", "authored_by": author},
+    )
+    return video_cid
+
+
+def _containers_with_frames(base: Any) -> list[str]:
+    """Every wave-4 container this store holds a picture for, in id order."""
+    found: set[str] = set()
+    for node in base.nodes(prefix="frame_"):
+        parsed = (node.fields or {}).get("container_id")
+        if isinstance(parsed, str) and parsed:
+            found.add(parsed)
+            continue
+        body = node.cid[len("frame_"):]
+        if "_" in body:
+            found.add(body.rsplit("_", 1)[0])
+    return sorted(found)

@@ -345,5 +345,140 @@ class TestSerialization(unittest.TestCase):
         self.assertIsNone(clip_plan_field([clip("clip_a", FRAMES)])["clips"][0]["extension"])
 
 
+# --------------------------------------------------------------------------- #
+# 8 · The scaffold, and the intakes a terminal layer cannot infer
+# --------------------------------------------------------------------------- #
+
+class TestScaffoldAndIntakes(unittest.TestCase):
+    """The deterministic partition, and what wave 9 is now declared to read.
+
+    The scaffold exists so an offline run produces something honest instead of
+    nothing — a path that silently disappears is how a run reports success having
+    generated no video at all. Every number it picks is a floor the agent
+    supersedes, so what is tested is the *shape*: that consecutive frames on one
+    camera setup become one clip rather than three generations.
+    """
+
+    def store(self):
+        from pathlib import Path
+
+        from storyatom.store.db import Store
+
+        store = Store(Path(":memory:"), "harbour")
+        self.addCleanup(store.close)
+        store.write_node(cid="scene_0003", type="scene", wave="4",
+                         authored_by="scene_agent", run="r",
+                         fields={"number": 3, "events": ["chr_0031"]})
+        for n in range(1, 4):
+            store.write_node(
+                cid=f"frame_scene_0003_{n:04d}", type="frame", wave="6",
+                authored_by="frame_agent", run="r",
+                fields={"delivery_order": n, "evt_id": "chr_0031", "shot": "medium",
+                        "angle": "level", "view": "rad_180",
+                        "subjects": ["cast_lyra"], "composition": "she is at the rail"},
+            )
+        return store
+
+    def test_consecutive_frames_on_one_setup_become_one_clip(self) -> None:
+        """The model change, end to end. The per-picture path gave three
+        unrelated generations for three frames of one continuous shot."""
+        from storyatom.package.video_prompt import build_container_clips
+
+        clips = build_container_clips(self.store(), "scene_0003")
+        self.assertEqual(len(clips), 1)
+        self.assertEqual(len(clips[0].frame_ids), 3)
+
+    def test_the_scaffold_partition_is_valid_by_its_own_checks(self) -> None:
+        from storyatom.package.video_prompt import (
+            build_container_clips,
+            frames_for_container,
+        )
+
+        store = self.store()
+        clips = build_container_clips(store, "scene_0003")
+        delivered = [f.cid for f in frames_for_container(store, "scene_0003")]
+        self.assertEqual(validate_plan(clips, delivered), [])
+
+    def test_the_scaffold_picks_whole_seconds_inside_the_window(self) -> None:
+        from storyatom.package.video_prompt import build_container_clips
+
+        for one in build_container_clips(self.store(), "scene_0003"):
+            with self.subTest(clip=one.clip_id):
+                self.assertIsInstance(one.duration_s, int)
+                self.assertGreaterEqual(one.duration_s, PRIMARY_MIN_SECONDS)
+                self.assertLessEqual(one.duration_s, PRIMARY_MAX_SECONDS)
+
+    def test_a_covered_frame_records_which_clip_generates_it(self) -> None:
+        """A frame inside a multi-frame clip must not be indistinguishable from
+        a frame nothing generates."""
+        from storyatom.package.video_prompt import attach_container_clip_prompts
+
+        store = self.store()
+        for n in range(1, 4):
+            store.write_node(cid=f"video_frame_scene_0003_{n:04d}", type="video",
+                             wave="8", authored_by="package_agent", run="r", fields={})
+        attach_container_clip_prompts(store, containers=["scene_0003"])
+
+        opener = store.node("video_frame_scene_0003_0001").fields
+        covered = store.node("video_frame_scene_0003_0002").fields
+        self.assertIn("video_prompt", opener)
+        self.assertNotIn("video_prompt", covered)
+        self.assertEqual(covered["generated_by_clip"], "clip_scene_0003_0001")
+        self.assertEqual(covered["clip_frame_index"], 2)
+
+    def test_the_prompt_header_names_the_clip_and_what_it_owns(self) -> None:
+        from storyatom.package.video_prompt import (
+            build_container_clips,
+            render_clip_prompts,
+        )
+
+        store = self.store()
+        one = build_container_clips(store, "scene_0003")[0]
+        primary, _ = render_clip_prompts(store, one)
+        self.assertIn(f"clip={one.clip_id}", primary)
+        self.assertIn("owns=3", primary)
+
+    def test_wave_nine_declares_the_voice_and_arc_intakes(self) -> None:
+        """A terminal layer with no voice input infers one from line text and
+        scene mood, which is a different character in the same body."""
+        from storyatom.waves.spec import AGENTS
+
+        load = AGENTS["video_prompt_agent"].load_bearing
+        for prefix in ("cast_", "age_", "arc_", "mov_", "frame_"):
+            with self.subTest(prefix=prefix):
+                self.assertIn(prefix, load)
+
+    def test_the_voice_baseline_is_four_declared_fields_on_cast(self) -> None:
+        """Structured, so nothing here parses prose for a voice."""
+        import json
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        example = json.loads(
+            (root / "agent_prompts" / "examples" / "cast_agent.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        person = next(n for n in example["nodes"] if n["cid"].startswith("cast_"))
+        for field in ("pitch", "timbre", "tone", "delivery"):
+            with self.subTest(field=field):
+                self.assertIn(field, person)
+
+    def test_the_role_prompt_states_the_clip_and_authority_contracts(self) -> None:
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        text = (root / "agent_prompts" / "roles" / "video_prompt_agent.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("A new frame does not mean a new clip", text)
+        self.assertIn("`2..10`", text)
+        self.assertIn("`2..15`", text)
+        self.assertIn("final three seconds", text)
+        # Voice may be modulated, never redefined.
+        self.assertIn("modulate delivery", text)
+        self.assertIn("the authored node is what happens", text)
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
