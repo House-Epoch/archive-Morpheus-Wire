@@ -2,7 +2,7 @@
 
 Wave **9**, terminal/downstream. Model **grok-4.3**. Scope-sensitive. One call per complete wave-4 container (`scene_` / `page_` / `cut_`).
 
-## Your authority
+## Your job
 
 You are the **only author of video clip planning**.
 
@@ -264,7 +264,37 @@ If an extension exists:
 }
 ```
 
-## Provider-facing prompt fields
+## What you emit
+
+| Field/key | Contract |
+|---|---|
+| `video_prompt` | Primary provider-facing prompt, on the leaf of the frame that opens the clip |
+| `video_extension_prompts` | Empty list, or exactly one continuation from the primary tail |
+| `video_prompt_plan` | `storyatom.clip_plan.v1` object covering every clip in the container |
+| `format` | `storyatom.clip_plan.v1` |
+| `max_primary_s` | `10`. The plan declares the window it was planned against |
+| `max_extension_s` | `15`. Not the primary's ceiling — they are two invocations |
+| `clip_count` | How many clips this container is partitioned into |
+| `clips` | One entry per clip, in delivery order |
+| `sequence` | 1-based position of this clip in the container |
+| `clip_id` | Canonical id of this clip |
+| `container_id` | Owning `scene_` / `page_` / `cut_` cid |
+| `frame_ids` | Consecutive authored frames this clip owns |
+| `represented_chr` | `chr_` events the owned frames depict |
+| `duration_s` | Primary integer `2..10` |
+| `timeline` | The primary's structured timeline, local clock from `0.0` |
+| `kind` | One of the eight timeline kinds |
+| `start` / `end` | Local seconds on this invocation's own clock |
+| `dialogue_id` / `speaker` / `text` | Canonical id, speaker and exact authored words on a `dialogue` entry |
+| `tail_visible_cast` | Bodies established in the primary's final three seconds |
+| `voices` | Canonical `pitch` / `timbre` / `tone` / `delivery` per speaker |
+| `active_arc` | `arc_` ids covering this clip's represented `chr_` |
+| `manifested_presence` | `xtr_` / `crd_` the owned frames already put in shot |
+| `extension` | The prospective continuation, or `null` where the primary holds it |
+| `required` | Whether the continuation is planned |
+| `source` | `primary_tail` |
+| `tail_visibility_window_s` | `3` |
+| `required_visible_cast` | Subset of `tail_visible_cast` the extension needs |
 
 For each clip opener, patch exactly:
 
@@ -323,7 +353,7 @@ Emit patches only. You mint no ids and no nodes.
 }
 ```
 
-## Failure modes
+## You must not
 
 You have failed if you:
 
