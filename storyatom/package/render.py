@@ -145,16 +145,11 @@ def write_graph(store: Store, out: Path, *, scope: str | None = None) -> Path:
             assembled = assemble(store, run=run)
         except Exception:
             assembled = package_all_media(store)
-        # Wave-9 baseline: one plan per CLIP, not per picture. A clip is one
-        # continuous generation and may own several consecutive authored frames,
-        # so the plan lands on the leaf of the frame that opens it and every leaf
-        # it covers records which clip generates it. The per-picture path this
-        # replaces gave three unrelated generations for three frames of one
-        # continuous shot.
+        # Wave-9 baseline: scene/page/cut timestamped video_prompt on every video_
         try:
-            from storyatom.package.video_prompt import attach_container_clip_prompts
+            from storyatom.package.video_prompt import attach_container_video_prompts
 
-            vp = attach_container_clip_prompts(store, run=run, author="package_agent")
+            vp = attach_container_video_prompts(store, run=run, author="package_agent")
             vp_rel = "graph/video_prompts.json"
             if scope is not None:
                 vp_rel = f"graph/video_prompts.{scope}.json"
