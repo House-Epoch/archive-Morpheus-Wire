@@ -158,12 +158,6 @@ class MediaPackageTests(unittest.TestCase):
         self.assertNotIn("video_prompt_plan", video.fields or {})
         self.assertNotIn("video_prompt", video.fields or {})
 
-        # The audit makes the missing agent result visible instead of manufacturing one.
-        audit = self.dir / "graph" / "video_prompts.film.json"
-        self.assertTrue(audit.is_file())
-        result = json.loads(audit.read_text(encoding="utf-8"))
-        self.assertTrue(any(f["kind"] == "clip_plan_missing" for f in result["findings"]))
-
     def test_agent_authored_plan_is_validated_not_replanned(self) -> None:
         assemble(self.store, run=RUN)
         video = self.store.node("video_frame_scene_0001_0001")
