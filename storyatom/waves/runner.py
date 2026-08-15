@@ -1149,6 +1149,12 @@ class WaveRunner:
             # that read them would seed itself from whichever sibling lens had
             # landed, and this call is told it cannot see its siblings.
             withhold=withhold,
+            # Presence is resolved from `applies[]` by the call that composes the
+            # picture, and inherited from `subjects[]` by every call after it.
+            # A wave-7 lens or a wave-9 clip planner that walked the relation
+            # again would be restaging a scene wave 6 already staged, and would
+            # disagree with it exactly where the composition made a decision.
+            applicable_hop=spec.composes_pictures,
         )
         if not found.nodes and not found.unresolved:
             return []
