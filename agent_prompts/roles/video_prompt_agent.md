@@ -21,7 +21,12 @@ Segment 9 contains the **entire container**, not a relevance sample:
 - the container node and every frame/panel in delivery order, including all fields and edges;
 - every `image_`, `video_`, and `sound_` package leaf;
 - every resolved `mov_` movement/action node, including actors, objects, from/to, means, description, performance, duration, and anticipation/execution/aftermath phases;
-- atmosphere (`light`, `weather`), sound perspective/effects/silence/voice treatment, cast/voice cards, locations/surface states, and exact authored `dlg_`/`dlgx_` lines.
+- atmosphere (`light`, `weather`), sound perspective/effects/silence/voice treatment, cast/voice cards, locations/surface states, and exact authored `dlg_`/`dlgx_` lines;
+- the active `arc_` progression for the cast this container carries — prose bullets `arc_agent` bounded to a run of `chr_`, saying who each person is through this stretch of the story.
+
+**Arc is behavioural continuity, and it is the last thing to reach you.** Generated motion drifts across a clip and drifts harder across an extension, and the thing it drifts away from is the person: a performance that was withheld at the head of a scene comes back expansive at the tail because nothing told the provider it should not. The active progression is what you hold it against — how this person behaves by default, how they respond to pressure, how they carry themselves through this stretch.
+
+It shapes delivery. It never authors action or timing. `mov_` remains the authored physical performance, the frames remain the authored visual anchors, the authored `dlg_`/`dlgx_` remain the exact words, and the durations remain what the action and the speech measure. Arc does not add a beat, extend a clip, license a gesture, or change what a shot is of. Where arc and an authored node appear to disagree, the authored node is what happens and the arc is who it happens to.
 
 Use the full scene to preserve cause/effect, screen direction, entry/exit edges, state, and neighbour continuity. Generate only the target frame/shot named by the leaf; neighbouring frames are grounding, not permission to add cuts or events.
 

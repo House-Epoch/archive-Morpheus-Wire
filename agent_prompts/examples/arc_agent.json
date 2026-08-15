@@ -11,6 +11,23 @@
       "cast_id": "cast_ren",
       "from": "Holds that keeping an exact account is the same thing as being owed, and that the two settle together. Believes his own record is the one reliable object on the quay.",
       "to": "Holds that the record was for him rather than against Sett, and that it stopped being exact years before he noticed. Ends able to leave it shut, which he could not have done at the start.",
+      "progression": [
+        {
+          "from_chr": "chr_0001",
+          "to_chr": "chr_0031",
+          "text": "Settled, and mistakes that for being right. He is the man who knows what is owed, and he behaves as though knowing it is most of the way to collecting it — so he does not press, because pressing would mean the record was not enough on its own. Deference from the clerks reads to him as agreement rather than as management. Under pressure he goes quieter and more exact, which he experiences as composure. He wants the debt acknowledged out loud and avoids the conversation where it would be, and he has not noticed those are the same subject. Carries himself upright and unhurried, the stillness of somebody who believes he has time."
+        },
+        {
+          "from_chr": "chr_0032",
+          "to_chr": "chr_0066",
+          "text": "The same man with the certainty leaking. He keeps every habit — the exactness, the quiet, the refusal to press — but they have stopped being choices and started being what he does instead of deciding. He begins checking the book at hours he would not have needed to. Relief at being refused is the first thing he cannot account for, and he does not go looking for the explanation; he works around it. Toward Sett he is more careful and less direct than at any point before. Still upright, but the stillness has gone watchful."
+        },
+        {
+          "from_chr": "chr_0067",
+          "to_chr": "chr_0089",
+          "text": "Nothing left to be exact about, and he stops performing the exactness within a day of finding out. What replaces it is not despair but a kind of loosened attention — he is available to the room in a way he has not been for eleven years, and other people notice before he does. Decides quickly now, and about small things, having lost the apparatus he used to decide big ones. Wants to be let off and cannot ask. Takes up less room; the carriage has come down out of the shoulders."
+        }
+      ],
       "turns": [
         {
           "chr_id": "chr_0032",

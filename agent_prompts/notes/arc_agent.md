@@ -17,6 +17,22 @@ Wave 3.5. Fan-out — one call per `cast_`. Traces what changes in a person. �
 > [!abstract] An arc is relations that moved
 > Change is not an adjective you attach to a character at the end. It is a set of `rel_` spans that opened or closed, at named `chr_` ids, with something given up for each. That is why this can be a lens rather than an assertion — [[relation_agent]] already recorded the movements as facts, and this agent states what they add up to.
 
+> [!important] And it is who the person is between the turns, which is the half nothing else in the graph holds
+> The turns are a skeleton. `chr_` says what happens and when; `mov_` says how a happening is physically performed; `state_` says what somebody is wearing. **Nothing says who the person doing it is** — settled or coming apart, pressing or holding back, taking up room or taking up less than they did — and between two turns there are thirty events composed by agents that have a `from`, a `to`, and no way to know which is currently true.
+>
+> `progression[]` closes that. Prose bullets in order, each bounded to the run of `chr_` it covers, carrying emotional position, default behaviour, response to pressure, wants and avoidance, relationship posture, decision style, broad bearing, and whether any of it is shifting or holding. One bullet is **one coherent phase**, which may be one event or forty.
+>
+> It is a span laid **over** the index and never a finer grain for it. Arc does not subdivide, re-cut or renumber `chr_` — a progression bullet per event is the chronology rewritten as a diary, at the same grain, with the one thing only this lens can supply displaced by a second copy of what everybody already has.
+>
+> And it is character, not performance. Broad bearing across a phase is this lens's; a gesture at an instant belongs to [[movement_action_agent]], the picture to [[frame_agent]], the moving image to the video layer. The test is whether the sentence could be true across the whole phase.
+
+> [!info] Walkable from both ends, and one of the two has to be computed
+> `graph/derive.py` carries `arc_.progression` as an `applies_over` pointer with `bounds=("from_chr", "to_chr")` — the first row in the table whose relation is a **range** rather than an enumeration. Materialising it writes the two endpoints and not the events between them: expanding a range into an edge per event would put hundreds of rows per arc in the store saying what two already say, and the range would stop being recoverable from them.
+>
+> So `arc_` → `chr_` is an ordinary edge walk, and `chr_` → *the arcs live here* is a containment test — `navigate.active_progression`, over `canon.in_ordinal_span`. The zero-padding §6 requires is what makes that a text comparison.
+>
+> The same distinction reaches the payload: `context/working_set.py` reads whole pointers rather than field names, because a phase read as an enumeration joins the chunks at either end of itself and silently misses every chunk in the middle.
+
 ## Role
 
 Answers **what is different about this person by the end, and exactly where it turned**.
@@ -71,6 +87,7 @@ Nothing in the code demands a node per call — `graph/derive.py` accepts `arc_`
 |---|---|
 | `arc_id` | `arc_ren` |
 | `cast_id` | whose |
+| `progression[]` | who this person is across the story, in order — `from_chr` / `to_chr` bounding one coherent phase, `text` carrying the character truth for it |
 | `from` / `to` | the position they hold at the start and at the end — belief, allegiance, self-account, capacity |
 | `turns[]` | the `chr_` ids where it moved, each with what moved and why |
 | `relations_moved[]` | `rel_` ids whose `span` ended or began at a turn |
@@ -143,6 +160,11 @@ Two arcs built independently can describe the same moment incompatibly. That is 
 - ❌ describe the thread the arc runs through — [[narrative_agent]]
 - ❌ read [[movement_action_agent]] or [[viewer_agent]] — they are running now
 - ❌ manufacture a change to fill a field
+- ❌ subdivide, re-cut or renumber `chr_` — a phase is a span over the index, not a grain for it
+- ❌ write a progression bullet with no range, or a range with no prose
+- ❌ restate the events in a progression bullet — the index is already in every downstream payload
+- ❌ write choreography, staging, an expression at an instant, a shot or a duration into a progression
+- ❌ emit a node for a `cast_` nothing pressed on because `progression[]` gives it something to say
 - ❌ mint an arc for an `xtr_`, a `crd_`, or a `cast_` the piece shows once and never moves
 - ❌ use `shape: flat` for a person nothing pressed on — `flat` is a finding about resisted pressure, not a place to file silence
 

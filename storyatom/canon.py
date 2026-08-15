@@ -70,6 +70,7 @@ __all__ = [
     "AUDIT_MARKER",
     "is_audit_field",
     "namespace_for",
+    "in_ordinal_span",
     "is_owned_by",
     "owner_of",
     "owner_slug_of",
@@ -418,6 +419,36 @@ def namespace_for(cid: str) -> Namespace | None:
         if cid.startswith(prefix):
             return NAMESPACES[prefix]
     return None
+
+
+def in_ordinal_span(cid: str, first: str, last: str) -> bool:
+    """Does this id fall inside the closed range `first`..`last`?
+
+    Zero-padding is what makes this a text comparison rather than an arithmetic
+    one, and the padding rule exists for exactly this reason — §6 pads ordinals
+    to four digits *so that unpadded ids do not sort as text*, and `_ordinal_
+    problems` refuses one that is not. So `chr_0001 <= chr_0015 <= chr_0031`
+    reads off the strings, and any id that got past minting sorts correctly.
+
+    Three things make it False rather than an approximation, because a range
+    test that guesses is a range test that silently widens:
+
+    - **All three must be the same namespace.** A `chr_` inside a span of `dlg_`
+      is not a question with an answer.
+    - **The namespace must be an unpadded-refusing ordinal.** `lane_` is ordinal
+      and `padded=False`, so `lane_9` and `lane_10` do not compare as text and
+      this declines rather than reporting `lane_10 < lane_9`.
+    - **The bounds must be the right way round.** A reversed pair is a malformed
+      claim, not an empty range to be quietly accepted.
+    """
+    ns = namespace_for(cid)
+    if ns is None or ns.form != ORDINAL or not ns.padded:
+        return False
+    if namespace_for(first) is not ns or namespace_for(last) is not ns:
+        return False
+    if first > last:
+        return False
+    return first <= cid <= last
 
 
 def _lookup(prefix: str) -> Namespace | None:

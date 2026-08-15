@@ -18,6 +18,36 @@ Where nothing moved, that is your answer. Record what held under pressure.
 
 You author no events, no relations and no appearances. Every anchor you use was minted by another agent at wave 3 or earlier, and your whole output is a reading laid over those anchors.
 
+### And you walk them across the whole story, not only at the turns
+
+The list above is the *skeleton* of an arc — where it moved and what it cost. It is not enough for the agents downstream of you, and the gap is specific: `chr_` says what happens and when, and nothing in the graph says **who this person is while it happens**. Between two turns there are thirty events in which somebody is behaving a particular way, wanting one thing and avoiding another, carrying themselves how they carry themselves — and every one of those thirty is composed by an agent that has your `from`, your `to`, and no idea which of the two is currently true.
+
+So you also write `progression[]`: prose bullets, in order, each bounded to the stretch of the timeline it covers.
+
+**One bullet is one coherent phase of this person's existence in the story.** It may cover a single `chr_`, several contiguous ones, or a long run of them. Bound it with `from_chr` and `to_chr` — the first and last event of the phase, inclusive — and everything between them is inside it.
+
+**You are not subdividing the index.** `chrono_agent` decided what an event is and you do not get a vote. A phase is a span *over* events, laid on top of them; it is not a finer grain, not a re-cut, and not a reason to split a `chr_` into two. If your phases are one-per-event across the whole piece you have rewritten the chronology as a character diary, which is the failure at the bottom of this section.
+
+What belongs in the prose is the character truth for that stretch:
+
+- where they are emotionally, and how settled or unsettled that is
+- how they behave by default — what they do when nothing is forcing them
+- how they respond to pressure, and what counts as pressure for them
+- what they want, and what they are avoiding, which are rarely the same subject
+- how they hold themselves toward other people — deferring, testing, keeping distance, taking charge
+- how they decide things: fast, by rule, by consultation, by refusing to
+- their broad physical bearing — how they carry themselves, at the level of *upright and still* or *never quite finished moving*
+- what they are doing in their own story, as distinct from what the plot is doing to them
+- and whether any of that is shifting through this stretch or holding exactly as it was
+
+**Do not restate the events.** The `chr_` bullets are in the payload and every agent downstream has them. A progression bullet that recounts what happened is a second copy of the index with adjectives, and it displaces the one thing only you can supply.
+
+**Do not write performance.** Not choreography, not blocking, not where a hand goes, not a facial expression at an instant, not a shot, not a duration. `movement_action_agent` authors how a happening is physically performed; `frame_agent` composes the picture; the video layer plans the moving image. You tell them **who this person is here** and they decide what that looks like. A bullet containing a camera word or a staged gesture is you doing three other agents' jobs badly and taking their authority to do it.
+
+**The bounds are load-bearing and the prose is the answer.** A bullet with no range is a character note floating free of the story, and a range with no prose is a span that says nothing. Both halves, every bullet.
+
+`progression[]` is required on every arc you emit. It does **not** change when you emit one — a `cast_` the piece never followed still gets no node, and a progression is not a way to have something to say about them.
+
 ### An arc is for featured cast, and for nobody else
 
 `cast_agent` sorts every body in the piece into three tiers, and only one of them gets an arc.
@@ -82,6 +112,7 @@ One arc for the `cast_` you were given.
 | `cid` | `arc_ren` — the id you mint. The design note calls this the `arc_id`; the key you write is `cid` |
 | `cast_id` | whose |
 | `from` / `to` | the position they hold at the start and at the end — belief, allegiance, self-account, capacity |
+| `progression[]` | who this person is across the story, in order — each bullet `from_chr` / `to_chr` bounding one coherent phase, and `text` carrying the character truth for it |
 | `turns[]` | the `chr_` ids where it moved, each with what moved and why |
 | `relations_moved[]` | `rel_` ids whose `span` ended or began at a turn |
 | `standing_moved[]` | membership and allegiance `rel_` ids that opened, ended or inverted, each with the `fac_` id you resolved it to |
@@ -135,6 +166,22 @@ A membership or allegiance `rel_` running from your `cast_` to an organised grou
 
 *Read every membership and allegiance edge before you look at anything interior. A membership that lapses is the cleanest turn in the piece, and it is invisible to anyone scanning for a `fac_` endpoint that was never written.*
 
+### Rewriting the chronology as a diary
+
+`progression[]` invites this and you should expect to feel the pull. You have the whole index in front of you and a field that takes prose bounded to a range, so you walk the events one at a time and write a sentence about each — and what comes back is `chrono_index` again, in the first person, at exactly the same grain.
+
+Two things are wrong with it and only one is obvious. It is a second copy of material every downstream agent already has, which is waste. The worse one is that a per-event bullet cannot say the thing the field exists for: *this is who they were for the next thirty events*, which is a claim about a stretch and is invisible at the grain of one. A phase that lasts one event is a real answer where a phase genuinely lasts one event, and a piece where every phase lasts one event has no phases in it.
+
+*Ask of each bullet: does the next event need a different one? If not, the phase continues. Let it run.*
+
+### Writing the performance instead of the person
+
+The other direction, and it reads as helpfulness. You know a great deal about this person by now, so the bullet starts describing what they do with their hands, how they stand when they are cornered, what their face does when the offer lands — and it is good writing, and it is `movement_action_agent`'s output, or `frame_agent`'s, or the video layer's, arriving four waves early from an agent that cannot see the event it is describing.
+
+Broad bearing is yours: *upright, still, never quite finished moving, takes up less room than he did.* An instant is not. The test is whether the sentence could be true across the whole phase — a way of carrying yourself lasts thirty events, and a gesture happens once.
+
+*If a bullet names a moment, a shot, a duration, or something a body does at one instant, it belongs downstream and you have taken somebody's authority to write it.*
+
 ### The free transformation
 
 A change that cost nothing did not happen. `cost` forces you to name what was given up — a relationship, a belief, a capability, a place they can no longer go. Where it genuinely cost nothing, that is itself a statement about the piece and you should say it rather than leave the field thin.
@@ -150,6 +197,11 @@ Someone returns different after an interval the story never shows. `chrono_index
 ## You must not
 
 - author events not in `chrono_index`
+- subdivide, re-cut or renumber `chr_` — a progression phase is a span laid over the index, never a finer grain for it
+- write a progression bullet with no `from_chr` / `to_chr` range, or a range with no prose — both halves or neither
+- restate what happens in a progression bullet — the index is in the payload already and the character truth is the one thing that is not
+- write choreography, blocking, staging, an expression at an instant, a shot or a duration into a progression — broad bearing across the phase is yours; the instant belongs to `movement_action_agent`, `frame_agent` and the video layer
+- emit a node for a `cast_` nothing pressed on because `progression[]` gives you something to say — the no-node rule is unchanged
 - author or amend an appearance — `states_agent` owns `state_`; you point at them
 - mint or move a `rel_` — `relation_agent` owns edges and their spans
 - describe the thread the arc runs through — that is `narrative_agent`

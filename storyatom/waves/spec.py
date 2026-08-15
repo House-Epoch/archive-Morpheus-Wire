@@ -747,7 +747,7 @@ _TABLE: tuple[AgentSpec, ...] = (
     _spec("frame_agent", "6", "render",
           ("frame_",),
           ("beat_", "evt_", "panel_", "mov_", "loc_", "subloc_", "state_",
-           "dlg_", "dlgx_", "xtr_", "crd_", "vis_"),
+           "dlg_", "dlgx_", "xtr_", "crd_", "arc_", "vis_"),
           fanout=FANOUT_PER_CHUNK, scope_sensitive=True),
 
     # ---- Wave 7 · frame lenses · four in parallel over one chunk -----------
@@ -838,7 +838,7 @@ _TABLE: tuple[AgentSpec, ...] = (
     _spec("video_prompt_agent", "9", "render", (),
           ("video_", "media_", "image_", "sound_", "frame_", "panel_",
            "scene_", "page_", "cut_", "mov_", "dlg_", "dlgx_", "aes_", "cast_",
-           "xtr_", "crd_"),
+           "xtr_", "crd_", "arc_"),
           fanout=FANOUT_PER_CHUNK, scope_sensitive=True,
           patches_field="video_prompt,video_extension_prompts,video_prompt_plan"),
 )
