@@ -10,7 +10,7 @@ to retrieve them first, from the far end of its own context, while composing.
 This module does the retrieval mechanically and puts the answer where the ask
 is. It is a **join, not a selection**. Nothing here ranks, scores, trims to fit,
 pads, or decides what is relevant: it starts from the ids the slice carries and
-follows two relations the canon already states.
+follows three relations the canon already states.
 
 **Forward — an id names a node.** A `scene_` names its `chr_` events, its
 `loc_`, its `dlg_` lines. Read exactly the way `query.dangling` reads a pointer,
@@ -33,7 +33,19 @@ that caused it, and following that pointer is right, but treating the event as a
 new root and collecting everything hanging off it is a search. It came back with
 motions from the far end of the piece.
 
-Three properties keep this from becoming the thing it must not be.
+**Applicable — a node declares the events it is present across.** Neither hop
+above reaches an `xtr_` or a `crd_`, and that is why a frame chunk arrived with
+no extras and no crowd in it. Presence is `NAMED` and owned by nothing, so there
+is no ownership to read backwards; and it is written on the presence node
+pointing *at* the events — `applies: [chr_…]` — so there is no id on the chunk to
+read forwards. The relation is real, canonical and already in the pointer table
+as `applies_over`; it was simply in the one direction the join could not walk.
+`derive.applies_fields` is what says which fields declare it, so this hop knows
+that presence routes onto events without knowing which agent minted it — the
+correction that matters, because a source-established roster and a later
+inference both write the same field.
+
+Four properties keep this from becoming the thing it must not be.
 
 **Bounded by the agent's own load-bearing list.** `AgentSpec.load_bearing` is
 Context Assembly §2 transcribed, and until now it was advisory — `assembly.build`
@@ -46,6 +58,15 @@ keys as well as values, deliberately, so `find_cids` reads the field NAME
 `chr_events` on every `mov_` node as a `chr_` id. An ownership test that checked
 the prefix alone therefore matched every motion in the piece against every
 chunk. A join follows an id that resolves; a field name resolves to nothing.
+
+**A routing field is read once, to arrive — never again, to travel.** One quay
+crowd applies to forty events spread over the whole piece, which is the point of
+a crowd and is exactly what the role prompt asks for. Reading `applies` to decide
+the crowd belongs in this chunk is the join; reading it again on the way out, as
+a list of events to go and resolve, is the manuscript arriving by way of a mass
+of bodies nobody in this scene is looking at. So an applicable node's own routing
+fields are withheld from the outbound scan, and everything else it names — the
+`spc_` behind its genotype, the `crd_` a face stepped out of — travels normally.
 
 **Duplication is the point.** Everything rendered here is also in the shared
 prefix at segments 3 through 6, byte for byte unchanged. That is what keeps the
@@ -60,16 +81,24 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from storyatom import canon
+from storyatom.graph.derive import applies_fields
 from storyatom.store.db import Node, Store, iter_strings
 from storyatom.store.query import registry
 
 __all__ = [
+    "EVENT",
     "MAX_HOPS",
     "WorkingSet",
     "ids_in",
     "resolve",
     "prefixes_for",
 ]
+
+#: The namespace an `applies_over` field routes onto. Every one of the four rows
+#: in the pointer table targets it, because an event is the only thing in the
+#: graph a body can be *present at* — a wardrobe change and a crowd both reach
+#: the story the same way, and `chr_` is the index of what happens.
+EVENT = "chr_"
 
 #: How far the join walks. Three hops is what the deepest promised chain needs
 #: and one more than it uses: a `scene_` reaches its `beat_` on hop 1, the
@@ -191,6 +220,7 @@ def resolve(
     prefixes: tuple[str, ...],
     scope: str | None,
     withhold: tuple[str, ...] = (),
+    applicable_hop: bool = True,
     max_hops: int = MAX_HOPS,
 ) -> WorkingSet:
     """The nodes these roots' ids point at, inside these namespaces.
@@ -200,6 +230,16 @@ def resolve(
     already on the page and printing it twice would be the payload arguing with
     itself. They are read through `withhold` for the same reason they are
     rendered through it, so the join sees exactly what the agent sees.
+
+    `applicable_hop` is the authority boundary, and it is off for every agent
+    that is handed pictures somebody else composed. `applies[]` states that a
+    body is in the event; whether the camera reveals it is the composition's
+    decision and only the composing call is in a position to make it. A wave-9
+    clip planner reading the relation again would restage what wave 6 staged, and
+    the disagreement would land precisely where a decision had been made — the
+    crowd a close against an isolating wall does not reveal is still, factually,
+    in the room. Downstream inherits presence through `subjects[]` on the frames
+    it was given, which is the forward hop and needs nothing added here.
 
     Ordering is deterministic and it has to be, even though segment 9 is not
     hashed. Two runs of one project assemble the same call or the artifacts on
@@ -228,6 +268,18 @@ def resolve(
         if canon.NAMESPACES[prefix].owner_prefix is not None
     )
 
+    # The applicability hop, paired up front for the same reason `owned` is: the
+    # fields are a property of the namespace, not of the pass. `xtr_` and `crd_`
+    # land here and nowhere else — they are owned by nothing, so the reverse hop
+    # cannot see them, and nothing on a chunk names them, so the forward hop
+    # cannot either. Read from the pointer table rather than listed here, so a
+    # namespace that later declares `applies` joins without this module changing.
+    applicable = tuple(
+        (prefix, fields)
+        for prefix in wanted
+        if (fields := applies_fields(prefix, into=EVENT))
+    ) if applicable_hop else ()
+
     # Every handle the store answers to, including the ones a rename retired.
     # The reverse hop is matched against this rather than against the raw scan,
     # and that is what keeps a field NAME out of the join: `chr_events` is the
@@ -248,10 +300,27 @@ def resolve(
     # — one scene's wardrobe came back holding 28 motions from the far end of
     # the piece, reached by way of the events that had put people in clothes.
     owners: set[str] = {cid for cid in seeds if cid in declared}
+    # The events this chunk is at, which is what an `applies` list is matched
+    # against. The seeds and **only** the seeds: a chunk declares its events —
+    # `scene_`, `page_` and `cut_` all carry `events[]`, and the pointer table
+    # says so for all three — so the set is complete before the first hop and
+    # never needs to grow.
+    #
+    # It must not grow, either, and that is the sharper half. Let it absorb what
+    # the nodes hanging off the chunk name and a `state_` that descended because
+    # its owner is present here contributes the `chr_` its `cause` mentions in
+    # prose — an event somewhere else in the piece, now reading as somewhere this
+    # scene stands. The crowd in that room arrives next. It is the same failure
+    # the reverse hop is written around, one relation over: following a pointer
+    # an agent wrote is a join, and treating where it lands as a new place to be
+    # is a search.
+    present: set[str] = frozenset(owners)
 
     for _ in range(max(0, max_hops)):
         arrivals: list[Node] = []
         descended: list[Node] = []
+        # Routing fields per applicable arrival, withheld from its outbound scan.
+        routed: dict[str, tuple[str, ...]] = {}
 
         # Forward: a tracked id whose namespace is load-bearing, resolved.
         for cid in sorted(known):
@@ -276,19 +345,63 @@ def resolve(
                     arrivals.append(node)
                     descended.append(node)
 
+        # Applicable: a node's routing field names an event this chunk is at.
+        # Read from the declared fields only, never from the whole node, because
+        # the whole node is where a crowd's `spc_` and a `from_crowd` pointer
+        # live and neither of those is a statement about where the mass stands.
+        for prefix, fields in applicable:
+            for node in registry(store, prefix, scope=scope):
+                if node.cid in held or node.cid in roots_by_cid:
+                    continue
+                if _routes_to(node, fields, present, declared):
+                    arrivals.append(node)
+                    routed[node.cid] = fields
+
         if not arrivals:
             break
         for node in arrivals:
             held[node.cid] = node
             known.add(node.cid)
-            known |= ids_in(node)
-            named |= ids_in(node, keys=False)
+            hold = routed.get(node.cid, ())
+            known |= ids_in(node, withhold=hold)
+            named |= ids_in(node, withhold=hold, keys=False)
         owners |= {node.cid for node in descended}
 
     return WorkingSet(
         nodes=_ordered(store, held, wanted, scope),
         unresolved=_unresolved(named, declared, roots_by_cid, wanted),
     )
+
+
+def _routes_to(
+    node: Node,
+    fields: tuple[str, ...],
+    present: frozenset[str],
+    declared: set[str],
+) -> bool:
+    """Does one of this node's routing fields name an event the chunk is at?
+
+    Read out of the field's own value and nowhere else. `applies` is a list of
+    ids and `cause` is a sentence with ids in it — `state_` declares the relation
+    both ways and the table says so — so the value is scanned rather than
+    indexed, exactly as `ids_in` scans a body.
+
+    Measured against declared handles for the same reason the reverse hop is: a
+    key that opens with a namespace prefix is not an id anybody wrote. And this
+    is a membership test, never a count. Whether a crowd of eighty shows eighty
+    bodies, four shoulders or a blur of density behind a close subject is the
+    composition's decision and this returns nothing that could be mistaken for
+    an answer to it.
+    """
+    for field_name in fields:
+        value = node.fields.get(field_name)
+        if value is None:
+            continue
+        for text in _values(value):
+            for _, _, cid in canon.find_cids(text):
+                if cid in present and cid in declared:
+                    return True
+    return False
 
 
 def _resolve(store: Store, cid: str, scope: str | None) -> Node | None:
