@@ -275,6 +275,21 @@ class MediaPackageTests(unittest.TestCase):
 
 
 class VideoPromptTests(unittest.TestCase):
+    """Wave 9 renders the plan the agent authored, and never stands in for it.
+
+    Every test here starts from a **declared** plan, because there is no other
+    kind. The class this replaces asserted on a deterministic planner's output —
+    that three frames on one camera setup became one clip, that sixty words
+    bought a ten-second primary and an extension — and each of those was the
+    runtime answering a question the contract assigns to `video_prompt_agent`.
+    Pinning them made the second planner load-bearing: it could not be removed
+    without going red.
+
+    So what is pinned now is that an arbitrary declared plan is read faithfully,
+    rendered whole, and reported on structurally. Which frames belong together
+    and how long they run is nobody's business here.
+    """
+
     def setUp(self) -> None:
         self.dir = Path(tempfile.mkdtemp(prefix="storyatom-vp-"))
         self.store = Store.open(self.dir, "harbour")
@@ -282,90 +297,173 @@ class VideoPromptTests(unittest.TestCase):
         self.addCleanup(self.store.close)
         MediaPackageTests._seed(self)  # type: ignore[arg-type]
 
-    def test_a_clip_prompt_names_what_it_owns_and_stamps_locally(self) -> None:
-        """The per-picture plan is gone; the question is which clip covers this.
+    # -- fixtures ---------------------------------------------------------- #
 
-        Was `build_frame_video_prompt_plan`, which presumed one generation per
-        picture. The honest form is *which generation covers it*, and the answer
-        may be shared with the frames either side.
-        """
-        from storyatom.package.media import assemble
-        from storyatom.package.video_prompt import clip_for_frame, render_clip_prompts
-
-        assemble(self.store, run=RUN)
-        owning = clip_for_frame(self.store, "scene_0001", "frame_scene_0001_0001")
-        self.assertIsNotNone(owning)
-        assert owning is not None
-        self.assertIn("frame_scene_0001_0001", owning.frame_ids)
-
-        primary, _ = render_clip_prompts(self.store, owning)
-        self.assertIn(f"clip={owning.clip_id}", primary)
-        self.assertIn(f"owns={len(owning.frame_ids)}", primary)
-        # Local clock, never a scene-total one.
-        self.assertIn("t=0.00-", primary)
-
-    def test_a_clip_carrying_dialogue_is_long_enough_to_say_it(self) -> None:
-        """Dialogue cannot inherit the two-second silent-shot default.
-
-        Under the clip model the duration is a whole second inside the provider
-        window, so what is asserted is the floor rather than a float to the
-        centisecond: a spoken line buys more clock than a silent shot.
-
-        The floor is measured against `SECONDS_PER_FRAME` rather than a literal,
-        because a literal here once encoded a defect. The estimate used to run
-        over the rendered `"Ren: Close the ledger."`, counting the speaker label
-        as speech and its colon as a clause pause — half a second per turn of
-        window the provider was told to fill and nobody ever says out loud.
-        """
-        from storyatom.package.clip import PRIMARY_MAX_SECONDS, PRIMARY_MIN_SECONDS
-        from storyatom.package.media import assemble
-        from storyatom.package.video_prompt import SECONDS_PER_FRAME, clip_for_frame
-
-        assemble(self.store, run=RUN)
-        owning = clip_for_frame(self.store, "scene_0001", "frame_scene_0001_0001")
-        assert owning is not None
-        self.assertIsInstance(owning.duration_s, int)
-        self.assertGreater(owning.duration_s, SECONDS_PER_FRAME)
-        self.assertLessEqual(owning.duration_s, PRIMARY_MAX_SECONDS)
-        self.assertGreaterEqual(owning.duration_s, PRIMARY_MIN_SECONDS)
-
-    def test_a_discontinuous_frame_opens_its_own_clip(self) -> None:
-        """The replacement for *each frame gets a distinct prompt*.
-
-        Distinctness is no longer per picture — that was the defect. A frame on
-        an incompatible camera setup opens a new clip; one that continues the
-        setup joins the open one, and shares its generation.
-        """
-        from storyatom.package.media import assemble
-        from storyatom.package.video_prompt import build_container_clips
-
+    def second_frame(self, **overrides) -> str:
+        """A second picture in scene_0001, copied from the first."""
         first = self.store.node("frame_scene_0001_0001")
         assert first is not None
         fields = dict(first.fields or {})
-        fields.update({"delivery_order": 2, "dialogue": [], "view": "orb_120"})
+        fields.update({"delivery_order": 2, "dialogue": []})
+        fields.update(overrides)
         self.store.write_node(
             cid="frame_scene_0001_0002", type="frame", wave="6",
             authored_by="frame_agent", run=RUN, fields=fields, scope="film",
         )
-        assemble(self.store, run=RUN)
+        return "frame_scene_0001_0002"
 
-        clips = build_container_clips(self.store, "scene_0001")
-        owners = {cid: c.clip_id for c in clips for cid in c.frame_ids}
-        self.assertNotEqual(
-            owners["frame_scene_0001_0001"], owners["frame_scene_0001_0002"],
-            msg="a different camera setup is an editorial cut, so a new clip",
+    def author_plan(self, *clips: dict) -> None:
+        """Write a clip plan as `video_prompt_agent` would, on the opening leaf."""
+        from storyatom.package.video_prompt import VIDEO_PROMPT_PLAN_FIELD
+
+        opener = clips[0]["frame_ids"][0]
+        node = self.store.node(f"video_{opener}")
+        assert node is not None, "wave 8 mints a video_ leaf per picture"
+        fields = dict(node.fields or {})
+        fields[VIDEO_PROMPT_PLAN_FIELD] = {
+            "format": "storyatom.clip_plan.v1",
+            "clip_count": len(clips),
+            "clips": [
+                {"sequence": i, "container_id": "scene_0001", **clip}
+                for i, clip in enumerate(clips, start=1)
+            ],
+        }
+        self.store.write_node(
+            cid=node.cid, type="video", wave="9",
+            authored_by="video_prompt_agent", run=RUN,
+            fields=fields, scope=node.scope,
         )
 
-    def test_material_past_the_primary_ceiling_becomes_an_extension(self) -> None:
-        """Was *long dialogue is clamped to the primary provider limit*.
+    # -- the authority boundary -------------------------------------------- #
 
-        Clamping silently is what this model refuses. Sixty words cannot fit a
-        ten-second primary, so the remainder is a prospective extension from the
-        tail — the same semantic performance — rather than truncated speech.
+    def test_an_unplanned_container_reports_rather_than_inventing_a_plan(self) -> None:
+        """The whole point of removing the deterministic planner.
+
+        A run with no Video plan used to produce prompts anyway, off boundaries
+        and durations package code invented and stored under `package_agent`.
+        Nothing downstream could tell those from authored ones.
         """
-        from storyatom.package.clip import EXTENSION_MAX_SECONDS, PRIMARY_MAX_SECONDS
+        from storyatom.package.media import assemble
+        from storyatom.package.video_prompt import attach_container_clip_prompts
+
+        assemble(self.store, run=RUN)
+        result = attach_container_clip_prompts(
+            self.store, run=RUN, containers=["scene_0001"]
+        )
+        self.assertEqual(result["written"], [])
+        self.assertIn(
+            "waiting_for_video_plan", {f["kind"] for f in result["findings"]}
+        )
+        leaf = self.store.node("video_frame_scene_0001_0001")
+        self.assertNotIn("video_prompt", (leaf.fields or {}) if leaf else {})
+
+    def test_the_declared_plan_is_read_exactly_as_written(self) -> None:
+        """Including a partition no heuristic would have produced."""
+        from storyatom.package.media import assemble
+        from storyatom.package.video_prompt import read_container_clips
+
+        second = self.second_frame(view="orb_120")
+        assemble(self.store, run=RUN)
+        # One clip across two incompatible camera setups. The old grouping rule
+        # would have cut here; the agent declared otherwise and that is the plan.
+        self.author_plan({
+            "clip_id": "clip_scene_0001_0001",
+            "frame_ids": ["frame_scene_0001_0001", second],
+            "duration_s": 9,
+        })
+        clips, findings = read_container_clips(self.store, "scene_0001")
+        self.assertEqual(findings, [])
+        self.assertEqual(len(clips), 1)
+        self.assertEqual(clips[0].frame_ids, ("frame_scene_0001_0001", second))
+        self.assertEqual(clips[0].duration_s, 9)
+
+    def test_clip_for_frame_answers_from_the_plan(self) -> None:
+        """*Which generation covers this picture*, not *what is its plan*."""
         from storyatom.package.media import assemble
         from storyatom.package.video_prompt import clip_for_frame
+
+        second = self.second_frame()
+        assemble(self.store, run=RUN)
+        self.author_plan({
+            "clip_id": "clip_scene_0001_0001",
+            "frame_ids": ["frame_scene_0001_0001", second],
+            "duration_s": 6,
+        })
+        owning = clip_for_frame(self.store, "scene_0001", second)
+        assert owning is not None
+        self.assertEqual(owning.clip_id, "clip_scene_0001_0001")
+        self.assertEqual(
+            clip_for_frame(self.store, "scene_0001", "frame_scene_0001_0001").clip_id,
+            owning.clip_id,
+            msg="both pictures are covered by the one generation",
+        )
+
+    def test_a_covered_frame_is_not_given_a_second_generation(self) -> None:
+        """One clip, one prompt, on the leaf of the frame that opens it.
+
+        Coverage is not also stamped on the covered leaf. It was briefly, as
+        `generated_by_clip` — an undeclared field, and a second record of a truth
+        the plan already holds.
+        """
+        from storyatom.package.media import assemble
+        from storyatom.package.video_prompt import attach_container_clip_prompts
+
+        second = self.second_frame()
+        assemble(self.store, run=RUN)
+        self.author_plan({
+            "clip_id": "clip_scene_0001_0001",
+            "frame_ids": ["frame_scene_0001_0001", second],
+            "duration_s": 6,
+        })
+        attach_container_clip_prompts(self.store, run=RUN, containers=["scene_0001"])
+
+        opener = self.store.node("video_frame_scene_0001_0001")
+        covered = self.store.node(f"video_{second}")
+        self.assertIn("video_prompt", opener.fields or {})
+        self.assertNotIn("video_prompt", covered.fields or {})
+        for gone in ("generated_by_clip", "clip_frame_index"):
+            with self.subTest(field=gone):
+                self.assertNotIn(gone, covered.fields or {})
+
+    def test_the_plan_is_not_rewritten_by_rendering_it(self) -> None:
+        """Rendering reads the plan. A renderer that wrote one back would be
+        the planner returning by a different door."""
+        from storyatom.package.media import assemble
+        from storyatom.package.video_prompt import (
+            VIDEO_PROMPT_PLAN_FIELD,
+            attach_container_clip_prompts,
+        )
+
+        assemble(self.store, run=RUN)
+        self.author_plan({
+            "clip_id": "clip_scene_0001_0001",
+            "frame_ids": ["frame_scene_0001_0001"],
+            "duration_s": 4,
+        })
+        before = dict(
+            self.store.node("video_frame_scene_0001_0001").fields
+        )[VIDEO_PROMPT_PLAN_FIELD]
+        attach_container_clip_prompts(self.store, run=RUN, containers=["scene_0001"])
+        after = dict(
+            self.store.node("video_frame_scene_0001_0001").fields
+        )[VIDEO_PROMPT_PLAN_FIELD]
+        self.assertEqual(before, after)
+
+    # -- the sanity finding ------------------------------------------------ #
+
+    def test_a_window_too_short_for_its_own_dialogue_is_reported(self) -> None:
+        """Was *long dialogue is clamped to the primary provider limit*, then
+        *material past the ceiling becomes an extension*.
+
+        Both were the runtime deciding. Sixty words still do not fit a
+        four-second clip — but the answer is a finding the agent acts on, not a
+        duration this layer substitutes and a boundary it moves.
+        """
+        from storyatom.package.media import assemble
+        from storyatom.package.video_prompt import (
+            dialogue_fit_findings,
+            read_container_clips,
+        )
 
         line = self.store.node("dlg_0001")
         assert line is not None
@@ -376,108 +474,35 @@ class VideoPromptTests(unittest.TestCase):
             authored_by=line.authored_by, run=RUN, fields=fields, scope=line.scope,
         )
         assemble(self.store, run=RUN)
+        self.author_plan({
+            "clip_id": "clip_scene_0001_0001",
+            "frame_ids": ["frame_scene_0001_0001"],
+            "duration_s": 4,
+        })
+        clips, _ = read_container_clips(self.store, "scene_0001")
+        found = dialogue_fit_findings(self.store, clips)
+        self.assertEqual(
+            [f.kind for f in found], ["declared_duration_may_not_hold_dialogue"]
+        )
+        self.assertEqual(clips[0].duration_s, 4, "reported, never overwritten")
 
-        owning = clip_for_frame(self.store, "scene_0001", "frame_scene_0001_0001")
-        assert owning is not None
-        self.assertEqual(owning.duration_s, PRIMARY_MAX_SECONDS)
-        self.assertIsNotNone(owning.extension)
-        assert owning.extension is not None
-        self.assertTrue(owning.extension.required)
-        self.assertLessEqual(owning.extension.duration_s, EXTENSION_MAX_SECONDS)
-
-    def test_a_covered_frame_is_not_given_a_second_generation(self) -> None:
-        """Was *the agent response does not fan one prompt across the scene*.
-
-        The failure it guarded against is now structural rather than a matter of
-        care: a frame inside a multi-frame clip records which clip generates it
-        and carries no prompt of its own, so there is no second answer to fan.
-        """
+    def test_a_generous_window_is_not_reported(self) -> None:
+        """A silence held after a line is the agent doing its job. The check is
+        one-sided on purpose."""
         from storyatom.package.media import assemble
         from storyatom.package.video_prompt import (
-            attach_container_clip_prompts,
-            build_container_clips,
+            dialogue_fit_findings,
+            read_container_clips,
         )
 
-        first = self.store.node("frame_scene_0001_0001")
-        assert first is not None
-        fields = dict(first.fields or {})
-        fields.update({"delivery_order": 2, "dialogue": []})
-        self.store.write_node(
-            cid="frame_scene_0001_0002", type="frame", wave="6",
-            authored_by="frame_agent", run=RUN, fields=fields, scope="film",
-        )
         assemble(self.store, run=RUN)
-        attach_container_clip_prompts(self.store, run=RUN, containers=["scene_0001"])
-
-        for clip in build_container_clips(self.store, "scene_0001"):
-            opener = self.store.node(f"video_{clip.frame_ids[0]}")
-            if opener is not None:
-                self.assertIn("video_prompt", opener.fields or {})
-            for covered in clip.frame_ids[1:]:
-                node = self.store.node(f"video_{covered}")
-                if node is None:
-                    continue
-                with self.subTest(frame=covered):
-                    self.assertNotIn("video_prompt", node.fields or {})
-                    self.assertEqual(
-                        (node.fields or {}).get("generated_by_clip"), clip.clip_id
-                    )
-
-    def test_continuous_groups_respect_ten_second_cap(self) -> None:
-        from storyatom.package.video_prompt import FrameBeat, group_continuous_segments
-
-        # 8 continuous camera-shot beats × 2s = 16s → split ≤ 10s
-        beats = []
-        for i in range(8):
-            beats.append(
-                FrameBeat(
-                    index=i,
-                    frame=type("N", (), {"cid": f"frame_{i}", "fields": {}})(),
-                    t0=i * 2.0,
-                    t1=(i + 1) * 2.0,
-                    clip_s=2.0,
-                    order=i + 1,
-                    loc="loc_a",
-                    cond="state_x",
-                    place_id="loc_a",
-                    camera_key="medium|level|orb_000",
-                    transition="hold" if i else "open",
-                    continuous_with_prev=i > 0,
-                    dlg_ids=[],
-                    video={},
-                    sound_leaf={},
-                    image={},
-                )
-            )
-        groups = group_continuous_segments(beats, max_group_seconds=10.0)
-        self.assertGreaterEqual(len(groups), 2)
-        for g in groups:
-            self.assertLessEqual(g.duration_s, 10.0 + 1e-9)
-        # camera shot change breaks continuity even with room left
-        beats[3].continuous_with_prev = False
-        beats[3].transition = "cut"
-        beats[3].camera_key = "close|level|orb_180"
-        groups2 = group_continuous_segments(beats, max_group_seconds=10.0)
-        self.assertGreaterEqual(len(groups2), 2)
-        self.assertEqual(groups2[1].beats[0].index, 3)
-        for g in groups2:
-            self.assertLessEqual(g.duration_s, 10.0 + 1e-9)
-
-    def test_same_camera_shot_not_same_location_alone(self) -> None:
-        from storyatom.package.video_prompt import _same_camera_shot
-
-        # Same view + shot = continuous camera
-        self.assertTrue(
-            _same_camera_shot("medium|level|orb_000", "medium|level|orb_000")
-        )
-        # View change = new shot
-        self.assertFalse(
-            _same_camera_shot("medium|level|orb_000", "medium|level|orb_180")
-        )
-        # Shot size change on same view = not continuous
-        self.assertFalse(
-            _same_camera_shot("wide|level|orb_000", "close|level|orb_000")
-        )
+        self.author_plan({
+            "clip_id": "clip_scene_0001_0001",
+            "frame_ids": ["frame_scene_0001_0001"],
+            "duration_s": 10,
+        })
+        clips, _ = read_container_clips(self.store, "scene_0001")
+        self.assertEqual(dialogue_fit_findings(self.store, clips), [])
 
 
 if __name__ == "__main__":

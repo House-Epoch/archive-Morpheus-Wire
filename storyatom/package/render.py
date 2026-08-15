@@ -145,12 +145,17 @@ def write_graph(store: Store, out: Path, *, scope: str | None = None) -> Path:
             assembled = assemble(store, run=run)
         except Exception:
             assembled = package_all_media(store)
-        # Wave-9 baseline: one plan per CLIP, not per picture. A clip is one
-        # continuous generation and may own several consecutive authored frames,
-        # so the plan lands on the leaf of the frame that opens it and every leaf
-        # it covers records which clip generates it. The per-picture path this
-        # replaces gave three unrelated generations for three frames of one
-        # continuous shot.
+        # Wave 9 renders the clip plan `video_prompt_agent` authored — it does
+        # not stand in for it. A container the agent has not planned yet comes
+        # back as a `waiting_for_video_plan` finding in this report and no
+        # prompt is written.
+        #
+        # This used to attach a deterministic baseline instead, so a run with no
+        # Video plan still produced prompts: boundaries, durations and staging
+        # invented by package code and stored as `package_agent` output. That is
+        # a second planner holding authority the contract gives the agent, and
+        # it was the one actually running. Reporting the gap is the honest
+        # answer; manufacturing a plan so the run continues is not.
         try:
             from storyatom.package.video_prompt import attach_container_clip_prompts
 

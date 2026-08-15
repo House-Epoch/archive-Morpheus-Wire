@@ -91,7 +91,9 @@ As implemented, they survive in three places that must stay in step: `TIMELINE_K
 
 Inside one clip the move between two owned anchors is `frame_transition` followed by `frame_reached`, never `cut`: a cut is exactly the discontinuity that would have made them two clips.
 
-One consequence worth stating plainly, because it is the failure that survives the move to clip ownership most easily: a clip that owns several anchors must **describe** all of them. A prompt grounded on the opening frame alone declares a window sized from every owned picture's material and then describes the first — the rest is paid for in clock and never said.
+One consequence worth stating plainly, because it is the failure that survives the move to clip ownership most easily: a clip that owns several anchors must **describe** all of them. A prompt grounded on the opening frame alone declares a window sized from every owned picture's material and then describes the first — the rest is paid for in clock and never said. That applies to dialogue and event-local movement alike: a line or a performance attached to the second or third owned frame is authored material the clip claims to carry.
+
+Arc range containment and cast/age binding are consumed from the layers that declare them — `graph.navigate.active_progression` and the resolved `cast_ at age_` binding on the picture. Video does not re-interpret progression ranges or infer a stage from the order ids happen to appear in a `subjects` list.
 
 ## Dialogue is planning input, not an afterthought
 
@@ -191,6 +193,20 @@ The runtime owns mechanical integrity:
 - serialization into provider prompt syntax.
 
 The runtime must not decide artistic duration, pacing, shot grouping, or staging.
+
+### No fallback planner, in any form
+
+This boundary holds even when there is no agent output to read. `storyatom/package/video_prompt.py` once carried a deterministic planner — camera-continuity grouping, speech-arithmetic durations, overflow deciding whether an extension existed, a synthesized frame timeline, a guessed tail cast — described as a scaffold the agent would supersede. `render.py` attached its output as the baseline package path, so those choices were stored as production truth authored as `package_agent`, and nothing downstream distinguished an invented partition from an authored one.
+
+Calling such a layer a scaffold, a floor, or an offline baseline does not change what it is. A deterministic answer that is stored, rendered, or consumed before or without the agent is a second planner.
+
+As implemented:
+
+- `read_container_clips()` parses the agent's declared plan and reports `waiting_for_video_plan` where there is none. It renders nothing in that case.
+- `render_clip_prompts()` projects the declared timeline into the declared windows. A clip with no declared timeline renders `declared=false` rather than a substituted schedule.
+- `dialogue_fit_findings()` is the only surviving use of the speech model: measured against a declared window, one-sided (a generous window is an authored silence, not a fault), and never a source of duration.
+
+Deterministic packaging of the already-authored Video output belongs to the package compiler, not here.
 
 ## Agent reasoning order
 

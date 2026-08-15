@@ -348,20 +348,20 @@ class TestSerialization(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------- #
-# 8 · The scaffold, and the intakes a terminal layer cannot infer
+# 8 · The authority boundary
 # --------------------------------------------------------------------------- #
 
-class TestScaffoldAndIntakes(unittest.TestCase):
-    """The deterministic partition, and what wave 9 is now declared to read.
+class PlannedContainer(unittest.TestCase):
+    """A container whose clips the agent declares, rather than a heuristic.
 
-    The scaffold exists so an offline run produces something honest instead of
-    nothing — a path that silently disappears is how a run reports success having
-    generated no video at all. Every number it picks is a floor the agent
-    supersedes, so what is tested is the *shape*: that consecutive frames on one
-    camera setup become one clip rather than three generations.
+    Every fixture here authors its plan explicitly, because that is the only
+    way a plan comes to exist. Nothing in the package layer will produce one.
     """
 
-    def store(self):
+    LINES = {1: "Look up.", 2: "I stayed.", 3: "Say it."}
+    MOVES = {1: "she lifts her chin", 2: "she takes the rail", 3: "she lets go"}
+
+    def store(self, *, subjects=None, frames=3):
         from pathlib import Path
 
         from storyatom.store.db import Store
@@ -371,78 +371,441 @@ class TestScaffoldAndIntakes(unittest.TestCase):
         store.write_node(cid="scene_0003", type="scene", wave="4",
                          authored_by="scene_agent", run="r",
                          fields={"number": 3, "events": ["chr_0031"]})
-        for n in range(1, 4):
+        store.write_node(
+            cid="cast_lyra", type="cast", wave="2",
+            authored_by="cast_agent", run="r",
+            fields={"name": "Lyra", "pitch": "mid, and it holds", "timbre": "clear",
+                    "tone": "even", "delivery": "finishes the thought",
+                    "ages": ["age_lyra_adult"]},
+        )
+        store.write_node(
+            cid="age_lyra_adult", type="age", wave="2",
+            authored_by="cast_agent", run="r",
+            fields={"band": "adult", "pitch": "lower than it used to be",
+                    "delivery": "leaves a beat before the last word"},
+        )
+        for cid, fields in (
+            ("xtr_dockhand", {"applies": ["chr_0031"], "name": "a dockhand"}),
+            ("crd_quay", {"applies": ["chr_0031"], "how_many": "a working quay"}),
+            ("xtr_unseen", {"applies": ["chr_0031"], "name": "someone inside"}),
+        ):
+            store.write_node(cid=cid, type=cid.split("_")[0], wave="3.5",
+                             authored_by="presence_agent", run="r", fields=fields)
+        store.write_node(
+            cid="arc_lyra", type="arc", wave="3.5",
+            authored_by="arc_agent", run="r",
+            fields={"cast_id": "cast_lyra",
+                    "from": "still trying to look unshaken",
+                    "to": "defensive about looking inexperienced",
+                    "progression": [{"from_chr": "chr_0031", "to_chr": "chr_0033",
+                                     "text": "Space is affecting her."}]},
+        )
+        if subjects is None:
+            subjects = ["cast_lyra at age_lyra_adult", "xtr_dockhand", "crd_quay"]
+        for n in range(1, frames + 1):
+            store.write_node(cid=f"chr_003{n}", type="chr", wave="5",
+                             authored_by="chrono_agent", run="r",
+                             fields={"event": f"moment {n} at the rail",
+                                     "dialogue": [f"dlg_010{n}"]})
+            store.write_node(cid=f"dlg_010{n}", type="dlg", wave="3",
+                             authored_by="dialogue_agent", run="r",
+                             fields={"speaker": "cast_lyra", "text": self.LINES[n]})
+            store.write_node(cid=f"mov_010{n}", type="mov", wave="5",
+                             authored_by="movement_agent", run="r",
+                             fields={"of": f"chr_003{n}", "actors": ["cast_lyra"],
+                                     "description": self.MOVES[n]})
             store.write_node(
                 cid=f"frame_scene_0003_{n:04d}", type="frame", wave="6",
                 authored_by="frame_agent", run="r",
-                fields={"delivery_order": n, "evt_id": "chr_0031", "shot": "medium",
-                        "angle": "level", "view": "rad_180",
-                        "subjects": ["cast_lyra"], "composition": "she is at the rail"},
+                fields={"delivery_order": n, "evt_id": f"chr_003{n}",
+                        "shot": "medium", "angle": "level", "view": "rad_180",
+                        "subjects": subjects, "composition": f"composition {n}"},
             )
+            store.write_node(cid=f"video_frame_scene_0003_{n:04d}", type="video",
+                             wave="8", authored_by="package_agent", run="r", fields={})
         return store
 
-    def test_consecutive_frames_on_one_setup_become_one_clip(self) -> None:
-        """The model change, end to end. The per-picture path gave three
-        unrelated generations for three frames of one continuous shot."""
-        from storyatom.package.video_prompt import build_container_clips
+    def author(self, store, *clips: dict) -> None:
+        from storyatom.package.video_prompt import VIDEO_PROMPT_PLAN_FIELD
 
-        clips = build_container_clips(self.store(), "scene_0003")
-        self.assertEqual(len(clips), 1)
-        self.assertEqual(len(clips[0].frame_ids), 3)
+        opener = clips[0]["frame_ids"][0]
+        node = store.node(f"video_{opener}")
+        fields = dict(node.fields or {})
+        fields[VIDEO_PROMPT_PLAN_FIELD] = {
+            "format": "storyatom.clip_plan.v1",
+            "clip_count": len(clips),
+            "clips": [
+                {"sequence": i, "container_id": "scene_0003", **clip}
+                for i, clip in enumerate(clips, start=1)
+            ],
+        }
+        store.write_node(cid=node.cid, type="video", wave="9",
+                         authored_by="video_prompt_agent", run="r", fields=fields)
 
-    def test_the_scaffold_partition_is_valid_by_its_own_checks(self) -> None:
+    def three_frame_plan(self, **overrides) -> dict:
+        """One clip owning all three anchors, with a declared timeline."""
+        plan = {
+            "clip_id": "clip_scene_0003_0001",
+            "frame_ids": [f"frame_scene_0003_{n:04d}" for n in (1, 2, 3)],
+            "duration_s": 8,
+            "tail_visible_cast": ["cast_lyra"],
+            "timeline": [
+                {"kind": "frame_hold", "start": 0.0, "end": 2.0,
+                 "frame_ids": ["frame_scene_0003_0001"]},
+                {"kind": "dialogue", "start": 0.4, "end": 1.6,
+                 "dialogue_id": "dlg_0101", "speaker": "cast_lyra",
+                 "text": self.LINES[1]},
+                {"kind": "frame_transition", "start": 2.0, "end": 2.6,
+                 "frame_ids": ["frame_scene_0003_0001", "frame_scene_0003_0002"]},
+                {"kind": "frame_reached", "start": 2.6, "end": 2.6,
+                 "frame_ids": ["frame_scene_0003_0002"]},
+                {"kind": "dialogue", "start": 2.9, "end": 4.3,
+                 "dialogue_id": "dlg_0102", "speaker": "cast_lyra",
+                 "text": self.LINES[2]},
+                {"kind": "frame_transition", "start": 4.8, "end": 5.3,
+                 "frame_ids": ["frame_scene_0003_0002", "frame_scene_0003_0003"]},
+                {"kind": "frame_reached", "start": 5.3, "end": 5.3,
+                 "frame_ids": ["frame_scene_0003_0003"]},
+                {"kind": "action", "start": 5.3, "end": 8.0,
+                 "frame_ids": ["frame_scene_0003_0003"], "text": "she lets go"},
+                {"kind": "dialogue", "start": 5.6, "end": 6.8,
+                 "dialogue_id": "dlg_0103", "speaker": "cast_lyra",
+                 "text": self.LINES[3]},
+            ],
+        }
+        plan.update(overrides)
+        return plan
+
+    def rendered(self, store, clip_plan=None):
         from storyatom.package.video_prompt import (
-            build_container_clips,
-            frames_for_container,
+            read_container_clips,
+            render_clip_prompts,
+            resolved_context,
         )
 
-        store = self.store()
-        clips = build_container_clips(store, "scene_0003")
-        delivered = [f.cid for f in frames_for_container(store, "scene_0003")]
-        self.assertEqual(validate_plan(clips, delivered), [])
+        self.author(store, clip_plan or self.three_frame_plan())
+        clips, problems = read_container_clips(store, "scene_0003")
+        self.assertEqual(problems, [])
+        resolved, _ = resolved_context(store, clips[0])
+        primary, extensions = render_clip_prompts(store, resolved)
+        return resolved, primary, extensions
 
-    def test_the_scaffold_picks_whole_seconds_inside_the_window(self) -> None:
-        from storyatom.package.video_prompt import build_container_clips
 
-        for one in build_container_clips(self.store(), "scene_0003"):
-            with self.subTest(clip=one.clip_id):
-                self.assertIsInstance(one.duration_s, int)
-                self.assertGreaterEqual(one.duration_s, PRIMARY_MIN_SECONDS)
-                self.assertLessEqual(one.duration_s, PRIMARY_MAX_SECONDS)
+class TestNoSecondPlanner(PlannedContainer):
+    """The deterministic planner is removed, not softened.
 
-    def test_a_covered_frame_records_which_clip_generates_it(self) -> None:
-        """A frame inside a multi-frame clip must not be indistinguishable from
-        a frame nothing generates."""
+    It chose grouping, durations, extensions and staging, and `render.py`
+    attached its output as the baseline package path — so those choices became
+    stored production truth authored as `package_agent`. Calling it a scaffold
+    did not change what it was: a second answer to every question the contract
+    assigns to `video_prompt_agent`, and the one a run without an LLM key
+    actually used.
+    """
+
+    def test_the_planner_and_its_grouping_are_gone(self) -> None:
+        """Names that still import are names somebody re-adopts."""
+        import storyatom.package.video_prompt as module
+
+        for name in ("build_container_clips", "group_continuous_segments",
+                     "ContinuousGroup", "_whole_seconds", "_clip_family",
+                     "_invocation_timeline", "_anchor_entries",
+                     "_same_camera_shot", "_clip_timeline", "_mark_covered"):
+            with self.subTest(name=name):
+                self.assertFalse(hasattr(module, name))
+
+    def test_the_local_arc_range_reading_is_gone(self) -> None:
+        """Range containment belongs to the Arc layer that declares it."""
+        import storyatom.package.video_prompt as module
+
+        for name in ("_declared_chr_ids", "_chr_ordinal"):
+            with self.subTest(name=name):
+                self.assertFalse(hasattr(module, name))
+
+    def test_an_unplanned_container_waits_rather_than_inventing(self) -> None:
+        from storyatom.package.video_prompt import read_container_clips
+
+        clips, findings = read_container_clips(self.store(), "scene_0003")
+        self.assertEqual(clips, [])
+        self.assertEqual([f.kind for f in findings], ["waiting_for_video_plan"])
+
+    def test_nothing_is_written_without_a_plan(self) -> None:
         from storyatom.package.video_prompt import attach_container_clip_prompts
 
         store = self.store()
-        for n in range(1, 4):
-            store.write_node(cid=f"video_frame_scene_0003_{n:04d}", type="video",
-                             wave="8", authored_by="package_agent", run="r", fields={})
-        attach_container_clip_prompts(store, containers=["scene_0003"])
+        result = attach_container_clip_prompts(store, containers=["scene_0003"])
+        self.assertEqual(result["written"], [])
+        for n in (1, 2, 3):
+            leaf = store.node(f"video_frame_scene_0003_{n:04d}")
+            with self.subTest(frame=n):
+                self.assertNotIn("video_prompt", leaf.fields or {})
 
-        opener = store.node("video_frame_scene_0003_0001").fields
-        covered = store.node("video_frame_scene_0003_0002").fields
-        self.assertIn("video_prompt", opener)
-        self.assertNotIn("video_prompt", covered)
-        self.assertEqual(covered["generated_by_clip"], "clip_scene_0003_0001")
-        self.assertEqual(covered["clip_frame_index"], 2)
+    def test_a_declared_partition_no_heuristic_would_pick_is_honoured(self) -> None:
+        """Three anchors on one camera setup, declared as three clips.
 
-    def test_the_prompt_header_names_the_clip_and_what_it_owns(self) -> None:
-        from storyatom.package.video_prompt import (
-            build_container_clips,
-            render_clip_prompts,
-        )
+        The removed grouping rule would have made them one. Whether that reading
+        is better is not this layer's call — the agent saw the material.
+        """
+        from storyatom.package.video_prompt import read_container_clips
 
         store = self.store()
-        one = build_container_clips(store, "scene_0003")[0]
-        primary, _ = render_clip_prompts(store, one)
-        self.assertIn(f"clip={one.clip_id}", primary)
-        self.assertIn("owns=3", primary)
+        self.author(store, *[
+            {"clip_id": f"clip_scene_0003_{n:04d}",
+             "frame_ids": [f"frame_scene_0003_{n:04d}"], "duration_s": 2 + n}
+            for n in (1, 2, 3)
+        ])
+        clips, findings = read_container_clips(store, "scene_0003")
+        self.assertEqual(findings, [])
+        self.assertEqual([c.duration_s for c in clips], [3, 4, 5])
+        self.assertEqual([len(c.frame_ids) for c in clips], [1, 1, 1])
+
+    def test_a_plan_survives_being_written_and_read_back(self) -> None:
+        """`clip_plan_field` and the reader are one pair, and must stay one.
+
+        The serializer is the shape the agent's patch mirrors, so a field the
+        writer emits and the reader drops is a field that silently stops
+        existing the moment a plan makes a round trip through the store.
+        """
+        from storyatom.package.video_prompt import read_container_clips
+
+        store = self.store()
+        original = Clip(
+            clip_id="clip_scene_0003_0001",
+            frame_ids=tuple(f"frame_scene_0003_{n:04d}" for n in (1, 2, 3)),
+            duration_s=8,
+            container_id="scene_0003",
+            represented_chr=("chr_0031", "chr_0032"),
+            tail_visible_cast=("cast_lyra",),
+            voices=(VoiceBaseline("cast_lyra", "mid", "clear", "even", "unhurried",
+                                  "age_lyra_adult"),),
+            active_arc=("arc_lyra",),
+            manifested_presence=("xtr_dockhand", "crd_quay"),
+            timeline=(
+                TimelineEntry("frame_hold", 0.0, 4.0,
+                              frame_ids=("frame_scene_0003_0001",)),
+                TimelineEntry("dialogue", 0.4, 1.6, dialogue_id="dlg_0101",
+                              speaker="cast_lyra", text=self.LINES[1]),
+            ),
+            extension=ClipExtension(
+                required=True, duration_s=6, required_visible_cast=("cast_lyra",),
+                timeline=(TimelineEntry("action", 0.0, 6.0,
+                                        frame_ids=("frame_scene_0003_0003",),
+                                        text="she stays"),),
+            ),
+        )
+        payload = clip_plan_field([original])
+        node = store.node("video_frame_scene_0003_0001")
+        fields = dict(node.fields or {})
+        fields["video_prompt_plan"] = payload
+        store.write_node(cid=node.cid, type="video", wave="9",
+                         authored_by="video_prompt_agent", run="r", fields=fields)
+
+        clips, findings = read_container_clips(store, "scene_0003")
+        self.assertEqual(findings, [])
+        self.assertEqual(clips, [original])
+
+    def test_a_malformed_plan_is_reported_not_repaired(self) -> None:
+        from storyatom.package.video_prompt import read_container_clips
+
+        store = self.store()
+        self.author(store, {"frame_ids": ["frame_scene_0003_0001"], "duration_s": 4})
+        _, findings = read_container_clips(store, "scene_0003")
+        self.assertIn("clip_plan_malformed", kinds(findings))
+
+    def test_a_declared_duration_out_of_range_is_reported_not_clamped(self) -> None:
+        """The clamp was the runtime picking a number it was told not to pick."""
+        from storyatom.package.video_prompt import read_container_clips
+
+        store = self.store()
+        self.author(store, self.three_frame_plan(duration_s=44))
+        clips, _ = read_container_clips(store, "scene_0003")
+        self.assertEqual(clips[0].duration_s, 44)
+        self.assertIn(
+            "duration_out_of_range",
+            kinds(validate_plan(clips, [c for c in clips[0].frame_ids])),
+        )
+
+
+class TestTheRenderedClipIsTheDeclaredOne(PlannedContainer):
+    """The prompt is the plan projected, and it covers every frame the clip owns.
+
+    Two defects met here. The renderer grounded on the opening frame alone, so a
+    clip owning three anchors declared a window sized for all three and described
+    one. And it *recomputed* timing rather than reading the declared timeline,
+    which is the planner returning by a different door.
+    """
+
+    def test_every_owned_anchor_is_grounded(self) -> None:
+        _, primary, _ = self.rendered(self.store())
+        for n in (1, 2, 3):
+            with self.subTest(anchor=n):
+                self.assertIn(f"frame_scene_0003_{n:04d}", primary)
+                self.assertIn(f"composition {n}", primary)
+
+    def test_movement_on_a_later_owned_frame_is_not_lost(self) -> None:
+        """Event-local performance changes across the anchors a clip owns."""
+        _, primary, _ = self.rendered(self.store())
+        for n in (1, 2, 3):
+            with self.subTest(anchor=n):
+                self.assertIn(self.MOVES[n], primary)
+
+    def test_dialogue_on_a_later_owned_frame_is_spoken_exactly_once(self) -> None:
+        """The regression the review asked for by name.
+
+        Cues came from `owned[0]`, so a line attached to the second or third
+        frame of a clip was dropped from the prompt while its seconds were still
+        spent on the window.
+        """
+        _, primary, _ = self.rendered(self.store())
+        rows = [r for r in primary.splitlines() if "dialogue_t=" in r]
+        self.assertEqual(len(rows), 3)
+        for n, cid in ((1, "dlg_0101"), (2, "dlg_0102"), (3, "dlg_0103")):
+            with self.subTest(line=cid):
+                spoken = [r for r in rows if f"dlg={cid}" in r]
+                self.assertEqual(len(spoken), 1)
+                self.assertIn(self.LINES[n], spoken[0])
+
+    def test_the_frame_timeline_is_the_declared_one(self) -> None:
+        _, primary, _ = self.rendered(self.store())
+        rows = [r for r in primary.splitlines() if "frame_t=" in r]
+        self.assertEqual(len(rows), 5)
+        self.assertIn("frame_t=2.60-2.60s kind=frame_reached", " ".join(rows))
+        self.assertNotIn("kind=cut", " ".join(rows))
+
+    def test_the_renderer_invents_no_timing_of_its_own(self) -> None:
+        """A declared plan with no timeline gets no substituted one — the block
+        says so rather than showing a runtime default as though it were
+        authored."""
+        store = self.store()
+        _, primary, _ = self.rendered(store, self.three_frame_plan(timeline=[]))
+        self.assertIn("declared=false", primary)
+        self.assertNotIn("dialogue_t=", primary)
+
+    def test_the_declared_windows_reach_the_provider(self) -> None:
+        store = self.store()
+        clip, primary, extensions = self.rendered(store, self.three_frame_plan(
+            duration_s=6,
+            extension={"required": True, "duration_s": 12, "source": "primary_tail",
+                       "tail_visibility_window_s": 3,
+                       "required_visible_cast": ["cast_lyra"],
+                       "timeline": [{"kind": "action", "start": 0.0, "end": 12.0,
+                                     "frame_ids": ["frame_scene_0003_0003"],
+                                     "text": "she stays where she is"}]},
+        ))
+        self.assertEqual(len(extensions), 1)
+        self.assertIn("primary_duration_s=6", primary)
+        self.assertIn(f"max_duration_s={PRIMARY_MAX_SECONDS}", primary)
+        self.assertIn("extension_duration_s=12", extensions[0])
+        self.assertIn(f"max_duration_s={EXTENSION_MAX_SECONDS}", extensions[0])
+        self.assertIn("she stays where she is", extensions[0])
+
+    def test_the_tail_visibility_plan_reaches_both_invocations(self) -> None:
+        _, primary, extensions = self.rendered(self.store(), self.three_frame_plan(
+            extension={"required": True, "duration_s": 5, "source": "primary_tail",
+                       "tail_visibility_window_s": 3,
+                       "required_visible_cast": ["cast_lyra"]},
+        ))
+        self.assertIn("tail_visibility_contract", primary)
+        self.assertIn("cast_lyra", primary)
+        self.assertIn("tail_visibility_contract", extensions[0])
+
+    def test_the_extension_does_not_replay_the_primary(self) -> None:
+        """Its rows are its own declared timeline, not the primary's rerun."""
+        _, primary, extensions = self.rendered(self.store(), self.three_frame_plan(
+            extension={"required": False, "duration_s": 4,
+                       "timeline": [{"kind": "action", "start": 0.0, "end": 4.0,
+                                     "frame_ids": ["frame_scene_0003_0003"],
+                                     "text": "the aftermath only"}]},
+        ))
+        self.assertIn("the aftermath only", extensions[0])
+        for line in self.LINES.values():
+            with self.subTest(line=line):
+                self.assertNotIn(line, extensions[0].split("dialogue_timeline")[-1])
+
+
+class TestResolvedIntakes(PlannedContainer):
+    """Voice, Arc and Presence are consumed from upstream, never re-derived."""
+
+    def test_voice_comes_from_the_canonical_card_and_the_declared_age(self) -> None:
+        """Stage variation replaces only the fields the `age_` actually declares."""
+        clip, _, _ = self.rendered(self.store())
+        self.assertEqual(len(clip.voices), 1)
+        voice = clip.voices[0]
+        self.assertEqual(voice.cast_id, "cast_lyra")
+        self.assertEqual(voice.age_id, "age_lyra_adult")
+        self.assertEqual(voice.pitch, "lower than it used to be")
+        self.assertEqual(voice.delivery, "leaves a beat before the last word")
+        self.assertEqual(voice.timbre, "clear", "the age declared none")
+        self.assertEqual(voice.tone, "even")
+
+    def test_the_age_binding_is_the_declared_one_not_list_adjacency(self) -> None:
+        """A bare `age_` sitting beside two cast members used to be read as the
+        second one's stage, because pairing was by encounter order."""
+        store = self.store(subjects=["cast_lyra at age_lyra_adult", "cast_other"])
+        store.write_node(cid="cast_other", type="cast", wave="2",
+                         authored_by="cast_agent", run="r",
+                         fields={"name": "Other", "pitch": "high"})
+        clip, _, _ = self.rendered(store)
+        by_cast = {v.cast_id: v for v in clip.voices}
+        self.assertEqual(by_cast["cast_lyra"].age_id, "age_lyra_adult")
+        self.assertEqual(by_cast["cast_other"].age_id, "")
+
+    def test_presence_is_inherited_from_the_frame(self) -> None:
+        clip, _, _ = self.rendered(self.store())
+        self.assertEqual(
+            set(clip.manifested_presence), {"xtr_dockhand", "crd_quay"}
+        )
+
+    def test_presence_is_not_rebuilt_from_applies(self) -> None:
+        """`xtr_unseen` applies to the same `chr_` and was not put in shot."""
+        clip, _, _ = self.rendered(self.store())
+        self.assertNotIn("xtr_unseen", clip.manifested_presence)
+
+    def test_arc_needs_the_canonical_range_api_and_says_so(self) -> None:
+        """Reported rather than approximated.
+
+        The local reading this replaces looked for `chr_start` / `chr_end` where
+        the Arc contract declares `from_chr` / `to_chr`, and compared ids by
+        stripping their digits rather than by the padded-ordinal rule. Against
+        real Arc data it attached nothing; against compound ids it would have
+        widened silently. A second interpretation that disagrees with upstream is
+        worse than an honest gap.
+        """
+        from storyatom.package.video_prompt import resolved_context, read_container_clips
+
+        store = self.store()
+        self.author(store, self.three_frame_plan())
+        clips, _ = read_container_clips(store, "scene_0003")
+        resolved, gaps = resolved_context(store, clips[0])
+        try:
+            from storyatom.graph.navigate import active_progression  # noqa: F401
+        except ImportError:
+            self.assertEqual([g.kind for g in gaps], ["arc_resolution_unavailable"])
+            self.assertEqual(resolved.active_arc, ())
+        else:
+            self.assertEqual(gaps, [])
+            self.assertIn("arc_lyra", resolved.active_arc)
+
+    def test_a_declared_arc_is_not_second_guessed(self) -> None:
+        """Where the agent declared the context, the declaration stands."""
+        from storyatom.package.video_prompt import read_container_clips, resolved_context
+
+        store = self.store()
+        self.author(store, self.three_frame_plan(active_arc=["arc_lyra"]))
+        clips, _ = read_container_clips(store, "scene_0003")
+        resolved, gaps = resolved_context(store, clips[0])
+        self.assertEqual(resolved.active_arc, ("arc_lyra",))
+        self.assertEqual(gaps, [])
+
+    def test_the_resolved_context_reaches_the_prompt(self) -> None:
+        _, primary, _ = self.rendered(self.store())
+        self.assertIn("voice=cast_lyra", primary)
+        self.assertIn("manifested_presence=", primary)
+
+
+class TestDeclaredContracts(unittest.TestCase):
+    """Schema, spec and prompt say the same thing as the code."""
 
     def test_wave_nine_declares_the_voice_and_arc_intakes(self) -> None:
-        """A terminal layer with no voice input infers one from line text and
-        scene mood, which is a different character in the same body."""
         from storyatom.waves.spec import AGENTS
 
         load = AGENTS["video_prompt_agent"].load_bearing
@@ -451,19 +814,13 @@ class TestScaffoldAndIntakes(unittest.TestCase):
                 self.assertIn(prefix, load)
 
     def test_wave_nine_does_not_compose_pictures(self) -> None:
-        """Adding xtr_/crd_ to load-bearing must not open an applies[] hop.
-
-        The hop is reserved for the agent that authors the picture. This agent
-        mints no picture namespace, so presence arrives as objects for ids the
-        frames already manifested.
-        """
+        """Adding xtr_/crd_ to load-bearing must not open an applies[] hop."""
         from storyatom.waves.spec import AGENTS
 
-        spec = AGENTS["video_prompt_agent"]
-        self.assertEqual(spec.namespaces, ())
+        self.assertEqual(AGENTS["video_prompt_agent"].namespaces, ())
 
     def test_the_voice_baseline_is_four_declared_fields_on_cast(self) -> None:
-        """Structured, so nothing here parses prose for a voice."""
+        """Structured, so nothing parses prose for a voice."""
         import json
         from pathlib import Path
 
@@ -473,35 +830,38 @@ class TestScaffoldAndIntakes(unittest.TestCase):
                 encoding="utf-8"
             )
         )
-        person = next(n for n in example["nodes"] if n["cid"].startswith("cast_"))
-        for field in ("pitch", "timbre", "tone", "delivery"):
+        blob = json.dumps(example)
+        for field in VOICE_FIELDS:
             with self.subTest(field=field):
-                self.assertIn(field, person)
+                self.assertIn(f'"{field}"', blob)
 
     def test_the_stored_plan_validates_against_its_schema(self) -> None:
         import json
         from pathlib import Path
 
-        try:
-            import jsonschema
-        except ImportError:
-            self.skipTest("jsonschema is not installed")
-
         root = Path(__file__).resolve().parents[1]
         schema = json.loads(
             (root / "schemas" / "clip_plan.schema.json").read_text(encoding="utf-8")
         )
-        plan = clip_plan_field([
-            clip("clip_a", FRAMES[:2], duration=8, tail_visible_cast=("cast_lyra",),
-                 extension=ClipExtension(required=True, duration_s=11,
-                                         required_visible_cast=("cast_lyra",))),
-            clip("clip_b", FRAMES[2:]),
-        ])
-        jsonschema.validate(plan, schema)
+        one = Clip(
+            clip_id="clip_scene_0003_0001",
+            frame_ids=("frame_scene_0003_0001", "frame_scene_0003_0002"),
+            duration_s=8, container_id="scene_0003",
+            timeline=(TimelineEntry("frame_hold", 0.0, 8.0,
+                                    frame_ids=("frame_scene_0003_0001",)),),
+            extension=ClipExtension(required=True, duration_s=11,
+                                    required_visible_cast=("cast_lyra",)),
+        )
+        payload = clip_plan_field([one])
+        self.assertEqual(payload["format"], schema["properties"]["format"]["const"])
+        entry = payload["clips"][0]
+        for key in schema["properties"]["clips"]["items"]["required"]:
+            with self.subTest(key=key):
+                self.assertIn(key, entry)
+        kinds_allowed = schema["definitions"]["timeline"]["items"]["properties"]["kind"]["enum"]
+        self.assertEqual(tuple(kinds_allowed), TIMELINE_KINDS)
 
     def test_the_schema_pins_both_provider_windows(self) -> None:
-        """A schema that allowed a one-second clip would let the old contract
-        back in through the store."""
         import json
         from pathlib import Path
 
@@ -509,42 +869,12 @@ class TestScaffoldAndIntakes(unittest.TestCase):
         schema = json.loads(
             (root / "schemas" / "clip_plan.schema.json").read_text(encoding="utf-8")
         )
-        item = schema["properties"]["clips"]["items"]["properties"]
-        primary = item["duration_s"]
-        extension = item["extension"]["oneOf"][1]["properties"]["duration_s"]
-        self.assertEqual((primary["minimum"], primary["maximum"]), (2, 10))
-        self.assertEqual((extension["minimum"], extension["maximum"]), (2, 15))
-
-    def test_the_scaffold_measures_the_material_unclamped(self) -> None:
-        """The bug the ported test caught.
-
-        `beat.clip_s` is already capped at the primary ceiling — right for a
-        per-picture prompt, wrong for deciding whether an extension is owed.
-        Clamped, the overflow is always zero and long dialogue is silently
-        truncated to ten seconds instead of earning its continuation.
-        """
-        from storyatom.package.video_prompt import (
-            _clip_seconds_for_dialogue,
-            _unclamped_seconds_for_dialogue,
-        )
-
-        long_line = {"dialogue": [{"id": "dlg_0001",
-                                   "line": " ".join(f"w{i}" for i in range(90)) + "."}]}
-        clamped = _clip_seconds_for_dialogue(long_line, {}, default_seconds=2.0)
-        raw = _unclamped_seconds_for_dialogue(long_line, {}, default_seconds=2.0)
-        self.assertLessEqual(clamped, PRIMARY_MAX_SECONDS)
-        self.assertGreater(raw, PRIMARY_MAX_SECONDS)
-
-    def test_the_superseded_per_picture_model_is_gone(self) -> None:
-        """Not deprecated — removed. A superseded planner that still imports is
-        one somebody re-adopts, and it was the second answer to *what is one
-        generation*."""
-        import storyatom.package.video_prompt as module
-
-        for name in ("FrameVideoPromptPlan", "build_container_video_prompt_plans",
-                     "build_frame_video_prompt_plan", "attach_container_video_prompts"):
-            with self.subTest(name=name):
-                self.assertFalse(hasattr(module, name))
+        clip = schema["properties"]["clips"]["items"]["properties"]
+        self.assertEqual(clip["duration_s"]["minimum"], PRIMARY_MIN_SECONDS)
+        self.assertEqual(clip["duration_s"]["maximum"], PRIMARY_MAX_SECONDS)
+        extension = clip["extension"]["oneOf"][1]["properties"]
+        self.assertEqual(extension["duration_s"]["minimum"], EXTENSION_MIN_SECONDS)
+        self.assertEqual(extension["duration_s"]["maximum"], EXTENSION_MAX_SECONDS)
 
     def test_the_role_prompt_states_the_clip_and_authority_contracts(self) -> None:
         from pathlib import Path
@@ -557,7 +887,6 @@ class TestScaffoldAndIntakes(unittest.TestCase):
         self.assertIn("`2..10`", text)
         self.assertIn("`2..15`", text)
         self.assertIn("final three seconds", text)
-        # Voice may be modulated, never redefined.
         self.assertIn("modulate delivery", text)
         self.assertIn("the authored node is what happens", text)
         self.assertIn("Do not restage the room from raw `applies[]`", text)
@@ -565,210 +894,15 @@ class TestScaffoldAndIntakes(unittest.TestCase):
         self.assertNotIn("at most **10.00 seconds**", text)
         self.assertNotIn("from 1 through 10", text)
 
-
-class TestResolvedIntakes(unittest.TestCase):
-    """Voice, Arc, and Presence are copied from the graph, never invented.
-
-    These are the two regressions the last review asked for, plus the voice
-    overlay the contract already named: Presence is inherited from the frame,
-    not rebuilt from `applies[]`; Arc attaches by declared `cast_id` / `chr_`
-    range, not by scanning prose.
-    """
-
-    def store(self, *, subjects=None, evt="chr_0031"):
+    def test_the_role_prompt_says_the_plan_is_never_manufactured(self) -> None:
+        """The agent has to know nothing downstream will fill a gap it leaves."""
         from pathlib import Path
 
-        from storyatom.store.db import Store
-
-        store = Store(Path(":memory:"), "harbour")
-        self.addCleanup(store.close)
-        store.write_node(cid="scene_0003", type="scene", wave="4",
-                         authored_by="scene_agent", run="r",
-                         fields={"number": 3, "events": [evt]})
-        store.write_node(
-            cid="cast_lyra", type="cast", wave="2",
-            authored_by="cast_agent", run="r",
-            fields={
-                "name": "Lyra",
-                "pitch": "mid, and it holds",
-                "timbre": "clear",
-                "tone": "even",
-                "delivery": "finishes the thought",
-                "ages": ["age_lyra_adult"],
-            },
+        root = Path(__file__).resolve().parents[1]
+        text = (root / "agent_prompts" / "roles" / "video_prompt_agent.md").read_text(
+            encoding="utf-8"
         )
-        store.write_node(
-            cid="age_lyra_adult", type="age", wave="2",
-            authored_by="cast_agent", run="r",
-            fields={
-                "band": "adult",
-                "pitch": "lower than it used to be",
-                "delivery": "leaves a beat before the last word",
-            },
-        )
-        store.write_node(
-            cid="xtr_dockhand", type="xtr", wave="3.5",
-            authored_by="presence_agent", run="r",
-            fields={"applies": [evt], "name": "a dockhand at the rail"},
-        )
-        store.write_node(
-            cid="crd_quay", type="crd", wave="3.5",
-            authored_by="presence_agent", run="r",
-            fields={"applies": [evt], "how_many": "a working quay"},
-        )
-        store.write_node(
-            cid="xtr_unseen", type="xtr", wave="3.5",
-            authored_by="presence_agent", run="r",
-            fields={"applies": [evt], "name": "someone in the warehouse"},
-        )
-        store.write_node(
-            cid="arc_lyra", type="arc", wave="3.5",
-            authored_by="arc_agent", run="r",
-            fields={
-                "cast_id": "cast_lyra",
-                "from": "still trying to look unshaken",
-                "to": "defensive about looking inexperienced",
-                "progression": [{
-                    "chr_start": "chr_0020",
-                    "chr_end": "chr_0040",
-                    "text": "Space is affecting her more than she expected.",
-                }],
-            },
-        )
-        store.write_node(
-            cid="arc_other", type="arc", wave="3.5",
-            authored_by="arc_agent", run="r",
-            fields={
-                "cast_id": "cast_lyra",
-                "progression": [{
-                    "chr_start": "chr_0001",
-                    "chr_end": "chr_0010",
-                    "text": "An earlier phase that does not cover this clip.",
-                }],
-            },
-        )
-        if subjects is None:
-            subjects = ["cast_lyra at age_lyra_adult", "xtr_dockhand", "crd_quay"]
-        for n in range(1, 4):
-            store.write_node(
-                cid=f"frame_scene_0003_{n:04d}", type="frame", wave="6",
-                authored_by="frame_agent", run="r",
-                fields={"delivery_order": n, "evt_id": evt, "shot": "medium",
-                        "angle": "level", "view": "rad_180",
-                        "subjects": subjects, "composition": "she is at the rail"},
-            )
-        return store
-
-    def test_voice_is_copied_from_cast_and_overlaid_by_age(self) -> None:
-        """Stage variation replaces only the fields the age actually declared."""
-        from storyatom.package.video_prompt import build_container_clips
-
-        one = build_container_clips(self.store(), "scene_0003")[0]
-        self.assertEqual(len(one.voices), 1)
-        voice = one.voices[0]
-        self.assertEqual(voice.cast_id, "cast_lyra")
-        self.assertEqual(voice.age_id, "age_lyra_adult")
-        self.assertEqual(voice.pitch, "lower than it used to be")
-        self.assertEqual(voice.timbre, "clear")  # age left this empty
-        self.assertEqual(voice.tone, "even")
-        self.assertEqual(voice.delivery, "leaves a beat before the last word")
-        self.assertEqual(VOICE_FIELDS, ("pitch", "timbre", "tone", "delivery"))
-
-    def test_voice_without_an_age_stays_on_the_cast_baseline(self) -> None:
-        from storyatom.package.video_prompt import build_container_clips
-
-        one = build_container_clips(
-            self.store(subjects=["cast_lyra"]), "scene_0003",
-        )[0]
-        voice = one.voices[0]
-        self.assertEqual(voice.age_id, "")
-        self.assertEqual(voice.pitch, "mid, and it holds")
-        self.assertEqual(voice.delivery, "finishes the thought")
-
-    def test_arc_attaches_by_cast_and_declared_chr_range(self) -> None:
-        """chr_0031 sits inside 0020..0040. The earlier phase does not attach."""
-        from storyatom.package.video_prompt import build_container_clips
-
-        one = build_container_clips(self.store(), "scene_0003")[0]
-        self.assertIn("arc_lyra", one.active_arc)
-        self.assertNotIn("arc_other", one.active_arc)
-
-    def test_arc_does_not_attach_from_prose(self) -> None:
-        """from/to are character positions. Scanning them for ids is restaging."""
-        from storyatom.package.video_prompt import build_container_clips
-
-        store = self.store()
-        store.write_node(
-            cid="arc_prose", type="arc", wave="3.5",
-            authored_by="arc_agent", run="r",
-            fields={
-                "cast_id": "cast_nobody",
-                "from": "mentions chr_0031 and cast_lyra in passing and must not count",
-                "to": "still mentioning chr_0031",
-            },
-        )
-        one = build_container_clips(store, "scene_0003")[0]
-        self.assertNotIn("arc_prose", one.active_arc)
-
-    def test_presence_is_inherited_from_the_frame(self) -> None:
-        from storyatom.package.video_prompt import build_container_clips
-
-        one = build_container_clips(self.store(), "scene_0003")[0]
-        self.assertIn("xtr_dockhand", one.manifested_presence)
-        self.assertIn("crd_quay", one.manifested_presence)
-
-    def test_presence_is_not_rebuilt_from_applies(self) -> None:
-        """xtr_unseen applies to the same chr_ but the frame did not put it
-        in shot. Restaging from applies[] would walk it back into the clip."""
-        from storyatom.package.video_prompt import build_container_clips
-
-        one = build_container_clips(self.store(), "scene_0003")[0]
-        self.assertNotIn("xtr_unseen", one.manifested_presence)
-
-    def test_the_prompt_carries_the_resolved_intakes(self) -> None:
-        from storyatom.package.video_prompt import (
-            build_container_clips,
-            render_clip_prompts,
-        )
-
-        store = self.store()
-        one = build_container_clips(store, "scene_0003")[0]
-        primary, _ = render_clip_prompts(store, one)
-        self.assertIn("voice=cast_lyra", primary)
-        self.assertIn("pitch=lower than it used to be", primary)
-        self.assertIn("age=age_lyra_adult", primary)
-        self.assertIn("active_arc=arc_lyra", primary)
-        self.assertIn("manifested_presence=", primary)
-        self.assertIn("xtr_dockhand", primary)
-        self.assertIn("crd_quay", primary)
-        self.assertNotIn("xtr_unseen", primary)
-
-    def test_malformed_intake_ids_are_reported(self) -> None:
-        one = clip(
-            "clip_a", FRAMES,
-            voices=(VoiceBaseline(cast_id="lyra", pitch="mid"),),
-            active_arc=("not_an_arc",),
-            manifested_presence=("cast_lyra",),
-        )
-        found = kinds(validate_plan([one], FRAMES))
-        self.assertIn("voice_cast_unknown", found)
-        self.assertIn("arc_ref_unknown", found)
-        self.assertIn("presence_ref_unknown", found)
-
-    def test_the_stored_plan_carries_the_intakes(self) -> None:
-        one = clip(
-            "clip_a", FRAMES[:2],
-            voices=(VoiceBaseline(cast_id="cast_lyra", pitch="mid",
-                                  timbre="clear", tone="even",
-                                  delivery="steady", age_id="age_lyra_adult"),),
-            active_arc=("arc_lyra",),
-            manifested_presence=("xtr_dockhand", "crd_quay"),
-        )
-        stored = clip_plan_field([one])["clips"][0]
-        self.assertEqual(stored["voices"][0]["cast_id"], "cast_lyra")
-        self.assertEqual(stored["voices"][0]["age_id"], "age_lyra_adult")
-        self.assertEqual(stored["active_arc"], ["arc_lyra"])
-        self.assertEqual(stored["manifested_presence"], ["xtr_dockhand", "crd_quay"])
+        self.assertIn("waiting_for_video_plan", text)
 
     def test_the_design_note_no_longer_says_one_second(self) -> None:
         from pathlib import Path
@@ -784,247 +918,8 @@ class TestResolvedIntakes(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------- #
-# 10 · The clip prompt describes the whole clip
+# 9 · Dialogue continued across one clip's two invocations
 # --------------------------------------------------------------------------- #
-
-class TestClipPromptCoversWhatItOwns(unittest.TestCase):
-    """A clip owning three anchors must not be rendered as one of them.
-
-    This is the failure that survived the move to clip ownership: the partition
-    was right, the duration was computed from all three pictures' material, and
-    the prompt still grounded only the opener. The provider was handed a
-    nine-second window and three seconds of description — the second and third
-    anchors' composition, movement and lines paid for in clock and never said.
-    """
-
-    #: Short on purpose. Three anchors that together fit one primary window is
-    #: the case under test; a fixture whose dialogue overflows would split into
-    #: two clips and never exercise a multi-frame prompt at all.
-    LINES = ("Look up.", "I stayed.", "Say it.")
-
-    def store(self):
-        from pathlib import Path
-
-        from storyatom.store.db import Store
-
-        store = Store(Path(":memory:"), "harbour")
-        self.addCleanup(store.close)
-        store.write_node(cid="scene_0003", type="scene", wave="4",
-                         authored_by="scene_agent", run="r",
-                         fields={"number": 3, "events": ["chr_0031"]})
-        store.write_node(cid="cast_lyra", type="cast", wave="2",
-                         authored_by="cast_agent", run="r",
-                         fields={"name": "Lyra", "pitch": "mid", "timbre": "clear",
-                                 "tone": "even", "delivery": "unhurried"})
-        for n in range(1, 4):
-            store.write_node(cid=f"chr_003{n}", type="chr", wave="5",
-                             authored_by="chrono_agent", run="r",
-                             fields={"event": f"she turns at the rail, moment {n}",
-                                     "dialogue": [f"dlg_010{n}"]})
-            store.write_node(cid=f"dlg_010{n}", type="dlg", wave="3",
-                             authored_by="dialogue_agent", run="r",
-                             fields={"speaker": "cast_lyra", "text": self.LINES[n - 1]})
-            store.write_node(cid=f"mov_010{n}", type="mov", wave="5",
-                             authored_by="movement_agent", run="r",
-                             fields={"of": f"chr_003{n}", "actors": ["cast_lyra"],
-                                     "description": f"movement detail {n}"})
-            store.write_node(
-                cid=f"frame_scene_0003_{n:04d}", type="frame", wave="6",
-                authored_by="frame_agent", run="r",
-                fields={"delivery_order": n, "evt_id": f"chr_003{n}", "shot": "medium",
-                        "angle": "level", "view": "rad_180", "subjects": ["cast_lyra"],
-                        "composition": f"composition detail {n}"},
-            )
-            store.write_node(cid=f"video_frame_scene_0003_{n:04d}", type="video",
-                             wave="8", authored_by="package_agent", run="r", fields={})
-        return store
-
-    def rendered(self):
-        from storyatom.package.video_prompt import (
-            build_container_clips,
-            render_clip_prompts,
-        )
-
-        store = self.store()
-        clips = build_container_clips(store, "scene_0003")
-        self.assertEqual(len(clips), 1, "one continuous camera setup is one clip")
-        self.assertEqual(len(clips[0].frame_ids), 3)
-        primary, extensions = render_clip_prompts(store, clips[0])
-        return clips[0], primary, extensions
-
-    def test_every_owned_anchor_is_grounded(self) -> None:
-        _, primary, _ = self.rendered()
-        for n in (1, 2, 3):
-            with self.subTest(anchor=n):
-                self.assertIn(f"frame_scene_0003_{n:04d}", primary)
-                self.assertIn(f"composition detail {n}", primary)
-                self.assertIn(f"movement detail {n}", primary)
-
-    def test_every_authored_line_reaches_the_prompt(self) -> None:
-        """Clock was already being spent on these words."""
-        _, primary, _ = self.rendered()
-        for line in self.LINES:
-            with self.subTest(line=line):
-                self.assertIn(line, primary)
-
-    def test_a_dialogue_row_names_its_line_and_speaker(self) -> None:
-        _, primary, _ = self.rendered()
-        rows = [r for r in primary.splitlines() if "dialogue_t=" in r]
-        self.assertEqual(len(rows), 3)
-        for row in rows:
-            with self.subTest(row=row):
-                self.assertIn("dlg=dlg_010", row)
-                self.assertIn("speaker=cast_lyra", row)
-
-    def test_the_prompt_says_which_anchor_it_is_on(self) -> None:
-        """Frames are temporal anchors, not static blocks — and a prompt that
-        does not say leaves the provider to infer it from ordering."""
-        _, primary, _ = self.rendered()
-        self.assertIn("frame_timeline", primary)
-        rows = [r for r in primary.splitlines() if "frame_t=" in r]
-        for kind in ("frame_hold", "frame_transition", "frame_reached"):
-            with self.subTest(kind=kind):
-                self.assertTrue(any(f"kind={kind}" in r for r in rows))
-
-    def test_moving_between_owned_anchors_is_never_a_cut(self) -> None:
-        """A cut is precisely what would have made them two clips."""
-        _, primary, _ = self.rendered()
-        rows = [r for r in primary.splitlines() if "frame_t=" in r]
-        self.assertFalse([r for r in rows if "kind=cut" in r])
-
-    def test_the_scope_contract_no_longer_says_this_frame_only(self) -> None:
-        """The renderer kept instructing the provider to generate one picture
-        while the header named three."""
-        _, primary, _ = self.rendered()
-        self.assertNotIn("generate only this frame/shot", primary)
-        self.assertIn("ONE continuous generation", primary)
-
-    def test_the_stored_plan_carries_the_timeline(self) -> None:
-        """Recovering it by parsing the rendered prompt is the round-trip that
-        quietly stops working."""
-        one, _, _ = self.rendered()
-        stored = clip_plan_field([one])["clips"][0]
-        self.assertTrue(stored["timeline"])
-        spoken = [e for e in stored["timeline"] if e["kind"] == "dialogue"]
-        self.assertEqual(len(spoken), 3)
-        for entry in spoken:
-            with self.subTest(entry=entry["dialogue_id"]):
-                self.assertTrue(entry["dialogue_id"].startswith("dlg_"))
-                self.assertEqual(entry["speaker"], "cast_lyra")
-                self.assertLessEqual(entry["end"], one.duration_s)
-
-    def test_the_production_path_measures_dialogue_completeness(self) -> None:
-        """A check that was only ever opt-in is a check no real run performed."""
-        from storyatom.package.video_prompt import attach_container_clip_prompts
-
-        store = self.store()
-        result = attach_container_clip_prompts(store, containers=["scene_0003"])
-        self.assertEqual(result["findings"], [])
-
-
-class TestExtensionContinuesOnePerformance(unittest.TestCase):
-    """An extension continues the movement; it does not play it again.
-
-    The failure this pins is a prompt arguing with itself. The continuity
-    contract told the provider not to restart anticipation/execution/aftermath
-    and the action timeline immediately below it restarted them, because the
-    phases were being recomputed against each window instead of laid on the clip
-    family's clock and projected into it. Given both, the provider is free to
-    believe either half.
-    """
-
-    LINE = ("Every word of it was true when I said it and it is true now, "
-            "whatever you think you saw on that quay that night.")
-
-    def clip_and_prompts(self):
-        from pathlib import Path
-
-        from storyatom.store.db import Store
-        from storyatom.package.video_prompt import (
-            build_container_clips,
-            render_clip_prompts,
-        )
-
-        store = Store(Path(":memory:"), "harbour")
-        self.addCleanup(store.close)
-        store.write_node(cid="scene_0005", type="scene", wave="4",
-                         authored_by="scene_agent", run="r",
-                         fields={"number": 5, "events": ["chr_0051"]})
-        store.write_node(cid="cast_lyra", type="cast", wave="2",
-                         authored_by="cast_agent", run="r",
-                         fields={"name": "Lyra", "pitch": "low", "timbre": "smoke",
-                                 "tone": "dry", "delivery": "clipped"})
-        store.write_node(cid="chr_0051", type="chr", wave="5",
-                         authored_by="chrono_agent", run="r",
-                         fields={"event": "she holds the rail", "dialogue": ["dlg_0201"]})
-        store.write_node(cid="dlg_0201", type="dlg", wave="3",
-                         authored_by="dialogue_agent", run="r",
-                         fields={"speaker": "cast_lyra", "text": self.LINE})
-        store.write_node(cid="mov_0201", type="mov", wave="5",
-                         authored_by="movement_agent", run="r",
-                         fields={"of": "chr_0051", "actors": ["cast_lyra"],
-                                 "phases": {"anticipation": "she draws breath",
-                                            "execution": "she says it",
-                                            "aftermath": "she does not look away"}})
-        store.write_node(cid="frame_scene_0005_0001", type="frame", wave="6",
-                         authored_by="frame_agent", run="r",
-                         fields={"delivery_order": 1, "evt_id": "chr_0051",
-                                 "shot": "medium", "angle": "level",
-                                 "view": "rad_180", "subjects": ["cast_lyra"]})
-        one = build_container_clips(store, "scene_0005")[0]
-        self.assertIsNotNone(one.extension, "a line this long earns a continuation")
-        primary, extensions = render_clip_prompts(store, one)
-        self.assertEqual(len(extensions), 1)
-        return one, primary, extensions[0]
-
-    def phases(self, prompt: str) -> list[str]:
-        return [
-            row.split("phase=", 1)[1].split(" ", 1)[0]
-            for row in prompt.splitlines()
-            if "action_t=" in row and "phase=" in row
-        ]
-
-    def test_the_primary_opens_the_performance(self) -> None:
-        _, primary, _ = self.clip_and_prompts()
-        self.assertEqual(self.phases(primary)[0], "anticipation")
-
-    def test_the_extension_does_not_restart_the_performance(self) -> None:
-        _, _, extension = self.clip_and_prompts()
-        self.assertNotIn("anticipation", self.phases(extension))
-
-    def test_the_extension_carries_what_is_left_of_it(self) -> None:
-        """Projected rather than recomputed: the primary ends mid-performance and
-        the extension is handed the rest of the same one.
-
-        The two invocations' phases are one ordered run through
-        anticipation → execution → aftermath, split at the tail — so the
-        extension's phases are the suffix that the primary's did not finish, and
-        the phase the boundary falls inside appears on both sides of it.
-        """
-        _, primary, extension = self.clip_and_prompts()
-        order = ["anticipation", "execution", "aftermath"]
-        before, after = self.phases(primary), self.phases(extension)
-        self.assertTrue(after, "the extension has a performance to carry")
-        self.assertEqual(after, order[order.index(after[0]):])
-        self.assertEqual(before[-1], after[0], "split inside one phase, not between")
-
-    def test_the_extension_declares_its_own_wider_ceiling(self) -> None:
-        """The extension's window is 2..15; printing the primary's 10 told the
-        provider its own plan was over the limit."""
-        one, primary, extension = self.clip_and_prompts()
-        self.assertIn(f"max_duration_s={PRIMARY_MAX_SECONDS}", primary)
-        self.assertIn(f"max_duration_s={EXTENSION_MAX_SECONDS}", extension)
-        self.assertIn(f"extension_duration_s={one.extension.duration_s}", extension)
-
-    def test_the_extension_names_the_cast_the_tail_established(self) -> None:
-        one, primary, extension = self.clip_and_prompts()
-        self.assertIn("tail_visibility_contract", primary)
-        self.assertIn("tail_visibility_contract", extension)
-        for cid in one.extension.required_visible_cast:
-            with self.subTest(cast=cid):
-                self.assertIn(cid, primary)
-                self.assertIn(cid, extension)
-
 
 class TestContinuedDialogue(unittest.TestCase):
     """A line continued into its own extension is not a duplicate.

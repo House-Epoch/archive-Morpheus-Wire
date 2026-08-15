@@ -20,17 +20,17 @@ how long a clip runs, whether a beat earns an extension or a cut, how a line is
 delivered — every one of those is the agent's, and a deterministic answer to any
 of them would be this layer taking authority the graph gives somebody else.
 
-That boundary is why the duration contract is **checked and never computed**. The
-old planner derived seconds from `SECONDS_PER_FRAME` and a speech model, which is
-a runtime deciding pacing. The same arithmetic survives as a sanity check that
-*reports*: a clip whose declared duration cannot hold its own authored dialogue is
-a finding, not a number to overwrite.
+That boundary is why the duration contract is **checked and never computed**. A
+planner in the package layer derived seconds from a speech model and camera
+continuity, and `render.py` stored its answers as production truth — a second
+authority for every question above. It is gone; `video_prompt.py` now reads the
+plan the agent authored and reports what is wrong with it. The same arithmetic
+survives only as a sanity finding: a clip whose declared duration cannot hold its
+own authored dialogue is something to say, not a number to overwrite.
 
 Voice, Arc, and Presence ride as **resolved context**, never as invented
-performance. The four voice fields are copied from `cast_` / `age_`. Active
-`arc_` ids are the ones that already cover the clip's `chr_`. Manifested
-`xtr_` / `crd_` are the ones the owned frames already put in shot — never a
-fresh walk of `applies[]`.
+performance, and they are resolved through the contracts upstream that own them
+rather than read a second time here.
 """
 
 from __future__ import annotations

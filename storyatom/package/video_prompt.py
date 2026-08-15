@@ -1,54 +1,66 @@
-"""Clip-owned, dialogue-safe video prompts (wave 9).
+"""Rendering the clip plan `video_prompt_agent` authored (wave 9).
 
 A `frame_` is an authored visual anchor. A **clip** is one continuous
-moving-image generation and may own several consecutive frames. Wave 9
-partitions one container into clips, then authors:
+moving-image generation and may own several consecutive frames. Wave 9's agent
+partitions the container into clips and authors:
 
 * ``video_prompt`` — the primary generation, locally timed from 0.00;
 * ``video_extension_prompts`` — one prospective continuation from the tail;
-* ``video_prompt_plan`` — the stored clip plan (`storyatom.clip_plan.v1`).
+* ``video_prompt_plan`` — the clip plan (`storyatom.clip_plan.v1`).
 
-Primary duration is an integer ``2..10``. Extension duration is an integer
-``2..15``. Voice, Arc, and Presence ride as resolved context: the four voice
-fields are copied from ``cast_`` / ``age_``, active ``arc_`` is attached by
-declared ``cast_id`` / ``chr_`` range, and ``xtr_`` / ``crd_`` are inherited
-from the owned frames — never rebuilt from ``applies[]``.
+**This module does not plan.** It reads the plan the agent declared, checks it
+structurally, resolves the upstream context a prompt has to carry, and renders
+provider-ready strings by projecting the declared timeline into the declared
+windows. Which frames a clip owns, how long it runs, whether it earns an
+extension, who the tail establishes, when a line is spoken — every one of those
+is the agent's, and there is no fallback that answers them here.
+
+It used to. A deterministic planner lived in this file, described as a scaffold
+the agent would supersede, and `render.py` attached its output as the baseline
+package path — so invented boundaries and durations became stored production
+truth authored as ``package_agent``. Two planners with one contract between them
+is one planner too many, and the offline one was the one running. A container
+with no authored plan now reports ``waiting_for_video_plan`` and renders
+nothing.
+
+The speech arithmetic survives as a **sanity finding** measured against a
+declared duration. It can say a clip cannot hold its own authored dialogue. It
+is never the source of the number.
 """
 
 from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace
 from typing import Any
 
 from storyatom import canon
 from storyatom.package.clip import (
     EXTENSION_MAX_SECONDS,
-    EXTENSION_MIN_SECONDS,
     PRIMARY_MAX_SECONDS,
-    PRIMARY_MIN_SECONDS,
     TAIL_VISIBILITY_WINDOW_S,
     VOICE_FIELDS,
     Clip,
     ClipExtension,
+    Finding,
     TimelineEntry,
     VoiceBaseline,
-    clip_plan_field,
     validate_plan,
 )
 from storyatom.store.db import Node, Store
 
 __all__ = [
-    "MAX_GROUP_SECONDS",
     "attach_container_clip_prompts",
     "clip_for_frame",
-    "build_container_clips",
+    "dialogue_fit_findings",
+    "read_container_clips",
     "render_clip_prompts",
+    "resolved_context",
     "SECONDS_PER_FRAME",
     "VIDEO_PROMPT_FIELD",
+    "VIDEO_PROMPT_PLAN_FIELD",
     "frames_for_container",
-    "group_continuous_segments",
     "write_video_prompt",
 ]
 
@@ -59,20 +71,17 @@ PACKAGE_AGENT = "package_agent"
 VIDEO_PROMPT_AGENT = "video_prompt_agent"
 VIDEO_PROMPT_WAVE = "9"
 
-# Default seconds of clip time mapped to each delivery-order step.
+# Seconds a silent picture is assumed to want, used only as the floor of the
+# sanity estimate below. Not a duration anything here assigns to a clip.
 SECONDS_PER_FRAME = 2.0
-# Largest continuous stitch window the agent may hold as one generation unit.
-MAX_GROUP_SECONDS = 10.0
 
-# A generated clip must have enough clock time for the words Story Atom places
-# on it.  The old package writer applied ``SECONDS_PER_FRAME`` to every frame,
-# including dialogue frames; a four-word line and a paragraph both received
-# two seconds.  Morpheus then did exactly what the authored cut requested and
-# the provider stopped speaking at the cut.  These values mirror the native
-# video prompt timing policy: measured speech, punctuation/turn pauses, and a
-# short lead-in before the first word. Dialogue beyond the provider's ten-second
-# clip limit is split into authored continuation prompts; Whisper verifies which
-# one is needed after each rendered segment.
+# The speech model, kept for one purpose: measuring whether a **declared**
+# window can hold the dialogue it carries. It once produced durations, which
+# was a runtime deciding pacing — and pacing is performance, so a
+# words-per-second constant is a reasonable check and a poor author.
+#
+# The numbers mirror the native video prompt timing policy: measured speech,
+# punctuation and turn pauses, and a short lead-in before the first word.
 _DIALOGUE_UNITS_PER_SECOND = 2.15
 _DIALOGUE_SENTENCE_PAUSE_SECONDS = 0.55
 _DIALOGUE_CLAUSE_PAUSE_SECONDS = 0.20
@@ -81,10 +90,6 @@ _DIALOGUE_LEAD_IN_SECONDS = 0.90
 _DIALOGUE_MULTI_TURN_LEAD_IN_SECONDS = 1.35
 _MAX_PRIMARY_CLIP_SECONDS = 10.0
 _DIALOGUE_TOKEN_RE = re.compile(r"[A-Za-z0-9']+|[\u3400-\u9fff]")
-# How long the camera is travelling toward the next authored anchor before it is
-# on it. A floor for the scaffold only: which move takes a beat and which takes
-# two is the agent's, and this is here so the arrival is marked at all.
-_ANCHOR_TRANSITION_SECONDS = 0.75
 
 
 def frames_for_container(store: Store, container_id: str) -> list[Node]:
@@ -136,153 +141,33 @@ def _frame_belongs(frame: Node, scene_id: str) -> bool:
 
 
 # --------------------------------------------------------------------------- #
-# Continuous grouping (≤ 10s per segment)
+# One picture, as the graph declares it
 # --------------------------------------------------------------------------- #
 
 
 @dataclass
 class FrameBeat:
-    """One picture's package snapshot for grouping + prompt assembly."""
+    """One picture's package snapshot, for grounding a prompt.
+
+    Everything here is read from the graph. There is deliberately no `t0`,
+    `t1`, `clip_s`, `transition` or `continuous_with_prev`: those were a
+    runtime's opinion about when this picture ran and whether it continued the
+    one before it, and both are the agent's to declare. What survives is what
+    the frame itself says — where it is, who is in it, what camera it names,
+    which lines it carries.
+    """
 
     index: int
     frame: Node
-    t0: float
-    t1: float
-    clip_s: float
     order: int
     loc: str
     cond: str
     place_id: str
-    camera_key: str  # shot|angle|view — identity of the camera setup
-    transition: str  # open | hold | cut | move (into this beat from previous)
-    continuous_with_prev: bool  # True ≈ same continuous camera shot
+    camera_key: str  # shot|angle|view, as the frame declares them
     dlg_ids: list[str]
     video: dict[str, Any]
     sound_leaf: dict[str, Any]
     image: dict[str, Any]
-
-
-@dataclass
-class ContinuousGroup:
-    """One stitchable window: one or more continuous beats, duration ≤ max."""
-
-    group_id: int
-    beats: list[FrameBeat] = field(default_factory=list)
-
-    @property
-    def t0(self) -> float:
-        return self.beats[0].t0 if self.beats else 0.0
-
-    @property
-    def t1(self) -> float:
-        return self.beats[-1].t1 if self.beats else 0.0
-
-    @property
-    def duration_s(self) -> float:
-        return max(0.0, self.t1 - self.t0)
-
-    @property
-    def frame_ids(self) -> list[str]:
-        return [b.frame.cid for b in self.beats]
-
-    @property
-    def continuous(self) -> bool:
-        return len(self.beats) > 1
-
-
-@dataclass(frozen=True)
-class DialogueCue:
-    """One authored line on the clip family's full (pre-split) local timeline.
-
-    Carries its canonical id and speaker, not only its words. A cue that knew
-    only its text could still be scheduled and rendered, and nothing downstream
-    could then answer *was `dlg_0042` said, once, whole* — which is the single
-    guarantee the dialogue chain exists to give.
-    """
-
-    start: float
-    end: float
-    text: str
-    dialogue_id: str = ""
-    speaker: str = ""
-    speaker_name: str = ""
-    frame_id: str = ""
-
-
-
-def group_continuous_segments(
-    beats: list[FrameBeat],
-    *,
-    max_group_seconds: float = MAX_GROUP_SECONDS,
-) -> list[ContinuousGroup]:
-    """Pack beats into continuous **camera-shot** groups, each ≤ max_group_seconds.
-
-    A beat may join the open group only if:
-    - it is the same continuous camera shot as the previous beat, and
-    - adding its clip would not exceed the allowance.
-
-    Shot changes (view / size / angle) force a new group even if time remains.
-    """
-    if not beats:
-        return []
-    groups: list[ContinuousGroup] = []
-    current = ContinuousGroup(group_id=1, beats=[beats[0]])
-    for beat in beats[1:]:
-        can_continue = beat.continuous_with_prev
-        would_fit = (current.duration_s + beat.clip_s) <= max_group_seconds + 1e-9
-        if can_continue and would_fit:
-            current.beats.append(beat)
-        else:
-            groups.append(current)
-            current = ContinuousGroup(group_id=len(groups) + 1, beats=[beat])
-    groups.append(current)
-    for i, g in enumerate(groups, start=1):
-        g.group_id = i
-    return groups
-
-
-def _camera_key(
-    frame: Node,
-    video: dict[str, Any],
-    image: dict[str, Any],
-) -> str:
-    """Identity of the camera setup: shot | angle | view.
-
-    Continuous means **same camera shot** (or compatible continuation), not
-    merely same location. Empty fields are omitted so a missing angle does not
-    invent a mismatch.
-    """
-    ff = frame.fields or {}
-    cam = video.get("camera") if isinstance(video.get("camera"), dict) else {}
-    shot = str(cam.get("shot") or ff.get("shot") or "").strip().lower()
-    angle = str(cam.get("angle") or ff.get("angle") or "").strip().lower()
-    view = str(
-        cam.get("view") or ff.get("view") or video.get("view") or ""
-    ).strip().lower()
-    parts = [p for p in (shot, angle, view) if p]
-    return "|".join(parts) if parts else ""
-
-
-def _same_camera_shot(prev_key: str, key: str) -> bool:
-    """True when keys describe the same (or continuable) camera setup."""
-    if not prev_key or not key:
-        return False
-    if prev_key == key:
-        return True
-    # Compatible continuation: same view bearing, shot size may hold if angle matches
-    prev_parts = prev_key.split("|")
-    parts = key.split("|")
-    # Prefer matching view (last token when present)
-    prev_view = prev_parts[-1] if prev_parts else ""
-    view = parts[-1] if parts else ""
-    if prev_view and view and prev_view == view:
-        # same view: allow only if shot matches when both set
-        prev_shot = prev_parts[0] if len(prev_parts) >= 1 else ""
-        shot = parts[0] if len(parts) >= 1 else ""
-        if prev_shot and shot and prev_shot != shot:
-            return False
-        return True
-    return False
 
 
 def _collect_beats(
@@ -294,13 +179,6 @@ def _collect_beats(
     from storyatom.package.media import package_picture
 
     beats: list[FrameBeat] = []
-    prev_loc = ""
-    prev_cond = ""
-    prev_place_id = ""
-    prev_camera = ""
-    default_clip_s = float(seconds_per_frame)
-    cursor = 0.0
-
     for index, frame in enumerate(frames):
         kind = "panel" if frame.cid.startswith("panel_") else "frame"
         pack = package_picture(store, frame, picture_kind=kind)
@@ -308,14 +186,6 @@ def _collect_beats(
         video = (media.get("video") or {}).get("fields") or {}
         sound_leaf = (media.get("sound") or {}).get("fields") or {}
         image = (media.get("image") or {}).get("fields") or {}
-        clip_s = _clip_seconds_for_dialogue(
-            video,
-            sound_leaf,
-            default_seconds=default_clip_s,
-        )
-        t0 = cursor
-        t1 = t0 + clip_s
-        cursor = t1
 
         order = (frame.fields or {}).get("delivery_order")
         if order is None:
@@ -325,55 +195,46 @@ def _collect_beats(
         except (TypeError, ValueError):
             order_i = index + 1
 
-        dlg_ids = _dialogue_ids(video, sound_leaf, frame)
         loc = _location_token(video, image, frame)
-        cond = _condition_token(image, video)
-        place_id = _place_id(loc)
-        cam_key = _camera_key(frame, video, image)
-
-        if index == 0:
-            transition = "open"
-            continuous = False
-        else:
-            same_shot = _same_camera_shot(prev_camera, cam_key)
-            if same_shot:
-                # Same camera shot — continuous take; place/state may still change
-                if place_id and prev_place_id and place_id != prev_place_id:
-                    transition = "move"  # camera holds, subject/place shifts in shot
-                elif cond and prev_cond and cond != prev_cond:
-                    transition = "move"
-                else:
-                    transition = "hold"
-                continuous = True
-            else:
-                # Camera shot changed → editorial cut, not continuous
-                transition = "cut"
-                continuous = False
-
         beats.append(
             FrameBeat(
                 index=index,
                 frame=frame,
-                t0=t0,
-                t1=t1,
-                clip_s=clip_s,
                 order=order_i,
                 loc=loc,
-                cond=cond,
-                place_id=place_id,
-                camera_key=cam_key,
-                transition=transition,
-                continuous_with_prev=continuous,
-                dlg_ids=dlg_ids,
+                cond=_condition_token(image, video),
+                place_id=_place_id(loc),
+                camera_key=_camera_key(frame, video, image),
+                dlg_ids=_dialogue_ids(video, sound_leaf, frame),
                 video=video,
                 sound_leaf=sound_leaf,
                 image=image,
             )
         )
-        prev_loc, prev_cond, prev_place_id = loc, cond, place_id
-        prev_camera = cam_key
-
     return beats
+
+
+def _camera_key(
+    frame: Node,
+    video: dict[str, Any],
+    image: dict[str, Any],
+) -> str:
+    """The camera setup this frame declares: shot | angle | view.
+
+    A read, not a judgement. It once fed `_same_camera_shot`, which decided
+    whether two pictures belonged in one clip — that decision is the agent's and
+    is gone. This is grounding: the provider is told what camera the frame names.
+    Empty fields are omitted so a missing angle does not read as a declared one.
+    """
+    ff = frame.fields or {}
+    cam = video.get("camera") if isinstance(video.get("camera"), dict) else {}
+    shot = str(cam.get("shot") or ff.get("shot") or "").strip().lower()
+    angle = str(cam.get("angle") or ff.get("angle") or "").strip().lower()
+    view = str(
+        cam.get("view") or ff.get("view") or video.get("view") or ""
+    ).strip().lower()
+    parts = [p for p in (shot, angle, view) if p]
+    return "|".join(parts) if parts else ""
 
 
 def _container_beats(
@@ -454,126 +315,6 @@ def _dialogue_records(
     return out
 
 
-def _dialogue_timeline(
-    video: dict[str, Any],
-    sound_leaf: dict[str, Any],
-    *,
-    default_seconds: float,
-    offset: float = 0.0,
-    frame_id: str = "",
-) -> tuple[list[DialogueCue], float]:
-    """Place authored turns on one local timeline without a 10s clamp.
-
-    ``offset`` shifts the whole turn onto the clip family's clock, so a clip that
-    owns three anchors lays all three pictures' lines on one continuous timeline
-    rather than restarting at zero for each \u2014 which is what makes the split at
-    the primary/extension boundary land at the right word.
-    """
-    records = _dialogue_records(video, sound_leaf)
-    if not records:
-        duration = max(1.0, float(default_seconds or SECONDS_PER_FRAME))
-        return [], min(_MAX_PRIMARY_CLIP_SECONDS, duration)
-
-    cursor = (
-        _DIALOGUE_MULTI_TURN_LEAD_IN_SECONDS
-        if len(records) > 1
-        else _DIALOGUE_LEAD_IN_SECONDS
-    )
-    cues: list[DialogueCue] = []
-    for index, record in enumerate(records):
-        line = record["text"]
-        units = max(len(_DIALOGUE_TOKEN_RE.findall(line)), 1)
-        sentence_breaks = len(re.findall(r"[.!?]+", line))
-        clause_breaks = len(re.findall(r"[,;:\u2014-]", line))
-        spoken = units / _DIALOGUE_UNITS_PER_SECOND
-        pauses = (
-            sentence_breaks * _DIALOGUE_SENTENCE_PAUSE_SECONDS
-            + clause_breaks * _DIALOGUE_CLAUSE_PAUSE_SECONDS
-        )
-        start = cursor
-        end = start + spoken + pauses
-        cues.append(DialogueCue(
-            start=start + offset,
-            end=end + offset,
-            text=line,
-            dialogue_id=record["id"],
-            speaker=record["speaker"],
-            speaker_name=record["speaker_name"],
-            frame_id=frame_id,
-        ))
-        cursor = end
-        if index < len(records) - 1:
-            cursor += _DIALOGUE_TURN_PAUSE_SECONDS
-    return cues, max(float(default_seconds or SECONDS_PER_FRAME), float(math.ceil(cursor)))
-
-
-@dataclass(frozen=True)
-class ScheduledLine:
-    """One authored line, or the part of one, inside a single invocation."""
-
-    start: float
-    end: float
-    text: str
-    dialogue_id: str
-    speaker: str
-    speaker_name: str
-    frame_id: str
-    continued: bool
-
-
-def _dialogue_cues_for_clip(
-    cues: list[DialogueCue],
-    *,
-    clip_start: float,
-    clip_end: float,
-) -> list[ScheduledLine]:
-    """Slice dialogue at invocation boundaries without repeating or losing words.
-
-    A line long enough to cross the primary's tail is split at a **word**
-    boundary and continued in the extension \u2014 never compressed to fit, which is
-    the failure the two-window duration contract exists to prevent. The chunks
-    join back to the authored line exactly, so completeness stays checkable.
-    """
-    out: list[ScheduledLine] = []
-    for cue in cues:
-        overlap_start = max(cue.start, clip_start)
-        overlap_end = min(cue.end, clip_end)
-        if overlap_end <= overlap_start:
-            continue
-        words = cue.text.split()
-        if not words:
-            continue
-        cue_duration = max(cue.end - cue.start, 1e-6)
-        word_duration = cue_duration / len(words)
-        assigned = [
-            index
-            for index in range(len(words))
-            if clip_start
-            <= cue.start + (index + 0.5) * word_duration
-            < clip_end
-        ]
-        if not assigned:
-            continue
-        start_word = assigned[0]
-        end_word = assigned[-1] + 1
-        chunk = " ".join(words[start_word:end_word]).strip()
-        if not chunk:
-            continue
-        scheduled_start = max(cue.start + start_word * word_duration, clip_start)
-        scheduled_end = min(cue.start + end_word * word_duration, clip_end)
-        out.append(ScheduledLine(
-            start=round(scheduled_start - clip_start, 2),
-            end=round(scheduled_end - clip_start, 2),
-            text=chunk,
-            dialogue_id=cue.dialogue_id,
-            speaker=cue.speaker,
-            speaker_name=cue.speaker_name,
-            frame_id=cue.frame_id,
-            continued=(start_word, end_word) != (0, len(words)),
-        ))
-    return out
-
-
 def _json_line(value: Any) -> str:
     import json
 
@@ -592,7 +333,10 @@ def _frame_grounding_lines(
         f"scene_container={_json_line(dict((container.fields or {}) if container else {}))}",
         f"frame_fields={_json_line(frame_fields)}",
         f"camera_shot={beat.camera_key or '—'}",
-        f"transition={beat.transition}",
+        # No `transition=` line. It used to say open/hold/cut/move, computed by
+        # comparing this frame's camera to the previous one's — a runtime
+        # deciding where the editorial cuts fall. How the generation moves
+        # between anchors is declared on the clip's own timeline.
         f"location={_one_line(beat.loc) or '—'}",
         f"condition={_one_line(beat.cond) or '—'}",
     ]
@@ -674,29 +418,33 @@ def _render_clip_prompt(
     container: Node | None,
     invocation: int,
     windows: tuple[int, ...],
-    cues: list[DialogueCue],
-    spans: dict[str, tuple[float, float]],
 ) -> str:
-    """One provider invocation of one clip, grounded on **every** frame it owns.
+    """One provider invocation, grounded on every frame the clip owns.
 
-    The per-picture renderer grounded a prompt on one frame because a prompt was
-    one frame. A clip owns several, and grounding only the opener would hand the
-    provider a nine-second window and the material of the first two — the second
-    and third anchors' movement, composition and lines would be paid for in
-    clock and never described. So every owned picture contributes its grounding
-    block, and the frame timeline says which anchor the generation is on at each
-    moment.
+    Two things this does **not** do, and both were defects rather than
+    omissions.
+
+    It does not ground on the opening frame alone. A clip owns several anchors,
+    and a prompt describing only the first hands the provider a window sized
+    from all of them and the material of one — the rest paid for in clock and
+    never said. Every owned picture contributes its grounding block.
+
+    It does not compute a timeline. The frame, action and dialogue rows are the
+    agent's declared timeline projected into this invocation's window: entries
+    that fall inside it, rebased to a local clock starting at zero. A renderer
+    that recomputed timing would disagree with the plan it is rendering, and the
+    provider would be the place that difference surfaced.
     """
     duration = windows[invocation - 1]
-    clip_start = float(sum(windows[: invocation - 1]))
-    clip_end = clip_start + duration
-    dialogue = _dialogue_cues_for_clip(cues, clip_start=clip_start, clip_end=clip_end)
-    anchors = _anchor_entries(owned, spans, clip_start=clip_start, clip_end=clip_end)
-    opener = owned[0]
     primary = invocation == 1
+    entries = clip.timeline if primary else (
+        clip.extension.timeline if clip.extension is not None else ()
+    )
+    opener = owned[0]
     ceiling = PRIMARY_MAX_SECONDS if primary else EXTENSION_MAX_SECONDS
+    spoken = [entry for entry in entries if entry.kind == "dialogue"]
     dialogue_token = ",".join(
-        dict.fromkeys(line.dialogue_id for line in dialogue if line.dialogue_id)
+        dict.fromkeys(e.dialogue_id for e in spoken if e.dialogue_id)
     ) or "—"
     source = "initial_frame" if primary else "primary_tail"
     header = (
@@ -741,103 +489,41 @@ def _render_clip_prompt(
             for line in _frame_grounding_lines(beat, beats=beats, container=container)
         )
 
-    lines.append("frame_timeline")
-    if anchors:
-        for entry in anchors:
-            lines.append(
-                f"  frame_t={entry.start:.2f}-{entry.end:.2f}s kind={entry.kind} "
-                f"frames={','.join(entry.frame_ids)}"
-            )
-    else:
-        lines.append(
-            f"  frame_t=0.00-{duration:.2f}s kind=frame_hold frames={opener.frame.cid}"
-        )
+    lines.extend(_declared_rows(
+        entries,
+        block="frame_timeline",
+        kinds=("frame_hold", "frame_transition", "frame_reached", "cut"),
+        row=lambda e: (
+            f"frame_t={_seconds(e.start)}-{_seconds(e.end)}s kind={e.kind} "
+            f"frames={','.join(e.frame_ids) or '—'}"
+        ),
+        empty=(
+            f"frame_t=0.00-{duration:.2f}s kind=frame_hold "
+            f"frames={opener.frame.cid} declared=false"
+        ),
+    ))
 
-    # Convert anticipation/execution/aftermath into clip-local acting beats. The
-    # underlying prose remains verbatim in movement_action_grounding above.
-    #
-    # The phases are laid on the **clip family's** clock over the anchor's whole
-    # span and then projected into this invocation's window — never recomputed
-    # against the window. Recomputing is what made an extension replay
-    # anticipation → execution → aftermath in its own three seconds while the
-    # continuity contract one line above told the provider not to restart them:
-    # a prompt arguing with itself, and the provider free to believe either half.
-    # Projected, a primary that ends mid-execution hands the extension the
-    # aftermath, which is one performance continuing.
-    lines.append("action_timeline")
-    wrote_action = False
-    for beat in owned:
-        span = spans.get(beat.frame.cid, (clip_start, clip_end))
-        window_start, window_end = _local_span(
-            span, clip_start=clip_start, clip_end=clip_end
-        )
-        if window_end <= window_start:
-            continue
-        length = max(span[1] - span[0], 1e-9)
-        phase_points = (
-            span[0],
-            span[0] + length * 0.25,
-            span[0] + length * 0.75,
-            span[1],
-        )
-        phase_values: dict[str, list[str]] = {
-            "anticipation": [], "execution": [], "aftermath": [],
-        }
-        for movement in beat.video.get("movements") or []:
-            phases = movement.get("phases") if isinstance(movement, dict) else None
-            if not isinstance(phases, dict):
-                continue
-            for phase in phase_values:
-                if phases.get(phase):
-                    phase_values[phase].append(_one_line(phases[phase]))
-        if any(phase_values.values()):
-            for phase, start, end in zip(phase_values, phase_points, phase_points[1:]):
-                detail = "; ".join(phase_values[phase])
-                if not detail:
-                    continue
-                local_start, local_end = _local_span(
-                    (start, end), clip_start=clip_start, clip_end=clip_end
-                )
-                if local_end <= local_start:
-                    continue  # this phase belongs to the other invocation
-                lines.append(
-                    f"  action_t={local_start:.2f}-{local_end:.2f}s "
-                    f"frame={beat.frame.cid} phase={phase} detail={detail}"
-                )
-                wrote_action = True
-        else:
-            action = _one_line(
-                beat.video.get("event")
-                or beat.video.get("motion")
-                or _movement_summary(beat)
-            )
-            if action:
-                lines.append(
-                    f"  action_t={window_start:.2f}-{window_end:.2f}s "
-                    f"frame={beat.frame.cid} detail={action}"
-                )
-                wrote_action = True
-    if not wrote_action:
-        lines.append(
-            f"  action_t=0.00-{duration:.2f}s frame={opener.frame.cid} "
-            "detail=hold the authored pose and environment naturally"
-        )
+    lines.extend(_declared_rows(
+        entries,
+        block="action_timeline",
+        kinds=("action", "reaction", "camera_motion"),
+        row=lambda e: (
+            f"action_t={_seconds(e.start)}-{_seconds(e.end)}s kind={e.kind} "
+            f"frames={','.join(e.frame_ids) or '—'} detail={e.text or '—'}"
+        ),
+        empty=(
+            f"action_t=0.00-{duration:.2f}s frame={opener.frame.cid} "
+            "detail=hold the authored pose and environment naturally declared=false"
+        ),
+    ))
 
-    lines.append("dialogue_timeline")
-    if dialogue:
-        for line in dialogue:
-            who = line.speaker_name or line.speaker
-            bits = [f"  dialogue_t={line.start:.2f}-{line.end:.2f}s"]
-            if line.dialogue_id:
-                bits.append(f"dlg={line.dialogue_id}")
-            if line.speaker:
-                bits.append(f"speaker={line.speaker}")
-            if line.continued:
-                bits.append("continued=true")
-            bits.append(f"text={who}: {line.text}" if who else f"text={line.text}")
-            lines.append(" ".join(bits))
-    else:
-        lines.append("  dialogue=(none)")
+    lines.extend(_declared_rows(
+        entries,
+        block="dialogue_timeline",
+        kinds=("dialogue",),
+        row=_dialogue_row,
+        empty="dialogue=(none)",
+    ))
 
     if invocation < len(windows):
         lines.append(
@@ -852,86 +538,51 @@ def _render_clip_prompt(
     return "\n".join(lines).strip() + "\n"
 
 
-def _movement_summary(beat: FrameBeat) -> str:
-    """The authored physical performance for one anchor, in a timed line.
+def _seconds(value: Any) -> str:
+    """A declared timestamp, printed as declared rather than repaired.
 
-    `mov_` is a direct video intake, so a clip whose pictures carry movement but
-    no `phases` should still time that movement rather than fall through to
-    *hold the pose* — the authored execution is the thing the provider is meant
-    to be animating.
+    A non-numeric start or end reaches here because the plan declared one, and
+    `validate_plan` has already reported it. Printing it verbatim keeps the
+    prompt and the finding describing the same document; substituting zero would
+    make the prompt look well-formed and leave the finding unexplainable.
     """
-    details: list[str] = []
-    for movement in beat.video.get("movements") or []:
-        if not isinstance(movement, dict):
-            details.append(_one_line(movement))
-            continue
-        text = _one_line(
-            movement.get("action")
-            or movement.get("description")
-            or movement.get("performance")
-        )
-        if text:
-            details.append(text)
-    return "; ".join(d for d in details if d)
+    return f"{value:.2f}" if isinstance(value, (int, float)) else str(value)
 
 
-def _local_span(
-    span: tuple[float, float], *, clip_start: float, clip_end: float
-) -> tuple[float, float]:
-    """One anchor's family-clock span, clipped to this invocation and rebased."""
-    start = max(span[0], clip_start)
-    end = min(span[1], clip_end)
-    return (start - clip_start, max(end - clip_start, start - clip_start))
-
-
-def _anchor_entries(
-    owned: list[FrameBeat],
-    spans: dict[str, tuple[float, float]],
+def _declared_rows(
+    entries: tuple[TimelineEntry, ...],
     *,
-    clip_start: float,
-    clip_end: float,
-) -> list[TimelineEntry]:
-    """Which authored anchor this invocation is on, moment by moment.
+    block: str,
+    kinds: tuple[str, ...],
+    row: Any,
+    empty: str,
+) -> list[str]:
+    """One timeline block, rendered from what the agent declared.
 
-    Inside one clip the move between two anchors is a **transition** and never a
-    cut: a cut is the thing that would have made them different clips. The
-    arrival is marked separately, because *travelling toward* an authored
-    composition and *being on* it are different instructions to a provider and
-    the contract asks for both.
+    A block with nothing declared says so with `declared=false` rather than
+    quietly showing a runtime-invented default as though it were authored. The
+    provider still gets something usable, and a reader can tell which it is.
     """
-    entries: list[TimelineEntry] = []
-    for index, beat in enumerate(owned):
-        start, end = _local_span(
-            spans.get(beat.frame.cid, (clip_start, clip_end)),
-            clip_start=clip_start, clip_end=clip_end,
-        )
-        if end <= start:
-            continue
-        if index == 0 or not entries:
-            entries.append(TimelineEntry(
-                kind="frame_hold", start=round(start, 2), end=round(end, 2),
-                frame_ids=(beat.frame.cid,),
-            ))
-            continue
-        travel = min(_ANCHOR_TRANSITION_SECONDS, (end - start) / 2)
-        arrival = round(start + travel, 2)
-        entries.append(TimelineEntry(
-            kind="frame_transition", start=round(start, 2), end=arrival,
-            frame_ids=(owned[index - 1].frame.cid, beat.frame.cid),
-        ))
-        entries.append(TimelineEntry(
-            kind="frame_reached", start=arrival, end=arrival,
-            frame_ids=(beat.frame.cid,),
-        ))
-        if end > arrival:
-            entries.append(TimelineEntry(
-                kind="frame_hold", start=arrival, end=round(end, 2),
-                frame_ids=(beat.frame.cid,),
-            ))
-    return entries
+    chosen = [entry for entry in entries if entry.kind in kinds]
+    chosen.sort(key=lambda e: (
+        e.start if isinstance(e.start, (int, float)) else 0.0,
+        e.end if isinstance(e.end, (int, float)) else 0.0,
+    ))
+    return [block] + [f"  {row(entry)}" for entry in chosen] if chosen else [
+        block, f"  {empty}"
+    ]
 
 
-
+def _dialogue_row(entry: TimelineEntry) -> str:
+    bits = [f"dialogue_t={_seconds(entry.start)}-{_seconds(entry.end)}s"]
+    if entry.dialogue_id:
+        bits.append(f"dlg={entry.dialogue_id}")
+    if entry.speaker:
+        bits.append(f"speaker={entry.speaker}")
+    if entry.frame_ids:
+        bits.append(f"frames={','.join(entry.frame_ids)}")
+    bits.append(f"text={entry.text}" if entry.text else "text=—")
+    return " ".join(bits)
 
 
 def write_video_prompt(
@@ -940,11 +591,17 @@ def write_video_prompt(
     prompt: str,
     *,
     extension_prompts: tuple[str, ...] | list[str] = (),
-    prompt_plan: dict[str, Any] | None = None,
     run: str = "package",
     author: str = VIDEO_PROMPT_AGENT,
 ) -> str | None:
-    """Write `video_prompt` onto `video_{picture}`. Returns cid or None."""
+    """Write the rendered prompts onto `video_{picture}`. Returns cid or None.
+
+    Prompts only. This took a `prompt_plan` while the package layer had a
+    planner, and leaving the parameter in place would leave the door open —
+    package code writing a clip plan is the thing that had to stop, and a
+    keyword nobody currently passes is how it comes back. The plan is the
+    agent's patch.
+    """
     video_cid = f"video_{picture_id}"
     node = store.node(video_cid)
     if node is None:
@@ -952,8 +609,6 @@ def write_video_prompt(
     fields = dict(node.fields or {})
     fields[VIDEO_PROMPT_FIELD] = prompt
     fields[VIDEO_EXTENSION_PROMPTS_FIELD] = list(extension_prompts)
-    if prompt_plan is not None:
-        fields[VIDEO_PROMPT_PLAN_FIELD] = prompt_plan
     store.write_node(
         cid=video_cid,
         type=node.type or "video",
@@ -1173,202 +828,388 @@ def _format_mov_lines(mov: dict[str, Any], *, indent: str = "    ") -> list[str]
 
 
 # --------------------------------------------------------------------------- #
-# Clip ownership — the operative model
+# Clip ownership — read, never chosen
 # --------------------------------------------------------------------------- #
 #
 # The unit of one generation is the **clip**, which may own several consecutive
-# authored frames. `group_continuous_segments` already computed that partition
-# and the old planner then discarded it, looping over beats instead — so the
-# grouping existed and only the *ownership* did not.
+# authored frames. Every semantic decision about one — which frames it owns, how
+# long it runs, whether it earns an extension, who the tail establishes, when the
+# camera arrives at an anchor, when a line is spoken — belongs to
+# `video_prompt_agent`, and nothing here makes any of them.
 #
-# What follows is the deterministic **scaffold**. It produces a defensible clip
-# partition for a run with no LLM key, and `video_prompt_agent` supersedes it
-# when one is present: partitioning, durations, pacing and performance are the
-# agent's, and every number this scaffold picks is a floor to be replaced rather
-# than an answer to be kept. The scaffold exists so that an offline run produces
-# something honest instead of nothing — a path that silently disappears is how a
-# run reports success having generated no video at all.
+# This module previously carried a deterministic planner and called it a
+# scaffold: a floor the agent would supersede, kept so an offline run produced
+# something rather than nothing. That framing was wrong, and the reason is
+# structural rather than aesthetic. `render.py` attached its output as the
+# baseline package path, so the numbers it invented became stored production
+# truth authored as `package_agent` — a second planner with a different answer to
+# every question the contract assigns to one authority. A run with no plan
+# reporting success on a manufactured one is worse than a run that says the plan
+# is missing.
 #
-# Voice, Arc, and Presence are resolved here as **context**, not invented. The
-# four voice fields are copied from `cast_` / `age_`. Active `arc_` is attached
-# by declared `cast_id` and declared `chr_` range. Manifested `xtr_` / `crd_`
-# are read off the owned frames. None of them walks `applies[]`.
+# So what is deterministic here is what a runtime may own: **parse, validate,
+# serialize, report**. The speech arithmetic survives only as a sanity finding
+# measured *against* a declared duration — it can say a clip cannot hold its own
+# dialogue; it may never be the source of the number.
+#
+# Voice, Arc, and Presence are resolved as context for the prompt, through the
+# canonical upstream contracts rather than a second reading of them here.
 
 
-def _whole_seconds(value: float, low: int, high: int) -> int:
-    """A float duration as the integer provider window nearest it, inside bounds.
-
-    Rounded up rather than to nearest: a clip cut a half-second short of its own
-    action is a clip the provider truncates, and the ceiling is the cheaper
-    error. Clamped, because the window is the provider's and no arithmetic here
-    may leave it.
-    """
-    return max(low, min(high, math.ceil(value - 1e-9)))
-
-
-def build_container_clips(
+def read_container_clips(
     store: Store,
     container_id: str,
     *,
+    _beats_cache: dict[str, list[FrameBeat]] | None = None,
+) -> tuple[list[Clip], list[Finding]]:
+    """The clips `video_prompt_agent` authored for this container, as declared.
+
+    The plan lands on the `video_` leaf of the frame that opens each clip, so
+    this reads every leaf the container delivers and takes the clips it finds.
+    Nothing is chosen and nothing is filled in: a clip with no duration is a
+    finding, not a duration this function picks.
+
+    Returns the clips in declared sequence together with everything wrong with
+    how they were *declared* — malformed payloads, unparseable entries, a
+    container with no plan at all. Whether the declared answer is any good is
+    `validate_plan`'s question and it is asked separately.
+    """
+    findings: list[Finding] = []
+    payloads: list[tuple[str, dict[str, Any]]] = []
+    for frame in frames_for_container(store, container_id):
+        node = store.node(f"video_{frame.cid}")
+        if node is None:
+            continue
+        payload = (node.fields or {}).get(VIDEO_PROMPT_PLAN_FIELD)
+        if payload in (None, "", {}, []):
+            continue
+        if not isinstance(payload, dict):
+            findings.append(Finding(
+                "clip_plan_malformed", frame.cid,
+                f"{VIDEO_PROMPT_PLAN_FIELD} is {type(payload).__name__}, not an object",
+            ))
+            continue
+        payloads.append((frame.cid, payload))
+
+    if not payloads:
+        findings.append(Finding(
+            "waiting_for_video_plan", container_id,
+            "no video_prompt_agent clip plan for this container; "
+            "the plan is authored, never manufactured",
+        ))
+        return [], findings
+
+    clips: dict[str, Clip] = {}
+    order: dict[str, tuple[int, str]] = {}
+    for where, payload in payloads:
+        declared = payload.get("clips")
+        if not isinstance(declared, list):
+            findings.append(Finding(
+                "clip_plan_malformed", where, "clips is not a list",
+            ))
+            continue
+        for index, entry in enumerate(declared):
+            if not isinstance(entry, dict):
+                findings.append(Finding(
+                    "clip_plan_malformed", where, f"clip {index} is not an object",
+                ))
+                continue
+            clip, problems = _clip_from_field(entry, container_id, where)
+            findings.extend(problems)
+            if clip is None:
+                continue
+            # One plan may be written onto several leaves; a clip declared twice
+            # identically is that, not two clips. A clip_id declared twice with
+            # different content is a disagreement nothing here may resolve.
+            existing = clips.get(clip.clip_id)
+            if existing is not None:
+                if existing != clip:
+                    findings.append(Finding(
+                        "clip_declared_twice", clip.clip_id,
+                        f"{where} declares it differently from "
+                        f"{order[clip.clip_id][1]}",
+                    ))
+                continue
+            clips[clip.clip_id] = clip
+            sequence = entry.get("sequence")
+            order[clip.clip_id] = (
+                sequence if isinstance(sequence, int) else 10**9, where,
+            )
+    return (
+        sorted(clips.values(), key=lambda c: (order[c.clip_id][0], c.clip_id)),
+        findings,
+    )
+
+
+def _clip_from_field(
+    entry: dict[str, Any], container_id: str, where: str
+) -> tuple[Clip | None, list[Finding]]:
+    """One declared clip, parsed exactly as written.
+
+    Types are checked and nothing is coerced. A duration written as `"8"` is not
+    quietly read as eight seconds: the contract says whole seconds and a string
+    that looks like one is a declaration this layer should report rather than
+    interpret, because interpreting it is how a plan and its validation end up
+    disagreeing about what was declared.
+    """
+    problems: list[Finding] = []
+    clip_id = entry.get("clip_id")
+    if not isinstance(clip_id, str) or not clip_id:
+        problems.append(Finding("clip_plan_malformed", where, "clip has no clip_id"))
+        return None, problems
+
+    frame_ids = entry.get("frame_ids")
+    if not isinstance(frame_ids, list) or not all(
+        isinstance(cid, str) for cid in frame_ids
+    ):
+        problems.append(Finding(
+            "clip_plan_malformed", clip_id, "frame_ids is not a list of ids",
+        ))
+        return None, problems
+
+    extension_field = entry.get("extension")
+    extension: ClipExtension | None = None
+    if isinstance(extension_field, dict):
+        extension = ClipExtension(
+            required=bool(extension_field.get("required")),
+            duration_s=extension_field.get("duration_s"),  # type: ignore[arg-type]
+            source=str(extension_field.get("source") or "primary_tail"),
+            tail_visibility_window_s=extension_field.get(
+                "tail_visibility_window_s", TAIL_VISIBILITY_WINDOW_S
+            ),
+            required_visible_cast=_str_tuple(
+                extension_field.get("required_visible_cast")
+            ),
+            timeline=_timeline_from_field(extension_field.get("timeline")),
+        )
+    elif extension_field not in (None, {}):
+        problems.append(Finding(
+            "clip_plan_malformed", clip_id, "extension is neither an object nor null",
+        ))
+
+    return Clip(
+        clip_id=clip_id,
+        frame_ids=tuple(frame_ids),
+        duration_s=entry.get("duration_s"),  # type: ignore[arg-type]
+        timeline=_timeline_from_field(entry.get("timeline")),
+        extension=extension,
+        tail_visible_cast=_str_tuple(entry.get("tail_visible_cast")),
+        container_id=str(entry.get("container_id") or container_id),
+        represented_chr=_str_tuple(entry.get("represented_chr")),
+        voices=_voices_from_field(entry.get("voices")),
+        active_arc=_str_tuple(entry.get("active_arc")),
+        manifested_presence=_str_tuple(entry.get("manifested_presence")),
+    ), problems
+
+
+def _str_tuple(value: Any) -> tuple[str, ...]:
+    if not isinstance(value, (list, tuple)):
+        return ()
+    return tuple(str(item) for item in value if isinstance(item, str))
+
+
+def _timeline_from_field(value: Any) -> tuple[TimelineEntry, ...]:
+    """Declared moments, in the order declared.
+
+    Entries that are not objects are dropped rather than guessed at; the
+    structural checks then see a timeline shorter than the clip needs, which is
+    the finding a reader can act on. An entry whose start or end is not a number
+    keeps its declared value so `validate_plan` reports the type rather than this
+    parser silently substituting zero.
+    """
+    if not isinstance(value, list):
+        return ()
+    entries: list[TimelineEntry] = []
+    for row in value:
+        if not isinstance(row, dict):
+            continue
+        entries.append(TimelineEntry(
+            kind=str(row.get("kind") or ""),
+            start=row.get("start"),  # type: ignore[arg-type]
+            end=row.get("end"),  # type: ignore[arg-type]
+            frame_ids=_str_tuple(row.get("frame_ids")),
+            dialogue_id=(
+                row["dialogue_id"] if isinstance(row.get("dialogue_id"), str) else None
+            ),
+            speaker=row["speaker"] if isinstance(row.get("speaker"), str) else None,
+            text=str(row.get("text") or ""),
+        ))
+    return tuple(entries)
+
+
+def _voices_from_field(value: Any) -> tuple[VoiceBaseline, ...]:
+    if not isinstance(value, list):
+        return ()
+    voices: list[VoiceBaseline] = []
+    for row in value:
+        if not isinstance(row, dict):
+            continue
+        voices.append(VoiceBaseline(
+            cast_id=str(row.get("cast_id") or ""),
+            pitch=str(row.get("pitch") or ""),
+            timbre=str(row.get("timbre") or ""),
+            tone=str(row.get("tone") or ""),
+            delivery=str(row.get("delivery") or ""),
+            age_id=str(row.get("age_id") or ""),
+        ))
+    return tuple(voices)
+
+
+# --------------------------------------------------------------------------- #
+# Sanity findings — measured against the declaration, never substituted for it
+# --------------------------------------------------------------------------- #
+
+
+def dialogue_fit_findings(
+    store: Store,
+    clips: list[Clip],
+    *,
     seconds_per_frame: float = SECONDS_PER_FRAME,
     _beats_cache: dict[str, list[FrameBeat]] | None = None,
-) -> list[Clip]:
-    """A deterministic clip partition over one container's frames.
+) -> list[Finding]:
+    """Report a clip whose declared windows cannot hold its own authored lines.
 
-    The partition is `group_continuous_segments`' — beats join the open clip
-    while the camera setup continues and the window has room — which is exactly
-    the rule the PR asks for stated the other way round: **a new frame does not
-    start a clip; a discontinuity does.**
+    This is the whole of what the old speech model is still allowed to do. It
+    used to *produce* durations, which is a runtime choosing pacing; a measured
+    estimate is a reasonable sanity check and a terrible author, because timing
+    is performance — hesitation, interruption, grief, comedy — and none of that
+    is in a words-per-second constant.
 
-    Durations are whole seconds inside the provider windows. Where the material
-    a clip carries exceeds the primary ceiling, the remainder becomes a
-    prospective extension rather than a second clip, because a continuation from
-    the tail is the same semantic performance and a new clip is an editorial cut.
-    Beyond both ceilings the excess is **reported by `validate_plan`, not
-    silently dropped** — a scaffold that quietly truncates authored dialogue is
-    the failure this module was written around in the first place.
+    So the finding is one-sided on purpose. A clip declared **longer** than the
+    arithmetic expects is not reported: an agent holding a silence after a line
+    is doing its job. Only a clip too short to say what it is carrying is a
+    problem, and even then the fix is the agent's — a different boundary or a
+    preplanned extension, never a shorter line.
     """
-    base = getattr(store, "base", store)
-    beats = _container_beats(
-        store, container_id,
-        seconds_per_frame=seconds_per_frame, cache=_beats_cache,
-    )
-    if not beats:
-        return []
-
-    clips: list[Clip] = []
-    for group in group_continuous_segments(beats, max_group_seconds=MAX_GROUP_SECONDS):
-        cues, spans, wanted = _clip_family(
-            group.beats, seconds_per_frame=seconds_per_frame
+    findings: list[Finding] = []
+    for clip in clips:
+        if not isinstance(clip.duration_s, int) or isinstance(clip.duration_s, bool):
+            continue  # a non-integer duration is already `_durations`' finding
+        beats = _owned_beats(
+            store, clip, seconds_per_frame=seconds_per_frame, cache=_beats_cache
         )
-        primary = _whole_seconds(wanted, PRIMARY_MIN_SECONDS, PRIMARY_MAX_SECONDS)
-        overflow = wanted - primary
-
-        extension: ClipExtension | None = None
-        if overflow > 1e-9:
-            # Cast the tail establishes is what an extension may continue, and
-            # the scaffold reads it off the last beat rather than deciding it:
-            # who the camera can see at second seven is staging.
-            tail = _clip_cast(group.beats[-1])
-            extension = ClipExtension(
-                required=True,
-                duration_s=_whole_seconds(
-                    overflow, EXTENSION_MIN_SECONDS, EXTENSION_MAX_SECONDS
-                ),
-                tail_visibility_window_s=TAIL_VISIBILITY_WINDOW_S,
-                required_visible_cast=tail,
-                timeline=_invocation_timeline(
-                    group.beats, cues, spans,
-                    clip_start=float(primary),
-                    duration=_whole_seconds(
-                        overflow, EXTENSION_MIN_SECONDS, EXTENSION_MAX_SECONDS
-                    ),
-                ),
+        if not beats:
+            continue
+        wanted = sum(
+            _unclamped_seconds_for_dialogue(
+                beat.video, beat.sound_leaf, default_seconds=seconds_per_frame
             )
-
-        events = _clip_events(group)
-        clips.append(Clip(
-            clip_id=f"clip_{container_id}_{group.group_id:04d}",
-            frame_ids=tuple(group.frame_ids),
-            duration_s=primary,
-            timeline=_invocation_timeline(
-                group.beats, cues, spans, clip_start=0.0, duration=primary
-            ),
-            extension=extension,
-            tail_visible_cast=_clip_cast(group.beats[-1]),
-            container_id=container_id,
-            represented_chr=events,
-            voices=_clip_voices(base, group),
-            active_arc=_clip_arcs(base, group, events),
-            manifested_presence=_clip_presence(group),
-        ))
-    del base
-    return clips
-
-
-def _clip_family(
-    owned: list[FrameBeat], *, seconds_per_frame: float
-) -> tuple[list[DialogueCue], dict[str, tuple[float, float]], float]:
-    """One clock over everything the clip owns: its cues, its anchors, its length.
-
-    The clip family is planned before either provider window is fixed, which is
-    the order the contract asks for — dialogue and performance decide the
-    boundaries rather than being cut to fit them. Each owned picture takes the
-    span its own material asks for, laid end to end, and the primary/extension
-    split is then a cut through *that* clock.
-
-    Measured **unclamped**, deliberately: `beat.clip_s` is already capped at the
-    primary ceiling, which is right for a per-picture prompt and wrong here —
-    clamped, the overflow is always zero and a sixty-word line is silently
-    truncated to ten seconds instead of earning the continuation it needs.
-    """
-    cues: list[DialogueCue] = []
-    spans: dict[str, tuple[float, float]] = {}
-    cursor = 0.0
-    for beat in owned:
-        wanted = _unclamped_seconds_for_dialogue(
-            beat.video, beat.sound_leaf, default_seconds=seconds_per_frame
+            for beat in beats
         )
-        beat_cues, _ = _dialogue_timeline(
-            beat.video, beat.sound_leaf,
-            default_seconds=seconds_per_frame,
-            offset=cursor,
-            frame_id=beat.frame.cid,
+        declared = clip.duration_s + (
+            clip.extension.duration_s
+            if clip.extension is not None
+            and isinstance(clip.extension.duration_s, int)
+            and not isinstance(clip.extension.duration_s, bool)
+            else 0
         )
-        cues.extend(beat_cues)
-        spans[beat.frame.cid] = (cursor, cursor + wanted)
-        cursor += wanted
-    return cues, spans, cursor
+        if wanted - declared > 1.0:
+            findings.append(Finding(
+                "declared_duration_may_not_hold_dialogue", clip.clip_id,
+                f"the authored material measures about {wanted:.0f}s and the "
+                f"declared windows total {declared}s; move the boundary or plan "
+                "an extension, never compress the line",
+            ))
+    return findings
 
 
-def _invocation_timeline(
-    owned: list[FrameBeat],
-    cues: list[DialogueCue],
-    spans: dict[str, tuple[float, float]],
+# --------------------------------------------------------------------------- #
+# Resolved context — consumed from upstream, not re-derived
+# --------------------------------------------------------------------------- #
+
+
+def _owned_beats(
+    store: Store,
+    clip: Clip,
     *,
-    clip_start: float,
-    duration: int,
-) -> tuple[TimelineEntry, ...]:
-    """The unified timeline for one provider invocation, on its own local clock.
-
-    Frames and dialogue are projected from the one clip-family clock rather than
-    built independently — two timelines authored separately disagree, and the
-    provider is not the place to discover it. Everything here lands inside
-    `duration` by construction, which is what `validate_plan` then checks
-    independently.
-    """
-    clip_end = clip_start + duration
-    entries: list[TimelineEntry] = list(
-        _anchor_entries(owned, spans, clip_start=clip_start, clip_end=clip_end)
+    seconds_per_frame: float,
+    cache: dict[str, list[FrameBeat]] | None = None,
+) -> list[FrameBeat]:
+    """The clip's own pictures, in the order the clip declares owning them."""
+    beats = _container_beats(
+        store, clip.container_id, seconds_per_frame=seconds_per_frame, cache=cache
     )
-    for line in _dialogue_cues_for_clip(cues, clip_start=clip_start, clip_end=clip_end):
-        entries.append(TimelineEntry(
-            kind="dialogue",
-            start=line.start,
-            end=line.end,
-            frame_ids=(line.frame_id,) if line.frame_id else (),
-            dialogue_id=line.dialogue_id or None,
-            speaker=line.speaker or None,
-            text=line.text,
-        ))
-    return tuple(sorted(entries, key=lambda e: (e.start, e.end, e.kind)))
+    order = {cid: index for index, cid in enumerate(clip.frame_ids)}
+    return sorted(
+        (beat for beat in beats if beat.frame.cid in order),
+        key=lambda beat: order[beat.frame.cid],
+    )
 
 
-def _clip_cast(beat: FrameBeat) -> tuple[str, ...]:
-    """Cast the frame puts in shot, read off the picture and never inferred."""
-    found: list[str] = []
-    for value in (beat.image.get("subjects"), (beat.frame.fields or {}).get("subjects")):
-        for text in _values_of(value):
-            for _, _, cid in canon.find_cids(text):
-                if cid.startswith("cast_") and cid not in found:
-                    found.append(cid)
-    return tuple(found)
+def _cast_at_age(beats: list[FrameBeat]) -> dict[str, str]:
+    """Which `age_` each `cast_` is shown at, from the resolved binding.
+
+    Read off the package leaf's `cast` tags — `"cast_x at age_y · state_z"` —
+    which `_resolve_subjects` produced by binding the two explicitly, per subject
+    entry, from what the frame declared.
+
+    The previous reading walked the raw `subjects` strings and paired an `age_`
+    with whichever `cast_` it had seen most recently. That is adjacency standing
+    in for a relation: reorder the list, or write a bare `age_` beside two cast
+    members, and somebody is shown at somebody else's stage. The binding already
+    exists upstream and is not this layer's to infer.
+    """
+    pairs: dict[str, str] = {}
+    for beat in beats:
+        for tag in (beat.video.get("cast") or beat.image.get("cast") or []):
+            text = str(tag)
+            cast_part, separator, rest = text.partition(" at ")
+            if not separator:
+                continue
+            cast_id = cast_part.strip().split()[0] if cast_part.strip() else ""
+            age_id = rest.split("·")[0].strip().split()[0] if rest.strip() else ""
+            if cast_id.startswith("cast_") and age_id.startswith("age_"):
+                pairs.setdefault(cast_id, age_id)
+    return pairs
 
 
-def _clip_events(group: ContinuousGroup) -> tuple[str, ...]:
+def _clip_voices(
+    store: Store, beats: list[FrameBeat]
+) -> tuple[VoiceBaseline, ...]:
+    """Canonical voice per speaker, from the resolved voice cards.
+
+    The baseline is the `voice` block the sound leaf already resolved off
+    `cast_` — four declared fields, nothing parsed from prose. An `age_` the
+    frame bound this person to overlays only the fields it actually declares;
+    the rest stay on the baseline, because a stage variation is a variation and
+    not a new voice.
+    """
+    at_age = _cast_at_age(beats)
+    voices: list[VoiceBaseline] = []
+    seen: set[str] = set()
+    for beat in beats:
+        for card in beat.sound_leaf.get("speakers") or []:
+            if not isinstance(card, dict):
+                continue
+            cast_id = str(card.get("cast_id") or "")
+            if not cast_id.startswith("cast_") or cast_id in seen:
+                continue
+            seen.add(cast_id)
+            fields = dict(card.get("voice") or {})
+            age_id = at_age.get(cast_id, "")
+            if age_id:
+                age = store.node(age_id)
+                if age is not None:
+                    declared = age.fields or {}
+                    for key in VOICE_FIELDS:
+                        overlay = str(declared.get(key) or "").strip()
+                        if overlay:
+                            fields[key] = overlay
+            voices.append(VoiceBaseline(
+                cast_id=cast_id,
+                pitch=str(fields.get("pitch") or ""),
+                timbre=str(fields.get("timbre") or ""),
+                tone=str(fields.get("tone") or ""),
+                delivery=str(fields.get("delivery") or ""),
+                age_id=age_id,
+            ))
+    return tuple(voices)
+
+
+def _clip_events(beats: list[FrameBeat]) -> tuple[str, ...]:
     """The `chr_` this clip represents, in the order its frames meet them."""
     found: list[str] = []
-    for beat in group.beats:
+    for beat in beats:
         evt = (beat.frame.fields or {}).get("evt_id")
         for _, _, cid in canon.find_cids(str(evt or "")):
             if cid.startswith("chr_") and cid not in found:
@@ -1376,170 +1217,98 @@ def _clip_events(group: ContinuousGroup) -> tuple[str, ...]:
     return tuple(found)
 
 
-def _subject_cids(group: ContinuousGroup) -> list[str]:
-    """Ids the owned frames put in shot, in encounter order.
-
-    Read off `subjects` on the picture and the image leaf. That is the
-    manifestation. Walking `applies[]` on an `xtr_` / `crd_` node would restage
-    the room from event applicability, which is exactly the hop this layer
-    must not take.
-    """
-    found: list[str] = []
-    for beat in group.beats:
-        for value in (
-            beat.image.get("subjects"),
-            (beat.frame.fields or {}).get("subjects"),
-        ):
-            for text in _values_of(value):
-                for _, _, cid in canon.find_cids(str(text)):
-                    if cid not in found:
-                        found.append(cid)
-    return found
-
-
-def _clip_voices(store: Store, group: ContinuousGroup) -> tuple[VoiceBaseline, ...]:
-    """Canonical voice per speaker, copied from `cast_` and overlaid by `age_`.
-
-    The four fields are identity. An `age_` that declares its own pitch / timbre
-    / tone / delivery is the legitimate stage variation; fields it leaves empty
-    stay on the `cast_` baseline. Nothing here invents a voice from mood or
-    line text.
-    """
-    subjects = _subject_cids(group)
-    pairings: dict[str, str] = {}
-    last_cast = ""
-    for cid in subjects:
-        if cid.startswith("cast_"):
-            last_cast = cid
-        elif cid.startswith("age_") and last_cast and last_cast not in pairings:
-            pairings[last_cast] = cid
-    voices: list[VoiceBaseline] = []
-    for cast_id in (cid for cid in subjects if cid.startswith("cast_")):
-        node = store.node(cast_id)
-        fields = dict((node.fields or {}) if node is not None else {})
-        age_id = pairings.get(cast_id, "")
-        if age_id:
-            age = store.node(age_id)
-            if age is not None:
-                age_fields = age.fields or {}
-                for key in VOICE_FIELDS:
-                    overlay = str(age_fields.get(key) or "").strip()
-                    if overlay:
-                        fields[key] = overlay
-        voices.append(VoiceBaseline(
-            cast_id=cast_id,
-            pitch=str(fields.get("pitch") or ""),
-            timbre=str(fields.get("timbre") or ""),
-            tone=str(fields.get("tone") or ""),
-            delivery=str(fields.get("delivery") or ""),
-            age_id=age_id,
-        ))
-    return tuple(voices)
-
-
-def _declared_chr_ids(fields: dict[str, Any]) -> tuple[set[str], list[tuple[int, int]]]:
-    """Declared `chr_` coverage. Never scans prose, never uses `turns[]`.
-
-    `turns[]` names where a person *changed*, not the stretch they occupy.
-    Coverage is `progression[]` / `chr_ids[]` / `chr_start` / `chr_end`.
-    `from` / `to` are prose on the thin arc and are ignored unless they are
-    already a `chr_` id.
-    """
-    ids: set[str] = set()
-    ranges: list[tuple[int, int]] = []
-
-    def take(value: Any) -> None:
-        if isinstance(value, str) and value.startswith("chr_"):
-            ids.add(value)
-
-    for key in ("chr_ids", "chr_start", "chr_end"):
-        value = fields.get(key)
-        if isinstance(value, (list, tuple)):
-            for item in value:
-                take(item)
-        else:
-            take(value)
-    for key in ("from", "to"):
-        take(fields.get(key))
-    for entry in fields.get("progression") or []:
-        if not isinstance(entry, dict):
-            take(entry)
-            continue
-        start = entry.get("chr_start")
-        end = entry.get("chr_end")
-        take(start)
-        take(end)
-        for item in entry.get("chr_ids") or []:
-            take(item)
-        start_n = _chr_ordinal(start) if isinstance(start, str) else None
-        end_n = _chr_ordinal(end) if isinstance(end, str) else None
-        if start_n is not None and end_n is not None:
-            lo, hi = (start_n, end_n) if start_n <= end_n else (end_n, start_n)
-            ranges.append((lo, hi))
-    return ids, ranges
-
-
-def _chr_ordinal(cid: str) -> int | None:
-    if not isinstance(cid, str) or not cid.startswith("chr_"):
-        return None
-    digits = "".join(ch for ch in cid[4:] if ch.isdigit())
-    return int(digits) if digits else None
-
-
 def _clip_arcs(
-    store: Store,
-    group: ContinuousGroup,
-    represented_chr: tuple[str, ...],
-) -> tuple[str, ...]:
-    """Active `arc_` for the cast this clip actually carries.
+    store: Store, beats: list[FrameBeat], represented_chr: tuple[str, ...]
+) -> tuple[tuple[str, ...], list[Finding]]:
+    """Active `arc_` for this clip's cast, through the canonical range API.
 
-    Attached by declared `cast_id` and, when the node names a `chr_` range,
-    by intersection with the clip's represented events. Prose in `from` / `to`
-    is never scanned. An arc whose declared range does not cover this clip is
-    not this clip's continuity context.
+    Arc phases declare a `chr_` span, and asking whether an event falls inside
+    one is a containment test that lives in `graph.navigate.active_progression`
+    — the other direction of the relation `arc_.progression` declares, computed
+    once, in the layer that owns it.
+
+    This used to be re-implemented here: local field-name guessing plus digit
+    extraction from a `chr_` id. Two things were wrong with it beyond the
+    duplication. It read `chr_start` / `chr_end` where the Arc contract declares
+    `from_chr` / `to_chr`, so against real Arc data it attached nothing at all.
+    And stripping digits out of a cid is not the padded-ordinal comparison the
+    canon rule exists to make safe — it silently widens across namespaces and
+    compound ids.
+
+    Where the canonical API is not present, this **reports** rather than falls
+    back. A second interpretation of range semantics is the thing the review
+    asked to remove, and an approximate one that disagrees with upstream is worse
+    than an honest gap.
     """
-    subject_casts = {cid for cid in _subject_cids(group) if cid.startswith("cast_")}
-    represented = set(represented_chr)
-    represented_ord = {
-        n for n in (_chr_ordinal(cid) for cid in represented_chr) if n is not None
-    }
+    cast_ids = sorted({
+        voice.cast_id for voice in _clip_voices(store, beats) if voice.cast_id
+    })
+    try:
+        from storyatom.graph.navigate import active_progression
+    except ImportError:
+        return (), [Finding(
+            "arc_resolution_unavailable", "",
+            "graph.navigate.active_progression is not present in this tree; "
+            "active arc_ continuity needs the canonical range API rather than a "
+            "second reading of progression ranges here",
+        )]
     found: list[str] = []
-    for node in store.nodes(prefix="arc_"):
-        fields = node.fields or {}
-        owner = str(fields.get("cast_id") or "")
-        if not owner.startswith("cast_") or owner not in subject_casts:
-            continue
-        ids, ranges = _declared_chr_ids(fields)
-        if ids or ranges:
-            hit = bool(ids & represented)
-            if not hit and ranges and represented_ord:
-                hit = any(
-                    lo <= n <= hi for lo, hi in ranges for n in represented_ord
-                )
-            if not hit:
-                continue
-        if node.cid not in found:
-            found.append(node.cid)
+    for cid in represented_chr:
+        for arc, _bullet in active_progression(store, cid, cast_ids=cast_ids):
+            if arc.cid not in found:
+                found.append(arc.cid)
+    return tuple(found), []
+
+
+def _clip_presence(beats: list[FrameBeat]) -> tuple[str, ...]:
+    """`xtr_` / `crd_` the owned frames already put in shot.
+
+    Read off the resolved leaf, where the picture's extras and crowds are
+    already separated from its cast. Never a walk of `applies[]`: applicability
+    is who *could* be in the room, manifestation is who the frame put there, and
+    a crowd wave 6 left off-camera stays off-camera.
+    """
+    found: list[str] = []
+    for beat in beats:
+        for key in ("extras", "crowds"):
+            for cid in beat.video.get(key) or beat.image.get(key) or []:
+                text = str(cid).split()[0] if str(cid).strip() else ""
+                if text.startswith(("xtr_", "crd_")) and text not in found:
+                    found.append(text)
     return tuple(found)
 
 
-def _clip_presence(group: ContinuousGroup) -> tuple[str, ...]:
-    """`xtr_` / `crd_` the owned frames already put in shot."""
-    return tuple(
-        cid for cid in _subject_cids(group)
-        if cid.startswith("xtr_") or cid.startswith("crd_")
+def resolved_context(
+    store: Store,
+    clip: Clip,
+    *,
+    seconds_per_frame: float = SECONDS_PER_FRAME,
+    _beats_cache: dict[str, list[FrameBeat]] | None = None,
+) -> tuple[Clip, list[Finding]]:
+    """The declared clip with its upstream context attached for rendering.
+
+    Voice, Arc and Presence are **context the prompt carries**, not decisions —
+    so they are resolved from the graph rather than taken on trust, and they fill
+    only what the plan left empty. Where the agent declared them, the
+    declaration stands and `validate_plan` is what checks it.
+    """
+    beats = _owned_beats(
+        store, clip, seconds_per_frame=seconds_per_frame, cache=_beats_cache
     )
-
-
-def _values_of(value: Any):
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for item in value.values():
-            yield from _values_of(item)
-    elif isinstance(value, (list, tuple)):
-        for item in value:
-            yield from _values_of(item)
+    if not beats:
+        return clip, []
+    represented = clip.represented_chr or _clip_events(beats)
+    arcs, findings = (
+        (clip.active_arc, []) if clip.active_arc
+        else _clip_arcs(store, beats, represented)
+    )
+    return replace(
+        clip,
+        represented_chr=represented,
+        voices=clip.voices or _clip_voices(store, beats),
+        active_arc=arcs,
+        manifested_presence=clip.manifested_presence or _clip_presence(beats),
+    ), findings
 
 
 def _intake_header(clip: Clip) -> str:
@@ -1568,22 +1337,27 @@ def render_clip_prompts(
     seconds_per_frame: float = SECONDS_PER_FRAME,
     _beats_cache: dict[str, list[FrameBeat]] | None = None,
 ) -> tuple[str, tuple[str, ...]]:
-    """One provider-ready primary prompt, and its extension where one is planned.
+    """The provider prompts for one **already-authored** clip.
 
-    The grammar is the one already in this module, with the header naming the
-    clip and the frames it owns rather than a single picture — which is the whole
-    difference a reader of the output will see, and the reason a clip that owns
-    three anchors no longer arrives as three unrelated generations.
+    Both invocations are projections of the agent's declared timeline into the
+    windows the agent declared. Nothing here decides when a line is spoken, when
+    the camera arrives at an anchor, or how long anything runs — a renderer that
+    recomputed any of those would be a second planner wearing a serializer's
+    clothes, and the two answers would differ precisely where the material is
+    hardest.
+
+    What is deterministic is the grounding: the container, every frame the clip
+    owns, its `mov_`, its sound and edges, and the resolved voice/arc/presence
+    context. That is serialization of authored graph content, which is what a
+    runtime may do.
     """
     base = getattr(store, "base", store)
     beats = _container_beats(
         store, clip.container_id,
         seconds_per_frame=seconds_per_frame, cache=_beats_cache,
     )
-    order = {cid: index for index, cid in enumerate(clip.frame_ids)}
-    owned = sorted(
-        (beat for beat in beats if beat.frame.cid in order),
-        key=lambda beat: order[beat.frame.cid],
+    owned = _owned_beats(
+        store, clip, seconds_per_frame=seconds_per_frame, cache=_beats_cache
     )
     if not owned:
         return "", ()
@@ -1592,7 +1366,6 @@ def render_clip_prompts(
     windows: list[int] = [clip.duration_s]
     if clip.extension is not None:
         windows.append(clip.extension.duration_s)
-    cues, spans, _ = _clip_family(owned, seconds_per_frame=seconds_per_frame)
 
     rendered: list[str] = []
     for index, window in enumerate(windows, start=1):
@@ -1604,8 +1377,6 @@ def render_clip_prompts(
             container=container,
             invocation=index,
             windows=tuple(windows),
-            cues=cues,
-            spans=spans,
         )
         header = (
             f"clip={clip.clip_id} frames={','.join(clip.frame_ids)} "
@@ -1625,13 +1396,18 @@ def attach_container_clip_prompts(
     seconds_per_frame: float = SECONDS_PER_FRAME,
     containers: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Write one clip's plan onto the `video_` leaf of the frame that opens it.
+    """Render provider prompts for the clips the Video agent authored.
 
-    Wave 8 mints a `video_` leaf per picture, and a clip owns several — so the
-    plan lands on the leaf of the clip's **first** frame, and every other leaf it
-    covers records which clip generates it. Leaving those silent would make a
-    frame inside a multi-frame clip indistinguishable from a frame nothing
-    generates, which is the exact ambiguity the partition check exists to catch.
+    **This path never manufactures a plan.** A container the agent has not
+    planned yet produces `waiting_for_video_plan` and no prompt at all, which is
+    the honest answer: a run that reports success on a runtime-invented partition
+    has stored a second planner's output as production truth, authored under
+    somebody else's name, and nothing downstream can tell.
+
+    The plan itself is left exactly as the agent wrote it. Only `video_prompt`
+    and `video_extension_prompts` are written, both onto the leaf of the frame
+    that opens each clip. Which clip covers a frame is a question the plan
+    already answers, so no covered leaf carries a second copy of that truth.
 
     Findings are returned rather than raised, and nothing is repaired.
     """
@@ -1640,43 +1416,56 @@ def attach_container_clip_prompts(
     written: list[str] = []
     findings: list[dict[str, str]] = []
 
+    def report(items: list[Finding]) -> None:
+        for finding in items:
+            findings.append({
+                "kind": finding.kind, "where": finding.where, "detail": finding.detail,
+            })
+
     for container_id in names:
-        # One reading of this container's pictures serves the partition, the
-        # completeness check and every clip's render. Nothing on this path writes
-        # anything a beat is read from, so re-reading would only cost a
-        # store-wide resolver build per picture per clip.
+        # One reading of this container's pictures serves the fit check and every
+        # clip's render. Nothing on this path writes anything a beat is read
+        # from, so re-reading would only cost a store-wide resolver build per
+        # picture per clip.
         beats_cache: dict[str, list[FrameBeat]] = {}
-        clips = build_container_clips(
-            store, container_id,
-            seconds_per_frame=seconds_per_frame, _beats_cache=beats_cache,
+        clips, problems = read_container_clips(
+            store, container_id, _beats_cache=beats_cache
         )
+        report(problems)
         if not clips:
             continue
+
         delivered = [f.cid for f in frames_for_container(store, container_id)]
         authored = _authored_dialogue(
             store, container_id, seconds_per_frame, _beats_cache=beats_cache,
         )
-        for finding in validate_plan(clips, delivered, authored_dialogue=authored):
-            findings.append({
-                "kind": finding.kind, "where": finding.where, "detail": finding.detail,
-            })
-        plan = clip_plan_field(clips)
+        report(validate_plan(clips, delivered, authored_dialogue=authored))
+        report(dialogue_fit_findings(
+            store, clips,
+            seconds_per_frame=seconds_per_frame, _beats_cache=beats_cache,
+        ))
+
         for clip in clips:
-            primary, extensions = render_clip_prompts(
+            if not clip.frame_ids:
+                continue
+            resolved, gaps = resolved_context(
                 store, clip,
                 seconds_per_frame=seconds_per_frame, _beats_cache=beats_cache,
             )
+            report(gaps)
+            primary, extensions = render_clip_prompts(
+                store, resolved,
+                seconds_per_frame=seconds_per_frame, _beats_cache=beats_cache,
+            )
+            if not primary:
+                continue
             owner = write_video_prompt(
                 store, clip.frame_ids[0], primary,
-                extension_prompts=extensions, prompt_plan=plan,
+                extension_prompts=extensions,
                 run=run, author=author,
             )
             if owner is not None:
                 written.append(owner)
-            for covered in clip.frame_ids[1:]:
-                marked = _mark_covered(store, covered, clip, run=run, author=author)
-                if marked is not None:
-                    written.append(marked)
 
     return {"written": written, "findings": findings}
 
@@ -1714,35 +1503,17 @@ def clip_for_frame(store: Store, container_id: str, frame_id: str) -> Clip | Non
     used to be *what is this frame's plan*, which presumed one generation per
     picture; the honest form is *which generation covers it*, and the answer may
     be shared with the frames either side.
+
+    Answered from the authored plan, which is the single account of what gets
+    generated. Coverage was briefly also written onto each covered leaf as
+    `generated_by_clip`; two records of one truth is one record too many, and
+    that one was an undeclared field besides.
     """
-    for clip in build_container_clips(store, container_id):
+    clips, _ = read_container_clips(store, container_id)
+    for clip in clips:
         if frame_id in clip.frame_ids:
             return clip
     return None
-
-
-def _mark_covered(
-    store: Store, picture_id: str, clip: Clip, *, run: str, author: str
-) -> str | None:
-    """Record on a covered picture's leaf which clip generates it.
-
-    Not a prompt. A leaf inside a multi-frame clip has no generation of its own,
-    and writing one would be the second answer to *what is one generation* that
-    this whole model exists to remove.
-    """
-    video_cid = f"video_{picture_id}"
-    node = store.node(video_cid)
-    if node is None:
-        return None
-    fields = dict(node.fields or {})
-    fields["generated_by_clip"] = clip.clip_id
-    fields["clip_frame_index"] = clip.frame_ids.index(picture_id) + 1
-    store.write_node(
-        cid=video_cid, type=node.type or "video", wave=VIDEO_PROMPT_WAVE,
-        authored_by=author, run=run, fields=fields, scope=node.scope,
-        tags={"wave": VIDEO_PROMPT_WAVE, "kind": "render", "authored_by": author},
-    )
-    return video_cid
 
 
 def _containers_with_frames(base: Any) -> list[str]:

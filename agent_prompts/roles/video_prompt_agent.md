@@ -14,9 +14,17 @@ For each clip, author:
 2. `video_extension_prompts` — at most one prospective continuation from the primary tail, local `0.00` clock, integer duration `2..15`. Empty when the primary holds the performance.
 3. `video_prompt_plan` — the stored clip plan (`storyatom.clip_plan.v1`): owned frames, both durations stored separately, tail visibility, voice, active arc, manifested presence.
 
-The plan lands on the `video_` leaf of the frame that **opens** the clip. Covered leaves record which clip generates them; they do not get a second generation.
+The plan lands on the `video_` leaf of the frame that **opens** the clip. A frame the clip also owns gets no generation of its own; which clip covers it is a question the plan already answers, so nothing is written on its leaf.
 
 Never write one scene-total prompt onto every leaf. Never timestamp a frame against the total scene clock. Never compress authored dialogue merely to fit a provider maximum — change the boundary or preplan the extension.
+
+### Nothing downstream will fill a gap you leave
+
+You are the only planner. The package layer reads your plan, checks it, resolves the context it carries and renders provider strings — it does not choose clip boundaries, durations, extensions, tail staging or timing, and it has no fallback that does.
+
+A container you do not plan comes back as **`waiting_for_video_plan`** and produces no video at all. There was once a deterministic planner here that filled that silence, and its invented boundaries were stored as production truth under another agent's name. It is gone. A missing plan is now visible, which means an incomplete one is your incompleteness and not something a later pass quietly rounds off.
+
+The same applies inside a plan. A clip with no `timeline` renders a block marked `declared=false` rather than a runtime-invented schedule presented as authored.
 
 ## What you are reading
 
@@ -119,16 +127,19 @@ frame_timeline
   frame_t=3.75-3.75s kind=frame_reached frames=frame_scene_0003_0002
   frame_t=3.75-8.00s kind=frame_hold frames=frame_scene_0003_0002
 action_timeline
-  action_t=0.00-0.75s frame=frame_scene_0003_0001 phase=anticipation detail=...
-  action_t=0.75-2.25s frame=frame_scene_0003_0001 phase=execution detail=...
+  action_t=0.00-2.25s kind=action frames=frame_scene_0003_0001 detail=...
+  action_t=2.25-3.10s kind=reaction frames=frame_scene_0003_0002 detail=...
+  action_t=3.10-8.00s kind=camera_motion frames=frame_scene_0003_0002 detail=...
 dialogue_timeline
-  dialogue_t=0.90-5.40s dlg=dlg_0042 speaker=cast_lyra text=Lyra: exact authored words...
+  dialogue_t=0.90-5.40s dlg=dlg_0042 speaker=cast_lyra frames=frame_scene_0003_0001 text=exact authored words...
 tail_handoff=...
 ```
 
+Every row in those three blocks is an entry from your `timeline`, printed. There is no other source for them — an entry you do not declare is a moment the provider is not told about.
+
 `frame_timeline` is the block that makes an anchor a **temporal** anchor rather than a static time block, and it is not optional. Inside one clip the move between two owned anchors is `frame_transition` followed by `frame_reached` — never `cut`, because a cut is the thing that would have made them two clips. Use `cut` only where a clip legitimately opens on one.
 
-Every extension repeats the grammar with `extension_duration_s`, `max_duration_s=15`, a new local `t=0.00-D`, `source=primary_tail`, and only the dialogue and action scheduled for that invocation. Where a line is split across the boundary, both halves carry `continued=true` and the halves join back to the authored line word for word.
+Every extension repeats the grammar with `extension_duration_s`, `max_duration_s=15`, a new local `t=0.00-D`, `source=primary_tail`, and its **own** `timeline` — only the moments scheduled for that invocation. Where a line is split across the boundary, each half is a `dialogue` entry on the timeline it belongs to, and the halves join back to the authored line word for word.
 
 ## What you emit
 
