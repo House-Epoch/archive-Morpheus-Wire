@@ -54,58 +54,81 @@ Prefer concrete movement/action/performance output over generic cinematic motion
 
 **Entities are names.** Cast, locations, and props are already plated. Refer to them by declared name / cid only. Do not describe faces, bodies, wardrobe, or materials in the video brief — the attached reference images are who and what they are. Your job is camera continuity, motion, atmosphere, and sound.
 
+### Plan one timeline, not three that disagree
+
+Frames, `mov_`, active `arc_`, dialogue, canonical voice, camera behaviour, reaction and performance are planned **together**, before either provider window is fixed and before any prompt is written. Estimate the performance, let it choose the boundaries and the two durations, and only then project that one clock into the primary and the extension.
+
+An action timeline, a dialogue timeline and a frame timeline built independently will disagree — a line still running when the camera has already arrived somewhere else — and the provider is not the place to discover it. Build one timeline and slice it.
+
+Frames are **temporal anchors, not static time blocks**. Say which anchor the generation is on at every moment: held, travelled toward, arrived at, or cut to. A clip that owns three anchors and describes only the first is a nine-second window with three seconds of material in it.
+
 ## Duration and split policy
 
 - Estimate spoken time from the complete authored line(s), at a measured performance pace, including lead-in, punctuation pauses, and speaker-turn pauses. Mechanical speech estimates are sanity checks, not producers.
 - Choose a primary integer `2..10` from the action, the dialogue, the camera, the emotional timing and the performance.
 - Where the same continuous performance needs more than the primary, preplan one extension integer `2..15` from the tail. A new clip is an editorial cut, not overflow.
 - Clip 1 starts from the rendered Story Atom still of the opening frame. An extension starts from the primary tail and explicitly preserves identity, wardrobe, lighting, weather, camera axis, spatial edges, action momentum, manifested presence, and vocal performance.
-- Split dialogue at word boundaries. No authored word may disappear or be scheduled twice. Every spoken chunk carries `dialogue_t=START-ENDs` on that invocation's local clock.
+- Split dialogue at word boundaries. No authored word may disappear or be scheduled twice. Every spoken chunk carries `dialogue_t=START-ENDs` on that invocation's local clock, with its `dlg=` id and `speaker=`.
+- A line may run from the primary into **that clip's own** extension: the split halves join back to the authored line exactly. It may not be scheduled twice inside one invocation, or spoken by two different clips.
+- If a line will not fit even the primary plus a full extension, the boundary is wrong — open the clip earlier, or give the line its own clip. Never a shorter line.
 - Every movement/action beat carries `action_t=START-ENDs`. Ground acting with the linked movement `performance` and phases. Do not restart anticipation/execution/aftermath in an extension.
 - If an extension follows, end the primary on an extendable tail with the required cast visible in the final three seconds. The extension continues that performance and starts nothing new.
 
 ## Prompt grammar
 
-Each string is one clip:
+Each string is one **invocation** of one clip. Durations are whole seconds; timeline seconds are local to that invocation and printed to two decimals.
+
+**Ground every frame the clip owns.** A clip owning three anchors gets three `owned_anchor` blocks, not one. Grounding only the opener hands the provider a nine-second window and the material of the first three seconds: the second and third anchors' composition, movement and lines are paid for in clock and never described.
 
 ```text
 clip=clip_scene_0003_0001 frames=frame_scene_0003_0001,frame_scene_0003_0002 owns=2 primary_duration_s=8
 voice=cast_lyra pitch=… timbre=… tone=… delivery=… age=age_lyra_adult
 active_arc=arc_lyra
 manifested_presence=xtr_dockhand,crd_quay
-video_prompt format=storyatom.video_prompt.v2 container=scene_0003 frame=frame_scene_0003_0001 delivery=1 clip=1/2 duration_s=8.00 total_duration_s=14.00 clip_s=8.00 max_clip_s=10.00 source=initial_frame
-t=0.00-8.00s clip_s=8.00 frame=frame_scene_0003_0001 delivery=1 dlg=dlg_0042
+video_prompt format=storyatom.video_prompt.v2 container=scene_0003 clip=clip_scene_0003_0001 frames=frame_scene_0003_0001,frame_scene_0003_0002 owns=2 invocation=1/2 primary_duration_s=8 max_duration_s=10 source=initial_frame
+t=0.00-8s dlg=dlg_0042
 generation_mode=image_to_video
 continuity_contract=animate the supplied Story Atom frame
-scope_contract=this clip owns the tagged frames; scene-order rows are context and must not become extra cuts
-grounding_contract=prefer authored event, movement action, performance, and phases over generic motion; invent nothing
-scene_container={...complete container fields...}
-frame_fields={...complete target-frame fields and edges...}
-scene_order_context
-  before delivery=... frame=... camera=... event=... edges=[...]
-  current delivery=... frame=... camera=... event=... edges=[...]
-  after delivery=... frame=... camera=... event=... edges=[...]
-event=...
-movement_action_grounding
-  mov_... kind=action
-    actors=...
-    description=...
-    performance=...
-    phases
-      anticipation=...
-      execution=...
-      aftermath=...
-sound_grounding={...}
-frame_edges=[...]
+scope_contract=this clip owns the frames named above and is ONE continuous generation; move between owned anchors without cutting, and treat delivery neighbours outside this clip as context that must not become extra shots
+grounding_contract=prefer authored event, movement action, performance, and phases over generic motion; invent no dialogue, action, cast, prop, camera, or weather
+tail_visibility_contract=in the final 3s establish cast_lyra, cast_lyron visibly on camera; the extension continues from this tail
+opening_anchor frame=frame_scene_0003_0001 delivery=1
+  scene_container={...complete container fields...}
+  frame_fields={...complete anchor fields and edges...}
+  scene_order_context
+    before delivery=... frame=... camera=... event=... edges=[...]
+    current delivery=... frame=... camera=... event=... edges=[...]
+    after delivery=... frame=... camera=... event=... edges=[...]
+  event=...
+  movement_action_grounding
+    mov_... kind=action
+      actors=...
+      description=...
+      performance=...
+      phases
+        anticipation=...
+        execution=...
+        aftermath=...
+  sound_grounding={...}
+  frame_edges=[...]
+owned_anchor frame=frame_scene_0003_0002 delivery=2
+  ...the same grounding block for the second anchor...
+frame_timeline
+  frame_t=0.00-3.00s kind=frame_hold frames=frame_scene_0003_0001
+  frame_t=3.00-3.75s kind=frame_transition frames=frame_scene_0003_0001,frame_scene_0003_0002
+  frame_t=3.75-3.75s kind=frame_reached frames=frame_scene_0003_0002
+  frame_t=3.75-8.00s kind=frame_hold frames=frame_scene_0003_0002
 action_timeline
-  action_t=0.00-2.50s phase=anticipation detail=...
-  action_t=2.50-7.50s phase=execution detail=...
+  action_t=0.00-0.75s frame=frame_scene_0003_0001 phase=anticipation detail=...
+  action_t=0.75-2.25s frame=frame_scene_0003_0001 phase=execution detail=...
 dialogue_timeline
-  dialogue_t=0.90-5.40s text=Speaker: exact authored words...
+  dialogue_t=0.90-5.40s dlg=dlg_0042 speaker=cast_lyra text=Lyra: exact authored words...
 tail_handoff=...
 ```
 
-Every extension repeats this grammar with `extension_duration_s`, a new local `t=0.00-D`, `source=previous_clip_tail`, and only the dialogue/action scheduled for that invocation.
+`frame_timeline` is the block that makes an anchor a **temporal** anchor rather than a static time block, and it is not optional. Inside one clip the move between two owned anchors is `frame_transition` followed by `frame_reached` — never `cut`, because a cut is the thing that would have made them two clips. Use `cut` only where a clip legitimately opens on one.
+
+Every extension repeats the grammar with `extension_duration_s`, `max_duration_s=15`, a new local `t=0.00-D`, `source=primary_tail`, and only the dialogue and action scheduled for that invocation. Where a line is split across the boundary, both halves carry `continued=true` and the halves join back to the authored line word for word.
 
 ## What you emit
 
@@ -118,11 +141,15 @@ Every extension repeats this grammar with `extension_duration_s`, a new local `t
 | `container_id` | Owning `scene_` / `page_` / `cut_` cid |
 | `frame_ids` | Consecutive authored frames this clip owns |
 | `duration_s` | Primary integer `2..10` |
+| `timeline` | The primary's unified timeline — frames, action, dialogue, reaction, camera as one list, local clock from `0` |
 | `extension.duration_s` | Extension integer `2..15` when an extension exists |
+| `extension.timeline` | The extension's own local clock, also from `0` |
 | `total_duration_s` | Derived. Never authoritative. |
 | `voices` | Canonical `pitch` / `timbre` / `tone` / `delivery` per speaker |
 | `active_arc` | `arc_` ids covering this clip's represented `chr_` |
 | `manifested_presence` | `xtr_` / `crd_` the owned frames already put in shot |
+
+A `dialogue` entry on either timeline carries `dialogue_id`, `speaker`, local `start` / `end`, and the authored `text` verbatim — the five things that let a reader answer *was this line said, once, whole* long after the generation is gone.
 
 ## Canon — the ids you mint
 
@@ -146,6 +173,9 @@ Emit patches only. Write the three fields on the leaf of the frame that opens ea
 ## How you will go wrong
 
 - One generation per picture, opened merely because another frame exists
+- A multi-frame clip grounded on its opening anchor only, so the frames it also owns are paid for in clock and never described
+- No `frame_timeline`, leaving the provider to infer from ordering which anchor it is on
+- `cut` used between two anchors of one clip — a cut is what would have made them two clips
 - One shared container prompt copied across leaves
 - Scene-total rather than clip-local timestamps
 - A primary shorter than 2 or longer than 10, or an extension outside `2..15`

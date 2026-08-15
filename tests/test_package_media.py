@@ -309,17 +309,23 @@ class VideoPromptTests(unittest.TestCase):
 
         Under the clip model the duration is a whole second inside the provider
         window, so what is asserted is the floor rather than a float to the
-        centisecond: a line that needs four seconds does not get two.
+        centisecond: a spoken line buys more clock than a silent shot.
+
+        The floor is measured against `SECONDS_PER_FRAME` rather than a literal,
+        because a literal here once encoded a defect. The estimate used to run
+        over the rendered `"Ren: Close the ledger."`, counting the speaker label
+        as speech and its colon as a clause pause — half a second per turn of
+        window the provider was told to fill and nobody ever says out loud.
         """
         from storyatom.package.clip import PRIMARY_MAX_SECONDS, PRIMARY_MIN_SECONDS
         from storyatom.package.media import assemble
-        from storyatom.package.video_prompt import clip_for_frame
+        from storyatom.package.video_prompt import SECONDS_PER_FRAME, clip_for_frame
 
         assemble(self.store, run=RUN)
         owning = clip_for_frame(self.store, "scene_0001", "frame_scene_0001_0001")
         assert owning is not None
         self.assertIsInstance(owning.duration_s, int)
-        self.assertGreaterEqual(owning.duration_s, 4)
+        self.assertGreater(owning.duration_s, SECONDS_PER_FRAME)
         self.assertLessEqual(owning.duration_s, PRIMARY_MAX_SECONDS)
         self.assertGreaterEqual(owning.duration_s, PRIMARY_MIN_SECONDS)
 

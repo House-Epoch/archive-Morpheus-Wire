@@ -4,6 +4,46 @@
   "title": "Clip plan",
   "description": "One entry per authored clip. A clip is one continuous moving-image generation and may own several consecutive authored frames; a new frame does not mean a new clip. Durations are whole seconds and the primary and extension are stored separately, because they are two provider invocations with two windows — a total is derived and never authoritative.",
   "type": "object",
+  "definitions": {
+    "timeline": {
+      "type": "array",
+      "description": "Frames, action, dialogue, reaction and camera planned as one timeline rather than three that disagree. Every moment tags the authored frame ids it maintains, travels toward, reaches or cuts to, and every second lies inside the duration of the invocation it belongs to.",
+      "items": {
+        "type": "object",
+        "required": ["kind", "start", "end"],
+        "properties": {
+          "kind": {
+            "enum": [
+              "frame_hold",
+              "frame_transition",
+              "frame_reached",
+              "cut",
+              "action",
+              "dialogue",
+              "reaction",
+              "camera_motion"
+            ]
+          },
+          "start": { "type": "number", "minimum": 0 },
+          "end": { "type": "number", "minimum": 0 },
+          "frame_ids": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Authored anchors this moment is on. Must be owned by this clip."
+          },
+          "dialogue_id": {
+            "type": "string",
+            "description": "Canonical dlg_/dlgx_ id. A line may be continued from the primary into that clip's own extension; it may not be scheduled twice in one invocation or spoken by two clips."
+          },
+          "speaker": { "type": "string" },
+          "text": {
+            "type": "string",
+            "description": "The authored words, verbatim. Where a line is split across invocations the chunks join back to the authored line exactly."
+          }
+        }
+      }
+    }
+  },
   "required": [
     "format",
     "clip_count",
@@ -67,6 +107,10 @@
           "total_duration_s": {
             "type": "integer",
             "description": "Derived on read. Never authoritative."
+          },
+          "timeline": {
+            "$ref": "#/definitions/timeline",
+            "description": "The primary invocation's unified timeline, on its own local clock starting at 0."
           },
           "tail_visible_cast": {
             "type": "array",
@@ -132,6 +176,10 @@
                       "type": "string"
                     },
                     "description": "Must be a subset of tail_visible_cast: a body not established in the final three seconds is one the provider must invent."
+                  },
+                  "timeline": {
+                    "$ref": "#/definitions/timeline",
+                    "description": "The extension's own local clock, starting at 0. A separate provider invocation, not the back half of one long one."
                   }
                 }
               }

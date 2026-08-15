@@ -52,6 +52,7 @@ __all__ = [
     "TimelineEntry",
     "VoiceBaseline",
     "clip_plan_field",
+    "timeline_field",
     "validate_partition",
     "validate_plan",
 ]
@@ -447,8 +448,12 @@ def _intakes(clip: Clip) -> list[Finding]:
     return findings
 
 
+def _words(text: str) -> str:
+    return " ".join(str(text).split())
+
+
 def _dialogue(clips: list[Clip], authored: dict[str, str]) -> list[Finding]:
-    """Every authored line placed exactly once, with its text unchanged.
+    """Every authored line said once, whole, and by one clip.
 
     Three failures, and the third is the one nothing downstream can see. A line
     **dropped** is a word the piece spends time on and never says. A line **placed
@@ -456,37 +461,74 @@ def _dialogue(clips: list[Clip], authored: dict[str, str]) -> list[Finding]:
     fluently, still has a speaker and a timestamp, and is no longer what the source
     said or what `dlgx_agent` authored — so the one guarantee the dialogue chain
     exists to give is gone, silently.
+
+    A line **continued from the primary into its own extension is not any of
+    those.** The extension is a provider continuation of the same performance, and
+    a line long enough to cross the tail is split at a word boundary rather than
+    compressed to fit — which is the behaviour the duration contract exists to
+    make possible. So the same id may appear once in the primary and once in that
+    clip's extension, and completeness is measured over the **joined** chunks:
+    twice inside one invocation is duplication, in two different clips is
+    duplication, and a join that does not reproduce the authored line is a
+    rewrite.
     """
     findings: list[Finding] = []
-    placed: dict[str, str] = {}
+    owner: dict[str, str] = {}
+    seen: set[tuple[str, str, str]] = set()
+    chunks: dict[str, list[str]] = {}
     for clip in clips:
-        entries = list(clip.timeline)
+        invocations = [("primary", clip.timeline)]
         if clip.extension is not None:
-            entries.extend(clip.extension.timeline)
-        for entry in entries:
-            cid = entry.dialogue_id
-            if cid is None:
-                continue
-            if cid not in authored:
-                findings.append(Finding(
-                    "dialogue_not_authored", clip.clip_id,
-                    f"{cid} is spoken here and no node declares it",
-                ))
-                continue
-            if cid in placed:
-                findings.append(Finding(
-                    "dialogue_placed_twice", clip.clip_id,
-                    f"{cid} is already spoken in {placed[cid]}",
-                ))
-            else:
-                placed[cid] = clip.clip_id
-            if entry.text and entry.text != authored[cid]:
-                findings.append(Finding(
-                    "dialogue_text_changed", clip.clip_id,
-                    f"{cid} is not the authored line, verbatim",
-                ))
+            invocations.append(("extension", clip.extension.timeline))
+        for invocation, entries in invocations:
+            for entry in entries:
+                cid = entry.dialogue_id
+                if cid is None:
+                    continue
+                if cid not in authored:
+                    findings.append(Finding(
+                        "dialogue_not_authored", clip.clip_id,
+                        f"{cid} is spoken here and no node declares it",
+                    ))
+                    continue
+                held = owner.setdefault(cid, clip.clip_id)
+                if held != clip.clip_id:
+                    findings.append(Finding(
+                        "dialogue_placed_twice", clip.clip_id,
+                        f"{cid} is already spoken in {held}",
+                    ))
+                elif (cid, clip.clip_id, invocation) in seen:
+                    findings.append(Finding(
+                        "dialogue_placed_twice", clip.clip_id,
+                        f"{cid} is scheduled twice inside the same {invocation}",
+                    ))
+                seen.add((cid, clip.clip_id, invocation))
+                if entry.text:
+                    chunks.setdefault(cid, []).append(entry.text)
+    for cid, parts in chunks.items():
+        joined = _words(" ".join(parts))
+        line = _words(authored[cid])
+        if joined == line:
+            continue
+        # A join that is a strict *prefix* of the authored line was not rewritten
+        # — it ran out of window. The two failures read the same in a diff and
+        # want opposite fixes: a rewrite is the agent paraphrasing, a truncation
+        # is material that will not fit two provider invocations and needs a
+        # different boundary. Never a shorter line.
+        if line.startswith(joined):
+            findings.append(Finding(
+                "dialogue_truncated", owner.get(cid, ""),
+                f"{cid} runs past the declared windows and loses "
+                f"{len(line.split()) - len(joined.split())} word(s); "
+                "change the boundary or the extension plan, never the line",
+            ))
+        else:
+            findings.append(Finding(
+                "dialogue_text_changed", owner.get(cid, ""),
+                f"{cid} is not the authored line, verbatim",
+            ))
     for cid in authored:
-        if cid not in placed:
+        if cid not in owner:
             findings.append(Finding(
                 "dialogue_dropped", "", f"{cid} is authored and no clip speaks it",
             ))
@@ -496,6 +538,35 @@ def _dialogue(clips: list[Clip], authored: dict[str, str]) -> list[Finding]:
 # --------------------------------------------------------------------------- #
 # Serialization
 # --------------------------------------------------------------------------- #
+
+def timeline_field(entries: tuple[TimelineEntry, ...]) -> list[dict[str, Any]]:
+    """The unified timeline as stored, on the invocation's own local clock.
+
+    Written rather than left to the prompt string, because the prompt is prose to
+    a provider and this is the record. A dialogue moment keeps its canonical id,
+    its speaker, its local start and end, and which invocation it belongs to — the
+    five things a reader needs to answer *was every authored word said, once* long
+    after the generation is gone. Recovering that by parsing a rendered prompt is
+    the kind of round-trip that quietly stops working.
+    """
+    out: list[dict[str, Any]] = []
+    for entry in entries:
+        row: dict[str, Any] = {
+            "kind": entry.kind,
+            "start": round(float(entry.start), 2),
+            "end": round(float(entry.end), 2),
+        }
+        if entry.frame_ids:
+            row["frame_ids"] = list(entry.frame_ids)
+        if entry.dialogue_id:
+            row["dialogue_id"] = entry.dialogue_id
+        if entry.speaker:
+            row["speaker"] = entry.speaker
+        if entry.text:
+            row["text"] = entry.text
+        out.append(row)
+    return out
+
 
 def clip_plan_field(clips: list[Clip]) -> dict[str, Any]:
     """The stored plan, in an order two runs of one project both produce.
@@ -518,6 +589,7 @@ def clip_plan_field(clips: list[Clip]) -> dict[str, Any]:
                 "represented_chr": list(clip.represented_chr),
                 "duration_s": clip.duration_s,
                 "total_duration_s": clip.total_duration_s,
+                "timeline": timeline_field(clip.timeline),
                 "tail_visible_cast": list(clip.tail_visible_cast),
                 "voices": [voice.as_field() for voice in clip.voices],
                 "active_arc": list(clip.active_arc),
@@ -528,6 +600,7 @@ def clip_plan_field(clips: list[Clip]) -> dict[str, Any]:
                     "source": clip.extension.source,
                     "tail_visibility_window_s": clip.extension.tail_visibility_window_s,
                     "required_visible_cast": list(clip.extension.required_visible_cast),
+                    "timeline": timeline_field(clip.extension.timeline),
                 },
             }
             for index, clip in enumerate(clips, start=1)

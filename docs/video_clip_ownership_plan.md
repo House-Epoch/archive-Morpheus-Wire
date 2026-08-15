@@ -87,6 +87,12 @@ A useful conceptual event vocabulary is:
 
 The exact serialized schema may differ, but the semantic distinctions must survive.
 
+As implemented, they survive in three places that must stay in step: `TIMELINE_KINDS` in `storyatom/package/clip.py`, the `timeline` definition in `schemas/clip_plan.schema.json`, and the `frame_timeline` block in the rendered prompt. The timeline is **stored** on the clip plan rather than living only inside the prompt string — a `dialogue` moment keeps its canonical id, its speaker, its local start and end and the authored words, because recovering those by parsing a rendered prompt is a round-trip that quietly stops working.
+
+Inside one clip the move between two owned anchors is `frame_transition` followed by `frame_reached`, never `cut`: a cut is exactly the discontinuity that would have made them two clips.
+
+One consequence worth stating plainly, because it is the failure that survives the move to clip ownership most easily: a clip that owns several anchors must **describe** all of them. A prompt grounded on the opening frame alone declares a window sized from every owned picture's material and then describes the first — the rest is paid for in clock and never said.
+
 ## Dialogue is planning input, not an afterthought
 
 Before clip ownership and durations are finalized, inspect all authored `dlg_` and `dlgx_` material in the candidate span and estimate the performance time it actually needs.
