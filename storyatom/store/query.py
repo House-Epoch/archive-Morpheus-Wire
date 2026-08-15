@@ -74,6 +74,9 @@ __all__ = [
     "chr_ids_in_applies",
     "states_for_chr",
     "state_applies_overlaps",
+    "arc_progression_bounds",
+    "choreography_problems",
+    "arcs_missing_progression",
     "states_missing_applies",
 ]
 
@@ -415,6 +418,114 @@ def states_missing_applies(store: Store) -> list[str]:
         if not chr_ids_in_applies(node.fields or {}):
             missing.append(node.cid)
     return sorted(missing)
+
+
+def choreography_problems(store: Store) -> list[tuple[str, str]]:
+    """`cho_` entries that break the two invariants the split rests on.
+
+    **A `required` bridge carries no extent.** It is the claim that continuity
+    cannot work unless this happened *and the source never mentions it*, so a row
+    range on one is a citation to text that does not say the thing. That is worse
+    than an absent coordinate, because an absent coordinate is legible as absent
+    and a false one is legible as evidence.
+
+    **Nothing in story-space may name a `chr_`.** The index is minted a whole
+    wave later, so a `cho_` citing one is either an id that does not exist yet or
+    a loop — and the ordering is the entire reason this lens was moved. Reported
+    here rather than trusted to the prompt, because the failure it guards against
+    is the one the wave number exists to make impossible.
+
+    Returns `(cid, why)` rows. Reported, never repaired: neither the extent nor
+    the citation can be corrected without deciding what the agent meant.
+    """
+    problems: list[tuple[str, str]] = []
+    for node in store.nodes(prefix="cho_"):
+        fields = node.fields or {}
+        if fields.get("attested") == "required" and fields.get("extent") is not None:
+            problems.append(
+                (node.cid, "a required bridge is at no row and carries an extent")
+            )
+        for _, text in iter_strings(fields):
+            named = {
+                cid for _, _, cid in canon.find_cids(text)
+                if canon.namespace_for(cid) is canon.NAMESPACES["chr_"]
+            }
+            for cid in sorted(named):
+                problems.append((node.cid, f"names {cid}, which is minted a wave later"))
+        if node.body:
+            for cid in sorted({
+                cid for _, _, cid in canon.find_cids(node.body)
+                if canon.namespace_for(cid) is canon.NAMESPACES["chr_"]
+            }):
+                problems.append((node.cid, f"names {cid}, which is minted a wave later"))
+    return problems
+
+
+def arcs_missing_progression(store: Store) -> list[str]:
+    """arc_ nodes carrying no progression phase at all.
+
+    An arc without one is the skeleton without the walk: `from`, `to` and the
+    turns say where it moved, and nothing says who the person was for the thirty
+    events between two turns. Every agent downstream then composes against a
+    start and an end with no way to know which is currently true.
+
+    Reported rather than repaired, like everything else at a gate. There is no
+    honest default here — a phase is a reading, and inventing one from the `from`
+    field would be this layer writing the arc.
+    """
+    missing: list[str] = []
+    for node in store.nodes(prefix="arc_"):
+        phases = (node.fields or {}).get("progression")
+        if not isinstance(phases, list) or not any(
+            isinstance(item, dict) for item in phases
+        ):
+            missing.append(node.cid)
+    return sorted(missing)
+
+
+def arc_progression_bounds(store: Store) -> list[tuple[str, int, str]]:
+    """Progression bullets whose `chr_` range cannot be read, as (arc, index, why).
+
+    Four ways a range fails, and each one silently narrows or widens the stretch
+    the phase covers rather than raising anywhere:
+
+    - a **missing bound** is an interval nobody stated, and reading the absent end
+      as *the rest of the piece* would put one person's arc into every chunk after
+      them;
+    - a **reversed** pair is a malformed claim, not an empty range;
+    - a bound that is **not a `chr_`** is pointing at the wrong index entirely;
+    - a bound **nothing declares** is the same dangling-pointer fact
+      `query.dangling` reports, and the containment test around it answers
+      nothing.
+
+    A bullet with no prose is reported too. A bounded range that says nothing is
+    a span claiming a stretch of the story and describing nobody in it.
+    """
+    known = store.known_handles()
+    problems: list[tuple[str, int, str]] = []
+    for node in store.nodes(prefix="arc_"):
+        phases = (node.fields or {}).get("progression")
+        for index, item in enumerate(phases if isinstance(phases, list) else ()):
+            if not isinstance(item, dict):
+                problems.append((node.cid, index, "phase is not an object"))
+                continue
+            first, last = item.get("from_chr"), item.get("to_chr")
+            for name, end in (("from_chr", first), ("to_chr", last)):
+                if not isinstance(end, str) or not end:
+                    problems.append((node.cid, index, f"{name} is missing"))
+                elif canon.namespace_for(end) is not canon.NAMESPACES["chr_"]:
+                    problems.append((node.cid, index, f"{name} {end} is not a chr_"))
+                elif end not in known:
+                    problems.append((node.cid, index, f"{name} {end} is not declared"))
+            if (
+                isinstance(first, str) and isinstance(last, str)
+                and first and last and first > last
+            ):
+                problems.append((node.cid, index, f"range {first}..{last} runs backwards"))
+            text = item.get("text")
+            if not isinstance(text, str) or not text.strip():
+                problems.append((node.cid, index, "phase carries no prose"))
+    return problems
 
 
 def state_applies_overlaps(store: Store) -> list[tuple[str, str, str, str]]:

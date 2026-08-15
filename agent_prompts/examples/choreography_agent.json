@@ -1,0 +1,95 @@
+{
+  "nodes": [
+    {
+      "cid": "cho_0041",
+      "tags": {
+        "wave": "2.7",
+        "kind": "extract",
+        "authored_by": "choreography_agent",
+        "attested": "stated"
+      },
+      "actors": ["cast_lyra", "cast_sett"],
+      "place": "subloc_kitchen",
+      "relation": "Lyra at the far side of the table, Sett between her and the hall door.",
+      "co_present": ["cast_lyra", "cast_sett"],
+      "activity": "Both standing. Neither sits down at any point in the exchange.",
+      "in_motion": false,
+      "attested": "stated",
+      "extent": [1402, 1431],
+      "evidence": ["dlg_0088", "dlg_0089", "r1402-r1431"]
+    },
+    {
+      "cid": "cho_0042",
+      "tags": {
+        "wave": "2.7",
+        "kind": "extract",
+        "authored_by": "choreography_agent",
+        "attested": "implied"
+      },
+      "actors": ["cast_lyra", "cast_sett"],
+      "from": "subloc_kitchen",
+      "to": "subloc_hall",
+      "path": "Through the kitchen door into the hall, Sett following rather than leading.",
+      "relation": "Still facing each other, the distance opening as Lyra backs out first.",
+      "co_present": ["cast_lyra", "cast_sett"],
+      "in_motion": true,
+      "attested": "implied",
+      "extent": [1432, 1447],
+      "evidence": ["dlg_0090", "dlg_0091", "r1432-r1447"]
+    },
+    {
+      "cid": "cho_0043",
+      "tags": {
+        "wave": "2.7",
+        "kind": "extract",
+        "authored_by": "choreography_agent",
+        "attested": "required"
+      },
+      "actors": ["cast_lyra"],
+      "from": "subloc_hall",
+      "to": "subloc_bathroom",
+      "path": "Across the hall and through the bathroom door, which she closes behind her.",
+      "co_present": [],
+      "in_motion": false,
+      "attested": "required",
+      "evidence": ["cho_0042", "cho_0044", "r1447", "r1448"]
+    },
+    {
+      "cid": "cho_0044",
+      "tags": {
+        "wave": "2.7",
+        "kind": "extract",
+        "authored_by": "choreography_agent",
+        "attested": "stated"
+      },
+      "actors": ["cast_lyra"],
+      "place": "subloc_bathroom",
+      "relation": "At the sink, facing it.",
+      "activity": "Leaning on the sink, both hands on its edge.",
+      "co_present": [],
+      "in_motion": false,
+      "attested": "stated",
+      "extent": [1448, 1460],
+      "evidence": ["r1448-r1460"]
+    },
+    {
+      "cid": "cho_0045",
+      "tags": {
+        "wave": "2.7",
+        "kind": "extract",
+        "authored_by": "choreography_agent",
+        "attested": "implied"
+      },
+      "actors": ["cast_sett"],
+      "place": "subloc_hall",
+      "relation": "Outside the bathroom door, on the hall side of it.",
+      "co_present": [],
+      "in_motion": false,
+      "attested": "implied",
+      "extent": [1448, 1466],
+      "evidence": ["dlg_0092", "r1448-r1466"]
+    }
+  ],
+  "edges": [],
+  "has_more": false
+}
