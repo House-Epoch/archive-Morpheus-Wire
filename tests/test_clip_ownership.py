@@ -1,0 +1,349 @@
+"""One clip may own several consecutive frames, and the runtime may not choose.
+
+The layer this replaces planned per picture: one plan per `frame_`, with grouping
+only ever a stitching window *inside* one picture's plan. So *what is one
+generation* had two answers and the per-frame one was the one the store carried.
+
+Two properties are worth testing hardest, because both fail quietly.
+
+**The partition.** A frame owned twice is generated twice; a frame owned by
+nobody is an authored composition the finished piece never shows — and nothing
+downstream can tell, because the clips are the only account of what gets
+generated.
+
+**The authority line.** Every check here is structural. There is deliberately no
+test asserting that a particular set of frames *should* be one clip, that a beat
+*should* run seven seconds, or that a moment *should* earn an extension — those
+are the agent's, and a test pinning one would be the runtime taking authority
+this whole model exists to hand over. What is pinned is that the declared answer
+is well-formed.
+"""
+
+from __future__ import annotations
+
+import unittest
+
+from storyatom.package.clip import (
+    EXTENSION_MAX_SECONDS,
+    EXTENSION_MIN_SECONDS,
+    PRIMARY_MAX_SECONDS,
+    PRIMARY_MIN_SECONDS,
+    TAIL_VISIBILITY_WINDOW_S,
+    TIMELINE_KINDS,
+    Clip,
+    ClipExtension,
+    TimelineEntry,
+    clip_plan_field,
+    validate_partition,
+    validate_plan,
+)
+
+FRAMES = [f"frame_scene_0003_{n:04d}" for n in range(1, 6)]
+
+
+def clip(cid: str, frames, duration=6, **kw) -> Clip:
+    return Clip(clip_id=cid, frame_ids=tuple(frames), duration_s=duration,
+                container_id="scene_0003", **kw)
+
+
+def kinds(findings) -> set[str]:
+    return {f.kind for f in findings}
+
+
+# --------------------------------------------------------------------------- #
+# 1 · The distinction the model exists for
+# --------------------------------------------------------------------------- #
+
+class TestClipOwnership(unittest.TestCase):
+
+    def test_one_clip_may_own_several_consecutive_frames(self) -> None:
+        """The whole point. A new frame does not by itself mean a new clip."""
+        found = validate_partition([clip("clip_a", FRAMES)], FRAMES)
+        self.assertEqual(found, [])
+
+    def test_one_frame_per_clip_is_also_valid(self) -> None:
+        """An editorial cut per frame is a legitimate answer, not a regression to
+        the old model — what changed is that it is now a decision rather than the
+        only shape available."""
+        clips = [clip(f"clip_{n}", [cid]) for n, cid in enumerate(FRAMES, 1)]
+        self.assertEqual(validate_partition(clips, FRAMES), [])
+
+    def test_the_total_is_derived_and_never_stored_alone(self) -> None:
+        """Primary and extension are two provider invocations with two windows.
+        Storing only a total is how a timeline crosses a boundary the provider
+        will not cross."""
+        one = clip("clip_a", FRAMES[:2], duration=8,
+                   extension=ClipExtension(required=True, duration_s=11))
+        self.assertEqual(one.total_duration_s, 19)
+        stored = clip_plan_field([one])["clips"][0]
+        self.assertEqual(stored["duration_s"], 8)
+        self.assertEqual(stored["extension"]["duration_s"], 11)
+
+
+# --------------------------------------------------------------------------- #
+# 2 · The partition, whose failures are all silent
+# --------------------------------------------------------------------------- #
+
+class TestPartition(unittest.TestCase):
+
+    def test_a_frame_owned_twice_is_reported(self) -> None:
+        clips = [clip("clip_a", FRAMES[:3]), clip("clip_b", FRAMES[2:])]
+        self.assertIn("frame_owned_twice", kinds(validate_partition(clips, FRAMES)))
+
+    def test_a_frame_owned_by_nobody_is_reported(self) -> None:
+        """An authored composition the finished piece never shows."""
+        clips = [clip("clip_a", FRAMES[:2]), clip("clip_b", FRAMES[3:])]
+        self.assertIn("frames_unowned", kinds(validate_partition(clips, FRAMES)))
+
+    def test_a_clip_spanning_a_gap_is_reported(self) -> None:
+        """One continuous generation cannot cross a hole the provider must invent
+        its way over."""
+        clips = [clip("clip_a", [FRAMES[0], FRAMES[2]]), clip("clip_b", [FRAMES[1]]),
+                 clip("clip_c", FRAMES[3:])]
+        self.assertIn("frames_not_consecutive", kinds(validate_partition(clips, FRAMES)))
+
+    def test_frames_out_of_delivery_order_inside_a_clip_are_reported(self) -> None:
+        clips = [clip("clip_a", [FRAMES[1], FRAMES[0]]), clip("clip_b", FRAMES[2:])]
+        self.assertIn("frames_out_of_order", kinds(validate_partition(clips, FRAMES)))
+
+    def test_clips_out_of_delivery_order_are_reported(self) -> None:
+        clips = [clip("clip_b", FRAMES[3:]), clip("clip_a", FRAMES[:3])]
+        self.assertIn("clips_out_of_order", kinds(validate_partition(clips, FRAMES)))
+
+    def test_a_clip_owning_nothing_is_reported(self) -> None:
+        clips = [clip("clip_a", FRAMES), clip("clip_empty", [])]
+        self.assertIn("clip_owns_nothing", kinds(validate_partition(clips, FRAMES)))
+
+    def test_a_frame_this_container_does_not_deliver_is_reported(self) -> None:
+        clips = [clip("clip_a", FRAMES), clip("clip_b", ["frame_scene_0009_0001"])]
+        self.assertIn("frame_not_delivered", kinds(validate_partition(clips, FRAMES)))
+
+    def test_nothing_is_repaired(self) -> None:
+        """There is no correct fix for two clips claiming one frame: picking
+        either is choosing what the viewer sees."""
+        clips = [clip("clip_a", FRAMES[:3]), clip("clip_b", FRAMES[2:])]
+        before = [c.frame_ids for c in clips]
+        validate_partition(clips, FRAMES)
+        self.assertEqual([c.frame_ids for c in clips], before)
+
+
+# --------------------------------------------------------------------------- #
+# 3 · Durations — checked, never computed
+# --------------------------------------------------------------------------- #
+
+class TestDurations(unittest.TestCase):
+
+    def plan(self, **kw):
+        return validate_plan([clip("clip_a", FRAMES, **kw)], FRAMES)
+
+    def test_the_primary_window_is_two_to_ten(self) -> None:
+        self.assertEqual((PRIMARY_MIN_SECONDS, PRIMARY_MAX_SECONDS), (2, 10))
+        for seconds in (2, 6, 10):
+            with self.subTest(seconds=seconds):
+                self.assertNotIn("duration_out_of_range", kinds(self.plan(duration=seconds)))
+        for seconds in (1, 0, 11):
+            with self.subTest(seconds=seconds):
+                self.assertIn("duration_out_of_range", kinds(self.plan(duration=seconds)))
+
+    def test_the_extension_window_is_two_to_fifteen(self) -> None:
+        self.assertEqual((EXTENSION_MIN_SECONDS, EXTENSION_MAX_SECONDS), (2, 15))
+        for seconds in (2, 15):
+            with self.subTest(seconds=seconds):
+                found = self.plan(extension=ClipExtension(required=True, duration_s=seconds))
+                self.assertNotIn("duration_out_of_range", kinds(found))
+        for seconds in (1, 16):
+            with self.subTest(seconds=seconds):
+                found = self.plan(extension=ClipExtension(required=True, duration_s=seconds))
+                self.assertIn("duration_out_of_range", kinds(found))
+
+    def test_a_fractional_duration_is_refused(self) -> None:
+        """Provider windows are whole seconds."""
+        self.assertIn("duration_not_integer", kinds(self.plan(duration=7.5)))
+
+    def test_a_boolean_is_refused_explicitly(self) -> None:
+        """`True` is an `int` in Python and would otherwise pass as a 1s clip."""
+        self.assertIn("duration_not_integer", kinds(self.plan(duration=True)))
+
+    def test_the_ceiling_is_not_a_target(self) -> None:
+        """A primary need not reach ten before an extension is used."""
+        found = self.plan(duration=3, extension=ClipExtension(required=True, duration_s=12))
+        self.assertNotIn("duration_out_of_range", kinds(found))
+
+
+# --------------------------------------------------------------------------- #
+# 4 · One timeline per provider invocation
+# --------------------------------------------------------------------------- #
+
+class TestTimeline(unittest.TestCase):
+
+    def test_a_moment_past_the_declared_duration_is_reported(self) -> None:
+        """Invisible until a provider truncates: the prompt reads complete and
+        the generation stops mid-line."""
+        one = clip("clip_a", FRAMES, duration=7, timeline=(
+            TimelineEntry("action", 0.0, 8.5, frame_ids=(FRAMES[0],)),
+        ))
+        self.assertIn("timeline_outside_duration", kinds(validate_plan([one], FRAMES)))
+
+    def test_the_extension_has_its_own_local_clock(self) -> None:
+        """A separate invocation, not the back half of one long one — so an
+        extension entry at t=0 is correct rather than an overlap."""
+        one = clip("clip_a", FRAMES, duration=7, extension=ClipExtension(
+            required=False, duration_s=6,
+            timeline=(TimelineEntry("action", 0.0, 5.0, frame_ids=(FRAMES[0],)),),
+        ))
+        self.assertNotIn("timeline_outside_duration", kinds(validate_plan([one], FRAMES)))
+
+    def test_all_eight_frame_relationships_survive(self) -> None:
+        """The distinctions between holding an anchor, travelling toward one,
+        arriving at one and cutting are what a clip timeline exists to express."""
+        for kind in ("frame_hold", "frame_transition", "frame_reached", "cut",
+                     "action", "dialogue", "reaction", "camera_motion"):
+            with self.subTest(kind=kind):
+                self.assertIn(kind, TIMELINE_KINDS)
+
+    def test_an_unknown_kind_is_reported(self) -> None:
+        one = clip("clip_a", FRAMES, timeline=(TimelineEntry("vibes", 0.0, 1.0),))
+        self.assertIn("timeline_kind_unknown", kinds(validate_plan([one], FRAMES)))
+
+    def test_a_moment_tagging_a_frame_another_clip_owns_is_reported(self) -> None:
+        clips = [
+            clip("clip_a", FRAMES[:2], timeline=(
+                TimelineEntry("frame_hold", 0.0, 2.0, frame_ids=(FRAMES[4],)),
+            )),
+            clip("clip_b", FRAMES[2:]),
+        ]
+        self.assertIn("timeline_frame_not_owned", kinds(validate_plan(clips, FRAMES)))
+
+    def test_a_backwards_moment_is_reported(self) -> None:
+        one = clip("clip_a", FRAMES, timeline=(TimelineEntry("action", 4.0, 1.0),))
+        self.assertIn("timeline_runs_backwards", kinds(validate_plan([one], FRAMES)))
+
+
+# --------------------------------------------------------------------------- #
+# 5 · The tail an extension continues from
+# --------------------------------------------------------------------------- #
+
+class TestTailVisibility(unittest.TestCase):
+
+    def test_the_window_is_three_seconds(self) -> None:
+        self.assertEqual(TAIL_VISIBILITY_WINDOW_S, 3)
+
+    def test_required_cast_must_be_established_in_the_tail(self) -> None:
+        """A continuation is grounded on the tail frame; a body that is not in it
+        is a body the provider has to invent."""
+        one = clip("clip_a", FRAMES, tail_visible_cast=("cast_lyra",),
+                   extension=ClipExtension(
+                       required=True, duration_s=8,
+                       required_visible_cast=("cast_lyra", "cast_lyron")))
+        found = validate_plan([one], FRAMES)
+        self.assertIn("extension_cast_not_in_tail", kinds(found))
+        self.assertIn("cast_lyron", " ".join(f.detail for f in found))
+
+    def test_a_satisfied_requirement_reports_nothing(self) -> None:
+        one = clip("clip_a", FRAMES, tail_visible_cast=("cast_lyra", "cast_lyron"),
+                   extension=ClipExtension(
+                       required=True, duration_s=8,
+                       required_visible_cast=("cast_lyra", "cast_lyron")))
+        self.assertEqual(validate_plan([one], FRAMES), [])
+
+    def test_the_runtime_does_not_stage_the_tail(self) -> None:
+        """It checks a subset and nothing more. Deciding who the camera can see
+        at second seven is staging, and a missing body is a planning finding whose
+        fix — a different boundary, or different staging — is the agent's."""
+        one = clip("clip_a", FRAMES, tail_visible_cast=(),
+                   extension=ClipExtension(required=True, duration_s=8,
+                                           required_visible_cast=("cast_lyra",)))
+        validate_plan([one], FRAMES)
+        self.assertEqual(one.tail_visible_cast, ())
+
+    def test_an_unrequired_extension_is_not_held_to_it(self) -> None:
+        one = clip("clip_a", FRAMES, extension=ClipExtension(required=False, duration_s=5))
+        self.assertNotIn("extension_cast_not_in_tail", kinds(validate_plan([one], FRAMES)))
+
+
+# --------------------------------------------------------------------------- #
+# 6 · Authored dialogue survives whole
+# --------------------------------------------------------------------------- #
+
+class TestDialogue(unittest.TestCase):
+
+    AUTHORED = {"dlg_0042": "Get off my dock.", "dlg_0043": "It was never yours."}
+
+    def spoken(self, *entries) -> list:
+        return validate_plan(
+            [clip("clip_a", FRAMES, timeline=tuple(entries))],
+            FRAMES, authored_dialogue=self.AUTHORED,
+        )
+
+    def line(self, cid: str, text: str | None = None, start: float = 0.0) -> TimelineEntry:
+        return TimelineEntry("dialogue", start, start + 2.0, dialogue_id=cid,
+                             text=self.AUTHORED[cid] if text is None else text)
+
+    def test_every_authored_line_placed_once_reports_nothing(self) -> None:
+        self.assertEqual(self.spoken(self.line("dlg_0042"), self.line("dlg_0043", start=2.0)), [])
+
+    def test_a_dropped_line_is_reported(self) -> None:
+        """A word the piece spends time on and never says."""
+        self.assertIn("dialogue_dropped", kinds(self.spoken(self.line("dlg_0042"))))
+
+    def test_a_line_placed_twice_is_reported(self) -> None:
+        found = self.spoken(self.line("dlg_0042"), self.line("dlg_0042", start=2.0),
+                            self.line("dlg_0043", start=4.0))
+        self.assertIn("dialogue_placed_twice", kinds(found))
+
+    def test_rewritten_text_is_reported(self) -> None:
+        """The failure nothing downstream can see: it still reads fluently, still
+        has a speaker and a timestamp, and is no longer what the source said."""
+        found = self.spoken(self.line("dlg_0042", "Get off of my dock!"),
+                            self.line("dlg_0043", start=2.0))
+        self.assertIn("dialogue_text_changed", kinds(found))
+
+    def test_a_line_nothing_declares_is_reported(self) -> None:
+        entry = TimelineEntry("dialogue", 0.0, 2.0, dialogue_id="dlg_9999", text="?")
+        self.assertIn("dialogue_not_authored", kinds(self.spoken(entry)))
+
+    def test_a_line_may_be_spoken_in_an_extension(self) -> None:
+        one = clip("clip_a", FRAMES, timeline=(self.line("dlg_0042"),),
+                   extension=ClipExtension(
+                       required=False, duration_s=5,
+                       timeline=(self.line("dlg_0043"),)))
+        self.assertEqual(
+            validate_plan([one], FRAMES, authored_dialogue=self.AUTHORED), [])
+
+    def test_the_check_is_opt_in(self) -> None:
+        """Without the authored map there is nothing to measure completeness
+        against, and inventing a denominator would be worse than not checking."""
+        self.assertNotIn(
+            "dialogue_dropped",
+            kinds(validate_plan([clip("clip_a", FRAMES)], FRAMES)),
+        )
+
+
+# --------------------------------------------------------------------------- #
+# 7 · Serialization
+# --------------------------------------------------------------------------- #
+
+class TestSerialization(unittest.TestCase):
+
+    def test_two_runs_of_one_plan_serialize_identically(self) -> None:
+        clips = [clip("clip_a", FRAMES[:2]), clip("clip_b", FRAMES[2:])]
+        self.assertEqual(clip_plan_field(clips), clip_plan_field(clips))
+
+    def test_the_sequence_is_global_and_starts_at_one(self) -> None:
+        clips = [clip("clip_a", FRAMES[:2]), clip("clip_b", FRAMES[2:])]
+        self.assertEqual([c["sequence"] for c in clip_plan_field(clips)["clips"]], [1, 2])
+
+    def test_canonical_relations_are_retained_beside_the_sequence(self) -> None:
+        one = clip("clip_a", FRAMES[:2], represented_chr=("chr_0031",))
+        stored = clip_plan_field([one])["clips"][0]
+        self.assertEqual(stored["clip_id"], "clip_a")
+        self.assertEqual(stored["container_id"], "scene_0003")
+        self.assertEqual(stored["frame_ids"], FRAMES[:2])
+        self.assertEqual(stored["represented_chr"], ["chr_0031"])
+
+    def test_a_clip_with_no_extension_says_so_rather_than_omitting_it(self) -> None:
+        self.assertIsNone(clip_plan_field([clip("clip_a", FRAMES)])["clips"][0]["extension"])
+
+
+if __name__ == "__main__":  # pragma: no cover
+    unittest.main()
