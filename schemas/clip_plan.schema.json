@@ -1,0 +1,118 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "storyatom.clip_plan.v1",
+  "title": "Clip plan",
+  "description": "One entry per authored clip. A clip is one continuous moving-image generation and may own several consecutive authored frames; a new frame does not mean a new clip. Durations are whole seconds and the primary and extension are stored separately, because they are two provider invocations with two windows — a total is derived and never authoritative.",
+  "type": "object",
+  "required": [
+    "format",
+    "clip_count",
+    "clips"
+  ],
+  "properties": {
+    "format": {
+      "const": "storyatom.clip_plan.v1"
+    },
+    "max_primary_s": {
+      "const": 10
+    },
+    "max_extension_s": {
+      "const": 15
+    },
+    "clip_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "clips": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "sequence",
+          "clip_id",
+          "frame_ids",
+          "duration_s"
+        ],
+        "properties": {
+          "sequence": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "clip_id": {
+            "type": "string"
+          },
+          "container_id": {
+            "type": "string"
+          },
+          "frame_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            },
+            "description": "Consecutive and delivery-order preserving. Every authored frame belongs to exactly one primary clip."
+          },
+          "represented_chr": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "duration_s": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 10,
+            "description": "Ceiling, not target. Authored, never derived."
+          },
+          "total_duration_s": {
+            "type": "integer",
+            "description": "Derived on read. Never authoritative."
+          },
+          "tail_visible_cast": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "extension": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "required",
+                  "duration_s"
+                ],
+                "properties": {
+                  "required": {
+                    "type": "boolean"
+                  },
+                  "duration_s": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 15
+                  },
+                  "source": {
+                    "const": "primary_tail"
+                  },
+                  "tail_visibility_window_s": {
+                    "const": 3
+                  },
+                  "required_visible_cast": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Must be a subset of tail_visible_cast: a body not established in the final three seconds is one the provider must invent."
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

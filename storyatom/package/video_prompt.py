@@ -39,14 +39,11 @@ from storyatom.store.db import Node, Store
 __all__ = [
     "MAX_GROUP_SECONDS",
     "attach_container_clip_prompts",
+    "clip_for_frame",
     "build_container_clips",
     "render_clip_prompts",
     "SECONDS_PER_FRAME",
     "VIDEO_PROMPT_FIELD",
-    "attach_container_video_prompts",
-    "build_container_video_prompt_plans",
-    "build_container_video_prompt",
-    "build_frame_video_prompt_plan",
     "frames_for_container",
     "group_continuous_segments",
     "write_video_prompt",
@@ -194,35 +191,6 @@ class DialogueCue:
     end: float
     text: str
 
-
-@dataclass(frozen=True)
-class FrameVideoPromptPlan:
-    """Primary + continuation prompts for exactly one picture."""
-
-    container_id: str
-    frame_id: str
-    total_duration_s: float
-    clip_durations: tuple[float, ...]
-    primary_prompt: str
-    extension_prompts: tuple[str, ...]
-
-    def as_field(self) -> dict[str, Any]:
-        return {
-            "format": "storyatom.video_prompt_plan.v2",
-            "container_id": self.container_id,
-            "frame_id": self.frame_id,
-            "max_clip_s": _MAX_PRIMARY_CLIP_SECONDS,
-            "total_duration_s": self.total_duration_s,
-            "clip_count": len(self.clip_durations),
-            "clips": [
-                {
-                    "index": index,
-                    "duration_s": duration,
-                    "source": "initial_frame" if index == 1 else "previous_clip_tail",
-                }
-                for index, duration in enumerate(self.clip_durations, start=1)
-            ],
-        }
 
 
 def group_continuous_segments(
@@ -426,16 +394,6 @@ def _dialogue_timeline(
             cursor += _DIALOGUE_TURN_PAUSE_SECONDS
     return cues, max(float(default_seconds or SECONDS_PER_FRAME), float(math.ceil(cursor)))
 
-
-def _clip_durations(total_seconds: float) -> tuple[float, ...]:
-    """Split a frame's required time into ordered provider-safe clips."""
-    remaining = max(1.0, float(total_seconds))
-    durations: list[float] = []
-    while remaining > 1e-9:
-        duration = min(_MAX_PRIMARY_CLIP_SECONDS, remaining)
-        durations.append(round(duration, 2))
-        remaining = max(0.0, remaining - duration)
-    return tuple(durations)
 
 
 def _dialogue_cues_for_clip(
@@ -642,341 +600,7 @@ def _render_clip_prompt(
     return "\n".join(lines).strip() + "\n"
 
 
-def build_container_video_prompt_plans(
-    store: Store,
-    container_id: str,
-    *,
-    seconds_per_frame: float = SECONDS_PER_FRAME,
-) -> dict[str, FrameVideoPromptPlan]:
-    """Author a distinct clip-local plan for every picture in one container."""
-    base = getattr(store, "base", store)
-    frames = frames_for_container(store, container_id)
-    beats = _collect_beats(store, frames, seconds_per_frame=seconds_per_frame)
-    container = base.node(container_id)
-    plans: dict[str, FrameVideoPromptPlan] = {}
-    for beat in beats:
-        cues, total_duration = _dialogue_timeline(
-            beat.video,
-            beat.sound_leaf,
-            default_seconds=seconds_per_frame,
-        )
-        durations = _clip_durations(total_duration)
-        prompts = tuple(
-            _render_clip_prompt(
-                beat=beat,
-                beats=beats,
-                container_id=container_id,
-                container=container,
-                clip_index=index,
-                clip_durations=durations,
-                cues=cues,
-            )
-            for index in range(1, len(durations) + 1)
-        )
-        plans[beat.frame.cid] = FrameVideoPromptPlan(
-            container_id=container_id,
-            frame_id=beat.frame.cid,
-            total_duration_s=round(sum(durations), 2),
-            clip_durations=durations,
-            primary_prompt=prompts[0],
-            extension_prompts=prompts[1:],
-        )
-    return plans
 
-
-def build_frame_video_prompt_plan(
-    store: Store,
-    container_id: str,
-    frame_id: str,
-    *,
-    seconds_per_frame: float = SECONDS_PER_FRAME,
-) -> FrameVideoPromptPlan | None:
-    """Return one picture's primary/extension contract."""
-    return build_container_video_prompt_plans(
-        store,
-        container_id,
-        seconds_per_frame=seconds_per_frame,
-    ).get(frame_id)
-
-
-def _build_scene_video_prompt_audit(
-    store: Store,
-    container_id: str,
-    *,
-    seconds_per_frame: float = SECONDS_PER_FRAME,
-    max_group_seconds: float = MAX_GROUP_SECONDS,
-) -> str:
-    """Timestamped multi-shot video prompt with continuous ≤10s groups.
-
-    Machine-readable::
-
-        video_prompt container=scene_0003 frames=12 duration_s=24.00
-          clip_s=2.00 max_group_s=10.00 groups=3
-
-        group=1 continuous=true t=0.00-6.00s duration_s=6.00 frames=3
-        frames=frame_a,frame_b,frame_c delivery=1-3
-        dlg=dlg_1,dlg_2
-        location=loc_…
-        continuous_ok=true
-
-          t=0.00-2.00s clip_s=2.00 frame=frame_a delivery=1 dlg=dlg_1
-          …
-          t=2.00-4.00s …
-    """
-    base = getattr(store, "base", store)
-    frames = frames_for_container(store, container_id)
-    if not frames:
-        return (
-            f"video_prompt container={container_id} frames=0 duration_s=0.00\n"
-            f"(no pictures under this container)\n"
-        )
-
-    container = base.node(container_id)
-    title = ""
-    if container is not None:
-        title = str((container.fields or {}).get("title") or "")
-
-    beats = _collect_beats(store, frames, seconds_per_frame=seconds_per_frame)
-    groups = group_continuous_segments(beats, max_group_seconds=max_group_seconds)
-
-    n = len(frames)
-    clip_s = float(seconds_per_frame)
-    duration_s = sum(beat.clip_s for beat in beats)
-    header = [
-        f"video_prompt container={container_id}"
-        + (f" title={_slug(title)}" if title else "")
-        + f" frames={n} duration_s={duration_s:.2f}"
-        + f" clip_s={clip_s:.2f} max_group_s={max_group_seconds:.2f}"
-        + f" groups={len(groups)}",
-        "# t=START-ENDs clip_s=DUR frame=ID delivery=N dlg=dlg_…",
-        "# group= continuous **camera shots** ≤ max_group_s (same shot|angle|view)",
-        "# continuous ≠ same location alone — shot change = cut; multi-event keeps sub-stamps",
-        "# transition open|hold|cut|move · continuous_ok = same continuous camera take",
-        "# inputs: container frames · mov_ (action/performance/phases) · atmosphere · sound_",
-        "",
-    ]
-
-    body: list[str] = []
-    for group in groups:
-        g_dlg: list[str] = []
-        for b in group.beats:
-            for d in b.dlg_ids:
-                if d not in g_dlg:
-                    g_dlg.append(d)
-        deliveries = [b.order for b in group.beats]
-        deliv_span = (
-            f"{deliveries[0]}-{deliveries[-1]}"
-            if len(deliveries) > 1
-            else str(deliveries[0])
-        )
-        loc = group.beats[-1].loc or "—"
-        cond = group.beats[-1].cond or "—"
-        continuous = "true" if group.continuous else "false"
-
-        body.append(
-            f"group={group.group_id} continuous={continuous} "
-            f"t={group.t0:.2f}-{group.t1:.2f}s duration_s={group.duration_s:.2f} "
-            f"frames={len(group.beats)}"
-        )
-        body.append(
-            f"frames={','.join(group.frame_ids)} delivery={deliv_span}"
-        )
-        body.append(f"dlg={','.join(g_dlg) if g_dlg else '—'}")
-        body.append(f"location={loc}")
-        body.append(f"condition={cond}")
-        # Camera identity for the group (first beat's setup)
-        cam0 = group.beats[0].camera_key or "—"
-        body.append(f"camera_shot={cam0}")
-        body.append(f"continuous_ok={continuous}")
-        body.append(f"enter_transition={group.beats[0].transition}")
-        body.append("")
-
-        prev_loc = "—"
-        prev_cond = "—"
-        for beat in group.beats:
-            if beat.index == 0 or beat is group.beats[0]:
-                loc_from, cond_from = (
-                    ("—", "—")
-                    if beat.transition == "open"
-                    else (prev_loc, prev_cond)
-                )
-            else:
-                loc_from, cond_from = prev_loc, prev_cond
-
-            dlg_token = ",".join(beat.dlg_ids) if beat.dlg_ids else "—"
-            body.append(
-                f"  t={beat.t0:.2f}-{beat.t1:.2f}s clip_s={beat.clip_s:.2f} "
-                f"frame={beat.frame.cid} delivery={beat.order} dlg={dlg_token}"
-            )
-            body.append(
-                f"  continuous_with_prev={'true' if beat.continuous_with_prev else 'false'}"
-            )
-            body.append(f"  camera_shot={beat.camera_key or '—'}")
-            body.append(
-                f"  location_from={loc_from or '—'} location_to={beat.loc or '—'}"
-            )
-            body.append(
-                f"  condition_from={cond_from or '—'} condition_to={beat.cond or '—'}"
-            )
-            body.append(f"  transition={beat.transition}")
-
-            video = beat.video
-            sound_leaf = beat.sound_leaf
-            image = beat.image
-            if video.get("evt_id"):
-                body.append(f"  evt_id={video['evt_id']}")
-            if video.get("event"):
-                body.append(f"  event={_one_line(video['event'])}")
-
-            # Motion sample + full movement_action_agent (mov_) output
-            if video.get("motion"):
-                body.append(f"  motion={_one_line(video['motion'])}")
-            movements = video.get("movements") or []
-            if isinstance(movements, list) and movements:
-                body.append("  movements")
-                for mov in movements:
-                    if not isinstance(mov, dict):
-                        body.append(f"    {_one_line(mov)}")
-                        continue
-                    body.extend(_format_mov_lines(mov, indent="    "))
-
-            if video.get("composition"):
-                body.append("  composition")
-                body.append(f"  {video['composition']}")
-            if video.get("focus"):
-                body.append(f"  focus={_one_line(video['focus'])}")
-            if video.get("staging"):
-                body.append("  position / staging")
-                body.append(f"  {video['staging']}")
-            cam = video.get("camera") if isinstance(video.get("camera"), dict) else {}
-            if cam:
-                bits = " ".join(
-                    f"{k}={cam[k]}" for k in ("shot", "angle", "view") if cam.get(k)
-                )
-                if bits:
-                    body.append(f"  camera {bits}")
-            if video.get("place"):
-                body.append(f"  place={_one_line(video['place'])}")
-
-            # Atmosphere (atmosphere_agent → light / weather on picture / image leaf)
-            light = video.get("light") or image.get("light") or ""
-            weather = video.get("weather") or image.get("weather") or ""
-            if light or weather:
-                body.append("  atmosphere")
-                if light:
-                    body.append(f"    light={_one_line(light)}")
-                if weather:
-                    body.append(f"    weather={_one_line(weather)}")
-
-            # Full sound_ node details
-            sound = video.get("sound") if isinstance(video.get("sound"), dict) else {}
-            if not sound:
-                sound = {
-                    "ambience": sound_leaf.get("ambience") or "",
-                    "perspective": sound_leaf.get("perspective") or "",
-                    "effects": sound_leaf.get("effects") or [],
-                    "silence": sound_leaf.get("silence") or "",
-                    "voice_treatment": sound_leaf.get("voice_treatment") or "",
-                    "speakers": sound_leaf.get("speakers") or [],
-                    "dialogue_ids": sound_leaf.get("dialogue_ids") or [],
-                }
-            else:
-                # Merge missing keys from sound leaf
-                for key in (
-                    "ambience",
-                    "perspective",
-                    "effects",
-                    "silence",
-                    "voice_treatment",
-                    "speakers",
-                    "dialogue_ids",
-                ):
-                    if not sound.get(key) and sound_leaf.get(key):
-                        sound[key] = sound_leaf[key]
-            if any(
-                sound.get(k)
-                for k in (
-                    "ambience",
-                    "perspective",
-                    "effects",
-                    "silence",
-                    "voice_treatment",
-                    "speakers",
-                )
-            ):
-                body.append("  sound")
-                if sound.get("ambience"):
-                    body.append(f"    ambience={_one_line(sound['ambience'])}")
-                if sound.get("perspective"):
-                    body.append(f"    perspective={_one_line(sound['perspective'])}")
-                for fx in sound.get("effects") or []:
-                    body.append(f"    effect={_one_line(fx)}")
-                if sound.get("silence"):
-                    body.append(f"    silence={_one_line(sound['silence'])}")
-                if sound.get("voice_treatment"):
-                    body.append(
-                        f"    voice_treatment={_one_line(sound['voice_treatment'])}"
-                    )
-                for sp in sound.get("speakers") or []:
-                    if not isinstance(sp, dict):
-                        continue
-                    name = sp.get("name") or sp.get("cast_id") or ""
-                    voice = sp.get("voice") if isinstance(sp.get("voice"), dict) else {}
-                    voice_bits = ", ".join(
-                        f"{k}={v}" for k, v in voice.items() if v
-                    )
-                    head = name
-                    if voice_bits:
-                        head = f"{name} ({voice_bits})" if name else voice_bits
-                    if head:
-                        body.append(f"    speaker={_one_line(head)}")
-
-            if beat.dlg_ids:
-                body.append(f"  dlg_ids={','.join(beat.dlg_ids)}")
-            dialogue = video.get("dialogue") or sound_leaf.get("dialogue") or []
-            if dialogue:
-                body.append("  dialogue")
-                for line in dialogue:
-                    body.append(f"    {_one_line(line)}")
-            else:
-                body.append("  dialogue=(none)")
-
-            cast = video.get("cast") or beat.image.get("cast") or []
-            if cast:
-                body.append("  cast=" + "; ".join(str(c) for c in cast))
-            edges = video.get("edges") or []
-            if edges:
-                body.append("  edges")
-                for edge in edges:
-                    body.append(f"    {_one_line(edge)}")
-            body.append("")
-            prev_loc, prev_cond = beat.loc or "—", beat.cond or "—"
-
-        body.append("")  # blank between groups
-
-    return "\n".join(header + body).strip() + "\n"
-
-
-def build_container_video_prompt(
-    store: Store,
-    container_id: str,
-    *,
-    seconds_per_frame: float = SECONDS_PER_FRAME,
-    max_group_seconds: float = MAX_GROUP_SECONDS,
-) -> str:
-    """Compatibility API returning the container's distinct primary prompts.
-
-    Active package/runtime code consumes :func:`build_container_video_prompt_plans`.
-    This text bundle deliberately contains no scene-total timing contract and is
-    never written onto a ``video_`` leaf.
-    """
-    del max_group_seconds
-    plans = build_container_video_prompt_plans(
-        store,
-        container_id,
-        seconds_per_frame=seconds_per_frame,
-    )
-    return "\n\n".join(plan.primary_prompt.strip() for plan in plans.values()).strip() + "\n"
 
 
 def write_video_prompt(
@@ -1015,72 +639,6 @@ def write_video_prompt(
     )
     return video_cid
 
-
-def attach_container_video_prompts(
-    store: Store,
-    *,
-    run: str = "package",
-    author: str = PACKAGE_AGENT,
-    seconds_per_frame: float = SECONDS_PER_FRAME,
-    max_group_seconds: float = MAX_GROUP_SECONDS,
-    containers: list[str] | None = None,
-) -> dict[str, Any]:
-    """Mechanical wave-9 baseline: one clip-local plan per ``video_`` leaf."""
-    base = getattr(store, "base", store)
-    if containers is None:
-        containers = []
-        for prefix in ("scene_", "page_", "cut_"):
-            containers.extend(n.cid for n in base.nodes(prefix=prefix))
-        containers = sorted(set(containers))
-
-    written = 0
-    by_container: dict[str, Any] = {}
-    for cid in containers:
-        plans = build_container_video_prompt_plans(
-            store,
-            cid,
-            seconds_per_frame=seconds_per_frame,
-        )
-        frames = frames_for_container(store, cid)
-        targets: list[str] = []
-        for frame in frames:
-            frame_plan = plans.get(frame.cid)
-            if frame_plan is None:
-                continue
-            out = write_video_prompt(
-                store,
-                frame.cid,
-                frame_plan.primary_prompt,
-                extension_prompts=frame_plan.extension_prompts,
-                prompt_plan=frame_plan.as_field(),
-                run=run,
-                author=author,
-            )
-            if out:
-                written += 1
-                targets.append(out)
-        by_container[cid] = {
-            "frames": len(frames),
-            "video_nodes": targets,
-            "by_frame": {
-                frame_id: {
-                    "prompt_chars": len(frame_plan.primary_prompt),
-                    "total_duration_s": frame_plan.total_duration_s,
-                    "clip_durations": list(frame_plan.clip_durations),
-                    "primary_prompt": frame_plan.primary_prompt,
-                    "extension_prompts": list(frame_plan.extension_prompts),
-                }
-                for frame_id, frame_plan in plans.items()
-            },
-        }
-
-    return {
-        "format": "storyatom.video_prompt.v2",
-        "containers": len(by_container),
-        "video_nodes_written": written,
-        "max_clip_s": min(float(max_group_seconds), _MAX_PRIMARY_CLIP_SECONDS),
-        "by_container": by_container,
-    }
 
 
 # --------------------------------------------------------------------------- #
@@ -1143,17 +701,32 @@ def _dialogue_lines(
     return lines
 
 
+def _unclamped_seconds_for_dialogue(*args: Any, **kw: Any) -> float:
+    """What the material actually asks for, before any provider ceiling.
+
+    `_clip_seconds_for_dialogue` clamps to the primary limit, which is right for
+    a per-picture prompt and wrong for deciding whether an extension is owed:
+    clamped, the overflow is always zero and a sixty-word line is silently
+    truncated to ten seconds. The clip scaffold needs the number before the
+    clamp so the remainder can become a continuation from the tail.
+    """
+    kw = dict(kw)
+    kw["_unclamped"] = True
+    return _clip_seconds_for_dialogue(*args, **kw)
+
+
 def _clip_seconds_for_dialogue(
     video: dict[str, Any],
     sound_leaf: dict[str, Any],
     *,
     default_seconds: float,
+    _unclamped: bool = False,
 ) -> float:
     """Return a dialogue-safe authored duration for one primary clip."""
     minimum = max(1.0, float(default_seconds or SECONDS_PER_FRAME))
     lines = _dialogue_lines(video, sound_leaf)
     if not lines:
-        return min(_MAX_PRIMARY_CLIP_SECONDS, minimum)
+        return minimum if _unclamped else min(_MAX_PRIMARY_CLIP_SECONDS, minimum)
 
     combined = " ".join(lines)
     units = max(len(_DIALOGUE_TOKEN_RE.findall(combined)), 1)
@@ -1173,7 +746,7 @@ def _clip_seconds_for_dialogue(
         + lead_in
     )
     requested = max(minimum, float(math.ceil(speech_seconds + pause_seconds)))
-    return min(_MAX_PRIMARY_CLIP_SECONDS, requested)
+    return requested if _unclamped else min(_MAX_PRIMARY_CLIP_SECONDS, requested)
 
 
 def _location_token(
@@ -1324,7 +897,16 @@ def build_container_clips(
 
     clips: list[Clip] = []
     for group in group_continuous_segments(beats, max_group_seconds=MAX_GROUP_SECONDS):
-        wanted = sum(beat.clip_s for beat in group.beats)
+        # Unclamped, deliberately. `beat.clip_s` is already capped at the
+        # primary ceiling — right for a per-picture prompt, wrong here: clamped,
+        # the overflow is always zero and a sixty-word line is silently
+        # truncated to ten seconds instead of earning the extension it needs.
+        wanted = sum(
+            _unclamped_seconds_for_dialogue(
+                beat.video, beat.sound_leaf, default_seconds=seconds_per_frame
+            )
+            for beat in group.beats
+        )
         primary = _whole_seconds(wanted, PRIMARY_MIN_SECONDS, PRIMARY_MAX_SECONDS)
         overflow = wanted - primary
 
@@ -1515,6 +1097,20 @@ def attach_container_clip_prompts(
                     written.append(marked)
 
     return {"written": written, "findings": findings}
+
+
+def clip_for_frame(store: Store, container_id: str, frame_id: str) -> Clip | None:
+    """The clip that generates this picture, or None if nothing owns it.
+
+    The question a per-frame reader actually has, asked the right way round. It
+    used to be *what is this frame's plan*, which presumed one generation per
+    picture; the honest form is *which generation covers it*, and the answer may
+    be shared with the frames either side.
+    """
+    for clip in build_container_clips(store, container_id):
+        if frame_id in clip.frame_ids:
+            return clip
+    return None
 
 
 def _mark_covered(

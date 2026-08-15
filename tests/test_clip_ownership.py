@@ -464,6 +464,71 @@ class TestScaffoldAndIntakes(unittest.TestCase):
             with self.subTest(field=field):
                 self.assertIn(field, person)
 
+    def test_the_stored_plan_validates_against_its_schema(self) -> None:
+        import json
+        from pathlib import Path
+
+        import jsonschema
+
+        root = Path(__file__).resolve().parents[1]
+        schema = json.loads(
+            (root / "schemas" / "clip_plan.schema.json").read_text(encoding="utf-8")
+        )
+        plan = clip_plan_field([
+            clip("clip_a", FRAMES[:2], duration=8, tail_visible_cast=("cast_lyra",),
+                 extension=ClipExtension(required=True, duration_s=11,
+                                         required_visible_cast=("cast_lyra",))),
+            clip("clip_b", FRAMES[2:]),
+        ])
+        jsonschema.validate(plan, schema)
+
+    def test_the_schema_pins_both_provider_windows(self) -> None:
+        """A schema that allowed a one-second clip would let the old contract
+        back in through the store."""
+        import json
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        schema = json.loads(
+            (root / "schemas" / "clip_plan.schema.json").read_text(encoding="utf-8")
+        )
+        item = schema["properties"]["clips"]["items"]["properties"]
+        primary = item["duration_s"]
+        extension = item["extension"]["oneOf"][1]["properties"]["duration_s"]
+        self.assertEqual((primary["minimum"], primary["maximum"]), (2, 10))
+        self.assertEqual((extension["minimum"], extension["maximum"]), (2, 15))
+
+    def test_the_scaffold_measures_the_material_unclamped(self) -> None:
+        """The bug the ported test caught.
+
+        `beat.clip_s` is already capped at the primary ceiling — right for a
+        per-picture prompt, wrong for deciding whether an extension is owed.
+        Clamped, the overflow is always zero and long dialogue is silently
+        truncated to ten seconds instead of earning its continuation.
+        """
+        from storyatom.package.video_prompt import (
+            _clip_seconds_for_dialogue,
+            _unclamped_seconds_for_dialogue,
+        )
+
+        long_line = {"dialogue": [{"id": "dlg_0001",
+                                   "line": " ".join(f"w{i}" for i in range(90)) + "."}]}
+        clamped = _clip_seconds_for_dialogue(long_line, {}, default_seconds=2.0)
+        raw = _unclamped_seconds_for_dialogue(long_line, {}, default_seconds=2.0)
+        self.assertLessEqual(clamped, PRIMARY_MAX_SECONDS)
+        self.assertGreater(raw, PRIMARY_MAX_SECONDS)
+
+    def test_the_superseded_per_picture_model_is_gone(self) -> None:
+        """Not deprecated — removed. A superseded planner that still imports is
+        one somebody re-adopts, and it was the second answer to *what is one
+        generation*."""
+        import storyatom.package.video_prompt as module
+
+        for name in ("FrameVideoPromptPlan", "build_container_video_prompt_plans",
+                     "build_frame_video_prompt_plan", "attach_container_video_prompts"):
+            with self.subTest(name=name):
+                self.assertFalse(hasattr(module, name))
+
     def test_the_role_prompt_states_the_clip_and_authority_contracts(self) -> None:
         from pathlib import Path
 
