@@ -224,6 +224,13 @@ _TABLE: tuple[Namespace, ...] = (
     Namespace("prop_", NAMED, None, "prop_agent", "2", None),
     Namespace("mode_", OWNED, "prop_", "prop_agent", "2", None),
     Namespace("dlg_", ORDINAL, None, "dialogue_agent", "2.5", SOURCE),
+    # Where everybody is, and what physical continuity connects one position to
+    # the next. Minted BEFORE chrono and that is the whole of the row: macro
+    # whereabouts arriving after the event index is fixed is a reconstruction,
+    # and a reconstruction cannot change the index it is reconstructing against.
+    # Source-ordered, and a global ordinal because choreography_agent's fan-out
+    # is `none` — one call, the whole source, nothing to collide with.
+    Namespace("cho_", ORDINAL, None, "choreography_agent", "2.7", SOURCE),
     Namespace("chr_", ORDINAL, None, "chrono_agent", "3", SOURCE),
     Namespace("lane_", ORDINAL, None, "chrono_agent", "3", SOURCE, padded=False),
     Namespace("rel_", ORDINAL, None, "relation_agent", "3", SOURCE),
@@ -302,7 +309,7 @@ _PREFIXES_BY_LENGTH: tuple[str, ...] = tuple(
 
 
 TAG_VOCABULARY: dict[str, tuple[str, ...]] = {
-    "wave":         ("1", "2", "2.5", "3", "3.2", "3.5", "4", "5", "6", "7", "8", "9"),
+    "wave":         ("1", "2", "2.5", "2.7", "3", "3.2", "3.5", "4", "5", "6", "7", "8", "9"),
     "kind":         ("declare", "extract", "index", "interpret", "compose", "judge", "render", "edit"),
     "scope":        ("full-feature", "feature-length", "short-film", "comic", "trailer"),
     "attested":     ("stated", "implied", "required"),

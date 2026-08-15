@@ -32,6 +32,7 @@ from storyatom.context import (
     SEG_ANCHOR,
     SEG_ASK,
     SEG_CUT,
+    SEG_CHOREOGRAPHY,
     SEG_DIALOGUE,
     SEG_LENSES,
     SEG_MANDATE,
@@ -565,12 +566,20 @@ class TestWaveRegistries(ContextTestCase):
             "1": [],
             "2": [SEG_WAVE1],
             "2.5": [SEG_WAVE1, SEG_WAVE2],
-            "3": [SEG_WAVE1, SEG_WAVE2, SEG_DIALOGUE],
-            "3.5": [SEG_WAVE1, SEG_WAVE2, SEG_DIALOGUE, SEG_LENSES],
-            "4": [SEG_WAVE1, SEG_WAVE2, SEG_DIALOGUE, SEG_LENSES],
-            "5": [SEG_WAVE1, SEG_WAVE2, SEG_DIALOGUE, SEG_LENSES, SEG_CUT],
-            "6": [SEG_WAVE1, SEG_WAVE2, SEG_DIALOGUE, SEG_LENSES, SEG_CUT],
-            "7": [SEG_WAVE1, SEG_WAVE2, SEG_DIALOGUE, SEG_LENSES, SEG_CUT],
+            # 2.7 reads the dialogue it walks the source against, and not its
+            # own registry — the continuity lens does not read continuity.
+            "2.7": [SEG_WAVE1, SEG_WAVE2, SEG_DIALOGUE],
+            # From 3 on, story-space is in the payload. chrono is the first
+            # consumer and the reason the segment exists.
+            "3": [SEG_WAVE1, SEG_WAVE2, SEG_DIALOGUE, SEG_CHOREOGRAPHY],
+            "3.5": [SEG_WAVE1, SEG_WAVE2, SEG_DIALOGUE, SEG_CHOREOGRAPHY, SEG_LENSES],
+            "4": [SEG_WAVE1, SEG_WAVE2, SEG_DIALOGUE, SEG_CHOREOGRAPHY, SEG_LENSES],
+            "5": [SEG_WAVE1, SEG_WAVE2, SEG_DIALOGUE, SEG_CHOREOGRAPHY, SEG_LENSES,
+                  SEG_CUT],
+            "6": [SEG_WAVE1, SEG_WAVE2, SEG_DIALOGUE, SEG_CHOREOGRAPHY, SEG_LENSES,
+                  SEG_CUT],
+            "7": [SEG_WAVE1, SEG_WAVE2, SEG_DIALOGUE, SEG_CHOREOGRAPHY, SEG_LENSES,
+                  SEG_CUT],
         }
         for wave, indices in expected.items():
             with self.subTest(wave=wave):

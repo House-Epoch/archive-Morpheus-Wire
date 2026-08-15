@@ -83,6 +83,7 @@ __all__ = [
     "SEG_ANCHOR",
     "SEG_ASK",
     "SEG_CUT",
+    "SEG_CHOREOGRAPHY",
     "SEG_DIALOGUE",
     "SEG_LENSES",
     "SEG_MANDATE",
@@ -107,6 +108,7 @@ SEG_POLICY = 2.5      # the resolved run policy — identical for every agent
 SEG_WAVE1 = 3.0       # wave-1 registries
 SEG_WAVE2 = 4.0       # wave-2 registries
 SEG_DIALOGUE = 4.5    # the dialogue extract — "4b" in Context Assembly §1
+SEG_CHOREOGRAPHY = 4.75  # story-space continuity — "4c" in Context Assembly §1
 SEG_LENSES = 5.0      # wave-3 registries
 SEG_CUT = 6.0         # the cut so far
 SEG_ROLE = 7.0        # the role prompt — in the USER turn, never the system one
@@ -117,7 +119,8 @@ SEG_ASK = 10.0        # the ask, one line
 
 SEGMENT_ORDER: tuple[float, ...] = (
     SEG_SYSTEM, SEG_SOURCE, SEG_POLICY, SEG_WAVE1, SEG_WAVE2, SEG_DIALOGUE,
-    SEG_LENSES, SEG_CUT, SEG_ROLE, SEG_MANDATE, SEG_SLICE, SEG_ANCHOR, SEG_ASK,
+    SEG_CHOREOGRAPHY, SEG_LENSES, SEG_CUT, SEG_ROLE, SEG_MANDATE, SEG_SLICE,
+    SEG_ANCHOR, SEG_ASK,
 )
 
 # Hashed over 1..8: the fan-out assertion the wave runner makes.

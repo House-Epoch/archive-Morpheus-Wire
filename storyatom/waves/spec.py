@@ -556,6 +556,37 @@ _TABLE: tuple[AgentSpec, ...] = (
           ("dlg_",),
           (SOURCE, "cast_")),
 
+    # ---- Wave 2.7 · story-space · alone, and before the index ---------------
+    # Where everybody is, and what physical continuity connects one position to
+    # the next. It runs HERE and the position is the whole of the row.
+    #
+    # `movement_action_agent` used to carry this at 3.5, and carrying it there
+    # made it a reconstruction: the event index was already fixed, so a lens
+    # discovering that a conversation continued down a hallway, that somebody
+    # stormed out into somewhere, or that a character turns up two scenes later
+    # in a room nothing walked them to, could record the finding and could not
+    # act on it. `chr_` was minted. What the events ARE had been decided by an
+    # agent that did not know any of it.
+    #
+    # So the ordering is the fix rather than a preference. Choreography answers
+    # *where are they and how did they physically get here* before chrono decides
+    # what happens and where the event boundaries fall, and chrono is
+    # load-bearing on it below. There is no loop to check for: `cho_` is minted
+    # at 2.7 and `chr_` at 3, and a namespace cannot read a wave later than its
+    # own — which is a property of the payload rule, not a promise in a prompt.
+    #
+    # Alone in its wave for the same reason dialogue is alone in 2.5: one call
+    # over the whole source. Continuity is a single walk from the first page to
+    # the last, and a fan-out over anything would hand each call a piece of a
+    # path and ask it not to notice the joins.
+    #
+    # Reads `dlg_` because half of story-space continuity is in the speech —
+    # whether an exchange keeps going while two people are walking is answerable
+    # from the lines and their coordinates and from very little else.
+    _spec("choreography_agent", "2.7", "extract",
+          ("cho_",),
+          (SOURCE, "cast_", "xtr_", "crd_", "loc_", "subloc_", "prop_", "dlg_")),
+
     # ---- Wave 3 · six blind lenses -----------------------------------------
     # chrono is the only scope-sensitive agent in this wave, and the only one in
     # the first half of the pipeline. Scope reaches it as an
@@ -569,9 +600,14 @@ _TABLE: tuple[AgentSpec, ...] = (
     # `lane_seq` monotonicity. An index is the one artifact where a resumption
     # that loses its place is invisible — a truncated index looks exactly like a
     # finished one — so it gets the call that has the whole source in view.
+    # `cho_` is load-bearing and it is the point of the whole split. An index
+    # that cannot see the physical continuity cannot represent a conversation in
+    # motion, an exit with a destination, a traversal, or the bridge a story
+    # needs when the prose elides one — it indexes two people talking in a
+    # kitchen and then, with nothing in between, one of them at a sink.
     _spec("chrono_agent", "3", "index",
           ("chr_", "lane_"),
-          (SOURCE, "cast_", "loc_", "prop_", "dlg_", SCOPE),
+          (SOURCE, "cast_", "loc_", "prop_", "dlg_", "cho_", SCOPE),
           scope_sensitive=True),
     _spec("relation_agent", "3", "extract",
           ("rel_",),
@@ -638,9 +674,18 @@ _TABLE: tuple[AgentSpec, ...] = (
     # Motion is authored here rather than beside frame_agent because a frame is
     # an instant sampled from a motion. Authoring it early is also what gets the
     # trailer motion at all, since the trailer skips wave 5 entirely.
+    # Narrowed, and stronger for it. Macro whereabouts moved to `cho_` at 2.7,
+    # where it can still change the index; what is left here is the whole of the
+    # event-local layer — how THIS indexed happening is physically performed, by
+    # these bodies, in a place choreography has already established them in.
+    # Reaches, recoils, handoffs, prop and environment interaction, actor-to-actor
+    # contact, the reaction that carries meaning, anticipation → execution →
+    # aftermath. It reads `cho_` so it knows where the bodies already are and
+    # does not re-derive it, and `xtr_`/`crd_` because an event with a crowd in it
+    # is performed by the crowd too.
     _spec("movement_action_agent", "3.5", "compose",
           ("mov_",),
-          ("chr_", "loc_", "cast_", "rel_"),
+          ("chr_", "cho_", "loc_", "subloc_", "cast_", "xtr_", "crd_", "prop_", "rel_"),
           fanout=FANOUT_PER_ENTITY, fanout_over="chr_", scope_sensitive=True),
     # Discoverer: wardrobe bases + condition overlays after chrono (lane-aware
     # applies). Cast supplies body only — no states[] list to honour. Also mints
@@ -869,7 +914,7 @@ PATCH_FIELDS: tuple[str, ...] = tuple(
 # dispatch is not the same thing as a wave that does not exist.
 # Wave 9 dispatches video_prompt_agent (after package has minted video_ leaves).
 WAVE_ORDER: tuple[str, ...] = (
-    "1", "2", "2.5", "3", "3.2", "3.5", "4", "5", "6", "7", "8", "9",
+    "1", "2", "2.5", "2.7", "3", "3.2", "3.5", "4", "5", "6", "7", "8", "9",
 )
 
 # The waves where the medium branches — the waves a per-scope run has to file its

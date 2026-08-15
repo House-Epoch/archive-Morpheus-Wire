@@ -10,6 +10,23 @@ model: grok-4.3
 ---
 # movement_action_agent
 
+> [!important] Narrowed at wave 2.7: where the bodies are is no longer discovered here
+> This lens used to carry two jobs — reconstructing macro whereabouts after the index was fixed, and authoring the physical performance of an indexed event. The first was in the wrong place, and structurally so: at 3.5 `chr_` is already minted, so noticing that an argument continues into a hallway, or that a storm-out has to land somewhere, is noticing it one wave after the only agent that could act on it. The finding was recorded and the events stayed wrong.
+>
+> [[choreography_agent]] is that reading at **wave 2.7**, before the index, and [[chrono_agent]] is load-bearing on it. What is left here is the whole of the event-local layer and it is stronger for being only that:
+>
+> ```text
+> CHOREOGRAPHY  where everyone is and how story-space connects
+> CHRONO        what happens and where event boundaries are
+> MOVEMENT      how each indexed event is physically performed
+> FRAME         which instant/composition is shown
+> VIDEO         how those visual anchors move through time
+> ```
+>
+> The boundary test has one form: *where are they and how did they physically get here* is `cho_`; *how do they physically perform what this `chr_` says happens* is this. Reaches, grabs, releases, impacts, recoils, stops, turns, handoffs, prop and environment interaction, actor-to-actor contact, the reaction that carries meaning, simultaneous versus shared motions, anticipation → execution → aftermath, and the crowd's motion where the event has a crowd in it.
+>
+> The failure that replaces *leaving the gap unfilled* is **re-deriving the journey**: authoring a crossing the continuity walk already holds, from a call that can see two events where the walk saw the whole story. Where the two disagree, this one was guessing.
+
 > **The prompt itself:** [[prompts/movement_action_agent|what this lens is actually sent]] — the role prompt verbatim, its scope overlays, its worked example, and which registries reach it in which segment. This note says why; that one says what.
 
 Wave 3.5. Grouped, parallel with arc and viewer. Authors who does what, where they move, and how. 🏃

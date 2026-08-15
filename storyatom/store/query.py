@@ -75,6 +75,7 @@ __all__ = [
     "states_for_chr",
     "state_applies_overlaps",
     "arc_progression_bounds",
+    "choreography_problems",
     "arcs_missing_progression",
     "states_missing_applies",
 ]
@@ -417,6 +418,47 @@ def states_missing_applies(store: Store) -> list[str]:
         if not chr_ids_in_applies(node.fields or {}):
             missing.append(node.cid)
     return sorted(missing)
+
+
+def choreography_problems(store: Store) -> list[tuple[str, str]]:
+    """`cho_` entries that break the two invariants the split rests on.
+
+    **A `required` bridge carries no extent.** It is the claim that continuity
+    cannot work unless this happened *and the source never mentions it*, so a row
+    range on one is a citation to text that does not say the thing. That is worse
+    than an absent coordinate, because an absent coordinate is legible as absent
+    and a false one is legible as evidence.
+
+    **Nothing in story-space may name a `chr_`.** The index is minted a whole
+    wave later, so a `cho_` citing one is either an id that does not exist yet or
+    a loop — and the ordering is the entire reason this lens was moved. Reported
+    here rather than trusted to the prompt, because the failure it guards against
+    is the one the wave number exists to make impossible.
+
+    Returns `(cid, why)` rows. Reported, never repaired: neither the extent nor
+    the citation can be corrected without deciding what the agent meant.
+    """
+    problems: list[tuple[str, str]] = []
+    for node in store.nodes(prefix="cho_"):
+        fields = node.fields or {}
+        if fields.get("attested") == "required" and fields.get("extent") is not None:
+            problems.append(
+                (node.cid, "a required bridge is at no row and carries an extent")
+            )
+        for _, text in iter_strings(fields):
+            named = {
+                cid for _, _, cid in canon.find_cids(text)
+                if canon.namespace_for(cid) is canon.NAMESPACES["chr_"]
+            }
+            for cid in sorted(named):
+                problems.append((node.cid, f"names {cid}, which is minted a wave later"))
+        if node.body:
+            for cid in sorted({
+                cid for _, _, cid in canon.find_cids(node.body)
+                if canon.namespace_for(cid) is canon.NAMESPACES["chr_"]
+            }):
+                problems.append((node.cid, f"names {cid}, which is minted a wave later"))
+    return problems
 
 
 def arcs_missing_progression(store: Store) -> list[str]:

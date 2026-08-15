@@ -112,9 +112,11 @@ def _declared_namespaces(raw: str) -> tuple[str, ...]:
 
 
 class TableShapeTests(unittest.TestCase):
-    def test_the_roster_is_thirty_two_pipeline_agents(self) -> None:
-        # presence_agent (3.5) + package_agent (8, mechanical) + video_prompt_agent (9).
-        self.assertEqual(len(AGENTS), 32)
+    def test_the_roster_is_thirty_three_pipeline_agents(self) -> None:
+        # presence_agent (3.5) + package_agent (8, mechanical) + video_prompt_agent (9)
+        # + choreography_agent (2.7, story-space before the index).
+        self.assertEqual(len(AGENTS), 33)
+        self.assertIn("choreography_agent", AGENTS)
         self.assertNotIn("state_tracker_agent", AGENTS)
         self.assertIn("presence_agent", AGENTS)
         self.assertIn("package_agent", AGENTS)

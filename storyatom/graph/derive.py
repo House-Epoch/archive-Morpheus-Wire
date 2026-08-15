@@ -275,6 +275,28 @@ POINTERS: tuple[Pointer, ...] = (
     Pointer("beat_", "movements", "cites", ("mov_",)),
     Pointer("scene_", "disclosure", "cites", ("vw_",)),
     Pointer("page_", "disclosure", "cites", ("vw_",)),
+    # ---- story-space, before the index ------------------------------------
+    # `actors` and `co_present` are both presence and both reversed, on the same
+    # reading `cast_present` gets: the entry declares it, and the sentence is
+    # *Lyra appears in this position*, not the position appears in Lyra.
+    Pointer(
+        "cho_", "actors", "appears_in", _CAST, reverse=True,
+        note="who this position is about; xtr_ and crd_ are in story-space too "
+             "and are the first thing a continuity walk drops",
+    ),
+    Pointer("cho_", "co_present", "appears_in", _CAST, reverse=True),
+    # `cites`, the same type `mov_.from` and `mov_.to` already carry for a
+    # place. The vocabulary is closed and this adds nothing to it: a position
+    # naming the room it is in has reproduced something from that room's wrap,
+    # which is what `cites` reads as downstream — move the room and the position
+    # is stale.
+    Pointer("cho_", "place", "cites", _PLACE),
+    Pointer(
+        "cho_", "from", "cites", _PLACE,
+        note="a traversal runs between two places and names both; the pair is "
+             "what lets chrono index an exit with a destination",
+    ),
+    Pointer("cho_", "to", "cites", _PLACE),
     Pointer("scene_", "lanes", "cites", ("lane_",)),
     Pointer("chr_", "lane", "belongs_to", ("lane_",)),
     Pointer("scene_", "narratives", "cites", ("nar_",)),

@@ -442,7 +442,7 @@ class WaveAgentRollupTests(unittest.TestCase):
 
     def test_wave_order_comes_from_the_roster_not_from_the_text(self):
         p = _table()
-        # "2.7" is not a wave. Sorted as text it belongs between 2.5 and 3;
+        # "2.6" is not a wave. Sorted as text it belongs between 2.5 and 3;
         # ordered by the pipeline it is unplaceable and goes last, which is how
         # you can see that the column is not being sorted as strings.
         calls = [
@@ -450,10 +450,10 @@ class WaveAgentRollupTests(unittest.TestCase):
             self._ledger_call("dialogue_agent", "2.5"),
             {"role": "ghost_agent", "provider": "xai", "model": "grok-4.3",
              "usage_raw": {"prompt_tokens": 10, "completion_tokens": 1},
-             "request_meta": {"wave": "2.7"}},
+             "request_meta": {"wave": "2.6"}},
         ]
         order = list(build_usage_report(calls, pricing=p)["by_wave"])
-        self.assertEqual(order, ["2.5", "3", "2.7"])
+        self.assertEqual(order, ["2.5", "3", "2.6"])
         self.assertNotEqual(order, sorted(order))
 
     def test_unknown_wave_sorts_last_and_is_not_dropped(self):

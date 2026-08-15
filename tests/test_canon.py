@@ -77,6 +77,9 @@ SIX = {
     "prop_": (NAMED, "prop_agent", "2"),
     "mode_": (OWNED, "prop_agent", "2"),
     "dlg_": (ORDINAL, "dialogue_agent", "2.5"),
+    # Story-space continuity, minted before the index rather than reconstructed
+    # after it. Source-ordered, and a global ordinal because its fan-out is none.
+    "cho_": (ORDINAL, "choreography_agent", "2.7"),
     "chr_": (ORDINAL, "chrono_agent", "3"),
     "lane_": (ORDINAL, "chrono_agent", "3"),
     "rel_": (ORDINAL, "relation_agent", "3"),
@@ -128,7 +131,7 @@ OWNED_SEQUENCES = {"mov_", "dlgx_", "beat_", "evt_", "panel_", "frame_"}
 # `dlgx_` is authored at 3.2, where containers do not exist yet, so it is ordered
 # by the `chr_` its line attaches to rather than by a delivery order nothing can
 # yet supply — and that `chr_` is now its owner, so the ordering is the id.
-SOURCE_ORDERED = {"dlg_", "chr_", "lane_", "rel_", "mov_", "vw_"}
+SOURCE_ORDERED = {"dlg_", "cho_", "chr_", "lane_", "rel_", "mov_", "vw_"}
 EVENT_ORDERED = {"dlgx_"}
 
 
@@ -788,7 +791,7 @@ class GuidTests(unittest.TestCase):
 class TagVocabularyTests(unittest.TestCase):
     def test_the_closed_vocabulary_is_the_contracts(self) -> None:
         self.assertEqual(TAG_VOCABULARY, {
-            "wave": ("1", "2", "2.5", "3", "3.2", "3.5", "4", "5", "6", "7", "8"),
+            "wave": ("1", "2", "2.5", "2.7", "3", "3.2", "3.5", "4", "5", "6", "7", "8", "9"),
             "kind": ("declare", "extract", "index", "interpret", "compose", "judge", "render", "edit"),
             "scope": ("full-feature", "feature-length", "short-film", "comic", "trailer"),
             "attested": ("stated", "implied", "required"),

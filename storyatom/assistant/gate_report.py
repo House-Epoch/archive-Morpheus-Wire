@@ -70,6 +70,7 @@ from storyatom.store.query import (
     state_applies_overlaps,
     arc_progression_bounds,
     arcs_missing_progression,
+    choreography_problems,
     states_missing_applies,
     unclaimed_dialogue_ids,
     unclaimed_rows,
@@ -89,6 +90,7 @@ __all__ = [
     "REGISTER_CONFLICT",
     "TIMELINE_DISAGREEMENT",
     "ARC_PROGRESSION_BOUNDS",
+    "CHOREOGRAPHY_BROKEN",
     "ARC_PROGRESSION_MISSING",
     "STATE_APPLIES_MISSING",
     "STATE_APPLIES_OVERLAP",
@@ -108,6 +110,7 @@ STATE_APPLIES_MISSING = "state_applies_missing"
 STATE_APPLIES_OVERLAP = "state_applies_overlap"
 ARC_PROGRESSION_MISSING = "arc_progression_missing"
 ARC_PROGRESSION_BOUNDS = "arc_progression_bounds"
+CHOREOGRAPHY_BROKEN = "choreography_broken"
 # The seventh, and the only one that is not a cross-reading of two lenses. It is
 # a fact about the machinery: a namespace the run's freedom tier gated shut has
 # rows in it. Contract §9 names it, and `write_report` performs the same read on
@@ -128,6 +131,7 @@ HUNTS: tuple[str, ...] = (
     STATE_APPLIES_OVERLAP,
     ARC_PROGRESSION_MISSING,
     ARC_PROGRESSION_BOUNDS,
+    CHOREOGRAPHY_BROKEN,
     GATED,
 )
 
@@ -161,6 +165,12 @@ DIRECTIVES: dict[str, str] = {
         "an arc_ with no progression says where the person moved and never who "
         "they were between the turns — every agent composing an event inside a "
         "phase then has a from and a to and no way to know which is true yet"
+    ),
+    CHOREOGRAPHY_BROKEN: (
+        "story-space that cites the index it runs before, or a required bridge "
+        "attested to a row the source never wrote — the first is the loop the "
+        "wave order exists to make impossible, and the second is a false "
+        "citation, which reads as evidence in a way an absent one never does"
     ),
     ARC_PROGRESSION_BOUNDS: (
         "a progression phase whose chr_ range cannot be read covers nothing a "
@@ -314,6 +324,7 @@ def gate_report(store: Store, grid: Grid, *, policy: "RunPolicy") -> GateReport:
     findings.extend(_register(sdk, not_run))
     findings.extend(_state_applies(store, not_run))
     findings.extend(_arc_progression(store))
+    findings.extend(_choreography(store))
     findings.extend(_gated(store, policy, not_run))
 
     order = {kind: index for index, kind in enumerate(HUNTS)}
@@ -563,6 +574,30 @@ def _state_applies(store: Store, not_run: list[str]) -> list[Finding]:
             )
         )
     return findings
+
+
+# --------------------------------------------------------------------------- #
+# 3e · Story-space, and the ordering that makes it an input
+# --------------------------------------------------------------------------- #
+
+def _choreography(store: Store) -> list[Finding]:
+    """cho_ must not cite chr_, and a required bridge must carry no extent."""
+    problems = choreography_problems(store)
+    if not problems:
+        return []
+    detail_bits = [f"{cid}: {why}" for cid, why in problems[:20]]
+    if len(problems) > 20:
+        detail_bits.append(f"… (+{len(problems) - 20} more)")
+    return [
+        Finding(
+            kind=CHOREOGRAPHY_BROKEN,
+            summary=f"{len(problems)} cho_ entr(ies) break the story-space contract",
+            directive=DIRECTIVES[CHOREOGRAPHY_BROKEN],
+            cids=tuple(sorted({cid for cid, _ in problems})),
+            spans=(),
+            detail="; ".join(detail_bits),
+        )
+    ]
 
 
 # --------------------------------------------------------------------------- #

@@ -23,6 +23,7 @@ Every call in the system is assembled in this order. The rule is absolute: **not
 | 3 | wave-1 registries | wave |
 | 4 | wave-2 registries | wave |
 | 4b | `dialogue_extract` *(wave 3 and later)* · `authored_dialogue` *(wave 3.5 and later)* | wave |
+| **4c** | **`cho_` — story-space** *(wave 3 and later)* | **wave** |
 | 5 | wave-3 registries *(wave 3.2 and later)* | wave |
 | 6 | the cut so far *(wave 5 and later)* | wave |
 | 7 | **role prompt** — this agent's job, its failure modes, its directives | **agent** |
@@ -37,6 +38,15 @@ Segments 1–6 are byte-identical for every agent in a wave. They cache once and
 > The row above says *wave-3 registries*, and that was the whole of it while 3.5 was the last wave before the branch. It is not the whole of it now. `arc_`, `vw_`, `mov_` and `state_` are minted at 3.5 and have no segment of their own — and §2 below makes three of them load-bearing: `vw_` and `mov_` for wave 4, `mov_` and `state_` for wave 6, `state_` and `mov_` for wave 7. A reader who took this table literally would find those four namespaces named as required input and carried nowhere.
 >
 > They ride in segment 5, under the same rule that places everything else: **a registry carries only namespaces minted by waves strictly earlier than this one.** So segment 5 holds wave 3's nine prefixes from wave 3.2 on, and wave 3.5's four as well from wave 4 on. The index does not change, so nothing that reads a segment by number is affected, and the ordering property the whole section rests on is untouched — 3.5's namespaces appear at a later wave than 3's, which is exactly what most-stable-first requires. `storyatom/context/registries.py` derives both sets from `canon.NAMESPACES` rather than transcribing them, which is why a prefix added to the canon reaches the payload without anyone remembering this paragraph.
+
+> [!important] 4c is where the pipeline stopped reconstructing and started reading
+> Story-space — where every body is, what connects one position to the next, and the bridge the story needs where the prose skipped one — used to be [[movement_action_agent]]'s at wave 3.5. It was in the wrong place, and the wrongness was structural rather than a matter of quality: at 3.5 the index is already minted, so a lens that discovers a conversation continuing down a hallway, or an exit that has to land somewhere, records the finding and cannot act on it. What the events *are* had been decided by [[chrono_agent]] running without any of it.
+>
+> `choreography_agent` is that reading at **wave 2.7**, and `cho_` rides in a segment of its own for a reason about readability rather than tidiness: [[chrono_agent]] is the first consumer and runs at wave 3, so a prefix filed under *wave-3 registries* would reach chrono one wave after the agent that needs it most.
+>
+> **The acyclicity is the wave number, not a promise.** A registry carries only namespaces minted by waves strictly earlier than the one reading it, so choreography cannot read `chr_` because there is no `chr_` in its payload to read. Nothing has to remember the rule. `storyatom/store/query.py::choreography_problems` reports a `cho_` that names one anyway, on the principle that the invariant a wave number makes impossible is exactly the one worth a gate.
+>
+> And a `required` bridge carries **no extent**, deliberately. It is the claim that continuity cannot work unless this happened *and the source never mentions it*, so a row range on one would attest it to text that does not say it. A false citation reads as evidence in a way an absent one never does.
 
 > [!important] 4b carries two registries and never merges them
 > `dialogue_extract` is every `dlg_` — what the source said. `authored_dialogue` is every `dlgx_` — what [[dlgx_agent]] wrote at wave 3.2 where the source only narrated. They sit **beside** each other in segment 4b from wave 3.5 on, and no consumer may read them as one list: collapsing them is what would let a coverage read count invented lines as source coverage, and it is the only thing the second namespace buys. Under STRICT `authored_dialogue` is empty and 4b is exactly what it was before.
@@ -108,8 +118,9 @@ Every agent note states its **load-bearing subset** — the part of the uniform 
 | 2 | `location_agent` | source · `cul_` · `aes_` · `vis_` | architecture is culture; the wrap is written in a palette |
 | 2 | `prop_agent` | source · `cul_` · `aes_` | an object is made by someone before it is used |
 | **2.5** | `dialogue_agent` | source · `cast_` | cannot attribute without a name tag — and everything after it points at `dlg_` |
+| **2.7** | **`choreography_agent`** | **source · `cast_` · `xtr_` · `crd_` · `loc_` wrap **· `subloc_`** · `prop_` · `dlg_`** | **where everybody is, and what physical continuity connects each position to the next — read before the index so the index can hold it** |
 
-| 3 | `chrono_agent` | source · `cast_` `loc_` `prop_` `dlg_` · **scope's `event_grain_directive`** | bullets are written in ids and claim the lines delivered in them |
+| 3 | `chrono_agent` | source · `cast_` `loc_` `prop_` `dlg_` **· `cho_`** · **scope's `event_grain_directive`** | bullets are written in ids and claim the lines delivered in them |
 | 3 | `relation_agent` | source · `cast_` · `dlg_` | vocatives are the best evidence in any source, and now citable by id |
 | 3 | `faction_agent` | source · `cast_` `cul_` | a group's attire and its cultures reach its members |
 | 3 | `narrative_agent` | source · `cast_` `loc_` `prop_` `dlg_` | threads run through entities; conflicts often escalate entirely in dialogue |
@@ -118,7 +129,7 @@ Every agent note states its **load-bearing subset** — the part of the uniform 
 | **3.2** | `dlgx_agent` | `cast_`'s **voice block** · the whole `dlg_` extract · `chr_` · `rel_` · `cfl_` | voice and the corpus are the difference between writing *a* line and writing *this person's* line |
 | 3.5 | `arc_agent` | `rel_` · `chr_` · `cast_` · `dlg_` **· `dlgx_`** · `fac_` | an arc is relations that moved, and lines are where they move |
 | 3.5 | `viewer_agent` | `chr_` · `nar_` · `dlg_` **· `dlgx_`** · `lore_` | disclosure is a trace over the event set, and an authored line discloses |
-| 3.5 | `movement_action_agent` | `chr_` gaps · `loc_` wrap · `cast_` · `rel_` | motion needs where they were, where they end up, and who they are to each other |
+| 3.5 | `movement_action_agent` | `chr_` **· `cho_`** · `loc_` wrap **· `subloc_`** · `cast_` **· `xtr_` · `crd_` · `prop_`** · `rel_` | **narrowed to event-local performance.** Where the bodies are arrives from `cho_`; what is left is how this indexed happening is physically done, by these bodies, in a place already established |
 | 3.5 | `states_agent` | `cast_` · `cul_` · `fac_` · `chr_` **· `dlgx_`** · source | wardrobe draws on three sources and all three must exist; an authored line is evidence but never `stated` |
 | 4 | `scene_agent` · `cuts_agent` · `page_agent` | `chr_` · `nar_` · `vw_` · `mov_` · [[Scope]] | groups or selects events, per medium |
 | 5 | `beat_agent` · `panel_agent` | its scene or page · `chr_` · `dlg_` **· `dlgx_`** · `mov_` | elaborates a given event list |
