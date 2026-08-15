@@ -783,8 +783,27 @@ _TABLE: tuple[AgentSpec, ...] = (
     # image/video/sound leaves + mov_ movement/action/performance output.
     # Fan-out unit is the scope's wave-4 container (scene/page/cut).
     _spec("video_prompt_agent", "9", "render", (),
+    # `cast_` was already here and now carries weight it did not: the canonical
+    # voice baseline — `pitch`, `timbre`, `tone`, `delivery` — is four declared
+    # fields on the `cast_` node, with legitimate stage variation on `age_` where
+    # a person is shown at more than one. Video carries that into vocal
+    # performance planning rather than inferring a voice from scene mood or line
+    # text, which is what a terminal layer with no voice input necessarily does.
+    #
+    # `age_` joins for the variation, and `arc_` for behavioural continuity
+    # across generated motion: a performance withheld at the head of a scene
+    # comes back expansive at the tail because nothing told the provider it
+    # should not. Neither is authority over what happens — `mov_` remains the
+    # authored physical performance and `frame_` the visual anchor.
+    #
+    # `xtr_` and `crd_` arrive so the extras and the crowd a frame put in shot
+    # are objects rather than bare ids in `subjects[]`. Video inherits that
+    # manifestation; it does not restage from `applies[]`. This agent mints no
+    # picture namespace, so adding the prefixes does not open an applicability
+    # hop — it only lets the manifested ids resolve.
           ("video_", "media_", "image_", "sound_", "frame_", "panel_",
-           "scene_", "page_", "cut_", "mov_", "dlg_", "dlgx_", "aes_", "cast_"),
+           "scene_", "page_", "cut_", "mov_", "dlg_", "dlgx_", "aes_",
+           "cast_", "age_", "arc_", "xtr_", "crd_"),
           fanout=FANOUT_PER_CHUNK, scope_sensitive=True,
           patches_field="video_prompt,video_extension_prompts,video_prompt_plan"),
 )
