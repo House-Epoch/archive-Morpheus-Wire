@@ -65,13 +65,25 @@ Actions) need explicit access to the vendor repos to clone submodules.
 
 ## Updating a vendor (pin bump)
 
-1. Land changes upstream, then advance the vendor's `morpheus` branch.
+1. Land changes upstream, then advance the vendor's `morpheus` branch (for
+   example `git checkout morpheus && git merge main && git push` in the vendor
+   repo — story-atom merges from `v.002`).
 2. In this repo: `git submodule update --remote vendors/<name>` (or
    `git -C vendors/<name> checkout <sha>` to pin an exact commit).
-3. `vendors/spatial_lang` only: run the spatial sync/check flow documented by
-   `scripts/sync_spatial_vendor.py` and review the inline boundary changes.
-4. Validate `python -m pipeline.testbed --doctor` and focused tests.
-5. Commit the submodule gitlink and all Story Atom pin declarations together.
+3. `vendors/spatial_lang` only:
+   - `python scripts/sync_spatial_vendor.py` (check mode) shows which pinned
+     artifacts drifted.
+   - Review `git -C vendors/spatial_lang diff <old-pin> <new-pin>` and port
+     engine/renderer changes into `pipeline/spatial/spatiallang/` by hand —
+     `src/render/softpng.mjs` and `spec/v38-conformance-matrix.json` carry
+     deliberate wire-side adaptations and are never blind-copied.
+   - `python scripts/sync_spatial_vendor.py --apply` copies the pinned
+     artifacts (registry + BUILD/ACTS prompts), refreshes the
+     `agent_prompts/spatial3d/` copies and prompts manifest, and rewrites the
+     `VENDOR.md` pin block from the new submodule state.
+4. Validate: `python -m pipeline.testbed --doctor` and `python -m pytest`.
+5. Commit the submodule gitlink, synced artifacts, and `VENDOR.md` together in
+   one commit so the pin history stays atomic.
 
 Rolling back is the same flow with an older `<sha>` in step 2.
 
@@ -79,34 +91,225 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### SpatialLang (`vendors/spatial_lang`, Node >= 22)
 
-- `npm ci` inside the submodule is a hard prerequisite.
-- HTTP surface: `node server.mjs` (default port 4173).
-- Library surface is exposed through the vendored implementation and the inline
-  Morpheus boundary.
+- `npm ci` inside the submodule is a hard prerequisite (three.js is served
+  from `node_modules`).
+- HTTP surface: `node server.mjs` (default port 4173) — `GET /health`,
+  `GET /api/status` (returns the per-process request token that all
+  `POST /api/*` calls must echo in `x-spatiallang-token`),
+  `POST /api/compile`, `POST /api/storyboard`, `POST /api/bundle`,
+  `POST /api/agent/generate` (needs `XAI_API_KEY`).
+- Library surface (bypasses HTTP size clamps): deep-import
+  `src/mtl/compiler.mjs` (`compileSpatialLang`), `src/registry.mjs`
+  (`loadRegistry`), `src/render/softpng.mjs` (`buildStoryboard`). Internal
+  paths resolve via `import.meta.url`, so submodule placement is safe.
+- GLB export is browser-only (viewer `exportWorldGlb`); there is no
+  server-side GLB path.
+- `scripts/agent-eval-10.mjs` and the xAI bench scripts write evidence inside
+  the repo and will dirty the submodule tree — avoid running them from
+  `vendors/spatial_lang`.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Canonical pin: **`main`** @ `8ccce262e84e25589752c31b59474e1ccc6bcdb6`.
-- This includes #50 generation packages, #56 authored-handoff alignment, and
-  #57 clip-local video opener prompt enforcement.
-- `video_prompt_plan` is container-wide structured clip ownership and may be
-  copied identically onto clip opener leaves.
-- `video_prompt` is clip-local provider-facing prose on exactly the opener of
-  that primary clip. Covered frames do not get their own primary prompt.
-- `video_extension_prompts` contains at most one continuation for that same
-  clip, derived from its own extension contract/timeline.
-- Story Atom validation now rejects sibling-clip dialogue leakage in opener or
-  extension prompt prose before packages are considered provider-ready.
-- Morpheus still defensively consumes structured clip timeline/dialogue so
-  historical handoffs cannot make sibling speech authoritative.
-- This SHA must match all authoritative Morpheus pins:
-  - `vendors/story_atom` gitlink
-  - `Dockerfile ARG STORY_ATOM_REF`
-  - `core/vendor_pins.py::STORY_ATOM_PINNED_REF`
-  - `scripts/restore_story_atom.sh` default
-- Railway images stamp the installed Story Atom commit in
-  `vendors/story_atom/.story_atom_ref`; `core.vendor_pins` compares that stamp
-  against the pinned ref so deploy override drift fails visibly.
-- Runtime dependency for the default story engine: Morpheus spawns
-  `python -m storyatom` with `cwd=vendors/story_atom`; this remains a subprocess
-  boundary, not a Python import boundary.
+- Branch pin: **`main`** @ `b2894d99852c2f62bc88d82b47a0628aec7b7b02` (**#50 generation packages + #56 authored-handoff alignment** — `storyatom.generation_packages.v1` is the Morpheus handoff; body roster @ 2.2; thematic+choreography @ 2.7; arc @ 3.4)
+  (*wave-9 fan-out* — `video_prompt_agent` writes the scene timed brief onto
+  every `video_{frame}` leaf under the container so package export / MW handoff
+  share one prompt; includes the prior cut-agent / beat-slot / state-provenance
+  line). Bump only via deliberate submodule update + MW translate tests. Must
+  match `STORY_ATOM_REF` in `Dockerfile`, `STORY_ATOM_PINNED_REF` in
+  `core/vendor_pins.py`, and the default in `scripts/restore_story_atom.sh`.
+  All four move together — `core.vendor_pins` compares the installed stamp
+  against `STORY_ATOM_PINNED_REF` at runtime, so a bump that misses that
+  constant fails phase 1 on `vendor lineage` rather than on anything that
+  points at the real cause.
+- What this pin adds over `d17dcce` (4 commits). **`policy.py` did change this
+  time** — the previous two bumps left it alone — but only by *deleting* the
+  comic page budget. `PHASE_ORDER` and both `phase_plan`s below are byte-for-byte
+  what they were, so the phases MW sends are still the phases the vendor knows
+  and the file contract is unchanged:
+  - `ScopePolicy.page_count` (22 for comic) and `RunPolicy.page_band()` are
+    **gone**, not retuned. A page budget failed in both directions on live runs:
+    a 52-line pitch told a complete story in 13 pages and reached the 18-page
+    floor by replaying five pages of its own middle, and a 479-line script
+    dropped 356 lines to stay under the 33-page ceiling — 356 errors, re-asked
+    four times, unfixable, because 479 lines do not fit 33 pages at any
+    believable balloon density. Padding and dropping were both the *compliant*
+    answer, which is the tell that the constraint was wrong rather than the
+    agent. What bounds an issue now is coverage — every sequence drawn, every
+    supplied line placed — and the revision loop re-asks on those instead of on
+    a page count. Both symbols are replaced by comments explaining why they must
+    not come back; a band that always evaluates to nothing invites somebody to
+    set 22 again. **Nothing in MW read either symbol**, and short film is
+    untouched — its scene and beat bands still bound it, because committing to a
+    length is what a short is.
+  - Scope adherence still reports how long an issue ran, now marked `unbanded`:
+    worth knowing, never drift, since a measure with no band cannot drift from
+    one.
+  - A supplied image is read once by the world phase and becomes a graph node
+    routed to the agents working on the entity it pictures. Images used to
+    arrive as an ordered run of unlabelled parts while the prompt asked for an
+    `asset` field naming one, so with more than one image that field was a guess
+    — and a guess there files one character's description under another's
+    picture. A `SUPPLIED IMAGES` manifest now names them in attachment order and
+    `asset` resolves by id, filename or stem. `references` is added to
+    `world.schema.json`, where the prompt was already asking for it.
+  - An image that was uploaded and never written down used to look identical to
+    an image never sent; `reference_asset_unread` now says so, alongside
+    `reference_asset_unknown` and `reference_asset_unnamed`. The 8-image cap was
+    a bare slice, so a run that uploaded twelve read eight in silence — it now
+    reports what it dropped. (These are Story Atom graph error codes; they are
+    unrelated to MW's own similarly-named `reference_asset_*` state reasons.)
+  - The page prompt names dialogue coverage in its opening charge rather than
+    leaving it to the lettering section, and rule 9 adds a per-page ceiling of
+    300 characters of dialogue with the remedy stated. **Prompt guidance only —
+    nothing measures it**, so an issue that exceeds it is not reported.
+- **Railway *does* carry a `STORY_ATOM_REF` service variable, on both `web` and
+  `worker` in `production`.** Re-measured 2026-08-06 with Railway CLI 4.37.3,
+  `railway variables --service web --environment production --kv` and the same
+  for `worker`: both read `d17dcce181ffbfafa4ad509dd9d57cea543a5d9a`. They were
+  moved with #316, not left at the `1349dfc` recorded there, so the drift is one
+  pin and not two. `dev` and `stable-checkpoint` do not carry the variable at
+  all — this is a `production`-only override on those two services.
+
+  **2026-08-07 (`b54fd35` bump): the variable is being DELETED on both
+  services**, which is the preferred fix below rather than another hand-moved
+  value. Sequencing matters and is the safe direction: the code pins
+  (`ARG`, `STORY_ATOM_PINNED_REF`, `restore_story_atom.sh`) merge to `main`
+  first, and only then is the variable removed. The rebuild that the delete
+  triggers installs whatever the `ARG` names, which by then is `b54fd35` — the
+  sha the merged code expects — so there is no lineage window in that order.
+  Deleting first would leave the running services rebuilding onto the old
+  `ARG` value.
+
+  Confirmed empirically on this bump: after #324 merged the `ARG` and the
+  submodule pointer, `GET /version` still reported
+  `storyAtomRef = storyAtomPinnedRef = 78b8745`, i.e. the production image was
+  still built from the variable's sha and not the repo's. That is exactly the
+  override this section warns about, observed rather than inferred.
+
+  `railway.json` builds the Dockerfile, but a service variable is mapped to the
+  matching build `ARG`, so **the dashboard value wins over the `ARG` default
+  above** and pins the image to whatever vendor it names. It has to be moved by
+  hand with every bump here, or the deploy installs a Story Atom the repo is not
+  written against. This is the deploy variable the `core.vendor_pins` comment
+  blames for four days of trailer `cut` / comic `pages` argparse deaths; it was
+  never removed, only set to a value that happened to agree.
+
+  **Preferred fix: delete the variable on both services** so the Dockerfile
+  `ARG` is the single source of truth and the pin tracks this repo forever. It
+  is also the only sequencing with no mismatch window — the `ARG` on `main` is
+  correct both before and after a bump merges, whereas a variable is wrong on
+  one side of the merge whichever order you choose. Failing that, set both to
+  `b54fd354ef1c76079d250c3ab57f7eb7a7310213` when this merges:
+
+  Syntax below is Railway CLI 4.x, which took `variables set` / `variables
+  delete` subcommands. There is no `--unset` flag, and the top-level `--set`
+  flag is legacy; earlier revisions of this section documented both and neither
+  would have run.
+
+  ```sh
+  # preferred — the ARG then tracks the repo forever, and no future bump needs this step
+  #             ← what was done for b54fd35, AFTER the code pins merged
+  railway variables delete STORY_ATOM_REF --service web    --environment production
+  railway variables delete STORY_ATOM_REF --service worker --environment production
+
+  # or, keeping the override, move it with this bump
+  railway variables set STORY_ATOM_REF=b54fd354ef1c76079d250c3ab57f7eb7a7310213 \
+    --service web    --environment production --skip-deploys
+  railway variables set STORY_ATOM_REF=b54fd354ef1c76079d250c3ab57f7eb7a7310213 \
+    --service worker --environment production --skip-deploys
+  ```
+
+  **`delete` does NOT trigger a rebuild — measured, 2026-08-07, CLI 4.37.3.**
+  This section previously claimed it always does, reasoning from the absence of
+  a `--skip-deploys` flag. It does not: after deleting the variable on both
+  services, `railway deployment list` showed no new deployment on either, and
+  the running image kept the vendor the deleted variable had named
+  (`storyAtomRef` `78b8745` against `storyAtomPinnedRef` `b54fd35`, i.e.
+  `storyAtomPinMatches: false` — a live lineage mismatch that fails phase 1).
+
+  So the delete must be followed by an explicit rebuild. `railway redeploy` is
+  NOT it: that re-releases the existing image digest, so the cached vendor
+  layer comes back with it. Land a commit on `main` instead — a real build is
+  the only thing that re-reads the `ARG`.
+
+  `set` takes `--skip-deploys`. Deleting is still safe to do at any time on a green
+  `main` — the rebuild installs whatever the `ARG` names, which is by definition
+  the sha the checked-out code expects.
+
+  `core.vendor_pins` compares the installed stamp against
+  `STORY_ATOM_PINNED_REF` at runtime and the phase-1 evidence check fails on
+  drift, so an override shows up as a `vendor lineage` failure naming both shas
+  rather than as mismatched output. `GET /version` answers it directly:
+  `storyAtomRef`, `storyAtomPinnedRef`, `storyAtomPinMatches`.
+- **Runtime dependency for the default story engine:** the ensemble runner
+  spawns ``python -m storyatom`` with ``cwd=vendors/story_atom`` (subprocess;
+  no Python import of the package). Deploy images and local checkouts must
+  include an initialized submodule or atom outline / script / frame authoring
+  fails with ``StoryAtomUnavailableError``.
+- Script-driven, not pip-installable: run `python -m storyatom ...` with
+  `cwd=vendors/story_atom` (or put the submodule root on `PYTHONPATH`).
+- Phases are **per scope**, not one list. `PHASE_ORDER`
+  (`world story enrich scenes cut beats pages frames package`) is the superset
+  across every scope; the plan a run actually executes is
+  `policy.SCOPES[<scope>].phase_plan`:
+  - film / short-film: `world story enrich scenes beats frames package`
+  - comic: `world story enrich scenes pages package` — `pages` replaces **beats
+    and frames**, authoring the whole issue in one pass
+  - trailer: `world story enrich cut frames package` — `cut` replaces **scenes
+    and beats**, selecting and reordering shots instead of decomposing a story
+  `cut` and `pages` both write the same graph paths their replaced phases did
+  (`graph/scenes.json`, `graph/beats.json`, and for `pages` also
+  `graph/frames.json`), so the file contract MW reads is unchanged.
+  `--phases` is validated for membership and DAG order but is **not** filtered
+  against the scope, so asking a trailer for `scenes` silently runs the wrong
+  pipeline. `--from-phase` *is* scope-checked and raises. Intake must have
+  happened once per project (`source/source_grid.json`).
+- Contracts MW must honor after this pin: speaker-blocked `dialogue_block`,
+  nested `cast_age_state` / `prop_state`, hierarchical location
+  interior/exterior + scale, scene-scoped beat ids, and `atmosphere` as an
+  **object** of named channels (`mood`, `light`, `sound`, `life`, `palette`,
+  `weather`, `tone`, …) resolved down the world → scene → beat → frame cascade.
+  The old free-prose `atmosphere` string is now the `life` channel; a
+  translator that stringifies the object emits a dict repr into the prompt.
+  `pipeline/storyatom/translate._atmosphere_text` renders the object to the
+  prose slot `BeatNode.atmosphere` / `FrameNode.atmosphere` still hold, in a
+  fixed channel order because the graph content hash covers that text.
+- **How MW splits the plan across its three delegation stages**
+  (`pipeline/storyatom/adapter._SCOPE_STAGE_PHASES`, asserted against the
+  vendor's own `policy.SCOPES` by `tests/test_storyatom_scope_contract.py`):
+
+  | scope | stage 1 (atom outline) | stage 3 (post-reference) | stage 4 (post-script) |
+  | --- | --- | --- | --- |
+  | film / short-film | `world story enrich scenes` | `beats` | `frames` |
+  | comic | `world story enrich scenes` | `pages` | — |
+  | trailer | `world story enrich` | `cut` | `frames` |
+
+  A trailer's stage 1 stops after `enrich` because `cut` selects across the
+  whole graph and has nothing to segment beforehand; its stage-3 precondition
+  is therefore `graph/entities.json` rather than the scenes it never authors.
+  A comic has no stage 4 — re-running `frames` would overwrite the authored
+  issue with per-event shots — so `run_stage4` reports a no-op result.
+  Comic page geometry (`beat.layout.page`) is translated into `graph.pages`,
+  which `media_plan.comic_page_render_set` prefers over its mechanical scene
+  buckets.
+- **Because `pages` replaced beats *and* frames, a comic renders differently.**
+  The page is the render unit, not a composite of separately rendered panels:
+  `media_runtime.render_pages` draws each page in one call from the panel prose
+  Story Atom authored onto the frame records, plus the cast / location / prop
+  references, at the `comic_page` spec (3:4, 4K — a page is the deliverable
+  and nothing conditions on it, which is what caps a frame at 1K). A
+  comic-only mix therefore renders no frame images at all
+  (`media_plan.FRAME_RENDER_SCOPES`), spends nothing on the `frames` stage,
+  and shows neither a Frames tab nor a Video tab in Studio. A mix that also
+  ships film or a trailer still renders frames for those lanes, and the pages
+  pick that panel artwork up as extra references.
+- Set `STORYATOM_SANDBOX_ROOT` to an **absolute path outside the submodule**
+  so project sandboxes never pollute the vendored checkout.
+- Provide `XAI_API_KEY` (phases world/story/scenes/beats/cut/pages, plus the
+  DeepSeek fallback) and `DEEPSEEK_API` (frames) through the parent process
+  environment — the submodule ships no `.env`, and values are referenced by
+  key name only, never copied into configs or logs. As of this pin `enrich`
+  routes to xAI rather than DeepSeek, xAI takes over any call DeepSeek cannot
+  serve, and provider key names are resolved case-insensitively, so a variant
+  spelling like `Deepseek_api` no longer silently reroutes a whole phase.
+- `package`, `status`, and `usage` subcommands are offline and safe anywhere.
