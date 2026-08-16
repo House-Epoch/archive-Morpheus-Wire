@@ -36,7 +36,6 @@ from pipeline.storyatom.v15_graph import find_sandbox_dir
 from web.workspace_state import mark_pipeline_invalidation, rewind_manifest_phases
 
 VIDEO_PLANNING_CONTRACT = "clip-local-v2"
-_VIDEO_FIELDS = ("video_prompt", "video_extension_prompts", "video_prompt_plan")
 
 
 def _video_records(state: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -54,8 +53,32 @@ def _video_records(state: dict[str, Any]) -> dict[str, dict[str, Any]]:
     }
 
 
+def _stamp_contract_meta(
+    project_dir: Path,
+    state: dict[str, Any],
+    *,
+    reason: str,
+) -> None:
+    meta = state.get("meta")
+    if not isinstance(meta, dict):
+        meta = {}
+        state["meta"] = meta
+    meta["video_planning_contract"] = VIDEO_PLANNING_CONTRACT
+    meta["video_planning_story_atom_ref"] = STORY_ATOM_PINNED_REF
+    meta["video_planning_contract_reason"] = reason
+    meta["video_planning_contract_at"] = datetime.now(timezone.utc).isoformat()
+    save_production_state(project_dir, state)
+
+
 def video_plan_update_status(project_dir: Path | str) -> dict[str, Any]:
-    """Return whether this project should receive the one-time opt-in banner."""
+    """Return whether this project should receive the one-time opt-in banner.
+
+    New projects are stamped before they ever have a completed Wave-9 handoff or
+    rendered clip. That makes this genuinely a legacy migration: a project made
+    after the new pin cannot render its first good clip and then immediately be
+    nagged to "upgrade" it. Existing projects that already have video artifacts
+    remain unmarked and receive the explicit opt-in.
+    """
     root = Path(project_dir)
     state = load_production_state(root)
     meta = state.get("meta") if isinstance(state.get("meta"), dict) else {}
@@ -66,6 +89,26 @@ def video_plan_update_status(project_dir: Path | str) -> dict[str, Any]:
         scope = project_scope(root)
     except Exception:
         scope = ""
+
+    # Workspace opens throughout onboarding. If this is a fresh Story Atom
+    # project with no rendered video and no already-authored provider-ready
+    # Wave-9 package, declare it native to the current contract now. Old
+    # projects with pre-authored Wave 9 but no media are left unmarked so the
+    # old plan is never blessed merely because its render has not happened yet.
+    if (
+        not current
+        and not videos
+        and sandbox is not None
+        and scope != "comic"
+        and not stage_video_complete(root)
+    ):
+        try:
+            _stamp_contract_meta(root, state, reason="native_unrendered_project")
+            current = VIDEO_PLANNING_CONTRACT
+        except OSError:
+            # Read-only replicas can still report status; the writable sidecar
+            # will stamp on its next pass.
+            pass
 
     available = bool(
         videos
