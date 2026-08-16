@@ -156,10 +156,9 @@ _TABLE = (
 )
 
 AGENTS = {s.name:s for s in _TABLE}
-# Patch field ownership remains per-agent. The target set includes non-cast nodes
-# solely so presence_agent can patch `applies`; Wave-7 roles still own only their
-# picture fields and receive picture targets in their working sets.
-PATCH_TARGETS = ("frame_","panel_","xtr_","crd_")
+# Normal patch lenses target pictures only. Presence is a post-Chrono mapping pass
+# over the predeclared body roster and gets its own target set in agents.runner.
+PATCH_TARGETS = ("frame_","panel_")
 PATCH_FIELDS = tuple(dict.fromkeys(f for s in _TABLE if s.wave == PATCH_WAVE for f in s.patch_fields))
 WAVE_ORDER = ("1","2","2.5","2.7","3","3.2","3.4","3.5","4","5","6","7","8","9")
 SCOPE_BRANCHING_WAVES = tuple(w for w in WAVE_ORDER if any(s.scope_sensitive for s in _TABLE if s.wave == w))
