@@ -82,6 +82,12 @@ def normalize_project_scopes(project_scopes: list[str], project_scope: str) -> l
     return scopes or ["film"]
 
 
+async def _default_project_workers_payload(project_id: str) -> list[dict[str, Any]]:
+    from web.workspace_workers import workspace_queue_workers
+
+    return await workspace_queue_workers(project_id)
+
+
 @dataclass(frozen=True)
 class GatewayBridgeProjectDependencies:
     require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
@@ -132,6 +138,12 @@ class GatewayBridgeProjectDependencies:
     run_directory_jobs_inline: bool = False
     schedule_background: Callable[[Awaitable[Any]], Any] = field(
         default=lambda coro: _schedule_background(coro)
+    )
+    # Studio boot reads snapshot.workers and no longer does a second /workers
+    # GET. The sidecar injects this list; the gateway must too or a failed
+    # queue row is invisible and the ProgressButton stays disabled.
+    project_workers_payload: Callable[[str], Awaitable[list[dict[str, Any]]]] = field(
+        default=_default_project_workers_payload
     )
 
 
@@ -1187,7 +1199,21 @@ async def bridge_project_workspace(
     await ensure_project_workspace_ready(project_id, project_dir, owner_user_id, deps=deps)
     from web.workspace_snapshot import build_workspace_snapshot
 
-    return await asyncio.to_thread(build_workspace_snapshot, project_id, project_dir)
+    snapshot = await asyncio.to_thread(build_workspace_snapshot, project_id, project_dir)
+    if not isinstance(snapshot, dict):
+        return snapshot
+    try:
+        workers = await deps.project_workers_payload(project_id)
+    except Exception as exc:
+        deps.gateway_log(
+            logging.WARNING,
+            "workspace_workers_attach_failed",
+            project_id=project_id,
+            error=str(exc),
+        )
+        workers = []
+    snapshot["workers"] = workers if isinstance(workers, list) else []
+    return snapshot
 
 
 async def cancel_and_drain_project_jobs(
