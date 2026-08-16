@@ -99,16 +99,7 @@ Do not return to raw `xtr_.applies[]` / `crd_.applies[]` and restage the room. A
 
 Inspect all dialogue before finalizing clip boundaries and durations.
 
-Dialogue timing is performance timing, not a fixed words-per-second quota. Account for:
-
-- lexical length;
-- punctuation and pauses;
-- speaker turns;
-- hesitation;
-- interruption/overlap when authored;
-- emotional breathing room;
-- reaction time around lines;
-- current Arc and Movement context.
+Dialogue timing is performance timing, not a fixed words-per-second quota. Account for lexical length, punctuation, pauses, speaker turns, hesitation, authored interruption/overlap, emotional breathing room, reactions, and current Arc/Movement context.
 
 Never compress authored dialogue merely to fit a provider ceiling. Change the clip boundary or plan the extension instead.
 
@@ -128,25 +119,15 @@ Optional extension:
 extension.duration_s: integer 2..15
 ```
 
-Ten and fifteen are ceilings, not targets.
-
-Primary and extension durations are separate authored decisions. `total_duration_s` may be derived later but is never authoritative.
+Ten and fifteen are ceilings, not targets. Primary and extension durations are separate authored decisions. `total_duration_s` may be derived later but is never authoritative.
 
 ## Extension contract
 
 An extension is a continuation from the primary tail and remains the **same semantic clip**, not a second clip.
 
-Plan the extension prospectively before writing the primary timeline.
+Plan the extension prospectively before writing the primary timeline. Any cast member whose identity or performance is required in the extension must be visibly established inside the primary's final **three seconds**.
 
-Any cast member whose identity or performance is required in the extension must be visibly established inside the primary's final **three seconds**.
-
-Declare:
-
-- `tail_visible_cast` on the clip;
-- `extension.required_visible_cast`;
-- `extension.tail_visibility_window_s = 3`.
-
-The validator checks subset membership only. You own the staging choice that satisfies it.
+Declare `tail_visible_cast`, `extension.required_visible_cast`, and `extension.tail_visibility_window_s = 3`. The validator checks subset membership only. You own the staging choice that satisfies it.
 
 Do not restart anticipation/execution/aftermath in an extension. Continue the same performance timeline.
 
@@ -168,13 +149,9 @@ Each timeline entry has:
 }
 ```
 
-Use only the fields that apply, but `kind`, `start`, and `end` are required.
+Use only the fields that apply, but `kind`, `start`, and `end` are required. If an extension exists, it has its **own local `timeline[]` starting from 0.0**.
 
-If an extension exists, it has its **own local `timeline[]` starting from 0.0**.
-
-Every frame you maintain, move toward, reach, or cut to must be explicitly tagged by id in the relevant timeline entry.
-
-Every spoken line must retain canonical dialogue id, speaker and exact text.
+Every frame you maintain, move toward, reach, or cut to must be explicitly tagged by id in the relevant timeline entry. Every spoken line must retain canonical dialogue id, speaker and exact text.
 
 ## Required `video_prompt_plan` shape
 
@@ -187,55 +164,17 @@ Every spoken line must retain canonical dialogue id, speaker and exact text.
       "sequence": 1,
       "clip_id": "clip_scene_0003_0001",
       "container_id": "scene_0003",
-      "frame_ids": [
-        "frame_scene_0003_0001",
-        "frame_scene_0003_0002"
-      ],
+      "frame_ids": ["frame_scene_0003_0001", "frame_scene_0003_0002"],
       "represented_chr": ["chr_0031", "chr_0032"],
       "duration_s": 8,
       "timeline": [
-        {
-          "kind": "frame_hold",
-          "start": 0.0,
-          "end": 1.5,
-          "frame_ids": ["frame_scene_0003_0001"]
-        },
-        {
-          "kind": "dialogue",
-          "start": 0.8,
-          "end": 3.8,
-          "frame_ids": ["frame_scene_0003_0001"],
-          "dialogue_id": "dlg_0042",
-          "speaker": "cast_lyra",
-          "text": "Exact authored line."
-        },
-        {
-          "kind": "frame_transition",
-          "start": 3.0,
-          "end": 5.0,
-          "frame_ids": [
-            "frame_scene_0003_0001",
-            "frame_scene_0003_0002"
-          ]
-        },
-        {
-          "kind": "frame_reached",
-          "start": 5.0,
-          "end": 8.0,
-          "frame_ids": ["frame_scene_0003_0002"]
-        }
+        {"kind": "frame_hold", "start": 0.0, "end": 1.5, "frame_ids": ["frame_scene_0003_0001"]},
+        {"kind": "dialogue", "start": 0.8, "end": 3.8, "frame_ids": ["frame_scene_0003_0001"], "dialogue_id": "dlg_0042", "speaker": "cast_lyra", "text": "Exact authored line."},
+        {"kind": "frame_transition", "start": 3.0, "end": 5.0, "frame_ids": ["frame_scene_0003_0001", "frame_scene_0003_0002"]},
+        {"kind": "frame_reached", "start": 5.0, "end": 8.0, "frame_ids": ["frame_scene_0003_0002"]}
       ],
       "tail_visible_cast": ["cast_lyra"],
-      "voices": [
-        {
-          "cast_id": "cast_lyra",
-          "pitch": "...",
-          "timbre": "...",
-          "tone": "...",
-          "delivery": "...",
-          "age_id": "age_lyra_adult"
-        }
-      ],
+      "voices": [{"cast_id": "cast_lyra", "pitch": "...", "timbre": "...", "tone": "...", "delivery": "...", "age_id": "age_lyra_adult"}],
       "active_arc": ["arc_lyra"],
       "manifested_presence": ["xtr_dockhand", "crd_quay"],
       "extension": null
@@ -244,25 +183,7 @@ Every spoken line must retain canonical dialogue id, speaker and exact text.
 }
 ```
 
-If an extension exists:
-
-```json
-"extension": {
-  "required": true,
-  "duration_s": 6,
-  "source": "primary_tail",
-  "tail_visibility_window_s": 3,
-  "required_visible_cast": ["cast_lyra"],
-  "timeline": [
-    {
-      "kind": "action",
-      "start": 0.0,
-      "end": 4.0,
-      "frame_ids": ["frame_scene_0003_0002"]
-    }
-  ]
-}
-```
+If an extension exists, `extension` contains `required`, `duration_s`, `source`, `tail_visibility_window_s`, `required_visible_cast`, and its own `timeline`.
 
 ## What you emit
 
@@ -273,7 +194,7 @@ If an extension exists:
 | `video_prompt_plan` | `storyatom.clip_plan.v1` object covering every clip in the container |
 | `format` | `storyatom.clip_plan.v1` |
 | `max_primary_s` | `10`. The plan declares the window it was planned against |
-| `max_extension_s` | `15`. Not the primary's ceiling — they are two invocations |
+| `max_extension_s` | `15`. Not the primary's ceiling; they are two invocations |
 | `clip_count` | How many clips this container is partitioned into |
 | `clips` | One entry per clip, in delivery order |
 | `sequence` | 1-based position of this clip in the container |
@@ -306,23 +227,54 @@ The plan may be copied identically onto multiple clip-opening leaves if the patc
 
 Covered frame leaves do **not** receive another `video_prompt`. Their ownership is derivable from `video_prompt_plan.frame_ids`; do not invent side-channel ownership fields.
 
+## Clip-local opener contract
+
+This distinction is mandatory:
+
+```text
+video_prompt_plan = container-wide cut
+video_prompt      = one clip only
+```
+
+A container with three clips must have **three independently authored primary prompts**, one on each clip opener. Never write one scene-wide/container-wide prose prompt and paste it onto every opener.
+
+For each clip row, compose its opener `video_prompt` using **only that row's**:
+
+- `clip_id` and `frame_ids`;
+- `duration_s`;
+- primary `timeline`;
+- exact dialogue entries in that primary timeline;
+- speakers and `voices` needed by those dialogue entries;
+- motion/reaction/camera instructions belonging to those timeline entries;
+- manifested presence and audio context needed by that clip;
+- tail handoff needed for that clip's own extension.
+
+Do **not** include dialogue, speaker voice details, movement, camera direction, reactions, frames, or extension instructions that belong only to a sibling clip in the same container.
+
+If clip 1 owns Alice's line and clip 2 owns Bob's line:
+
+- clip 1 opener prompt contains Alice's line and not Bob's;
+- clip 2 opener prompt contains Bob's line and not Alice's;
+- a silent clip contains neither line;
+- the identical full `video_prompt_plan` may still be copied onto both openers.
+
+`video_extension_prompts` follows the same locality rule. It is authored from that clip's `extension.timeline` only. A later primary clip is never an extension of the current clip.
+
+Before emitting patches, audit every opener against its clip row:
+
+1. every spoken line in this clip's primary `timeline` appears in this opener prompt exactly once;
+2. no spoken line owned by a sibling clip appears in this opener prompt;
+3. only this clip's speakers receive voice details in this opener prompt;
+4. every owned frame referenced in prose belongs to this clip's `frame_ids`;
+5. any extension prompt contains only this clip extension's local timeline/context.
+
+If you cannot satisfy this locality audit, do not emit a guessed scene-wide prompt. Correct the clip-local prompt first.
+
 ## Primary prompt content
 
 The provider-facing prompt should express the moving image, not duplicate the graph.
 
-Include:
-
-- clip id and owned frame ids;
-- primary duration;
-- frame-anchor transitions;
-- authored physical performance from Movement;
-- exact dialogue and timing;
-- relevant reactions;
-- camera motion needed to connect the authored anchors;
-- canonical voice details for speakers;
-- inherited manifested presence;
-- authored atmosphere and audio context;
-- tail handoff when an extension exists.
+Include clip id and owned frame ids, primary duration, frame-anchor transitions, authored Movement performance, exact clip-local dialogue and timing, relevant reactions, camera motion needed to connect the authored anchors, canonical voice details for **this clip's speakers**, inherited manifested presence, authored atmosphere/audio context, and tail handoff when this clip has an extension.
 
 Do not expand entity physical descriptions, genotype, location construction, prop construction, raw Arc prose, raw Chrono prose, raw Theme prose, or other graph material merely because it exists.
 
@@ -333,21 +285,9 @@ Emit patches only. You mint no ids and no nodes.
 ```json
 {
   "patches": [
-    {
-      "cid": "video_frame_scene_0003_0001",
-      "field": "video_prompt",
-      "value": "<agent-authored primary prompt>"
-    },
-    {
-      "cid": "video_frame_scene_0003_0001",
-      "field": "video_extension_prompts",
-      "value": []
-    },
-    {
-      "cid": "video_frame_scene_0003_0001",
-      "field": "video_prompt_plan",
-      "value": {"format": "storyatom.clip_plan.v1", "clip_count": 1, "clips": []}
-    }
+    {"cid": "video_frame_scene_0003_0001", "field": "video_prompt", "value": "<agent-authored clip-local primary prompt>"},
+    {"cid": "video_frame_scene_0003_0001", "field": "video_extension_prompts", "value": []},
+    {"cid": "video_frame_scene_0003_0001", "field": "video_prompt_plan", "value": {"format": "storyatom.clip_plan.v1", "clip_count": 1, "clips": []}}
   ],
   "has_more": false
 }
@@ -363,11 +303,14 @@ You have failed if you:
 - choose a duration outside `2..10` / `2..15`;
 - hide timing only in prompt prose instead of structured `timeline[]`;
 - omit, duplicate, paraphrase or reassign dialogue;
+- put dialogue or voice details from one clip into a sibling clip's opener prompt;
+- paste one scene-wide/container-wide `video_prompt` onto multiple clip openers;
 - place timestamps outside the provider invocation they belong to;
 - use Arc as permission to invent actions;
 - ignore direct Movement performance;
 - reconstruct voice from mood;
 - restage presence from raw applicability;
 - require an extension cast member who is not visibly established in the primary tail;
+- treat a later primary clip as the current clip's extension;
 - put a second video prompt on a covered frame;
 - mint ids/nodes or patch fields outside the three you own.
