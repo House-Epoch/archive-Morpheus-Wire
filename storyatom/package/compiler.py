@@ -11,8 +11,15 @@ from typing import Any
 
 from storyatom import canon
 from storyatom.package.contracts import (
-    Gap, PackageResult, cast_base_package, cast_variant_package, clip_package,
-    comic_page_package, comic_pictures, frame_package, frame_prompt,
+    Gap,
+    PackageResult,
+    cast_base_package,
+    cast_variant_package,
+    clip_package,
+    comic_page_package,
+    comic_pictures,
+    frame_package,
+    frame_prompt,
     picture_reference_bindings,
 )
 from storyatom.package.scoped import scoped
@@ -85,15 +92,65 @@ def _fields(store: Any, cid: str) -> dict[str, Any]:
     return {} if node is None else dict(node.fields or {})
 
 
+def _prop_mode_pairs(value: Any) -> dict[str, str]:
+    """Exact prop→mode pairs already written together in one authored value."""
+    out: dict[str, str] = {}
+    if isinstance(value, str):
+        ids = _ids(value, "prop_", "mode_")
+        props = [cid for cid in ids if cid.startswith("prop_")]
+        modes = [cid for cid in ids if cid.startswith("mode_")]
+        if len(props) == 1 and len(modes) == 1:
+            out[props[0]] = modes[0]
+        return out
+    if isinstance(value, dict):
+        # Structured forms may state the pair explicitly.
+        prop_id = value.get("prop_id")
+        mode_id = value.get("mode_id")
+        if isinstance(prop_id, str) and isinstance(mode_id, str):
+            out[prop_id] = mode_id
+        for child in value.values():
+            out.update(_prop_mode_pairs(child))
+    elif isinstance(value, (list, tuple)):
+        for child in value:
+            out.update(_prop_mode_pairs(child))
+    return out
+
+
+def _upstream_prop_modes(store: Any, row: dict[str, Any]) -> dict[str, str]:
+    """Resolve authored prop modes without asking the picture agent to restate them.
+
+    Film frames point at an authored ``evt_``. Beat Agent already writes the
+    exact ``prop_state`` there, e.g. ``prop_ledger in mode_ledger_shut``. Frame
+    is not required to duplicate that state. Package compilation dereferences
+    it mechanically, just as appearance state is resolved through state_.applies.
+    Picture-local prop_modes/prop_state remain authoritative when present.
+    """
+    modes: dict[str, str] = {}
+    if isinstance(row.get("prop_modes"), dict):
+        modes.update({str(k): str(v) for k, v in row["prop_modes"].items() if k and v})
+    for prop_id, mode_id in _prop_mode_pairs(row.get("prop_state")).items():
+        modes.setdefault(prop_id, mode_id)
+
+    event_id = row.get("evt_id") or row.get("of")
+    if isinstance(event_id, str) and event_id.startswith("evt_"):
+        event = _fields(store, event_id)
+        for prop_id, mode_id in _prop_mode_pairs(event.get("prop_state")).items():
+            modes.setdefault(prop_id, mode_id)
+    return modes
+
+
 def _picture(store: Any, row: dict[str, Any]) -> dict[str, Any]:
-    """Attach current deterministic state-surface resolution to one picture."""
-    if isinstance(row.get("resolved_surface"), dict):
-        return row
-    node = store.node(str(row.get("cid") or ""))
-    if node is None:
-        return row
+    """Attach deterministic surface and upstream prop-mode resolution."""
     enriched = dict(row)
-    enriched["resolved_surface"] = surface_for_frame(store, node)
+    node = store.node(str(row.get("cid") or ""))
+    if not isinstance(enriched.get("resolved_surface"), dict) and node is not None:
+        enriched["resolved_surface"] = surface_for_frame(store, node)
+    resolved_modes = _upstream_prop_modes(store, enriched)
+    if resolved_modes:
+        local = dict(enriched.get("prop_modes") or {}) if isinstance(enriched.get("prop_modes"), dict) else {}
+        for prop_id, mode_id in resolved_modes.items():
+            local.setdefault(prop_id, mode_id)
+        enriched["prop_modes"] = local
     return enriched
 
 
@@ -143,7 +200,6 @@ def _compile_cast(store: Any, out: PackageResult) -> None:
         base = cast_base_package(cast, supplied=bool(cast.get("reference_assets")))
         out.packages.extend(base.packages)
         out.gaps.extend(base.gaps)
-
         declared = [str(value) for value in _as_list(cast.get("ages")) if isinstance(value, str)]
         produced: set[str] = set()
         for age_id in declared:
@@ -161,7 +217,6 @@ def _compile_cast(store: Any, out: PackageResult) -> None:
             out.packages.extend(found.packages)
             out.gaps.extend(found.gaps)
             produced.add(age_id)
-
         for state in states:
             if str(state.get("cast_id") or "") != cast_id:
                 continue
@@ -246,16 +301,13 @@ def _compile_clips(store: Any, out: PackageResult) -> None:
             for finding in intake:
                 out.gaps.append(Gap(finding.kind, finding.where, finding.detail))
             continue
-
         validation = validate_agent_clip_plan(store, container_id)
         for finding in validation:
             out.gaps.append(Gap(finding.kind, finding.where, finding.detail))
-
         rows = plan.get("clips")
         if not isinstance(rows, list):
             out.gaps.append(Gap("clip_rows_missing", container_id, "video_prompt_plan.clips must be a list"))
             continue
-
         for index, row in enumerate(rows, start=1):
             if not isinstance(row, dict):
                 out.gaps.append(Gap("clip_row_invalid", container_id, f"clips[{index - 1}] is not an object"))
@@ -269,13 +321,11 @@ def _compile_clips(store: Any, out: PackageResult) -> None:
             if not frame_ids:
                 out.gaps.append(Gap("clip_consumes_no_frame", clip_id, "authored clip owns no frame"))
                 continue
-
             opener = _fields(store, f"video_{frame_ids[0]}")
             authored = opener.get("video_prompt")
             if not isinstance(authored, str) or not authored.strip():
                 out.gaps.append(Gap("primary_prompt_missing", clip_id, f"video_{frame_ids[0]} carries no authored video_prompt"))
                 continue
-
             extension_rows = opener.get("video_extension_prompts")
             if extension_rows is None:
                 extension_rows = []
@@ -288,7 +338,6 @@ def _compile_clips(store: Any, out: PackageResult) -> None:
                     f"{len(extension_rows)} authored extension prompts cannot be consumed by one declared extension",
                 ))
             extension = str(extension_rows[0]) if extension_rows else ""
-
             dialogue_ids = _ids(
                 [authored, extension, row.get("timeline"), row.get("extension")],
                 "dlg_", "dlgx_",
@@ -299,7 +348,6 @@ def _compile_clips(store: Any, out: PackageResult) -> None:
                 text, speaker = _dialogue(store, cid)
                 dialogue[cid] = text
                 dialogue_speakers[cid] = speaker
-
             bindings = _clip_bindings(store, frame_ids, out, clip_id)
             voice_age: dict[str, str] = {}
             for voice in _as_list(row.get("voices")):
@@ -310,7 +358,6 @@ def _compile_clips(store: Any, out: PackageResult) -> None:
                 binding = next((item for item in bindings["cast"] if item.get("cast_id") == speaker), None)
                 age_id = voice_age.get(speaker) or (str(binding.get("age_id") or "") if binding else "")
                 voices[speaker] = _voice_for(store, speaker, age_id)
-
             sequence += 1
             package_row = dict(row)
             package_row.setdefault("container_id", container_id)
@@ -437,23 +484,18 @@ def _compile_comic(store: Any, frames: list[dict[str, Any]], out: PackageResult)
                 out.gaps.append(Gap("panel_delivery_order_duplicate", page_id, f"delivery_order {order} is duplicated"))
             else:
                 seen.add(order)
-
         ordered = sorted(
             [panel for panel in panels if _order(panel) is not None],
             key=lambda panel: _order(panel) or 0,
         )
         enriched = [_picture(store, panel) for panel in ordered]
-        legacy = [
-            frame for frame in frames
-            if str(frame.get("cid", "")).startswith(f"frame_{page_id}_")
-        ]
+        legacy = [frame for frame in frames if str(frame.get("cid", "")).startswith(f"frame_{page_id}_")]
         pictures = comic_pictures(enriched, legacy)
         out.gaps.extend(pictures.gaps)
         found = comic_page_package(page, pictures.packages)
         out.gaps.extend(found.gaps)
         if not found.packages:
             continue
-
         package = found.packages[0]
         entries: list[dict[str, Any]] = []
         ready = bool(package.get("provider_ready")) and order_ready and not pictures.gaps
@@ -498,12 +540,10 @@ def compile_packages(
     unknown = selected - _FAMILIES
     if unknown:
         raise ValueError("unknown package families: " + ", ".join(sorted(unknown)))
-
     view = _view(store, scope)
     out = PackageResult()
     raw_frames = _rows(view, "frame_") if ({"frame", "clip", "comic"} & selected) else []
     frames = [_picture(view, frame) for frame in raw_frames]
-
     if "frame" in selected and frames:
         found = frame_package(frames)
         out.packages.extend(found.packages)
@@ -514,7 +554,6 @@ def compile_packages(
         _compile_clips(view, out)
     if "comic" in selected:
         _compile_comic(view, frames, out)
-
     return {
         "format": "storyatom.generation_packages.v1",
         "families": sorted(selected),
