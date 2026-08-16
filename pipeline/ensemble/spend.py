@@ -838,6 +838,12 @@ def _story_atom_spend_plan(
                 if item.startswith(("loc:", "location:", "prop:", "subloc:"))
             ]
             items = tuple(dict.fromkeys([*package_ids, *extras]))
+        elif stage == "clips" and not package_ids:
+            # Wave 9 writes clip packages inside video_generation. Timeline
+            # approval happens first and must still price the forthcoming cut
+            # from authored frames, or the gate 409s with an empty clips plan
+            # (live orchids gambit short, 2026-08-16).
+            items = expected_items(sa, stage, only=only)
         else:
             items = package_ids
         if rows:

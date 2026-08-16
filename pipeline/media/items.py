@@ -205,11 +205,17 @@ def expected_items(
         packaged = _package_clip_ids(sa, wanted)
         if packaged is not None:
             return tuple(f"clip:{cid}" for cid in packaged)
-        return tuple(
-            f"clip:{unit.cid}"
+        prompted = [
+            unit.cid
             for unit in sa.pictures()
             if unit.video_prompt and keep(unit.cid)
-        )
+        ]
+        if prompted:
+            return tuple(f"clip:{cid}" for cid in prompted)
+        # Wave 9 has not authored video leaves yet. Price one clip per
+        # authored frame so timeline approval can authorize the job that
+        # will write those packages and render them.
+        return tuple(f"clip:{unit.cid}" for unit in sa.frames() if keep(unit.cid))
 
     return ()
 
