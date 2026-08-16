@@ -53,8 +53,9 @@ the issue; plan it where the reader turns into it.
 
 ### The ten tilings
 
-Geometry is a template, not free-form sizes. Pick one tiling for the page and set
-`panel_budget` to exactly the number of panels it supplies.
+Geometry is a template, not free-form sizes. Pick one tiling for the page, **write its name into `tiling`**, and set `panel_budget` to exactly the number of panels it supplies.
+
+Naming it is not bookkeeping. `panel_budget` says *how many*, and how many does not say *which shape* — `three_tier` and `feature_pair` both supply three, and they are a different page. The deterministic package states a page's geometry without measuring anything, and it can only do that if the template is named. A budget that disagrees with its tiling's count is reported as a gap rather than reconciled, because deciding which of the two is right would be a layout choice made by a compiler.
 
 | tiling | panels | pages | the page |
 |---|---|---|---|
@@ -184,7 +185,8 @@ One page file, in reading order.
 | `events[]` | `chr_` ids on this page, in reading order |
 | `turn_hook` | what the final panel withholds |
 | `turn_payoff` | what the next page opens on |
-| `panel_budget` | how many panels this page supports — follows the lettering claim |
+| `tiling` | **required** — which of the ten templates this page uses. The name, not a description |
+| `panel_budget` | how many panels this page supports — exactly the count the tiling supplies |
 | `balloon_budget` | **200** — the character cap. Always this integer, not a prose note |
 | `lettering_chars` | sum of `line`/`text` lengths of `dialogue[]`. Must be ≤ 200 |
 | `dialogue[]` | **required** — `dlg_` and `dlgx_` ids this page **claims**, with the `chr_` in `events[]` |

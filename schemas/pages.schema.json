@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://storyatom.local/schemas/pages.schema.json",
+  "title": "Story Atom Pages Phase Output",
+  "description": "Comic pages. `tiling` is required because a page's geometry is a template rather than free-form sizes, and the deterministic generation package has to state that geometry without measuring anything. `panel_budget` says how many panels a page has; how many does not say which shape — three_tier and feature_pair both supply three and are a different page.",
+  "type": "object",
+  "required": [
+    "pages"
+  ],
+  "properties": {
+    "pages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "tiling",
+          "panel_budget"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^page_"
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "recto_verso": {
+            "type": "string",
+            "enum": [
+              "recto",
+              "verso"
+            ]
+          },
+          "tiling": {
+            "type": "string",
+            "enum": [
+              "feature_pair",
+              "feature_row",
+              "five_beat",
+              "four_grid",
+              "seven_beat",
+              "six_grid",
+              "splash",
+              "spread",
+              "three_tier",
+              "two_stack"
+            ],
+            "description": "One of the ten templates. The name, never a description."
+          },
+          "panel_budget": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 7,
+            "description": "Exactly the panel count the chosen tiling supplies. A budget that disagrees with its tiling is reported as an upstream gap rather than reconciled — deciding which of the two is right would be a layout choice made by a compiler."
+          },
+          "balloon_budget": {
+            "type": "integer",
+            "const": 200
+          },
+          "lettering_chars": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200
+          },
+          "spread": {
+            "type": "boolean"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^chr_"
+            }
+          },
+          "dialogue": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "movements": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^mov_"
+            }
+          },
+          "turn_hook": {
+            "type": "string"
+          },
+          "turn_payoff": {
+            "type": "string"
+          },
+          "disclosure": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
