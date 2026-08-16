@@ -100,9 +100,6 @@ _TABLE = (
     _spec("species_agent","1","declare",("spc_",),(SOURCE,)),
 
     _spec("cast_agent","2","declare",("cast_","age_"),(SOURCE,"cul_","aes_","spc_")),
-    # Source-established non-cast identities/populations are declared before the
-    # event index. This is identity truth only: no chr_ exists yet and applies[]
-    # is intentionally absent until the post-Chrono Presence pass.
     _spec("body_roster_agent","2","declare",("xtr_","crd_"),
           (SOURCE,"cast_","spc_","cul_","aes_")),
     _spec("location_agent","2","declare",("loc_","subloc_"),(SOURCE,"cul_","aes_","vis_"),
@@ -110,159 +107,109 @@ _TABLE = (
     _spec("prop_agent","2","declare",("prop_","mode_"),(SOURCE,"cul_","aes_")),
 
     _spec("dialogue_agent","2.5","extract",("dlg_",),(SOURCE,"cast_","xtr_")),
-
-    # Independent sibling readings. Neither sees the other's output or chr_.
     _spec("thematic_agent","2.7","interpret",("nar_","ke_","cfl_","thm_"),
           (SOURCE,"cast_","loc_","prop_","dlg_")),
     _spec("choreography_agent","2.7","extract",("cho_",),
           (SOURCE,"cast_","xtr_","crd_","spc_","loc_","subloc_","prop_","dlg_")),
 
-    # Chrono alone owns event grain and consumes both pre-index readings.
     _spec("chrono_agent","3","index",("chr_","lane_"),
           (SOURCE,"cast_","xtr_","crd_","loc_","prop_","dlg_","nar_","ke_","cfl_","thm_","cho_",SCOPE),
           scope_sensitive=True),
     _spec("relation_agent","3","extract",("rel_",),(SOURCE,"cast_","dlg_")),
     _spec("faction_agent","3","declare",("fac_",),(SOURCE,"cast_","cul_")),
     _spec("lore_agent","3","interpret",("lore_",),(SOURCE,"loc_","prop_","cul_","dlg_")),
-
-    _spec("dlgx_agent","3.2","compose",("dlgx_",),
-          ("cast_","dlg_","chr_","rel_","cfl_"),
-          fanout=FANOUT_ROSTER_THEN_EACH,roster_emits=ROSTER_PLAN,
-          roster_unit="exchange",scope_sensitive=True),
-
-    _spec("arc_agent","3.4","interpret",("arc_",),
-          ("rel_","chr_","cast_","dlg_","dlgx_","fac_"),
+    _spec("dlgx_agent","3.2","compose",("dlgx_",),("cast_","dlg_","chr_","rel_","cfl_"),
+          fanout=FANOUT_ROSTER_THEN_EACH,roster_emits=ROSTER_PLAN,roster_unit="exchange",scope_sensitive=True),
+    _spec("arc_agent","3.4","interpret",("arc_",),("rel_","chr_","cast_","dlg_","dlgx_","fac_"),
           fanout=FANOUT_PER_ENTITY,fanout_over="cast_",scope_sensitive=True),
 
-    _spec("viewer_agent","3.5","interpret",("vw_",),
-          ("chr_","nar_","dlg_","dlgx_","lore_"),scope_sensitive=True),
+    _spec("viewer_agent","3.5","interpret",("vw_",),("chr_","nar_","dlg_","dlgx_","lore_"),scope_sensitive=True),
     _spec("movement_action_agent","3.5","compose",("mov_",),
           ("chr_","arc_","loc_","subloc_","cast_","xtr_","crd_","prop_","rel_","dlg_","dlgx_"),
           fanout=FANOUT_PER_ENTITY,fanout_over="chr_",scope_sensitive=True),
     _spec("states_agent","3.5","compose",("state_","state_trigger_"),
           ("cast_","age_","cul_","fac_","lane_","chr_","prop_",SOURCE),scope_sensitive=True),
-    # Presence maps the already-canonical non-cast roster onto indexed events.
-    # It patches applies[] only; it owns no identity namespace and cannot mint.
     _spec("presence_agent","3.5","compose",(),
           (SOURCE,"chr_","lane_","cast_","xtr_","crd_","spc_","loc_","subloc_","dlg_"),
           scope_sensitive=True,patches_field="applies"),
 
-    _spec("scene_agent","4","compose",("scene_",),
-          ("syn_","chr_","nar_","ke_","arc_","vw_",SCOPE),scope_sensitive=True),
-    _spec("cuts_agent","4","compose",("cut_",),
-          ("syn_","chr_","nar_","ke_","arc_","vw_",SCOPE),scope_sensitive=True),
-    _spec("page_agent","4","compose",("page_",),
-          ("syn_","chr_","nar_","ke_","arc_","vw_",SCOPE),scope_sensitive=True),
-
-    _spec("beat_agent","5","compose",("beat_","evt_"),
-          ("scene_","chr_","dlg_","dlgx_","mov_","nar_"),
+    _spec("scene_agent","4","compose",("scene_",),("syn_","chr_","nar_","ke_","arc_","vw_",SCOPE),scope_sensitive=True),
+    _spec("cuts_agent","4","compose",("cut_",),("syn_","chr_","nar_","ke_","arc_","vw_",SCOPE),scope_sensitive=True),
+    _spec("page_agent","4","compose",("page_",),("syn_","chr_","nar_","ke_","arc_","vw_",SCOPE),scope_sensitive=True),
+    _spec("beat_agent","5","compose",("beat_","evt_"),("scene_","chr_","dlg_","dlgx_","mov_","nar_"),
           fanout=FANOUT_PER_ENTITY,fanout_over="scene_",scope_sensitive=True),
-    _spec("panel_agent","5","compose",("panel_",),
-          ("page_","chr_","arc_","dlg_","dlgx_","mov_","xtr_","crd_"),
+    _spec("panel_agent","5","compose",("panel_",),("page_","chr_","arc_","dlg_","dlgx_","mov_","xtr_","crd_"),
           fanout=FANOUT_PER_ENTITY,fanout_over="page_",scope_sensitive=True),
-
     _spec("frame_agent","6","render",("frame_",),
-          ("beat_","evt_","panel_","chr_","arc_","mov_","loc_","subloc_","state_",
-           "dlg_","dlgx_","xtr_","crd_","vis_"),
+          ("beat_","evt_","panel_","chr_","arc_","mov_","loc_","subloc_","state_","dlg_","dlgx_","xtr_","crd_","vis_"),
           fanout=FANOUT_PER_CHUNK,scope_sensitive=True),
-
-    _spec("blocking_agent","7","render",(),
-          ("frame_","panel_","mov_","loc_","subloc_",SOURCE),
-          fanout=FANOUT_PER_CHUNK,scope_sensitive=True,
-          patches_field="position,bearing",chunk_handoff=HANDOFF_BOUNDARY_FRAME),
-    _spec("atmosphere_agent","7","render",(),
-          ("frame_","panel_","aes_","vis_","chr_"),
+    _spec("blocking_agent","7","render",(),("frame_","panel_","mov_","loc_","subloc_",SOURCE),
+          fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="position,bearing",chunk_handoff=HANDOFF_BOUNDARY_FRAME),
+    _spec("atmosphere_agent","7","render",(),("frame_","panel_","aes_","vis_","chr_"),
           fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="light,weather"),
-    _spec("sfx_agent","7","render",(),
-          ("frame_","panel_","mov_","dlg_","dlgx_","aes_"),
+    _spec("sfx_agent","7","render",(),("frame_","panel_","mov_","dlg_","dlgx_","aes_"),
           fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="sound"),
-
-    _spec("package_agent","8","render",("media_","image_","sound_","video_"),
-          ("frame_","panel_","dlg_","dlgx_","mov_","state_","chr_")),
-
+    _spec("package_agent","8","render",("media_","image_","sound_","video_"),("frame_","panel_","dlg_","dlgx_","mov_","state_","chr_")),
     _spec("video_prompt_agent","9","render",(),
-          ("video_","media_","image_","sound_","frame_","panel_","scene_","page_","cut_",
-           "mov_","dlg_","dlgx_","aes_","cast_","age_","arc_","xtr_","crd_"),
-          fanout=FANOUT_PER_CHUNK,scope_sensitive=True,
-          patches_field="video_prompt,video_extension_prompts,video_prompt_plan"),
+          ("video_","media_","image_","sound_","frame_","panel_","scene_","page_","cut_","mov_","dlg_","dlgx_","aes_","cast_","age_","arc_","xtr_","crd_"),
+          fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="video_prompt,video_extension_prompts,video_prompt_plan"),
 )
 
 AGENTS = {s.name:s for s in _TABLE}
-PATCH_TARGETS = ("frame_","panel_")
+# Patch field ownership remains per-agent. The target set includes non-cast nodes
+# solely so presence_agent can patch `applies`; Wave-7 roles still own only their
+# picture fields and receive picture targets in their working sets.
+PATCH_TARGETS = ("frame_","panel_","xtr_","crd_")
 PATCH_FIELDS = tuple(dict.fromkeys(f for s in _TABLE if s.wave == PATCH_WAVE for f in s.patch_fields))
 WAVE_ORDER = ("1","2","2.5","2.7","3","3.2","3.4","3.5","4","5","6","7","8","9")
-SCOPE_BRANCHING_WAVES = tuple(
-    w for w in WAVE_ORDER if any(s.scope_sensitive for s in _TABLE if s.wave == w)
-)
-SCOPE_SHARED_WAVES = tuple(
-    w for w in WAVE_ORDER if w not in SCOPE_BRANCHING_WAVES and any(s.wave == w for s in _TABLE)
-)
+SCOPE_BRANCHING_WAVES = tuple(w for w in WAVE_ORDER if any(s.scope_sensitive for s in _TABLE if s.wave == w))
+SCOPE_SHARED_WAVES = tuple(w for w in WAVE_ORDER if w not in SCOPE_BRANCHING_WAVES and any(s.wave == w for s in _TABLE))
 
 def owner_of_namespace(prefix):
     for s in _TABLE:
-        if prefix in s.namespaces:
-            return s.name
+        if prefix in s.namespaces: return s.name
     raise KeyError(f"no agent mints {prefix!r}")
 
 def _wave4_spec(policy):
     spec=AGENTS.get(policy.scope.wave4_agent)
-    if spec is None:
-        raise ValueError(f"scope {policy.scope.name!r} names unknown wave-4 agent")
+    if spec is None: raise ValueError(f"scope {policy.scope.name!r} names unknown wave-4 agent")
     return spec
 
-def _chunk_prefix(policy):
-    return _wave4_spec(policy).namespaces[0]
+def _chunk_prefix(policy): return _wave4_spec(policy).namespaces[0]
 
 def fanout_over_for(spec, policy):
-    if spec.fanout_over is not None:
-        return spec.fanout_over
-    if spec.fanout == FANOUT_NONE:
-        return None
-    if spec.wave in (FRAME_WAVE,PATCH_WAVE,"9"):
-        return _chunk_prefix(policy)
+    if spec.fanout_over is not None: return spec.fanout_over
+    if spec.fanout == FANOUT_NONE: return None
+    if spec.wave in (FRAME_WAVE,PATCH_WAVE,"9"): return _chunk_prefix(policy)
     return None
 
 def _resolved(spec, policy):
-    over=fanout_over_for(spec,policy)
-    return spec if over == spec.fanout_over else replace(spec,fanout_over=over)
+    over=fanout_over_for(spec,policy); return spec if over == spec.fanout_over else replace(spec,fanout_over=over)
 
-def agents_at(wave):
-    return [s for s in _TABLE if s.wave == wave]
+def agents_at(wave): return [s for s in _TABLE if s.wave == wave]
 
 def agents_for(wave, policy):
-    if wave not in WAVE_ORDER:
-        raise ValueError(f"{wave!r} is not a wave; pipeline: {' '.join(WAVE_ORDER)}")
-    if wave == GATED_WAVE and not policy.runs_freedom_gated():
-        return []
-    if wave == "4":
-        return [_resolved(_wave4_spec(policy),policy)]
+    if wave not in WAVE_ORDER: raise ValueError(f"{wave!r} is not a wave; pipeline: {' '.join(WAVE_ORDER)}")
+    if wave == GATED_WAVE and not policy.runs_freedom_gated(): return []
+    if wave == "4": return [_resolved(_wave4_spec(policy),policy)]
     if wave == "5":
         name=policy.scope.wave5_agent
-        if name is None:
-            return []
+        if name is None: return []
         spec=AGENTS.get(name)
-        if spec is None:
-            raise ValueError(f"scope {policy.scope.name!r} names unknown wave-5 agent")
+        if spec is None: raise ValueError(f"scope {policy.scope.name!r} names unknown wave-5 agent")
         return [_resolved(spec,policy)]
-    if wave == FRAME_WAVE and picture_wave_for(policy) == "5":
-        return []
-    if wave == "8":
-        return []
+    if wave == FRAME_WAVE and picture_wave_for(policy) == "5": return []
+    if wave == "8": return []
     return [_resolved(s,policy) for s in _TABLE if s.wave == wave]
 
-def picture_wave_for(policy):
-    return "5" if policy.scope.wave5_agent == "panel_agent" else FRAME_WAVE
+def picture_wave_for(policy): return "5" if policy.scope.wave5_agent == "panel_agent" else FRAME_WAVE
 
-def patch_targets_for(policy):
-    return ("panel_",) if policy.scope.wave5_agent == "panel_agent" else ("frame_",)
+def patch_targets_for(policy): return ("panel_",) if policy.scope.wave5_agent == "panel_agent" else ("frame_",)
 
 __all__ = [
-    "AgentSpec","AGENTS","WAVE_ORDER","SCOPE_BRANCHING_WAVES","SCOPE_SHARED_WAVES",
-    "DEEPSEEK_WAVES","IMAGE_WAVES","FRAME_WAVE","PATCH_WAVE","PATCH_TARGETS",
-    "PATCH_FIELDS","GATED_WAVE","NODES","PATCHES","HANDOFF_NONE",
-    "HANDOFF_BOUNDARY_FRAME","HANDOFF_EXIT_STATE","CHUNK_HANDOFFS","CHAINED_HANDOFFS",
-    "FANOUT_NONE","FANOUT_ROSTER_THEN_EACH","FANOUT_PER_ENTITY","FANOUT_PER_CHUNK",
-    "FANOUT_SHAPES","ROSTER_PLAN","ROSTER_SHAPES","SOURCE","SCOPE",
-    "PICTURE_NAMESPACES","agents_for","agents_at","fanout_over_for",
-    "owner_of_namespace","patch_targets_for","picture_wave_for",
+    "AgentSpec","AGENTS","WAVE_ORDER","SCOPE_BRANCHING_WAVES","SCOPE_SHARED_WAVES","DEEPSEEK_WAVES","IMAGE_WAVES",
+    "FRAME_WAVE","PATCH_WAVE","PATCH_TARGETS","PATCH_FIELDS","GATED_WAVE","NODES","PATCHES","HANDOFF_NONE",
+    "HANDOFF_BOUNDARY_FRAME","HANDOFF_EXIT_STATE","CHUNK_HANDOFFS","CHAINED_HANDOFFS","FANOUT_NONE","FANOUT_ROSTER_THEN_EACH",
+    "FANOUT_PER_ENTITY","FANOUT_PER_CHUNK","FANOUT_SHAPES","ROSTER_PLAN","ROSTER_SHAPES","SOURCE","SCOPE","PICTURE_NAMESPACES",
+    "agents_for","agents_at","fanout_over_for","owner_of_namespace","patch_targets_for","picture_wave_for",
 ]
