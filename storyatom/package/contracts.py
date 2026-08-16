@@ -116,7 +116,6 @@ def picture_reference_bindings(picture: dict[str, Any]) -> dict[str, Any]:
     for cast_id in [cid for cid in subjects if cid.startswith("cast_")]:
         age_id = str(ages.get(cast_id) or "")
         state_id = str(states.get(cast_id) or "")
-        # Panel records often encode the whole binding in one authored phrase.
         if not age_id or not state_id:
             for value in _as_list(picture.get("cast_age_state")):
                 ids = _ids(value, "cast_", "age_", "state_")
@@ -312,7 +311,7 @@ def clip_package(
     dialogue: dict[str, str] | None = None,
     voices: dict[str, dict[str, str]] | None = None,
     audio_fx: list[str] | None = None,
-+) -> PackageResult:
+) -> PackageResult:
     """Compile one authored clip, failing closed when provider inputs are absent."""
     out = PackageResult()
     dialogue = dialogue or {}
@@ -377,8 +376,6 @@ def clip_package(
         "movement_ids": list(_as_list(clip.get("movement_ids") or clip.get("movements"))),
         "reference_bindings": dict(clip.get("reference_bindings") or {}),
         "provider_ready": not blocking,
-        # Keep the authored direction sheet available for diagnosis without
-        # masquerading as a provider-ready prompt when dereferences are missing.
         "authored_prompt": authored_prompt,
         "authored_extension_prompt": extension_prompt or None,
         "prompt": None if blocking else assemble(authored_prompt),
@@ -457,8 +454,6 @@ def comic_page_package(page: dict[str, Any], panels: list[dict[str, Any]]) -> Pa
         "tiling": tiling,
         "spread": bool(page.get("spread")),
         "panel_ids": [panel.get("cid", "") for panel in ordered],
-        # Compatibility lists survive, but structured bindings are authoritative
-        # for provider asset resolution.
         "entities": entities,
         "reference_bindings": bindings,
         "lettering": lettering,
