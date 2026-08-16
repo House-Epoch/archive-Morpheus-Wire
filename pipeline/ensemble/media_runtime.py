@@ -19,7 +19,7 @@ from collections.abc import Callable, Collection
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from media.paths import (
     age_plate_is_base_alias,
@@ -76,17 +76,38 @@ from pipeline.graph.progress_markers import (
     emit_substage,
 )
 from pipeline.graph.reference_collector import resolve_cast_state_reference_path
-from pipeline.graph.v5.invalidation import (
-    clear_legacy_rows,
-    dirty_targets,
-    legacy_rows_present,
-)
-from pipeline.graph.v5.models import (
-    DirtyRecord,
-    ExportNode,
-    NarrativeGraphV5,
-    VideoClipNode,
-)
+
+if TYPE_CHECKING:
+    from pipeline.graph.v5.models import (
+        DirtyRecord,
+        ExportNode,
+        NarrativeGraphV5,
+        VideoClipNode,
+    )
+
+
+def _v5_invalidation():
+    from pipeline.graph.v5 import invalidation as _invalidation
+
+    return _invalidation
+
+
+def _v5_models():
+    from pipeline.graph.v5 import models as _models
+
+    return _models
+
+
+def dirty_targets(*args, **kwargs):
+    return _v5_invalidation().dirty_targets(*args, **kwargs)
+
+
+def clear_legacy_rows(*args, **kwargs):
+    return _v5_invalidation().clear_legacy_rows(*args, **kwargs)
+
+
+def legacy_rows_present(*args, **kwargs):
+    return _v5_invalidation().legacy_rows_present(*args, **kwargs)
 from pipeline.handlers import get_handler
 from pipeline.handlers._placeholders import log_missing_reference
 from pipeline.handlers.models import (
@@ -6107,7 +6128,7 @@ class EnsembleMediaRuntime:
             )
             if clip_id not in existing_clips:
                 graph.video_clips.append(
-                    VideoClipNode(
+                    _v5_models().VideoClipNode(
                         clip_id=clip_id,
                         beat_id=str(clip_plan.beat_id or ""),
                         hero_frame_id=hero_frame_id,
@@ -6224,7 +6245,7 @@ class EnsembleMediaRuntime:
             except ExportRuntimeError as exc:
                 graph.exports = [item for item in graph.exports if item.export_id != export_id]
                 graph.exports.append(
-                    ExportNode(
+                    _v5_models().ExportNode(
                         export_id=export_id,
                         scope=scope,
                         ordered_clip_ids=ordered_clip_ids,
@@ -6237,7 +6258,7 @@ class EnsembleMediaRuntime:
                 return False
             graph.exports = [item for item in graph.exports if item.export_id != export_id]
             graph.exports.append(
-                ExportNode(
+                _v5_models().ExportNode(
                     export_id=export_id,
                     scope=scope,
                     ordered_clip_ids=ordered_clip_ids,
@@ -6335,7 +6356,7 @@ class EnsembleMediaRuntime:
             write_comic_pdf(self.project_dir, pages, pdf_path)
         except ExportArchiveError as exc:
             graph.exports.append(
-                ExportNode(
+                _v5_models().ExportNode(
                     export_id=export_id,
                     scope="comic",
                     status="failed",
@@ -6345,7 +6366,7 @@ class EnsembleMediaRuntime:
             report.fail(item_key, str(exc))
             return True
         graph.exports.append(
-            ExportNode(
+            _v5_models().ExportNode(
                 export_id=export_id,
                 scope="comic",
                 artifact_id=self._rel(pdf_path),

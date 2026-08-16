@@ -1126,6 +1126,11 @@ class EnsemblePipeline:
             getattr(result, "project_id", "") or Path(result.sandbox_dir).name
         )
         self._ensure_storyatom_project_graph(result.sandbox_dir, sa_project_id)
+        if self._storyatom_authored_ready():
+            self._harvest_storyatom_packages(stage="stage1")
+            self._harvest_storyatom_observability(stage="stage1")
+            self._mark_phase_complete(1)
+            return self._graph()
         translated = translate_stage1(
             result.sandbox_dir,
             project_name=graph.project.title,
@@ -1188,6 +1193,13 @@ class EnsemblePipeline:
                 f"{_vendor_context(result)}"
                 f"stderr tail: {result.stderr_tail.strip() or '(empty)'}"
             )
+        if self._storyatom_authored_ready():
+            self._harvest_storyatom_packages(stage="stage3")
+            self._harvest_storyatom_observability(stage="stage3")
+            self._report_storyatom_dialogue_coverage(result.sandbox_dir, stage="stage3")
+            self._package_storyatom_wiki()
+            self._mark_phase_complete(3)
+            return self._graph()
         translated = translate_stage3(result.sandbox_dir, graph)
         preserve_native = (
             prior_spatial.status == "built" and bool(prior_spatial.construct_ref_map)
@@ -1226,6 +1238,12 @@ class EnsemblePipeline:
                 f"{_vendor_context(result)}"
                 f"stderr tail: {result.stderr_tail.strip() or '(empty)'}"
             )
+        if self._storyatom_authored_ready():
+            self._harvest_storyatom_packages(stage="stage4")
+            self._harvest_storyatom_observability(stage="stage4")
+            self._report_storyatom_dialogue_coverage(result.sandbox_dir, stage="stage4")
+            self._mark_phase_complete(4)
+            return self._graph()
         translated = translate_stage4(result.sandbox_dir, graph)
         # Film/trailer need frame records. Comic pictures are panels (projected
         # as frames) or page geometry — empty frames with authored pages is OK.
@@ -4297,10 +4315,12 @@ class EnsemblePipeline:
 
         source = classify_story_source(self.project_dir)
         if source == SOURCE_STORY_ATOM:
+            self._mark_phase_complete(phase)
             return
         try:
             assert_v5_writable(self.project_dir)
         except LegacyV5ReadOnlyError:
+            self._mark_phase_complete(phase)
             return
 
         # NEVER rebind self.graph here.
@@ -4348,8 +4368,34 @@ class EnsemblePipeline:
         except BaseException:
             Path(temporary).unlink(missing_ok=True)
             raise
+        self._mark_phase_complete(phase)
+
+    def _mark_phase_complete(self, phase: int | None) -> None:
         if phase is not None and phase not in self.completed_phases:
             self.completed_phases.append(phase)
+
+    def _storyatom_authored_ready(self) -> bool:
+        from pipeline.storyatom.v15_graph import find_sandbox_dir, load_project_graph
+
+        sandbox = find_sandbox_dir(self.project_dir)
+        if sandbox is None:
+            return False
+        graph = load_project_graph(sandbox)
+        return bool(isinstance(graph, dict) and (graph.get("nodes") or []))
+
+    def _harvest_storyatom_packages(self, *, stage: str) -> None:
+        from pipeline.storyatom.adapter import load_generation_packages
+
+        registry = load_generation_packages(self.project_dir)
+        if registry is None:
+            logger.info("storyatom_%s has no generation_packages handoff yet", stage)
+            return
+        logger.info(
+            "storyatom_%s_package_handoff packages=%d gaps=%d",
+            stage,
+            len(registry.order),
+            len(registry.gaps()),
+        )
 
     def _write_report(self) -> None:
         graph = self._graph()

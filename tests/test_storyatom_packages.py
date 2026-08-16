@@ -402,3 +402,66 @@ def test_adapter_no_longer_lists_pre_handoff_waves_only() -> None:
         "3.5",
         "4",
     )
+
+
+def test_package_spend_lists_ready_cast_items(tmp_path: Path) -> None:
+    from pipeline.storyatom.packages.spend import package_spend_items
+
+    project = _project_with_handoff(tmp_path, _manifest(CAST_BASE, CAST_AGE, CAST_STATE))
+    items = package_spend_items(project, kinds={"cast_base", "cast_variant"})
+    ids = {row["id"] for row in items}
+    assert "pkg_cast_ren" in ids
+
+
+def test_package_export_entries_use_production_state(tmp_path: Path) -> None:
+    from pipeline.storyatom.packages.export import package_export_entries
+
+    project = _project_with_handoff(tmp_path, _manifest(FRAME))
+    still = project / "frames" / "composed" / "frame.png"
+    still.parent.mkdir(parents=True)
+    still.write_bytes(b"img")
+    state = empty_state()
+    stamp_package_execution(
+        state,
+        "frame_scene_0001_0001",
+        package_id="frame_scene_0001_0001",
+        package_kind="frame",
+        input_package_hash="x",
+        status="complete",
+        artifact=still.relative_to(project).as_posix(),
+    )
+    save_production_state(project, state)
+    entries = package_export_entries(project, kinds={"frame"})
+    assert entries
+    assert entries[0].source_rel.endswith("frame.png")
+
+
+def test_runner_stage1_does_not_require_v5_file(tmp_path: Path) -> None:
+    from pipeline.ensemble.runner import EnsemblePipeline
+    from pipeline.storyatom.testing import FixtureStoryAtomEngine
+
+    project = tmp_path / "proj"
+    source = project / "source_files"
+    source.mkdir(parents=True)
+    (source / "pitch.md").write_text("A knock at the blue door.", encoding="utf-8")
+    (source / "onboarding_config.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Blue",
+                "projectId": "blue",
+                "projectScope": "film",
+                "storyEngine": "storyatom",
+                "sourceFiles": ["source_files/pitch.md"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    pipeline = EnsemblePipeline(project, storyatom_engine=FixtureStoryAtomEngine())
+    pipeline.phase0_freeze_sources()
+    pipeline.phase1_outline()
+    from pipeline.storyatom.authored import load_authored
+
+    authored = load_authored(project)
+    assert authored.get("scene_")
+    assert authored.get("cast_")
+    assert 1 in pipeline.completed_phases

@@ -237,6 +237,8 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
             progress_pct=90 if complete else 55,
         )
         self._write_fixture_usage(sandbox_dir, phases=tuple(str(w) for w in waves))
+        if "8" in {str(wave) for wave in waves}:
+            self.package(sandbox_root=sandbox_root, project_id=project_id)
         return self._result(sandbox_dir, project_id, phases=tuple(waves))
 
     def run_phases(
@@ -340,12 +342,84 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
                     {"cid": "panel_0001", "type": "panel"},
                 ]
             )
+        try:
+            entities = json.loads((graph_dir / "entities.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            entities = {}
+        for cast_id in (entities.get("cast") or {}) if isinstance(entities, dict) else {}:
+            nodes.append({"cid": str(cast_id), "type": "cast"})
+        for loc_id in (entities.get("locations") or {}) if isinstance(entities, dict) else {}:
+            nodes.append({"cid": str(loc_id), "type": "location"})
+        for prop_id in (entities.get("props") or {}) if isinstance(entities, dict) else {}:
+            nodes.append({"cid": str(prop_id), "type": "prop"})
+        try:
+            frames = json.loads((graph_dir / "frames.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            frames = {}
+        frame_rows = frames.get("frames") if isinstance(frames, dict) else []
+        packages: list[dict] = []
+        for index, frame in enumerate(frame_rows or [], start=1):
+            if not isinstance(frame, dict):
+                continue
+            frame_id = str(frame.get("event_id") or f"frame_scene_{index:04d}")
+            if not frame_id.startswith("frame_"):
+                frame_id = f"frame_{frame_id}"
+            nodes.append({"cid": frame_id, "type": "frame"})
+            prompt = str(frame.get("shot_description") or "").strip()
+            packages.append(
+                {
+                    "package_kind": "frame",
+                    "sequence": index,
+                    "frame_id": frame_id,
+                    "container_id": str(frame.get("parent_scene_id") or ""),
+                    "beat_id": str(frame.get("parent_beat_id") or ""),
+                    "prompt": prompt or None,
+                    "provider_ready": bool(prompt),
+                    "reference_bindings": {
+                        "cast": [],
+                        "presence": [],
+                        "props": [],
+                        "places": [],
+                        "carried": [],
+                    },
+                }
+            )
+        for cast_id, cast in ((entities.get("cast") or {}) if isinstance(entities, dict) else {}).items():
+            if not isinstance(cast, dict):
+                continue
+            packages.append(
+                {
+                    "package_kind": "cast_base",
+                    "package_id": f"pkg_{cast_id}",
+                    "cast_id": str(cast_id),
+                    "source_mode": "generated",
+                    "primary_age_id": "",
+                    "construction": {"label": str(cast_id)},
+                    "provider_ready": True,
+                    "reference_assets": [],
+                }
+            )
         graph_dir.mkdir(parents=True, exist_ok=True)
         (graph_dir / "project_graph.json").write_text(
             json.dumps({"format": "storyatom.graph/v1.5", "nodes": nodes}, indent=2)
             + "\n",
             encoding="utf-8",
         )
+        if packages:
+            (graph_dir / "generation_packages.json").write_text(
+                json.dumps(
+                    {
+                        "format": "storyatom.generation_packages.v1",
+                        "families": sorted({str(item.get("package_kind") or "").split("_")[0] for item in packages}),
+                        "package_count": len(packages),
+                        "packages": packages,
+                        "gaps": [],
+                    },
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
         wiki_path = sandbox_dir / "wiki" / "project_wiki.pdf"
         wiki_path.parent.mkdir(parents=True, exist_ok=True)
         if not wiki_path.is_file():
