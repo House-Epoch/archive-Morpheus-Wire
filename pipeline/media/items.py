@@ -306,7 +306,59 @@ def paid_stage_scopes_for_job(
     primary_scope = None if only is None else tuple(
         dict.fromkeys(str(item).strip() for item in only if str(item).strip())
     )
-    scopes.extend((stage, primary_scope) for stage in stages)
+    if primary_scope is None or len(stages) <= 1:
+        scopes.extend((stage, primary_scope) for stage in stages)
+    else:
+        # A legacy film+comic job can render clips and pages together. Failed
+        # item IDs belong to one of those lanes; applying every ID to every
+        # lane makes the unrelated spend plan answer "no payable items" and
+        # rejects an otherwise valid one-item retry.
+        package_kinds_by_stage = {
+            "frames": {"frame"},
+            "clips": {"clip"},
+            "pages": {"comic_page"},
+        }
+        registry = None
+        package_plan = None
+        try:
+            from pipeline.storyatom.packages import packages_available
+            from pipeline.storyatom.packages.planner import plan_packages
+            from pipeline.storyatom.packages.registry import PackageRegistry
+
+            if packages_available(project_dir):
+                registry = PackageRegistry.load(project_dir)
+                package_plan = plan_packages
+        except Exception:
+            LOGGER.warning(
+                "paid_stage_primary_scope_package_match_failed job=%s",
+                job_name,
+                exc_info=True,
+            )
+        try:
+            from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+            story_atom = open_story_atom_graph(project_dir)
+        except Exception:
+            story_atom = None
+        for stage in stages:
+            stage_targets: list[str] = []
+            for target in primary_scope:
+                matched = False
+                if registry is not None and package_plan is not None:
+                    matched = bool(
+                        package_plan(
+                            project_dir,
+                            registry,
+                            kinds=package_kinds_by_stage.get(stage),
+                            only=(target,),
+                        )
+                    )
+                if not matched and story_atom is not None and story_atom.ready:
+                    matched = bool(expected_items(story_atom, stage, only=(target,)))
+                if matched:
+                    stage_targets.append(target)
+            if stage_targets:
+                scopes.append((stage, tuple(stage_targets)))
     return tuple(scopes)
 
 

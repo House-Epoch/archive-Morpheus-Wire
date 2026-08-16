@@ -27,14 +27,8 @@ def package_spend_items(
     only: Sequence[str] | None = None,
 ) -> list[dict[str, Any]]:
     registry = PackageRegistry.load(project_dir, scope=scope)
-    wanted = {str(item).strip() for item in only or () if str(item).strip()}
     items = []
-    for planned in plan_packages(project_dir, registry, kinds=kinds):
-        if wanted and not {
-            planned.identity,
-            f"{planned.kind}:{planned.identity}",
-        }.intersection(wanted):
-            continue
+    for planned in plan_packages(project_dir, registry, kinds=kinds, only=only):
         # A gate prices the work the upcoming job can reach, not only packages
         # that happen to be executable before that job starts.  Frame packages
         # commonly wait for Story Atom leaves or references at Script approval;

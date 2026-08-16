@@ -14,6 +14,7 @@ import asyncio
 import os
 import signal
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 from pipeline.ensemble.spec import GATE_CONTRACTS_BY_NAME, PIPELINE_ENGINE
@@ -148,7 +149,12 @@ def _phase_command(args: argparse.Namespace, phase: int) -> list[str]:
     ]
 
 
-def _render_command(args: argparse.Namespace, render: str) -> list[str]:
+def _render_command(
+    args: argparse.Namespace,
+    render: str,
+    *,
+    only: Sequence[str] | None = None,
+) -> list[str]:
     # Every media operation executes directly from Story Atom plus Morpheus
     # production state.
     if render in {"references", "frames", "clips", "pages", "export", "restyle"}:
@@ -164,8 +170,9 @@ def _render_command(args: argparse.Namespace, render: str) -> list[str]:
         force_phase6 = str(os.getenv("MORPHEUSWIRE_FORCE_PHASE6_REGEN") or "").strip().lower()
         if render in {"clips", "pages"} and force_phase6 in {"1", "true", "yes", "on"}:
             command.append("--force")
+        targets = args.only if only is None else only
         for target in dict.fromkeys(
-            str(item).strip() for item in args.only if str(item).strip()
+            str(item).strip() for item in targets if str(item).strip()
         ):
             command.extend(["--only", target])
         return command
@@ -178,12 +185,45 @@ def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
     if operation is None:
         return []
     plan: list[tuple[str, list[str]]] = []
+    render = RENDER_BY_OPERATION[operation]
     phase = DIRECT_PHASE_BY_OPERATION[operation]
-    if phase is not None:
+    targeted_media_retry = bool(args.only and render not in {None, "export", "restyle"})
+    if phase is not None and not targeted_media_retry:
         label = "Spatial_build_phase_2" if phase == 2 else f"Story_Atom_authoring_stage_{phase}"
         plan.append((label, _phase_command(args, phase)))
-    render = RENDER_BY_OPERATION[operation]
     if render is None:
+        return plan
+    if targeted_media_retry:
+        # A retry target is already-authored media. Do not rerun Story Atom or
+        # widen to the whole paid stage. The same dependency scopes used for
+        # authorization become ordered CLI children so missing references and
+        # stills are repaired before the failed frame/clip/page itself.
+        from pipeline.media.items import paid_stage_scopes_for_job
+
+        render_by_stage = {
+            "references": "references",
+            "frames": "frames",
+            "clips": "clips",
+            "pages": "pages",
+        }
+        for stage, stage_only in paid_stage_scopes_for_job(
+            args.project_dir,
+            operation,
+            only=args.only,
+        ):
+            child_render = render_by_stage.get(stage)
+            if child_render is None:
+                continue
+            plan.append(
+                (
+                    f"Native_media_render_{child_render}",
+                    _render_command(args, child_render, only=stage_only),
+                )
+            )
+        if not plan:
+            raise ValueError(
+                f"targeted media retry for {operation} has no executable paid scope"
+            )
         return plan
     if render == "restyle":
         # Two stages, in this order and never merged. The restyle converts the

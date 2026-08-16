@@ -84,20 +84,7 @@ def plan_packages(
         records = [
             record
             for record in records
-            if scoped.intersection(
-                str(value).strip()
-                for value in (
-                    record.identity,
-                    record.package.get("package_id"),
-                    record.package.get("frame_id"),
-                    record.package.get("page_id"),
-                    record.package.get("clip_id"),
-                    record.package.get("cast_id"),
-                    record.package.get("target_age_id"),
-                    record.package.get("target_state_id"),
-                )
-                if str(value or "").strip()
-            )
+            if scoped.intersection(package_scope_aliases(record))
         ]
     if any(record.kind.startswith("cast") for record in records):
         records = _cast_order(records)
@@ -161,6 +148,38 @@ def plan_packages(
         if rel:
             produced[record.identity] = rel
     return planned
+
+
+def package_scope_aliases(record: PackageRecord) -> frozenset[str]:
+    """Every durable execution id that may identify one package.
+
+    Retry ledgers use the renderer's natural unit (a state CID, consumed frame
+    CID, or panel CID), while the handoff registry uses package identities.
+    Both select the same package; keeping their aliases in one place prevents
+    spend planning and execution planning from silently disagreeing.
+    """
+    package = record.package
+    aliases = {
+        str(value).strip()
+        for value in (
+            record.identity,
+            package.get("package_id"),
+            package.get("frame_id"),
+            package.get("page_id"),
+            package.get("clip_id"),
+            package.get("cast_id"),
+            package.get("target_age_id"),
+            package.get("target_state_id"),
+        )
+        if str(value or "").strip()
+    }
+    if record.identity:
+        aliases.add(f"{record.kind}:{record.identity}")
+    for field in ("frames_consumed", "panel_ids"):
+        values = package.get(field)
+        if isinstance(values, (list, tuple)):
+            aliases.update(str(value).strip() for value in values if str(value or "").strip())
+    return frozenset(aliases)
 
 
 def _package_missing_binding_ids(

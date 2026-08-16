@@ -440,6 +440,25 @@ def test_package_spend_scopes_retry_to_failed_target(tmp_path: Path) -> None:
     ]
 
 
+def test_package_spend_matches_cast_state_retry_alias(tmp_path: Path) -> None:
+    from pipeline.storyatom.packages.spend import package_spend_items
+
+    project = _project_with_handoff(
+        tmp_path,
+        _manifest(CAST_BASE, CAST_AGE, CAST_STATE),
+    )
+
+    items = package_spend_items(
+        project,
+        kinds={"cast_base", "cast_variant"},
+        only=("state_ren_oilskin",),
+    )
+
+    assert [(item["kind"], item["id"]) for item in items] == [
+        ("cast_variant", "pkg_cast_ren_state_ren_oilskin")
+    ]
+
+
 def test_package_recovery_reports_only_missing_media_dependencies(tmp_path: Path) -> None:
     from pipeline.media.items import paid_stage_scopes_for_job
     from pipeline.storyatom.packages.planner import package_missing_reference_ids
@@ -535,6 +554,50 @@ def test_clip_retry_prices_only_its_missing_frame_dependency_chain(tmp_path: Pat
         ("frames", frames),
         ("clips", ("clip_scene_0001_0001",)),
     )
+
+
+def test_clip_retry_matches_the_recovery_frame_cid_alias(tmp_path: Path) -> None:
+    from pipeline.storyatom.packages.planner import package_missing_frame_ids
+
+    second = FRAME | {"sequence": 2, "frame_id": "frame_scene_0001_0002"}
+    project = _project_with_handoff(tmp_path, _manifest(FRAME, second, CLIP))
+
+    assert package_missing_frame_ids(
+        project,
+        kinds={"clip"},
+        only=("frame_scene_0001_0001",),
+    ) == ("frame_scene_0001_0001", "frame_scene_0001_0002")
+
+
+def test_mixed_video_retry_does_not_price_the_unrelated_primary_lane(
+    tmp_path: Path,
+) -> None:
+    from pipeline.media.items import paid_stage_scopes_for_job
+
+    second = FRAME | {"sequence": 2, "frame_id": "frame_scene_0001_0002"}
+    project = _project_with_handoff(tmp_path, _manifest(FRAME, second, CLIP, PAGE))
+    config = project / "source_files" / "onboarding_config.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        json.dumps({"projectScope": "film", "projectScopes": ["film", "comic"]}),
+        encoding="utf-8",
+    )
+
+    clip_scopes = paid_stage_scopes_for_job(
+        project,
+        "video_generation",
+        only=("clip_scene_0001_0001",),
+    )
+    page_scopes = paid_stage_scopes_for_job(
+        project,
+        "video_generation",
+        only=("page_0001",),
+    )
+
+    assert ("clips", ("clip_scene_0001_0001",)) in clip_scopes
+    assert all(stage != "pages" for stage, _only in clip_scopes)
+    assert ("pages", ("page_0001",)) in page_scopes
+    assert all(stage != "clips" for stage, _only in page_scopes)
 
 
 @pytest.mark.asyncio
