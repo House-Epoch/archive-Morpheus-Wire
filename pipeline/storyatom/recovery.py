@@ -199,7 +199,81 @@ def _pages(sa: StoryAtomGraph) -> ProductionSetStatus:
     )
 
 
+_DIALOGUE_FAIL_STATUSES = {
+    "dialogue_incomplete",
+    "dialogue_unverified",
+    "dialogue_check_failed",
+}
+
+
+def _clip_record_status(sa: StoryAtomGraph, *keys: str) -> str:
+    for key in keys:
+        candidate = _record_status(sa, key)
+        if candidate:
+            return candidate
+    return ""
+
+
+def _clips_from_packages(sa: StoryAtomGraph) -> ProductionSetStatus | None:
+    """Expected clip set is the video package handoff when it exists."""
+    try:
+        from pipeline.storyatom.packages import PackageRegistry, packages_available
+        from pipeline.storyatom.packages.clip_runtime import clip_runtime_spec
+    except Exception:
+        return None
+    try:
+        if not packages_available(sa.project_dir):
+            return None
+        records = PackageRegistry.load(sa.project_dir).of_kind("clip")
+    except Exception:
+        return None
+    if not records:
+        return None
+    complete: list[str] = []
+    missing: list[str] = []
+    failed: list[str] = []
+    stale: list[str] = []
+    expected: list[str] = []
+    for record in records:
+        try:
+            spec = clip_runtime_spec(record.package)
+        except Exception:
+            spec = None
+        clip_id = _text(record.identity)
+        if spec is not None:
+            clip_id = spec.clip_id
+        expected.append(clip_id)
+        lookup_keys = [clip_id, f"video_{clip_id}", f"clip_{clip_id}"]
+        if spec is not None:
+            for frame_id in spec.frame_ids:
+                lookup_keys.extend((f"video_{frame_id}", frame_id, f"clip_{frame_id}"))
+        status = _clip_record_status(sa, *lookup_keys)
+        available = any(sa.video_available(key) for key in lookup_keys)
+        if not available:
+            available = any(sa._artifact_available(key, "video_artifact_id") for key in lookup_keys)
+        if status in {"failed", "error", *_DIALOGUE_FAIL_STATUSES} and (
+            not available or status in _DIALOGUE_FAIL_STATUSES
+        ):
+            failed.append(clip_id)
+        elif available:
+            complete.append(clip_id)
+        else:
+            missing.append(clip_id)
+    return ProductionSetStatus(
+        lane="clips",
+        expected_ids=tuple(expected),
+        complete_ids=tuple(complete),
+        missing_ids=tuple(missing),
+        failed_ids=tuple(failed),
+        stale_ids=tuple(stale),
+        details={"source": "generation_packages"},
+    )
+
+
 def _clips(sa: StoryAtomGraph) -> ProductionSetStatus:
+    packaged = _clips_from_packages(sa)
+    if packaged is not None:
+        return packaged
     units: list[PictureUnit] = [
         picture for picture in sa.pictures() if picture.kind == "frame" and picture.video_prompt
     ]
@@ -209,14 +283,11 @@ def _clips(sa: StoryAtomGraph) -> ProductionSetStatus:
     stale: list[str] = []
     for picture in units:
         cid = picture.cid
-        status = ""
-        for key in (f"video_{cid}", cid, f"clip_{cid}"):
-            candidate = _record_status(sa, key)
-            if candidate:
-                status = candidate
-                break
+        status = _clip_record_status(sa, f"video_{cid}", cid, f"clip_{cid}")
         available = sa.video_available(cid)
-        if status in {"failed", "error"} and not available:
+        if status in {"failed", "error", *_DIALOGUE_FAIL_STATUSES} and (
+            not available or status in _DIALOGUE_FAIL_STATUSES
+        ):
             failed.append(cid)
         elif available and not sa.unit_is_current(picture, video=True):
             stale.append(cid)
@@ -231,6 +302,64 @@ def _clips(sa: StoryAtomGraph) -> ProductionSetStatus:
         missing_ids=tuple(missing),
         failed_ids=tuple(failed),
         stale_ids=tuple(stale),
+    )
+
+
+_GATE_APPROVAL_KEYS = {
+    "outline": "skeletonApprovedAt",
+    "entity": "preAssetsApprovedAt",
+    "references": "referencesApprovedAt",
+    "script": "scriptApprovedAt",
+    "timeline": "timelineApprovedAt",
+    "video": "videoApprovedAt",
+}
+
+
+def _load_approvals(project_dir: Path | str) -> dict[str, Any]:
+    import json
+
+    root = Path(project_dir)
+    candidates = (
+        root / "logs" / "ui_workspace_state.json",
+        root / "workspace_state.json",
+        root / "graph" / "workspace_state.json",
+    )
+    for path in candidates:
+        if not path.is_file():
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, ValueError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        approvals = payload.get("approvals")
+        if isinstance(approvals, dict):
+            return dict(approvals)
+    return {}
+
+
+def _gates(project_dir: Path | str, approvals: dict[str, Any] | None = None) -> ProductionSetStatus:
+    """Which human gates already have a durable approval stamp."""
+    stamps = approvals if approvals is not None else _load_approvals(project_dir)
+    expected = tuple(_GATE_APPROVAL_KEYS)
+    complete: list[str] = []
+    missing: list[str] = []
+    details: dict[str, Any] = {}
+    for gate, key in _GATE_APPROVAL_KEYS.items():
+        at = _text(stamps.get(key))
+        details[gate] = {"approvalKey": key, "at": at, "fulfilled": bool(at)}
+        if at:
+            complete.append(gate)
+        else:
+            missing.append(gate)
+    return ProductionSetStatus(
+        lane="gates",
+        expected_ids=expected,
+        complete_ids=tuple(complete),
+        missing_ids=tuple(missing),
+        source="workspace.approvals",
+        details=details,
     )
 
 
@@ -330,6 +459,7 @@ def reconcile_storyatom_production(
     project_dir: Path | str,
     *,
     graph: StoryAtomGraph | None = None,
+    approvals: dict[str, Any] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Return recovery/readiness for every deterministic production set."""
     sa = graph or open_story_atom_graph(project_dir)
@@ -344,8 +474,35 @@ def reconcile_storyatom_production(
         "pages": _pages(sa),
         "clips": _clips(sa),
         "exports": _exports(sa),
+        "gates": _gates(sa.project_dir, approvals),
     }
     return {name: status.as_dict() for name, status in sets.items()}
 
 
-__all__ = ["ProductionSetStatus", "reconcile_storyatom_production"]
+def compact_recovery(recovery: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Workspace-sized recovery facts: counts, retry targets, fulfilled gates."""
+    compact: dict[str, dict[str, Any]] = {}
+    for lane, row in recovery.items():
+        if not isinstance(row, dict):
+            continue
+        compact[lane] = {
+            "expected": row.get("expected") or 0,
+            "complete": row.get("complete") or 0,
+            "ready": bool(row.get("ready")),
+            "recoverable": bool(row.get("recoverable")),
+            "retryTargets": list(row.get("retryTargets") or []),
+            "missing": list(row.get("missing") or []),
+            "failed": list(row.get("failed") or []),
+        }
+        if lane == "gates":
+            compact[lane]["fulfilled"] = list(row.get("completeIds") or [])
+            compact[lane]["pending"] = list(row.get("missing") or [])
+            compact[lane]["details"] = dict(row.get("details") or {})
+    return compact
+
+
+__all__ = [
+    "ProductionSetStatus",
+    "compact_recovery",
+    "reconcile_storyatom_production",
+]

@@ -3240,7 +3240,7 @@ async def _spawn_pipeline_phase_job(
                 references_downstream_ready = ensemble_references_rendered(
                     _load_graph_v5(project_dir)
                 )
-    if target_phase == 5 and not references_downstream_ready:
+    if target_phase == 5 and not references_downstream_ready and not retry_targets:
         log(
             "Pipeline",
             "Routing phase 5 request through phase 4 because references are not downstream-ready",

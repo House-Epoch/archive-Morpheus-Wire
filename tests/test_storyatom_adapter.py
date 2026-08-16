@@ -718,6 +718,45 @@ def test_stage4_complete_uses_panels_for_comic(tmp_path: Path) -> None:
     assert stage4_complete(sandbox, "comic") is True
 
 
+def test_run_stage_video_skips_wave_9_when_clip_packages_are_ready(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pipeline.storyatom.packages.reader import HANDOFF_FORMAT
+
+    project = _make_project(tmp_path)
+    sandbox = _stage4_ready_sandbox(project)
+    _write_graph_nodes(sandbox, ["beat_0001", "frame_0001", "image_frame_0001", "video_frame_0001"])
+    (sandbox / "graph" / "generation_packages.short-film.json").write_text(
+        json.dumps(
+            {
+                "format": HANDOFF_FORMAT,
+                "families": ["clip"],
+                "package_count": 1,
+                "gaps": [],
+                "packages": [
+                    {
+                        "package_kind": "clip",
+                        "clip_id": "clip_scene_0001_0001",
+                        "frames_consumed": ["frame_0001"],
+                        "duration_s": 4,
+                        "provider_ready": True,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    recorder = _RunRecorder()
+    monkeypatch.setattr(sa_adapter, "_spawn_streaming", recorder)
+
+    result = run_stage_video(project, SubprocessStoryAtomEngine())
+
+    assert result.ok is True
+    assert result.phases == ()
+    assert "already complete" in result.stdout_tail
+    assert recorder.calls == [], "a complete video stage must not spawn the vendor"
+
+
 def test_run_stage4_skips_waves_when_the_pictures_are_already_authored(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

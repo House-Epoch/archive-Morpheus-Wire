@@ -89,6 +89,20 @@ CLIP = {
     "duration_s": 4,
     "authored_prompt": "Ren releases the ledger. Stay.",
     "prompt": "Ren releases the ledger. Stay.\n\nSpeaker Voice Details\ncast_ren: pitch low; timbre gravelled; tone level; delivery unhurried\n",
+    "dialogue_ids": ["dlg_0001"],
+    "speakers": ["cast_ren"],
+    "timeline": [
+        {
+            "kind": "dialogue",
+            "start": 0.5,
+            "end": 1.5,
+            "frame_ids": ["frame_scene_0001_0001"],
+            "dialogue_id": "dlg_0001",
+            "speaker": "cast_ren",
+            "text": "Stay.",
+        }
+    ],
+    "extension": None,
     "provider_ready": True,
     "reference_bindings": {
         "cast": [
@@ -328,8 +342,37 @@ def test_comic_preserves_panel_order_and_lettering() -> None:
     assert PAGE["lettering"][0]["text"] == "Stay."
 
 
+def test_clip_runtime_reads_duration_extension_and_owned_dialogue() -> None:
+    from pipeline.storyatom.packages.clip_runtime import clip_runtime_spec
+
+    spec = clip_runtime_spec(
+        {
+            **CLIP,
+            "extension": {
+                "required": True,
+                "duration_s": 8,
+                "source": "primary_tail",
+                "tail_visibility_window_s": 3,
+                "required_visible_cast": ["cast_ren"],
+                "timeline": [],
+            },
+            "extension_prompt": "Continue the line.",
+        }
+    )
+
+    assert spec.duration_s == 4
+    assert spec.owned_dialogue == "cast_ren: Stay."
+    assert spec.extension_required is True
+    assert spec.extension_duration_s == 8
+    assert spec.extension_prompt == "Continue the line."
+    assert spec.primary_frame_id == "frame_scene_0001_0001"
+
+
 @pytest.mark.asyncio
-async def test_clip_consumes_frames_in_authored_order(tmp_path: Path) -> None:
+async def test_clip_consumes_frames_in_authored_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("REPLICATE_API_TOKEN", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("WHISPER_API_KEY", raising=False)
     project = _project_with_handoff(tmp_path, _manifest(CLIP))
     f1 = project / "frames" / "composed" / "a.png"
     f2 = project / "frames" / "composed" / "b.png"
@@ -353,6 +396,7 @@ async def test_clip_consumes_frames_in_authored_order(tmp_path: Path) -> None:
         seen["first"] = payload.frame_image_path
         seen["rest"] = list(payload.reference_images)
         seen["prompt"] = payload.motion_prompt
+        seen["dialogue"] = payload.dialogue_text
         out = project / "video" / "clips" / "clip_scene_0001_0001.mp4"
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(b"mp4")
@@ -364,6 +408,7 @@ async def test_clip_consumes_frames_in_authored_order(tmp_path: Path) -> None:
     assert seen["first"] == f1
     assert seen["rest"] == [f2]
     assert "Stay." in str(seen["prompt"])
+    assert seen["dialogue"] == "cast_ren: Stay."
 
 
 def test_stale_when_package_hash_changes(tmp_path: Path) -> None:

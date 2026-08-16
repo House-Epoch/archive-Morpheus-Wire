@@ -30,6 +30,7 @@ import type { AuthViewerState, UserProfile } from '../types/auth';
 import {
   gateLabelForScopes,
   continueTitleForGate,
+  humanizeMissingMediaRetry,
   humanizeWorkerFailure,
   type WorkflowGate,
 } from '../lib/pipelineDisplay';
@@ -190,7 +191,11 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   // bar was the one place that didn't.
   const rawFailure = failedWorker?.message || failedWorker?.subProgress?.lastFailureMessage || null;
   const failureMessage =
-    (rawFailure ? humanizeWorkerFailure(rawFailure) : null) ||
+    (failedWorker
+      ? humanizeMissingMediaRetry(rawFailure, failedWorker.retryTargets)
+      : rawFailure
+        ? humanizeWorkerFailure(rawFailure)
+        : null) ||
     (pipelineBlocked
       ? `${pipelineBlocked.phaseLabel}: ${formatBlockedReason(pipelineBlocked.reason)}`
       : null);

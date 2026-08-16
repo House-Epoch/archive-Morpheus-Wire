@@ -12,6 +12,7 @@ already-authored fields directly from the canonical Story Atom graph through
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -27,6 +28,7 @@ from media.paths import (
 from pipeline.ensemble.edit_presets import age_change_prompt, age_of_life_label, outfit_change_prompt
 from pipeline.handlers.models import CastImageInput, FrameInput, VideoClipInput
 from pipeline.storyatom.graph_operations import execute_graph_reference_operations
+from pipeline.storyatom.packages.clip_runtime import clip_runtime_spec
 from pipeline.storyatom.packages.instruction import enveloped_instruction
 from pipeline.storyatom.packages.planner import (
     COMPLETE,
@@ -138,18 +140,39 @@ def _copy_verified_output(root: Path, source: Any, rel: str, *, kind: str) -> st
 
 
 def _primary_clip_duration(package: dict[str, Any]) -> int:
-    """Return Story Atom's exact primary duration or fail closed.
+    """Return Story Atom's exact primary duration or fail closed."""
 
-    Duration is authored pacing. Morpheus may enforce the provider window but may
-    not invent a default when the package is malformed.
-    """
+    return clip_runtime_spec(package).duration_s
 
-    raw = package.get("duration_s")
-    if isinstance(raw, bool) or not isinstance(raw, int):
-        raise RuntimeError("clip duration_s must be an authored integer")
-    if not 2 <= raw <= 10:
-        raise RuntimeError(f"clip duration_s {raw} is outside Story Atom primary window 2..10")
-    return raw
+
+def _stamp_clip_aliases(
+    state: dict[str, Any],
+    item: PlannedItem,
+    spec,
+    *,
+    status: str,
+    artifact: str,
+    extra: dict[str, Any] | None = None,
+) -> None:
+    """Stamp the package id and every consumed frame so Studio can find the take."""
+
+    payload = extra or {}
+    _stamp(state, item, status=status, artifact=artifact, video=True, extra=payload)
+    for frame_id in spec.frame_ids:
+        for alias in (f"video_{frame_id}", frame_id, f"clip_{frame_id}"):
+            stamp_package_execution(
+                state,
+                alias,
+                package_id=item.identity,
+                package_kind=item.kind,
+                input_package_hash=item.package_hash,
+                reference_binding_hash=item.bindings.digest,
+                status=status,
+                artifact=artifact,
+                video=True,
+                resolved_artifact_ids=list(spec.frame_ids),
+                **payload,
+            )
 
 
 async def execute_planned_item(
@@ -240,24 +263,73 @@ async def execute_planned_item(
         frames = _resolved_paths(root, item, "frame")
         if not frames:
             raise RuntimeError(f"{item.identity} has no resolved frame artifacts")
-        seconds = _primary_clip_duration(package)
+        spec = clip_runtime_spec(package)
         # Video follows the same project-wide invariant as image generation:
         # media_style leads the provider-facing instruction. There is no video-
         # specific semantic rewrite here; the Story Atom clip prompt stays exact.
         prompt = enveloped_instruction(package, style=style_prefix or style)
         payload = VideoClipInput(
-            frame_id=str(package.get("clip_id") or item.identity),
-            dialogue_text="",
+            frame_id=spec.primary_frame_id,
+            dialogue_text=spec.owned_dialogue,
             motion_prompt=prompt,
             frame_image_path=frames[0],
             reference_images=frames[1:],
-            suggested_duration=seconds,
+            suggested_duration=spec.duration_s,
             output_dir=root,
         )
         output = await generate("video_clip", payload)
-        rel = f"video/clips/{package.get('clip_id') or item.identity}.mp4"
+        rel = f"video/clips/{spec.clip_id}.mp4"
+        dest = root / rel
         _copy_verified_output(root, getattr(output, "video_path", None), rel, kind=kind)
-        _stamp(state, item, status=COMPLETE, artifact=rel, video=True)
+        dialogue_extra: dict[str, Any] = {
+            "clip_id": spec.clip_id,
+            "frame_ids": list(spec.frame_ids),
+            "primary_clip_duration_sec": spec.duration_s,
+            "extension_required": spec.extension_required,
+            "extension_duration_sec": spec.extension_duration_s or None,
+        }
+        status = COMPLETE
+        if spec.owned_dialogue or spec.extension_required:
+            from pipeline.ensemble.clip_dialogue import complete_clip_dialogue
+
+            outcome = await asyncio.to_thread(
+                complete_clip_dialogue,
+                spec.primary_frame_id,
+                dest,
+                spec.owned_dialogue,
+                project_dir=root,
+                motion_prompt=prompt,
+                extension_prompts=(spec.extension_prompt,) if spec.extension_prompt else (),
+                extension_durations=(
+                    (float(spec.extension_duration_s),)
+                    if spec.extension_duration_s
+                    else ()
+                ),
+                clip_seconds=float(spec.duration_s),
+            )
+            if outcome.extended:
+                dest.write_bytes(outcome.video_path.read_bytes())
+            dialogue_extra.update(
+                {
+                    "dialogue_status": outcome.status,
+                    "dialogue_detail": outcome.detail or None,
+                    "dialogue_segments": outcome.segments,
+                }
+            )
+            if outcome.status in {"incomplete", "failed"}:
+                status = {
+                    "incomplete": "dialogue_incomplete",
+                    "failed": "dialogue_check_failed",
+                }[outcome.status]
+                _stamp_clip_aliases(
+                    state, item, spec, status=status, artifact=rel, extra=dialogue_extra
+                )
+                raise RuntimeError(
+                    f"{status}: {outcome.detail or 'see transcript audit'}"
+                )
+        _stamp_clip_aliases(
+            state, item, spec, status=status, artifact=rel, extra=dialogue_extra
+        )
         return rel
 
     raise RuntimeError(f"unsupported package kind {kind!r}")

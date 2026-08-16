@@ -121,6 +121,28 @@ def _reference_items(sa: StoryAtomGraph, wanted: set[str] | None) -> tuple[str, 
     return tuple(dict.fromkeys([*priced, *props, *locations]))
 
 
+def _package_clip_ids(sa: StoryAtomGraph, wanted: set[str] | None) -> tuple[str, ...] | None:
+    """Clip package identities when a generation handoff exists."""
+    try:
+        from pipeline.storyatom.packages import PackageRegistry, packages_available
+        from pipeline.storyatom.packages.planner import package_scope_aliases
+
+        if not packages_available(sa.project_dir):
+            return None
+        records = PackageRegistry.load(sa.project_dir).of_kind("clip")
+    except Exception:
+        LOGGER.warning("package_clip_ids_unavailable", exc_info=True)
+        return None
+    if not records:
+        return None
+    ids: list[str] = []
+    for record in records:
+        aliases = package_scope_aliases(record)
+        if wanted is None or aliases & wanted:
+            ids.append(record.identity)
+    return tuple(ids)
+
+
 def expected_items(
     sa: StoryAtomGraph,
     stage: str,
@@ -180,6 +202,9 @@ def expected_items(
         return tuple(f"page:{unit.cid}" for unit in sa.panels() if keep(unit.cid))
 
     if stage == "clips":
+        packaged = _package_clip_ids(sa, wanted)
+        if packaged is not None:
+            return tuple(f"clip:{cid}" for cid in packaged)
         return tuple(
             f"clip:{unit.cid}"
             for unit in sa.pictures()
@@ -397,11 +422,17 @@ def job_ceiling_usd(
             # authored pages are durable/current. Keep that completion local to
             # this stage: carrying one shared boolean into a later failed stage
             # could incorrectly price an unreadable/incomplete lane as free.
-            stage_complete = (
-                stage == "pages"
-                and stage_only is None
-                and bool(sa.pages())
-                and not expected_items(sa, stage, only=stage_only)
+            #
+            # The same is true of a scoped recovery prerequisite: a one-frame
+            # retry may list already-rendered cast/prop/place bindings. Those
+            # stages have nothing left to pay and must not reject the frame.
+            stage_complete = not expected_items(sa, stage, only=stage_only) and (
+                stage_only is not None
+                or (
+                    stage == "pages"
+                    and stage_only is None
+                    and bool(sa.pages())
+                )
             )
             if stage_complete:
                 complete_stages += 1

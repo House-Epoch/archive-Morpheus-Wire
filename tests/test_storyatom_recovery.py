@@ -129,7 +129,88 @@ def test_script_surface_requires_substantive_scope_complete_content(tmp_path: Pa
     empty = reconcile_storyatom_production(tmp_path, graph=sa)["script"]
     assert empty["ready"] is False
     assert empty["missing"] == ["script_surface"]
-    assert empty["text"] == ""
+    assert empty.get("text", "") == ""
+
+
+def test_recovery_uses_clip_packages_and_owned_dialogue_failures(tmp_path: Path) -> None:
+    from pipeline.storyatom.packages.reader import HANDOFF_FORMAT
+
+    _write_scope(tmp_path, "short_story")
+    sandbox = tmp_path / "story_atom" / "handoff" / "graph"
+    sandbox.mkdir(parents=True)
+    (sandbox / "generation_packages.short-film.json").write_text(
+        json.dumps(
+            {
+                "format": HANDOFF_FORMAT,
+                "families": ["clip"],
+                "package_count": 2,
+                "gaps": [],
+                "packages": [
+                    {
+                        "package_kind": "clip",
+                        "clip_id": "clip_scene_0001_0001",
+                        "frames_consumed": ["frame_scene_0001_0001"],
+                        "duration_s": 4,
+                        "provider_ready": True,
+                        "timeline": [
+                            {
+                                "kind": "dialogue",
+                                "speaker": "cast_ren",
+                                "text": "Stay.",
+                            }
+                        ],
+                    },
+                    {
+                        "package_kind": "clip",
+                        "clip_id": "clip_scene_0001_0002",
+                        "frames_consumed": ["frame_scene_0001_0002"],
+                        "duration_s": 6,
+                        "provider_ready": True,
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    sa = _FakeStoryAtom(tmp_path, frame_count=2)
+    sa.production["artifacts"]["video_frame_scene_0001_0001"] = {
+        "status": "dialogue_incomplete",
+        "video_artifact_id": "video/clips/clip_scene_0001_0001.mp4",
+        "storage_bucket": "project-media",
+        "storage_object_path": "video/clips/clip_scene_0001_0001.mp4",
+    }
+
+    clips = reconcile_storyatom_production(tmp_path, graph=sa)["clips"]
+
+    assert clips["expectedIds"] == ["clip_scene_0001_0001", "clip_scene_0001_0002"]
+    assert clips["failed"] == ["clip_scene_0001_0001"]
+    assert clips["missing"] == ["clip_scene_0001_0002"]
+    assert set(clips["retryTargets"]) == {"clip_scene_0001_0001", "clip_scene_0001_0002"}
+
+
+def test_recovery_reports_fulfilled_gates(tmp_path: Path) -> None:
+    _write_scope(tmp_path)
+    sa = _FakeStoryAtom(tmp_path)
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "ui_workspace_state.json").write_text(
+        json.dumps(
+            {
+                "approvals": {
+                    "skeletonApprovedAt": "2026-08-16T07:14:00+00:00",
+                    "preAssetsApprovedAt": "2026-08-16T07:15:11+00:00",
+                    "referencesApprovedAt": "2026-08-16T07:32:25+00:00",
+                    "scriptApprovedAt": "2026-08-16T07:35:13+00:00",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    gates = reconcile_storyatom_production(tmp_path, graph=sa)["gates"]
+
+    assert gates["completeIds"] == ["outline", "entity", "references", "script"]
+    assert gates["missing"] == ["timeline", "video"]
 
 
 def test_worker_failed_items_promote_exact_retry_targets() -> None:

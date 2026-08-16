@@ -560,6 +560,24 @@ def stage4_complete(sandbox_dir: Path | str, storyatom_scope: str = "") -> bool:
     return all(f"image_{cid}" in cids for cid in pictures)
 
 
+def stage_video_complete(project_dir: Path | str) -> bool:
+    """Whether wave 9 already authored provider-ready clip packages.
+
+    ``video_generation`` is authoring *then* render. Re-running wave 9 after
+    the packages exist restarts a fulfilled gate and can stall the paid clip
+    render the same way a complete stage 4 used to stall frame generation.
+    """
+    try:
+        from pipeline.storyatom.packages import PackageRegistry, packages_available
+
+        if not packages_available(project_dir):
+            return False
+        clips = PackageRegistry.load(project_dir).of_kind("clip")
+    except Exception:
+        return False
+    return bool(clips) and all(record.provider_ready for record in clips)
+
+
 def stage4_package_complete(sandbox_dir: Path | str) -> bool:
     """Whether stage 4 package left media leaves or a package export.
 
@@ -1203,6 +1221,22 @@ def run_stage_video(
             f"video stage (wave 9) requires stage-4 package media leaves at "
             f"{sandbox_dir}; run stage 4 (frames/lenses + package) first"
         )
+    if stage_video_complete(root):
+        logger.info(
+            "storyatom wave 9 clip packages already provider-ready; "
+            "skipping video authoring so clip render can run"
+        )
+        return StoryAtomRunResult(
+            ok=True,
+            returncode=0,
+            phases=(),
+            sandbox_dir=sandbox_dir,
+            project_id=project_id,
+            stdout_tail=(
+                "stage video already complete: provider-ready clip packages exist; "
+                "skipped wave 9 so clip render can run"
+            ),
+        )
     result = engine.run_waves(
         sandbox_root=sandbox,
         project_id=project_id,
@@ -1294,6 +1328,7 @@ __all__ = [
     "scope_authors_pages",
     "stage1_authors_scenes",
     "stage_video_waves",
+    "stage_video_complete",
     "run_stage_video",
     "storyatom_authors_pages",
     "storyatom_project_id",
