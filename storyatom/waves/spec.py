@@ -1,10 +1,9 @@
 """Machine-readable Story Atom agent roster.
 
 This table is scheduling/structural truth. Role prompts own semantic judgment.
-The graph may retain legacy authored-wave metadata during migrations; execution
-order is defined here so dependencies are real rather than implied by row order.
+Execution order is defined here so dependencies are real rather than implied by
+row order.
 """
-
 from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
@@ -68,6 +67,7 @@ class AgentSpec:
             return ()
         return tuple(x.strip() for x in self.patches_field.split(",") if x.strip())
 
+
 def _spec(name, wave, kind, namespaces, load_bearing, *, fanout=FANOUT_NONE,
           fanout_over=None, roster_emits=None, roster_unit=None,
           scope_sensitive=False, patches_field=None, chunk_handoff=HANDOFF_NONE):
@@ -100,25 +100,26 @@ _TABLE = (
     _spec("species_agent","1","declare",("spc_",),(SOURCE,)),
 
     _spec("cast_agent","2","declare",("cast_","age_"),(SOURCE,"cul_","aes_","spc_")),
+    # Source-established non-cast identities/populations are declared before the
+    # event index. This is identity truth only: no chr_ exists yet and applies[]
+    # is intentionally absent until the post-Chrono Presence pass.
+    _spec("body_roster_agent","2","declare",("xtr_","crd_"),
+          (SOURCE,"cast_","spc_","cul_","aes_")),
     _spec("location_agent","2","declare",("loc_","subloc_"),(SOURCE,"cul_","aes_","vis_"),
           fanout=FANOUT_ROSTER_THEN_EACH,fanout_over="loc_",roster_emits=NODES),
     _spec("prop_agent","2","declare",("prop_","mode_"),(SOURCE,"cul_","aes_")),
 
-    _spec("dialogue_agent","2.5","extract",("dlg_",),(SOURCE,"cast_")),
+    _spec("dialogue_agent","2.5","extract",("dlg_",),(SOURCE,"cast_","xtr_")),
 
     # Independent sibling readings. Neither sees the other's output or chr_.
     _spec("thematic_agent","2.7","interpret",("nar_","ke_","cfl_","thm_"),
           (SOURCE,"cast_","loc_","prop_","dlg_")),
-    # xtr_/crd_ are listed here intentionally: this PR moves source-established
-    # non-cast bodies into the pre-Chrono roster. Until that owner migration is
-    # complete they simply resolve empty rather than granting Choreography a
-    # post-Chrono dependency.
     _spec("choreography_agent","2.7","extract",("cho_",),
           (SOURCE,"cast_","xtr_","crd_","spc_","loc_","subloc_","prop_","dlg_")),
 
     # Chrono alone owns event grain and consumes both pre-index readings.
     _spec("chrono_agent","3","index",("chr_","lane_"),
-          (SOURCE,"cast_","loc_","prop_","dlg_","nar_","ke_","cfl_","thm_","cho_",SCOPE),
+          (SOURCE,"cast_","xtr_","crd_","loc_","prop_","dlg_","nar_","ke_","cfl_","thm_","cho_",SCOPE),
           scope_sensitive=True),
     _spec("relation_agent","3","extract",("rel_",),(SOURCE,"cast_","dlg_")),
     _spec("faction_agent","3","declare",("fac_",),(SOURCE,"cast_","cul_")),
@@ -129,22 +130,22 @@ _TABLE = (
           fanout=FANOUT_ROSTER_THEN_EACH,roster_emits=ROSTER_PLAN,
           roster_unit="exchange",scope_sensitive=True),
 
-    # Real dependency stage: Arc completes before Movement is dispatched.
     _spec("arc_agent","3.4","interpret",("arc_",),
           ("rel_","chr_","cast_","dlg_","dlgx_","fac_"),
           fanout=FANOUT_PER_ENTITY,fanout_over="cast_",scope_sensitive=True),
 
     _spec("viewer_agent","3.5","interpret",("vw_",),
           ("chr_","nar_","dlg_","dlgx_","lore_"),scope_sensitive=True),
-    # Movement performs an indexed event. Macro continuity has already done its
-    # job by constraining Chrono and must not become a second post-index authority.
     _spec("movement_action_agent","3.5","compose",("mov_",),
           ("chr_","arc_","loc_","subloc_","cast_","xtr_","crd_","prop_","rel_","dlg_","dlgx_"),
           fanout=FANOUT_PER_ENTITY,fanout_over="chr_",scope_sensitive=True),
     _spec("states_agent","3.5","compose",("state_","state_trigger_"),
           ("cast_","age_","cul_","fac_","lane_","chr_","prop_",SOURCE),scope_sensitive=True),
-    _spec("presence_agent","3.5","compose",("xtr_","crd_"),
-          ("chr_","lane_","cast_","spc_","loc_","subloc_","dlg_",SOURCE),scope_sensitive=True),
+    # Presence maps the already-canonical non-cast roster onto indexed events.
+    # It patches applies[] only; it owns no identity namespace and cannot mint.
+    _spec("presence_agent","3.5","compose",(),
+          (SOURCE,"chr_","lane_","cast_","xtr_","crd_","spc_","loc_","subloc_","dlg_"),
+          scope_sensitive=True,patches_field="applies"),
 
     _spec("scene_agent","4","compose",("scene_",),
           ("syn_","chr_","nar_","ke_","arc_","vw_",SCOPE),scope_sensitive=True),
