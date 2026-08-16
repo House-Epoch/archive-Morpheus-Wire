@@ -1,4 +1,10 @@
-"""Pure translation from a story-atom sandbox into the strict graph-v5 model.
+"""MIGRATION-ONLY: Story Atom sandbox → NarrativeGraphV5.
+
+Live Story Atom production reads ``generation_packages*.json`` and canonical
+registries. Do not import this module from package execution, spend, export,
+or Studio primary reads.
+
+Pure translation from a story-atom sandbox into the strict graph-v5 model.
 
 Reads only sandbox JSON files (``graph/{world,story,entities,scenes,beats,
 frames}.json``, ``source/source_grid.json``, ``intake/manifest.json``,

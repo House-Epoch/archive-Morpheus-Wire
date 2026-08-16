@@ -29,16 +29,17 @@ from typing import Any
 SPATIAL_SUBMODULE = "spatial_lang"
 STORY_SUBMODULE = "story_atom"
 
-# The Story Atom commit this checkout is written against. SpatialLang records
-# its pin in an inline VENDOR.md manifest; story_atom had no equivalent, so
-# nothing at runtime could tell a correct vendor from a stale one.
+# The Story Atom commit this checkout is written against (Story Atom main).
+# SpatialLang records its pin in an inline VENDOR.md manifest; story_atom had
+# no equivalent, so nothing at runtime could tell a correct vendor from a
+# stale one.
 #
 # That gap cost four days: a deploy variable pinned the image to a Story Atom
 # from before the per-scope pipelines existed, so every trailer `cut` and comic
 # `pages` job died on an argparse usage string while the repo, the submodule and
 # the Dockerfile all agreed on a vendor that had them. Keep this equal to the
 # submodule pin and to Dockerfile ARG STORY_ATOM_REF; tests enforce all three.
-STORY_ATOM_PINNED_REF = "e2b7f65627e9576746b137c182cfe6c7d9f27d72"
+STORY_ATOM_PINNED_REF = "b2894d99852c2f62bc88d82b47a0628aec7b7b02"
 
 # Written by scripts/restore_story_atom.sh, which strips .git from the runtime
 # image; in a container it is the only record of what was installed.

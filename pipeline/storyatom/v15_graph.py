@@ -51,17 +51,23 @@ def find_sandbox_dir(project_dir: Path | str) -> Path | None:
     root = Path(project_dir) / "story_atom"
     if not root.is_dir():
         return None
-    candidates = [
-        child
-        for child in root.iterdir()
-        if child.is_dir() and (child / "graph" / "project_graph.json").is_file()
-    ]
+
+    def _stamp(child: Path) -> float:
+        graph = child / "graph"
+        newest = 0.0
+        for name in ("project_graph.json", "generation_packages.json"):
+            path = graph / name
+            if path.is_file():
+                newest = max(newest, path.stat().st_mtime)
+        if graph.is_dir():
+            for path in graph.glob("generation_packages*.json"):
+                newest = max(newest, path.stat().st_mtime)
+        return newest
+
+    candidates = [child for child in root.iterdir() if child.is_dir() and _stamp(child) > 0]
     if not candidates:
         return None
-    return max(
-        candidates,
-        key=lambda path: (path / "graph" / "project_graph.json").stat().st_mtime,
-    )
+    return max(candidates, key=_stamp)
 
 
 def story_counts(project_dir: Path | str) -> dict[str, int]:

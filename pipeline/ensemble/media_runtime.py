@@ -19,7 +19,7 @@ from collections.abc import Callable, Collection
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from media.paths import (
     age_plate_is_base_alias,
@@ -76,17 +76,38 @@ from pipeline.graph.progress_markers import (
     emit_substage,
 )
 from pipeline.graph.reference_collector import resolve_cast_state_reference_path
-from pipeline.graph.v5.invalidation import (
-    clear_legacy_rows,
-    dirty_targets,
-    legacy_rows_present,
-)
-from pipeline.graph.v5.models import (
-    DirtyRecord,
-    ExportNode,
-    NarrativeGraphV5,
-    VideoClipNode,
-)
+
+if TYPE_CHECKING:
+    from pipeline.graph.v5.models import (
+        DirtyRecord,
+        ExportNode,
+        NarrativeGraphV5,
+        VideoClipNode,
+    )
+
+
+def _v5_invalidation():
+    from pipeline.graph.v5 import invalidation as _invalidation
+
+    return _invalidation
+
+
+def _v5_models():
+    from pipeline.graph.v5 import models as _models
+
+    return _models
+
+
+def dirty_targets(*args, **kwargs):
+    return _v5_invalidation().dirty_targets(*args, **kwargs)
+
+
+def clear_legacy_rows(*args, **kwargs):
+    return _v5_invalidation().clear_legacy_rows(*args, **kwargs)
+
+
+def legacy_rows_present(*args, **kwargs):
+    return _v5_invalidation().legacy_rows_present(*args, **kwargs)
 from pipeline.handlers import get_handler
 from pipeline.handlers._placeholders import log_missing_reference
 from pipeline.handlers.models import (
@@ -356,6 +377,49 @@ class EnsembleMediaRuntime:
             replicate_token=self.replicate_token,
             xai_key=self.xai_key,
         )
+
+    async def _render_packages(
+        self,
+        operation: str,
+        kinds: list[str],
+        *,
+        force: bool = False,
+    ) -> MediaRenderReport | None:
+        """Execute Story Atom packages when a handoff exists.
+
+        If the project has generation_packages*.json, that contract is
+        authoritative. The retired v5 planner is not consulted.
+        """
+        from pipeline.storyatom.packages import PackageRegistry, packages_available
+        from pipeline.storyatom.packages.execute import execute_packages
+
+        if not packages_available(self.project_dir):
+            return None
+        try:
+            registry = PackageRegistry.load(self.project_dir)
+        except Exception:
+            return None
+        if kinds and not registry.of_kind(*kinds):
+            return None
+
+        async def generate(name: str, payload: Any) -> Any:
+            handler = self._handler(name)
+            async with handler:
+                return await handler.generate(payload)
+
+        family = await execute_packages(
+            self.project_dir,
+            generate=generate,
+            kinds=kinds,
+            force=force,
+        )
+        report = MediaRenderReport(operation=operation)
+        report.rendered.extend(family.rendered)
+        report.skipped.extend(family.skipped)
+        report.failures.extend(family.failed)
+        report.notes.append("package_native")
+        report.notes.extend(family.blocked)
+        return report
 
     def _reference_semaphore(self) -> asyncio.Semaphore:
         """Bound concurrent reference provider calls across the render DAG."""
@@ -1402,6 +1466,13 @@ class EnsembleMediaRuntime:
     async def render_references(
         self, *, dirty_only: bool = False, only: Collection[str] | None = None
     ) -> MediaRenderReport:
+        packaged = await self._render_packages(
+            "reference_build",
+            ["cast_base", "cast_variant"],
+            force=bool(dirty_only or only),
+        )
+        if packaged is not None:
+            return packaged
         report = MediaRenderReport(operation="reference_build")
         graph = self._graph()
         dirty_entities, degrade = self._resolve_dirty_scope(
@@ -4680,6 +4751,13 @@ class EnsembleMediaRuntime:
     async def render_frames(
         self, *, dirty_only: bool = False, only: Collection[str] | None = None
     ) -> MediaRenderReport:
+        packaged = await self._render_packages(
+            "frame_generation",
+            ["frame"],
+            force=bool(dirty_only or only),
+        )
+        if packaged is not None:
+            return packaged
         report = MediaRenderReport(operation="frame_generation")
         scopes = self._active_scopes()
         if not (FRAME_RENDER_SCOPES & set(scopes)):
@@ -5274,6 +5352,13 @@ class EnsembleMediaRuntime:
         self, *, dirty_only: bool = False, only: Collection[str] | None = None
     ) -> MediaRenderReport:
         """Compose approved beat frames into rendered comic pages (northstar Stage 6)."""
+        packaged = await self._render_packages(
+            "page_generation",
+            ["comic_page"],
+            force=bool(dirty_only or only),
+        )
+        if packaged is not None:
+            return packaged
         report = MediaRenderReport(operation="page_generation")
         graph = self._graph()
         missing_refs = self._missing_reference_ids(graph)
@@ -5796,6 +5881,13 @@ class EnsembleMediaRuntime:
         dirty_only: bool = False,
         only: Collection[str] | None = None,
     ) -> MediaRenderReport:
+        packaged = await self._render_packages(
+            "video_generation",
+            ["clip"],
+            force=bool(dirty_only or only),
+        )
+        if packaged is not None:
+            return packaged
         report = MediaRenderReport(operation="video_generation")
         # Wave 9 only fires on produce / video clips — not frame_generation.
         self._ensure_storyatom_video_prompts()
@@ -6036,7 +6128,7 @@ class EnsembleMediaRuntime:
             )
             if clip_id not in existing_clips:
                 graph.video_clips.append(
-                    VideoClipNode(
+                    _v5_models().VideoClipNode(
                         clip_id=clip_id,
                         beat_id=str(clip_plan.beat_id or ""),
                         hero_frame_id=hero_frame_id,
@@ -6153,7 +6245,7 @@ class EnsembleMediaRuntime:
             except ExportRuntimeError as exc:
                 graph.exports = [item for item in graph.exports if item.export_id != export_id]
                 graph.exports.append(
-                    ExportNode(
+                    _v5_models().ExportNode(
                         export_id=export_id,
                         scope=scope,
                         ordered_clip_ids=ordered_clip_ids,
@@ -6166,7 +6258,7 @@ class EnsembleMediaRuntime:
                 return False
             graph.exports = [item for item in graph.exports if item.export_id != export_id]
             graph.exports.append(
-                ExportNode(
+                _v5_models().ExportNode(
                     export_id=export_id,
                     scope=scope,
                     ordered_clip_ids=ordered_clip_ids,
@@ -6264,7 +6356,7 @@ class EnsembleMediaRuntime:
             write_comic_pdf(self.project_dir, pages, pdf_path)
         except ExportArchiveError as exc:
             graph.exports.append(
-                ExportNode(
+                _v5_models().ExportNode(
                     export_id=export_id,
                     scope="comic",
                     status="failed",
@@ -6274,7 +6366,7 @@ class EnsembleMediaRuntime:
             report.fail(item_key, str(exc))
             return True
         graph.exports.append(
-            ExportNode(
+            _v5_models().ExportNode(
                 export_id=export_id,
                 scope="comic",
                 artifact_id=self._rel(pdf_path),

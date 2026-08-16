@@ -685,6 +685,43 @@ def _load_graph(project_dir: Path) -> NarrativeGraphV5:
     return NarrativeGraphV5.model_validate_json(path.read_text(encoding="utf-8"))
 
 
+def _package_zip(
+    project_dir: Path,
+    archive_path: Path | None,
+    *,
+    kinds: set[str],
+    stem: str,
+    index_name: str,
+    count_key: str,
+    rows_key: str,
+    empty_error: str,
+    strict: bool,
+) -> ArchiveAssembly | None:
+    from pipeline.storyatom.packages.export import package_export_entries
+
+    entries = package_export_entries(project_dir, kinds=kinds)
+    if entries is None:
+        return None
+    if not entries:
+        raise ExportArchiveError(empty_error)
+    safe = zip_safe_name(Path(project_dir).name, "project")
+    target = Path(archive_path) if archive_path else (
+        project_dir / "reports" / "exports" / f"{safe}_{stem}.zip"
+    )
+    return asyncio.run(
+        assemble_export_archive(
+            target,
+            entries,
+            index_name=index_name,
+            index_meta={"projectId": Path(project_dir).name, "projectName": Path(project_dir).name},
+            count_key=count_key,
+            rows_key=rows_key,
+            read_asset=project_disk_reader(project_dir),
+            strict=strict,
+        )
+    )
+
+
 def build_frame_images_zip(
     project_dir: Path,
     archive_path: Path | None = None,
@@ -694,6 +731,19 @@ def build_frame_images_zip(
 ) -> ArchiveAssembly:
     """CLI images-zip: timeline-curated frame images straight from the project dir."""
     project_dir = Path(project_dir)
+    packaged = _package_zip(
+        project_dir,
+        archive_path,
+        kinds={"frame"},
+        stem="frame_images",
+        index_name="frame_index.json",
+        count_key="imageCount",
+        rows_key="frames",
+        empty_error="no package-native frames are available to archive",
+        strict=strict,
+    )
+    if packaged is not None:
+        return packaged
     graph = graph if graph is not None else _load_graph(project_dir)
     entries = frame_image_entries(graph)
     if not entries:
@@ -728,6 +778,19 @@ def build_video_clips_zip(
 ) -> ArchiveAssembly:
     """CLI clips-zip: rendered beat clips straight from the project dir."""
     project_dir = Path(project_dir)
+    packaged = _package_zip(
+        project_dir,
+        archive_path,
+        kinds={"clip"},
+        stem="video_clips",
+        index_name="clip_index.json",
+        count_key="clipCount",
+        rows_key="clips",
+        empty_error="no package-native clips are available to archive",
+        strict=strict,
+    )
+    if packaged is not None:
+        return packaged
     graph = graph if graph is not None else _load_graph(project_dir)
     entries = video_clip_entries(graph)
     if not entries:

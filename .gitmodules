@@ -5,4 +5,4 @@
 [submodule "vendors/story_atom"]
 	path = vendors/story_atom
 	url = https://github.com/houseepoch/story-atom.git
-	branch = morpheus
+	branch = main

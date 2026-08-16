@@ -815,12 +815,39 @@ def _story_atom_spend_plan(
         raise SpendAuthorizationError(f"{stage} plan has no payable items")
 
     from pipeline.media.items import expected_items
+    from pipeline.storyatom.packages import packages_available
+    from pipeline.storyatom.packages.hashes import digest_text
+    from pipeline.storyatom.packages.spend import package_spend_items
 
-    items = expected_items(sa, stage, only=only)
+    package_kinds = {
+        "references": {"cast_base", "cast_variant"},
+        "frames": {"frame"},
+        "pages": {"comic_page"},
+        "clips": {"clip"},
+    }.get(stage, set())
+    items: tuple[str, ...]
+    authoring_hash = sa.authoring_hash(stage)
+    if package_kinds and packages_available(project_dir):
+        rows = package_spend_items(project_dir, kinds=package_kinds)
+        package_ids = tuple(f"{row['kind']}:{row['id']}" for row in rows)
+        if stage == "references":
+            # Location/prop families are not packaged yet; keep SA graph items.
+            extras = [
+                item
+                for item in expected_items(sa, stage, only=only)
+                if item.startswith(("loc:", "location:", "prop:", "subloc:"))
+            ]
+            items = tuple(dict.fromkeys([*package_ids, *extras]))
+        else:
+            items = package_ids
+        if rows:
+            authoring_hash = digest_text("|".join(row["package_hash"] for row in rows))
+    else:
+        items = expected_items(sa, stage, only=only)
     return finalize_spend_plan(
         project_id=Path(project_dir).name,
         stage=stage,
-        authoring_hash=sa.authoring_hash(stage),
+        authoring_hash=authoring_hash,
         items=items,
     )
 

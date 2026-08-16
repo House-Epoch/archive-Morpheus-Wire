@@ -1809,6 +1809,32 @@ def _artifact_progress(project_dir: Path, target_phase: int) -> dict[str, Any]:
     watchdog an independent semantic signal and survives a marker regression.
     """
     try:
+        from pipeline.storyatom.packages import PackageRegistry, packages_available
+        from pipeline.storyatom.packages.planner import COMPLETE, plan_packages
+
+        if packages_available(project_dir) and target_phase >= 4:
+            kinds = {
+                4: {"cast_base", "cast_variant"},
+                5: {"frame"},
+            }.get(target_phase, {"clip", "comic_page"})
+            planned = plan_packages(
+                project_dir,
+                PackageRegistry.load(project_dir),
+                kinds=kinds,
+            )
+            if planned:
+                done = sum(1 for item in planned if item.readiness == COMPLETE)
+                return {
+                    "phase": int(target_phase),
+                    "done": done,
+                    "expected": len(planned),
+                    "fileCount": done,
+                    "bytes": 0,
+                    "latestMtimeNs": 0,
+                }
+    except Exception:  # noqa: BLE001 - Story Atom graph probe remains
+        pass
+    try:
         from pipeline.storyatom.graph_handle import open_story_atom_graph
 
         story_atom = open_story_atom_graph(project_dir)
