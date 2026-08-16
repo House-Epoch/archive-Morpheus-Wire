@@ -36,14 +36,16 @@ REAL_FRAME = {
         "mood": "Interrogative.",
         "palette_shift": "One warm brass point against the cold ground.",
         "inherited_from": {"light": "the room"},
+        "continuity_from": "the previous chunk's fading window light",
         "chunk": {
             "scene_condition": "Late afternoon indoors after a squall.",
-            "progression": "The daylight fades and the lamp gradually wins."
+            "progression": "The daylight fades and the lamp gradually wins.",
         },
     },
     "weather": {
         "weather": "The squall is felt as wet surfaces and cold air.",
         "inherited_from": {"weather": "the chunk"},
+        "continuity_from": "the exterior squall",
     },
 }
 
@@ -53,18 +55,15 @@ class PrimitiveTests(unittest.TestCase):
         frame = dict(REAL_FRAME)
         frame["resolved_surface"] = {
             "wardrobe": [{
-                "cid": "state_ren_oilskin",
-                "cast_id": "cast_ren",
-                "age_id": "age_ren_adult",
-                "carried": ["prop_ledger"],
+                "cid": "state_ren_oilskin", "cast_id": "cast_ren",
+                "age_id": "age_ren_adult", "carried": ["prop_ledger"],
             }],
-            "conditions": [],
-            "triggers": [],
+            "conditions": [], "triggers": [], "conflicts": [],
         }
         package = frame_package([frame]).packages[0]
         self.assertEqual(package["reference_bindings"]["cast"], [{
             "cast_id": "cast_ren", "age_id": "age_ren_adult",
-            "state_id": "state_ren_oilskin", "condition_state_ids": []
+            "state_id": "state_ren_oilskin", "condition_state_ids": [],
         }])
         self.assertEqual(package["reference_bindings"]["carried"], ["prop_ledger"])
         self.assertEqual(package["reference_bindings"]["presence"], ["xtr_second_clerk"])
@@ -78,6 +77,13 @@ class PrimitiveTests(unittest.TestCase):
         self.assertNotIn("inherited_from", prompt)
         self.assertNotIn("continuity_from", prompt)
 
+    def test_flat_atmosphere_keeps_light_before_shadow_without_hour(self) -> None:
+        prompt = frame_prompt({
+            "cid": "frame_scene_0001_0009", "composition": "A hand on the rail.",
+            "light": "cold side light", "shadow": "long rail shadow",
+        })
+        self.assertLess(prompt.index("Light:"), prompt.index("Shadow:"))
+
     def test_empty_frame_fails_closed_per_item(self) -> None:
         found = frame_package([{"cid": "frame_scene_0001_0009"}])
         self.assertFalse(found.packages[0]["provider_ready"])
@@ -87,11 +93,8 @@ class PrimitiveTests(unittest.TestCase):
     def test_dialogue_without_canonical_speaker_cannot_be_provider_ready(self) -> None:
         found = clip_package(
             {"clip_id": "clip_1", "frame_ids": ["frame_scene_0001_0001"]},
-            sequence=1,
-            authored_prompt="dlg_0001",
-            dialogue={"dlg_0001": "Stay."},
-            dialogue_speakers={"dlg_0001": ""},
-            voices={},
+            sequence=1, authored_prompt="dlg_0001", dialogue={"dlg_0001": "Stay."},
+            dialogue_speakers={"dlg_0001": ""}, voices={},
         )
         self.assertFalse(found.packages[0]["provider_ready"])
         self.assertIsNone(found.packages[0]["prompt"])
@@ -100,17 +103,13 @@ class PrimitiveTests(unittest.TestCase):
 
 class CompilerTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.store = Store(Path(self.tmp.name) / "store.sqlite", "handoff")
-        self.addCleanup(self.store.close)
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.store = Store(Path(self.tmp.name) / "store.sqlite", "handoff"); self.addCleanup(self.store.close)
         self._write_graph()
 
     def write(self, cid: str, type_: str, wave: str, author: str, fields: dict, *, scope=None) -> None:
-        self.store.write_node(
-            cid=cid, type=type_, wave=wave, authored_by=author,
-            run="test", fields=fields, scope=scope,
-        )
+        self.store.write_node(cid=cid, type=type_, wave=wave, authored_by=author,
+                              run="test", fields=fields, scope=scope)
 
     def _write_graph(self) -> None:
         self.write("cast_ren", "cast", "2", "cast_agent", {
@@ -119,31 +118,24 @@ class CompilerTests(unittest.TestCase):
             "tone": "level", "delivery": "unhurried",
         })
         self.write("age_ren_adult", "age", "2", "cast_agent", {
-            "build": "heavy through the shoulders", "face": "long and weathered"
+            "build": "heavy through the shoulders", "face": "long and weathered",
         })
-        self.write("state_ren_oilskin", "state", "3.5", "states_agent", {
-            "cast_id": "cast_ren", "age_id": "age_ren_adult", "kind": "wardrobe",
-            "wardrobe": {"top": "tarred oilskin"}, "condition": "wet at the shoulders",
-            "carried": ["prop_ledger"], "applies": ["chr_0001"],
-        }, scope="short-film")
-        self.write("dlg_0001", "dlg", "2.5", "dialogue_agent", {
-            "speaker": "cast_ren", "line": "Stay."
-        })
-        self.write("xtr_second_clerk", "xtr", "2", "body_roster_agent", {
-            "label": "the second clerk"
-        })
+        for scope in ("short-film", "comic"):
+            self.write("state_ren_oilskin", "state", "3.5", "states_agent", {
+                "cast_id": "cast_ren", "age_id": "age_ren_adult", "kind": "wardrobe",
+                "wardrobe": {"top": "tarred oilskin"}, "condition": "wet at the shoulders",
+                "carried": ["prop_ledger"], "applies": ["chr_0001"],
+            }, scope=scope)
+        self.write("dlg_0001", "dlg", "2.5", "dialogue_agent", {"speaker": "cast_ren", "line": "Stay."})
+        self.write("xtr_second_clerk", "xtr", "2.2", "body_roster_agent", {"label": "the second clerk"})
 
         frame = dict(REAL_FRAME)
         self.write(frame["cid"], "frame", "6", "frame_agent", frame, scope="short-film")
         second = dict(REAL_FRAME)
-        second.update({
-            "cid": "frame_scene_0001_0002", "delivery_order": 2,
-            "composition": "Ren releases the ledger while the clerk remains at the edge."
-        })
+        second.update({"cid": "frame_scene_0001_0002", "delivery_order": 2,
+                       "composition": "Ren releases the ledger while the clerk remains at the edge."})
         self.write(second["cid"], "frame", "6", "frame_agent", second, scope="short-film")
-
-        other = dict(REAL_FRAME)
-        other["composition"] = "Feature-only wrong branch."
+        other = dict(REAL_FRAME); other["composition"] = "Feature-only wrong branch."
         self.write(REAL_FRAME["cid"], "frame", "6", "frame_agent", other, scope="full-feature")
 
         plan = {
@@ -153,27 +145,21 @@ class CompilerTests(unittest.TestCase):
                 "frame_ids": ["frame_scene_0001_0001", "frame_scene_0001_0002"],
                 "represented_chr": ["chr_0001"], "duration_s": 4,
                 "timeline": [
-                    {"kind": "frame_hold", "start": 0.0, "end": 2.0,
-                     "frame_ids": ["frame_scene_0001_0001"]},
+                    {"kind": "frame_hold", "start": 0.0, "end": 2.0, "frame_ids": ["frame_scene_0001_0001"]},
                     {"kind": "dialogue", "start": 0.5, "end": 1.5,
-                     "frame_ids": ["frame_scene_0001_0001"],
-                     "dialogue_id": "dlg_0001", "speaker": "cast_ren", "text": "Stay."},
-                    {"kind": "frame_reached", "start": 2.0, "end": 4.0,
-                     "frame_ids": ["frame_scene_0001_0002"]},
+                     "frame_ids": ["frame_scene_0001_0001"], "dialogue_id": "dlg_0001",
+                     "speaker": "cast_ren", "text": "Stay."},
+                    {"kind": "frame_reached", "start": 2.0, "end": 4.0, "frame_ids": ["frame_scene_0001_0002"]},
                 ],
                 "extension": None, "tail_visible_cast": ["cast_ren"],
-                "voices": [{
-                    "cast_id": "cast_ren", "age_id": "age_ren_adult",
-                    "pitch": "low", "timbre": "gravelled",
-                    "tone": "level", "delivery": "unhurried",
-                }],
+                "voices": [{"cast_id": "cast_ren", "age_id": "age_ren_adult", "pitch": "low",
+                            "timbre": "gravelled", "tone": "level", "delivery": "unhurried"}],
                 "active_arc": ["arc_ren"], "manifested_presence": ["xtr_second_clerk"],
                 "movements": ["mov_chr_0001_0001"], "audio_fx": ["knock", "knock"],
             }],
         }
         self.write("video_frame_scene_0001_0001", "video", "8", "package_agent", {
-            "video_prompt_plan": plan,
-            "video_prompt": "t=0.00-4.00s Ren releases the ledger. dlg_0001",
+            "video_prompt_plan": plan, "video_prompt": "t=0.00-4.00s Ren releases the ledger. dlg_0001",
             "video_extension_prompts": [],
         }, scope="short-film")
         self.write("video_frame_scene_0001_0001", "video", "8", "package_agent", {
@@ -191,11 +177,9 @@ class CompilerTests(unittest.TestCase):
             (2, "panel_page_0001_0002", "The released ledger under his hand.", []),
         ):
             panel = dict(REAL_FRAME)
-            panel.update({
-                "cid": cid, "page_id": "page_0001", "delivery_order": order,
-                "description": text, "dialogue": dialogue,
-                "sfx_lettering": ["KNOCK"] if order == 1 else [],
-            })
+            panel.update({"cid": cid, "page_id": "page_0001", "delivery_order": order,
+                          "description": text, "dialogue": dialogue,
+                          "sfx_lettering": ["KNOCK"] if order == 1 else []})
             self.write(cid, "panel", "5", "panel_agent", panel, scope="comic")
 
     def test_cast_checkpoint_uses_same_compiler(self) -> None:
@@ -209,8 +193,7 @@ class CompilerTests(unittest.TestCase):
         result = compile_packages(self.store, scope="short-film", families={"clip"})
         clip = next(p for p in result["packages"] if p["package_kind"] == "clip")
         self.assertTrue(clip["provider_ready"])
-        self.assertIn("Stay.", clip["prompt"])
-        self.assertNotIn("FEATURE WRONG", clip["prompt"])
+        self.assertIn("Stay.", clip["prompt"]); self.assertNotIn("FEATURE WRONG", clip["prompt"])
         self.assertEqual(clip["prompt"].count("knock"), 2)
         self.assertEqual(clip["reference_bindings"]["cast"][0]["state_id"], "state_ren_oilskin")
 
@@ -225,21 +208,20 @@ class CompilerTests(unittest.TestCase):
 
     def test_explicit_handoff_writers_emit_packages_and_gaps(self) -> None:
         out = Path(self.tmp.name) / "out"
-        cast_path = write_cast_checkpoint(self.store, out, scope="short-film")
-        final_path = write_generation_handoff(self.store, out, scope="short-film")
-        for path in (cast_path, final_path):
+        for path in (
+            write_cast_checkpoint(self.store, out, scope="short-film"),
+            write_generation_handoff(self.store, out, scope="short-film"),
+        ):
             self.assertTrue(path.is_file())
             payload = json.loads(path.read_text(encoding="utf-8"))
-            self.assertIn("packages", payload)
-            self.assertIn("gaps", payload)
+            self.assertIn("packages", payload); self.assertIn("gaps", payload)
 
 
 class PageSchemaTests(unittest.TestCase):
     def test_page_schema_requires_explicit_tiling_in_current_envelope(self) -> None:
         root = Path(__file__).resolve().parents[1]
         schema = json.loads((root / "schemas" / "pages.schema.json").read_text(encoding="utf-8"))
-        page = schema["properties"]["nodes"]["items"]
-        self.assertIn("tiling", page["required"])
+        self.assertIn("tiling", schema["properties"]["nodes"]["items"]["required"])
 
 
 if __name__ == "__main__":
