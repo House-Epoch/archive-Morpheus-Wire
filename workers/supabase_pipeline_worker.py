@@ -62,6 +62,7 @@ from pipeline.graph.api import (  # noqa: E402
 from core import email_notifications  # noqa: E402
 from core import gate_reminders  # noqa: E402
 from web.sidecar_pipeline_jobs import default_job_complete_message  # noqa: E402
+from web.sidecar_queue_jobs import job_has_user_stop  # noqa: E402
 from web.workspace_api import clear_pipeline_invalidations  # noqa: E402
 from core.circuit_breaker import get_breaker  # noqa: E402
 from pipeline.rep_health_coordinator import (  # noqa: E402
@@ -2412,6 +2413,87 @@ async def _current_job_row(persistence, project_id: str, job_key: str) -> dict |
     return await persistence.get_pipeline_job(project_id, job_key)
 
 
+async def _hold_if_user_stopped(
+    persistence,
+    row: dict[str, Any] | None,
+    *,
+    project_id: str,
+    job_key: str,
+    target_phase: int,
+    active_phase: int | None = None,
+    progress: int = 100,
+    payload: dict[str, Any] | None = None,
+    message: str = "Stopped by user",
+    worker_name: str | None = None,
+    owner_user_id: str | None = None,
+    owner_email: str | None = None,
+    result: dict[str, Any] | None = None,
+) -> bool:
+    """Finalize a user Stop instead of requeueing. Return True when held.
+
+    Recovery writers that were about to stamp ``status='queued'`` (stuck
+    watchdog, SIGTERM/-15, shutdown drain, transient 5xx) must return when
+    this is True. A re-read covers the race where the snapshot predates
+    the Stop click.
+    """
+    if persistence is None:
+        return False
+    held = row
+    if not job_has_user_stop(held):
+        try:
+            held = await _current_job_row(persistence, project_id, job_key)
+        except Exception:
+            held = row
+        if not job_has_user_stop(held):
+            return False
+    hold_payload = dict(payload or {})
+    if not hold_payload and isinstance((held or {}).get("payload"), dict):
+        hold_payload = dict(held.get("payload") or {})
+    hold_payload["cancelRequested"] = True
+    hold_payload["cancel_requested"] = True
+    hold_payload["pause_hold_at"] = _utc_iso()
+    hold_payload["pause_hold_by"] = WORKER_NAME
+    existing_result = (
+        result
+        if result is not None
+        else (
+            dict(held.get("result") or {})
+            if isinstance((held or {}).get("result"), dict)
+            else {}
+        )
+    )
+    await persistence.update_pipeline_job(
+        project_id=project_id,
+        job_key=job_key,
+        status="error",
+        progress=max(0, min(int(progress or 0), 100)),
+        message=str(message or "").strip() or "Stopped by user",
+        active_phase=int(active_phase or (held or {}).get("active_phase") or target_phase or 0)
+        or None,
+        target_phase=int(target_phase or (held or {}).get("target_phase") or 0) or None,
+        cancel_requested=True,
+        payload=hold_payload,
+        result=existing_result,
+        worker_name=worker_name,
+        owner_user_id=owner_user_id
+        or str((held or {}).get("owner_user_id") or "").strip()
+        or None,
+        owner_email=owner_email
+        or str((held or {}).get("owner_email") or "").strip()
+        or None,
+    )
+    log_event(
+        LOGGER,
+        logging.WARNING,
+        "worker_job_cancelled",
+        project_id=project_id,
+        job_key=job_key,
+        target_phase=target_phase,
+        reason="pause_hold",
+    )
+    return True
+
+
 def _job_ownership_lost(row: dict | None) -> bool:
     """True when a running job row no longer belongs to this worker.
 
@@ -2599,6 +2681,25 @@ async def _requeue_transient_supabase_job(
     reason: str,
     error_summary: str,
 ) -> bool:
+    current = None
+    try:
+        current = await _current_job_row(persistence, project_id, job_key)
+    except Exception:
+        current = job if isinstance(job, dict) else None
+    if await _hold_if_user_stopped(
+        persistence,
+        current if isinstance(current, dict) else job,
+        project_id=project_id,
+        job_key=job_key,
+        target_phase=target_phase,
+        active_phase=active_phase,
+        progress=progress,
+        payload=payload,
+        message="Stopped by user",
+        owner_user_id=str(job.get("owner_user_id") or "").strip() or None,
+        owner_email=str(job.get("owner_email") or "").strip() or None,
+    ):
+        return True
     requeue_payload = _clear_dispatch_revision_metadata(dict(payload or {}))
     requeue_payload.update(
         {
@@ -4384,6 +4485,20 @@ async def _release_stale_revision_claim(persistence, job: dict) -> None:
         f"(was {dispatch_revision or 'unknown'}; this worker {worker_revision or 'unknown'}) "
         f"— requeued ~{cooldown_sec}s for any current worker. Not a free-slot delay."
     )
+    if await _hold_if_user_stopped(
+        persistence,
+        job,
+        project_id=project_id,
+        job_key=job_key,
+        target_phase=target_phase,
+        active_phase=active_phase,
+        progress=int(job.get("progress") or 0),
+        payload=release_payload,
+        message="Stopped by user",
+        owner_user_id=str(job.get("owner_user_id") or "").strip() or None,
+        owner_email=str(job.get("owner_email") or "").strip() or None,
+    ):
+        return
     try:
         await persistence.update_pipeline_job(
             project_id=project_id,
@@ -5548,7 +5663,7 @@ async def _run_claimed_job_body(
     # repeated here so the surface is uniform regardless of which side
     # of the spawn the cancel lands on.
     pre_spawn_state = await _current_job_row(persistence, project_id, job_key)
-    if pre_spawn_state and bool(pre_spawn_state.get("cancel_requested")):
+    if pre_spawn_state and job_has_user_stop(pre_spawn_state):
         try:
             await persistence.sync_project_tree(project_dir)
         except Exception as sync_exc:
@@ -5715,55 +5830,90 @@ async def _run_claimed_job_body(
     sync_failures = 0
     artifact_progress: dict[str, Any] = {}
     next_artifact_probe_at = 0.0
+    pause_applied = False
+
+    async def _apply_user_stop(*, source: str, row: dict | None = None) -> None:
+        """Kill the pipeline tree and park the row until an explicit resume."""
+        nonlocal pause_applied
+        if pause_applied:
+            return
+        pause_applied = True
+        await terminate_process_tree(proc, grace_seconds=5)
+        # Best-effort partial sync on user cancel so the user can see
+        # what was done before they hit stop.
+        try:
+            await persistence.sync_project_tree(project_dir)
+        except Exception as sync_exc:
+            log_exception(
+                LOGGER,
+                "worker_partial_sync_failed",
+                sync_exc,
+                project_id=project_id,
+                job_key=job_key,
+                phase="cancel",
+                source=source,
+            )
+        cancel_payload = progress_state.snapshot_payload(
+            target_phase=target_phase, cancel_requested=True
+        )
+        await persistence.update_pipeline_job(
+            project_id=project_id,
+            job_key=job_key,
+            status="error",
+            progress=100,
+            message="Stopped by user",
+            active_phase=target_phase,
+            target_phase=target_phase,
+            cancel_requested=True,
+            payload=cancel_payload,
+            worker_name=WORKER_NAME,
+        )
+        if usage_handle is not None and tracker is not None:
+            try:
+                await tracker.complete_job(
+                    usage_handle,
+                    status="canceled",
+                    metadata={"reason": "cancel_requested", "source": source},
+                )
+            except Exception as _exc:
+                LOGGER.debug("Usage tracker complete_job (cancel) failed: %s", _exc, exc_info=True)
+        await _settle_cancelled_job_hold(
+            economy_hold_id,
+            project_id,
+            job_key,
+            usage_handle,
+        )
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "worker_job_cancelled",
+            project_id=project_id,
+            job_key=job_key,
+            source=source,
+            row_status=str((row or {}).get("status") or ""),
+        )
+
+    async def _cancel_watch() -> None:
+        # Independent of the main loop so a multi-minute checkpoint sync
+        # cannot keep the subprocess alive after the user hits Stop.
+        while proc.returncode is None and not pause_applied:
+            try:
+                watched = await _current_job_row(persistence, project_id, job_key)
+            except Exception:
+                watched = None
+            if watched and job_has_user_stop(watched):
+                await _apply_user_stop(source="cancel_watch", row=watched)
+                return
+            await asyncio.sleep(1.0)
+
+    cancel_watch_task = asyncio.create_task(_cancel_watch())
     try:
         while not wait_task.done():
+            if pause_applied:
+                return
             current = await _current_job_row(persistence, project_id, job_key)
-            if current and bool(current.get("cancel_requested")):
-                await terminate_process_tree(proc, grace_seconds=5)
-                # Best-effort partial sync on user cancel so the user can see
-                # what was done before they hit stop.
-                try:
-                    await persistence.sync_project_tree(project_dir)
-                except Exception as sync_exc:
-                    log_exception(
-                        LOGGER,
-                        "worker_partial_sync_failed",
-                        sync_exc,
-                        project_id=project_id,
-                        job_key=job_key,
-                        phase="cancel",
-                    )
-                cancel_payload = progress_state.snapshot_payload(
-                    target_phase=target_phase, cancel_requested=True
-                )
-                await persistence.update_pipeline_job(
-                    project_id=project_id,
-                    job_key=job_key,
-                    status="error",
-                    progress=100,
-                    message="Stopped by user",
-                    active_phase=target_phase,
-                    target_phase=target_phase,
-                    cancel_requested=True,
-                    payload=cancel_payload,
-                    worker_name=WORKER_NAME,
-                )
-                if usage_handle is not None and tracker is not None:
-                    try:
-                        await tracker.complete_job(
-                            usage_handle,
-                            status="canceled",
-                            metadata={"reason": "cancel_requested"},
-                        )
-                    except Exception as _exc:
-                        LOGGER.debug("Usage tracker complete_job (cancel) failed: %s", _exc, exc_info=True)
-                await _settle_cancelled_job_hold(
-                    economy_hold_id,
-                    project_id,
-                    job_key,
-                    usage_handle,
-                )
-                log_event(LOGGER, logging.WARNING, "worker_job_cancelled", project_id=project_id, job_key=job_key)
+            if current and job_has_user_stop(current):
+                await _apply_user_stop(source="poll", row=current)
                 return
             elif current is None:
                 # The DB row was deleted (project deleted or hard-purged).
@@ -5850,6 +6000,35 @@ async def _run_claimed_job_body(
                 await terminate_process_tree(proc, grace_seconds=10)
                 with suppress(Exception):
                     await asyncio.gather(stdout_task, stderr_task)
+                if pause_applied:
+                    return
+                if await _hold_if_user_stopped(
+                    persistence,
+                    current,
+                    project_id=project_id,
+                    job_key=job_key,
+                    target_phase=target_phase,
+                    active_phase=active_phase,
+                    progress=progress,
+                    payload=payload,
+                    message="Stopped by user",
+                    owner_user_id=owner_user_id,
+                    owner_email=str(job.get("owner_email") or "").strip() or None,
+                ):
+                    if usage_handle is not None and tracker is not None:
+                        with suppress(Exception):
+                            await tracker.complete_job(
+                                usage_handle,
+                                status="canceled",
+                                metadata={"reason": "cancel_requested", "source": "stuck_watchdog"},
+                            )
+                    await _settle_cancelled_job_hold(
+                        economy_hold_id,
+                        project_id,
+                        job_key,
+                        usage_handle,
+                    )
+                    return
 
                 prior_payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
                 prior_stuck_recoveries = _safe_marker_int(
@@ -6075,10 +6254,11 @@ async def _run_claimed_job_body(
                     target_phase=target_phase,
                 )
             if not heartbeat_owned:
-                await _abort_for_ownership_loss(
-                    await _current_job_row(persistence, project_id, job_key),
-                    source="running_heartbeat",
-                )
+                lost_row = await _current_job_row(persistence, project_id, job_key)
+                if lost_row and job_has_user_stop(lost_row):
+                    await _apply_user_stop(source="running_heartbeat", row=lost_row)
+                    return
+                await _abort_for_ownership_loss(lost_row, source="running_heartbeat")
                 return
 
             now = time.monotonic()
@@ -6149,10 +6329,45 @@ async def _run_claimed_job_body(
                     # last_sync_at is updated on failure too so the interval
                     # logic doesn't immediately re-trigger on the next tick.
                     last_sync_at = now
+            if pause_applied:
+                return
             await asyncio.sleep(2)
 
         await wait_task
         await asyncio.gather(stdout_task, stderr_task)
+        if pause_applied:
+            return
+        post_exit_row = await _current_job_row(persistence, project_id, job_key)
+        if await _hold_if_user_stopped(
+            persistence,
+            post_exit_row,
+            project_id=project_id,
+            job_key=job_key,
+            target_phase=target_phase,
+            active_phase=target_phase,
+            progress=int((post_exit_row or {}).get("progress") or 100),
+            payload=progress_state.snapshot_payload(
+                target_phase=target_phase, cancel_requested=True
+            ),
+            message="Stopped by user",
+            worker_name=WORKER_NAME,
+            owner_user_id=owner_user_id,
+            owner_email=str(job.get("owner_email") or "").strip() or None,
+        ):
+            if usage_handle is not None and tracker is not None:
+                with suppress(Exception):
+                    await tracker.complete_job(
+                        usage_handle,
+                        status="canceled",
+                        metadata={"reason": "cancel_requested", "source": "post_exit"},
+                    )
+            await _settle_cancelled_job_hold(
+                economy_hold_id,
+                project_id,
+                job_key,
+                usage_handle,
+            )
+            return
 
         effective_returncode = int(proc.returncode or 0)
         if effective_returncode == 0 and job_key in {
@@ -7150,6 +7365,9 @@ async def _run_claimed_job_body(
                     job_key=job_key,
                 )
     finally:
+        cancel_watch_task.cancel()
+        with suppress(Exception):
+            await cancel_watch_task
         if proc.returncode is None:
             await terminate_process_tree(proc, grace_seconds=5)
         stdout_task.cancel()
@@ -7597,6 +7815,27 @@ async def main() -> None:
             interrupt_payload["interrupt_signal"] = signal_name
             interrupt_payload["wait_reason"] = "shutdown_requeue"
             try:
+                current = None
+                try:
+                    current = await _current_job_row(persistence, project_id, job_key)
+                except Exception:
+                    current = job
+                if await _hold_if_user_stopped(
+                    persistence,
+                    current if isinstance(current, dict) else job,
+                    project_id=project_id,
+                    job_key=job_key,
+                    target_phase=target_phase,
+                    active_phase=active_phase,
+                    progress=int((current or job).get("progress") or 0)
+                    if isinstance(current or job, dict)
+                    else 0,
+                    payload=interrupt_payload,
+                    message="Stopped by user",
+                    owner_user_id=str(job.get("owner_user_id") or "").strip() or None,
+                    owner_email=str(job.get("owner_email") or "").strip() or None,
+                ):
+                    continue
                 # Mirror the subprocess -15/-2 requeue path (status='queued',
                 # progress=0, worker_name cleared). update_pipeline_job zeros
                 # attempt_count and clears next_eligible_at on the 'queued'

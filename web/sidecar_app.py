@@ -1707,6 +1707,14 @@ async def _paused_queue_job(project_id: str, job_key: str) -> dict[str, Any] | N
     )
 
 
+async def _any_paused_queue_job(project_id: str) -> dict[str, Any] | None:
+    return await _sidecar_queue_jobs.any_paused_queue_job(
+        project_id,
+        persistence=get_pipeline_jobs_persistence(supabase_http_client),
+        log_exception=log_exception_with_context,
+    )
+
+
 async def _maybe_heal_stale_rep_converge_block(
     project_id: str,
     manifest: dict[str, Any],
@@ -2308,15 +2316,20 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         # every guard here — so catch-up re-queued the phase the user had just
         # cancelled, usually on the workspace refresh the Stop button itself
         # fires, and wrote cancel_requested=False over a request the worker had
-        # not yet read. See sidecar_queue_jobs.queue_job_is_user_paused.
-        paused_job = await _paused_queue_job(project_id, job_name)
+        # not yet read. Look at every job on the project, not just the next
+        # target key: workers were force-resuming a paused video job by
+        # spawning a different operation. See sidecar_queue_jobs.
+        paused_job = await _any_paused_queue_job(project_id)
+        if paused_job is None:
+            paused_job = await _paused_queue_job(project_id, job_name)
         if paused_job is not None:
             log(
                 "PipelineCatchup",
-                "Skipped automatic catch-up because the user stopped this job; waiting for an explicit resume",
+                "Skipped automatic catch-up because the user stopped a job on this project; waiting for an explicit resume",
                 project_id=project_id,
                 job_name=job_name,
                 target_phase=target_phase,
+                paused_job_key=str(paused_job.get("job_key") or ""),
                 job_status=str(paused_job.get("status") or ""),
                 paused_message=str(paused_job.get("message") or ""),
             )

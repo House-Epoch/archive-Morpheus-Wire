@@ -77,6 +77,11 @@ def catchup_harness(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(server, "_failed_queue_job", _no_failed)
     monkeypatch.setattr(server, "_completed_queue_job_covers_dirty_state", _no_completed)
 
+    async def _no_any_paused(project_id: str) -> None:
+        return None
+
+    monkeypatch.setattr(server, "_any_paused_queue_job", _no_any_paused)
+
     return {"spawned": spawned, "logs": logs, "monkeypatch": monkeypatch}
 
 
@@ -84,7 +89,11 @@ def _set_paused(monkeypatch: pytest.MonkeyPatch, row: dict[str, Any] | None) -> 
     async def _paused(project_id: str, job_key: str) -> dict[str, Any] | None:
         return row
 
+    async def _any(project_id: str) -> dict[str, Any] | None:
+        return row
+
     monkeypatch.setattr(server, "_paused_queue_job", _paused)
+    monkeypatch.setattr(server, "_any_paused_queue_job", _any)
 
 
 @pytest.mark.asyncio
@@ -132,3 +141,23 @@ async def test_catchup_still_schedules_when_nothing_is_paused(
     await server._ensure_pipeline_catchup("project_1")
 
     assert catchup_harness["spawned"] == [("frame_generation", 5)]
+
+
+@pytest.mark.asyncio
+async def test_catchup_does_not_spawn_when_another_job_on_the_project_is_paused(
+    catchup_harness: dict[str, Any],
+) -> None:
+    """Stopping video must not let catch-up start a different operation."""
+    _set_paused(
+        catchup_harness["monkeypatch"],
+        {
+            "job_key": "video_generation",
+            "status": "error",
+            "cancel_requested": True,
+            "message": "Stopped by user",
+        },
+    )
+
+    await server._ensure_pipeline_catchup("project_1")
+
+    assert catchup_harness["spawned"] == []

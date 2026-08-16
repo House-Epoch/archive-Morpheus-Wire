@@ -8,10 +8,12 @@ import pytest
 
 from web.sidecar_queue_jobs import (
     active_queue_jobs,
+    any_paused_queue_job,
     cancel_queue_job,
     clear_queue_invalidations_covered_by_completion,
     completed_queue_job_covers_dirty_state,
     failed_queue_job,
+    job_has_user_stop,
     paused_queue_job,
     queue_job_is_unclaimed,
     queue_job_is_user_paused,
@@ -312,6 +314,17 @@ def test_queue_job_is_user_paused_recognises_both_cancel_shapes() -> None:
     assert queue_job_is_user_paused(None) is False
 
 
+def test_job_has_user_stop_covers_in_flight_running_rows() -> None:
+    """Recovery writers must hold a running row the user has already stopped."""
+    assert job_has_user_stop({"status": "running", "cancel_requested": True}) is True
+    assert job_has_user_stop(
+        {"status": "queued", "payload": {"cancelRequested": True}}
+    ) is True
+    assert job_has_user_stop({"status": "running"}) is False
+    assert job_has_user_stop({"status": "queued"}) is False
+    assert job_has_user_stop(None) is False
+
+
 @pytest.mark.asyncio
 async def test_paused_queue_job_returns_the_row_catchup_must_not_requeue() -> None:
     persistence = FakePipelineJobsPersistence()
@@ -349,6 +362,43 @@ async def test_paused_queue_job_fails_open_when_the_lookup_errors() -> None:
     assert await paused_queue_job(
         "project_1",
         "frame_generation",
+        persistence=Boom(),
+        log_exception=lambda *args, **kwargs: logged.append(args),
+    ) is None
+    assert logged and logged[0][1] == "paused_queue_job_lookup_failed"
+
+
+@pytest.mark.asyncio
+async def test_any_paused_queue_job_finds_a_stop_on_another_key() -> None:
+    persistence = FakePipelineJobsPersistence()
+    persistence.rows = [
+        {"job_key": "frame_generation", "status": "complete"},
+        {
+            "job_key": "video_generation",
+            "status": "error",
+            "cancel_requested": True,
+            "message": "Stopped by user",
+        },
+    ]
+
+    paused = await any_paused_queue_job(
+        "project_1",
+        persistence=persistence,
+        log_exception=lambda *args, **kwargs: None,
+    )
+    assert paused is not None
+    assert paused["job_key"] == "video_generation"
+
+
+@pytest.mark.asyncio
+async def test_any_paused_queue_job_fails_open_when_the_lookup_errors() -> None:
+    class Boom(FakePipelineJobsPersistence):
+        async def list_pipeline_jobs(self, project_id: str, *, include_terminal: bool = True):
+            raise RuntimeError("supabase unavailable")
+
+    logged: list[tuple[Any, ...]] = []
+    assert await any_paused_queue_job(
+        "project_1",
         persistence=Boom(),
         log_exception=lambda *args, **kwargs: logged.append(args),
     ) is None

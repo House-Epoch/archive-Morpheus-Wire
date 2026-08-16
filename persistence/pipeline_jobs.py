@@ -159,6 +159,27 @@ _PIPELINE_QUEUED_PRESERVE_SKIP_KEYS = frozenset(
 )
 
 
+def _row_holds_user_stop(row: Any) -> bool:
+    """True when a pipeline job row is parked by a user Stop.
+
+    Recovery writers (stuck-progress requeue, SIGTERM requeue, shutdown
+    drain) used to flip these rows back to ``queued`` and, because
+    ``update_pipeline_job`` defaulted ``cancel_requested=False`` on every
+    queued/error/complete write, the next worker claimed them again.
+    """
+    if not isinstance(row, dict):
+        return False
+    status = str(row.get("status") or "").strip().lower()
+    if status == "cancel_requested":
+        return True
+    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    return bool(
+        row.get("cancel_requested")
+        or payload.get("cancelRequested")
+        or payload.get("cancel_requested")
+    )
+
+
 def _preserve_pipeline_payload_metadata(
     existing: Any,
     payload_out: dict[str, Any],
@@ -276,6 +297,29 @@ class PipelineJobs(GraphSnapshots):
             return None
         return rows[0].get("payload") if rows else None
 
+    async def _read_pipeline_job_pause_state(
+        self, project_id: str, job_key: str
+    ) -> dict[str, Any] | None:
+        """Best-effort status/cancel/payload read for the pause-hold guard.
+
+        Same fail-open contract as ``_read_pipeline_job_payload``: a
+        transient Supabase error must not block the caller's write. The
+        guard then skips the hold conversion rather than inventing a pause.
+        """
+        try:
+            rows = await self.select_rows(
+                MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
+                columns="status,cancel_requested,payload",
+                filters={
+                    "project_id": f"eq.{project_id}",
+                    "job_key": f"eq.{job_key}",
+                    "limit": "1",
+                },
+            )
+        except Exception:  # noqa: bare-except-ok
+            return None
+        return rows[0] if rows else None
+
     async def update_pipeline_job(
         self,
         *,
@@ -307,6 +351,13 @@ class PipelineJobs(GraphSnapshots):
         `dead_lettered` and `failure_cause`. Live on 2026-07-28: a retry on
         the deploy carrying both fixes still re-quarantined in 0.46s because
         the breaker was merged straight back in.
+
+        ``cancel_requested`` is only written when the caller is explicit.
+        Implicit ``queued`` / ``error`` / ``complete`` writes used to stamp
+        ``False`` and that is how a user Stop got force-resumed: the stuck
+        watchdog requeued without mentioning the flag. Resume / retry pass
+        ``cancel_requested=False``. An implicit ``queued`` write over a
+        paused row is converted to the terminal pause hold instead.
         """
         payload_out: dict[str, Any] = dict(payload or {})
         drop_keys = frozenset(payload_drop_keys or frozenset())
@@ -381,9 +432,25 @@ class PipelineJobs(GraphSnapshots):
         }
         if write_payload:
             row["payload"] = payload_out
-        if cancel_requested is not None or status in {"queued", "complete", "error"}:
-            row["cancel_requested"] = bool(cancel_requested) if cancel_requested is not None else False
-        if status == "queued":
+        hold_user_pause = False
+        if cancel_requested is not None:
+            row["cancel_requested"] = bool(cancel_requested)
+        elif status == "queued":
+            existing_ctrl = await self._read_pipeline_job_pause_state(project_id, job_key)
+            if _row_holds_user_stop(existing_ctrl):
+                # Last line of defense: a recovery writer forgot to honour
+                # the Stop. Do not mint a claimable queued row.
+                hold_user_pause = True
+                row["status"] = "error"
+                row["cancel_requested"] = True
+                row["completed_at"] = _utc_now()
+                if not str(row.get("message") or "").strip():
+                    row["message"] = "Stopped by user"
+                if write_payload:
+                    payload_out["cancelRequested"] = True
+                    payload_out["cancel_requested"] = True
+                    row["payload"] = payload_out
+        if status == "queued" and not hold_user_pause:
             row["attempt_count"] = 0
             row["next_eligible_at"] = None
             row["started_at"] = None
@@ -511,4 +578,5 @@ __all__ = [
     "_preserve_pipeline_payload_metadata",
     "_PIPELINE_QUEUED_CLEARED_KEYS",
     "_PIPELINE_QUEUED_PRESERVE_SKIP_KEYS",
+    "_row_holds_user_stop",
 ]
