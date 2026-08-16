@@ -68,6 +68,9 @@ from storyatom.store.query import (
     gated_namespace_rows,
     orphan_parents,
     state_applies_overlaps,
+    arc_progression_bounds,
+    arcs_missing_progression,
+    choreography_problems,
     states_missing_applies,
     unclaimed_dialogue_ids,
     unclaimed_rows,
@@ -86,6 +89,9 @@ __all__ = [
     "MIS_TIERED_CAST",
     "REGISTER_CONFLICT",
     "TIMELINE_DISAGREEMENT",
+    "ARC_PROGRESSION_BOUNDS",
+    "CHOREOGRAPHY_BROKEN",
+    "ARC_PROGRESSION_MISSING",
     "STATE_APPLIES_MISSING",
     "STATE_APPLIES_OVERLAP",
     "UNCLAIMED_DIALOGUE",
@@ -102,6 +108,9 @@ MIS_TIERED_CAST = "mis_tiered_cast"
 REGISTER_CONFLICT = "register_conflict"
 STATE_APPLIES_MISSING = "state_applies_missing"
 STATE_APPLIES_OVERLAP = "state_applies_overlap"
+ARC_PROGRESSION_MISSING = "arc_progression_missing"
+ARC_PROGRESSION_BOUNDS = "arc_progression_bounds"
+CHOREOGRAPHY_BROKEN = "choreography_broken"
 # The seventh, and the only one that is not a cross-reading of two lenses. It is
 # a fact about the machinery: a namespace the run's freedom tier gated shut has
 # rows in it. Contract §9 names it, and `write_report` performs the same read on
@@ -120,6 +129,9 @@ HUNTS: tuple[str, ...] = (
     REGISTER_CONFLICT,
     STATE_APPLIES_MISSING,
     STATE_APPLIES_OVERLAP,
+    ARC_PROGRESSION_MISSING,
+    ARC_PROGRESSION_BOUNDS,
+    CHOREOGRAPHY_BROKEN,
     GATED,
 )
 
@@ -148,6 +160,22 @@ DIRECTIVES: dict[str, str] = {
     STATE_APPLIES_MISSING: (
         "a state_ with no chr_ in applies (and none recoverable from cause) cannot "
         "be routed onto pictures — the lane walk has nothing to cover"
+    ),
+    ARC_PROGRESSION_MISSING: (
+        "an arc_ with no progression says where the person moved and never who "
+        "they were between the turns — every agent composing an event inside a "
+        "phase then has a from and a to and no way to know which is true yet"
+    ),
+    CHOREOGRAPHY_BROKEN: (
+        "story-space that cites the index it runs before, or a required bridge "
+        "attested to a row the source never wrote — the first is the loop the "
+        "wave order exists to make impossible, and the second is a false "
+        "citation, which reads as evidence in a way an absent one never does"
+    ),
+    ARC_PROGRESSION_BOUNDS: (
+        "a progression phase whose chr_ range cannot be read covers nothing a "
+        "containment test can find, so the phase reaches no picture at all — and "
+        "it fails silently, because an arc with unusable bounds looks written"
     ),
     STATE_APPLIES_OVERLAP: (
         "two states of the same person and layer claim the same chr_ — wardrobe "
@@ -295,6 +323,8 @@ def gate_report(store: Store, grid: Grid, *, policy: "RunPolicy") -> GateReport:
     findings.extend(_mis_tiered(sdk, not_run))
     findings.extend(_register(sdk, not_run))
     findings.extend(_state_applies(store, not_run))
+    findings.extend(_arc_progression(store))
+    findings.extend(_choreography(store))
     findings.extend(_gated(store, policy, not_run))
 
     order = {kind: index for index, kind in enumerate(HUNTS)}
@@ -539,6 +569,81 @@ def _state_applies(store: Store, not_run: list[str]) -> list[Finding]:
                 ),
                 directive=DIRECTIVES[STATE_APPLIES_OVERLAP],
                 cids=tuple(sorted(set(all_cids))),
+                spans=(),
+                detail="; ".join(detail_bits),
+            )
+        )
+    return findings
+
+
+# --------------------------------------------------------------------------- #
+# 3e · Story-space, and the ordering that makes it an input
+# --------------------------------------------------------------------------- #
+
+def _choreography(store: Store) -> list[Finding]:
+    """cho_ must not cite chr_, and a required bridge must carry no extent."""
+    problems = choreography_problems(store)
+    if not problems:
+        return []
+    detail_bits = [f"{cid}: {why}" for cid, why in problems[:20]]
+    if len(problems) > 20:
+        detail_bits.append(f"… (+{len(problems) - 20} more)")
+    return [
+        Finding(
+            kind=CHOREOGRAPHY_BROKEN,
+            summary=f"{len(problems)} cho_ entr(ies) break the story-space contract",
+            directive=DIRECTIVES[CHOREOGRAPHY_BROKEN],
+            cids=tuple(sorted({cid for cid, _ in problems})),
+            spans=(),
+            detail="; ".join(detail_bits),
+        )
+    ]
+
+
+# --------------------------------------------------------------------------- #
+# 3d · Arc progression coverage (character continuity over chr_)
+# --------------------------------------------------------------------------- #
+
+def _arc_progression(store: Store) -> list[Finding]:
+    """arc_ must walk the person across the timeline, in ranges that can be read."""
+    if not list(store.nodes(prefix="arc_")):
+        # An empty registry is honest: a piece can legitimately have no arc, and
+        # arc_agent declines a call rather than writing an empty node.
+        return []
+
+    findings: list[Finding] = []
+    missing = arcs_missing_progression(store)
+    if missing:
+        preview = ", ".join(missing[:12])
+        if len(missing) > 12:
+            preview += f", … (+{len(missing) - 12} more)"
+        findings.append(
+            Finding(
+                kind=ARC_PROGRESSION_MISSING,
+                summary=f"{len(missing)} arc_(s) carry no progression phase",
+                directive=DIRECTIVES[ARC_PROGRESSION_MISSING],
+                cids=tuple(missing),
+                spans=(),
+                detail=(
+                    f"Each arc walks its cast_ across the chr_ it appears in, in "
+                    f"bounded phases. Missing: {preview}."
+                ),
+            )
+        )
+
+    bounds = arc_progression_bounds(store)
+    if bounds:
+        detail_bits = [
+            f"{cid} phase {index}: {why}" for cid, index, why in bounds[:20]
+        ]
+        if len(bounds) > 20:
+            detail_bits.append(f"… (+{len(bounds) - 20} more)")
+        findings.append(
+            Finding(
+                kind=ARC_PROGRESSION_BOUNDS,
+                summary=f"{len(bounds)} progression phase(s) with an unreadable chr_ range",
+                directive=DIRECTIVES[ARC_PROGRESSION_BOUNDS],
+                cids=tuple(sorted({cid for cid, _, _ in bounds})),
                 spans=(),
                 detail="; ".join(detail_bits),
             )

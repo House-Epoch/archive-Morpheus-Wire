@@ -38,6 +38,7 @@ from storyatom import canon
 from storyatom.graph.derive import DERIVED, Declared, declared_edges
 from storyatom.graph.resolve import NodeIndex
 from storyatom.store.db import Node, Store
+from storyatom.store.query import registry
 
 __all__ = [
     "IN",
@@ -45,6 +46,7 @@ __all__ = [
     "Link",
     "Neighbourhood",
     "Step",
+    "active_progression",
     "around",
     "grouped",
     "walk",
@@ -187,6 +189,71 @@ class _Graph:
             Link(from_cid, type, IN, authored_by, evidence,
                  self.index.known(from_cid), self.index.declares(from_cid))
         )
+
+
+def active_progression(
+    store: Store,
+    cid: str,
+    *,
+    cast_ids: Sequence[str] = (),
+    scope: str | None = None,
+) -> list[tuple[Node, dict]]:
+    """The arc phases live at one event, as `(arc node, bullet)` pairs.
+
+    The other direction of the relation `arc_.progression` declares, and it has
+    to be computed rather than looked up. Every other pointer in the table
+    resolves to a node, so `around` finds it from either end once the derive pass
+    has indexed it. A **range** does not: the two edges materialised for a phase
+    name its first and last event, and the thirty between them are inside the
+    phase without any edge saying so. Asking *who was this person here* at one of
+    those thirty is a containment test, and this is where it lives.
+
+    `cast_ids` narrows to the people the caller is actually composing — a frame
+    holds four subjects out of a cast of eleven, and the other seven have arcs
+    running through this event that are nothing to do with the picture. Left
+    empty, every arc live at the event comes back.
+
+    Ordering is the registry's, then the bullet's own order inside its arc, so
+    two runs of one project produce the same list and a payload can be diffed.
+
+    Nothing here reads, ranks or summarises the prose. It returns the bullets
+    whose declared range contains this event, whole and unedited — what a phase
+    *means* for the picture is the composing agent's reading, and a helper that
+    picked the most relevant one would be making that call in the wrong place.
+    """
+    wanted = set(cast_ids)
+    out: list[tuple[Node, dict]] = []
+    for arc in registry(store, "arc_", scope=scope):
+        if wanted and not (_arc_cast(arc) & wanted):
+            continue
+        phases = arc.fields.get("progression")
+        for bullet in phases if isinstance(phases, list) else ():
+            if not isinstance(bullet, dict):
+                continue
+            first, last = bullet.get("from_chr"), bullet.get("to_chr")
+            if not (isinstance(first, str) and isinstance(last, str)):
+                continue
+            if canon.in_ordinal_span(cid, first, last):
+                out.append((arc, bullet))
+    return out
+
+
+def _arc_cast(arc: Node) -> set[str]:
+    """Whose arc this is, read from `cast_id` and from the id's own slug.
+
+    Both, because the two can be the only one present. `cast_id` is the declared
+    field and is what a reader should use; the slug is copied verbatim from the
+    cast slug by canon rule, so `arc_ren` is `cast_ren` even on a node whose
+    `cast_id` an agent left off.
+    """
+    found: set[str] = set()
+    declared = arc.fields.get("cast_id")
+    if isinstance(declared, str) and declared:
+        found.add(declared)
+    slug = arc.cid[len("arc_"):]
+    if slug:
+        found.add(f"cast_{slug}")
+    return found
 
 
 def around(
