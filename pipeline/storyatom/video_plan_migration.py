@@ -6,10 +6,11 @@ marks every old video/export stale, and rewinds phase 6. The existing
 Story Atom Stage-5 child before media rendering:
 
 1. clear only the three fields owned by ``video_prompt_agent``;
-2. rerun Wave 9 with the currently pinned Story Atom/model;
-3. package and validate the new clip-local handoff;
-4. stamp the migration complete;
-5. continue into the ordinary paid clip renderer, whose spend plan now sees
+2. remove the old generation-package projection so readiness cannot see it;
+3. rerun Wave 9 with the currently pinned Story Atom/model;
+4. package and validate the new clip-local handoff;
+5. stamp the migration complete;
+6. continue into the ordinary paid clip renderer, whose spend plan now sees
    every old clip as stale and therefore prices/regenerates the full set.
 
 Old media files remain as inert history until replacements land. They cannot
@@ -120,7 +121,7 @@ def video_plan_update_status(project_dir: Path | str) -> dict[str, Any]:
 
 
 def _reset_wave9_fields(sandbox: Path) -> int:
-    """Clear only video_prompt_agent-owned fields through the pinned vendor."""
+    """Clear video-agent fields and remove the obsolete package projection."""
     vendor = vendors_root() / STORY_SUBMODULE
     if not (vendor / "storyatom" / "__init__.py").is_file():
         raise RuntimeError(f"Story Atom vendor unavailable at {vendor}")
@@ -164,6 +165,19 @@ print(json.dumps({"changed": changed}))
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "vendor reset failed").strip()[-2000:]
         raise RuntimeError(f"Story Atom Wave-9 reset failed: {detail}")
+
+    # ``stage_video_complete`` reads generation_packages*.json. Leaving the old
+    # provider-ready handoff beside the freshly-cleared Store makes Stage 5
+    # conclude that Wave 9 is already complete and skip the very migration the
+    # operator requested. The package is a projection, not canonical truth, so
+    # delete it and let the post-Wave-9 package command rebuild it.
+    graph_dir = sandbox / "graph"
+    try:
+        for path in graph_dir.glob("generation_packages*.json"):
+            path.unlink(missing_ok=True)
+    except OSError as exc:
+        raise RuntimeError(f"could not invalidate old generation package: {exc}") from exc
+
     try:
         payload = json.loads((proc.stdout or "{}").strip().splitlines()[-1])
         return int(payload.get("changed") or 0)
