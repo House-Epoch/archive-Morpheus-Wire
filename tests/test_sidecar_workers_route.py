@@ -125,8 +125,12 @@ def _client_for(
         record("spawn", (job_name, target_phase, kwargs))
         return {"id": job_name, "targetPhase": target_phase, "status": "queued"}
 
-    async def authorize_paid_stage_spend(_project_dir: Path, stage: str) -> None:
-        record("authorize_spend", stage)
+    async def authorize_paid_stage_spend(
+        _project_dir: Path,
+        stage: str,
+        only: tuple[str, ...] | None,
+    ) -> None:
+        record("authorize_spend", (stage, only))
 
     state = catchup_last_run if catchup_last_run is not None else {}
     app = FastAPI()
@@ -529,7 +533,16 @@ def test_retry_of_a_paid_worker_records_spend_consent_before_spawning(tmp_path: 
     calls: list[tuple[str, Any]] = []
     client = _client_for(
         tmp_path / "project-a",
-        failed_job={"job_key": "frame_generation", "target_phase": 5},
+        failed_job={
+            "job_key": "frame_generation",
+            "target_phase": 5,
+            "payload": {
+                "failedItems": [
+                    {"id": "frame-a"},
+                    {"id": "frame-a"},
+                ]
+            },
+        },
         calls=calls,
     )
 
@@ -538,7 +551,73 @@ def test_retry_of_a_paid_worker_records_spend_consent_before_spawning(tmp_path: 
     assert response.status_code == 200
     ordered = [name for name, _ in calls if name in {"authorize_spend", "spawn"}]
     assert ordered == ["authorize_spend", "spawn"], ordered
-    assert ("authorize_spend", "frames") in calls
+    assert ("authorize_spend", ("frames", ("frame-a",))) in calls
+    assert (
+        "spawn",
+        (
+            "frame_generation",
+            5,
+            {
+                "display_name": "frame_generation:5",
+                "retry_targets": ("frame-a",),
+            },
+        ),
+    ) in calls
+
+
+def test_legacy_media_retry_derives_exact_targets_from_durable_recovery(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    from pipeline.storyatom import recovery
+
+    monkeypatch.setattr(
+        recovery,
+        "reconcile_storyatom_production",
+        lambda _project_dir: {
+            "frames": {"retryTargets": ["frame-missing", "frame-missing"]}
+        },
+    )
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        failed_job={"job_key": "frame_generation", "target_phase": 5, "payload": {}},
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/frame_generation/retry")
+
+    assert response.status_code == 200
+    assert [
+        payload for name, payload in calls if name == "authorize_spend"
+    ] == [("frames", ("frame-missing",))]
+    spawn = next(payload for name, payload in calls if name == "spawn")
+    assert spawn[2]["retry_targets"] == ("frame-missing",)
+
+
+def test_retry_prefers_fresh_failure_evidence_over_previous_retry_scope(tmp_path: Path) -> None:
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        failed_job={
+            "job_key": "frame_generation",
+            "target_phase": 5,
+            "payload": {
+                "retryTargets": ["frame-already-retried"],
+                "failedItems": [{"id": "frame-new-failure"}],
+            },
+        },
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/frame_generation/retry")
+
+    assert response.status_code == 200
+    assert [
+        payload for name, payload in calls if name == "authorize_spend"
+    ] == [("frames", ("frame-new-failure",))]
+    spawn = next(payload for name, payload in calls if name == "spawn")
+    assert spawn[2]["retry_targets"] == ("frame-new-failure",)
 
 
 def test_retry_of_an_unpaid_worker_records_no_spend(tmp_path: Path) -> None:
@@ -546,7 +625,11 @@ def test_retry_of_an_unpaid_worker_records_no_spend(tmp_path: Path) -> None:
     calls: list[tuple[str, Any]] = []
     client = _client_for(
         tmp_path / "project-a",
-        failed_job={"job_key": "atom_outline", "target_phase": 1},
+        failed_job={
+            "job_key": "atom_outline",
+            "target_phase": 1,
+            "payload": {"failedItems": [{"id": "scene-a"}]},
+        },
         calls=calls,
     )
 
@@ -554,6 +637,8 @@ def test_retry_of_an_unpaid_worker_records_no_spend(tmp_path: Path) -> None:
 
     assert response.status_code == 200
     assert [name for name, _ in calls if name == "authorize_spend"] == []
+    spawn = next(payload for name, payload in calls if name == "spawn")
+    assert "retry_targets" not in spawn[2]
 
 
 # --- Stop has to stop what the button offered to stop ----------------------

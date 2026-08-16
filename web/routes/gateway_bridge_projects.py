@@ -47,6 +47,15 @@ _workspace_refresh_locks: dict[str, asyncio.Lock] = {}
 _workspace_refreshed_at: dict[str, float] = {}
 _workspace_refresh_guard = asyncio.Lock()
 
+_USER_PROJECT_APPROVAL_COLUMNS = {
+    "skeletonApprovedAt": "skeleton_approved_at",
+    "preAssetsApprovedAt": "pre_assets_approved_at",
+    "referencesApprovedAt": "references_approved_at",
+    "scriptApprovedAt": "script_approved_at",
+    "timelineApprovedAt": "timeline_approved_at",
+    "videoApprovedAt": "video_approved_at",
+}
+
 
 async def _workspace_refresh_lock(refresh_key: str) -> asyncio.Lock:
     async with _workspace_refresh_guard:
@@ -55,6 +64,99 @@ async def _workspace_refresh_lock(refresh_key: str) -> asyncio.Lock:
             lock = asyncio.Lock()
             _workspace_refresh_locks[refresh_key] = lock
         return lock
+
+
+def _overlay_durable_workspace_checkpoint(
+    snapshot: dict[str, Any],
+    project_dir: Path,
+    row: dict[str, Any],
+) -> None:
+    """Reconcile gateway workspace status from durable approval timestamps.
+
+    Gateway workspace reads deliberately avoid starting a sidecar, so they do
+    not run the sidecar catch-up step that hydrates ``user_projects`` approvals
+    into the local workspace-state file.  A cold scaffold can therefore trail
+    the database by several gates.  Attaching the failed queue row alone is not
+    enough: an erroneously open earlier review gate wins over Retry in Studio.
+
+    Keep the overlay read-only and request-scoped.  Durable approvals (including
+    an explicitly empty set after revocation) plus the Story Atom production
+    sets derive the same checkpoint the sidecar would, without writing stale
+    replica state back to Storage.
+    """
+    approvals = {
+        key: str(row.get(column))
+        for key, column in _USER_PROJECT_APPROVAL_COLUMNS.items()
+        if row.get(column)
+    }
+    try:
+        from web.workspace_progress_storyatom import derive_storyatom_status
+
+        checkpoint = derive_storyatom_status(project_dir, approvals)
+    except Exception:  # noqa: BLE001 - workspace still renders from local state
+        checkpoint = None
+    if checkpoint is not None:
+        project = snapshot.get("project")
+        if isinstance(project, dict):
+            project["status"], project["progress"] = checkpoint
+    workflow = snapshot.get("workflow")
+    if isinstance(workflow, dict):
+        snapshot["workflow"] = {**workflow, "approvals": approvals}
+
+
+async def _overlay_worker_recovery_targets(
+    workers: list[dict[str, Any]],
+    project_dir: Path,
+) -> None:
+    """Backfill exact media retry ids for terminal rows predating failedItems."""
+    lanes_by_worker = {
+        "reference_build": ("references",),
+        "frame_generation": ("frames",),
+        "video_generation": ("clips", "pages"),
+    }
+    candidates = [
+        worker
+        for worker in workers
+        if isinstance(worker, dict)
+        and str(worker.get("status") or "") == "error"
+        and not worker.get("retryTargets")
+        and str(worker.get("id") or "").strip() in lanes_by_worker
+    ]
+    if not candidates:
+        return
+    try:
+        from pipeline.storyatom.recovery import reconcile_storyatom_production
+
+        recovery = await asyncio.to_thread(reconcile_storyatom_production, project_dir)
+    except Exception:
+        logging.getLogger(__name__).warning(
+            "workspace_retry_target_reconciliation_failed",
+            exc_info=True,
+        )
+        return
+    for worker in candidates:
+        lanes = lanes_by_worker.get(str(worker.get("id") or "").strip(), ())
+        targets = list(
+            dict.fromkeys(
+                str(target).strip()
+                for lane in lanes
+                for target in (recovery.get(lane) or {}).get("retryTargets") or ()
+                if str(target).strip()
+            )
+        )
+        if not targets:
+            continue
+        worker["retryTargets"] = targets
+        worker["failedItems"] = [
+            {
+                "id": target,
+                "kind": "media",
+                "status": "failed",
+                "errorType": "render failed",
+            }
+            for target in targets
+        ]
+        worker["failedCount"] = max(int(worker.get("failedCount") or 0), len(targets))
 
 
 class BridgeCreateProjectRequest(BaseModel):
@@ -92,7 +194,7 @@ async def _default_project_workers_payload(project_id: str) -> list[dict[str, An
 class GatewayBridgeProjectDependencies:
     require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
     resolve_authorized_project_dir: Callable[[str, str], Awaitable[Path]]
-    fetch_user_projects_rows: Callable[[str], Awaitable[list[dict[str, Any]]]]
+    fetch_user_projects_rows: Callable[..., Awaitable[list[dict[str, Any]]]]
     user_project_dir: Callable[[str, str], Path]
     hydrate_project_assets_for_replica: Callable[..., Awaitable[None]]
     build_project_summary_scoped: Callable[..., dict[str, Any]]
@@ -1203,6 +1305,28 @@ async def bridge_project_workspace(
     if not isinstance(snapshot, dict):
         return snapshot
     try:
+        # Approval writes and workspace opens can be back-to-back. This status
+        # overlay must not reuse the directory listing's short cache or it can
+        # reopen the gate the operator just approved.
+        rows = await deps.fetch_user_projects_rows(owner_user_id, fresh=True)
+        durable_row = next(
+            (
+                row
+                for row in rows
+                if isinstance(row, dict) and str(row.get("id") or "") == project_id
+            ),
+            None,
+        )
+        if durable_row is not None:
+            _overlay_durable_workspace_checkpoint(snapshot, project_dir, durable_row)
+    except Exception as exc:  # noqa: bare-except-ok - logged through gateway adapter below
+        deps.gateway_log(
+            logging.WARNING,
+            "workspace_checkpoint_overlay_failed",
+            project_id=project_id,
+            error=str(exc)[:300],
+        )
+    try:
         workers = await deps.project_workers_payload(project_id)
     except Exception as exc:
         deps.gateway_log(
@@ -1213,6 +1337,7 @@ async def bridge_project_workspace(
         )
         workers = []
     snapshot["workers"] = workers if isinstance(workers, list) else []
+    await _overlay_worker_recovery_targets(snapshot["workers"], project_dir)
     return snapshot
 
 

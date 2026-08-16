@@ -17,7 +17,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Awaitable, Callable, TypeVar
+from typing import Any, Awaitable, Callable, Sequence, TypeVar
 
 import httpx
 from dotenv import load_dotenv
@@ -1747,6 +1747,7 @@ def _build_pipeline_command(
     project_dir: Path | None = None,
     skeleton_only: bool = False,
     operation: str = "",
+    only: Sequence[str] | None = None,
 ) -> list[str]:
     config = _read_json_file(project_dir / "source_files" / "onboarding_config.json") if project_dir else {}
     command = [
@@ -1762,6 +1763,11 @@ def _build_pipeline_command(
     ]
     if operation in PIPELINE_OPERATIONS:
         command.extend(["--operation", operation])
+    if operation in {"reference_build", "frame_generation", "video_generation"}:
+        for target in dict.fromkeys(
+            str(item).strip() for item in only or () if str(item).strip()
+        ):
+            command.extend(["--only", target])
     if skeleton_only:
         command.append("--skeleton-only")
     if target_phase == 6:
@@ -5520,6 +5526,13 @@ async def _run_claimed_job_body(
         project_dir=project_dir,
         skeleton_only=bool(payload.get("skeletonOnly") or payload.get("skeleton_only")),
         operation=job_key,
+        only=(
+            payload.get("retryTargets")
+            if isinstance(payload.get("retryTargets"), list)
+            else payload.get("retry_targets")
+            if isinstance(payload.get("retry_targets"), list)
+            else None
+        ),
     )
     # Pre-spawn cancel check. The mid-execution loop below polls
     # `cancel_requested` every iteration, but a cancel that lands between

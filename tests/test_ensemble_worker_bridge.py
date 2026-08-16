@@ -19,6 +19,7 @@ def _args(
     compat_export: bool = False,
     comic_pages: bool = False,
     project_dir: Path | None = None,
+    only: tuple[str, ...] = (),
 ):
     argv = [
         "--project-dir",
@@ -34,6 +35,8 @@ def _args(
         argv.append("--compat-through-export")
     if comic_pages:
         argv.append("--comic-pages")
+    for target in only:
+        argv.extend(["--only", target])
     return parse_args(argv)
 
 
@@ -108,6 +111,91 @@ def test_frame_operation_runs_mechanical_phase_four_then_native_render() -> None
     assert _flag_value(plan[0][1], "--stage") == "4"
     assert "--package-wiki" not in plan[0][1]
     assert _flag_value(plan[1][1], "--render") == "frames"
+
+
+def test_media_retry_scope_reaches_the_native_media_child_only() -> None:
+    plan = build_command_plan(
+        _args("frame_generation", only=("frame-a", "frame-b", "frame-a"))
+    )
+
+    assert [label for label, _command in plan] == ["Native_media_render_frames"]
+    media = plan[0][1]
+    assert [media[index + 1] for index, value in enumerate(media) if value == "--only"] == [
+        "frame-a",
+        "frame-b",
+    ]
+
+
+def test_targeted_clip_retry_executes_exact_prerequisites_before_clip(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    from pipeline.media import items
+
+    monkeypatch.setattr(
+        items,
+        "paid_stage_scopes_for_job",
+        lambda *_args, **_kwargs: (
+            ("references", ("state-a",)),
+            ("frames", ("frame-a",)),
+            ("clips", ("clip-a",)),
+        ),
+    )
+
+    plan = build_command_plan(
+        _args(
+            "video_generation",
+            target_phase=6,
+            project_dir=tmp_path,
+            only=("clip-a",),
+        )
+    )
+
+    assert [label for label, _command in plan] == [
+        "Native_media_render_references",
+        "Native_media_render_frames",
+        "Native_media_render_clips",
+    ]
+    assert [
+        _flag_value(command, "--only")
+        for _label, command in plan
+    ] == ["state-a", "frame-a", "clip-a"]
+    assert all("pipeline.storyatom" not in command for _label, command in plan)
+
+
+def test_targeted_mixed_phase_six_retry_splits_clip_and_page_children(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    from pipeline.media import items
+
+    monkeypatch.setattr(
+        items,
+        "paid_stage_scopes_for_job",
+        lambda *_args, **_kwargs: (
+            ("clips", ("clip-a",)),
+            ("pages", ("page-b",)),
+        ),
+    )
+
+    plan = build_command_plan(
+        _args(
+            "video_generation",
+            target_phase=6,
+            project_dir=tmp_path,
+            only=("clip-a", "page-b"),
+            comic_pages=True,
+            compat_export=True,
+        )
+    )
+
+    assert [label for label, _command in plan] == [
+        "Native_media_render_clips",
+        "Native_media_render_pages",
+    ]
+    assert [
+        _flag_value(command, "--only") for _label, command in plan
+    ] == ["clip-a", "page-b"]
 
 
 def test_comic_frame_operation_authors_panels_without_rendering_frames(

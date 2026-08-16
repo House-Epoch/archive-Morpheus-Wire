@@ -23,6 +23,7 @@ from pathlib import Path
 import pytest
 
 from pipeline.ensemble.spend import (
+    SpendAuthorizationError,
     job_spend_plans,
     paid_stages_for_job,
     paid_stages_for_project_job,
@@ -156,3 +157,34 @@ def test_the_spawn_plans_cover_exactly_those_stages(tmp_path, scope: str) -> Non
     stages = paid_stages_for_job(graph, "video_generation", project_dir=project_dir)
     plans = job_spend_plans(graph, "video_generation", project_dir=project_dir)
     assert tuple(plan.stage for plan in plans) == stages
+
+
+def test_job_ceiling_does_not_treat_a_later_unpriceable_stage_as_complete(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pipeline.ensemble import spend
+    from pipeline.media import items
+
+    class StoryAtomStub:
+        @staticmethod
+        def pages() -> list[dict[str, str]]:
+            return [{"cid": "page-complete"}]
+
+    monkeypatch.setattr(
+        items,
+        "paid_stage_scopes_for_job",
+        lambda *_args, **_kwargs: (("pages", None), ("clips", None)),
+    )
+    monkeypatch.setattr(items, "expected_items", lambda *_args, **_kwargs: ())
+    monkeypatch.setattr(
+        spend,
+        "build_spend_plan",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            SpendAuthorizationError("no payable items")
+        ),
+    )
+
+    assert items.job_ceiling_usd(
+        StoryAtomStub(), tmp_path, "video_generation"
+    ) is None

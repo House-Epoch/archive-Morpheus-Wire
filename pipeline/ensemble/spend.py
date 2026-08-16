@@ -828,7 +828,7 @@ def _story_atom_spend_plan(
     items: tuple[str, ...]
     authoring_hash = sa.authoring_hash(stage)
     if package_kinds and packages_available(project_dir):
-        rows = package_spend_items(project_dir, kinds=package_kinds)
+        rows = package_spend_items(project_dir, kinds=package_kinds, only=only)
         package_ids = tuple(f"{row['kind']}:{row['id']}" for row in rows)
         if stage == "references":
             # Location/prop families are not packaged yet; keep SA graph items.

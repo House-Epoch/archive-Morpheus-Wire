@@ -60,7 +60,11 @@ def _failed_items_from_row(row: dict[str, Any]) -> list[dict[str, Any]]:
     return []
 
 
-async def workspace_queue_workers(project_id: str) -> list[dict[str, Any]]:
+async def workspace_queue_workers(
+    project_id: str,
+    *,
+    http_client: Any | None = None,
+) -> list[dict[str, Any]]:
     """Return Studio worker payloads for every durable queue row.
 
     Origin filtering is a claim-isolation rule, not a display rule: the
@@ -86,7 +90,11 @@ async def workspace_queue_workers(project_id: str) -> list[dict[str, Any]]:
         LOGGER.warning("workspace_queue_workers_import_failed", exc_info=True)
         return []
 
-    persistence = get_pipeline_jobs_persistence()
+    persistence = (
+        get_pipeline_jobs_persistence(http_client)
+        if http_client is not None
+        else get_pipeline_jobs_persistence()
+    )
     if persistence is None:
         return []
     try:

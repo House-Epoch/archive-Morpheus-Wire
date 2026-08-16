@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from pipeline.storyatom.packages.planner import COMPLETE, READY_FOR_GENERATION, plan_packages
+from pipeline.storyatom.packages.planner import COMPLETE, GENERATING, QUEUED, plan_packages
 from pipeline.storyatom.packages.registry import PackageRegistry
 
 
@@ -23,13 +24,18 @@ def package_spend_items(
     *,
     kinds: set[str] | None = None,
     scope: str | None = None,
+    only: Sequence[str] | None = None,
 ) -> list[dict[str, Any]]:
     registry = PackageRegistry.load(project_dir, scope=scope)
     items = []
-    for planned in plan_packages(project_dir, registry, kinds=kinds):
-        if planned.readiness == COMPLETE:
-            continue
-        if planned.readiness not in {READY_FOR_GENERATION, "stale", "waiting_for_parent"}:
+    for planned in plan_packages(project_dir, registry, kinds=kinds, only=only):
+        # A gate prices the work the upcoming job can reach, not only packages
+        # that happen to be executable before that job starts.  Frame packages
+        # commonly wait for Story Atom leaves or references at Script approval;
+        # failed packages are exactly what Retry must re-price.  Excluding those
+        # states made a 55/56 frame recovery answer "no payable items" and kept
+        # the Retry request from ever reaching the atomic server endpoint.
+        if planned.readiness in {COMPLETE, QUEUED, GENERATING}:
             continue
         items.append(
             {

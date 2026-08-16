@@ -1,7 +1,16 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('all', 'no-sidecar', 'worker', 'gateway', 'studio', 'sidecar', 'web')]
-    [string]$Mode = 'all'
+    [ValidateSet('all', 'ui', 'no-sidecar', 'worker', 'gateway', 'studio', 'sidecar', 'web')]
+    [string]$Mode = 'all',
+    [switch]$OpenBrowser,
+    [ValidateRange(0, 65535)]
+    [int]$SidecarPort = 0,
+    [ValidateRange(0, 65535)]
+    [int]$GatewayPort = 0,
+    [ValidateRange(0, 65535)]
+    [int]$StudioPort = 0,
+    [ValidateRange(0, 65535)]
+    [int]$WorkerHealthPort = 0
 )
 
 $ErrorActionPreference = 'Stop'
@@ -52,18 +61,47 @@ if ([string]::IsNullOrWhiteSpace($env:SUPABASE_URL) -or [string]::IsNullOrWhiteS
 $env:MORPHEUSWIRE_DOTENV_LOADED = '1'
 $env:MORPHEUSWIRE_LOCAL_DEV = '1'
 $env:SCREENWIRE_LOCAL_DEV = '1'
-$env:MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS = '1'
-$env:SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS = '1'
-$env:MORPHEUSWIRE_WORKER_ORIGIN = 'local-dev'
-$env:SCREENWIRE_WORKER_ORIGIN = 'local-dev'
+# MORPHEUSWIRE_* is canonical when both current and legacy aliases are set.
+# Normalize both names so no child process can read a conflicting value.
+$queueClaims = if (-not [string]::IsNullOrWhiteSpace($env:MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS)) {
+    $env:MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS
+} elseif (-not [string]::IsNullOrWhiteSpace($env:SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS)) {
+    $env:SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS
+} else {
+    '0'
+}
+$env:MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS = $queueClaims
+$env:SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS = $queueClaims
+$workerOrigin = if (-not [string]::IsNullOrWhiteSpace($env:MORPHEUSWIRE_WORKER_ORIGIN)) {
+    $env:MORPHEUSWIRE_WORKER_ORIGIN
+} elseif (-not [string]::IsNullOrWhiteSpace($env:SCREENWIRE_WORKER_ORIGIN)) {
+    $env:SCREENWIRE_WORKER_ORIGIN
+} else {
+    'local-dev'
+}
+$env:MORPHEUSWIRE_WORKER_ORIGIN = $workerOrigin
+$env:SCREENWIRE_WORKER_ORIGIN = $workerOrigin
 $env:MORPHEUSWIRE_WORKER_NAME = if ($env:MORPHEUSWIRE_WORKER_NAME) { $env:MORPHEUSWIRE_WORKER_NAME } else { "local-$env:USERNAME-$env:COMPUTERNAME-worker" }
 $env:SCREENWIRE_WORKER_NAME = $env:MORPHEUSWIRE_WORKER_NAME
-$env:SW_PORT = '8002'
-$env:WEB_PORT = '3000'
-$env:STUDIO_PORT = '5173'
-$env:SW_SERVER_URL = 'http://127.0.0.1:8002'
-$env:VITE_API_URL = 'http://localhost:3000'
-$env:MORPHEUSWIRE_WORKER_HEALTH_PORT = '8001'
+
+function Resolve-Port([int]$ParameterValue, [string]$EnvironmentValue, [int]$DefaultValue) {
+    if ($ParameterValue -gt 0) { return $ParameterValue }
+    if (-not [string]::IsNullOrWhiteSpace($EnvironmentValue)) {
+        $parsed = 0
+        if (-not [int]::TryParse($EnvironmentValue, [ref]$parsed) -or $parsed -lt 1 -or $parsed -gt 65535) {
+            throw "Invalid local-dev port: $EnvironmentValue"
+        }
+        return $parsed
+    }
+    return $DefaultValue
+}
+
+$env:SW_PORT = [string](Resolve-Port $SidecarPort $env:SW_PORT 8002)
+$env:WEB_PORT = [string](Resolve-Port $GatewayPort $env:WEB_PORT 3000)
+$env:STUDIO_PORT = [string](Resolve-Port $StudioPort $env:STUDIO_PORT 5173)
+$env:MORPHEUSWIRE_WORKER_HEALTH_PORT = [string](Resolve-Port $WorkerHealthPort $env:MORPHEUSWIRE_WORKER_HEALTH_PORT 8001)
+if ($SidecarPort -gt 0 -or [string]::IsNullOrWhiteSpace($env:SW_SERVER_URL)) { $env:SW_SERVER_URL = "http://127.0.0.1:$($env:SW_PORT)" }
+if ($GatewayPort -gt 0 -or [string]::IsNullOrWhiteSpace($env:VITE_API_URL)) { $env:VITE_API_URL = "http://127.0.0.1:$($env:WEB_PORT)" }
 
 $localData = if ($env:MORPHEUSWIRE_LOCAL_DATA_DIR) { $env:MORPHEUSWIRE_LOCAL_DATA_DIR } else { Join-Path $env:USERPROFILE '.morpheuswire-local-data' }
 $env:MORPHEUSWIRE_LOCAL_DATA_DIR = $localData
@@ -80,11 +118,18 @@ New-Item -ItemType Directory -Force -Path $env:MORPHEUSWIRE_PROJECTS_ROOT, $env:
 $centralLogDir = Join-Path $env:USERPROFILE 'Dropbox\01-Central-Docs\morpheus-wire\logs'
 New-Item -ItemType Directory -Force -Path $centralLogDir | Out-Null
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmssfff'
-$python = Join-Path $repo '.venv\Scripts\python.exe'
+$pythonCandidates = @(
+    (Join-Path $repo '.venv\Scripts\python.exe'),
+    (Join-Path $repo 'venv\Scripts\python.exe')
+)
+$python = $pythonCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+if (-not $python) {
+    $python = (Get-Command python.exe -ErrorAction SilentlyContinue).Source
+}
 $studioDir = Join-Path $repo 'apps\morpheus-studio'
 
-if (-not (Test-Path -LiteralPath $python)) {
-    throw "Missing virtualenv Python: $python"
+if (-not $python) {
+    throw 'Python was not found. Create .venv, venv, or put python.exe on PATH.'
 }
 
 function Test-Port([int]$Port) {
@@ -104,11 +149,28 @@ function Start-Role([string]$Name, [string]$File, [string[]]$Arguments, [string]
     Write-Host "[local-dev] Started $Name (PID $($process.Id)); logs: $stdout"
 }
 
+function Wait-HttpService([string]$Name, [string]$Url, [int]$TimeoutSeconds = 60) {
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    do {
+        try {
+            $response = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 3
+            if ($response.StatusCode -ge 200 -and $response.StatusCode -lt 400) {
+                Write-Host "[local-dev] $Name ready: $Url"
+                return
+            }
+        } catch {
+            Start-Sleep -Milliseconds 500
+        }
+    } while ((Get-Date) -lt $deadline)
+    throw "Timed out waiting for $Name at $Url. Check the local-dev logs above."
+}
+
 function Start-Sidecar {
     $env:MORPHEUSWIRE_SERVICE_ROLE = 'web'
     $env:SCREENWIRE_SERVICE_ROLE = 'web'
     $env:PORT = $env:SW_PORT
     Start-Role 'sidecar' $python @('-m', 'web.sidecar_app') $repo ([int]$env:SW_PORT)
+    Wait-HttpService 'sidecar' "http://127.0.0.1:$($env:SW_PORT)/health"
 }
 
 function Start-Worker {
@@ -116,6 +178,7 @@ function Start-Worker {
     $env:SCREENWIRE_SERVICE_ROLE = 'worker'
     $env:PORT = $env:MORPHEUSWIRE_WORKER_HEALTH_PORT
     Start-Role 'worker' $python @('workers\supabase_pipeline_worker.py') $repo ([int]$env:MORPHEUSWIRE_WORKER_HEALTH_PORT)
+    Wait-HttpService 'worker' "http://127.0.0.1:$($env:MORPHEUSWIRE_WORKER_HEALTH_PORT)/health"
 }
 
 function Start-Gateway {
@@ -123,6 +186,7 @@ function Start-Gateway {
     $env:SCREENWIRE_SERVICE_ROLE = 'web'
     $env:PORT = $env:WEB_PORT
     Start-Role 'gateway' $python @('-m', 'web.gateway') $repo ([int]$env:WEB_PORT)
+    Wait-HttpService 'gateway' "http://127.0.0.1:$($env:WEB_PORT)/healthz"
 }
 
 function Start-Studio {
@@ -131,15 +195,15 @@ function Start-Studio {
         return
     }
     if (-not (Test-Path -LiteralPath (Join-Path $studioDir 'node_modules'))) {
-        Write-Warning "Studio node_modules missing; run npm ci in $studioDir."
-        return
+        throw "Studio node_modules missing; run npm ci in $studioDir."
     }
     $npm = (Get-Command npm.cmd -ErrorAction Stop).Source
     Start-Role 'studio' $npm @('run', 'dev:web') $studioDir ([int]$env:STUDIO_PORT)
+    Wait-HttpService 'studio' "http://127.0.0.1:$($env:STUDIO_PORT)/?surface=studio" 90
 }
 
 Write-Host "[local-dev] mode=$Mode gateway=:$($env:WEB_PORT) studio=:$($env:STUDIO_PORT) sidecar=:$($env:SW_PORT) worker_health=:$($env:MORPHEUSWIRE_WORKER_HEALTH_PORT)"
-Write-Host "[local-dev] worker=$($env:MORPHEUSWIRE_WORKER_NAME) origin=$($env:MORPHEUSWIRE_WORKER_ORIGIN) live_queue_claims=1"
+Write-Host "[local-dev] worker=$($env:MORPHEUSWIRE_WORKER_NAME) origin=$($env:MORPHEUSWIRE_WORKER_ORIGIN) live_queue_claims=$($env:MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS)"
 
 switch ($Mode) {
     'all' {
@@ -148,6 +212,11 @@ switch ($Mode) {
         Start-Worker
         Start-Gateway
         Start-Sleep -Seconds 1
+        Start-Studio
+    }
+    'ui' {
+        Start-Sidecar
+        Start-Gateway
         Start-Studio
     }
     'no-sidecar' {
@@ -164,6 +233,10 @@ switch ($Mode) {
 }
 
 Write-Host '[local-dev] Launch complete.'
-Write-Host '           Studio:  http://127.0.0.1:5173/?surface=studio'
-Write-Host '           Gateway: http://127.0.0.1:3000'
-Write-Host '           Worker:  http://127.0.0.1:8001/health'
+Write-Host "           Studio:  http://127.0.0.1:$($env:STUDIO_PORT)/?surface=studio"
+Write-Host "           Gateway: http://127.0.0.1:$($env:WEB_PORT)"
+Write-Host "           Worker:  http://127.0.0.1:$($env:MORPHEUSWIRE_WORKER_HEALTH_PORT)/health"
+
+if ($OpenBrowser -and $Mode -in @('all', 'ui', 'studio', 'no-sidecar')) {
+    Start-Process "http://127.0.0.1:$($env:STUDIO_PORT)/?surface=studio"
+}

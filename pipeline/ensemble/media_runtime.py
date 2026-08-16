@@ -384,6 +384,7 @@ class EnsembleMediaRuntime:
         kinds: list[str],
         *,
         force: bool = False,
+        only: Collection[str] | None = None,
     ) -> MediaRenderReport | None:
         """Execute Story Atom packages when a handoff exists.
 
@@ -411,15 +412,64 @@ class EnsembleMediaRuntime:
             self.project_dir,
             generate=generate,
             kinds=kinds,
+            only=tuple(str(item) for item in only) if only is not None else None,
             force=force,
         )
         report = MediaRenderReport(operation=operation)
+        report.expected.extend(item.identity for item in family.planned)
         report.rendered.extend(family.rendered)
         report.skipped.extend(family.skipped)
-        report.failures.extend(family.failed)
+        report.completed.extend(family.completed)
+        report.failures.extend([*family.failed, *family.blocked_ids])
+        blocked_by_id = {
+            item.identity: item.why()
+            for item in family.planned
+            if item.identity in set(family.blocked_ids)
+        }
+        report.item_errors.update(blocked_by_id)
         report.notes.append("package_native")
         report.notes.extend(family.blocked)
         return report
+
+    async def _recover_package_dependencies(
+        self,
+        kinds: Collection[str],
+        *,
+        only: Collection[str] | None = None,
+    ) -> None:
+        """Render only the missing media prerequisites of selected packages."""
+        try:
+            from pipeline.storyatom.packages import packages_available
+            from pipeline.storyatom.packages.planner import (
+                package_missing_frame_ids,
+                package_missing_reference_ids,
+            )
+
+            if not packages_available(self.project_dir):
+                return
+            missing_references = package_missing_reference_ids(
+                self.project_dir,
+                kinds=kinds,
+                only=only,
+            )
+            missing_frames = package_missing_frame_ids(
+                self.project_dir,
+                kinds=kinds,
+                only=only,
+            )
+        except Exception:
+            LOGGER.warning(
+                "package_dependency_discovery_failed kinds=%s",
+                sorted(kinds),
+                exc_info=True,
+            )
+            return
+        if missing_references:
+            await self.render_references(only=missing_references)
+        if missing_frames:
+            # Frame recovery recursively resolves its own exact reference
+            # bindings before making the selected frame provider calls.
+            await self.render_frames(only=missing_frames)
 
     def _reference_semaphore(self) -> asyncio.Semaphore:
         """Bound concurrent reference provider calls across the render DAG."""
@@ -1470,6 +1520,7 @@ class EnsembleMediaRuntime:
             "reference_build",
             ["cast_base", "cast_variant"],
             force=bool(dirty_only or only),
+            only=only,
         )
         if packaged is not None:
             return packaged
@@ -4751,10 +4802,16 @@ class EnsembleMediaRuntime:
     async def render_frames(
         self, *, dirty_only: bool = False, only: Collection[str] | None = None
     ) -> MediaRenderReport:
+        # Package-native frames still depend on Morpheus-owned reference media.
+        # Recover only the bindings of incomplete/requested packages before the
+        # package executor plans them; otherwise it returns
+        # waiting_for_reference and the one-frame Retry can never converge.
+        await self._recover_package_dependencies({"frame"}, only=only)
         packaged = await self._render_packages(
             "frame_generation",
             ["frame"],
             force=bool(dirty_only or only),
+            only=only,
         )
         if packaged is not None:
             return packaged
@@ -5352,10 +5409,12 @@ class EnsembleMediaRuntime:
         self, *, dirty_only: bool = False, only: Collection[str] | None = None
     ) -> MediaRenderReport:
         """Compose approved beat frames into rendered comic pages (northstar Stage 6)."""
+        await self._recover_package_dependencies({"comic_page"}, only=only)
         packaged = await self._render_packages(
             "page_generation",
             ["comic_page"],
             force=bool(dirty_only or only),
+            only=only,
         )
         if packaged is not None:
             return packaged
@@ -5881,10 +5940,12 @@ class EnsembleMediaRuntime:
         dirty_only: bool = False,
         only: Collection[str] | None = None,
     ) -> MediaRenderReport:
+        await self._recover_package_dependencies({"clip"}, only=only)
         packaged = await self._render_packages(
             "video_generation",
             ["clip"],
             force=bool(dirty_only or only),
+            only=only,
         )
         if packaged is not None:
             return packaged

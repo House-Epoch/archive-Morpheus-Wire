@@ -87,9 +87,17 @@ On Windows, run the ordered launcher from the repository root:
 bin\local-dev.bat
 ```
 
-It starts the Supabase-backed sidecar, live queue worker, gateway, and Studio
-in order. Existing listeners are reused, and process logs are mirrored to the
-Central-Docs project log directory.
+In VS Code, `Ctrl+Shift+B` runs the default **Morpheus Wire: Open local
+studio** task. It starts the sidecar, gateway, and Studio, waits for each
+service to become ready, and then opens the Studio in your browser. This safe
+UI loop does not start a queue worker. Use the full-stack task when you also
+need the worker; live queue claims remain opt-in. The Windows launcher uses
+sidecar port `8002` by default so REP-Web can keep its standard port `8000`;
+override it with `-SidecarPort` or `SW_PORT` when needed.
+
+The full-stack shell/batch launcher starts the Supabase-backed sidecar, live
+queue worker, gateway, and Studio in order. Existing listeners are reused, and
+process logs are mirrored to the Central-Docs project log directory.
 
 `bin/local-dev.sh` starts:
 
@@ -107,6 +115,7 @@ Other modes:
 - `bin/local-dev.sh worker` - worker only
 - `bin/local-dev.sh gateway` - gateway only
 - `bin/local-dev.sh studio` - studio Vite server only
+- `bin\local-dev.bat -Mode ui -OpenBrowser` - Windows UI stack, readiness checks, and browser open
 - `MORPHEUSWIRE_LOCAL_SKIP_STUDIO=1 bin/local-dev.sh` - Python-only harness
 
 Local workers do not claim Supabase queue jobs by default. Set

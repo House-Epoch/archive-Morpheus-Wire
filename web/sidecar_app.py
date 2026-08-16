@@ -19,7 +19,7 @@ import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from dotenv import load_dotenv
 import httpx
@@ -2508,7 +2508,11 @@ def _record_checkpoint_approval_revocations(
 
 
 async def _authorize_paid_stage_spend(
-    project_dir: Path, stage: str, *, gate_name: str
+    project_dir: Path,
+    stage: str,
+    *,
+    gate_name: str,
+    only: Sequence[str] | None = None,
 ) -> None:
     """Step approval *is* the spend approval for the next paid media stage.
 
@@ -2528,7 +2532,6 @@ async def _authorize_paid_stage_spend(
         authorization_database_row,
         authorize_spend_for_gate_approval,
         build_spend_plan,
-        finalize_spend_plan,
         gate_approval_rel_path,
         spend_authorization_rel_path,
         spend_authorization_required,
@@ -2557,18 +2560,17 @@ async def _authorize_paid_stage_spend(
         if not sa.ready:
             return None
         try:
-            from pipeline.media.items import expected_items
-
-            items = expected_items(sa, stage_name)
-            if not items:
-                raise SpendAuthorizationError(
-                    f"{stage_name} cannot be priced: Story Atom has no payable items"
-                )
-            return finalize_spend_plan(
-                project_id=project_dir.name,
-                stage=stage_name,
-                authoring_hash=sa.authoring_hash(stage_name),
-                items=items,
+            # Use the same package-aware planner as the public spend endpoint.
+            # It prices the incomplete execution set (and honours an explicit
+            # failed-item scope) instead of reserving every historical unit in
+            # the stage. This is essential for legacy failures whose payload
+            # predates structured failedItems: the production ledger still
+            # narrows a 55/56 recovery to the one missing frame.
+            return build_spend_plan(
+                None,
+                stage_name,
+                project_dir=project_dir,
+                only=only,
             )
         except SpendAuthorizationError:
             raise
@@ -2608,7 +2610,7 @@ async def _authorize_paid_stage_spend(
                     frame.pop("video_storage_bucket", None)
             graph = NarrativeGraphV5.model_validate(payload)
             scoped = {"project_dir": project_dir} if stage in {"clips", "pages"} else {}
-            plan = build_spend_plan(graph, stage, **scoped)
+            plan = build_spend_plan(graph, stage, only=only, **scoped)
         actor_id = str(current_request_user_ctx().get("id") or "").strip()
         if not actor_id:
             raise HTTPException(
@@ -3189,7 +3191,17 @@ async def _spawn_pipeline_phase_job(
     prelaunch_message: str | None = None,
     skeleton_only: bool = False,
     force_phase6_regeneration: bool = False,
+    retry_targets: Sequence[str] | None = None,
 ) -> dict[str, Any]:
+    retry_targets = tuple(
+        dict.fromkeys(
+            str(item).strip() for item in retry_targets or () if str(item).strip()
+        )
+    )
+    retry_payload = {"retryTargets": list(retry_targets)} if retry_targets else {}
+    retry_payload_drop_keys = (
+        frozenset() if retry_targets else frozenset({"retryTargets"})
+    )
     requested_job_name = job_name
     phases = [int(phase_numbers)] if isinstance(phase_numbers, int) else [int(phase) for phase in phase_numbers]
     target_phase = max(phases)
@@ -3209,7 +3221,7 @@ async def _spawn_pipeline_phase_job(
             reason="phase_4_artifact_complete_frame_spawn",
         )
     references_downstream_ready = _phase_ready_for_downstream(manifest, 4)
-    if target_phase == 5 and not references_downstream_ready:
+    if target_phase == 5 and not references_downstream_ready and not retry_targets:
         # Direct v0.2.1 projects never write legacy manifest phase rows;
         # references readiness lives on the graph-v5 artifact fields.
         onboarding_config = load_json(project_dir / "source_files" / "onboarding_config.json", {})
@@ -3453,7 +3465,12 @@ async def _spawn_pipeline_phase_job(
                         _sa = open_story_atom_graph(project_dir)
                         if _sa.ready:
                             _storyatom_active = True
-                            _ceiling = job_ceiling_usd(_sa, project_dir, job_name)
+                            _ceiling = job_ceiling_usd(
+                                _sa,
+                                project_dir,
+                                job_name,
+                                only=retry_targets or None,
+                            )
                             if _ceiling is None:
                                 raise SpendAuthorizationError(
                                     f"{job_name} has no payable Story Atom items"
@@ -3780,6 +3797,7 @@ async def _spawn_pipeline_phase_job(
                 cancel_requested=False,
                 payload={
                     "phaseNumbers": phases,
+                    **retry_payload,
                     "cancelRequested": False,
                     "correlation_id": dispatch_correlation_id,
                     "skeletonOnly": bool(skeleton_only),
@@ -3795,6 +3813,7 @@ async def _spawn_pipeline_phase_job(
                     "economy_hold_id": _economy_hold_id,
                     "legacy_takeover": bool(_legacy_takeover),
                 },
+                payload_drop_keys=retry_payload_drop_keys,
                 worker_name="",
                 owner_user_id=_owner_user_id,
                 owner_email=_owner_email,
@@ -3821,6 +3840,7 @@ async def _spawn_pipeline_phase_job(
                             cancel_requested=False,
                             payload={
                                 "phaseNumbers": phases,
+                                **retry_payload,
                                 "cancelRequested": False,
                                 "correlation_id": dispatch_correlation_id,
                                 "skeletonOnly": bool(skeleton_only),
@@ -3830,6 +3850,7 @@ async def _spawn_pipeline_phase_job(
                                 "worker_origin": _resolve_worker_origin(),
                                 "dispatch_revision": _service_build_revision(),
                             },
+                            payload_drop_keys=retry_payload_drop_keys,
                             worker_name="",
                             owner_user_id=_owner_user_id,
                             owner_email=_owner_email,
@@ -3870,6 +3891,7 @@ async def _spawn_pipeline_phase_job(
                         cancel_requested=False,
                         payload={
                             "phaseNumbers": phases,
+                            **retry_payload,
                             "cancelRequested": False,
                             "correlation_id": dispatch_correlation_id,
                             "skeletonOnly": bool(skeleton_only),
@@ -3881,6 +3903,7 @@ async def _spawn_pipeline_phase_job(
                             "economy_hold_id": _economy_hold_id,
                     "legacy_takeover": bool(_legacy_takeover),
                         },
+                        payload_drop_keys=retry_payload_drop_keys,
                         worker_name="",
                         owner_user_id=_owner_user_id,
                         owner_email=_owner_email,
@@ -3902,6 +3925,7 @@ async def _spawn_pipeline_phase_job(
                         cancel_requested=False,
                         payload={
                             "phaseNumbers": phases,
+                            **retry_payload,
                             "cancelRequested": False,
                             "correlation_id": dispatch_correlation_id,
                             "skeletonOnly": bool(skeleton_only),
@@ -3914,6 +3938,7 @@ async def _spawn_pipeline_phase_job(
                             "economy_hold_id": _economy_hold_id,
                     "legacy_takeover": bool(_legacy_takeover),
                         },
+                        payload_drop_keys=retry_payload_drop_keys,
                         worker_name="",
                         owner_user_id=_owner_user_id,
                         owner_email=_owner_email,
@@ -3963,6 +3988,7 @@ async def _spawn_pipeline_phase_job(
                 cancel_requested=False,
                 payload={
                     "phaseNumbers": phases,
+                    **retry_payload,
                     "cancelRequested": False,
                     "correlation_id": dispatch_correlation_id,
                     "skeletonOnly": bool(skeleton_only),
@@ -3972,6 +3998,7 @@ async def _spawn_pipeline_phase_job(
                     "economy_hold_id": _economy_hold_id,
                     "legacy_takeover": bool(_legacy_takeover),
                 },
+                payload_drop_keys=retry_payload_drop_keys,
                 worker_name="",
                 attempt_count=0,
                 next_eligible_at=None,
@@ -4548,8 +4575,8 @@ app.include_router(
             failed_queue_job=_failed_queue_job,
             spawn_pipeline_phase_job=_spawn_pipeline_phase_job,
             pipeline_spawn_kwargs=_pipeline_spawn_kwargs,
-            authorize_paid_stage_spend=lambda project_dir, stage: _authorize_paid_stage_spend(
-                project_dir, stage, gate_name="retry"
+            authorize_paid_stage_spend=lambda project_dir, stage, only: _authorize_paid_stage_spend(
+                project_dir, stage, gate_name="retry", only=only
             ),
         )
     )

@@ -43,6 +43,40 @@ def test_project_directory_reads_are_coalesced_per_owner(monkeypatch) -> None:
     assert second[0]["name"] == "Project One"
 
 
+def test_fresh_project_directory_read_bypasses_both_cache_layers(monkeypatch) -> None:
+    calls: list[float] = []
+
+    async def select(
+        _table: str,
+        params: dict[str, str],
+        *,
+        cache_ttl: float = 0,
+    ) -> list[dict[str, Any]]:
+        calls.append(cache_ttl)
+        assert {
+            "skeleton_approved_at",
+            "pre_assets_approved_at",
+            "references_approved_at",
+            "script_approved_at",
+            "timeline_approved_at",
+            "video_approved_at",
+        } <= set(params["select"].split(","))
+        return [{"id": "project_1", "script_approved_at": "fresh"}]
+
+    monkeypatch.setattr(gateway, "supabase_rest_select", select)
+    gateway._project_rows_cache.clear()
+    gateway._project_rows_locks.clear()
+    gateway._project_rows_cache["owner_1"] = (
+        gateway.time.monotonic(),
+        [{"id": "project_1", "script_approved_at": "stale"}],
+    )
+
+    rows = asyncio.run(gateway.fetch_user_projects_rows("owner_1", fresh=True))
+
+    assert calls == [0.0]
+    assert rows == [{"id": "project_1", "script_approved_at": "fresh"}]
+
+
 def test_replica_hydrate_concurrent_callers_join_one_task(tmp_path: Path, monkeypatch) -> None:
     calls = 0
 

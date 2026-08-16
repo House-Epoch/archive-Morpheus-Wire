@@ -915,7 +915,11 @@ async def _project_rows_lock(owner_user_id: str) -> asyncio.Lock:
         return lock
 
 
-async def fetch_user_projects_rows(owner_user_id: str) -> list[dict[str, Any]]:
+async def fetch_user_projects_rows(
+    owner_user_id: str,
+    *,
+    fresh: bool = False,
+) -> list[dict[str, Any]]:
     """Fetch one owner's directory rows without duplicating concurrent reads.
 
     Home requests created-order and recent-order views together, but both are
@@ -930,7 +934,11 @@ async def fetch_user_projects_rows(owner_user_id: str) -> list[dict[str, Any]]:
     async with lock:
         now = time.monotonic()
         cached = _project_rows_cache.get(owner_user_id)
-        if cached is not None and now - cached[0] < _PROJECT_ROWS_CACHE_TTL_SECONDS:
+        if (
+            not fresh
+            and cached is not None
+            and now - cached[0] < _PROJECT_ROWS_CACHE_TTL_SECONDS
+        ):
             return [dict(row) for row in cached[1]]
 
         try:
@@ -941,11 +949,12 @@ async def fetch_user_projects_rows(owner_user_id: str) -> list[dict[str, Any]]:
                     "owner_user_id": f"eq.{owner_user_id}",
                     "order": "created_at.desc",
                 },
-                cache_ttl=_PROJECT_ROWS_CACHE_TTL_SECONDS,
+                cache_ttl=0.0 if fresh else _PROJECT_ROWS_CACHE_TTL_SECONDS,
             )
         except Exception as exc:
             if (
-                cached is not None
+                not fresh
+                and cached is not None
                 and now - cached[0] < _PROJECT_ROWS_STALE_FALLBACK_SECONDS
             ):
                 gateway_log(
@@ -2550,6 +2559,13 @@ def _gateway_bridge_job_dependencies() -> _gateway_bridge_jobs.GatewayBridgeJobD
     )
 
 
+async def _gateway_project_workers_payload(project_id: str) -> list[dict[str, Any]]:
+    """Read queue rows on the gateway's owned Supabase HTTP client."""
+    from web.workspace_workers import workspace_queue_workers
+
+    return await workspace_queue_workers(project_id, http_client=get_http_client())
+
+
 def _gateway_bridge_cover_dependencies() -> _gateway_bridge_covers.GatewayBridgeCoverDependencies:
     return _gateway_bridge_covers.GatewayBridgeCoverDependencies(
         require_authenticated_user=require_authenticated_user,
@@ -2602,6 +2618,7 @@ def _gateway_bridge_project_dependencies() -> _gateway_bridge_projects.GatewayBr
         normalize_email=normalize_email,
         super_admin_emails=SUPER_ADMIN_EMAILS,
         gateway_log=gateway_log,
+        project_workers_payload=_gateway_project_workers_payload,
     )
 
 

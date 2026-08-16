@@ -2435,9 +2435,11 @@ export const WorkersAPI = {
         await MediaSpendAPI.authorizeStage(projectId, paidStage);
       } catch (err) {
         console.warn(`Spend authorize before retry of ${workerId} failed:`, err);
-        throw err instanceof Error
-          ? err
-          : new Error(`Could not authorize ${paidStage} spend before retry`);
+        // Retry authorization is server-owned and atomic with re-queueing.
+        // This client preflight is only a fast-path audit write; making it a
+        // prerequisite stranded recoverable jobs whenever a cold replica had
+        // not hydrated its Story Atom graph yet.  Always let /retry make the
+        // authoritative spend-or-no-spawn decision.
       }
     }
     const retryEndpoint = `/api/projects/${projectId}/workers/${workerId}/retry`;

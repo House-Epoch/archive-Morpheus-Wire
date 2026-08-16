@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -111,7 +112,9 @@ class WorkerRouteDependencies:
     # previously relied on the Studio calling the media-spend endpoint first,
     # which is frontend-only: a direct API caller bypassed it entirely, and even
     # via the UI that endpoint wrote no gate voucher.
-    authorize_paid_stage_spend: Callable[[Path, str], Awaitable[None]] | None = None
+    authorize_paid_stage_spend: (
+        Callable[[Path, str, Sequence[str] | None], Awaitable[None]] | None
+    ) = None
 
 
 def _cancel_row_owner(row: dict[str, Any], payload: dict[str, Any]) -> str:
@@ -176,7 +179,83 @@ def _promote_event_trace_fields(row: dict[str, Any]) -> dict[str, Any]:
 def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
     router = APIRouter()
 
-    async def _authorize_retry_spend(project_dir: Path, worker_id: str) -> None:
+    async def _retry_targets(
+        row: dict[str, Any] | None,
+        project_dir: Path,
+        worker_id: str,
+    ) -> tuple[str, ...] | None:
+        """Return the durable failed media ids that this retry can execute.
+
+        Worker progress stores structured ``failedItems`` in the payload. A
+        retry without those details is intentionally unscoped for compatibility;
+        a retry with them must not reserve the already-complete remainder of the
+        stage.
+        """
+        payload = (
+            row.get("payload")
+            if isinstance(row, dict) and isinstance(row.get("payload"), dict)
+            else {}
+        )
+        result = (
+            row.get("result")
+            if isinstance(row, dict) and isinstance(row.get("result"), dict)
+            else {}
+        )
+        candidates = (
+            payload.get("failedItems"),
+            payload.get("failed_items"),
+            result.get("failed"),
+            payload.get("retryTargets"),
+        )
+        for candidate in candidates:
+            if not isinstance(candidate, list):
+                continue
+            targets: list[str] = []
+            for entry in candidate:
+                if isinstance(entry, dict):
+                    target = str(entry.get("id") or entry.get("cid") or "").strip()
+                else:
+                    target = str(entry or "").strip()
+                if target and target not in targets:
+                    targets.append(target)
+            if targets:
+                return tuple(targets)
+        # Older terminal rows predate failedItems. Reconstruct the exact media
+        # scope from authored expectations versus durable artifacts rather than
+        # widening that retry back to the whole paid stage.
+        lanes = {
+            "reference_build": ("references",),
+            "frame_generation": ("frames",),
+            "video_generation": ("clips", "pages"),
+        }.get(str(worker_id or "").strip().lower(), ())
+        if not lanes:
+            return None
+        try:
+            from pipeline.storyatom.recovery import reconcile_storyatom_production
+
+            recovery = await asyncio.to_thread(reconcile_storyatom_production, project_dir)
+            recovered = tuple(
+                dict.fromkeys(
+                    str(target).strip()
+                    for lane in lanes
+                    for target in (recovery.get(lane) or {}).get("retryTargets") or ()
+                    if str(target).strip()
+                )
+            )
+            return recovered or None
+        except Exception:
+            logging.getLogger(__name__).warning(
+                "retry_target_reconciliation_failed worker=%s",
+                worker_id,
+                exc_info=True,
+            )
+        return None
+
+    async def _authorize_retry_spend(
+        project_dir: Path,
+        worker_id: str,
+        retry_targets: Sequence[str] | None = None,
+    ) -> None:
         """Record spend consent for a paid retry before the job is spawned.
 
         Retrying a paid worker IS the spend yes for the stages it renders -- the
@@ -200,10 +279,14 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
         """
         if deps.authorize_paid_stage_spend is None:
             return
-        from pipeline.ensemble.spend import paid_stages_for_project_job
+        from pipeline.media.items import paid_stage_scopes_for_job
 
-        for stage in paid_stages_for_project_job(project_dir, worker_id):
-            await deps.authorize_paid_stage_spend(project_dir, stage)
+        for stage, stage_only in paid_stage_scopes_for_job(
+            project_dir,
+            worker_id,
+            only=retry_targets,
+        ):
+            await deps.authorize_paid_stage_spend(project_dir, stage, stage_only)
 
     async def _clear_circuit_breaker_for_retry(
         project_id: str, worker_id: str, row: dict[str, Any]
@@ -259,8 +342,21 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
         )
         return True
 
-    def _retry_spawn_kwargs(worker_id: str, target_phase: int) -> dict[str, Any]:
+    def _retry_spawn_kwargs(
+        project_dir: Path,
+        worker_id: str,
+        target_phase: int,
+        retry_targets: Sequence[str] | None = None,
+    ) -> dict[str, Any]:
         kwargs = deps.pipeline_spawn_kwargs(worker_id, target_phase)
+        if retry_targets:
+            # Only paid media jobs consume an item-level execution scope.
+            # Authoring retries stay stage-level even when an old payload
+            # happens to contain similarly shaped diagnostic rows.
+            from pipeline.media.items import paid_stages_for_job
+
+            if paid_stages_for_job(project_dir, worker_id):
+                kwargs["retry_targets"] = tuple(retry_targets)
         if target_phase == 6:
             kwargs["force_phase6_regeneration"] = True
         return kwargs
@@ -619,15 +715,17 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             # would place a credit hold for a job the worker was still going to
             # refuse at claim time -- which is exactly how 16 holds / 226
             # credits accumulated on interknotted.
+            retry_targets = await _retry_targets(failed_job, project_dir, worker_id)
             await _clear_circuit_breaker_for_retry(project_id, worker_id, failed_job)
-            await _authorize_retry_spend(project_dir, worker_id)
+            await _authorize_retry_spend(project_dir, worker_id, retry_targets)
             return await deps.spawn_pipeline_phase_job(
                 worker_id,
                 target_phase,
-                **_retry_spawn_kwargs(worker_id, target_phase),
+                **_retry_spawn_kwargs(project_dir, worker_id, target_phase, retry_targets),
             )
 
         job = deps.ui_pipeline_jobs.get(worker_id)
+        retry_job: dict[str, Any] | None = job
         if job is not None:
             if str(job.get("status") or "").strip().lower() != "error":
                 raise HTTPException(
@@ -652,6 +750,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                 and str(persisted_job.get("status") or "").strip().lower() == "error"
             ):
                 target_phase = int(persisted_job.get("target_phase") or 0)
+                retry_job = persisted_job
             else:
                 manifest = deps.load_json(project_dir / "project_manifest.json", {})
                 target_phase = _blocked_manifest_retry_target(manifest, worker_id) or 0
@@ -669,11 +768,12 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                 status_code=409,
                 detail=f"Worker '{worker_id}' does not have a retryable target phase",
             )
-        await _authorize_retry_spend(project_dir, worker_id)
+        retry_targets = await _retry_targets(retry_job, project_dir, worker_id)
+        await _authorize_retry_spend(project_dir, worker_id, retry_targets)
         return await deps.spawn_pipeline_phase_job(
             worker_id,
             target_phase,
-            **_retry_spawn_kwargs(worker_id, target_phase),
+            **_retry_spawn_kwargs(project_dir, worker_id, target_phase, retry_targets),
         )
 
     return router
