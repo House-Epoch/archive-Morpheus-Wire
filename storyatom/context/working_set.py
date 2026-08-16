@@ -81,7 +81,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from storyatom import canon
-from storyatom.graph.derive import applies_fields
+from storyatom.graph.derive import applies_pointers
 from storyatom.store.db import Node, Store, iter_strings
 from storyatom.store.query import registry
 
@@ -269,15 +269,23 @@ def resolve(
     )
 
     # The applicability hop, paired up front for the same reason `owned` is: the
-    # fields are a property of the namespace, not of the pass. `xtr_` and `crd_`
-    # land here and nowhere else — they are owned by nothing, so the reverse hop
-    # cannot see them, and nothing on a chunk names them, so the forward hop
-    # cannot either. Read from the pointer table rather than listed here, so a
-    # namespace that later declares `applies` joins without this module changing.
+    # relation is a property of the namespace, not of the pass. `xtr_`, `crd_`
+    # and `arc_` land here and nowhere else — they are owned by nothing, so the
+    # reverse hop cannot see them, and nothing on a chunk names them, so the
+    # forward hop cannot either. Read from the pointer table rather than listed
+    # here, so a namespace that later declares the relation joins without this
+    # module changing.
+    #
+    # Whole pointers, because two shapes of the relation arrive here and only the
+    # pointer distinguishes them. `applies` **enumerates** the events a body
+    # stands in; `progression` **bounds** the stretch one phase of a person
+    # covers. Read as an enumeration, a phase running chr_0001..chr_0031 would
+    # join a chunk holding the first or the last of those and miss all
+    # twenty-nine in between — which is the shape of bug that looks like it works.
     applicable = tuple(
-        (prefix, fields)
+        (prefix, pointers)
         for prefix in wanted
-        if (fields := applies_fields(prefix, into=EVENT))
+        if (pointers := applies_pointers(prefix, into=EVENT))
     ) if applicable_hop else ()
 
     # Every handle the store answers to, including the ones a rename retired.
@@ -349,11 +357,12 @@ def resolve(
         # Read from the declared fields only, never from the whole node, because
         # the whole node is where a crowd's `spc_` and a `from_crowd` pointer
         # live and neither of those is a statement about where the mass stands.
-        for prefix, fields in applicable:
+        for prefix, pointers in applicable:
+            fields = tuple(pointer.field for pointer in pointers)
             for node in registry(store, prefix, scope=scope):
                 if node.cid in held or node.cid in roots_by_cid:
                     continue
-                if _routes_to(node, fields, present, declared):
+                if _routes_to(node, pointers, present, declared):
                     arrivals.append(node)
                     routed[node.cid] = fields
 
@@ -375,16 +384,24 @@ def resolve(
 
 def _routes_to(
     node: Node,
-    fields: tuple[str, ...],
+    pointers: tuple[Any, ...],
     present: frozenset[str],
     declared: set[str],
 ) -> bool:
-    """Does one of this node's routing fields name an event the chunk is at?
+    """Does one of this node's routing fields reach an event the chunk is at?
 
-    Read out of the field's own value and nowhere else. `applies` is a list of
-    ids and `cause` is a sentence with ids in it — `state_` declares the relation
-    both ways and the table says so — so the value is scanned rather than
-    indexed, exactly as `ids_in` scans a body.
+    Two readings, and the pointer says which. **Enumerated** — `applies` is a
+    list of ids and `cause` is a sentence with ids in it, since `state_` declares
+    the relation both ways and the table says so — is scanned, exactly as
+    `ids_in` scans a body. **Bounded** — `progression` carries a first and a last
+    event per bullet — is a containment test, because everything between the two
+    is inside the phase and no id in the field names it.
+
+    Getting that second one wrong is the quiet failure. Scanned as an
+    enumeration, an arc phase running `chr_0001`..`chr_0031` joins a chunk that
+    holds either endpoint and misses every one of the twenty-nine events between
+    them — so it works on the scenes at the edges of a phase and silently does
+    not in the middle, which is most of them.
 
     Measured against declared handles for the same reason the reverse hop is: a
     key that opens with a namespace prefix is not an id anybody wrote. And this
@@ -393,14 +410,51 @@ def _routes_to(
     composition's decision and this returns nothing that could be mistaken for
     an answer to it.
     """
-    for field_name in fields:
-        value = node.fields.get(field_name)
+    for pointer in pointers:
+        value = node.fields.get(pointer.field)
         if value is None:
+            continue
+        if pointer.bounds is not None:
+            if _spans_one_of(value, pointer.bounds, present, declared):
+                return True
             continue
         for text in _values(value):
             for _, _, cid in canon.find_cids(text):
                 if cid in present and cid in declared:
                     return True
+    return False
+
+
+def _spans_one_of(
+    value: Any,
+    bounds: tuple[str, str],
+    present: frozenset[str],
+    declared: set[str],
+) -> bool:
+    """Does any range declared in this field contain an event the chunk is at?
+
+    The two bound keys and nothing else. A progression bullet is prose about a
+    person beside a pair of ids, and prose names ids freely — reading the bullet
+    whole would make a phase join every chunk whose events it happens to mention
+    in passing, which is a looser claim than the one the bounds make.
+
+    A malformed pair contributes nothing rather than opening the range: a bullet
+    with one bound is a bullet whose interval nobody stated, and treating the
+    missing end as *the rest of the piece* would put one person's arc into every
+    chunk after them.
+    """
+    first_key, last_key = bounds
+    for item in value if isinstance(value, list) else ():
+        if not isinstance(item, dict):
+            continue
+        first, last = item.get(first_key), item.get(last_key)
+        if not (isinstance(first, str) and isinstance(last, str)):
+            continue
+        if any(
+            cid in declared and canon.in_ordinal_span(cid, first, last)
+            for cid in present
+        ):
+            return True
     return False
 
 

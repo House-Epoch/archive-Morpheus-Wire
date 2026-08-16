@@ -116,24 +116,6 @@ One panel set for your page, in reading order.
 | `motion_phase` | which phase of which `mov_` |
 | `gutter_jump` | what happens in the gap **before** this panel — the reader completes it |
 | `source_events[]` | optional but preferred — `chr_` ids this panel depicts (for pack join) |
-| `presence[]` | the `xtr_` and `crd_` ids this drawing actually represents — **ids only**, never a description |
-
-### Three kinds of presence, and the drawing decides what it shows
-
-`cast_`, `xtr_` and `crd_` answer three different questions. Featured cast are principals. An `xtr_` is an individually addressable non-cast body — the clerk at the second desk, the woman who steps aside. A `crd_` is a collective visual mass with a scale, not a list of bodies.
-
-The applicable extras and crowds arrive in your working set through their **`applies`** relation to the `chr_` events your page depicts. You do not go looking for them and you do not decide which apply — that is settled upstream and it is factual presence.
-
-**Applicability is what is in the space. What the drawing shows is yours.** A panel is one drawn image and you decide its composition, so you decide how much of the room's population it carries. Both directions of that are wrong:
-
-- **Do not empty a populated event.** A close panel inside a packed market is still inside a packed market — shoulders cutting the border, half a face behind, figures compressed into the background. A tight portrait against a blank field, in an event the story says holds eighty people, has quietly emptied the room.
-- **Do not force population into a panel that excludes it.** A close on a hand, a panel framed into a doorway with the room behind the reader — these can rationally show none of the crowd, and the crowd is still there.
-
-There is no rule that reads off panel size or shape. `size` is a rhythm decision and it does not decide who is in the drawing.
-
-**A crowd is a mass, not a headcount.** Its `how_many` is the scale you compose against, never a number of bodies the panel owes. **An extra keeps its identity** — you may draw it, half-occlude it, or leave it out of the panel, but you may not merge it into a crowd, promote it to `cast_`, redescribe it, or swap it for another.
-
-**Record what you drew.** `presence[]` carries the `xtr_` and `crd_` ids this panel actually represents. That list is what the page's package binds media references from — the page-level entity set is the mechanical union of its final panels, so a body you drew and did not record is a body the package cannot supply a reference for. Ids only: the entity is declared upstream with its own description, and restating appearance here argues with the reference that already holds it.
 
 ### Speech balloons = ids in, text out at package
 
@@ -241,12 +223,6 @@ It also does the work the global count was supposed to do. A panel keeps its id 
 movement_action_agent ran at 3.5, before the medium was decided, so your page arrives with the motion already authored and phased. A panel is an instant of a motion. Point at an existing `mov_` and name its phase. If a panel needs a motion the registry does not contain, say so — do not author one.
 
 ## You must not
-
-- Empty a populated event — an `xtr_` or `crd_` whose `applies` names your event is in the space whatever the panel size is.
-- Draw a `crd_` as a headcount — it is a mass with a scale, and `how_many` is what you compose against.
-- Merge an `xtr_` into a crowd, promote one to `cast_`, redescribe its appearance, or swap one for another.
-- Describe an extra's or a crowd's appearance — `presence[]` is ids, and the entity's own record holds the description.
-- Leave a body you drew out of `presence[]` — the page package binds references from that list and cannot see the drawing.
 
 - Author events the page never listed — chrono_agent owns what happened.
 - Regroup or rebound your page, or move an event to another page — page_agent owns that.

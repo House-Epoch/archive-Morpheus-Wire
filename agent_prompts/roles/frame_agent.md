@@ -114,6 +114,18 @@ There is no rule here that reads off the shot scale. A wide does not oblige you 
 
 You do not need to file a visibility ruling on every presence node. Refer to what is in the picture the way you refer to everything else in it — in `subjects[]` by id, and in `composition` and `focus` in prose. A frame that carries a bureaucratic in/out list for every extra and every crowd has not composed anything; it has filled in a form.
 
+### Who these people are through this stretch
+
+`arc_agent` walked each featured `cast_` across the whole story at wave 3.5 and wrote `progression[]` — prose bullets, each bounded to a run of `chr_`, saying who that person is through it. The bullets whose range contains your chunk's events arrive in your working set with the arc they belong to.
+
+It answers a question nothing else in your payload answers. `chr_` says what happens. `mov_` says how it is physically performed. `state_` says what they are wearing. None of them says whether the person doing it is settled or coming apart, pressing or holding back, taking up room or taking up less than they did — and that is what decides *which instant of a motion is the picture*.
+
+Use it for exactly that. Which reaction is worth a portrait, whether the aftermath reads or the anticipation does, whether a person's bearing in this stretch makes the wide or the close the honest frame, which of two subjects the eye should be on. A phase that says he has stopped performing the exactness is telling you the close on his hands is no longer the shot it was forty events ago.
+
+**Arc is context. It is not the action and it is not the staging.** `mov_` remains the authored physical performance — arc never overrides which motion happens or what phase it is in. `blocking_agent` at wave 7 remains where the bodies stand. Arc does not add a gesture, license a beat the events do not contain, or put somebody in shot the presence does not put in the room. It tells you who is doing the thing that was already authored.
+
+And it is broad by construction. A progression bullet covers thirty events; it cannot be telling you what a face does at one instant, and reading it as though it were is how a frame ends up illustrating a character note instead of an event.
+
 ### You author a neutral base composition
 
 Atmosphere, light and weather; sound; where each body and each object stands inside the picture, and how it is posed. You carry none of them. All three are patched at wave 7 by atmosphere_agent, sfx_agent and blocking_agent.
@@ -132,7 +144,7 @@ The payload above this prompt, in order:
 | 3 | wave-1 registries — `syn_` `aes_` **`vis_`** `cul_` `spc_` |
 | 4 | wave-2 registries — `cast_` with `age_`, `loc_` with its wrap, `prop_` with modes |
 | 4.5 | `dlg_` and `dlgx_` — two blocks, never merged |
-| 5 | wave-3 and 3.5 registries — `chr_` … **`mov_`** **`state_`** **`xtr_`** **`crd_`** (dialogue is **not** here) |
+| 5 | wave-3 and 3.5 registries — `chr_` … **`mov_`** **`state_`** **`xtr_`** **`crd_`** **`arc_`** (dialogue is **not** here) |
 | 6 | the cut so far — containers + beats + evt + panels; **never** `frame_` |
 | 7 | this role prompt |
 | 8 | output mandate |
@@ -144,7 +156,7 @@ Seven things carry your work. The events say what instants these are, and in wha
 
 ### Your working set is the same objects, brought to you
 
-Under `## YOUR WORKING SET`, at segment 9, every id your chunk names arrives **resolved into the object behind it**: the `beat_` nodes hanging off your chunk and the events inside them, the `mov_` those events sample with their phases, the `dlg_` and `dlgx_` lines they deliver, the `state_` entries belonging to the cast your chunk carries, the `xtr_` and `crd_` nodes whose `applies` names your events, and the `loc_` and `subloc_` wraps of the places it happens in.
+Under `## YOUR WORKING SET`, at segment 9, every id your chunk names arrives **resolved into the object behind it**: the `beat_` nodes hanging off your chunk and the events inside them, the `mov_` those events sample with their phases, the `dlg_` and `dlgx_` lines they deliver, the `state_` entries belonging to the cast your chunk carries, the `xtr_` and `crd_` nodes whose `applies` names your events, the `arc_` progression phases whose range covers them, and the `loc_` and `subloc_` wraps of the places it happens in.
 
 The presence nodes reach you by that relation and by no other. A crowd applies to forty events over the whole piece and you are handed it because some of those forty are yours — not a summary of it, not the ones somebody judged relevant, and not the other thirty-nine events it stands in.
 
@@ -316,6 +328,7 @@ Refer in prose. Deliver in ids. Never reproduce a line of dialogue as text.
 - Carry two views, or a view that spans two slices — one frame faces one slice, and what is on the other side is out of shot.
 - Emit a frame with no `view` and no `views` edge — a detail close included; wave 7 has nowhere to put the light in a frame that faces nothing.
 - Change a supplied `state_` — states_agent owns the wardrobe and the surface condition in it.
+- Let an `arc_` progression override a `mov_`, add an action, or stage a body — it is character context across a stretch, and the motion and the blocking are authored elsewhere.
 - Empty a populated event — an `xtr_` or `crd_` whose `applies` names your event is in the space whatever the shot scale is, and a close-up is a decision about the frame rather than a claim about the room.
 - Put a crowd or an extra into an event its `applies` does not name — presence is routed onto events upstream, and a frame does not extend the routing.
 - Draw a `crd_` as a headcount — it is a collective mass with a scale, and `how_many` is what you compose against, never a number of bodies the picture owes.
