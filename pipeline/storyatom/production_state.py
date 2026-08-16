@@ -673,6 +673,44 @@ def clear_image_artifact(state: dict[str, Any], cid: str) -> dict[str, Any]:
     return dict(row)
 
 
+def stamp_package_execution(
+    state: dict[str, Any],
+    cid: str,
+    *,
+    package_id: str,
+    package_kind: str,
+    input_package_hash: str,
+    reference_binding_hash: str = "",
+    status: str,
+    artifact: str = "",
+    video: bool = False,
+    resolved_artifact_ids: list[str] | None = None,
+    provider: str = "",
+    model: str = "",
+    stale_reason: str = "",
+    **extra: Any,
+) -> dict[str, Any]:
+    """Record one package-native production row. This is not story truth."""
+    fields: dict[str, Any] = {
+        "kind": package_kind,
+        "package_id": package_id,
+        "package_kind": package_kind,
+        "package_schema": "storyatom.generation_packages.v1",
+        "input_package_hash": input_package_hash,
+        "reference_binding_hash": reference_binding_hash,
+        "status": status,
+        "resolved_artifact_ids": list(resolved_artifact_ids or []),
+        "stale_reason": stale_reason,
+        "provider": provider,
+        "model": model,
+    }
+    if artifact:
+        fields["video_artifact_id" if video else "image_artifact_id"] = artifact
+        fields["storage_object_path"] = artifact
+    fields.update(extra)
+    return stamp_artifact(state, cid, **fields)
+
+
 def stamp_artifact(
     state: dict[str, Any],
     cid: str,

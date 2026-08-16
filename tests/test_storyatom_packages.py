@@ -1,0 +1,404 @@
+"""Story Atom package intake, hashes, resolver, planner, and pin alignment."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from core.vendor_pins import STORY_ATOM_PINNED_REF
+from pipeline.storyatom.packages import (
+    HANDOFF_FORMAT,
+    PackageReadError,
+    PackageRegistry,
+    discover_handoff_paths,
+    load_manifest,
+    package_hash,
+    plan_packages,
+    resolve_bindings,
+)
+from pipeline.storyatom.packages.execute import execute_packages
+from pipeline.storyatom.packages.instruction import package_instruction
+from pipeline.storyatom.production_state import empty_state, save_production_state, stamp_package_execution
+
+PIN = "b2894d99852c2f62bc88d82b47a0628aec7b7b02"
+
+CAST_BASE = {
+    "package_kind": "cast_base",
+    "package_id": "pkg_cast_ren",
+    "cast_id": "cast_ren",
+    "name": "Ren",
+    "source_mode": "generated",
+    "primary_age_id": "age_ren_adult",
+    "age_variant_ids": ["pkg_cast_ren_age_ren_adult"],
+    "reference_assets": [],
+    "construction": {"genotype": "spc_human", "color": {"eyes": "grey"}},
+    "provider_ready": True,
+}
+CAST_AGE = {
+    "package_kind": "cast_variant",
+    "package_id": "pkg_cast_ren_age_ren_adult",
+    "variant_kind": "age",
+    "cast_id": "cast_ren",
+    "parent_package_id": "pkg_cast_ren",
+    "target_age_id": "age_ren_adult",
+    "target_state_id": None,
+    "delta": {"build": "heavy through the shoulders"},
+    "provider_ready": True,
+}
+CAST_STATE = {
+    "package_kind": "cast_variant",
+    "package_id": "pkg_cast_ren_state_ren_oilskin",
+    "variant_kind": "state",
+    "cast_id": "cast_ren",
+    "parent_package_id": "pkg_cast_ren_age_ren_adult",
+    "target_age_id": "age_ren_adult",
+    "target_state_id": "state_ren_oilskin",
+    "delta": {"wardrobe": {"top": "tarred oilskin"}},
+    "provider_ready": True,
+}
+FRAME = {
+    "package_kind": "frame",
+    "sequence": 1,
+    "frame_id": "frame_scene_0001_0001",
+    "container_id": "scene_0001",
+    "prompt": "Shot: medium\nAngle: level\n\nRen over the ledger.",
+    "provider_ready": True,
+    "reference_bindings": {
+        "cast": [
+            {
+                "cast_id": "cast_ren",
+                "age_id": "age_ren_adult",
+                "state_id": "state_ren_oilskin",
+                "condition_state_ids": [],
+            }
+        ],
+        "presence": ["xtr_second_clerk"],
+        "props": [{"prop_id": "prop_ledger", "mode_id": ""}],
+        "places": ["subloc_counting_house"],
+        "carried": ["prop_ledger"],
+    },
+}
+CLIP = {
+    "package_kind": "clip",
+    "sequence": 1,
+    "clip_id": "clip_scene_0001_0001",
+    "frames_consumed": ["frame_scene_0001_0001", "frame_scene_0001_0002"],
+    "duration_s": 4,
+    "authored_prompt": "Ren releases the ledger. Stay.",
+    "prompt": "Ren releases the ledger. Stay.\n\nSpeaker Voice Details\ncast_ren: pitch low; timbre gravelled; tone level; delivery unhurried\n",
+    "provider_ready": True,
+    "reference_bindings": {
+        "cast": [
+            {
+                "cast_id": "cast_ren",
+                "age_id": "age_ren_adult",
+                "state_id": "state_ren_oilskin",
+                "condition_state_ids": [],
+            }
+        ],
+        "presence": [],
+        "props": [],
+        "places": [],
+        "carried": [],
+    },
+}
+PAGE = {
+    "package_kind": "comic_page",
+    "page_id": "page_0001",
+    "number": 1,
+    "tiling": "two_stack",
+    "panel_ids": ["panel_page_0001_0001", "panel_page_0001_0002"],
+    "provider_ready": True,
+    "panels": [
+        {
+            "panel_id": "panel_page_0001_0001",
+            "delivery_order": 1,
+            "visual_prompt": "Ren over the ledger.",
+            "dialogue": [
+                {"id": "dlg_0001", "text": "Stay.", "speaker": "cast_ren", "lettering": "balloon"}
+            ],
+        },
+        {
+            "panel_id": "panel_page_0001_0002",
+            "delivery_order": 2,
+            "visual_prompt": "The released ledger under his hand.",
+            "dialogue": [],
+        },
+    ],
+    "lettering": [
+        {
+            "panel_id": "panel_page_0001_0001",
+            "id": "dlg_0001",
+            "text": "Stay.",
+            "speaker": "cast_ren",
+            "lettering": "balloon",
+        }
+    ],
+    "reference_bindings": {
+        "cast": [
+            {
+                "cast_id": "cast_ren",
+                "age_id": "age_ren_adult",
+                "state_id": "state_ren_oilskin",
+                "condition_state_ids": [],
+            }
+        ],
+        "presence": [],
+        "props": [],
+        "places": [],
+        "carried": [],
+    },
+}
+
+
+def _manifest(*packages, gaps=None, families=None) -> dict:
+    return {
+        "format": HANDOFF_FORMAT,
+        "families": families or sorted({p["package_kind"].split("_")[0] for p in packages}),
+        "package_count": len(packages),
+        "packages": list(packages),
+        "gaps": list(gaps or []),
+    }
+
+
+def _project_with_handoff(tmp_path: Path, payload: dict, *, scope: str = "short-film") -> Path:
+    project = tmp_path / "proj"
+    sandbox = project / "story_atom" / "handoff"
+    graph = sandbox / "graph"
+    graph.mkdir(parents=True)
+    (graph / f"generation_packages.{scope}.json").write_text(
+        json.dumps(payload), encoding="utf-8"
+    )
+    return project
+
+
+def test_pin_constant_is_required_story_atom_main() -> None:
+    assert STORY_ATOM_PINNED_REF == PIN
+    dockerfile = Path(__file__).resolve().parents[1] / "Dockerfile"
+    script = Path(__file__).resolve().parents[1] / "scripts" / "restore_story_atom.sh"
+    assert f"STORY_ATOM_REF={PIN}" in dockerfile.read_text(encoding="utf-8")
+    assert PIN in script.read_text(encoding="utf-8")
+
+
+def test_reader_accepts_current_handoff_and_preserves_gaps(tmp_path: Path) -> None:
+    gaps = [{"kind": "frame_prompt_empty", "where": "frame_x", "detail": "no prose"}]
+    payload = _manifest(CAST_BASE, FRAME, CLIP, PAGE, gaps=gaps, families=["cast", "frame", "clip", "comic"])
+    project = _project_with_handoff(tmp_path, payload)
+    paths = discover_handoff_paths(project / "story_atom" / "handoff", scope="short-film")
+    manifest = load_manifest(paths[0])
+    assert manifest.format == HANDOFF_FORMAT
+    assert [item["package_kind"] for item in manifest.packages] == [
+        "cast_base",
+        "frame",
+        "clip",
+        "comic_page",
+    ]
+    assert manifest.gaps[0]["kind"] == "frame_prompt_empty"
+
+
+def test_reader_rejects_unsupported_schema(tmp_path: Path) -> None:
+    path = tmp_path / "generation_packages.json"
+    path.write_text(json.dumps({"format": "storyatom.generation_packages.v0", "packages": [], "gaps": []}))
+    with pytest.raises(PackageReadError, match="unsupported package format"):
+        load_manifest(path)
+
+
+def test_package_hash_is_stable_and_sensitive() -> None:
+    first = package_hash(FRAME)
+    second = package_hash(dict(FRAME))
+    assert first == second
+    changed = dict(FRAME)
+    changed["prompt"] = "different"
+    assert package_hash(changed) != first
+
+
+def test_missing_reference_blocks_and_does_not_guess(tmp_path: Path) -> None:
+    project = _project_with_handoff(tmp_path, _manifest(FRAME))
+    resolved = resolve_bindings(project, FRAME)
+    assert not resolved.complete
+    assert any(row["role"] == "cast" for row in resolved.missing)
+
+
+def test_resolver_hash_moves_only_when_artifacts_change(tmp_path: Path) -> None:
+    project = _project_with_handoff(tmp_path, _manifest(FRAME))
+    still = project / "cast" / "variants" / "cast_ren_age_ren_adult_state_ren_oilskin.png"
+    still.parent.mkdir(parents=True)
+    still.write_bytes(b"one")
+    state = empty_state()
+    stamp_package_execution(
+        state,
+        "state_ren_oilskin",
+        package_id="pkg_cast_ren_state_ren_oilskin",
+        package_kind="cast_variant",
+        input_package_hash="abc",
+        status="complete",
+        artifact=still.relative_to(project).as_posix(),
+    )
+    save_production_state(project, state)
+    first = resolve_bindings(project, FRAME)
+    assert any(row["role"] == "cast" and row["exists"] for row in first.items)
+    digest = first.digest
+    still.write_bytes(b"two")
+    second = resolve_bindings(project, FRAME)
+    assert second.digest != digest
+
+
+def test_cast_tree_waits_for_parent_then_executes(tmp_path: Path) -> None:
+    project = _project_with_handoff(tmp_path, _manifest(CAST_BASE, CAST_AGE, CAST_STATE))
+    registry = PackageRegistry.load(project, scope="short-film")
+    planned = plan_packages(project, registry, kinds={"cast_base", "cast_variant"})
+    assert [item.identity for item in planned] == [
+        "pkg_cast_ren",
+        "pkg_cast_ren_age_ren_adult",
+        "pkg_cast_ren_state_ren_oilskin",
+    ]
+    assert planned[0].readiness == "ready_for_generation"
+    assert planned[1].readiness in {"waiting_for_parent", "waiting_for_reference"}
+
+
+@pytest.mark.asyncio
+async def test_supplied_cast_does_not_reconstruct_identity(tmp_path: Path) -> None:
+    supplied = dict(CAST_BASE)
+    supplied.update({"source_mode": "supplied", "construction": None, "reference_assets": ["uploads/ren.png"]})
+    project = _project_with_handoff(tmp_path, _manifest(supplied))
+    upload = project / "uploads" / "ren.png"
+    upload.parent.mkdir(parents=True)
+    upload.write_bytes(b"photo")
+
+    async def generate(name: str, payload: object) -> object:
+        raise AssertionError("supplied root must not call a provider")
+
+    report = await execute_packages(project, generate=generate, kinds=["cast_base"], scope="short-film")
+    assert report.rendered == ["uploads/ren.png"]
+    assert not report.failed
+
+
+@pytest.mark.asyncio
+async def test_frame_uses_package_prompt_and_bound_refs(tmp_path: Path) -> None:
+    project = _project_with_handoff(tmp_path, _manifest(FRAME))
+    still = project / "cast" / "variants" / "oilskin.png"
+    still.parent.mkdir(parents=True)
+    still.write_bytes(b"ref")
+    loc = project / "locations" / "counting.png"
+    loc.parent.mkdir(parents=True)
+    loc.write_bytes(b"place")
+    prop = project / "props" / "ledger.png"
+    prop.parent.mkdir(parents=True)
+    prop.write_bytes(b"prop")
+    state = empty_state()
+    stamp_package_execution(
+        state, "state_ren_oilskin", package_id="s", package_kind="cast_variant",
+        input_package_hash="x", status="complete", artifact=still.relative_to(project).as_posix(),
+    )
+    stamp_package_execution(
+        state, "subloc_counting_house", package_id="l", package_kind="location",
+        input_package_hash="x", status="complete", artifact=loc.relative_to(project).as_posix(),
+    )
+    stamp_package_execution(
+        state, "prop_ledger", package_id="p", package_kind="prop",
+        input_package_hash="x", status="complete", artifact=prop.relative_to(project).as_posix(),
+    )
+    save_production_state(project, state)
+    seen: dict[str, object] = {}
+
+    async def generate(name: str, payload: object) -> object:
+        seen["name"] = name
+        seen["prompt"] = payload.prompt
+        seen["refs"] = list(payload.reference_images)
+        out = project / "frames" / "composed" / "frame_scene_0001_0001.png"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"frame")
+        return SimpleNamespace(image_path=out)
+
+    report = await execute_packages(project, generate=generate, kinds=["frame"], scope="short-film")
+    assert not report.failed
+    assert "Ren over the ledger." in str(seen["prompt"])
+    assert still in seen["refs"]
+
+
+def test_comic_preserves_panel_order_and_lettering() -> None:
+    text = package_instruction(PAGE)
+    assert "Ren over the ledger." in text
+    assert "Stay." in text
+    assert text.index("Ren over the ledger.") < text.index("The released ledger")
+    assert PAGE["panels"][0]["delivery_order"] == 1
+    assert PAGE["lettering"][0]["text"] == "Stay."
+
+
+@pytest.mark.asyncio
+async def test_clip_consumes_frames_in_authored_order(tmp_path: Path) -> None:
+    project = _project_with_handoff(tmp_path, _manifest(CLIP))
+    f1 = project / "frames" / "composed" / "a.png"
+    f2 = project / "frames" / "composed" / "b.png"
+    f1.parent.mkdir(parents=True)
+    f1.write_bytes(b"1")
+    f2.write_bytes(b"2")
+    state = empty_state()
+    stamp_package_execution(
+        state, "frame_scene_0001_0001", package_id="f1", package_kind="frame",
+        input_package_hash="x", status="complete", artifact=f1.relative_to(project).as_posix(),
+    )
+    stamp_package_execution(
+        state, "frame_scene_0001_0002", package_id="f2", package_kind="frame",
+        input_package_hash="x", status="complete", artifact=f2.relative_to(project).as_posix(),
+    )
+    save_production_state(project, state)
+    seen: dict[str, object] = {}
+
+    async def generate(name: str, payload: object) -> object:
+        seen["duration"] = payload.suggested_duration
+        seen["first"] = payload.frame_image_path
+        seen["rest"] = list(payload.reference_images)
+        seen["prompt"] = payload.motion_prompt
+        out = project / "video" / "clips" / "clip_scene_0001_0001.mp4"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"mp4")
+        return SimpleNamespace(video_path=out)
+
+    report = await execute_packages(project, generate=generate, kinds=["clip"], scope="short-film")
+    assert report.rendered
+    assert seen["duration"] == 4
+    assert seen["first"] == f1
+    assert seen["rest"] == [f2]
+    assert "Stay." in str(seen["prompt"])
+
+
+def test_stale_when_package_hash_changes(tmp_path: Path) -> None:
+    project = _project_with_handoff(tmp_path, _manifest(CAST_BASE))
+    still = project / "cast" / "composites" / "cast_ren_ref.png"
+    still.parent.mkdir(parents=True)
+    still.write_bytes(b"old")
+    state = empty_state()
+    stamp_package_execution(
+        state,
+        "pkg_cast_ren",
+        package_id="pkg_cast_ren",
+        package_kind="cast_base",
+        input_package_hash="outdated",
+        status="complete",
+        artifact=still.relative_to(project).as_posix(),
+    )
+    save_production_state(project, state)
+    registry = PackageRegistry.load(project, scope="short-film")
+    planned = plan_packages(project, registry, kinds={"cast_base"})
+    assert planned[0].readiness == "stale"
+
+
+def test_adapter_no_longer_lists_pre_handoff_waves_only() -> None:
+    from pipeline.storyatom.adapter import STAGE1_WAVES
+
+    assert STAGE1_WAVES == (
+        "1",
+        "2",
+        "2.2",
+        "2.5",
+        "2.7",
+        "3",
+        "3.2",
+        "3.4",
+        "3.5",
+        "4",
+    )

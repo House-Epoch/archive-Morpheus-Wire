@@ -8,7 +8,7 @@ Morpheuse Wire must stop maintaining a second authored/narrative graph between S
 
 Northstar:
 
-> **Story Atom owns authored truth and deterministic generation packages. Morpheuse Wire owns reference-asset binding, production state, spend authorization, jobs, provider execution, generated artifacts, and UI production state. No Morpheuse Wire runtime layer may re-author or reconstruct Story Atom meaning.**
+> **Story Atom owns story inference, authored creative truth, and deterministic generation packages. Morpheuse Wire owns the user-guided production/orchestration domain around that truth: package intake, reference/media binding, approval/gates, jobs/queues, providers, storage, spend, production state, artifact lifecycle, and UI production state. No Morpheuse Wire runtime layer may re-author or reconstruct Story Atom meaning.**
 
 Target architecture:
 

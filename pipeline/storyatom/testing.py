@@ -41,9 +41,12 @@ _PHASE_ARTIFACTS: dict[str, tuple[str, ...]] = {
     # v1.5 wave ids → same fixture files
     "1": ("graph/world.json", "graph/story.json"),
     "2": ("graph/entities.json",),
+    "2.2": (),
     "2.5": (),
+    "2.7": (),
     "3": (),
     "3.2": (),
+    "3.4": (),
     "3.5": (),
     "4": ("graph/scenes.json",),
     "5": ("graph/beats.json",),

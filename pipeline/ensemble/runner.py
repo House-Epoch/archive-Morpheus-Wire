@@ -1120,7 +1120,7 @@ class EnsemblePipeline:
                 f"{_vendor_context(result)}"
                 f"stderr tail: {result.stderr_tail.strip() or '(empty)'}"
             )
-        # Package export must exist before translate — waves alone leave store.db
+        # Package export must exist before harvest — waves alone leave store.db
         # without project_graph.json and MW harvests empty.
         sa_project_id = str(
             getattr(result, "project_id", "") or Path(result.sandbox_dir).name
