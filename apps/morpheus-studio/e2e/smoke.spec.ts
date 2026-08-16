@@ -3,16 +3,18 @@ import { test, expect, Page } from '@playwright/test';
 /**
  * Morpheus Studio — Minimum Viable Smoke Tests
  *
- * Prerequisites:
- *   1. Local dev stack running (bin/local-dev.sh)
- *   2. A test account that already exists in Supabase
- *   3. Environment variables set (or defaults used):
- *      - MORPHEUS_TEST_EMAIL    (default: test@morpheuswire.io)
- *      - MORPHEUS_TEST_PASSWORD (default: TestPass123!)
+ * The baseline CI job starts Vite only and runs the access-portal test with
+ * gateway responses mocked. Live-stack cases require an explicit base URL and
+ * test credentials; they never fall back to a guessed production account.
  */
 
-const TEST_EMAIL = process.env.MORPHEUS_TEST_EMAIL || 'test@morpheuswire.io';
-const TEST_PASSWORD = process.env.MORPHEUS_TEST_PASSWORD || 'TestPass123!';
+const TEST_EMAIL = process.env.TEST_ACCOUNT_USER || process.env.MORPHEUS_TEST_EMAIL || '';
+const TEST_PASSWORD = process.env.TEST_USER_PASSWORD || process.env.MORPHEUS_TEST_PASSWORD || '';
+const LIVE_STACK_CONFIGURED = Boolean(
+  process.env.PLAYWRIGHT_BASE_URL && TEST_EMAIL && TEST_PASSWORD,
+);
+const LIVE_STACK_SKIP_REASON =
+  'Skip: set PLAYWRIGHT_BASE_URL plus TEST_ACCOUNT_USER/TEST_USER_PASSWORD for live-stack smoke';
 
 async function mockUnauthenticatedRuntime(page: Page) {
   // The baseline CI job deliberately starts only Vite, but boot now obtains
@@ -39,30 +41,34 @@ async function mockUnauthenticatedRuntime(page: Page) {
 }
 
 async function login(page: Page, email: string, password: string) {
-  await page.goto('/');
-  // Wait for the access portal to render
-  await page.waitForSelector('text=Enter your email', { timeout: 10_000 });
+  await page.goto('/?surface=landing');
+  const landingSignIn = page.getByRole('link', { name: 'Sign in' });
+  if (await landingSignIn.isVisible().catch(() => false)) {
+    await landingSignIn.click();
+  }
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible({ timeout: 15_000 });
 
   // Email lookup step
-  await page.fill('input[type="email"]', email);
-  await page.click('button:has-text("Continue")');
+  await page.getByLabel('Email address').fill(email);
+  await page.getByRole('button', { name: 'Continue' }).click();
 
   // Wait for password field (credentials mode)
-  await page.waitForSelector('input[type="password"]', { timeout: 10_000 });
-  await page.fill('input[type="password"]', password);
-  await page.click('button:has-text("Sign in")');
+  await expect(page.getByLabel('Password')).toBeVisible({ timeout: 10_000 });
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
 
   // Wait for the home screen to load
-  await page.waitForSelector('text=Projects', { timeout: 15_000 });
+  await expect(page.getByTestId('nav-brand-home')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('home-projects-loading')).toBeHidden({ timeout: 30_000 });
 }
 
 async function logout(page: Page) {
   // Open user menu and sign out
-  const menuTrigger = page.locator('[aria-label="Open user menu"]').or(page.locator('text=Sign out'));
+  const menuTrigger = page.getByTestId('nav-profile-trigger');
   if (await menuTrigger.isVisible().catch(() => false)) {
     await menuTrigger.click();
-    await page.click('text=Sign out');
-    await page.waitForSelector('text=Enter your email', { timeout: 10_000 });
+    await page.getByRole('menuitem', { name: 'Sign out' }).click();
+    await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible({ timeout: 10_000 });
   }
 }
 
@@ -76,16 +82,16 @@ test.describe('@smoke Login Flow', () => {
   });
 
   test('successful login with an existing account', async ({ page }) => {
-    test.skip(!process.env.CI && !process.env.MORPHEUS_TEST_EMAIL, 'Skip: no test user configured');
+    test.skip(!LIVE_STACK_CONFIGURED, LIVE_STACK_SKIP_REASON);
     await login(page, TEST_EMAIL, TEST_PASSWORD);
-    await expect(page.locator('text=Projects')).toBeVisible();
+    await expect(page.getByTestId('nav-brand-home')).toBeVisible();
     await logout(page);
   });
 });
 
 test.describe('@smoke Project Lifecycle', () => {
   test.beforeEach(async ({ page }) => {
-    test.skip(!process.env.CI && !process.env.MORPHEUS_TEST_EMAIL, 'Skip: no test user configured');
+    test.skip(!LIVE_STACK_CONFIGURED, LIVE_STACK_SKIP_REASON);
     await login(page, TEST_EMAIL, TEST_PASSWORD);
   });
 
@@ -93,10 +99,11 @@ test.describe('@smoke Project Lifecycle', () => {
     await logout(page);
   });
 
-  test('create new project from home screen', async ({ page }) => {
-    await page.click('text=New Build');
-    await page.waitForSelector('text=Onboarding', { timeout: 10_000 });
-    await expect(page.locator('text=Onboarding')).toBeVisible();
+  test('open new project dialog from home screen', async ({ page }) => {
+    await page.getByRole('button', { name: 'Start a new project' }).click();
+    await expect(page.getByTestId('create-project-dialog')).toBeVisible();
+    await expect(page.getByTestId('create-project-name')).toBeVisible();
+    await page.getByTestId('create-project-cancel').click();
   });
 
   test('select existing project and open workspace', async ({ page }) => {
@@ -114,7 +121,7 @@ test.describe('@smoke Project Lifecycle', () => {
 
 test.describe('@smoke Onboarding Wizard', () => {
   test.beforeEach(async ({ page }) => {
-    test.skip(!process.env.CI && !process.env.MORPHEUS_TEST_EMAIL, 'Skip: no test user configured');
+    test.skip(!LIVE_STACK_CONFIGURED, LIVE_STACK_SKIP_REASON);
     await login(page, TEST_EMAIL, TEST_PASSWORD);
   });
 
@@ -122,20 +129,17 @@ test.describe('@smoke Onboarding Wizard', () => {
     await logout(page);
   });
 
-  test('onboarding wizard renders with expected steps', async ({ page }) => {
-    await page.click('text=New Build');
-    await page.waitForSelector('text=Onboarding', { timeout: 10_000 });
-
-    // Verify key onboarding elements exist
-    await expect(page.locator('text=Idea')).toBeVisible();
-    await expect(page.locator('text=Concept')).toBeVisible();
-    await expect(page.locator('text=Outline')).toBeVisible();
+  test('new-project entry point exposes the current onboarding handoff', async ({ page }) => {
+    await page.getByRole('button', { name: 'Start a new project' }).click();
+    await expect(page.getByRole('heading', { name: 'New project' })).toBeVisible();
+    await expect(page.getByText('You will add the idea, script, and reference images next.')).toBeVisible();
+    await page.getByTestId('create-project-cancel').click();
   });
 });
 
 test.describe('@smoke Admin Console', () => {
   test.beforeEach(async ({ page }) => {
-    test.skip(!process.env.CI && !process.env.MORPHEUS_TEST_EMAIL, 'Skip: no test user configured');
+    test.skip(!LIVE_STACK_CONFIGURED, LIVE_STACK_SKIP_REASON);
     await login(page, TEST_EMAIL, TEST_PASSWORD);
   });
 
@@ -144,13 +148,11 @@ test.describe('@smoke Admin Console', () => {
   });
 
   test('navigate to admin console from studio', async ({ page }) => {
-    // Click the admin console link in navigation
-    const adminLink = page.locator('text=Admin Console');
+    await page.getByTestId('nav-profile-trigger').click();
+    const adminLink = page.getByRole('menuitem', { name: /Admin console/i });
     if (await adminLink.isVisible().catch(() => false)) {
       await adminLink.click();
-      await page.waitForTimeout(1000);
-      // Verify admin console surface loaded
-      await expect(page.locator('text=Dashboard').or(page.locator('text=Jobs'))).toBeVisible();
+      await expect(page.getByText('Dashboard').or(page.getByText('Jobs'))).toBeVisible();
     } else {
       test.skip(true, 'Skip: admin console link not visible (user may not be admin tier)');
     }
@@ -159,7 +161,7 @@ test.describe('@smoke Admin Console', () => {
 
 test.describe('@smoke Pipeline Phases (UI presence)', () => {
   test.beforeEach(async ({ page }) => {
-    test.skip(!process.env.CI && !process.env.MORPHEUS_TEST_EMAIL, 'Skip: no test user configured');
+    test.skip(!LIVE_STACK_CONFIGURED, LIVE_STACK_SKIP_REASON);
     await login(page, TEST_EMAIL, TEST_PASSWORD);
   });
 
@@ -194,15 +196,15 @@ test.describe('@smoke Pipeline Phases (UI presence)', () => {
 
 test.describe('@smoke Navigation & Layout', () => {
   test('home screen loads with navigation', async ({ page }) => {
-    test.skip(!process.env.CI && !process.env.MORPHEUS_TEST_EMAIL, 'Skip: no test user configured');
+    test.skip(!LIVE_STACK_CONFIGURED, LIVE_STACK_SKIP_REASON);
     await login(page, TEST_EMAIL, TEST_PASSWORD);
-    await expect(page.locator('text=Projects')).toBeVisible();
-    await expect(page.locator('text=New Build')).toBeVisible();
+    await expect(page.getByTestId('nav-brand-home')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Start a new project' })).toBeVisible();
     await logout(page);
   });
 
   test('video export wizard is present in DOM', async ({ page }) => {
-    test.skip(!process.env.CI && !process.env.MORPHEUS_TEST_EMAIL, 'Skip: no test user configured');
+    test.skip(!LIVE_STACK_CONFIGURED, LIVE_STACK_SKIP_REASON);
     await login(page, TEST_EMAIL, TEST_PASSWORD);
     await expect(page.locator('[data-testid="video-export-wizard"]')).toBeAttached();
     await logout(page);
