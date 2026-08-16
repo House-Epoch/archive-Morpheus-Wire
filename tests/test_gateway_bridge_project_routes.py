@@ -70,6 +70,7 @@ def _deps(
     http_client=None,
     run_directory_jobs_inline=True,
     schedule_background=None,
+    project_workers_payload=None,
 ) -> gateway_bridge_projects.GatewayBridgeProjectDependencies:
     async def default_require_authenticated_user(_request):
         return {"id": "owner_1", "email": "owner@example.com"}
@@ -112,6 +113,10 @@ def _deps(
         calls.setdefault("upserts", []).append((args, kwargs))
         return {}
 
+    async def default_project_workers_payload(project_id: str):
+        calls.setdefault("workers", []).append(project_id)
+        return []
+
     return gateway_bridge_projects.GatewayBridgeProjectDependencies(
         require_authenticated_user=require_authenticated_user or default_require_authenticated_user,
         resolve_authorized_project_dir=resolve_authorized_project_dir or default_resolve_authorized_project_dir,
@@ -152,6 +157,7 @@ def _deps(
         gateway_log=lambda *_args, **_kwargs: None,
         run_directory_jobs_inline=run_directory_jobs_inline,
         schedule_background=schedule_background or (lambda coro: coro),
+        project_workers_payload=project_workers_payload or default_project_workers_payload,
     )
 
 
@@ -876,7 +882,50 @@ def test_bridge_project_workspace_does_not_start_runtime(tmp_path: Path, monkeyp
         )
     )
     assert result["project"]["id"] == "project_1"
+    assert result["workers"] == []
     assert calls.get("runtime_ensures") is None
+    assert calls["workers"] == ["project_1"]
+
+
+def test_bridge_project_workspace_attaches_queue_workers(tmp_path: Path, monkeypatch) -> None:
+    """Gateway workspace must carry the failed queue row Studio uses for Retry."""
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+
+    import web.workspace_snapshot as workspace_snapshot
+
+    monkeypatch.setattr(
+        workspace_snapshot,
+        "build_workspace_snapshot",
+        lambda project_id, project_dir: {"project": {"id": project_id}, "workers": []},
+    )
+
+    async def failed_frame_worker(project_id: str):
+        calls.setdefault("workers", []).append(project_id)
+        return [
+            {
+                "id": "frame_generation",
+                "name": "Story Atom Frame Images",
+                "status": "error",
+                "progress": 100,
+                "message": "frame_scene_0004_0011 (frame): provider returned no image",
+                "targetPhase": 5,
+            }
+        ]
+
+    deps = _deps(tmp_path, calls, project_workers_payload=failed_frame_worker)
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_project_workspace(
+            "project_1",
+            object(),
+            deps=deps,
+        )
+    )
+    assert result["workers"][0]["id"] == "frame_generation"
+    assert result["workers"][0]["status"] == "error"
+    assert "0004_0011" in result["workers"][0]["message"]
 
 
 def test_bridge_delete_hides_listing_and_returns_before_purge(tmp_path: Path) -> None:

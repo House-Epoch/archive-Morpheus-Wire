@@ -3312,6 +3312,60 @@ _EXCEPTION_LINE_RE = re.compile(
 _STRUCTURAL_ONLY_RE = re.compile(r"^[\s)\]}\"',]*$")
 
 
+def ingest_media_cli_report(
+    stdout_tail: list[str],
+    progress_state: JobProgressState,
+) -> dict[str, Any] | None:
+    """Absorb ``pipeline.media.cli``'s trailing JSON report into job progress.
+
+    Media renders do not emit CHECKPOINT markers. Their only structured
+    result is the pretty-printed WorkflowReport dumped on stdout just
+    before exit 1. Without this, failedItems stays empty and the operator
+    message degrades to the last httpx INFO line.
+    """
+    if not stdout_tail:
+        return None
+    text = "\n".join(stdout_tail).strip()
+    start = text.find("{")
+    end = text.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    try:
+        report = json.loads(text[start : end + 1])
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(report, dict):
+        return None
+    failed = report.get("failed")
+    if not isinstance(failed, list):
+        return None
+    for item in failed:
+        if isinstance(item, dict):
+            item_id = str(item.get("id") or item.get("cid") or "").strip()
+            error = str(item.get("error") or item.get("detail") or "render failed").strip()
+        else:
+            item_id = str(item or "").strip()
+            error = "render failed"
+        if not item_id:
+            continue
+        already = any(
+            str(existing.get("id") or "") == item_id
+            for existing in progress_state.failed_items
+        )
+        if already:
+            continue
+        progress_state.failed_items.append(
+            {
+                "kind": "frame",
+                "id": item_id,
+                "status": "failed",
+                "errorType": error[:240],
+            }
+        )
+        progress_state.dirty = True
+    return report
+
+
 def _failed_items_summary(progress_state: Any) -> str:
     """One-line, operator-readable summary of which items failed and why.
 
@@ -3365,7 +3419,15 @@ def _last_stderr_line_summary(
     lives in `payload.stderr_tail_summary` and the events table.
     """
     skip_prefixes = ("File \"", "  File \"", "Traceback", "  ")
-    skip_substrings = ("HTTP/1.1\" 200", "HTTP/1.1\" 201", "DEBUG ", "asyncio")
+    skip_substrings = (
+        "HTTP/1.1\" 200",
+        "HTTP/1.1\" 201",
+        "HTTP/1.1 200",
+        "HTTP/1.1 201",
+        " INFO httpx:",
+        "DEBUG ",
+        "asyncio",
+    )
     diagnostic_prefixes = ("FAIL:", "ERROR:", "Error:", "Exception:")
 
     def _clean(raw: str) -> str:
@@ -6896,6 +6958,7 @@ async def _run_claimed_job_body(
             # the raw row to learn anything. Observed live on railway-dev
             # 2026-07-24. Replaced with the per-item failure detail the run
             # already knows.
+            ingest_media_cli_report(stdout_tail, progress_state)
             failed_items_summary = _failed_items_summary(progress_state)
             if failed_items_summary:
                 failure_payload["failed_items_summary"] = failed_items_summary

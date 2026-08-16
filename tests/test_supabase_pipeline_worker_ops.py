@@ -606,6 +606,46 @@ def test_last_stderr_line_summary_matches_fully_qualified_exception() -> None:
     assert summary.startswith("pipeline.ensemble.spend.SpendAuthorizationError:")
 
 
+def test_last_stderr_line_summary_skips_httpx_200_ok() -> None:
+    """httpx logs the status as `"HTTP/1.1 200 OK"`, not `"HTTP/1.1" 200`."""
+    summary = worker._last_stderr_line_summary(
+        [
+            '2026-08-16 07:38:51,833 INFO httpx: HTTP Request: POST https://api.x.ai/v1/chat/completions "HTTP/1.1 200 OK"'
+        ],
+        [
+            "{",
+            '  "failed": [',
+            '    {"id": "frame_scene_0004_0011", "error": "provider returned no image"}',
+            "  ]",
+            "}",
+        ],
+    )
+
+    assert "httpx" not in summary
+    assert "200 OK" not in summary
+    assert "frame_scene_0004_0011" in summary or summary.startswith("{") or "failed" in summary
+
+
+def test_ingest_media_cli_report_records_failed_frame() -> None:
+    state = worker.JobProgressState(target_phase=5)
+    report = worker.ingest_media_cli_report(
+        [
+            "{",
+            '  "rendered": ["frames/composed/frame_scene_0001_0001.png"],',
+            '  "failed": [',
+            '    {"id": "frame_scene_0004_0011", "error": "provider returned no image"}',
+            "  ]",
+            "}",
+        ],
+        state,
+    )
+
+    assert report is not None
+    assert state.failed_items[0]["id"] == "frame_scene_0004_0011"
+    assert "provider returned no image" in state.failed_items[0]["errorType"]
+    assert "0004_0011" in worker._failed_items_summary(state)
+
+
 def test_last_stderr_line_summary_prefers_fail_prefix_from_stdout() -> None:
     summary = worker._last_stderr_line_summary(
         ["  some noisy stderr frame"],
