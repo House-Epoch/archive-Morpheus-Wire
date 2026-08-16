@@ -28,7 +28,11 @@ from media.paths import (
 from pipeline.ensemble.edit_presets import age_change_prompt, age_of_life_label, outfit_change_prompt
 from pipeline.handlers.models import CastImageInput, FrameInput, VideoClipInput
 from pipeline.storyatom.graph_operations import execute_graph_reference_operations
-from pipeline.storyatom.packages.clip_runtime import clip_runtime_spec
+from pipeline.storyatom.packages.clip_runtime import (
+    clip_owned_prompt,
+    clip_runtime_spec,
+    overlay_clip_plan_row,
+)
 from pipeline.storyatom.packages.instruction import enveloped_instruction
 from pipeline.storyatom.packages.planner import (
     COMPLETE,
@@ -143,6 +147,39 @@ def _primary_clip_duration(package: dict[str, Any]) -> int:
     """Return Story Atom's exact primary duration or fail closed."""
 
     return clip_runtime_spec(package).duration_s
+
+
+def _enrich_clip_package(root: Path, package: dict[str, Any]) -> dict[str, Any]:
+    """Attach the authored clip-plan row when the compiled handoff dropped it."""
+    clip_id = str(package.get("clip_id") or package.get("package_id") or "").strip()
+    if not clip_id:
+        return package
+    try:
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+
+        sa = open_story_atom_graph(root)
+        row = sa.clip_plan_row_for(clip_id)
+        if row is None:
+            for frame_id in package.get("frames_consumed") or package.get("frame_ids") or []:
+                row = sa.clip_plan_row_for(str(frame_id))
+                if row is not None:
+                    break
+        return overlay_clip_plan_row(package, row)
+    except Exception:  # noqa: BLE001 - consume must still run from the package alone
+        return package
+
+
+def _clip_reference_images(root: Path, item: PlannedItem) -> list[Path]:
+    """Cast-state plates, then places, then additional owned frame stills."""
+    seen: set[Path] = set()
+    ordered: list[Path] = []
+    for role in ("cast", "place", "prop"):
+        for path in _resolved_paths(root, item, role):
+            if path in seen:
+                continue
+            seen.add(path)
+            ordered.append(path)
+    return ordered
 
 
 def _stamp_clip_aliases(
@@ -260,20 +297,29 @@ async def execute_planned_item(
         return rel
 
     if kind == "clip":
+        package = _enrich_clip_package(root, package)
         frames = _resolved_paths(root, item, "frame")
         if not frames:
             raise RuntimeError(f"{item.identity} has no resolved frame artifacts")
         spec = clip_runtime_spec(package)
-        # Video follows the same project-wide invariant as image generation:
-        # media_style leads the provider-facing instruction. There is no video-
-        # specific semantic rewrite here; the Story Atom clip prompt stays exact.
-        prompt = enveloped_instruction(package, style=style_prefix or style)
+        # Clip-local prompt: owned dialogue + this clip's voice cards only.
+        # A scene-wide opener video_prompt used to be sent verbatim, so every
+        # take spoke every line in the container.
+        from pipeline.media_style import compose_generation_prompt
+
+        prompt = compose_generation_prompt(
+            style_prefix or style, "", clip_owned_prompt(package)
+        )
+        refs = _clip_reference_images(root, item)
+        for extra in frames[1:]:
+            if extra not in refs:
+                refs.append(extra)
         payload = VideoClipInput(
             frame_id=spec.primary_frame_id,
             dialogue_text=spec.owned_dialogue,
             motion_prompt=prompt,
             frame_image_path=frames[0],
-            reference_images=frames[1:],
+            reference_images=refs,
             suggested_duration=spec.duration_s,
             output_dir=root,
         )

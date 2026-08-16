@@ -290,3 +290,54 @@ def test_style_prefix_insertion_idempotent() -> None:
     twice = lead_with_media_style_prefix(once, prefix)
     assert once == twice
     assert once.lower().startswith(prefix.strip().lower())
+
+
+def test_clip_extension_duration_is_this_clip_only(tmp_path: Path) -> None:
+    project = tmp_path / "proj"
+    project.mkdir()
+    plan = {
+        "format": "storyatom.clip_plan.v1",
+        "clip_count": 2,
+        "clips": [
+            {
+                "clip_id": "clip_scene_0001_0001",
+                "frame_ids": ["frame_scene1_01"],
+                "duration_s": 6,
+                "extension": {"required": True, "duration_s": 8},
+            },
+            {
+                "clip_id": "clip_scene_0001_0002",
+                "frame_ids": ["frame_scene1_02"],
+                "duration_s": 4,
+                "extension": None,
+            },
+        ],
+    }
+    _write_sa_sandbox(
+        project,
+        [
+            {"cid": "frame_scene1_01", "fields": {"delivery_order": 1}},
+            {
+                "cid": "video_frame_scene1_01",
+                "fields": {
+                    "of": "frame_scene1_01",
+                    "video_prompt": "clip one",
+                    "video_prompt_plan": plan,
+                },
+            },
+            {"cid": "frame_scene1_02", "fields": {"delivery_order": 2}},
+            {
+                "cid": "video_frame_scene1_02",
+                "fields": {
+                    "of": "frame_scene1_02",
+                    "video_prompt": "clip two",
+                    "video_prompt_plan": plan,
+                },
+            },
+        ],
+    )
+    sa = open_story_atom_graph(project)
+    first, second = sa.frames()
+    assert sa.clip_plan_row_for("frame_scene1_01")["clip_id"] == "clip_scene_0001_0001"
+    assert sa.video_extension_generation_durations(first) == (8.0,)
+    assert sa.video_extension_generation_durations(second) == ()

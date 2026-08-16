@@ -143,7 +143,7 @@ _SECTION_RE = _re.compile(r"(?m)^([A-Z][A-Z /_-]+):\n")
 
 def _is_video_conditioning_reference(path: Path) -> bool:
     text = path.as_posix().replace("\\", "/").lstrip("/")
-    if "cast/composites/" in text or "frames/composed/" in text:
+    if "cast/composites/" in text:
         return False
     return any(
         marker in text
@@ -154,6 +154,9 @@ def _is_video_conditioning_reference(path: Path) -> bool:
             "props/generated/",
             "locations/primary/",
             "locations/variants/",
+            # Additional stills this clip owns. Identity plates stay out;
+            # these are the temporal anchors Story Atom listed on the package.
+            "frames/composed/",
         )
     )
 
@@ -598,14 +601,12 @@ class VideoClipHandler(BaseHandler):
         # R2V only needs these reference image classes:
         #   1. the composed frame (slot 0) — already shows the
         #      location, props, and cast in their final blocking
-        #   2. frame-owned cast state, prop state, and exact sublocation
-        #      references from the same contract used for frame generation
+        #   2. this clip's cast-state / prop / place plates, then any
+        #      additional owned frame stills the package listed
         #   3. the prompt-sheet PNG (final slot) — encodes location +
         #      prop + camera + blocking detail as legible text
-        # Identity composites, stitched cast groups, and previous composed
-        # frames are excluded as a defence-in-depth guard. The upstream
-        # collector owns exact sublocation validation because this handler
-        # only receives paths.
+        # Identity composites stay out. Extra stills must be this clip's
+        # own frames, not a previous take from another shot.
         reference_paths: list[Path] = [prepared_frame]
         # Normalized scratch files we'll clean up at end of the request.
         scratch_normalized: list[Path] = []

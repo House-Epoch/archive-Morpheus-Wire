@@ -589,22 +589,46 @@ class StoryAtomGraph:
             if _text(prompt)
         )
 
+    def clip_plan_row_for(self, picture_or_clip_id: str) -> dict[str, Any] | None:
+        """The authored clip-plan row that owns this picture or clip id."""
+        wanted = _text(picture_or_clip_id)
+        if not wanted:
+            return None
+        for picture in self.frames():
+            clips = picture.video_prompt_plan.get("clips")
+            if not isinstance(clips, list):
+                continue
+            for row in clips:
+                if not isinstance(row, dict):
+                    continue
+                frame_ids = [
+                    _text(item)
+                    for item in (row.get("frame_ids") or row.get("frames_consumed") or [])
+                    if _text(item)
+                ]
+                if wanted in {_text(row.get("clip_id")), *frame_ids}:
+                    return dict(row)
+        return None
+
     def video_extension_generation_durations(self, picture: PictureUnit) -> tuple[float, ...]:
-        """Authored durations for clips 2..N, aligned with continuation prompts."""
-        clips = picture.video_prompt_plan.get("clips") or []
-        if not isinstance(clips, list):
+        """This picture's own preplanned extension, never sibling primary clips.
+
+        ``video_prompt_plan.clips`` is the container partition. Treating
+        ``clips[1:]`` as extensions of clip 0 copied every later clip's
+        duration onto the opener and kept generating after Stop-worthy
+        dialogue had already been spoken.
+        """
+        row = self.clip_plan_row_for(picture.cid)
+        extension = row.get("extension") if isinstance(row, dict) else None
+        if not isinstance(extension, dict) or not extension.get("required"):
             return ()
-        durations: list[float] = []
-        for clip in clips[1:]:
-            if not isinstance(clip, dict):
-                continue
-            try:
-                duration = float(clip.get("duration_s") or 0.0)
-            except (TypeError, ValueError):
-                continue
-            if duration > 0:
-                durations.append(min(10.0, duration))
-        return tuple(durations)
+        try:
+            duration = float(extension.get("duration_s") or 0.0)
+        except (TypeError, ValueError):
+            return ()
+        if duration <= 0:
+            return ()
+        return (min(15.0, duration),)
 
     def comic_page_generation_prompt(self, page_body: str, *, page_lead: str) -> str:
         """Page prompts: media style, page preset, then panel details."""

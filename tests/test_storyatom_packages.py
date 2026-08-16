@@ -368,6 +368,70 @@ def test_clip_runtime_reads_duration_extension_and_owned_dialogue() -> None:
     assert spec.primary_frame_id == "frame_scene_0001_0001"
 
 
+def test_clip_runtime_does_not_copy_another_clips_dialogue() -> None:
+    from pipeline.storyatom.packages.clip_runtime import (
+        clip_owned_prompt,
+        clip_runtime_spec,
+    )
+
+    leaked = {
+        **CLIP,
+        "clip_id": "clip_scene_0001_0002",
+        "frames_consumed": ["frame_scene_0001_0002"],
+        "dialogue_ids": ["dlg_0002"],
+        "speakers": ["cast_ren"],
+        "timeline": [
+            {
+                "kind": "dialogue",
+                "start": 0.0,
+                "end": 2.0,
+                "frame_ids": ["frame_scene_0001_0002"],
+                "dialogue_id": "dlg_0002",
+                "speaker": "cast_ren",
+                "text": "Walk.",
+            }
+        ],
+        "voices": [
+            {
+                "cast_id": "cast_ren",
+                "pitch": "low",
+                "timbre": "gravelled",
+                "tone": "level",
+                "delivery": "unhurried",
+            }
+        ],
+        "authored_prompt": (
+            "cast_ren: Stay.\n"
+            "cast_ren: Walk.\n"
+            "cast_lyra: Not yours.\n"
+            "\nSpeaker Voice Details\n"
+            "cast_ren: pitch low; timbre gravelled; tone level; delivery unhurried\n"
+            "cast_lyra: pitch high; timbre bright; tone sharp; delivery clipped\n"
+        ),
+        "prompt": (
+            "cast_ren: Stay.\n"
+            "cast_ren: Walk.\n"
+            "cast_lyra: Not yours.\n"
+            "\nSpeaker Voice Details\n"
+            "cast_ren: pitch low; timbre gravelled; tone level; delivery unhurried\n"
+            "cast_lyra: pitch high; timbre bright; tone sharp; delivery clipped\n"
+        ),
+    }
+
+    spec = clip_runtime_spec(leaked)
+    prompt = clip_owned_prompt(leaked)
+
+    assert spec.owned_dialogue == "cast_ren: Walk."
+    assert "Stay." not in spec.owned_dialogue
+    assert "Stay." not in prompt
+    assert "Not yours." not in prompt
+    assert "Walk." in prompt
+    assert prompt.strip().endswith(
+        "cast_ren: pitch low; timbre gravelled; tone level; delivery unhurried"
+    )
+    assert "cast_lyra" not in prompt.split("Speaker Voice Details", 1)[-1]
+
+
 @pytest.mark.asyncio
 async def test_clip_consumes_frames_in_authored_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("REPLICATE_API_TOKEN", raising=False)
@@ -409,6 +473,52 @@ async def test_clip_consumes_frames_in_authored_order(tmp_path: Path, monkeypatc
     assert seen["rest"] == [f2]
     assert "Stay." in str(seen["prompt"])
     assert seen["dialogue"] == "cast_ren: Stay."
+
+
+@pytest.mark.asyncio
+async def test_clip_passes_cast_state_references(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("REPLICATE_API_TOKEN", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("WHISPER_API_KEY", raising=False)
+    project = _project_with_handoff(tmp_path, _manifest(CLIP))
+    frame = project / "frames" / "composed" / "a.png"
+    extra = project / "frames" / "composed" / "b.png"
+    state_still = project / "cast" / "states" / "cast_ren_oilskin.png"
+    frame.parent.mkdir(parents=True)
+    state_still.parent.mkdir(parents=True)
+    frame.write_bytes(b"1")
+    extra.write_bytes(b"2")
+    state_still.write_bytes(b"state")
+    prod = empty_state()
+    stamp_package_execution(
+        prod, "frame_scene_0001_0001", package_id="f1", package_kind="frame",
+        input_package_hash="x", status="complete",
+        artifact=frame.relative_to(project).as_posix(),
+    )
+    stamp_package_execution(
+        prod, "frame_scene_0001_0002", package_id="f2", package_kind="frame",
+        input_package_hash="x", status="complete",
+        artifact=extra.relative_to(project).as_posix(),
+    )
+    stamp_package_execution(
+        prod, "state_ren_oilskin", package_id="st", package_kind="cast_variant",
+        input_package_hash="x", status="complete",
+        artifact=state_still.relative_to(project).as_posix(),
+    )
+    save_production_state(project, prod)
+    seen: dict[str, object] = {}
+
+    async def generate(name: str, payload: object) -> object:
+        seen["refs"] = list(payload.reference_images)
+        out = project / "video" / "clips" / "clip_scene_0001_0001.mp4"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"mp4")
+        return SimpleNamespace(video_path=out)
+
+    report = await execute_packages(project, generate=generate, kinds=["clip"], scope="short-film")
+    assert report.rendered
+    assert state_still in seen["refs"]
+    assert extra in seen["refs"]
 
 
 def test_stale_when_package_hash_changes(tmp_path: Path) -> None:
