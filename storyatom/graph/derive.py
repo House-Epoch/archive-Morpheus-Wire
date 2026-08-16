@@ -49,6 +49,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
+from storyatom import canon
 from storyatom.graph.resolve import NodeIndex, field_ids
 from storyatom.store.db import Edge, Node, Store
 
@@ -60,6 +61,7 @@ __all__ = [
     "DeriveResult",
     "Pointer",
     "applies_fields",
+    "applies_pointers",
     "declared_edges",
     "derived_by",
     "is_derived",
@@ -94,6 +96,17 @@ class Pointer:
     targets: tuple[str, ...]     # the namespaces a value here points into
     reverse: bool = False        # the edge runs target -> declaring node
     note: str = ""               # why the direction or the type is what it is
+    # The two keys inside each item of a list-of-objects field that bound a
+    # closed range over the target's ordinal, rather than enumerating it.
+    #
+    # `applies` lists the events a crowd stands in; `progression` bounds the
+    # stretch of the timeline one phase of a person covers, and the difference is
+    # not cosmetic. A crowd is at forty particular events and the list is the
+    # claim. A phase runs from one event to another and everything between them
+    # is inside it — enumerating that would make the agent subdivide the `chr_`
+    # index it is explicitly forbidden to subdivide, and would put a number on
+    # the claim ("this phase is 31 events long") the reading never made.
+    bounds: tuple[str, str] | None = None
 
 
 # The vocabulary is the one the schema names — participates_in, cites,
@@ -262,11 +275,47 @@ POINTERS: tuple[Pointer, ...] = (
     Pointer("beat_", "movements", "cites", ("mov_",)),
     Pointer("scene_", "disclosure", "cites", ("vw_",)),
     Pointer("page_", "disclosure", "cites", ("vw_",)),
+    # ---- story-space, before the index ------------------------------------
+    # `actors` and `co_present` are both presence and both reversed, on the same
+    # reading `cast_present` gets: the entry declares it, and the sentence is
+    # *Lyra appears in this position*, not the position appears in Lyra.
+    Pointer(
+        "cho_", "actors", "appears_in", _CAST, reverse=True,
+        note="who this position is about; xtr_ and crd_ are in story-space too "
+             "and are the first thing a continuity walk drops",
+    ),
+    Pointer("cho_", "co_present", "appears_in", _CAST, reverse=True),
+    # `cites`, the same type `mov_.from` and `mov_.to` already carry for a
+    # place. The vocabulary is closed and this adds nothing to it: a position
+    # naming the room it is in has reproduced something from that room's wrap,
+    # which is what `cites` reads as downstream — move the room and the position
+    # is stale.
+    Pointer("cho_", "place", "cites", _PLACE),
+    Pointer(
+        "cho_", "from", "cites", _PLACE,
+        note="a traversal runs between two places and names both; the pair is "
+             "what lets chrono index an exit with a destination",
+    ),
+    Pointer("cho_", "to", "cites", _PLACE),
     Pointer("scene_", "lanes", "cites", ("lane_",)),
     Pointer("chr_", "lane", "belongs_to", ("lane_",)),
     Pointer("scene_", "narratives", "cites", ("nar_",)),
     Pointer("arc_", "states_crossed", "cites", ("state_",)),
     Pointer("arc_", "relations_moved", "cites", ("rel_",)),
+    # An arc is laid over the timeline rather than sitting at a point on it. Each
+    # progression bullet bounds itself to the stretch of `chr_` it covers, and
+    # the pair is inclusive — so the relation is a range, and `bounds` is what
+    # says so. `turns[]` beside it stays a citation of the particular events
+    # where something moved; the two answer different questions and both are
+    # true at once. *Where did it turn* is a list of events. *Who was this person
+    # through here* is an interval.
+    Pointer(
+        "arc_", "progression", "applies_over", ("chr_",),
+        bounds=("from_chr", "to_chr"),
+        note="the stretch of the timeline one phase of a person covers; the "
+             "pair is first and last inclusive and everything between them is "
+             "inside the phase, which is why it is a range and not a list",
+    ),
 )
 
 
@@ -285,6 +334,24 @@ def pointers_for(prefix: str) -> tuple[Pointer, ...]:
 APPLIES_OVER = "applies_over"
 
 
+def applies_pointers(prefix: str, *, into: str) -> tuple[Pointer, ...]:
+    """The `applies_over` rows on `prefix` that route it onto `into`, in table order.
+
+    Whole pointers rather than field names, because the two rows this returns for
+    presence and the one it returns for arc are read differently and only the
+    pointer says which: `applies` enumerates the events a body stands in, and
+    `progression` bounds the stretch a phase covers. A caller handed two bare
+    field names would have to know that difference from somewhere else.
+    """
+    return tuple(
+        pointer
+        for pointer in POINTERS
+        if pointer.prefix == prefix
+        and pointer.type == APPLIES_OVER
+        and into in pointer.targets
+    )
+
+
 def applies_fields(prefix: str, *, into: str) -> tuple[str, ...]:
     """The fields on `prefix` that route it onto nodes in `into`, in table order.
 
@@ -300,13 +367,7 @@ def applies_fields(prefix: str, *, into: str) -> tuple[str, ...]:
     Empty for a namespace that declares no such field, which is the answer for
     nearly all of them.
     """
-    return tuple(
-        pointer.field
-        for pointer in POINTERS
-        if pointer.prefix == prefix
-        and pointer.type == APPLIES_OVER
-        and into in pointer.targets
-    )
+    return tuple(pointer.field for pointer in applies_pointers(prefix, into=into))
 
 
 @dataclass(frozen=True)
@@ -391,13 +452,62 @@ def _read(node: Node, pointer: Pointer, index: NodeIndex) -> list[Declared]:
     relation anybody declared.
     """
     out: list[Declared] = []
-    for cid, resolves in field_ids(node, pointer.field, index=index, targets=pointer.targets):
+    reader = (
+        _bounds_ids(node, pointer, index)
+        if pointer.bounds is not None
+        else field_ids(node, pointer.field, index=index, targets=pointer.targets)
+    )
+    for cid, resolves in reader:
         if cid == node.cid:
             continue
         from_cid, to_cid = (cid, node.cid) if pointer.reverse else (node.cid, cid)
         out.append(
             Declared(from_cid, to_cid, pointer.type, node.cid, pointer.field, resolves)
         )
+    return out
+
+
+def _bounds_ids(
+    node: Node, pointer: Pointer, index: NodeIndex
+) -> list[tuple[str, bool]]:
+    """The two endpoints of every range in a bounded field, in the order written.
+
+    Read out of the two declared keys and out of nothing else, which is the whole
+    difference from the ordinary scan. A progression bullet is a paragraph of
+    prose about a person beside a pair of bounds, and prose in this system names
+    ids freely — canon §3 expects it. Scanning the bullet whole would turn every
+    event the writing happens to mention into an `applies_over` edge, which reads
+    as *this phase covers that event* and is a claim the bullet did not make.
+
+    The endpoints, and not the events between them. An arc phase running
+    `chr_0001`..`chr_0031` covers thirty-one events and materialising thirty-one
+    edges would be this layer expanding a range into an enumeration — the store
+    would carry hundreds of rows per arc saying what two already say, and the
+    range would no longer be recoverable from them. Containment is a question
+    asked at read time, by `canon.in_ordinal_span`; see `graph.spine.arcs_over`.
+
+    A bullet missing either bound yields nothing for that bullet. It is a
+    malformed range rather than an open-ended one, and inventing the other end
+    from the neighbouring bullet is the id normalisation v1.5 deleted.
+    """
+    first_key, last_key = pointer.bounds or ()
+    out: list[tuple[str, bool]] = []
+    seen: set[str] = set()
+    value = node.fields.get(pointer.field)
+    for item in value if isinstance(value, list) else ():
+        if not isinstance(item, dict):
+            continue
+        pair = (item.get(first_key), item.get(last_key))
+        if not all(isinstance(end, str) and end for end in pair):
+            continue
+        for cid in pair:
+            namespace = canon.namespace_for(cid)
+            if namespace is None or namespace.prefix not in pointer.targets:
+                continue
+            if cid in seen:
+                continue
+            seen.add(cid)
+            out.append((cid, index.known(cid)))
     return out
 
 
