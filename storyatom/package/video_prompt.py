@@ -195,6 +195,91 @@ def _authored_dialogue(store: Store, frames: list[Node]) -> dict[str, str]:
     return out
 
 
+def _clip_dialogue_entries(clip: Clip, *, extension: bool = False) -> tuple[TimelineEntry, ...]:
+    """Structured dialogue owned by one provider invocation of one clip."""
+    timeline = clip.extension.timeline if extension and clip.extension is not None else clip.timeline
+    return tuple(entry for entry in timeline if entry.kind == "dialogue" or entry.dialogue_id)
+
+
+def _normal_prompt_text(value: Any) -> str:
+    return " ".join(str(value or "").casefold().split())
+
+
+def _dialogue_leak_findings(
+    clips: list[Clip],
+    clip: Clip,
+    prompt: str,
+    *,
+    extension: bool = False,
+) -> list[Finding]:
+    """Reject sibling-clip speech in one clip's provider-facing prompt.
+
+    ``video_prompt_plan`` is allowed to be container-wide. ``video_prompt`` and
+    ``video_extension_prompts`` are not: each provider invocation may contain
+    only the speech owned by that clip invocation's structured timeline. The
+    agent occasionally pasted one scene-wide prose block onto every opener;
+    package compilation then faithfully handed every clip the same dialogue.
+
+    We compare both canonical dialogue ids and exact authored text. Exact text
+    is ignored when this clip owns the same words itself, so repeated short
+    lines such as "No." in separate clips do not create a false sibling leak.
+    """
+    body = _normal_prompt_text(prompt)
+    if not body:
+        return []
+    own_entries = _clip_dialogue_entries(clip, extension=extension)
+    own_ids = {str(entry.dialogue_id or "").strip() for entry in own_entries if entry.dialogue_id}
+    own_text = {_normal_prompt_text(entry.text) for entry in own_entries if str(entry.text or "").strip()}
+    findings: list[Finding] = []
+    seen: set[tuple[str, str]] = set()
+    for sibling in clips:
+        if sibling.clip_id == clip.clip_id:
+            continue
+        sibling_entries = (
+            *_clip_dialogue_entries(sibling, extension=False),
+            *_clip_dialogue_entries(sibling, extension=True),
+        )
+        for entry in sibling_entries:
+            dialogue_id = str(entry.dialogue_id or "").strip()
+            text = _normal_prompt_text(entry.text)
+            leaked_id = bool(dialogue_id and dialogue_id not in own_ids and dialogue_id.casefold() in body)
+            leaked_text = bool(text and text not in own_text and text in body)
+            if not (leaked_id or leaked_text):
+                continue
+            key = (dialogue_id, text)
+            if key in seen:
+                continue
+            seen.add(key)
+            label = dialogue_id or str(entry.text or "").strip()[:80]
+            invocation = "extension prompt" if extension else "primary prompt"
+            findings.append(Finding(
+                "clip_prompt_dialogue_leak",
+                clip.clip_id,
+                f"{invocation} contains dialogue owned by sibling {sibling.clip_id}: {label}",
+            ))
+    return findings
+
+
+def _owned_prompt_findings(clip: Clip, prompt: str, *, extension: bool = False) -> list[Finding]:
+    """Require each invocation prompt to carry its own structured spoken lines."""
+    body = _normal_prompt_text(prompt)
+    findings: list[Finding] = []
+    for entry in _clip_dialogue_entries(clip, extension=extension):
+        text = _normal_prompt_text(entry.text)
+        dialogue_id = str(entry.dialogue_id or "").strip()
+        if text and text in body:
+            continue
+        if dialogue_id and dialogue_id.casefold() in body:
+            continue
+        invocation = "extension prompt" if extension else "primary prompt"
+        findings.append(Finding(
+            "clip_prompt_dialogue_missing",
+            clip.clip_id,
+            f"{invocation} omits timeline-owned dialogue {dialogue_id or str(entry.text or '').strip()[:80]}",
+        ))
+    return findings
+
+
 def _prompt_field_findings(store: Store, clips: list[Clip]) -> list[Finding]:
     findings: list[Finding] = []
     for clip in clips:
@@ -203,8 +288,12 @@ def _prompt_field_findings(store: Store, clips: list[Clip]) -> list[Finding]:
         if opener is None:
             findings.append(Finding("clip_opener_video_missing", clip.clip_id, f"video_{clip.frame_ids[0]} does not exist")); continue
         fields = opener.fields or {}
-        if not isinstance(fields.get(VIDEO_PROMPT_FIELD), str) or not str(fields.get(VIDEO_PROMPT_FIELD)).strip():
+        primary = fields.get(VIDEO_PROMPT_FIELD)
+        if not isinstance(primary, str) or not str(primary).strip():
             findings.append(Finding("primary_prompt_missing", clip.clip_id, "clip opener has no agent-authored video_prompt"))
+        else:
+            findings.extend(_owned_prompt_findings(clip, primary))
+            findings.extend(_dialogue_leak_findings(clips, clip, primary))
         extensions = fields.get(VIDEO_EXTENSION_FIELD)
         if extensions is None: extensions = []
         if not isinstance(extensions, list):
@@ -215,6 +304,10 @@ def _prompt_field_findings(store: Store, clips: list[Clip]) -> list[Finding]:
         elif (clip.extension is None or not clip.extension.required) and extensions:
             findings.append(Finding("unexpected_extension_prompt", clip.clip_id,
                                     "opener carries an extension prompt but the authored plan declares none"))
+        elif clip.extension is not None and clip.extension.required and len(extensions) == 1:
+            extension_prompt = str(extensions[0] or "")
+            findings.extend(_owned_prompt_findings(clip, extension_prompt, extension=True))
+            findings.extend(_dialogue_leak_findings(clips, clip, extension_prompt, extension=True))
         for covered in clip.frame_ids[1:]:
             node = _video_node(store, covered)
             if node is not None and (node.fields or {}).get(VIDEO_PROMPT_FIELD):
