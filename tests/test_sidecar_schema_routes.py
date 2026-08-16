@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from web.routes.schema import SchemaRouteDependencies, create_schema_router
@@ -44,6 +44,8 @@ def _deps(
     refresh_schema=lambda _path: {"applied": False},
     persistence: Any | None = None,
     log_events: list[tuple] | None = None,
+    authorize_video_update_spend=None,
+    spawn_video_update_job=None,
 ) -> SchemaRouteDependencies:
     return SchemaRouteDependencies(
         assert_project=lambda project_id: project_dir if project_id == project_dir.name else project_dir,
@@ -52,6 +54,8 @@ def _deps(
         get_persistence_bundle=lambda _client: persistence,
         get_http_client=lambda: object(),
         log_exception=lambda *args, **kwargs: (log_events or []).append((args, kwargs)),
+        authorize_video_update_spend=authorize_video_update_spend,
+        spawn_video_update_job=spawn_video_update_job,
     )
 
 
@@ -114,3 +118,123 @@ def test_schema_refresh_syncs_graph_manifest_and_snapshot(tmp_path: Path) -> Non
     assert persistence.graph_snapshots.upserts == [
         (project_dir, "schema_refresh_lift")
     ]
+
+
+def test_video_update_authorizes_before_mutation_and_queues_full_regeneration(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    project_dir.mkdir(parents=True)
+    events: list[str] = []
+
+    async def authorize(path: Path) -> None:
+        assert path == project_dir
+        events.append("authorize")
+
+    def refresh(path: Path) -> dict[str, Any]:
+        assert path == project_dir
+        events.append("mutate")
+        return {
+            "applied": True,
+            "kind": "video_plan_update",
+            "rebill": True,
+            "videosInvalidated": 3,
+        }
+
+    async def spawn() -> dict[str, Any]:
+        events.append("spawn")
+        return {"id": "video_generation", "status": "queued", "targetPhase": 6}
+
+    client = _client_for(
+        _deps(
+            project_dir,
+            detect_schema_staleness=lambda _path: {
+                "stale": True,
+                "kind": "video_plan_update",
+                "rebill": True,
+            },
+            refresh_schema=refresh,
+            authorize_video_update_spend=authorize,
+            spawn_video_update_job=spawn,
+        )
+    )
+
+    response = client.post("/api/projects/project-a/schema/refresh")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert events == ["authorize", "mutate", "spawn"]
+    assert payload["spendAuthorized"] is True
+    assert payload["queued"] is True
+    assert payload["rebill"] is True
+    assert payload["job"]["id"] == "video_generation"
+
+
+def test_video_update_spend_refusal_happens_before_any_migration_mutation(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    project_dir.mkdir(parents=True)
+    events: list[str] = []
+
+    async def refuse(_path: Path) -> None:
+        events.append("authorize")
+        raise HTTPException(status_code=409, detail="new video spend not authorized")
+
+    def refresh(_path: Path) -> dict[str, Any]:
+        events.append("MUTATED")
+        return {"applied": True, "kind": "video_plan_update"}
+
+    client = _client_for(
+        _deps(
+            project_dir,
+            detect_schema_staleness=lambda _path: {
+                "stale": True,
+                "kind": "video_plan_update",
+            },
+            refresh_schema=refresh,
+            authorize_video_update_spend=refuse,
+            spawn_video_update_job=lambda: None,
+        )
+    )
+
+    response = client.post("/api/projects/project-a/schema/refresh")
+
+    assert response.status_code == 409
+    assert events == ["authorize"]
+    assert "new video spend not authorized" in response.text
+
+
+def test_in_progress_video_update_can_reauthorize_and_requeue_after_transient_spawn_failure(
+    tmp_path: Path,
+) -> None:
+    project_dir = tmp_path / "project-a"
+    project_dir.mkdir(parents=True)
+    events: list[str] = []
+
+    async def authorize(_path: Path) -> None:
+        events.append("authorize")
+
+    async def spawn() -> dict[str, Any]:
+        events.append("spawn")
+        return {"id": "video_generation", "status": "queued", "targetPhase": 6}
+
+    client = _client_for(
+        _deps(
+            project_dir,
+            detect_schema_staleness=lambda _path: {
+                "stale": False,
+                "inProgress": True,
+                "kind": "video_plan_update",
+            },
+            refresh_schema=lambda _path: {
+                "applied": False,
+                "kind": "video_plan_update",
+                "reason": "already_updated_or_in_progress",
+            },
+            authorize_video_update_spend=authorize,
+            spawn_video_update_job=spawn,
+        )
+    )
+
+    response = client.post("/api/projects/project-a/schema/refresh")
+
+    assert response.status_code == 200
+    assert events == ["authorize", "spawn"]
+    assert response.json()["queued"] is True
