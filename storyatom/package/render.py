@@ -145,11 +145,14 @@ def write_graph(store: Store, out: Path, *, scope: str | None = None) -> Path:
             assembled = assemble(store, run=run)
         except Exception:
             assembled = package_all_media(store)
-        # Wave-9 baseline: scene/page/cut timestamped video_prompt on every video_
+        # Wave 9: render the clips the Video agent authored. A container it has
+        # not planned yields a finding and no prompt — this path never invents a
+        # partition, because a runtime-authored plan stored as production truth
+        # is authored under somebody else's name and nothing downstream can tell.
         try:
-            from storyatom.package.video_prompt import attach_container_video_prompts
+            from storyatom.package.video_prompt import attach_container_clip_prompts
 
-            vp = attach_container_video_prompts(store, run=run, author="package_agent")
+            vp = attach_container_clip_prompts(store, run=run, author="package_agent")
             vp_rel = "graph/video_prompts.json"
             if scope is not None:
                 vp_rel = f"graph/video_prompts.{scope}.json"
@@ -183,6 +186,26 @@ def write_graph(store: Store, out: Path, *, scope: str | None = None) -> Path:
         media_dest = _resolve(out, media_rel)
         media_dest.write_text(
             json.dumps(assembled, ensure_ascii=False, indent=2, sort_keys=False) + "\n",
+            encoding="utf-8",
+        )
+        # The generation packages, and the gaps in one artifact beside them. Two
+        # files would let a reader take the packages for the whole answer: a run
+        # whose frames compiled and whose voices did not renders silent video,
+        # and the only place that is visible is next to what did compile.
+        #
+        # Deliberately outside the wave-9 try above. A container with no authored
+        # clip plan is a reported gap, not a reason to withhold the frame and cast
+        # packages that compiled perfectly well.
+        from storyatom.package.contracts import compile_packages
+
+        packages_rel = "graph/generation_packages.json"
+        if scope is not None:
+            packages_rel = f"graph/generation_packages.{scope}.json"
+        _resolve(out, packages_rel).write_text(
+            json.dumps(
+                compile_packages(store, scope=scope),
+                ensure_ascii=False, indent=2, sort_keys=False,
+            ) + "\n",
             encoding="utf-8",
         )
     except Exception:
