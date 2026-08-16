@@ -109,8 +109,12 @@ _TABLE = (
     # Independent sibling readings. Neither sees the other's output or chr_.
     _spec("thematic_agent","2.7","interpret",("nar_","ke_","cfl_","thm_"),
           (SOURCE,"cast_","loc_","prop_","dlg_")),
+    # xtr_/crd_ are listed here intentionally: this PR moves source-established
+    # non-cast bodies into the pre-Chrono roster. Until that owner migration is
+    # complete they simply resolve empty rather than granting Choreography a
+    # post-Chrono dependency.
     _spec("choreography_agent","2.7","extract",("cho_",),
-          (SOURCE,"cast_","loc_","subloc_","prop_","dlg_")),
+          (SOURCE,"cast_","xtr_","crd_","spc_","loc_","subloc_","prop_","dlg_")),
 
     # Chrono alone owns event grain and consumes both pre-index readings.
     _spec("chrono_agent","3","index",("chr_","lane_"),
@@ -132,8 +136,10 @@ _TABLE = (
 
     _spec("viewer_agent","3.5","interpret",("vw_",),
           ("chr_","nar_","dlg_","dlgx_","lore_"),scope_sensitive=True),
+    # Movement performs an indexed event. Macro continuity has already done its
+    # job by constraining Chrono and must not become a second post-index authority.
     _spec("movement_action_agent","3.5","compose",("mov_",),
-          ("chr_","cho_","arc_","loc_","subloc_","cast_","prop_","rel_","dlg_","dlgx_"),
+          ("chr_","arc_","loc_","subloc_","cast_","xtr_","crd_","prop_","rel_","dlg_","dlgx_"),
           fanout=FANOUT_PER_ENTITY,fanout_over="chr_",scope_sensitive=True),
     _spec("states_agent","3.5","compose",("state_","state_trigger_"),
           ("cast_","age_","cul_","fac_","lane_","chr_","prop_",SOURCE),scope_sensitive=True),
