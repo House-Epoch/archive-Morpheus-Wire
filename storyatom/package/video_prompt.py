@@ -260,26 +260,6 @@ def _dialogue_leak_findings(
     return findings
 
 
-def _owned_prompt_findings(clip: Clip, prompt: str, *, extension: bool = False) -> list[Finding]:
-    """Require each invocation prompt to carry its own structured spoken lines."""
-    body = _normal_prompt_text(prompt)
-    findings: list[Finding] = []
-    for entry in _clip_dialogue_entries(clip, extension=extension):
-        text = _normal_prompt_text(entry.text)
-        dialogue_id = str(entry.dialogue_id or "").strip()
-        if text and text in body:
-            continue
-        if dialogue_id and dialogue_id.casefold() in body:
-            continue
-        invocation = "extension prompt" if extension else "primary prompt"
-        findings.append(Finding(
-            "clip_prompt_dialogue_missing",
-            clip.clip_id,
-            f"{invocation} omits timeline-owned dialogue {dialogue_id or str(entry.text or '').strip()[:80]}",
-        ))
-    return findings
-
-
 def _prompt_field_findings(store: Store, clips: list[Clip]) -> list[Finding]:
     findings: list[Finding] = []
     for clip in clips:
@@ -292,7 +272,6 @@ def _prompt_field_findings(store: Store, clips: list[Clip]) -> list[Finding]:
         if not isinstance(primary, str) or not str(primary).strip():
             findings.append(Finding("primary_prompt_missing", clip.clip_id, "clip opener has no agent-authored video_prompt"))
         else:
-            findings.extend(_owned_prompt_findings(clip, primary))
             findings.extend(_dialogue_leak_findings(clips, clip, primary))
         extensions = fields.get(VIDEO_EXTENSION_FIELD)
         if extensions is None: extensions = []
@@ -305,9 +284,7 @@ def _prompt_field_findings(store: Store, clips: list[Clip]) -> list[Finding]:
             findings.append(Finding("unexpected_extension_prompt", clip.clip_id,
                                     "opener carries an extension prompt but the authored plan declares none"))
         elif clip.extension is not None and clip.extension.required and len(extensions) == 1:
-            extension_prompt = str(extensions[0] or "")
-            findings.extend(_owned_prompt_findings(clip, extension_prompt, extension=True))
-            findings.extend(_dialogue_leak_findings(clips, clip, extension_prompt, extension=True))
+            findings.extend(_dialogue_leak_findings(clips, clip, str(extensions[0] or ""), extension=True))
         for covered in clip.frame_ids[1:]:
             node = _video_node(store, covered)
             if node is not None and (node.fields or {}).get(VIDEO_PROMPT_FIELD):
