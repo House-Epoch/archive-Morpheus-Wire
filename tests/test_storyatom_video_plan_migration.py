@@ -3,8 +3,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
-
 from pipeline.storyatom.production_state import load_production_state, save_production_state
 from pipeline.storyatom.video_plan_migration import (
     VIDEO_PLANNING_CONTRACT,
@@ -135,7 +133,9 @@ def test_full_regeneration_invalidates_all_video_and_export_only(tmp_path: Path)
     assert rewound["phases"]["phase_7"]["status"] == "pending"
 
 
-def test_no_rendered_videos_means_no_migration_banner(monkeypatch, tmp_path: Path) -> None:
+def test_native_unrendered_project_is_stamped_and_never_offered_legacy_update(
+    monkeypatch, tmp_path: Path
+) -> None:
     state = _state()
     state["artifacts"] = {"frame_0001": state["artifacts"]["frame_0001"]}
     save_production_state(tmp_path, state)
@@ -146,5 +146,30 @@ def test_no_rendered_videos_means_no_migration_banner(monkeypatch, tmp_path: Pat
 
     monkeypatch.setattr(migration, "find_sandbox_dir", lambda _root: sandbox)
     monkeypatch.setattr(migration, "project_scope", lambda _root: "short-film")
+    monkeypatch.setattr(migration, "stage_video_complete", lambda _root: False)
 
-    assert video_plan_update_status(tmp_path)["available"] is False
+    status = video_plan_update_status(tmp_path)
+    assert status["available"] is False
+    assert status["currentContract"] == VIDEO_PLANNING_CONTRACT
+    persisted = load_production_state(tmp_path)
+    assert persisted["meta"]["video_planning_contract"] == VIDEO_PLANNING_CONTRACT
+    assert persisted["meta"]["video_planning_contract_reason"] == "native_unrendered_project"
+
+
+def test_preauthored_legacy_wave9_is_not_silently_blessed(monkeypatch, tmp_path: Path) -> None:
+    state = _state()
+    state["artifacts"] = {"frame_0001": state["artifacts"]["frame_0001"]}
+    save_production_state(tmp_path, state)
+    sandbox = tmp_path / "story_atom" / "sa_project"
+    sandbox.mkdir(parents=True)
+
+    import pipeline.storyatom.video_plan_migration as migration
+
+    monkeypatch.setattr(migration, "find_sandbox_dir", lambda _root: sandbox)
+    monkeypatch.setattr(migration, "project_scope", lambda _root: "short-film")
+    monkeypatch.setattr(migration, "stage_video_complete", lambda _root: True)
+
+    status = video_plan_update_status(tmp_path)
+    assert status["available"] is False  # no paid media yet
+    assert status["currentContract"] is None
+    assert load_production_state(tmp_path)["meta"].get("video_planning_contract") is None
