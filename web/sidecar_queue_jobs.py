@@ -78,6 +78,26 @@ def queue_job_is_user_paused(job: dict[str, Any] | None) -> bool:
     )
 
 
+def job_has_user_stop(job: dict[str, Any] | None) -> bool:
+    """True when a user Stop is in flight or finalized, on any status.
+
+    Broader than :func:`queue_job_is_user_paused`: a still-``running`` or
+    ``queued`` row with ``cancel_requested=True`` is also a stop. Worker
+    recovery writers (stuck watchdog, SIGTERM requeue, shutdown drain)
+    must hold that row instead of flipping it back to ``queued``.
+    """
+    if queue_job_is_user_paused(job):
+        return True
+    if not isinstance(job, dict):
+        return False
+    payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+    return bool(
+        job.get("cancel_requested")
+        or payload.get("cancelRequested")
+        or payload.get("cancel_requested")
+    )
+
+
 async def paused_queue_job(
     project_id: str,
     job_key: str,
@@ -109,6 +129,42 @@ async def paused_queue_job(
         )
         return None
     return row if queue_job_is_user_paused(row) else None
+
+
+async def any_paused_queue_job(
+    project_id: str,
+    *,
+    persistence: Any,
+    log_exception: Callable[..., None],
+) -> dict[str, Any] | None:
+    """Any user-paused row on the project, else ``None``.
+
+    Catch-up used to look up only the *next* job key. Stopping video while
+    the ladder named a different operation (or the same operation under a
+    new key) let a worker get spawned and force-resume the project.
+    Fails open to ``None`` on a lookup error, matching
+    :func:`paused_queue_job`.
+    """
+    if persistence is None:
+        return None
+    list_pipeline_jobs = getattr(persistence, "list_pipeline_jobs", None)
+    if list_pipeline_jobs is None:
+        return None
+    try:
+        rows = await list_pipeline_jobs(project_id, include_terminal=True)
+    except Exception as exc:
+        log_exception(
+            "SupabasePersistence",
+            "paused_queue_job_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+        )
+        return None
+    for row in rows or []:
+        if queue_job_is_user_paused(row):
+            return row
+    return None
 
 
 async def active_queue_jobs(

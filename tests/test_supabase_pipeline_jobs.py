@@ -73,6 +73,94 @@ def test_terminal_job_update_writes_explicit_cancel_state():
     assert captured[0]["cancel_requested"] is True
 
 
+def test_queued_job_does_not_implicitly_clear_cancel_requested():
+    """Stuck-watchdog requeues used to stamp cancel_requested=False and
+    force-resume a job the user had just paused."""
+    client, captured = _client_with_captured_upserts()
+
+    asyncio.run(
+        client.update_pipeline_job(
+            project_id="project_1",
+            job_key="video_generation",
+            status="queued",
+            progress=40,
+            message="Recovered stalled job",
+            active_phase=6,
+            target_phase=6,
+        )
+    )
+
+    assert "cancel_requested" not in captured[0]
+
+
+def test_queued_write_over_user_pause_stays_paused():
+    client, captured = _client_with_captured_upserts()
+
+    async def fake_select(*args, **kwargs):
+        return [
+            {
+                "status": "cancel_requested",
+                "cancel_requested": True,
+                "payload": {"cancelRequested": True},
+            }
+        ]
+
+    client.select_rows = fake_select
+
+    asyncio.run(
+        client.update_pipeline_job(
+            project_id="project_1",
+            job_key="video_generation",
+            status="queued",
+            progress=40,
+            message="Recovered stalled job",
+            active_phase=6,
+            target_phase=6,
+            payload={"stuck_requeue_reason": "semantic_progress_heartbeat_stale"},
+        )
+    )
+
+    row = captured[0]
+    assert row["status"] == "error"
+    assert row["cancel_requested"] is True
+    assert row["payload"]["cancelRequested"] is True
+    assert row["completed_at"] is not None
+    assert row.get("attempt_count") != 0 or "attempt_count" not in row
+
+
+def test_explicit_resume_still_clears_cancel_requested():
+    client, captured = _client_with_captured_upserts()
+
+    async def fake_select(*args, **kwargs):
+        return [
+            {
+                "status": "error",
+                "cancel_requested": True,
+                "payload": {"cancelRequested": True},
+            }
+        ]
+
+    client.select_rows = fake_select
+
+    asyncio.run(
+        client.update_pipeline_job(
+            project_id="project_1",
+            job_key="video_generation",
+            status="queued",
+            progress=0,
+            message="Resumed by user",
+            active_phase=6,
+            target_phase=6,
+            cancel_requested=False,
+            payload={"cancelRequested": False},
+        )
+    )
+
+    row = captured[0]
+    assert row["status"] == "queued"
+    assert row["cancel_requested"] is False
+
+
 def test_queued_job_stamps_current_dispatch_revision(monkeypatch):
     client, captured = _client_with_captured_upserts()
     monkeypatch.setenv("MORPHEUSWIRE_BUILD_REVISION", "abcdef1234567890")
