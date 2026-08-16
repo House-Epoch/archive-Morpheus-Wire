@@ -36,7 +36,20 @@ def create_schema_router(deps: SchemaRouteDependencies) -> APIRouter:
 
         persistence = deps.get_persistence_bundle(deps.get_http_client())
         if persistence is not None:
-            for rel in ("graph/narrative_graph.json", "project_manifest.json"):
+            # Legacy schema refreshes named two fixed files. Project migrations
+            # can now return the exact durable files they changed (Story Atom
+            # store/package + production/gate state). Persist those as one
+            # logical update so a web-pod restart cannot resurrect the old plan.
+            rels = ["graph/narrative_graph.json", "project_manifest.json"]
+            declared = result.get("persistPaths")
+            if isinstance(declared, list):
+                rels.extend(str(item) for item in declared if str(item).strip())
+            seen: set[str] = set()
+            for rel in rels:
+                rel = Path(str(rel)).as_posix().lstrip("./")
+                if not rel or rel in seen:
+                    continue
+                seen.add(rel)
                 target = (project_dir / rel).resolve()
                 if not target.exists():
                     continue
@@ -62,7 +75,11 @@ def create_schema_router(deps: SchemaRouteDependencies) -> APIRouter:
             try:
                 await persistence.graph_snapshots.upsert_graph_snapshot(
                     project_dir,
-                    reason="schema_refresh_lift",
+                    reason=(
+                        "video_plan_contract_upgrade"
+                        if result.get("kind") == "video_plan_update"
+                        else "schema_refresh_lift"
+                    ),
                 )
             except Exception as exc:  # noqa: BLE001 - best-effort snapshot refresh
                 deps.log_exception(
