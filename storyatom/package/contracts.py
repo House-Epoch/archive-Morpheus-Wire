@@ -1,8 +1,9 @@
 """Deterministic generation-package primitives.
 
-The graph is authored truth. These helpers only serialize already-authored
-fields into provider handoff packages. Missing dependencies are reported as
-``Gap`` objects; nothing here invents or repairs creative truth.
+The graph is authored truth. These helpers gather, dereference, validate and
+serialize facts that another layer already authored. They never choose story,
+performance, composition, presence, state, clip timing, page layout, or provider
+creative behavior. Missing dependencies become :class:`Gap` records.
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ __all__ = [
     "compile_packages",
     "frame_package",
     "frame_prompt",
+    "picture_reference_bindings",
 ]
 
 TILINGS: dict[str, int] = {
@@ -84,6 +86,73 @@ def _ids(value: Any, *prefixes: str) -> list[str]:
 
     walk(value)
     return found
+
+
+def _append_unique(rows: list[dict[str, str]], row: dict[str, str]) -> None:
+    if row not in rows:
+        rows.append(row)
+
+
+def picture_reference_bindings(picture: dict[str, Any]) -> dict[str, Any]:
+    """Reference combinations the picture already manifests.
+
+    This intentionally reads only final picture fields. It never walks raw
+    ``applies[]`` to add people/crowds a Frame or Panel chose not to show.
+    """
+    cast: list[dict[str, str]] = []
+    props: list[dict[str, str]] = []
+    presence = _ids(picture.get("presence"), "xtr_", "crd_")
+    places = _ids(
+        [picture.get("location"), picture.get("sublocation")],
+        "loc_", "subloc_",
+    )
+
+    ages = picture.get("cast_ages") if isinstance(picture.get("cast_ages"), dict) else {}
+    states = picture.get("cast_states") if isinstance(picture.get("cast_states"), dict) else {}
+    subjects = _ids(
+        [picture.get("subjects"), picture.get("cast_age_state")],
+        "cast_", "age_", "state_", "xtr_", "crd_",
+    )
+    for cast_id in [cid for cid in subjects if cid.startswith("cast_")]:
+        age_id = str(ages.get(cast_id) or "")
+        state_id = str(states.get(cast_id) or "")
+        # Panel records often encode the whole binding in one authored phrase.
+        if not age_id or not state_id:
+            for value in _as_list(picture.get("cast_age_state")):
+                ids = _ids(value, "cast_", "age_", "state_")
+                if cast_id not in ids:
+                    continue
+                age_id = age_id or next((cid for cid in ids if cid.startswith("age_")), "")
+                state_id = state_id or next((cid for cid in ids if cid.startswith("state_")), "")
+                break
+        _append_unique(cast, {
+            "cast_id": cast_id,
+            "age_id": age_id,
+            "state_id": state_id,
+        })
+    for cid in subjects:
+        if (cid.startswith("xtr_") or cid.startswith("crd_")) and cid not in presence:
+            presence.append(cid)
+
+    modes = picture.get("prop_modes") if isinstance(picture.get("prop_modes"), dict) else {}
+    prop_ids = _ids([picture.get("props"), picture.get("prop_state")], "prop_", "mode_")
+    for prop_id in [cid for cid in prop_ids if cid.startswith("prop_")]:
+        mode_id = str(modes.get(prop_id) or "")
+        if not mode_id:
+            for value in _as_list(picture.get("prop_state")):
+                ids = _ids(value, "prop_", "mode_")
+                if prop_id in ids:
+                    mode_id = next((cid for cid in ids if cid.startswith("mode_")), "")
+                    break
+        _append_unique(props, {"prop_id": prop_id, "mode_id": mode_id})
+
+    return {
+        "cast": cast,
+        "presence": presence,
+        "props": props,
+        "places": places,
+        "carried": list(_as_list(picture.get("carried"))),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -152,6 +221,7 @@ def frame_package(frames: list[dict[str, Any]]) -> PackageResult:
             "movement": list(_as_list(frame.get("movements"))),
             "motion_phase": frame.get("motion_phase", ""),
             "palette_roles": list(_as_list(frame.get("palette_roles"))),
+            "reference_bindings": picture_reference_bindings(frame),
             "prompt": prompt,
         })
     return out
@@ -242,25 +312,23 @@ def clip_package(
     dialogue: dict[str, str] | None = None,
     voices: dict[str, dict[str, str]] | None = None,
     audio_fx: list[str] | None = None,
-) -> PackageResult:
++) -> PackageResult:
+    """Compile one authored clip, failing closed when provider inputs are absent."""
     out = PackageResult()
     dialogue = dialogue or {}
     voices = voices or {}
     clip_id = str(clip.get("clip_id") or "")
     frames = [str(x) for x in _as_list(clip.get("frame_ids") or clip.get("frames_consumed")) if isinstance(x, str)]
+    blocking = False
     if not frames:
         out.gaps.append(Gap("clip_consumes_no_frame", clip_id, "authored clip consumes no frame"))
+        blocking = True
 
     prompt_ids = _ids([authored_prompt, extension_prompt], "dlg_", "dlgx_")
     for cid in prompt_ids:
         if not dialogue.get(cid):
             out.gaps.append(Gap("dialogue_text_missing", clip_id, f"{cid} appears in the authored prompt and resolves to no exact canonical text"))
-
-    def rehydrate(text: str) -> str:
-        for cid in prompt_ids:
-            if dialogue.get(cid):
-                text = text.replace(cid, dialogue[cid])
-        return text
+            blocking = True
 
     speakers = [str(x) for x in _as_list(clip.get("speakers")) if isinstance(x, str)]
     voice_lines: list[str] = []
@@ -273,9 +341,16 @@ def clip_package(
                 clip_id,
                 f"{speaker} has no complete canonical voice: missing {', '.join(missing)}",
             ))
-        rendered = [f"{key} {card[key]}" for key in VOICE_FIELDS if card.get(key)]
-        if rendered:
-            voice_lines.append(f"{speaker}: " + "; ".join(rendered))
+            blocking = True
+            continue
+        voice_lines.append(
+            f"{speaker}: " + "; ".join(f"{key} {card[key]}" for key in VOICE_FIELDS)
+        )
+
+    def rehydrate(text: str) -> str:
+        for cid in prompt_ids:
+            text = text.replace(cid, dialogue[cid])
+        return text
 
     def assemble(body: str) -> str:
         parts = [rehydrate(body).rstrip()]
@@ -285,7 +360,7 @@ def clip_package(
             parts.extend(["", "Audio FX", *[str(x) for x in audio_fx]])
         return "\n".join(parts).strip() + "\n"
 
-    out.packages.append({
+    package = {
         "package_kind": "clip",
         "sequence": sequence,
         "clip_id": clip_id,
@@ -300,19 +375,22 @@ def clip_package(
         "active_arc": list(_as_list(clip.get("active_arc") or clip.get("arc_ids"))),
         "manifested_presence": list(_as_list(clip.get("manifested_presence"))),
         "movement_ids": list(_as_list(clip.get("movement_ids") or clip.get("movements"))),
-        "prompt": assemble(authored_prompt),
-        "extension_prompt": assemble(extension_prompt) if extension_prompt else None,
-    })
+        "reference_bindings": dict(clip.get("reference_bindings") or {}),
+        "provider_ready": not blocking,
+        # Keep the authored direction sheet available for diagnosis without
+        # masquerading as a provider-ready prompt when dereferences are missing.
+        "authored_prompt": authored_prompt,
+        "authored_extension_prompt": extension_prompt or None,
+        "prompt": None if blocking else assemble(authored_prompt),
+        "extension_prompt": None if blocking or not extension_prompt else assemble(extension_prompt),
+    }
+    out.packages.append(package)
     return out
 
 
 # ---------------------------------------------------------------------------
 # Comic page
 # ---------------------------------------------------------------------------
-
-def _entity_ids(values: Any) -> list[str]:
-    return _ids(values, "cast_", "age_", "state_", "xtr_", "crd_", "prop_", "mode_", "loc_", "subloc_")
-
 
 def comic_page_package(page: dict[str, Any], panels: list[dict[str, Any]]) -> PackageResult:
     out = PackageResult()
@@ -331,21 +409,35 @@ def comic_page_package(page: dict[str, Any], panels: list[dict[str, Any]]) -> Pa
 
     ordered = sorted(panels, key=lambda row: (int(row.get("delivery_order") or 0), str(row.get("cid", ""))))
     entities = {"cast": [], "presence": [], "props": [], "places": []}
+    bindings = {"cast": [], "presence": [], "props": [], "places": [], "carried": []}
     lettering: list[dict[str, Any]] = []
     sfx: list[Any] = []
     for panel in ordered:
-        for cid in _ids(panel.get("cast_age_state"), "cast_", "age_", "state_"):
-            if cid not in entities["cast"]:
-                entities["cast"].append(cid)
-        for cid in _ids(panel.get("presence"), "xtr_", "crd_"):
+        panel_bindings = picture_reference_bindings(panel)
+        for row in panel_bindings["cast"]:
+            _append_unique(bindings["cast"], row)
+            for cid in (row["cast_id"], row["age_id"], row["state_id"]):
+                if cid and cid not in entities["cast"]:
+                    entities["cast"].append(cid)
+        for cid in panel_bindings["presence"]:
+            if cid not in bindings["presence"]:
+                bindings["presence"].append(cid)
             if cid not in entities["presence"]:
                 entities["presence"].append(cid)
-        for cid in _ids(panel.get("prop_state"), "prop_", "mode_"):
-            if cid not in entities["props"]:
-                entities["props"].append(cid)
-        for cid in _ids(panel.get("location"), "loc_", "subloc_"):
+        for row in panel_bindings["props"]:
+            _append_unique(bindings["props"], row)
+            for cid in (row["prop_id"], row["mode_id"]):
+                if cid and cid not in entities["props"]:
+                    entities["props"].append(cid)
+        for cid in panel_bindings["places"]:
+            if cid not in bindings["places"]:
+                bindings["places"].append(cid)
             if cid not in entities["places"]:
                 entities["places"].append(cid)
+        for value in panel_bindings["carried"]:
+            if value not in bindings["carried"]:
+                bindings["carried"].append(value)
+
         for line in _as_list(panel.get("dialogue")):
             if isinstance(line, str):
                 lettering.append({"panel_id": panel.get("cid", ""), "dialogue_id": line, "lettering": "balloon"})
@@ -365,7 +457,10 @@ def comic_page_package(page: dict[str, Any], panels: list[dict[str, Any]]) -> Pa
         "tiling": tiling,
         "spread": bool(page.get("spread")),
         "panel_ids": [panel.get("cid", "") for panel in ordered],
+        # Compatibility lists survive, but structured bindings are authoritative
+        # for provider asset resolution.
         "entities": entities,
+        "reference_bindings": bindings,
         "lettering": lettering,
         "sfx_lettering": sfx,
     })
@@ -390,5 +485,4 @@ def comic_pictures(
 def compile_packages(store: Any, *, scope: str | None = None) -> dict[str, Any]:
     """Compile all confirmed package families from graph truth."""
     from storyatom.package.compiler import compile_packages as _compile
-
     return _compile(store, scope=scope)
