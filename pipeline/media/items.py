@@ -231,7 +231,92 @@ def paid_stages_for_job(project_dir: Any, job_name: str) -> tuple[str, ...]:
     return tuple(stages)
 
 
-def job_ceiling_usd(sa: StoryAtomGraph, project_dir: Any, job_name: str) -> float | None:
+def paid_stage_scopes_for_job(
+    project_dir: Any,
+    job_name: str,
+    *,
+    only: Sequence[str] | None = None,
+) -> tuple[tuple[str, tuple[str, ...] | None], ...]:
+    """Paid stages plus exact recovery scopes for one job attempt.
+
+    A media retry can have missing reference prerequisites even though its queue
+    key is ``frame_generation``. Package bindings are the execution truth: add a
+    narrowly scoped references plan before the job's own stage, then retain the
+    caller's failed-item scope for the primary media plan.
+    """
+    stages = list(paid_stages_for_job(project_dir, job_name))
+    scopes: list[tuple[str, tuple[str, ...] | None]] = []
+    package_kinds = {
+        "frames": {"frame"},
+        "pages": {"comic_page"},
+        "clips": {"clip"},
+    }
+    missing_references: list[str] = []
+    missing_frames: list[str] = []
+    try:
+        from pipeline.storyatom.packages import packages_available
+        from pipeline.storyatom.packages.planner import (
+            package_missing_frame_ids,
+            package_missing_reference_ids,
+        )
+
+        if packages_available(project_dir):
+            for stage in stages:
+                kinds = package_kinds.get(stage)
+                if not kinds:
+                    continue
+                for target in package_missing_reference_ids(
+                    project_dir,
+                    kinds=kinds,
+                    only=only,
+                ):
+                    if target not in missing_references:
+                        missing_references.append(target)
+                if stage == "clips":
+                    for target in package_missing_frame_ids(
+                        project_dir,
+                        kinds=kinds,
+                        only=only,
+                    ):
+                        if target not in missing_frames:
+                            missing_frames.append(target)
+            if missing_frames:
+                for target in package_missing_reference_ids(
+                    project_dir,
+                    kinds={"frame"},
+                    only=missing_frames,
+                ):
+                    if target not in missing_references:
+                        missing_references.append(target)
+    except Exception:
+        # Package discovery is an optimization over the established job-stage
+        # mapping. Pricing still fails closed later if the primary plan cannot
+        # be built.
+        LOGGER.warning(
+            "paid_stage_dependency_scope_failed job=%s",
+            job_name,
+            exc_info=True,
+        )
+        missing_references = []
+        missing_frames = []
+    if missing_references:
+        scopes.append(("references", tuple(missing_references)))
+    if missing_frames and "frames" not in stages:
+        scopes.append(("frames", tuple(missing_frames)))
+    primary_scope = None if only is None else tuple(
+        dict.fromkeys(str(item).strip() for item in only if str(item).strip())
+    )
+    scopes.extend((stage, primary_scope) for stage in stages)
+    return tuple(scopes)
+
+
+def job_ceiling_usd(
+    sa: StoryAtomGraph,
+    project_dir: Any,
+    job_name: str,
+    *,
+    only: Sequence[str] | None = None,
+) -> float | None:
     """Worst-case spend for one job, priced off Story Atom.
 
     ``None`` means "cannot price from Story Atom" — the caller should fall back
@@ -239,25 +324,30 @@ def job_ceiling_usd(sa: StoryAtomGraph, project_dir: Any, job_name: str) -> floa
     this scope contributes 0 and does not make the whole job unpriceable; that
     distinction is what let a comic be refused for having no frames to draw.
     """
-    from pipeline.ensemble.spend import finalize_spend_plan
+    from pipeline.ensemble.spend import SpendAuthorizationError, build_spend_plan
 
-    stages = paid_stages_for_job(project_dir, job_name)
-    if not stages:
+    stage_scopes = paid_stage_scopes_for_job(project_dir, job_name, only=only)
+    if not stage_scopes:
         return 0.0
     total = 0.0
     priced_any = False
     known_complete = False
-    for stage in stages:
-        items = expected_items(sa, stage)
-        if not items:
-            known_complete = known_complete or (stage == "pages" and bool(sa.pages()))
-            continue
-        plan = finalize_spend_plan(
-            project_id=getattr(project_dir, "name", str(project_dir)),
-            stage=stage,
-            authoring_hash=sa.authoring_hash(stage),
-            items=items,
-        )
+    for stage, only in stage_scopes:
+        try:
+            plan = build_spend_plan(
+                None,
+                stage,
+                project_dir=project_dir,
+                only=only,
+            )
+        except SpendAuthorizationError:
+            items = expected_items(sa, stage, only=only)
+            known_complete = known_complete or (
+                stage == "pages" and bool(sa.pages())
+            )
+            if known_complete:
+                continue
+            return None
         total += float(plan.estimated_max_usd or 0.0)
         priced_any = True
     if priced_any:
@@ -265,4 +355,9 @@ def job_ceiling_usd(sa: StoryAtomGraph, project_dir: Any, job_name: str) -> floa
     return 0.0 if known_complete else None
 
 
-__all__ = ["expected_items", "job_ceiling_usd", "paid_stages_for_job"]
+__all__ = [
+    "expected_items",
+    "job_ceiling_usd",
+    "paid_stage_scopes_for_job",
+    "paid_stages_for_job",
+]

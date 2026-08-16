@@ -155,7 +155,7 @@ def _run_script_gate(tmp_path: Path, scope: str, monkeypatch) -> list[str]:
     project_dir = _project(tmp_path, scope)
     charged: list[str] = []
 
-    async def _record(_project_dir, stage, *, gate_name):
+    async def _record(_project_dir, stage, *, gate_name, only=None):
         charged.append(stage)
 
     async def _noop_async(*_args, **_kwargs):
@@ -269,7 +269,13 @@ def test_empty_v5_comic_prices_story_atom_references_and_spawns_reference_build(
     authorized: list[str] = []
     spawned: list[str] = []
 
-    async def _authorize(actual_dir: Path, stage: str, *, gate_name: str) -> None:
+    async def _authorize(
+        actual_dir: Path,
+        stage: str,
+        *,
+        gate_name: str,
+        only=None,
+    ) -> None:
         assert actual_dir == project_dir
         assert gate_name == "entity"
         plan = build_spend_plan(empty_v5, stage, project_dir=actual_dir)

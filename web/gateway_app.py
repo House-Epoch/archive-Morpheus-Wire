@@ -2550,6 +2550,13 @@ def _gateway_bridge_job_dependencies() -> _gateway_bridge_jobs.GatewayBridgeJobD
     )
 
 
+async def _gateway_project_workers_payload(project_id: str) -> list[dict[str, Any]]:
+    """Read queue rows on the gateway's owned Supabase HTTP client."""
+    from web.workspace_workers import workspace_queue_workers
+
+    return await workspace_queue_workers(project_id, http_client=get_http_client())
+
+
 def _gateway_bridge_cover_dependencies() -> _gateway_bridge_covers.GatewayBridgeCoverDependencies:
     return _gateway_bridge_covers.GatewayBridgeCoverDependencies(
         require_authenticated_user=require_authenticated_user,
@@ -2602,6 +2609,7 @@ def _gateway_bridge_project_dependencies() -> _gateway_bridge_projects.GatewayBr
         normalize_email=normalize_email,
         super_admin_emails=SUPER_ADMIN_EMAILS,
         gateway_log=gateway_log,
+        project_workers_payload=_gateway_project_workers_payload,
     )
 
 

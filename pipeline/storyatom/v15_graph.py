@@ -49,7 +49,11 @@ def find_sandbox_dir(project_dir: Path | str) -> Path | None:
     eventually disagree about whether a project has a story.
     """
     root = Path(project_dir) / "story_atom"
-    if not root.is_dir():
+    try:
+        root_is_dir = root.is_dir()
+    except OSError:
+        return None
+    if not root_is_dir:
         return None
 
     def _stamp(child: Path) -> float:
@@ -57,17 +61,49 @@ def find_sandbox_dir(project_dir: Path | str) -> Path | None:
         newest = 0.0
         for name in ("project_graph.json", "generation_packages.json"):
             path = graph / name
-            if path.is_file():
-                newest = max(newest, path.stat().st_mtime)
-        if graph.is_dir():
-            for path in graph.glob("generation_packages*.json"):
-                newest = max(newest, path.stat().st_mtime)
+            try:
+                if path.is_file():
+                    newest = max(newest, path.stat().st_mtime)
+            except OSError:
+                # Supabase hydration replaces graph files atomically. A path
+                # can disappear between ``is_file`` and ``stat``; discovery is
+                # a best-effort read and must not collapse the whole workspace.
+                continue
+        try:
+            graph_is_dir = graph.is_dir()
+        except OSError:
+            graph_is_dir = False
+        if graph_is_dir:
+            try:
+                package_paths = list(graph.glob("generation_packages*.json"))
+            except OSError:
+                package_paths = []
+            for path in package_paths:
+                try:
+                    newest = max(newest, path.stat().st_mtime)
+                except OSError:
+                    continue
         return newest
 
-    candidates = [child for child in root.iterdir() if child.is_dir() and _stamp(child) > 0]
+    try:
+        children = list(root.iterdir())
+    except OSError:
+        return None
+    candidates: list[tuple[float, Path]] = []
+    for child in children:
+        try:
+            if not child.is_dir():
+                continue
+        except OSError:
+            continue
+        stamp = _stamp(child)
+        if stamp > 0:
+            candidates.append((stamp, child))
     if not candidates:
         return None
-    return max(candidates, key=_stamp)
+    # Reuse the stamp captured above. Re-scanning the winning directory opens
+    # another hydration race and doubles filesystem work on every read model.
+    return max(candidates, key=lambda candidate: candidate[0])[1]
 
 
 def story_counts(project_dir: Path | str) -> dict[str, int]:

@@ -60,6 +60,29 @@ def test_worker_routes_v021_operation_through_ensemble_bridge(tmp_path: Path) ->
     assert command[command.index("--operation") + 1] == "script_generation"
 
 
+def test_worker_forwards_retry_targets_only_for_paid_media_operations(tmp_path: Path) -> None:
+    media = worker._build_pipeline_command(
+        "project-test",
+        5,
+        project_dir=tmp_path,
+        operation="frame_generation",
+        only=["frame-a", "frame-b", "frame-a"],
+    )
+    authoring = worker._build_pipeline_command(
+        "project-test",
+        5,
+        project_dir=tmp_path,
+        operation="script_generation",
+        only=["scene-a"],
+    )
+
+    assert [media[index + 1] for index, value in enumerate(media) if value == "--only"] == [
+        "frame-a",
+        "frame-b",
+    ]
+    assert "--only" not in authoring
+
+
 def test_worker_accepts_v31_project_migration_alias(tmp_path: Path) -> None:
     project = tmp_path / "project"
     source_dir = project / "source_files"

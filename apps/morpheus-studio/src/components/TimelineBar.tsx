@@ -431,15 +431,6 @@ export function TimelineBar() {
       };
     });
   }, [beatFrameSets, timelineFrames]);
-  const primaryTimelineFrames = useMemo(() => {
-    if (resolvedBeatFrameSets.length === 0) return timelineFrames;
-    const primaryIds = new Set(
-      resolvedBeatFrameSets
-        .map((beatSet) => beatSet.selectedFrameId || beatSet.frames[0]?.id)
-        .filter((frameId): frameId is string => Boolean(frameId)),
-    );
-    return timelineFrames.filter((frame) => primaryIds.has(frame.id));
-  }, [resolvedBeatFrameSets, timelineFrames]);
   const readyBeatCount = resolvedBeatFrameSets.filter((beatSet) => beatSet.ready).length;
   // When collapsed, the timeline shrinks to a header-only bar so the outline,
   // script, and agent panes can grow. The chevron button is the single toggle
@@ -2373,10 +2364,11 @@ export function TimelineBar() {
                     ? videoClipSegments.map((segment) => renderVideoClipSegment(segment))
                     : <div className="timeline-empty-slot">No generated clips yet</div>
                 )
-              : primaryTimelineFrames.map((frame) => renderFrame(
-                frame,
-                timelineFrames.findIndex((item) => item.id === frame.id),
-              ))}
+              // The image/prompt rail is the authored frame timeline, not the
+              // one-hero-per-beat video curation. Filtering this list through
+              // selectedFrameId hid 40 of 56 authored frames on the live test
+              // project even though the workspace payload contained all 56.
+              : timelineFrames.map((frame, index) => renderFrame(frame, index))}
             {timelineToolMode === 'gap' && gapSnap ? (
               <div
                 className="timeline-gap-snap-line"

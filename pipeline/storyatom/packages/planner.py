@@ -68,6 +68,7 @@ def plan_packages(
     registry: PackageRegistry,
     *,
     kinds: Iterable[str] | None = None,
+    only: Iterable[str] | None = None,
     state: dict[str, Any] | None = None,
     gate_required: bool = False,
     force: bool = False,
@@ -78,6 +79,26 @@ def plan_packages(
     records = list(registry.iter_records())
     if wanted is not None:
         records = [record for record in records if record.kind in wanted]
+    scoped = None if only is None else {str(item).strip() for item in only if str(item).strip()}
+    if scoped is not None:
+        records = [
+            record
+            for record in records
+            if scoped.intersection(
+                str(value).strip()
+                for value in (
+                    record.identity,
+                    record.package.get("package_id"),
+                    record.package.get("frame_id"),
+                    record.package.get("page_id"),
+                    record.package.get("clip_id"),
+                    record.package.get("cast_id"),
+                    record.package.get("target_age_id"),
+                    record.package.get("target_state_id"),
+                )
+                if str(value or "").strip()
+            )
+        ]
     if any(record.kind.startswith("cast") for record in records):
         records = _cast_order(records)
 
@@ -142,6 +163,75 @@ def plan_packages(
     return planned
 
 
+def _package_missing_binding_ids(
+    project_dir: Path | str,
+    *,
+    kinds: Iterable[str],
+    roles: set[str],
+    only: Iterable[str] | None = None,
+) -> tuple[str, ...]:
+    registry = PackageRegistry.load(project_dir)
+    planned = plan_packages(project_dir, registry, kinds=kinds, only=only)
+    missing_ids: list[str] = []
+    for item in planned:
+        if item.readiness == COMPLETE:
+            continue
+        for missing in item.bindings.missing:
+            role = str(missing.get("role") or "").strip()
+            if role not in roles:
+                continue
+            keys = missing.get("keys") if isinstance(missing.get("keys"), dict) else {}
+            # Cast variants are independent reference units. Props render as a
+            # single all-states grid, so prop_id precedes mode_id.
+            key_order = {
+                "cast": ("state_id", "age_id", "cast_id"),
+                "prop": ("prop_id", "mode_id"),
+                "place": ("cid",),
+                "frame": ("frame_id",),
+            }.get(role, ())
+            target = next(
+                (
+                    str(keys.get(key) or "").strip()
+                    for key in key_order
+                    if str(keys.get(key) or "").strip()
+                ),
+                "",
+            )
+            if target and target not in missing_ids:
+                missing_ids.append(target)
+    return tuple(missing_ids)
+
+
+def package_missing_reference_ids(
+    project_dir: Path | str,
+    *,
+    kinds: Iterable[str],
+    only: Iterable[str] | None = None,
+) -> tuple[str, ...]:
+    """Exact missing cast/prop/place units blocking incomplete packages."""
+    return _package_missing_binding_ids(
+        project_dir,
+        kinds=kinds,
+        roles={"cast", "prop", "place"},
+        only=only,
+    )
+
+
+def package_missing_frame_ids(
+    project_dir: Path | str,
+    *,
+    kinds: Iterable[str],
+    only: Iterable[str] | None = None,
+) -> tuple[str, ...]:
+    """Exact missing frame media blocking incomplete clip packages."""
+    return _package_missing_binding_ids(
+        project_dir,
+        kinds=kinds,
+        roles={"frame"},
+        only=only,
+    )
+
+
 def _readiness(
     record: PackageRecord,
     bindings: ResolvedBindings,
@@ -150,6 +240,20 @@ def _readiness(
     gate_required: bool,
     force: bool,
 ) -> tuple[str, str]:
+    status = str(existing.get("status") or "").strip().lower()
+    prior_pkg = str(existing.get("input_package_hash") or "")
+    prior_ref = str(existing.get("reference_binding_hash") or "")
+    artifact = str(
+        existing.get("image_artifact_id") or existing.get("video_artifact_id") or ""
+    )
+    # Projects rendered before the package cutover have durable artifacts but
+    # no package/reference fingerprints.  Treating those records as blocked or
+    # stale re-prices and re-renders every already-finished item on the first
+    # retry after deploy.  This mirrors StoryAtomGraph.unit_is_current(): when
+    # the historical artifact is complete but predates fingerprints, preserve
+    # it rather than silently spending the operator's money again.
+    if artifact and status in {COMPLETE, "succeeded", "success"} and not prior_pkg and not prior_ref:
+        return COMPLETE, "complete artifact predates package fingerprints"
     if not record.provider_ready:
         return WAITING_FOR_STORY_ATOM, "package is not provider_ready"
     if record.parent_package_id and not any(
@@ -162,14 +266,8 @@ def _readiness(
             f"{row.get('role')}:{row.get('keys')}" for row in bindings.missing
         )
         return WAITING_FOR_REFERENCE, f"unresolved bindings: {missing}"
-    status = str(existing.get("status") or "").strip().lower()
     if status in _ACTIVE_STATUSES and not force:
         return status, "already in flight"
-    prior_pkg = str(existing.get("input_package_hash") or "")
-    prior_ref = str(existing.get("reference_binding_hash") or "")
-    artifact = str(
-        existing.get("image_artifact_id") or existing.get("video_artifact_id") or ""
-    )
     current = (
         bool(artifact)
         and status in {COMPLETE, "succeeded", "success"}

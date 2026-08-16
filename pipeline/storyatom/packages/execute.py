@@ -13,6 +13,7 @@ already-authored fields directly from the canonical Story Atom graph through
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -51,7 +52,9 @@ _CAST_KINDS = frozenset({"cast_base", "cast_variant"})
 class ExecutionReport:
     rendered: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
+    completed: list[str] = field(default_factory=list)
     blocked: list[str] = field(default_factory=list)
+    blocked_ids: list[str] = field(default_factory=list)
     failed: list[str] = field(default_factory=list)
     planned: list[PlannedItem] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
@@ -265,6 +268,7 @@ async def execute_packages(
     *,
     generate: GenerateFn,
     kinds: list[str] | None = None,
+    only: Sequence[str] | None = None,
     scope: str | None = None,
     force: bool = False,
     gate_required: bool = False,
@@ -278,6 +282,7 @@ async def execute_packages(
             root,
             registry,
             kinds=kinds,
+            only=only,
             state=state,
             gate_required=gate_required,
             force=force,
@@ -286,11 +291,13 @@ async def execute_packages(
     for item in report.planned:
         if item.readiness == COMPLETE and not force:
             report.skipped.append(item.identity)
+            report.completed.append(item.identity)
             continue
         if item.readiness != READY_FOR_GENERATION and not (
             force and item.provider_ready and item.bindings.complete
         ):
             report.blocked.append(item.why())
+            report.blocked_ids.append(item.identity)
             continue
         try:
             artifact = await execute_planned_item(
@@ -302,6 +309,7 @@ async def execute_packages(
                 style_prefix=prefix,
             )
             report.rendered.append(artifact)
+            report.completed.append(item.identity)
         except Exception as exc:  # noqa: BLE001 - one item must not kill the family
             LOGGER.exception("package_execution_failed id=%s", item.identity)
             _stamp(state, item, status="failed", extra={"error": f"{type(exc).__name__}: {exc}"})
@@ -319,6 +327,7 @@ async def execute_packages(
             graph_report = await execute_graph_reference_operations(
                 root,
                 generate=generate,
+                only=only,
                 force=force,
             )
             report.rendered.extend(graph_report.rendered)

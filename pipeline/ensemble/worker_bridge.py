@@ -91,6 +91,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     # Opt-in: scope media renders to graph-v5 DirtyRecords instead of the
     # full operation (full renders remain the default everywhere).
     parser.add_argument("--dirty-only", action="store_true")
+    parser.add_argument(
+        "--only",
+        action="append",
+        default=[],
+        help="Restrict paid media children to these durable item ids",
+    )
     return parser.parse_args(argv)
 
 
@@ -158,6 +164,10 @@ def _render_command(args: argparse.Namespace, render: str) -> list[str]:
         force_phase6 = str(os.getenv("MORPHEUSWIRE_FORCE_PHASE6_REGEN") or "").strip().lower()
         if render in {"clips", "pages"} and force_phase6 in {"1", "true", "yes", "on"}:
             command.append("--force")
+        for target in dict.fromkeys(
+            str(item).strip() for item in args.only if str(item).strip()
+        ):
+            command.extend(["--only", target])
         return command
     raise ValueError(f"unsupported native media operation: {render}")
 

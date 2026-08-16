@@ -19,6 +19,7 @@ def _args(
     compat_export: bool = False,
     comic_pages: bool = False,
     project_dir: Path | None = None,
+    only: tuple[str, ...] = (),
 ):
     argv = [
         "--project-dir",
@@ -34,6 +35,8 @@ def _args(
         argv.append("--compat-through-export")
     if comic_pages:
         argv.append("--comic-pages")
+    for target in only:
+        argv.extend(["--only", target])
     return parse_args(argv)
 
 
@@ -108,6 +111,19 @@ def test_frame_operation_runs_mechanical_phase_four_then_native_render() -> None
     assert _flag_value(plan[0][1], "--stage") == "4"
     assert "--package-wiki" not in plan[0][1]
     assert _flag_value(plan[1][1], "--render") == "frames"
+
+
+def test_media_retry_scope_reaches_the_native_media_child_only() -> None:
+    plan = build_command_plan(
+        _args("frame_generation", only=("frame-a", "frame-b", "frame-a"))
+    )
+
+    assert "--only" not in plan[0][1]
+    media = plan[1][1]
+    assert [media[index + 1] for index, value in enumerate(media) if value == "--only"] == [
+        "frame-a",
+        "frame-b",
+    ]
 
 
 def test_comic_frame_operation_authors_panels_without_rendering_frames(

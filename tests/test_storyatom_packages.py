@@ -387,6 +387,205 @@ def test_stale_when_package_hash_changes(tmp_path: Path) -> None:
     assert planned[0].readiness == "stale"
 
 
+def test_pre_package_complete_artifact_is_not_rebilled_when_bindings_are_absent(
+    tmp_path: Path,
+) -> None:
+    project = _project_with_handoff(tmp_path, _manifest(FRAME))
+    still = project / "frames" / "composed" / "frame_scene_0001_0001.png"
+    still.parent.mkdir(parents=True)
+    still.write_bytes(b"historical-frame")
+    state = empty_state()
+    state["artifacts"]["frame_scene_0001_0001"] = {
+        "status": "complete",
+        "kind": "image",
+        "image_artifact_id": still.relative_to(project).as_posix(),
+    }
+    save_production_state(project, state)
+
+    planned = plan_packages(
+        project,
+        PackageRegistry.load(project, scope="short-film"),
+        kinds={"frame"},
+    )
+
+    assert planned[0].bindings.complete is False
+    assert planned[0].readiness == "complete"
+
+
+def test_package_spend_prices_a_blocked_retry_target(tmp_path: Path) -> None:
+    from pipeline.storyatom.packages.spend import package_spend_items
+
+    project = _project_with_handoff(tmp_path, _manifest(FRAME))
+    items = package_spend_items(project, kinds={"frame"})
+
+    assert [(item["kind"], item["id"], item["readiness"]) for item in items] == [
+        ("frame", "frame_scene_0001_0001", "waiting_for_reference")
+    ]
+
+
+def test_package_spend_scopes_retry_to_failed_target(tmp_path: Path) -> None:
+    from pipeline.storyatom.packages.spend import package_spend_items
+
+    second = FRAME | {"sequence": 2, "frame_id": "frame_scene_0001_0002"}
+    project = _project_with_handoff(tmp_path, _manifest(FRAME, second))
+
+    items = package_spend_items(
+        project,
+        kinds={"frame"},
+        only=("frame_scene_0001_0002",),
+    )
+
+    assert [(item["kind"], item["id"]) for item in items] == [
+        ("frame", "frame_scene_0001_0002")
+    ]
+
+
+def test_package_recovery_reports_only_missing_media_dependencies(tmp_path: Path) -> None:
+    from pipeline.media.items import paid_stage_scopes_for_job
+    from pipeline.storyatom.packages.planner import package_missing_reference_ids
+
+    project = _project_with_handoff(tmp_path, _manifest(FRAME))
+
+    missing = package_missing_reference_ids(
+        project,
+        kinds={"frame"},
+        only=("frame_scene_0001_0001",),
+    )
+
+    assert set(missing) == {
+        "state_ren_oilskin",
+        "prop_ledger",
+        "subloc_counting_house",
+    }
+    assert paid_stage_scopes_for_job(
+        project,
+        "frame_generation",
+        only=("frame_scene_0001_0001",),
+    ) == (
+        ("references", missing),
+        ("frames", ("frame_scene_0001_0001",)),
+    )
+
+
+@pytest.mark.asyncio
+async def test_package_frame_retry_repairs_only_missing_references_first(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    from pipeline.ensemble.media_runtime import EnsembleMediaRuntime, MediaRenderReport
+
+    project = _project_with_handoff(tmp_path, _manifest(FRAME))
+    runtime = object.__new__(EnsembleMediaRuntime)
+    runtime.project_dir = project
+    calls: list[tuple[str, tuple[str, ...] | None]] = []
+
+    async def recover_references(*, dirty_only=False, only=None):
+        calls.append(("references", tuple(only) if only is not None else None))
+        return MediaRenderReport(operation="reference_build")
+
+    async def render_packages(operation, kinds, *, force=False, only=None):
+        calls.append((operation, tuple(only) if only is not None else None))
+        return MediaRenderReport(operation=operation)
+
+    monkeypatch.setattr(runtime, "render_references", recover_references)
+    monkeypatch.setattr(runtime, "_render_packages", render_packages)
+
+    await runtime.render_frames(only=("frame_scene_0001_0001",))
+
+    assert calls == [
+        (
+            "references",
+            (
+                "state_ren_oilskin",
+                "prop_ledger",
+                "subloc_counting_house",
+            ),
+        ),
+        ("frame_generation", ("frame_scene_0001_0001",)),
+    ]
+
+
+def test_clip_retry_prices_only_its_missing_frame_dependency_chain(tmp_path: Path) -> None:
+    from pipeline.media.items import paid_stage_scopes_for_job
+    from pipeline.storyatom.packages.planner import (
+        package_missing_frame_ids,
+        package_missing_reference_ids,
+    )
+
+    second = FRAME | {"sequence": 2, "frame_id": "frame_scene_0001_0002"}
+    project = _project_with_handoff(tmp_path, _manifest(FRAME, second, CLIP))
+    frames = package_missing_frame_ids(
+        project,
+        kinds={"clip"},
+        only=("clip_scene_0001_0001",),
+    )
+    references = package_missing_reference_ids(
+        project,
+        kinds={"frame"},
+        only=frames,
+    )
+
+    assert frames == ("frame_scene_0001_0001", "frame_scene_0001_0002")
+    assert paid_stage_scopes_for_job(
+        project,
+        "video_generation",
+        only=("clip_scene_0001_0001",),
+    ) == (
+        ("references", references),
+        ("frames", frames),
+        ("clips", ("clip_scene_0001_0001",)),
+    )
+
+
+@pytest.mark.asyncio
+async def test_package_clip_retry_repairs_only_consumed_frames_first(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    from pipeline.ensemble.media_runtime import EnsembleMediaRuntime, MediaRenderReport
+
+    second = FRAME | {"sequence": 2, "frame_id": "frame_scene_0001_0002"}
+    project = _project_with_handoff(tmp_path, _manifest(FRAME, second, CLIP))
+    runtime = object.__new__(EnsembleMediaRuntime)
+    runtime.project_dir = project
+    calls: list[tuple[str, tuple[str, ...] | None]] = []
+
+    async def recover_frames(*, dirty_only=False, only=None):
+        calls.append(("frames", tuple(only) if only is not None else None))
+        return MediaRenderReport(operation="frame_generation")
+
+    async def render_packages(operation, kinds, *, force=False, only=None):
+        calls.append((operation, tuple(only) if only is not None else None))
+        return MediaRenderReport(operation=operation)
+
+    monkeypatch.setattr(runtime, "render_frames", recover_frames)
+    monkeypatch.setattr(runtime, "_render_packages", render_packages)
+
+    await runtime.render_clips(only=("clip_scene_0001_0001",))
+
+    assert calls == [
+        ("frames", ("frame_scene_0001_0001", "frame_scene_0001_0002")),
+        ("video_generation", ("clip_scene_0001_0001",)),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_blocked_package_report_is_not_a_false_success(tmp_path: Path) -> None:
+    from pipeline.ensemble.media_runtime import EnsembleMediaRuntime
+
+    project = _project_with_handoff(tmp_path, _manifest(FRAME))
+    runtime = object.__new__(EnsembleMediaRuntime)
+    runtime.project_dir = project
+
+    report = await runtime._render_packages("frame_generation", ["frame"])
+
+    assert report is not None
+    assert report.complete is False
+    assert report.expected == ["frame_scene_0001_0001"]
+    assert report.failures == ["frame_scene_0001_0001"]
+    assert "waiting_for_reference" in report.item_errors["frame_scene_0001_0001"]
+
+
 def test_adapter_no_longer_lists_pre_handoff_waves_only() -> None:
     from pipeline.storyatom.adapter import STAGE1_WAVES
 

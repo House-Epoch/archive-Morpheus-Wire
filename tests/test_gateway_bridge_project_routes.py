@@ -48,6 +48,32 @@ class _StorageClient:
         return _StorageResponse(200)
 
 
+def test_workspace_worker_overlay_identifies_legacy_missing_media(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pipeline.storyatom import recovery
+
+    monkeypatch.setattr(
+        recovery,
+        "reconcile_storyatom_production",
+        lambda _project_dir: {
+            "frames": {"retryTargets": ["frame-missing", "frame-missing"]}
+        },
+    )
+    workers = [
+        {"id": "frame_generation", "status": "error", "failedCount": 0},
+        {"id": "script_generation", "status": "error", "failedCount": 0},
+    ]
+
+    gateway_bridge_projects._overlay_worker_recovery_targets(workers, tmp_path)
+
+    assert workers[0]["retryTargets"] == ["frame-missing"]
+    assert workers[0]["failedItems"] == [{"id": "frame-missing", "kind": "media"}]
+    assert workers[0]["failedCount"] == 1
+    assert "retryTargets" not in workers[1]
+
+
 def _deps(
     tmp_path: Path,
     calls: dict[str, Any],
@@ -926,6 +952,60 @@ def test_bridge_project_workspace_attaches_queue_workers(tmp_path: Path, monkeyp
     assert result["workers"][0]["id"] == "frame_generation"
     assert result["workers"][0]["status"] == "error"
     assert "0004_0011" in result["workers"][0]["message"]
+
+
+def test_bridge_project_workspace_overlays_durable_approvals_before_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cold scaffold must not open an earlier gate over a failed later job."""
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+
+    import web.workspace_snapshot as workspace_snapshot
+    import web.workspace_progress_storyatom as workspace_progress_storyatom
+
+    monkeypatch.setattr(
+        workspace_snapshot,
+        "build_workspace_snapshot",
+        lambda project_id, _project_dir: {
+            "project": {"id": project_id, "status": "reference_review", "progress": 58},
+            "workflow": {"approvals": {}},
+            "workers": [],
+        },
+    )
+
+    seen: dict[str, Any] = {}
+
+    def derive(_project_dir: Path, approvals: dict[str, Any]):
+        seen["approvals"] = approvals
+        return "generating_frames", 70
+
+    monkeypatch.setattr(workspace_progress_storyatom, "derive_storyatom_status", derive)
+
+    async def fetch_rows(_owner_user_id: str):
+        return [
+            {
+                "id": "project_1",
+                "skeleton_approved_at": "s1",
+                "pre_assets_approved_at": "s2",
+                "references_approved_at": "s3",
+                "script_approved_at": "s4",
+            }
+        ]
+
+    deps = _deps(tmp_path, calls, fetch_user_projects_rows=fetch_rows)
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_project_workspace("project_1", object(), deps=deps)
+    )
+
+    assert (result["project"]["status"], result["project"]["progress"]) == (
+        "generating_frames",
+        70,
+    )
+    assert seen["approvals"]["scriptApprovedAt"] == "s4"
+    assert result["workflow"]["approvals"] == seen["approvals"]
 
 
 def test_bridge_delete_hides_listing_and_returns_before_purge(tmp_path: Path) -> None:
