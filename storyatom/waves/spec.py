@@ -28,7 +28,7 @@ ROSTER_SHAPES = (NODES, ROSTER_PLAN)
 SOURCE = "source"
 SCOPE = "scope"
 DEEPSEEK_WAVES = ("5", "6")
-IMAGE_WAVES = ("1", "2")
+IMAGE_WAVES = ("1", "2", "2.2")
 FRAME_WAVE = "6"
 PATCH_WAVE = "7"
 GATED_WAVE = "3.2"
@@ -100,11 +100,13 @@ _TABLE = (
     _spec("species_agent","1","declare",("spc_",),(SOURCE,)),
 
     _spec("cast_agent","2","declare",("cast_","age_"),(SOURCE,"cul_","aes_","spc_")),
-    _spec("body_roster_agent","2","declare",("xtr_","crd_"),
-          (SOURCE,"cast_","spc_","cul_","aes_")),
     _spec("location_agent","2","declare",("loc_","subloc_"),(SOURCE,"cul_","aes_","vis_"),
           fanout=FANOUT_ROSTER_THEN_EACH,fanout_over="loc_",roster_emits=NODES),
     _spec("prop_agent","2","declare",("prop_","mode_"),(SOURCE,"cul_","aes_")),
+    # Real dependency barrier: body roster reads the completed featured cast as
+    # an exclusion set, so it runs after Wave 2 rather than beside cast_agent.
+    _spec("body_roster_agent","2.2","declare",("xtr_","crd_"),
+          (SOURCE,"cast_","spc_","cul_","aes_")),
 
     _spec("dialogue_agent","2.5","extract",("dlg_",),(SOURCE,"cast_","xtr_")),
     _spec("thematic_agent","2.7","interpret",("nar_","ke_","cfl_","thm_"),
@@ -156,11 +158,9 @@ _TABLE = (
 )
 
 AGENTS = {s.name:s for s in _TABLE}
-# Normal patch lenses target pictures only. Presence is a post-Chrono mapping pass
-# over the predeclared body roster and gets its own target set in agents.runner.
 PATCH_TARGETS = ("frame_","panel_")
 PATCH_FIELDS = tuple(dict.fromkeys(f for s in _TABLE if s.wave == PATCH_WAVE for f in s.patch_fields))
-WAVE_ORDER = ("1","2","2.5","2.7","3","3.2","3.4","3.5","4","5","6","7","8","9")
+WAVE_ORDER = ("1","2","2.2","2.5","2.7","3","3.2","3.4","3.5","4","5","6","7","8","9")
 SCOPE_BRANCHING_WAVES = tuple(w for w in WAVE_ORDER if any(s.scope_sensitive for s in _TABLE if s.wave == w))
 SCOPE_SHARED_WAVES = tuple(w for w in WAVE_ORDER if w not in SCOPE_BRANCHING_WAVES and any(s.wave == w for s in _TABLE))
 
