@@ -7,6 +7,8 @@ from pipeline.storyatom.production_state import load_production_state, save_prod
 from pipeline.storyatom.video_plan_migration import (
     VIDEO_PLANNING_CONTRACT,
     _invalidate_all_video_outputs,
+    complete_video_plan_update_for_worker,
+    prepare_video_plan_update_for_worker,
     video_plan_update_status,
 )
 from web.workspace_state import load_workspace_state, save_workspace_state
@@ -89,7 +91,7 @@ def test_comic_never_gets_video_plan_update(monkeypatch, tmp_path: Path) -> None
     assert video_plan_update_status(tmp_path)["available"] is False
 
 
-def test_full_regeneration_invalidates_all_video_and_export_only(tmp_path: Path) -> None:
+def test_opt_in_stales_every_video_and_export_but_not_frames(tmp_path: Path) -> None:
     save_production_state(tmp_path, _state())
     save_workspace_state(
         tmp_path,
@@ -120,7 +122,8 @@ def test_full_regeneration_invalidates_all_video_and_export_only(tmp_path: Path)
     assert state["artifacts"]["video_frame_0002"]["status"] == "stale"
     assert state["artifacts"]["export_film"]["status"] == "stale"
     assert state["artifacts"]["frame_0001"]["status"] == "complete"
-    assert state["meta"]["video_planning_contract"] == VIDEO_PLANNING_CONTRACT
+    assert state["meta"].get("video_planning_contract") is None
+    assert state["meta"]["video_planning_migration_requested"] == VIDEO_PLANNING_CONTRACT
     assert state["meta"]["video_planning_forced_full_regeneration"] is True
 
     workspace = load_workspace_state(tmp_path)
@@ -173,3 +176,42 @@ def test_preauthored_legacy_wave9_is_not_silently_blessed(monkeypatch, tmp_path:
     assert status["available"] is False  # no paid media yet
     assert status["currentContract"] is None
     assert load_production_state(tmp_path)["meta"].get("video_planning_contract") is None
+
+
+def test_worker_prepare_restarts_wave9_from_clean_projection(monkeypatch, tmp_path: Path) -> None:
+    state = _state()
+    state["meta"]["video_planning_migration_requested"] = VIDEO_PLANNING_CONTRACT
+    save_production_state(tmp_path, state)
+    sandbox = tmp_path / "story_atom" / "sa_project"
+    sandbox.mkdir(parents=True)
+
+    import pipeline.storyatom.video_plan_migration as migration
+
+    monkeypatch.setattr(migration, "find_sandbox_dir", lambda _root: sandbox)
+    calls: list[Path] = []
+    monkeypatch.setattr(migration, "_reset_wave9_fields", lambda path: calls.append(path) or 7)
+
+    assert prepare_video_plan_update_for_worker(tmp_path) == 7
+    assert calls == [sandbox]
+    meta = load_production_state(tmp_path)["meta"]
+    assert meta["video_planning_wave9_reset_count"] == 7
+    assert meta["video_planning_migration_requested"] == VIDEO_PLANNING_CONTRACT
+    assert meta.get("video_planning_contract") is None
+
+
+def test_worker_completion_stamps_contract_only_after_provider_ready(monkeypatch, tmp_path: Path) -> None:
+    state = _state()
+    state["meta"]["video_planning_migration_requested"] = VIDEO_PLANNING_CONTRACT
+    save_production_state(tmp_path, state)
+
+    import pipeline.storyatom.video_plan_migration as migration
+
+    monkeypatch.setattr(migration, "stage_video_complete", lambda _root: False)
+    assert complete_video_plan_update_for_worker(tmp_path) is False
+    assert load_production_state(tmp_path)["meta"].get("video_planning_contract") is None
+
+    monkeypatch.setattr(migration, "stage_video_complete", lambda _root: True)
+    assert complete_video_plan_update_for_worker(tmp_path) is True
+    meta = load_production_state(tmp_path)["meta"]
+    assert meta["video_planning_contract"] == VIDEO_PLANNING_CONTRACT
+    assert "video_planning_migration_requested" not in meta
