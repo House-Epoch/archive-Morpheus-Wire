@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://storyatom.local/schemas/pages.schema.json",
   "title": "Story Atom page_agent output",
-  "description": "Current page_agent envelope. Tiling is authored Page truth and is required because panel count alone cannot identify layout geometry.",
+  "description": "Canonical page_agent output uses nodes[] with cid plus has_more. A deprecated pages[]/id compatibility shape remains optional for older readers only. Tiling is authored Page truth and is never reconstructed from panel count.",
   "type": "object",
   "required": ["nodes", "has_more"],
   "properties": {
@@ -12,74 +12,45 @@
         "type": "object",
         "required": ["cid", "number", "tiling", "panel_budget"],
         "properties": {
-          "cid": {
-            "type": "string",
-            "pattern": "^page_"
-          },
-          "number": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "recto_verso": {
-            "type": "string",
-            "enum": ["recto", "verso"]
-          },
+          "cid": {"type": "string", "pattern": "^page_"},
+          "number": {"type": "integer", "minimum": 1},
+          "recto_verso": {"type": "string", "enum": ["recto", "verso"]},
           "tiling": {
             "type": "string",
-            "enum": [
-              "feature_pair",
-              "feature_row",
-              "five_beat",
-              "four_grid",
-              "seven_beat",
-              "six_grid",
-              "splash",
-              "spread",
-              "three_tier",
-              "two_stack"
-            ],
-            "description": "The exact Page-authored template name; packaging never reconstructs this from a panel count."
+            "enum": ["feature_pair", "feature_row", "five_beat", "four_grid", "seven_beat", "six_grid", "splash", "spread", "three_tier", "two_stack"]
           },
-          "panel_budget": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 7
-          },
-          "balloon_budget": {
-            "type": "integer",
-            "const": 200
-          },
-          "lettering_chars": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 200
-          },
-          "spread": {
-            "type": "boolean"
-          },
-          "events": {
-            "type": "array",
-            "items": {"type": "string", "pattern": "^chr_"}
-          },
-          "dialogue": {
-            "type": "array",
-            "items": {"type": "string", "pattern": "^(dlg_|dlgx_)"}
-          },
-          "movements": {
-            "type": "array",
-            "items": {"type": "string", "pattern": "^mov_"}
-          },
+          "panel_budget": {"type": "integer", "minimum": 1, "maximum": 7},
+          "balloon_budget": {"type": "integer", "const": 200},
+          "lettering_chars": {"type": "integer", "minimum": 0, "maximum": 200},
+          "spread": {"type": "boolean"},
+          "events": {"type": "array", "items": {"type": "string", "pattern": "^chr_"}},
+          "dialogue": {"type": "array", "items": {"type": "string", "pattern": "^(dlg_|dlgx_)"}},
+          "movements": {"type": "array", "items": {"type": "string", "pattern": "^mov_"}},
           "turn_hook": {"type": "string"},
           "turn_payoff": {"type": "string"},
           "disclosure": {"type": "string"}
         }
       }
     },
-    "edges": {
-      "type": "array"
+    "pages": {
+      "type": "array",
+      "deprecated": true,
+      "description": "Legacy compatibility only. New agent output must use nodes[]/cid.",
+      "items": {
+        "type": "object",
+        "required": ["id", "number", "tiling", "panel_budget"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^page_"},
+          "number": {"type": "integer", "minimum": 1},
+          "tiling": {
+            "type": "string",
+            "enum": ["feature_pair", "feature_row", "five_beat", "four_grid", "seven_beat", "six_grid", "splash", "spread", "three_tier", "two_stack"]
+          },
+          "panel_budget": {"type": "integer", "minimum": 1, "maximum": 7}
+        }
+      }
     },
-    "has_more": {
-      "type": "boolean"
-    }
+    "edges": {"type": "array"},
+    "has_more": {"type": "boolean"}
   }
 }
