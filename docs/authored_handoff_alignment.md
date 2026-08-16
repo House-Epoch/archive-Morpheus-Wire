@@ -1,146 +1,161 @@
-# Authored Handoff Alignment Follow-up
+# Authored Handoff Alignment
 
-This document is the binding implementation contract for the post-#50 architecture correction.
+This is the binding post-#50 correction contract before Morpheuse Wire #450 consumes Story Atom packages.
 
-## Why this PR exists
-
-PRs #44, #45, #47, #48, #49 and #50 established the intended authored pipeline and deterministic handoff boundary. A repository-wide review after #50 exposed several places where the machine implementation still differs from that architecture or from the real production data shapes.
-
-This PR is a correction pass. It must not introduce new creative authority, a replacement pipeline, or a second package system.
-
-## Final authority topology
+## Authority topology
 
 ```text
-SOURCE-ESTABLISHED BODY/WORLD CANON
-        |
-        v
-DIALOGUE
-        |
-        +------------------+
-        |                  |
-        v                  v
-    THEMATIC          CHOREOGRAPHY
- nar/ke/cfl/thm           cho_
-        |                  |
-        +--------+---------+
-                 v
-               CHRONO
-                 v
-                ARC
-                 v
-             MOVEMENT
-           /     |      \
-       FRAME    SFX    VIDEO
-         |
-       PANEL under comic scope
+SOURCE / WORLD CANON
+        ↓
+CAST + WORLD ENTITIES (2)
+        ↓
+BODY ROSTER (2.2)
+        ↓
+DIALOGUE (2.5)
+        ↓
+THEMATIC (2.7)      CHOREOGRAPHY (2.7)
+        └──────────┬──────────┘
+                   ↓
+                CHRONO (3)
+                   ↓
+                 ARC (3.4)
+                   ↓
+              MOVEMENT (3.5)
+              /      |       \
+           FRAME    SFX     VIDEO
+             \
+             PANEL
+                   ↓
+       DETERMINISTIC PACKAGES
+                   ↓
+            MORPHEUSE WIRE
 ```
 
-Authority rules:
+Semantic/artistic authority belongs to agents. Runtime may enforce structural integrity, exact pointer resolution, ordering, scope isolation and fail-closed readiness. It may not invent story truth.
 
-- Choreography answers where bodies are and what minimum physical continuity connects positions before `chr_` exists.
-- Chrono alone decides event grain and mints `chr_`.
-- Arc owns character continuity over `chr_` ranges.
-- Movement owns event-local physical performance for an already-indexed event.
-- Movement must not reread raw `cho_` as a second macro-continuity authority.
-- Frame/Panel decide picture manifestation.
-- Video consumes authored frames, Movement, Arc, exact dialogue/voice, sound and manifested presence. It does not restage raw applicability.
-- Deterministic packaging gathers authored truth and never repairs it creatively.
-- Morpheuse Wire consumes package instructions + reference bindings and never reconstructs story meaning.
+## Early non-cast identity
 
-## Correction A: source-established body roster before Chrono
+`cast_agent` completes featured `cast_` / `age_` at Wave 2. `body_roster_agent` then runs at Wave 2.2 so its `cast_` exclusion set is a real dependency rather than same-wave table order.
 
-The intended early body model is:
+`body_roster_agent` owns source-established:
+
+- `xtr_` distinct non-cast bodies;
+- `crd_` recurring/source-established populations.
+
+It does not know `chr_` and does not author event applicability.
+
+`choreography_agent` can therefore consume canonical `cast_`, `xtr_`, and `crd_` before Chrono while remaining blind to `chr_`.
+
+## Presence after Chrono
+
+`presence_agent` owns no namespace. It maps existing `xtr_` / `crd_` to factual event presence by returning logical `applies` patches.
+
+Because Chrono is scope-sensitive while body identity is shared, runtime persists these lists as:
 
 ```text
-wave 2 body roster
-  cast_ = featured principals
-  xtr_  = source-established distinct non-cast bodies
-  crd_  = source-established/recurring populations
+xtr_/crd_.applies_by_scope[scope] = [chr_...]
 ```
 
-Choreography must be able to consume source-established `cast_`, `xtr_`, and `crd_` before Chrono.
+The inverse applicability join reads only the current scope's list. This prevents both last-writer-wins and collisions where `chr_0001` exists in more than one medium.
 
-Post-Chrono Presence is primarily an applicability/inference layer:
+`applies` means factual presence, never picture visibility. Frame/Panel decide visual manifestation. Video inherits that manifestation and never restages raw applicability.
+
+A missing body identity is an upstream graph gap. Presence cannot mint one; it uses the existing incomplete-call (`has_more`) failure channel rather than an unsupported finding/note field.
+
+## Choreography → Chrono → Arc → Movement
+
+Choreography owns macro story-space continuity before the event index.
+
+Chrono alone owns event grain and consumes both Thematic and Choreography.
+
+Arc runs at 3.4 and owns character continuity over indexed ranges.
+
+Movement runs at 3.5 and consumes indexed `chr_`, active Arc, established bodies/places/props/relations/dialogue. It does **not** consume raw `cho_`. Missing macro travel at Movement time is an upstream gap, not permission to reconstruct Choreography.
+
+## Canon/scheduler agreement
+
+Executable scheduling and public protocol metadata agree on:
+
+- body roster: 2.2;
+- Arc: 3.4;
+- Movement/Presence/States/Viewer: 3.5.
+
+The closed wave vocabulary accepts those values.
+
+## Current appearance/state authority
+
+The retired `state_tracker_agent` is not a production dependency.
+
+Canonical appearance truth is authored by:
 
 ```text
-known xtr_/crd_
-    + chr_
-      -> applies[]
+states_agent
+  → state_ / state_trigger_
+  → state_.applies over scoped chr_
 ```
 
-If genuinely inferred environmental/background presence is still allowed after Chrono, implement it without violating namespace ownership or causal ordering. Do not solve this by letting two unrelated agents silently mint the same canonical namespace.
+Deterministic `storyatom.package.surface` resolves those records onto each picture. Multi-event pictures retain all represented `chr_` values; conflicting or missing manifested character surface fails package readiness rather than selecting one silently.
 
-The final implementation must have one explicit, testable ownership model for early declaration and later applicability/inference.
+Legacy nested `state` patch data may be read as compatibility input where present, but it is not the canonical current architecture.
 
-## Correction B: Movement must not depend on raw Choreography
+Prop visual modes remain `prop_` / `mode_` truth from Wave 2. When Frame names a prop but not its mode, package compilation mechanically dereferences authored upstream `evt_.prop_state`; it does not guess a mode.
 
-The final causal rule is:
+## Real package input shapes
+
+Package tests and production compilation use actual authored shapes:
+
+- Wave-6 Frame/Panel records;
+- Wave-7 nested Blocking/Atmosphere/SFX patches;
+- canonical `state_` / `state_trigger_` plus `package.surface` resolution;
+- exact Dialogue speaker/text;
+- Video Agent clip plans;
+- scoped duplicate ids across media branches.
+
+Package prompts serialize only renderer-facing fields. Nested provenance such as `inherited_from` is not leaked into provider prompts.
+
+## Fail-closed handoff
+
+Every unusable Frame/Clip/Comic item remains inspectable but is `provider_ready: false`.
+
+Video requires:
+
+- valid authored clip structure;
+- exact dialogue text;
+- canonical speaker;
+- complete canonical voice;
+- exact consumed Frame bindings.
+
+Malformed/unconsumed authored input becomes a `Gap`, including orphan states/panels, malformed dialogue, unresolved references, missing order, ambiguous surface, or extra extension prompts.
+
+## Deterministic cast checkpoint
+
+There is one compiler. It can be called by family:
 
 ```text
-Choreography -> Chrono -> Arc -> Movement
+compile_packages(..., families={"cast"})
 ```
 
-`movement_action_agent` must not list `cho_` as direct load-bearing input. It receives the indexed event, active Arc, established location/sublocation, participating bodies/presence, props, relations and exact dialogue needed to perform the event.
+This yields cast base/age/state package availability before downstream picture/video execution. The final aggregate call uses the same implementation.
 
-A missing macro travel fact at Movement time is an upstream graph gap, not permission to reconstruct Choreography.
+No semantic wave or second compiler exists for this checkpoint.
 
-## Correction C: scheduler/canon metadata agree
+## Observable service artifact
 
-Executable scheduler order and canonical namespace metadata must agree, including Arc at wave `3.4`.
+`storyatom.package.handoff` writes the service-contract artifacts consumed by Morpheuse Wire. Scope values are validated before path construction and JSON is staged then atomically replaced.
 
-No compatibility table may advertise an authored/execution wave that makes a valid current node look illegal.
+The production Wave-8 `write_graph` entrypoint routes through this mandatory handoff after optional graph/media views. Handoff compiler/filesystem failure therefore propagates instead of silently disappearing inside an optional-media exception.
 
-## Correction D: #50 must consume real production shapes
+## Completion standard
 
-The package compiler must be tested against the actual Wave 6/Wave 7/State Tracker shapes rather than synthetic flattened fixtures.
+This alignment is complete only while all are true:
 
-Required fixes include:
-
-1. Preserve a scoped store/view when resolving authored clip plans. Scoped package compilation must never unwrap into ambiguous cross-scope lookups.
-2. Resolve picture reference bindings from final State Tracker data, including subject age/state, prop mode, and carried relationships.
-3. Serialize renderer-facing Blocking and Atmosphere fields from their actual nested patch structures. Do not stringify patch dictionaries or leak provenance such as `inherited_from` into provider prompts.
-4. Every unusable package item is explicitly `provider_ready: false` while remaining inspectable.
-5. Dialogue-bearing Video packages require exact canonical text, canonical speaker, and a complete canonical voice before they can be provider-ready.
-6. Authored inputs that cannot be consumed produce explicit `Gap` records. Do not silently discard malformed dialogue entries, extra extension prompts, orphan panels, or other authored content.
-7. Comic pages preserve authored `delivery_order`; missing order is a gap, not permission to sort by cid as a creative/semantic fallback.
-8. Package compilation/writing has an independent error boundary. Failure must be visible; `generation_packages*.json` must not silently vanish inside a broad media `except`.
-9. Page schema tests use the current `nodes[]` / `cid` / `has_more` envelope.
-
-## Correction E: deterministic entity package checkpoint
-
-Cast package compilation is a deterministic checkpoint after the required entity truth exists, not a semantic wave.
-
-Expose the same package compiler by family/checkpoint so Morpheus can receive cast roots/variants before downstream frame/video production:
-
-```text
-entity canon ready
-  -> cast_base / age / state package availability
-
-final picture/clip/page truth ready
-  -> frame / clip / comic package availability
-
-final aggregation
-  -> generation package manifest
-```
-
-Do not create a second compiler or an agent for this.
-
-## Completion gate
-
-Do not mark this PR ready until all are true:
-
-- source-established non-cast bodies can exist before Chrono under one explicit ownership model;
-- Choreography can consume those early bodies without seeing `chr_`;
-- Presence applicability remains post-Chrono and producer-agnostic;
-- Movement no longer consumes raw `cho_`;
-- scheduler/canon agree on Arc 3.4;
-- #50 package code consumes real production state/patch shapes;
-- scoped package compilation cannot become ambiguous;
-- Frame, Clip and Comic readiness fails closed per item;
-- no authored input is silently dropped;
-- package artifact failures are observable;
-- cast package checkpoint is available before downstream media execution;
-- tests cover real emitted shapes and cross-scope behavior;
-- no deterministic creative fallback/planner is introduced.
-
-This PR is the final Story Atom handoff-alignment gate before Morpheuse Wire #450 should implement the NarrativeGraphV5 retirement against the package contract.
+1. source-established non-cast identity exists before Choreography/Chrono under one owner;
+2. Cast completes before Body Roster;
+3. scoped Presence mappings cannot overwrite or collide across media;
+4. Movement does not consume raw Choreography;
+5. scheduler/canon metadata agree;
+6. package binding uses canonical current state/prop/event truth;
+7. unresolved/ambiguous package dependencies fail closed and remain visible;
+8. cast checkpoint and final manifest use one deterministic compiler;
+9. production handoff failure is observable;
+10. no deterministic layer gains semantic or creative authority.
