@@ -68,7 +68,21 @@ logger = logging.getLogger(__name__)
 #   comic: wave4=page, wave5=panel, wave6 empty
 #   trailer: wave4=cut, wave5 empty, wave6=frame
 
-STAGE1_WAVES: tuple[str, ...] = ("1", "2", "2.5", "3", "3.2", "3.5", "4")
+# Wave 2.2 body roster, 2.7 thematic+choreography, 3.4 arc are load-bearing
+# on Story Atom main @ b2894d9. Omitting them leaves extras/crowds, nar_/thm_,
+# and character continuity unauthored before Chrono.
+STAGE1_WAVES: tuple[str, ...] = (
+    "1",
+    "2",
+    "2.2",
+    "2.5",
+    "2.7",
+    "3",
+    "3.2",
+    "3.4",
+    "3.5",
+    "4",
+)
 ATOM_OUTLINE_WAVES: tuple[str, ...] = STAGE1_WAVES
 STAGE3_WAVES: tuple[str, ...] = ("5",)
 # Frame path: stills + package leaves. Wave 9 is **not** here.
@@ -98,14 +112,14 @@ _SCOPE_STAGE_WAVES: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str,
     "short-film": _FILM_STAGE_WAVES,
     # Trailer: containers are cuts at wave 4 — stage 1 stops after 3.5.
     "trailer": (
-        ("1", "2", "2.5", "3", "3.2", "3.5"),
+        ("1", "2", "2.2", "2.5", "2.7", "3", "3.2", "3.4", "3.5"),
         ("4",),
         ("6", "7", "8"),
     ),
     # Comic: pages@4 + panels@5 in stage 3; stage 4 is lenses+package only
     # (no film frame wave — panels *are* the pictures).
     "comic": (
-        ("1", "2", "2.5", "3", "3.2", "3.5"),
+        ("1", "2", "2.2", "2.5", "2.7", "3", "3.2", "3.4", "3.5"),
         ("4", "5"),
         ("7", "8"),
     ),
@@ -152,6 +166,19 @@ def scope_authors_pages(storyatom_scope: str) -> bool:
     if scope in WIRE_SCOPE_TO_STORYATOM:
         scope = WIRE_SCOPE_TO_STORYATOM[scope]
     return scope == "comic" and "4" in stage_phases(scope)[1]
+
+
+def load_generation_packages(project_dir: Path | str, *, scope: str | None = None):
+    """Discover and validate Story Atom generation packages for a project.
+
+    Adapter remains the subprocess/vendor boundary. Downstream consumers
+    receive typed package records, not a NarrativeGraphV5 translation.
+    """
+    from pipeline.storyatom.packages import PackageRegistry, packages_available
+
+    if not packages_available(project_dir, scope=scope):
+        return None
+    return PackageRegistry.load(project_dir, scope=scope)
 
 
 def installed_story_atom_ref(app_dir: Path | None = None) -> str:
@@ -1241,6 +1268,7 @@ __all__ = [
     "WIRE_FREEDOM_TO_STORYATOM",
     "WIRE_SCOPE_TO_STORYATOM",
     "installed_story_atom_ref",
+    "load_generation_packages",
     "intake_complete",
     "map_creative_freedom",
     "map_scope",

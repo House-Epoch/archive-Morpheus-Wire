@@ -136,9 +136,27 @@ def _build_outline_bible(project_dir: Path) -> dict[str, Any]:
     graph_payload = _graph_data(project_dir)
     graph = graph_payload.get("graph_v5") if isinstance(graph_payload.get("graph_v5"), dict) else {}
 
-    # Story Atom's graph-v5 is authoritative after stage 1. Keep the bible
-    # files as a compatibility cache, but repair the read model from the graph
-    # when a vendor run wrote an older or partial bible.
+    try:
+        from pipeline.storyatom.authored import outline_projection
+
+        authored = outline_projection(project_dir)
+    except Exception:  # noqa: BLE001 - outline must survive a bad sandbox
+        authored = None
+    if authored:
+        graph = {
+            "cast": authored.get("cast") or graph.get("cast") or [],
+            "locations": authored.get("locations") or graph.get("locations") or [],
+            "props": authored.get("props") or graph.get("props") or [],
+            "story": {
+                "synopsis": authored.get("synopsis") or "",
+                "narratives": authored.get("narratives") or [],
+            },
+            "scenes": authored.get("containers") or graph.get("scenes") or [],
+        }
+
+    # Canonical Story Atom registries are authoritative after stage 1. Keep the
+    # bible files as a compatibility cache, but repair the read model from the
+    # authored graph when a vendor run wrote an older or partial bible.
     if isinstance(graph.get("cast"), list) and graph.get("cast"):
         cast = graph["cast"]
     if isinstance(graph.get("locations"), list) and graph.get("locations"):

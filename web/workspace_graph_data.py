@@ -46,6 +46,24 @@ def load_workspace_graph_data(project_dir: Path) -> dict[str, Any]:
                 }
 
             worlds = story_atom.nodes("world_")
+            packages: list[dict[str, Any]] = []
+            package_gaps: list[dict[str, Any]] = []
+            try:
+                from pipeline.storyatom.packages import PackageRegistry, packages_available
+
+                if packages_available(project_dir):
+                    registry = PackageRegistry.load(project_dir)
+                    packages = [dict(record.package) for record in registry.iter_records()]
+                    package_gaps = [dict(gap) for gap in registry.gaps()]
+            except Exception:  # noqa: BLE001 - authored graph remains readable
+                packages = []
+            production = {}
+            try:
+                from pipeline.storyatom.production_state import load_production_state
+
+                production = load_production_state(project_dir)
+            except Exception:  # noqa: BLE001
+                production = {}
             return {
                 "schema_version": "story_atom/v1.5",
                 "world": worlds[0] if worlds else {},
@@ -56,6 +74,9 @@ def load_workspace_graph_data(project_dir: Path) -> dict[str, Any]:
                 "beats": keyed("beat_"),
                 "dialogue": keyed("dlg_"),
                 "frames": frames,
+                "packages": packages,
+                "package_gaps": package_gaps,
+                "production_state": production,
             }
     except Exception:  # noqa: BLE001 - old projects keep the compatibility reader
         pass

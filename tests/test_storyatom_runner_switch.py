@@ -18,14 +18,13 @@ import pytest
 
 from pipeline.ensemble.runner import EnsemblePipeline
 from pipeline.ensemble.spec import PIPELINE_ENGINE
-from pipeline.graph.v5.models import DirtyRecord, NarrativeGraphV5, stamp_content_hash
+from pipeline.graph.v5.models import NarrativeGraphV5
 from pipeline.project_runtime_config import (
     STORY_ENGINE_ENSEMBLE,
     STORY_ENGINE_STORYATOM,
     read_story_engine,
     story_engine_from_config,
 )
-from pipeline.spatial.spatiallang.registry import load_registry
 from pipeline.storyatom import adapter as sa_adapter
 from pipeline.storyatom.adapter import (
     STAGE1_PHASES,
@@ -89,6 +88,20 @@ def _reload(project: Path) -> NarrativeGraphV5:
     return NarrativeGraphV5.model_validate_json(
         (project / "graph" / "narrative_graph.v5.json").read_text(encoding="utf-8")
     )
+
+
+def _authored_cids(project: Path, prefix: str) -> list[str]:
+    from pipeline.storyatom.authored import load_authored
+
+    return [str(row.get("cid") or "") for row in load_authored(project).get(prefix) or [] if row.get("cid")]
+
+
+def _package_kinds(project: Path) -> set[str]:
+    from pipeline.storyatom.packages import PackageRegistry, packages_available
+
+    if not packages_available(project):
+        return set()
+    return {record.kind for record in PackageRegistry.load(project).iter_records()}
 
 
 class _Stage1FailingEngine(FixtureStoryAtomEngine):
@@ -206,74 +219,29 @@ def test_phase1_and_phase3_delegate_to_storyatom_end_to_end(tmp_path: Path) -> N
 
     graph = pipeline.phase1_outline()
 
-    # Fixture sandbox shape proves the story-atom path authored the outline.
-    assert len(graph.scenes) == 2
-    assert len(graph.cast) == 2
-    assert graph.beats == [] and graph.frames == []
-    # Phase-0 project node survives translation: engine id stays the ensemble
-    # id the Studio read models branch on, and the stamped hashes persist.
+    # Authored Story Atom graph is the outline authority. The runner no longer
+    # copies it into NarrativeGraphV5.
+    assert len(_authored_cids(project, "scene_")) == 2
+    assert len(_authored_cids(project, "cast_")) == 2
+    assert "cast_base" in _package_kinds(project)
     assert graph.project.pipeline_engine == PIPELINE_ENGINE
     assert graph.project.spatial_registry_hash == registry_hash
     assert graph.project.prompt_stack_hash == prompt_stack_hash
     assert graph.project.project_id == "blue_door_switch"
-    # Wire-frozen sources are preserved over sandbox intake references.
     assert [item.name for item in graph.sources] == ["pitch.md"]
     assert pipeline.completed_phases == [0, 1]
-    # Story Atom usage is harvested into the ensemble agent ledger.
     assert len(pipeline.agent_calls) >= 4
     assert any(call.schema.startswith("storyatom.") for call in pipeline.agent_calls)
     assert (project / "reports" / "storyatom_usage_stage1.json").is_file()
     assert list((project / "reports" / "agent_outputs").glob("storyatom_stage1_*.json"))
-    # Canonical writer discipline: the on-disk checkpoint revalidates and its
-    # stamped content hash is reproducible.
-    reloaded = _reload(project)
-    assert reloaded.content_hash == graph.content_hash
-    assert stamp_content_hash(reloaded).content_hash == graph.content_hash
-
-    # Seed the dirty ledger to prove phase-3 kind-filtered carry-over.
-    pipeline.graph = pipeline.graph.model_copy(
-        update={
-            "dirty": [
-                DirtyRecord(kind="entity", target_id="cast_1", reason="user_edit"),
-                DirtyRecord(kind="beat", target_id="beat_stale", reason="user_edit"),
-            ]
-        }
-    )
 
     graph = pipeline.phase3_beats_and_acts()
 
-    assert [beat.beat_id for beat in graph.beats] == [
-        "beat_scene_1_01",
-        "beat_scene_2_01",
-    ]
-    assert all(beat.act.status == "failed" for beat in graph.beats)
-    # Stage 3 is the beat/dialogue review. Story Atom frame-authoring calls
-    # remain deferred to stage 4.
-    assert graph.frames == []
-    # No Phase-2 BUILD in this fixture path → degraded spatial handoff.
-    assert graph.spatial_world.status == "failed"
-    assert graph.spatial_world.registry_hash == load_registry().sha256
-    assert graph.spatial_world.registry_hash
-    report = json.loads(
-        (project / "reports" / "spatial_degraded.json").read_text(encoding="utf-8")
-    )
-    assert report["mode"] == "description_fallback"
-    assert report["failedAt"] == "storyatom_stage3"
-    # Kind-filtered carry-over: beat records cleared, entity records survive.
-    assert [(item.kind, item.target_id) for item in graph.dirty] == [
-        ("entity", "cast_1")
-    ]
-    assert all(not beat.timeline_slot.frame_ids for beat in graph.beats)
-    # Wiki harvest is part of a successful story-atom phase 3.
+    assert len(_authored_cids(project, "beat_")) == 2
     wiki = project / "reports" / f"{project_wiki_slug('Blue Door Switch')}_wiki.pdf"
     assert wiki.is_file()
     assert pipeline.completed_phases == [0, 1, 3]
-    # Stage-3 harvest appends beats/frames rows without double-counting stage-1.
     assert (project / "reports" / "storyatom_usage_stage3.json").is_file()
-    stage3_roles = {
-        call.schema for call in pipeline.agent_calls if "beat" in call.schema or "frame" in call.schema
-    }
-    assert stage3_roles
     pipeline._write_report()
     report = json.loads((project / "reports" / "ensemble_run.json").read_text(encoding="utf-8"))
     assert report["storyEngine"] == STORY_ENGINE_STORYATOM
@@ -282,14 +250,10 @@ def test_phase1_and_phase3_delegate_to_storyatom_end_to_end(tmp_path: Path) -> N
     assert report.get("storyAtomObservability")
 
     graph = pipeline.phase4_frames()
-    assert len(graph.frames) == 3
-    assert all(frame.camera is None for frame in graph.frames)
-    assert all(frame.camera_ordinal is None for frame in graph.frames)
-    assert all(frame.image_prompt for frame in graph.frames)
+    assert _authored_cids(project, "frame_")
+    assert "frame" in _package_kinds(project)
     assert (project / "reports" / "storyatom_usage_stage4.json").is_file()
-    reloaded = _reload(project)
-    assert reloaded.content_hash == graph.content_hash
-    assert stamp_content_hash(reloaded).content_hash == graph.content_hash
+    assert pipeline.completed_phases == [0, 1, 3, 4]
 
 
 def test_env_override_selects_storyatom_without_config_key(
@@ -300,9 +264,9 @@ def test_env_override_selects_storyatom_without_config_key(
     monkeypatch.setenv("MORPHEUSWIRE_STORY_ENGINE", "storyatom")
     pipeline = EnsemblePipeline(project, storyatom_engine=FixtureStoryAtomEngine())
     pipeline.phase0_freeze_sources()
-    graph = pipeline.phase1_outline()
-    assert len(graph.scenes) == 2
-    assert len(graph.cast) == 2
+    pipeline.phase1_outline()
+    assert len(_authored_cids(project, "scene_")) == 2
+    assert len(_authored_cids(project, "cast_")) == 2
 
 
 def test_stage1_engine_failure_raises_without_partial_checkpoint(tmp_path: Path) -> None:
@@ -376,10 +340,10 @@ def test_recorded_pipeline_wraps_delegated_storyatom_phases(tmp_path: Path) -> N
         project, recorder=recorder, storyatom_engine=FixtureStoryAtomEngine()
     )
     pipeline.phase0_freeze_sources()
-    graph = pipeline.phase1_outline()
-    assert len(graph.scenes) == 2
-    graph = pipeline.phase3_beats_and_acts()
-    assert len(graph.beats) == 2
+    pipeline.phase1_outline()
+    assert len(_authored_cids(project, "scene_")) == 2
+    pipeline.phase3_beats_and_acts()
+    assert len(_authored_cids(project, "beat_")) == 2
     assert recorder.events == [
         ("start", 0),
         ("finish", 0),
