@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   OUTLINE_JOB_KEYS,
+  humanizeMissingMediaRetry,
   humanizeWorkerFailure,
   phasePanelState,
 } from './pipelineDisplay';
@@ -66,6 +67,15 @@ describe('humanizeWorkerFailure', () => {
 
   it('falls back to a plain sentence when there is no message', () => {
     expect(humanizeWorkerFailure(null)).toBe('This stopped before it finished.');
+  });
+
+  it('names the exact missing still instead of leaking an httpx line', () => {
+    expect(
+      humanizeMissingMediaRetry(
+        'Pipeline job failed (exit 1, unknown): INFO httpx: HTTP Request: POST https://api.x.ai/v1/chat/completions "HTTP/1.1 200 OK"',
+        ['frame_scene_0004_0011'],
+      ),
+    ).toBe('1 frame still needs to be drawn. Try again.');
   });
 });
 

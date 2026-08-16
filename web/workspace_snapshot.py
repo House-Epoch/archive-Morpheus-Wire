@@ -56,6 +56,23 @@ logger = logging.getLogger(__name__)
 _DIALOGUE_COVERAGE_REL = "reports/storyatom_dialogue_coverage.json"
 
 
+def _compact_storyatom_recovery(
+    project_dir: Path,
+    approvals: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Exact missing media and already-fulfilled gates for recovery."""
+    try:
+        from pipeline.storyatom.recovery import compact_recovery, reconcile_storyatom_production
+
+        recovery = reconcile_storyatom_production(project_dir, approvals=approvals)
+    except Exception:
+        logger.warning("workspace_recovery_reconcile_failed dir=%s", project_dir, exc_info=True)
+        return None
+    if not recovery:
+        return None
+    return compact_recovery(recovery)
+
+
 def _build_dialogue_coverage(project_dir: Path) -> dict[str, Any] | None:
     """Story Atom's hop-by-hop line count, as something the studio can show.
 
@@ -256,6 +273,12 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             "workers": [],
             "messages": _build_chat_history(project_dir),
             "workflow": workspace_state,
+            "recovery": _compact_storyatom_recovery(
+                project_dir,
+                (workspace_state or {}).get("approvals")
+                if isinstance(workspace_state, dict)
+                else None,
+            ),
             # Surface manifest.phase_N.status='blocked' as a top-level field so
             # the UI can render an actionable "Phase X blocked: <reason>" banner
             # instead of parking on a stale RENDERING pill. Centralised in
@@ -309,6 +332,7 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             "workers": [],
             "messages": [],
             "workflow": None,
+            "recovery": None,
             "pipelineBlocked": None,
             "schemaUpdate": {"stale": False},
             "reports": {

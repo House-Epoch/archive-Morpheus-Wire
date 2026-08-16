@@ -905,6 +905,9 @@ export interface WorkerStatus {
   // Operator wait reason from the worker (stale_revision, sidecar_preflight, …).
   // When set, the UI prefers message over generic "slot available" copy.
   waitReason?: string | null;
+  /** Exact missing/failed media ids this retry can execute. */
+  retryTargets?: string[] | null;
+  failedItems?: Array<{ id: string; kind?: string; status?: string; errorType?: string }> | null;
 }
 
 export interface CreativityLevelDefinition {

@@ -188,3 +188,36 @@ def test_job_ceiling_does_not_treat_a_later_unpriceable_stage_as_complete(
     assert items.job_ceiling_usd(
         StoryAtomStub(), tmp_path, "video_generation"
     ) is None
+
+
+def test_job_ceiling_skips_already_complete_scoped_prerequisites(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from pipeline.ensemble import spend
+    from pipeline.media import items
+
+    def expected(_sa, stage: str, only=None):
+        if stage == "references":
+            return ()
+        return ("frame:frame_x",)
+
+    def plan(_graph, stage: str, **kwargs):
+        if stage == "references":
+            raise SpendAuthorizationError("no payable items")
+        return SimpleNamespace(estimated_max_usd=0.8)
+
+    monkeypatch.setattr(
+        items,
+        "paid_stage_scopes_for_job",
+        lambda *_args, **_kwargs: (
+            ("references", ("cast_mei",)),
+            ("frames", ("frame_scene_0004_0011",)),
+        ),
+    )
+    monkeypatch.setattr(items, "expected_items", expected)
+    monkeypatch.setattr(spend, "build_spend_plan", plan)
+
+    assert items.job_ceiling_usd(object(), tmp_path, "frame_generation") == 0.8

@@ -318,6 +318,34 @@ export function isOutlineJobPending(status?: string | null): boolean {
  * product, so panels render this instead. The raw text stays available for the
  * worker strip and the admin console.
  */
+export function humanizeMissingMediaRetry(
+  message?: string | null,
+  retryTargets?: readonly string[] | null,
+): string {
+  const targets = [...new Set((retryTargets || []).map((item) => String(item || '').trim()).filter(Boolean))];
+  if (targets.length === 1) {
+    const id = targets[0];
+    if (id.startsWith('frame_') || id.startsWith('evt_')) {
+      return '1 frame still needs to be drawn. Try again.';
+    }
+    if (id.startsWith('clip_') || id.startsWith('video_')) {
+      return '1 clip still needs to be rendered. Try again.';
+    }
+    if (id.startsWith('page_') || id.startsWith('panel_')) {
+      return '1 page still needs to be drawn. Try again.';
+    }
+    return '1 media item still needs to be generated. Try again.';
+  }
+  if (targets.length > 1) {
+    const allFrames = targets.every((id) => id.startsWith('frame_') || id.startsWith('evt_'));
+    const allClips = targets.every((id) => id.startsWith('clip_') || id.startsWith('video_'));
+    if (allFrames) return `${targets.length} frames still need to be drawn. Try again.`;
+    if (allClips) return `${targets.length} clips still need to be rendered. Try again.`;
+    return `${targets.length} media items still need to be generated. Try again.`;
+  }
+  return humanizeWorkerFailure(message);
+}
+
 export function humanizeWorkerFailure(message?: string | null): string {
   const raw = String(message || '').trim();
   if (!raw) return 'This stopped before it finished.';

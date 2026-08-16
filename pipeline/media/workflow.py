@@ -835,6 +835,93 @@ async def run_image_generation(
     )
 
 
+async def _run_clip_packages(
+    sa: StoryAtomGraph,
+    *,
+    handler: Any,
+    only: Sequence[str] | None,
+    force: bool,
+    require_spend: bool,
+    grant: SpendGrant | None,
+    publish: Callable[[str], None] | None,
+) -> WorkflowReport:
+    """Render Story Atom clip packages: duration, owned dialogue, whisper extend."""
+    from pipeline.media.items import expected_items
+    from pipeline.storyatom.packages.clip_runtime import clip_runtime_spec
+    from pipeline.storyatom.packages.execute import execute_packages
+    from pipeline.storyatom.packages.registry import PackageRegistry
+
+    report = WorkflowReport(kind="clip_generation", stage="clips")
+    registry = PackageRegistry.load(sa.project_dir)
+    records = registry.of_kind("clip")
+    wanted = {str(item).strip() for item in (only or []) if str(item).strip()}
+    clip_seconds: dict[str, float] = {}
+    pending: list[str] = []
+    for record in records:
+        try:
+            spec = clip_runtime_spec(record.package)
+        except Exception as exc:  # noqa: BLE001 - keep the rest of the cut moving
+            report.fail(record.identity, f"{type(exc).__name__}: {exc}")
+            continue
+        clip_seconds[spec.clip_id] = float(spec.duration_s)
+        for frame_id in spec.frame_ids:
+            clip_seconds.setdefault(frame_id, float(spec.duration_s))
+        aliases = {
+            spec.clip_id,
+            record.identity,
+            *spec.frame_ids,
+            *[f"clip:{cid}" for cid in (spec.clip_id, record.identity, *spec.frame_ids)],
+        }
+        if wanted and not (wanted & aliases):
+            continue
+        available = sa.video_available(spec.clip_id) or any(
+            sa.video_available(frame_id) for frame_id in spec.frame_ids
+        )
+        if available and not force:
+            report.skipped.append(spec.clip_id)
+            continue
+        pending.append(spec.clip_id)
+    report.planned = list(pending)
+    if not pending:
+        report.notes.append("nothing to render; every requested clip already has its artifact")
+        return report
+
+    payable = expected_items(sa, "clips", only=pending)
+    plan = _authorized_plan(
+        sa,
+        project_id=Path(sa.project_dir).name,
+        stage="clips",
+        items=payable,
+        clip_seconds=clip_seconds,
+        require_spend=require_spend,
+        grant=grant,
+    )
+    report.plan_hash = plan.plan_hash
+    report.estimated_max_usd = plan.estimated_max_usd
+
+    async def generate(name: str, payload: Any) -> Any:
+        async with handler:
+            return await handler.generate(payload)
+
+    family = await execute_packages(
+        sa.project_dir,
+        generate=generate,
+        kinds=["clip"],
+        only=pending,
+        force=force,
+    )
+    report.rendered.extend(family.rendered)
+    report.skipped.extend(family.skipped)
+    for failed_id in family.failed:
+        report.fail(failed_id, "package clip render failed")
+    report.notes.extend(family.notes)
+    report.notes.append("package_native_clips")
+    if publish is not None:
+        for rel in family.rendered:
+            publish(rel)
+    return report
+
+
 async def run_clip_generation(
     project_dir: Path | str,
     *,
@@ -849,6 +936,22 @@ async def run_clip_generation(
     sa = open_story_atom_graph(project_dir)
     if not sa.ready:
         raise MediaWorkflowError(f"no Story Atom graph to render from at {project_dir}")
+    try:
+        from pipeline.storyatom.packages import packages_available
+        from pipeline.storyatom.packages.registry import PackageRegistry
+
+        if packages_available(sa.project_dir) and PackageRegistry.load(sa.project_dir).of_kind("clip"):
+            return await _run_clip_packages(
+                sa,
+                handler=handler,
+                only=only,
+                force=force,
+                require_spend=require_spend,
+                grant=grant,
+                publish=publish,
+            )
+    except Exception:
+        LOGGER.warning("clip_package_render_unavailable dir=%s", sa.project_dir, exc_info=True)
     units = [unit for unit in sa.pictures() if unit.video_prompt]
     return await _run(
         project_dir,
