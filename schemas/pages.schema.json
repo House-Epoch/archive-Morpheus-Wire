@@ -1,25 +1,18 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://storyatom.local/schemas/pages.schema.json",
-  "title": "Story Atom Pages Phase Output",
-  "description": "Comic pages. `tiling` is required because a page's geometry is a template rather than free-form sizes, and the deterministic generation package has to state that geometry without measuring anything. `panel_budget` says how many panels a page has; how many does not say which shape — three_tier and feature_pair both supply three and are a different page.",
+  "title": "Story Atom page_agent output",
+  "description": "Current page_agent envelope. Tiling is authored Page truth and is required because panel count alone cannot identify layout geometry.",
   "type": "object",
-  "required": [
-    "pages"
-  ],
+  "required": ["nodes", "has_more"],
   "properties": {
-    "pages": {
+    "nodes": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": [
-          "id",
-          "number",
-          "tiling",
-          "panel_budget"
-        ],
+        "required": ["cid", "number", "tiling", "panel_budget"],
         "properties": {
-          "id": {
+          "cid": {
             "type": "string",
             "pattern": "^page_"
           },
@@ -29,10 +22,7 @@
           },
           "recto_verso": {
             "type": "string",
-            "enum": [
-              "recto",
-              "verso"
-            ]
+            "enum": ["recto", "verso"]
           },
           "tiling": {
             "type": "string",
@@ -48,13 +38,12 @@
               "three_tier",
               "two_stack"
             ],
-            "description": "One of the ten templates. The name, never a description."
+            "description": "The exact Page-authored template name; packaging never reconstructs this from a panel count."
           },
           "panel_budget": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 7,
-            "description": "Exactly the panel count the chosen tiling supplies. A budget that disagrees with its tiling is reported as an upstream gap rather than reconciled — deciding which of the two is right would be a layout choice made by a compiler."
+            "maximum": 7
           },
           "balloon_budget": {
             "type": "integer",
@@ -70,35 +59,27 @@
           },
           "events": {
             "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^chr_"
-            }
+            "items": {"type": "string", "pattern": "^chr_"}
           },
           "dialogue": {
             "type": "array",
-            "items": {
-              "type": "string"
-            }
+            "items": {"type": "string", "pattern": "^(dlg_|dlgx_)"}
           },
           "movements": {
             "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^mov_"
-            }
+            "items": {"type": "string", "pattern": "^mov_"}
           },
-          "turn_hook": {
-            "type": "string"
-          },
-          "turn_payoff": {
-            "type": "string"
-          },
-          "disclosure": {
-            "type": "string"
-          }
+          "turn_hook": {"type": "string"},
+          "turn_payoff": {"type": "string"},
+          "disclosure": {"type": "string"}
         }
       }
+    },
+    "edges": {
+      "type": "array"
+    },
+    "has_more": {
+      "type": "boolean"
     }
   }
 }
