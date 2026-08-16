@@ -1,9 +1,8 @@
 """Deterministic generation-package primitives.
 
-The graph is authored truth. These helpers gather, dereference, validate and
-serialize facts that another layer already authored. They never choose story,
-performance, composition, presence, state, clip timing, page layout, or provider
-creative behavior. Missing dependencies become :class:`Gap` records.
+These helpers serialize facts already authored in the graph. They never choose
+story, state, presence, staging, timing, page layout, or provider behavior.
+Missing or ambiguous dependencies become :class:`Gap` records.
 """
 from __future__ import annotations
 
@@ -13,37 +12,19 @@ from typing import Any
 from storyatom import canon
 
 __all__ = [
-    "TILINGS",
-    "Gap",
-    "PackageResult",
-    "cast_base_package",
-    "cast_variant_package",
-    "clip_package",
-    "comic_page_package",
-    "comic_pictures",
-    "compile_packages",
-    "frame_package",
-    "frame_prompt",
+    "TILINGS", "Gap", "PackageResult", "cast_base_package",
+    "cast_variant_package", "clip_package", "comic_page_package",
+    "comic_pictures", "compile_packages", "frame_package", "frame_prompt",
     "picture_reference_bindings",
 ]
 
 TILINGS: dict[str, int] = {
-    "spread": 1,
-    "splash": 1,
-    "two_stack": 2,
-    "three_tier": 3,
-    "feature_pair": 3,
-    "four_grid": 4,
-    "feature_row": 4,
-    "five_beat": 5,
-    "six_grid": 6,
-    "seven_beat": 7,
+    "spread": 1, "splash": 1, "two_stack": 2, "three_tier": 3,
+    "feature_pair": 3, "four_grid": 4, "feature_row": 4,
+    "five_beat": 5, "six_grid": 6, "seven_beat": 7,
 }
-
-ATMOSPHERE_FIELDS = (
-    "hour", "light", "shadow", "temperature", "air", "mood", "palette_shift",
-)
 VOICE_FIELDS = ("pitch", "timbre", "tone", "delivery")
+ATMOSPHERE_FIELDS = ("hour", "light", "shadow", "temperature", "air", "mood", "palette_shift")
 
 
 @dataclass(frozen=True)
@@ -60,424 +41,372 @@ class PackageResult:
 
 
 def _as_list(value: Any) -> list[Any]:
-    if value is None:
-        return []
-    if isinstance(value, list):
-        return list(value)
-    if isinstance(value, tuple):
-        return list(value)
+    if value is None: return []
+    if isinstance(value, list): return list(value)
+    if isinstance(value, tuple): return list(value)
     return [value]
 
 
 def _ids(value: Any, *prefixes: str) -> list[str]:
     found: list[str] = []
-
     def walk(item: Any) -> None:
         if isinstance(item, str):
             for _, _, cid in canon.find_cids(item):
                 if (not prefixes or cid.startswith(prefixes)) and cid not in found:
                     found.append(cid)
         elif isinstance(item, dict):
-            for child in item.values():
-                walk(child)
+            for child in item.values(): walk(child)
         elif isinstance(item, (list, tuple)):
-            for child in item:
-                walk(child)
-
+            for child in item: walk(child)
     walk(value)
     return found
 
 
-def _append_unique(rows: list[dict[str, str]], row: dict[str, str]) -> None:
-    if row not in rows:
-        rows.append(row)
+def _append_unique(rows: list[Any], row: Any) -> None:
+    if row not in rows: rows.append(row)
+
+
+def _surface_patch(picture: dict[str, Any]) -> dict[str, Any]:
+    value = picture.get("resolved_surface")
+    return dict(value) if isinstance(value, dict) else {}
+
+
+def _legacy_state_patch(picture: dict[str, Any]) -> dict[str, Any]:
+    value = picture.get("state")
+    return dict(value) if isinstance(value, dict) else {}
+
+
+def _age_from_subject(picture: dict[str, Any], cast_id: str) -> str:
+    ages = picture.get("cast_ages") if isinstance(picture.get("cast_ages"), dict) else {}
+    if ages.get(cast_id): return str(ages[cast_id])
+    for value in _as_list(picture.get("subjects")) + _as_list(picture.get("cast_age_state")):
+        ids = _ids(value, "cast_", "age_", "state_")
+        if cast_id in ids:
+            found = next((cid for cid in ids if cid.startswith("age_")), "")
+            if found: return found
+    return ""
 
 
 def picture_reference_bindings(picture: dict[str, Any]) -> dict[str, Any]:
-    """Reference combinations the picture already manifests.
+    """Final manifested reference combinations for one picture.
 
-    This intentionally reads only final picture fields. It never walks raw
-    ``applies[]`` to add people/crowds a Frame or Panel chose not to show.
+    Current state truth arrives through ``resolved_surface``; the old nested
+    ``state`` patch remains compatibility-only. Raw Presence applicability is
+    never consulted here.
     """
-    cast: list[dict[str, str]] = []
-    props: list[dict[str, str]] = []
-    presence = _ids(picture.get("presence"), "xtr_", "crd_")
-    places = _ids(
-        [picture.get("location"), picture.get("sublocation")],
-        "loc_", "subloc_",
-    )
+    surface = _surface_patch(picture); legacy = _legacy_state_patch(picture)
+    by_cast: dict[str, dict[str, Any]] = {}
 
-    ages = picture.get("cast_ages") if isinstance(picture.get("cast_ages"), dict) else {}
-    states = picture.get("cast_states") if isinstance(picture.get("cast_states"), dict) else {}
-    subjects = _ids(
-        [picture.get("subjects"), picture.get("cast_age_state")],
-        "cast_", "age_", "state_", "xtr_", "crd_",
-    )
-    for cast_id in [cid for cid in subjects if cid.startswith("cast_")]:
-        age_id = str(ages.get(cast_id) or "")
-        state_id = str(states.get(cast_id) or "")
-        if not age_id or not state_id:
-            for value in _as_list(picture.get("cast_age_state")):
-                ids = _ids(value, "cast_", "age_", "state_")
-                if cast_id not in ids:
-                    continue
-                age_id = age_id or next((cid for cid in ids if cid.startswith("age_")), "")
-                state_id = state_id or next((cid for cid in ids if cid.startswith("state_")), "")
-                break
-        _append_unique(cast, {
+    for row in _as_list(surface.get("wardrobe")):
+        if not isinstance(row, dict) or not row.get("cast_id"): continue
+        cast_id = str(row["cast_id"])
+        binding = by_cast.setdefault(cast_id, {
             "cast_id": cast_id,
-            "age_id": age_id,
-            "state_id": state_id,
+            "age_id": str(row.get("age_id") or _age_from_subject(picture, cast_id)),
+            "state_id": "",
+            "condition_state_ids": [],
         })
-    for cid in subjects:
-        if (cid.startswith("xtr_") or cid.startswith("crd_")) and cid not in presence:
-            presence.append(cid)
+        state_id = str(row.get("cid") or "")
+        if state_id and not binding["state_id"]: binding["state_id"] = state_id
 
-    modes = picture.get("prop_modes") if isinstance(picture.get("prop_modes"), dict) else {}
-    prop_ids = _ids([picture.get("props"), picture.get("prop_state")], "prop_", "mode_")
-    for prop_id in [cid for cid in prop_ids if cid.startswith("prop_")]:
-        mode_id = str(modes.get(prop_id) or "")
-        if not mode_id:
-            for value in _as_list(picture.get("prop_state")):
-                ids = _ids(value, "prop_", "mode_")
-                if prop_id in ids:
-                    mode_id = next((cid for cid in ids if cid.startswith("mode_")), "")
-                    break
-        _append_unique(props, {"prop_id": prop_id, "mode_id": mode_id})
+    for row in _as_list(surface.get("conditions")):
+        if not isinstance(row, dict) or not row.get("cast_id"): continue
+        cast_id = str(row["cast_id"])
+        binding = by_cast.setdefault(cast_id, {
+            "cast_id": cast_id,
+            "age_id": str(row.get("age_id") or _age_from_subject(picture, cast_id)),
+            "state_id": "",
+            "condition_state_ids": [],
+        })
+        cid = str(row.get("cid") or "")
+        if cid and cid not in binding["condition_state_ids"]:
+            binding["condition_state_ids"].append(cid)
+
+    subject_states = legacy.get("subject_states")
+    if isinstance(subject_states, list):
+        for row in subject_states:
+            if not isinstance(row, dict) or not row.get("cast_id"): continue
+            cast_id = str(row["cast_id"])
+            by_cast.setdefault(cast_id, {
+                "cast_id": cast_id,
+                "age_id": str(row.get("age_id") or _age_from_subject(picture, cast_id)),
+                "state_id": str(row.get("state_id") or ""),
+                "condition_state_ids": [],
+            })
+
+    for cast_id in _ids([picture.get("subjects"), picture.get("cast_age_state")], "cast_"):
+        by_cast.setdefault(cast_id, {
+            "cast_id": cast_id,
+            "age_id": _age_from_subject(picture, cast_id),
+            "state_id": "",
+            "condition_state_ids": [],
+        })
+
+    props: list[dict[str, str]] = []
+    prop_states = legacy.get("prop_states")
+    if isinstance(prop_states, list):
+        for row in prop_states:
+            if isinstance(row, dict) and row.get("prop_id"):
+                _append_unique(props, {
+                    "prop_id": str(row.get("prop_id") or ""),
+                    "mode_id": str(row.get("mode_id") or ""),
+                })
+    if not props:
+        modes = picture.get("prop_modes") if isinstance(picture.get("prop_modes"), dict) else {}
+        for prop_id in _ids([picture.get("props"), picture.get("prop_state")], "prop_"):
+            mode_id = str(modes.get(prop_id) or "")
+            if not mode_id:
+                for value in _as_list(picture.get("prop_state")):
+                    ids = _ids(value, "prop_", "mode_")
+                    if prop_id in ids:
+                        mode_id = next((cid for cid in ids if cid.startswith("mode_")), "")
+                        if mode_id: break
+            _append_unique(props, {"prop_id": prop_id, "mode_id": mode_id})
+
+    presence = _ids([picture.get("presence"), picture.get("subjects")], "xtr_", "crd_")
+    places = _ids([picture.get("location"), picture.get("sublocation")], "loc_", "subloc_")
+    carried: list[Any] = []
+    if "carried" in legacy:
+        carried.extend(_as_list(legacy.get("carried")))
+    for row in _as_list(surface.get("wardrobe")) + _as_list(surface.get("conditions")):
+        if isinstance(row, dict):
+            for value in _as_list(row.get("carried")): _append_unique(carried, value)
+    if not carried: carried.extend(_as_list(picture.get("carried")))
 
     return {
-        "cast": cast,
+        "cast": list(by_cast.values()),
         "presence": presence,
         "props": props,
         "places": places,
-        "carried": list(_as_list(picture.get("carried"))),
+        "carried": carried,
     }
 
 
-# ---------------------------------------------------------------------------
-# Frame / image
-# ---------------------------------------------------------------------------
+def _visual_patch(frame: dict[str, Any]) -> tuple[dict[str, Any], str, str]:
+    light_raw = frame.get("light"); weather_raw = frame.get("weather")
+    light = dict(light_raw) if isinstance(light_raw, dict) else {}
+    weather = dict(weather_raw) if isinstance(weather_raw, dict) else {}
+    if not light and isinstance(light_raw, str): light["light"] = light_raw
+    weather_text = str(weather.get("weather") or (weather_raw if isinstance(weather_raw, str) else ""))
+    chunk = light.get("chunk") if isinstance(light.get("chunk"), dict) else {}
+    weather_chunk = weather.get("chunk") if isinstance(weather.get("chunk"), dict) else {}
+    scene_condition = str(chunk.get("scene_condition") or weather_chunk.get("scene_condition") or frame.get("scene_condition") or "")
+    progression = str(chunk.get("progression") or weather_chunk.get("progression") or frame.get("progression") or "")
+    return light, weather_text, "\n".join(value for value in (scene_condition, progression) if value)
+
 
 def frame_prompt(frame: dict[str, Any]) -> str:
-    """Serialize only authored renderer-facing picture prose."""
+    """Serialize renderer-facing picture prose in canonical field order."""
     lines: list[str] = []
-    if frame.get("shot"):
-        lines.append(f"Shot: {frame['shot']}")
-    if frame.get("angle"):
-        lines.append(f"Angle: {frame['angle']}")
-    if frame.get("composition"):
-        lines.extend(["", str(frame["composition"])])
-    if frame.get("focus"):
-        lines.extend(["", "Focus:", str(frame["focus"])])
+    if frame.get("shot"): lines.append(f"Shot: {frame['shot']}")
+    if frame.get("angle"): lines.append(f"Angle: {frame['angle']}")
+    if frame.get("composition"): lines.extend(["", str(frame["composition"])])
+    if frame.get("focus"): lines.extend(["", "Focus:", str(frame["focus"])])
     blocking = frame.get("position") or frame.get("blocking")
-    if blocking:
-        lines.extend(["", "Blocking:", str(blocking)])
+    if blocking: lines.extend(["", "Blocking:", str(blocking)])
 
-    light = [
-        f"{name.replace('_', ' ').capitalize()}: {frame[name]}"
-        for name in ATMOSPHERE_FIELDS
-        if frame.get(name)
-    ]
+    light, weather, chunk_text = _visual_patch(frame)
     if light:
-        lines.extend(["", "Lighting:", *light])
-    if frame.get("weather"):
-        lines.extend(["", "Weather:", str(frame["weather"])])
-    for key in ("scene_condition", "progression"):
-        if frame.get(key):
-            lines.extend(["", str(frame[key])])
+        rendered = [
+            f"{name.replace('_', ' ').capitalize()}: {light[name]}"
+            for name in ATMOSPHERE_FIELDS if light.get(name)
+        ]
+    else:
+        # Build the flat compatibility view first, then iterate the one canonical
+        # order. This keeps Light before Shadow even when Hour is absent.
+        flat = dict(frame)
+        if not isinstance(frame.get("light"), str): flat.pop("light", None)
+        rendered = [
+            f"{name.replace('_', ' ').capitalize()}: {flat[name]}"
+            for name in ATMOSPHERE_FIELDS if flat.get(name)
+        ]
+    if rendered: lines.extend(["", "Lighting:", *rendered])
+    if weather: lines.extend(["", "Weather:", weather])
+    if chunk_text: lines.extend(["", chunk_text])
     return "\n".join(lines).strip() + ("\n" if lines else "")
 
 
 def frame_package(frames: list[dict[str, Any]]) -> PackageResult:
     out = PackageResult()
     for sequence, frame in enumerate(frames, start=1):
-        cid = frame.get("cid")
+        cid = str(frame.get("cid") or "")
         if not cid:
-            out.gaps.append(Gap("frame_without_id", "", "a picture has no cid"))
-            continue
-        prompt = frame_prompt(frame)
-        if not prompt.strip():
-            out.gaps.append(Gap("frame_prompt_empty", str(cid), "no authored renderer-facing picture prose"))
+            out.gaps.append(Gap("frame_without_id", "", "a picture has no cid")); continue
+        prompt = frame_prompt(frame); ready = bool(prompt.strip())
+        if not ready: out.gaps.append(Gap("frame_prompt_empty", cid, "no authored renderer-facing picture prose"))
+        bindings = picture_reference_bindings(frame)
+        for binding in bindings["cast"]:
+            if binding.get("cast_id") and not binding.get("age_id"):
+                ready = False
+                out.gaps.append(Gap("frame_cast_age_missing", cid, f"{binding['cast_id']} is manifested but has no age binding"))
         out.packages.append({
-            "package_kind": "frame",
-            "sequence": sequence,
-            "frame_id": cid,
-            "container_id": frame.get("container_id", ""),
-            "scene_id": frame.get("scene_id", ""),
-            "beat_id": frame.get("beat_id", ""),
-            "evt_id": frame.get("evt_id", ""),
+            "package_kind": "frame", "sequence": sequence, "frame_id": cid,
+            "container_id": frame.get("container_id", ""), "scene_id": frame.get("scene_id", ""),
+            "beat_id": frame.get("beat_id", ""), "evt_id": frame.get("evt_id", ""),
             "chr_ids": list(_as_list(frame.get("chr_ids"))),
-            "location_id": frame.get("location", ""),
-            "sublocation_id": frame.get("sublocation", ""),
-            "view": frame.get("view", ""),
-            "subjects": list(_as_list(frame.get("subjects"))),
-            "cast_ages": dict(frame.get("cast_ages") or {}),
-            "cast_states": dict(frame.get("cast_states") or {}),
-            "presence": list(_as_list(frame.get("presence"))),
-            "props": list(_as_list(frame.get("props"))),
-            "prop_modes": dict(frame.get("prop_modes") or {}),
-            "carried": list(_as_list(frame.get("carried"))),
-            "movement": list(_as_list(frame.get("movements"))),
-            "motion_phase": frame.get("motion_phase", ""),
-            "palette_roles": list(_as_list(frame.get("palette_roles"))),
-            "reference_bindings": picture_reference_bindings(frame),
-            "prompt": prompt,
+            "location_id": frame.get("location", ""), "sublocation_id": frame.get("sublocation", ""),
+            "view": frame.get("view", ""), "subjects": list(_as_list(frame.get("subjects"))),
+            "presence": bindings["presence"], "carried": bindings["carried"],
+            "movement": list(_as_list(frame.get("movements"))), "motion_phase": frame.get("motion_phase", ""),
+            "palette_roles": list(_as_list(frame.get("palette_roles"))), "reference_bindings": bindings,
+            "provider_ready": ready, "prompt": prompt if ready else None,
         })
     return out
 
 
-# ---------------------------------------------------------------------------
-# Cast base + variants
-# ---------------------------------------------------------------------------
-
 def cast_base_package(cast: dict[str, Any], *, supplied: bool = False) -> PackageResult:
-    out = PackageResult()
-    cid = str(cast.get("cid") or "")
+    out = PackageResult(); cid = str(cast.get("cid") or "")
     if not cid:
-        out.gaps.append(Gap("cast_without_id", "", "a cast entry has no cid"))
-        return out
-    ages = [str(x) for x in _as_list(cast.get("ages")) if isinstance(x, str)]
-    primary = str(cast.get("primary_age_id") or (ages[0] if ages else ""))
-    if not primary:
-        out.gaps.append(Gap("cast_without_primary_age", cid, "no authored age establishes the root visual identity"))
-
+        out.gaps.append(Gap("cast_without_id", "", "a cast entry has no cid")); return out
+    ages = [str(value) for value in _as_list(cast.get("ages")) if isinstance(value, str)]
+    primary = str(cast.get("primary_age_id") or (ages[0] if ages else "")); ready = bool(primary)
+    if not primary: out.gaps.append(Gap("cast_without_primary_age", cid, "no authored age establishes the root visual identity"))
     package: dict[str, Any] = {
-        "package_kind": "cast_base",
-        "package_id": f"pkg_{cid}",
-        "cast_id": cid,
-        "name": cast.get("name", ""),
-        "source_mode": "supplied" if supplied else "generated",
-        "primary_age_id": primary,
-        "age_variant_ids": [f"pkg_{cid}_{age}" for age in ages],
+        "package_kind": "cast_base", "package_id": f"pkg_{cid}", "cast_id": cid,
+        "name": cast.get("name", ""), "source_mode": "supplied" if supplied else "generated",
+        "primary_age_id": primary, "age_variant_ids": [f"pkg_{cid}_{age}" for age in ages],
         "reference_assets": list(_as_list(cast.get("reference_assets"))),
     }
     if supplied:
         package["construction"] = None
+        if not package["reference_assets"]:
+            ready = False; out.gaps.append(Gap("supplied_cast_without_reference", cid, "supplied root has no reference asset"))
     else:
-        construction: dict[str, Any] = {}
-        for key in ("genotype", "build", "face", "hair", "color", "coloration", "marks", "bearing"):
-            if cast.get(key) not in (None, "", [], {}):
-                construction[key] = cast[key]
+        construction = {
+            key: cast[key] for key in ("genotype", "build", "face", "hair", "color", "coloration", "marks", "bearing")
+            if cast.get(key) not in (None, "", [], {})
+        }
         package["construction"] = construction
         if not construction:
-            out.gaps.append(Gap("cast_base_has_no_construction", cid, "generated base has no authored visual construction truth"))
-    out.packages.append(package)
-    return out
+            ready = False; out.gaps.append(Gap("cast_base_has_no_construction", cid, "generated base has no authored visual construction truth"))
+    package["provider_ready"] = ready; out.packages.append(package); return out
 
 
 def cast_variant_package(
-    cast_id: str,
-    *,
-    variant_kind: str,
-    parent_package_id: str,
-    target_age_id: str,
-    target_state_id: str = "",
-    delta: dict[str, Any] | None = None,
+    cast_id: str, *, variant_kind: str, parent_package_id: str,
+    target_age_id: str, target_state_id: str = "", delta: dict[str, Any] | None = None,
+    package_id: str | None = None,
 ) -> PackageResult:
-    out = PackageResult()
+    out = PackageResult(); ready = True
     if variant_kind not in ("age", "state"):
-        out.gaps.append(Gap("variant_kind_unknown", cast_id, f"{variant_kind!r} is not age or state"))
-        return out
+        out.gaps.append(Gap("variant_kind_unknown", cast_id, f"{variant_kind!r} is not age or state")); return out
     if not parent_package_id:
-        out.gaps.append(Gap("variant_without_parent", cast_id, "variant has no explicit parent package/reference"))
+        ready = False; out.gaps.append(Gap("variant_without_parent", cast_id, "variant has no explicit parent package/reference"))
     if not target_age_id:
-        out.gaps.append(Gap("variant_without_age", cast_id, "variant has no target age"))
+        ready = False; out.gaps.append(Gap("variant_without_age", cast_id, "variant has no target age"))
     if variant_kind == "state" and not target_state_id:
-        out.gaps.append(Gap("state_variant_without_state", cast_id, "state variant has no target state"))
+        ready = False; out.gaps.append(Gap("state_variant_without_state", cast_id, "state variant has no target state"))
     suffix = target_state_id or target_age_id
     out.packages.append({
-        "package_kind": "cast_variant",
-        "package_id": f"pkg_{cast_id}_{suffix}",
-        "variant_kind": variant_kind,
-        "cast_id": cast_id,
-        "parent_package_id": parent_package_id,
-        "target_age_id": target_age_id,
-        "target_state_id": target_state_id or None,
-        "delta": dict(delta or {}),
+        "package_kind": "cast_variant", "package_id": package_id or f"pkg_{cast_id}_{suffix}",
+        "variant_kind": variant_kind, "cast_id": cast_id, "parent_package_id": parent_package_id,
+        "target_age_id": target_age_id, "target_state_id": target_state_id or None,
+        "delta": dict(delta or {}), "provider_ready": ready,
     })
     return out
 
 
-# ---------------------------------------------------------------------------
-# Clip / video
-# ---------------------------------------------------------------------------
-
 def clip_package(
-    clip: dict[str, Any],
-    *,
-    sequence: int,
-    authored_prompt: str,
-    extension_prompt: str = "",
-    dialogue: dict[str, str] | None = None,
-    voices: dict[str, dict[str, str]] | None = None,
-    audio_fx: list[str] | None = None,
+    clip: dict[str, Any], *, sequence: int, authored_prompt: str,
+    extension_prompt: str = "", dialogue: dict[str, str] | None = None,
+    voices: dict[str, dict[str, str]] | None = None, audio_fx: list[str] | None = None,
+    dialogue_speakers: dict[str, str] | None = None,
 ) -> PackageResult:
-    """Compile one authored clip, failing closed when provider inputs are absent."""
-    out = PackageResult()
-    dialogue = dialogue or {}
-    voices = voices or {}
+    out = PackageResult(); dialogue = dialogue or {}; voices = voices or {}; dialogue_speakers = dialogue_speakers or {}
     clip_id = str(clip.get("clip_id") or "")
-    frames = [str(x) for x in _as_list(clip.get("frame_ids") or clip.get("frames_consumed")) if isinstance(x, str)]
-    blocking = False
-    if not frames:
-        out.gaps.append(Gap("clip_consumes_no_frame", clip_id, "authored clip consumes no frame"))
-        blocking = True
-
-    prompt_ids = _ids([authored_prompt, extension_prompt], "dlg_", "dlgx_")
+    frames = [str(value) for value in _as_list(clip.get("frame_ids") or clip.get("frames_consumed")) if isinstance(value, str)]
+    blocking = not bool(frames)
+    if not frames: out.gaps.append(Gap("clip_consumes_no_frame", clip_id, "authored clip consumes no frame"))
+    prompt_ids = _ids([authored_prompt, extension_prompt], "dlg_", "dlgx_"); speakers: list[str] = []
     for cid in prompt_ids:
         if not dialogue.get(cid):
-            out.gaps.append(Gap("dialogue_text_missing", clip_id, f"{cid} appears in the authored prompt and resolves to no exact canonical text"))
-            blocking = True
-
-    speakers = [str(x) for x in _as_list(clip.get("speakers")) if isinstance(x, str)]
+            blocking = True; out.gaps.append(Gap("dialogue_text_missing", clip_id, f"{cid} resolves to no exact canonical text"))
+        speaker = str(dialogue_speakers.get(cid) or "")
+        if not speaker:
+            blocking = True; out.gaps.append(Gap("dialogue_speaker_missing", clip_id, f"{cid} resolves to no canonical speaker"))
+        elif speaker not in speakers: speakers.append(speaker)
+    for speaker in [str(value) for value in _as_list(clip.get("speakers")) if isinstance(value, str)]:
+        if speaker not in speakers: speakers.append(speaker)
     voice_lines: list[str] = []
     for speaker in speakers:
-        card = voices.get(speaker) or {}
-        missing = [key for key in VOICE_FIELDS if not card.get(key)]
+        card = voices.get(speaker) or {}; missing = [key for key in VOICE_FIELDS if not card.get(key)]
         if missing:
-            out.gaps.append(Gap(
-                "voice_baseline_missing" if not card else "voice_baseline_incomplete",
-                clip_id,
-                f"{speaker} has no complete canonical voice: missing {', '.join(missing)}",
-            ))
             blocking = True
-            continue
-        voice_lines.append(
-            f"{speaker}: " + "; ".join(f"{key} {card[key]}" for key in VOICE_FIELDS)
-        )
+            out.gaps.append(Gap("voice_baseline_missing" if not card else "voice_baseline_incomplete",
+                                clip_id, f"{speaker} missing canonical voice: {', '.join(missing)}")); continue
+        voice_lines.append(f"{speaker}: " + "; ".join(f"{key} {card[key]}" for key in VOICE_FIELDS))
 
     def rehydrate(text: str) -> str:
-        for cid in prompt_ids:
-            text = text.replace(cid, dialogue[cid])
+        for cid in prompt_ids: text = text.replace(cid, dialogue[cid])
         return text
 
     def assemble(body: str) -> str:
         parts = [rehydrate(body).rstrip()]
-        if voice_lines:
-            parts.extend(["", "Speaker Voice Details", *voice_lines])
-        if audio_fx:
-            parts.extend(["", "Audio FX", *[str(x) for x in audio_fx]])
+        if voice_lines: parts.extend(["", "Speaker Voice Details", *voice_lines])
+        if audio_fx: parts.extend(["", "Audio FX", *[str(value) for value in audio_fx]])
         return "\n".join(parts).strip() + "\n"
 
-    package = {
-        "package_kind": "clip",
-        "sequence": sequence,
-        "clip_id": clip_id,
-        "container_id": clip.get("container_id", ""),
-        "frames_consumed": frames,
+    out.packages.append({
+        "package_kind": "clip", "sequence": sequence, "clip_id": clip_id,
+        "container_id": clip.get("container_id", ""), "frames_consumed": frames,
         "represented_chr": list(_as_list(clip.get("represented_chr") or clip.get("chr_ids"))),
-        "duration_s": clip.get("duration_s"),
-        "extension": clip.get("extension"),
+        "duration_s": clip.get("duration_s"), "extension": clip.get("extension"),
         "tail_visible_cast": list(_as_list(clip.get("tail_visible_cast"))),
-        "dialogue_ids": prompt_ids,
-        "speakers": speakers,
+        "dialogue_ids": prompt_ids, "speakers": speakers,
         "active_arc": list(_as_list(clip.get("active_arc") or clip.get("arc_ids"))),
         "manifested_presence": list(_as_list(clip.get("manifested_presence"))),
         "movement_ids": list(_as_list(clip.get("movement_ids") or clip.get("movements"))),
         "reference_bindings": dict(clip.get("reference_bindings") or {}),
-        "provider_ready": not blocking,
-        "authored_prompt": authored_prompt,
+        "provider_ready": not blocking, "authored_prompt": authored_prompt,
         "authored_extension_prompt": extension_prompt or None,
         "prompt": None if blocking else assemble(authored_prompt),
         "extension_prompt": None if blocking or not extension_prompt else assemble(extension_prompt),
-    }
-    out.packages.append(package)
-    return out
-
-
-# ---------------------------------------------------------------------------
-# Comic page
-# ---------------------------------------------------------------------------
-
-def comic_page_package(page: dict[str, Any], panels: list[dict[str, Any]]) -> PackageResult:
-    out = PackageResult()
-    page_id = str(page.get("cid") or "")
-    tiling = page.get("tiling")
-    if not tiling:
-        out.gaps.append(Gap("page_without_tiling", page_id, "page layout has no authored tiling name"))
-    elif tiling not in TILINGS:
-        out.gaps.append(Gap("page_tiling_unknown", page_id, f"{tiling!r} is not a canonical tiling"))
-    else:
-        budget = page.get("panel_budget")
-        if isinstance(budget, int) and budget != TILINGS[tiling]:
-            out.gaps.append(Gap("page_budget_disagrees_with_tiling", page_id, f"{tiling} supplies {TILINGS[tiling]} panels; page declares {budget}"))
-        if len(panels) != TILINGS[tiling]:
-            out.gaps.append(Gap("page_panel_count_disagrees_with_tiling", page_id, f"{tiling} supplies {TILINGS[tiling]} panels; {len(panels)} were authored"))
-
-    ordered = sorted(panels, key=lambda row: (int(row.get("delivery_order") or 0), str(row.get("cid", ""))))
-    entities = {"cast": [], "presence": [], "props": [], "places": []}
-    bindings = {"cast": [], "presence": [], "props": [], "places": [], "carried": []}
-    lettering: list[dict[str, Any]] = []
-    sfx: list[Any] = []
-    for panel in ordered:
-        panel_bindings = picture_reference_bindings(panel)
-        for row in panel_bindings["cast"]:
-            _append_unique(bindings["cast"], row)
-            for cid in (row["cast_id"], row["age_id"], row["state_id"]):
-                if cid and cid not in entities["cast"]:
-                    entities["cast"].append(cid)
-        for cid in panel_bindings["presence"]:
-            if cid not in bindings["presence"]:
-                bindings["presence"].append(cid)
-            if cid not in entities["presence"]:
-                entities["presence"].append(cid)
-        for row in panel_bindings["props"]:
-            _append_unique(bindings["props"], row)
-            for cid in (row["prop_id"], row["mode_id"]):
-                if cid and cid not in entities["props"]:
-                    entities["props"].append(cid)
-        for cid in panel_bindings["places"]:
-            if cid not in bindings["places"]:
-                bindings["places"].append(cid)
-            if cid not in entities["places"]:
-                entities["places"].append(cid)
-        for value in panel_bindings["carried"]:
-            if value not in bindings["carried"]:
-                bindings["carried"].append(value)
-
-        for line in _as_list(panel.get("dialogue")):
-            if isinstance(line, str):
-                lettering.append({"panel_id": panel.get("cid", ""), "dialogue_id": line, "lettering": "balloon"})
-            elif isinstance(line, dict) and (line.get("id") or line.get("dialogue_id")):
-                lettering.append({
-                    "panel_id": panel.get("cid", ""),
-                    "dialogue_id": line.get("id") or line.get("dialogue_id"),
-                    "lettering": line.get("lettering", "balloon"),
-                })
-        sfx.extend(_as_list(panel.get("sfx_lettering")))
-
-    out.packages.append({
-        "package_kind": "comic_page",
-        "page_id": page_id,
-        "number": page.get("number"),
-        "recto_verso": page.get("recto_verso", ""),
-        "tiling": tiling,
-        "spread": bool(page.get("spread")),
-        "panel_ids": [panel.get("cid", "") for panel in ordered],
-        "entities": entities,
-        "reference_bindings": bindings,
-        "lettering": lettering,
-        "sfx_lettering": sfx,
     })
     return out
 
 
-def comic_pictures(
-    panels: list[dict[str, Any]], legacy_frames: list[dict[str, Any]] | None = None
-) -> PackageResult:
-    out = PackageResult()
-    legacy = list(legacy_frames or [])
-    if panels:
-        if legacy:
-            out.gaps.append(Gap("comic_page_has_legacy_frames", str(panels[0].get("page_id", "")), f"{len(legacy)} legacy frame picture(s) exist beside canonical panels"))
-        out.packages.extend(panels)
-        return out
-    if legacy:
-        out.gaps.append(Gap("comic_page_has_no_panels", str(legacy[0].get("cid", "")), "comic has only legacy frame pictures; canonical panel_ art is missing"))
+def comic_page_package(page: dict[str, Any], panels: list[dict[str, Any]]) -> PackageResult:
+    out = PackageResult(); page_id = str(page.get("cid") or ""); tiling = page.get("tiling"); ready = True
+    if not tiling:
+        ready = False; out.gaps.append(Gap("page_without_tiling", page_id, "page layout has no authored tiling name"))
+    elif tiling not in TILINGS:
+        ready = False; out.gaps.append(Gap("page_tiling_unknown", page_id, f"{tiling!r} is not canonical"))
+    else:
+        budget = page.get("panel_budget")
+        if not isinstance(budget, int) or budget != TILINGS[tiling]:
+            ready = False; out.gaps.append(Gap("page_budget_disagrees_with_tiling", page_id,
+                                               f"{tiling} supplies {TILINGS[tiling]} panels; page declares {budget}"))
+        if len(panels) != TILINGS[tiling]:
+            ready = False; out.gaps.append(Gap("page_panel_count_disagrees_with_tiling", page_id,
+                                               f"{tiling} supplies {TILINGS[tiling]} panels; {len(panels)} were authored"))
+    bindings = {"cast": [], "presence": [], "props": [], "places": [], "carried": []}
+    for panel in panels:
+        current = picture_reference_bindings(panel)
+        for key in bindings:
+            for value in current[key]: _append_unique(bindings[key], value)
+    out.packages.append({
+        "package_kind": "comic_page", "page_id": page_id, "number": page.get("number"),
+        "recto_verso": page.get("recto_verso", ""), "tiling": tiling, "spread": bool(page.get("spread")),
+        "panel_ids": [panel.get("cid", "") for panel in panels], "reference_bindings": bindings,
+        "provider_ready": ready,
+    })
     return out
 
 
-def compile_packages(store: Any, *, scope: str | None = None) -> dict[str, Any]:
-    """Compile all confirmed package families from graph truth."""
+def comic_pictures(panels: list[dict[str, Any]], legacy_frames: list[dict[str, Any]] | None = None) -> PackageResult:
+    out = PackageResult(); legacy = list(legacy_frames or [])
+    if panels:
+        if legacy:
+            out.gaps.append(Gap("comic_page_has_legacy_frames", str(panels[0].get("page_id", "")),
+                                f"{len(legacy)} legacy frame picture(s) exist beside canonical panels"))
+        out.packages.extend(panels); return out
+    if legacy:
+        out.gaps.append(Gap("comic_page_has_no_panels", str(legacy[0].get("cid", "")),
+                            "comic has only legacy frame pictures; canonical panel_ art is missing"))
+    return out
+
+
+def compile_packages(store: Any, *, scope: str | None = None, families: set[str] | None = None) -> dict[str, Any]:
+    """Compile confirmed package families from graph truth."""
     from storyatom.package.compiler import compile_packages as _compile
-    return _compile(store, scope=scope)
+    return _compile(store, scope=scope, families=families)

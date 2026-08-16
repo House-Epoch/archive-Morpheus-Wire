@@ -1,122 +1,20 @@
 {
-  "nodes": [
+  "patches": [
     {
       "cid": "crd_lu_xian_patrons",
-      "tags": {
-        "wave": "3.5",
-        "kind": "compose",
-        "tier": "crowd",
-        "scope": "short-film",
-        "authored_by": "presence_agent"
-      },
-      "branch": "person",
-      "label": "patrons of the Lu Xian",
-      "genotype": "spc_human",
-      "appearance": "Evening dress of the pavilion register — dark jackets, light collars, a few women in tea-house silk. Bodies at tables and along the rails, faces turned toward the floor or each other, smoke and lamp heat in the air. Nobody is a portrait; the mass reads as a full house that is not yet watching the centre table.",
-      "how_many": "about two dozen at tables, another eight or ten at the rails and near the door",
-      "scale": "a room",
-      "occasion": "evening play in the main hall",
-      "place": {
-        "expression": "the Lu Xian pavilion",
-        "first_seen": "r0120"
-      },
-      "applies": ["chr_0003", "chr_0004", "chr_0005"]
+      "field": "applies",
+      "value": ["chr_0003", "chr_0004", "chr_0005"]
     },
     {
       "cid": "xtr_second_clerk",
-      "tags": {
-        "wave": "3.5",
-        "kind": "compose",
-        "tier": "extra",
-        "scope": "short-film",
-        "authored_by": "presence_agent"
-      },
-      "branch": "person",
-      "label": "the second clerk",
-      "genotype": "spc_human",
-      "appearance": "Young, thin through the shoulders, ink to the second knuckle on both hands. Wears the good coat of the formal register badly, as though it were handed to him that morning.",
-      "how_many": "1",
-      "place": {
-        "expression": "the counting house",
-        "first_seen": "r0413"
-      },
-      "speaks": {
-        "expression": "reads the tide figures back without being asked",
-        "first_seen": "r0418"
-      },
-      "from_crowd": "crd_quay_morning",
-      "applies": ["chr_0012", "chr_0013"]
+      "field": "applies",
+      "value": ["chr_0012", "chr_0013"]
     },
     {
       "cid": "crd_quay_morning",
-      "tags": {
-        "wave": "3.5",
-        "kind": "compose",
-        "tier": "crowd",
-        "scope": "short-film",
-        "authored_by": "presence_agent"
-      },
-      "branch": "person",
-      "label": "the quay at the morning tide",
-      "genotype": "spc_human",
-      "appearance": "Working register throughout — tarred oilskins, sea boots turned down, caps pulled low. Overwhelmingly men between twenty and fifty with a scatter of children carrying. Everyone is moving toward the water and nobody is standing still.",
-      "how_many": "thirty to forty along the quay, thicker at the slips",
-      "scale": "a street",
-      "occasion": "the morning tide, six days in seven",
-      "place": {
-        "expression": "the quay",
-        "first_seen": "r0011"
-      },
-      "applies": ["chr_0001", "chr_0002"]
-    },
-    {
-      "cid": "crd_quay_dogs",
-      "tags": {
-        "wave": "3.5",
-        "kind": "compose",
-        "tier": "crowd",
-        "scope": "short-film",
-        "authored_by": "presence_agent"
-      },
-      "branch": "animal",
-      "label": "quay dogs under the carts",
-      "genotype": "spc_harbour_dog, short-coat working line",
-      "appearance": "Short dense coats in black and brindle, knee-high, deep-chested, hanging under cart beds and at the slip edges. Most sleep; a few stand when boots pass. None is a portrait — one mass of working dogs inside the harbour-dog range.",
-      "how_many": "five or six along the near quay, more further down by the slips",
-      "scale": "a handful",
-      "occasion": "every morning the carts work",
-      "place": {
-        "expression": "the quay",
-        "first_seen": "r0011"
-      },
-      "applies": ["chr_0001", "chr_0002"]
-    },
-    {
-      "cid": "xtr_quay_dog_scar",
-      "tags": {
-        "wave": "3.5",
-        "kind": "compose",
-        "tier": "extra",
-        "scope": "short-film",
-        "authored_by": "presence_agent"
-      },
-      "branch": "animal",
-      "label": "the scarred quay dog",
-      "genotype": "spc_harbour_dog, short-coat working line",
-      "appearance": "Black short coat, left ear split to a notch, walks with the near hind stiff. Stands when Ren passes and will not be driven off the office stair.",
-      "how_many": "1",
-      "place": {
-        "expression": "the office stair",
-        "first_seen": "r0231"
-      },
-      "speaks": {
-        "expression": "will not leave the stair when Ren climbs it",
-        "first_seen": "r0231"
-      },
-      "from_crowd": "crd_quay_dogs",
-      "applies": ["chr_0008"]
+      "field": "applies",
+      "value": ["chr_0001", "chr_0002"]
     }
   ],
-  "edges": [],
   "has_more": false
 }

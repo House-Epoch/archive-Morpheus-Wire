@@ -1,9 +1,8 @@
 """Store-wide deterministic generation-package compiler.
 
-This is the only orchestration layer for the confirmed handoff families. It
-reads authored graph state, validates mechanical contracts, resolves exact
-references, and serializes. It does not plan, rank, infer, restage, summarize,
-or repair creative truth.
+Reads authored graph state, resolves exact references and serializes confirmed
+handoff families. It never plans, infers, restages, summarizes or repairs
+creative truth; unresolved authored dependencies become explicit gaps.
 """
 from __future__ import annotations
 
@@ -11,521 +10,366 @@ from typing import Any
 
 from storyatom import canon
 from storyatom.package.contracts import (
-    Gap,
-    PackageResult,
-    cast_base_package,
-    cast_variant_package,
-    clip_package,
-    comic_page_package,
-    comic_pictures,
-    frame_package,
-    frame_prompt,
+    Gap, PackageResult, cast_base_package, cast_variant_package, clip_package,
+    comic_page_package, comic_pictures, frame_package, frame_prompt,
     picture_reference_bindings,
 )
-from storyatom.package.video_prompt import agent_clip_plan, validate_agent_clip_plan
+from storyatom.package.scoped import scoped
+from storyatom.package.surface import surface_for_frame
+from storyatom.package.video_prompt import (
+    agent_clip_plan, frames_for_container, validate_agent_clip_plan,
+)
 
 __all__ = ["compile_packages"]
 
 VOICE_FIELDS = ("pitch", "timbre", "tone", "delivery")
-_META = {
-    "cid", "tags", "edges", "cast_id", "age_id", "applies", "cause",
-    "first_seen", "first_shown", "lane", "kind", "name",
-}
+_META = {"cid","tags","edges","cast_id","age_id","applies","cause","first_seen","first_shown","lane","kind","name"}
+_FAMILIES = frozenset({"cast", "frame", "clip", "comic"})
 
 
-def _base(store: Any) -> Any:
-    return getattr(store, "base", store)
-
-
-def _order(row: dict[str, Any]) -> int:
-    try:
-        return int(row.get("delivery_order") or row.get("number") or 0)
-    except (TypeError, ValueError):
-        return 0
-
-
-def _rows(store: Any, prefix: str, scope: str | None) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    for node in _base(store).nodes(prefix=prefix):
-        if scope is not None and node.scope not in (None, scope):
-            continue
-        rows.append({"cid": node.cid, **(node.fields or {})})
-    rows.sort(key=lambda row: (_order(row), str(row.get("cid", ""))))
-    return rows
-
-
-def _node(store: Any, cid: str) -> Any | None:
-    return _base(store).node(cid)
-
-
-def _fields(store: Any, cid: str) -> dict[str, Any]:
-    node = _node(store, cid)
-    return {} if node is None else dict(node.fields or {})
+def _view(store: Any, scope: str | None) -> Any:
+    if scope is None or getattr(store, "scope", None) == scope: return store
+    return scoped(getattr(store, "base", store), scope)
 
 
 def _as_list(value: Any) -> list[Any]:
-    if value is None:
-        return []
-    if isinstance(value, list):
-        return list(value)
-    if isinstance(value, tuple):
-        return list(value)
+    if value is None: return []
+    if isinstance(value, list): return list(value)
+    if isinstance(value, tuple): return list(value)
     return [value]
 
 
 def _ids(value: Any, *prefixes: str) -> list[str]:
     found: list[str] = []
-
     def walk(item: Any) -> None:
         if isinstance(item, str):
             for _, _, cid in canon.find_cids(item):
-                if (not prefixes or cid.startswith(prefixes)) and cid not in found:
-                    found.append(cid)
+                if (not prefixes or cid.startswith(prefixes)) and cid not in found: found.append(cid)
         elif isinstance(item, dict):
-            for child in item.values():
-                walk(child)
+            for child in item.values(): walk(child)
         elif isinstance(item, (list, tuple)):
-            for child in item:
-                walk(child)
-
-    walk(value)
-    return found
+            for child in item: walk(child)
+    walk(value); return found
 
 
-def _dialogue_text(store: Any, cid: str) -> tuple[str, str]:
+def _order(row: dict[str, Any]) -> int | None:
+    value = row.get("delivery_order")
+    if value is None: value = row.get("number")
+    try: return int(value) if value is not None else None
+    except (TypeError, ValueError): return None
+
+
+def _rows(store: Any, prefix: str) -> list[dict[str, Any]]:
+    rows = [{"cid": node.cid, **(node.fields or {})} for node in store.nodes(prefix=prefix)]
+    rows.sort(key=lambda row: (_order(row) is None, _order(row) or 0, str(row.get("cid", ""))))
+    return rows
+
+
+def _fields(store: Any, cid: str) -> dict[str, Any]:
+    node = store.node(cid)
+    return {} if node is None else dict(node.fields or {})
+
+
+def _prop_mode_pairs(value: Any) -> dict[str, str]:
+    out: dict[str, str] = {}
+    if isinstance(value, str):
+        ids = _ids(value, "prop_", "mode_")
+        props = [cid for cid in ids if cid.startswith("prop_")]
+        modes = [cid for cid in ids if cid.startswith("mode_")]
+        if len(props) == 1 and len(modes) == 1: out[props[0]] = modes[0]
+    elif isinstance(value, dict):
+        prop_id, mode_id = value.get("prop_id"), value.get("mode_id")
+        if isinstance(prop_id, str) and isinstance(mode_id, str): out[prop_id] = mode_id
+        for child in value.values(): out.update(_prop_mode_pairs(child))
+    elif isinstance(value, (list, tuple)):
+        for child in value: out.update(_prop_mode_pairs(child))
+    return out
+
+
+def _upstream_prop_modes(store: Any, row: dict[str, Any]) -> dict[str, str]:
+    modes: dict[str, str] = {}
+    if isinstance(row.get("prop_modes"), dict):
+        modes.update({str(k): str(v) for k, v in row["prop_modes"].items() if k and v})
+    for prop_id, mode_id in _prop_mode_pairs(row.get("prop_state")).items(): modes.setdefault(prop_id, mode_id)
+    event_id = row.get("evt_id") or row.get("of")
+    if isinstance(event_id, str) and event_id.startswith("evt_"):
+        for prop_id, mode_id in _prop_mode_pairs(_fields(store, event_id).get("prop_state")).items():
+            modes.setdefault(prop_id, mode_id)
+    return modes
+
+
+def _picture(store: Any, row: dict[str, Any]) -> dict[str, Any]:
+    enriched = dict(row)
+    node = store.node(str(row.get("cid") or ""))
+    if not isinstance(enriched.get("resolved_surface"), dict) and node is not None:
+        enriched["resolved_surface"] = surface_for_frame(store, node)
+    modes = _upstream_prop_modes(store, enriched)
+    if modes:
+        local = dict(enriched.get("prop_modes") or {}) if isinstance(enriched.get("prop_modes"), dict) else {}
+        for prop_id, mode_id in modes.items(): local.setdefault(prop_id, mode_id)
+        enriched["prop_modes"] = local
+    return enriched
+
+
+def _dialogue(store: Any, cid: str) -> tuple[str, str]:
     fields = _fields(store, cid)
-    text = fields.get("line") or fields.get("text") or fields.get("dialogue") or ""
-    speaker = fields.get("speaker") or ""
-    return str(text), str(speaker)
+    return str(fields.get("line") or fields.get("text") or fields.get("dialogue") or ""), str(fields.get("speaker") or "")
 
 
 def _voice_for(store: Any, cast_id: str, age_id: str = "") -> dict[str, str]:
-    """Resolve canonical voice identity; age may override only declared fields."""
-    cast = _fields(store, cast_id)
-    age = _fields(store, age_id) if age_id else {}
-    card: dict[str, str] = {}
+    cast = _fields(store, cast_id); age = _fields(store, age_id) if age_id else {}; card: dict[str, str] = {}
     for key in VOICE_FIELDS:
         value = age.get(key) or cast.get(key)
-        if value:
-            card[key] = str(value)
-    if age_id:
-        card["age_id"] = age_id
+        if value: card[key] = str(value)
+    if age_id: card["age_id"] = age_id
     return card
 
 
 def _age_delta(age: dict[str, Any]) -> dict[str, Any]:
     excluded = _META | set(VOICE_FIELDS) | {"band", "stage"}
-    return {
-        key: value for key, value in age.items()
-        if key not in excluded and value not in (None, "", [], {})
-    }
+    return {key:value for key,value in age.items() if key not in excluded and value not in (None,"",[],{})}
 
 
 def _state_delta(state: dict[str, Any]) -> dict[str, Any]:
-    return {
-        key: state[key]
-        for key in ("wardrobe", "condition", "carried")
-        if state.get(key) not in (None, "", [], {})
-    }
+    return {key:state[key] for key in ("wardrobe","condition","carried") if state.get(key) not in (None,"",[],{})}
 
 
-# ---------------------------------------------------------------------------
-# Cast hierarchy
-# ---------------------------------------------------------------------------
-
-def _compile_cast(store: Any, scope: str | None, out: PackageResult) -> None:
-    ages = {row["cid"]: row for row in _rows(store, "age_", scope)}
-    states = _rows(store, "state_", scope)
-
-    for cast in _rows(store, "cast_", scope):
+def _compile_cast(store: Any, out: PackageResult) -> None:
+    ages = {row["cid"]: row for row in _rows(store, "age_")}
+    states_by_cast: dict[str, list[dict[str, Any]]] = {}
+    for state in _rows(store, "state_"):
+        states_by_cast.setdefault(str(state.get("cast_id") or ""), []).append(state)
+    casts = _rows(store, "cast_"); known_cast = {str(cast.get("cid") or "") for cast in casts}
+    for cast_id, orphan_states in states_by_cast.items():
+        if cast_id in known_cast: continue
+        for state in orphan_states:
+            out.gaps.append(Gap("state_cast_missing", str(state.get("cid") or ""),
+                                f"{cast_id or '(none)'} is named by this state but no cast_ node exists"))
+    for cast in casts:
         cast_id = str(cast.get("cid") or "")
         base = cast_base_package(cast, supplied=bool(cast.get("reference_assets")))
-        out.packages.extend(base.packages)
-        out.gaps.extend(base.gaps)
-
-        declared_ages = [
-            str(value) for value in _as_list(cast.get("ages"))
-            if isinstance(value, str)
-        ]
-        produced_ages: set[str] = set()
-        for age_id in declared_ages:
+        out.packages.extend(base.packages); out.gaps.extend(base.gaps)
+        declared = [str(value) for value in _as_list(cast.get("ages")) if isinstance(value, str)]
+        produced: set[str] = set()
+        for age_id in declared:
             age = ages.get(age_id)
             if age is None:
-                out.gaps.append(Gap(
-                    "cast_age_missing", cast_id,
-                    f"{age_id} is declared in ages[] but no age_ node exists",
-                ))
-                continue
-            found = cast_variant_package(
-                cast_id,
-                variant_kind="age",
-                parent_package_id=f"pkg_{cast_id}",
-                target_age_id=age_id,
-                delta=_age_delta(age),
-            )
-            out.packages.extend(found.packages)
-            out.gaps.extend(found.gaps)
-            produced_ages.add(age_id)
-
-        for state in states:
-            if str(state.get("cast_id") or "") != cast_id:
-                continue
-            state_id = str(state.get("cid") or "")
-            age_id = str(state.get("age_id") or "")
+                out.gaps.append(Gap("cast_age_missing", cast_id, f"{age_id} is declared but no age_ node exists")); continue
+            found = cast_variant_package(cast_id, variant_kind="age", parent_package_id=f"pkg_{cast_id}",
+                                         target_age_id=age_id, delta=_age_delta(age))
+            out.packages.extend(found.packages); out.gaps.extend(found.gaps); produced.add(age_id)
+        for state in states_by_cast.get(cast_id, []):
+            state_id = str(state.get("cid") or ""); age_id = str(state.get("age_id") or "")
             if not age_id:
-                out.gaps.append(Gap(
-                    "state_without_age", state_id,
-                    "state variant has no canonical age_id",
-                ))
-                continue
-            if age_id not in produced_ages:
-                out.gaps.append(Gap(
-                    "state_age_variant_missing", state_id,
-                    f"required parent age variant pkg_{cast_id}_{age_id} does not exist",
-                ))
-                continue
-            found = cast_variant_package(
-                cast_id,
-                variant_kind="state",
-                parent_package_id=f"pkg_{cast_id}_{age_id}",
-                target_age_id=age_id,
-                target_state_id=state_id,
-                delta=_state_delta(state),
-            )
-            out.packages.extend(found.packages)
-            out.gaps.extend(found.gaps)
-
-
-# ---------------------------------------------------------------------------
-# Clip packages: consume #44, never plan it
-# ---------------------------------------------------------------------------
-
-def _containers(store: Any, scope: str | None) -> list[str]:
-    found: list[str] = []
-    for frame in _rows(store, "frame_", scope):
-        container = frame.get("container_id")
-        if isinstance(container, str) and container and container not in found:
-            found.append(container)
-    return found
+                out.gaps.append(Gap("state_without_age", state_id, "state variant has no canonical age_id")); continue
+            if age_id not in produced:
+                out.gaps.append(Gap("state_age_variant_missing", state_id,
+                                    f"required parent age variant pkg_{cast_id}_{age_id} does not exist")); continue
+            found = cast_variant_package(cast_id, variant_kind="state", parent_package_id=f"pkg_{cast_id}_{age_id}",
+                                         target_age_id=age_id, target_state_id=state_id, delta=_state_delta(state))
+            out.packages.extend(found.packages); out.gaps.extend(found.gaps)
 
 
 def _merge_bindings(target: dict[str, Any], source: dict[str, Any]) -> None:
-    for row in source.get("cast", []):
-        if row not in target["cast"]:
-            target["cast"].append(row)
-    for row in source.get("props", []):
-        if row not in target["props"]:
-            target["props"].append(row)
-    for key in ("presence", "places", "carried"):
+    for key in ("cast","presence","props","places","carried"):
         for value in source.get(key, []):
-            if value not in target[key]:
-                target[key].append(value)
+            if value not in target[key]: target[key].append(value)
 
 
-def _clip_reference_bindings(store: Any, frame_ids: list[str]) -> dict[str, Any]:
-    bindings = {"cast": [], "presence": [], "props": [], "places": [], "carried": []}
+def _surface_gaps(picture: dict[str, Any], bindings: dict[str, Any], out: PackageResult, *, kind: str) -> bool:
+    """Fail closed where manifested cast cannot be mapped to one authored surface."""
+    ready = True; where = str(picture.get("cid") or "")
+    surface = picture.get("resolved_surface") if isinstance(picture.get("resolved_surface"), dict) else {}
+    conflicts = {str(row.get("cast_id") or ""): row for row in _as_list(surface.get("conflicts")) if isinstance(row, dict)}
+    for binding in bindings.get("cast", []):
+        cast_id = str(binding.get("cast_id") or "")
+        if cast_id and not binding.get("age_id"):
+            ready = False; out.gaps.append(Gap(f"{kind}_cast_age_missing", where, f"{cast_id} is manifested but has no age binding"))
+        if cast_id in conflicts:
+            ready = False; out.gaps.append(Gap(f"{kind}_surface_ambiguous", where,
+                                               f"{cast_id} resolves to multiple wardrobe states: {conflicts[cast_id].get('state_ids')}"))
+        elif cast_id and not binding.get("state_id"):
+            ready = False; out.gaps.append(Gap(f"{kind}_surface_missing", where,
+                                               f"{cast_id} is manifested but no canonical wardrobe state resolves for this picture"))
+    return ready
+
+
+def _clip_bindings(store: Any, frame_ids: list[str], out: PackageResult, where: str) -> tuple[dict[str, Any], bool]:
+    bindings = {"cast":[],"presence":[],"props":[],"places":[],"carried":[]}; ready = True
     for frame_id in frame_ids:
-        _merge_bindings(bindings, picture_reference_bindings(_fields(store, frame_id)))
-    return bindings
+        fields = _fields(store, frame_id)
+        if not fields:
+            out.gaps.append(Gap("clip_frame_missing", where, f"{frame_id} does not resolve through the current scope")); ready = False; continue
+        picture = _picture(store, {"cid": frame_id, **fields}); current = picture_reference_bindings(picture)
+        ready = _surface_gaps(picture, current, out, kind="clip") and ready
+        _merge_bindings(bindings, current)
+    return bindings, ready
 
 
 def _clip_audio_fx(store: Any, row: dict[str, Any], opener: dict[str, Any]) -> list[str]:
-    """Preserve authored order and duplicates; never normalize a soundtrack."""
     explicit = row.get("audio_fx")
-    if isinstance(explicit, list):
-        return [str(value) for value in explicit if value not in (None, "")]
-
-    values: list[str] = []
-    sources = [row.get("sfx"), row.get("ambience")]
-    if all(value in (None, "", [], {}) for value in sources):
-        sources = [opener.get("audio_fx")]
+    if isinstance(explicit, list): return [str(v) for v in explicit if v not in (None, "")]
+    values: list[str] = []; sources = [row.get("sfx"), row.get("ambience")]
+    if all(value in (None,"",[],{}) for value in sources): sources=[opener.get("audio_fx")]
     for source in sources:
         for value in _as_list(source):
-            if not isinstance(value, str) or not value:
-                continue
-            ids = _ids(value, "sfx_", "amb_")
-            if not ids:
-                values.append(value)
-                continue
+            if not isinstance(value,str) or not value: continue
+            ids = _ids(value,"sfx_","amb_")
+            if not ids: values.append(value); continue
             for cid in ids:
-                fields = _fields(store, cid)
-                text = (
-                    fields.get("text") or fields.get("description")
-                    or fields.get("sound") or fields.get("body")
-                )
+                fields=_fields(store,cid); text=fields.get("text") or fields.get("description") or fields.get("sound") or fields.get("body")
                 values.append(str(text) if text else cid)
     return values
 
 
-def _compile_clips(store: Any, scope: str | None, out: PackageResult) -> None:
+def _frame_groups(store: Any) -> dict[str, list[Any]]:
+    groups: dict[str, list[Any]] = {}
+    for node in store.nodes(prefix="frame_"):
+        container = str((node.fields or {}).get("container_id") or "")
+        if container: groups.setdefault(container, []).append(node)
+    for frames in groups.values():
+        frames.sort(key=lambda node: (_order(node.fields or {}) is None, _order(node.fields or {}) or 0, node.cid))
+    return groups
+
+
+def _compile_clips(store: Any, out: PackageResult) -> None:
     sequence = 0
-    for container_id in _containers(store, scope):
-        plan, intake = agent_clip_plan(_base(store), container_id)
+    for container_id, frames in _frame_groups(store).items():
+        plan, intake = agent_clip_plan(store, container_id, frames=frames)
         if plan is None:
-            for finding in intake:
-                out.gaps.append(Gap(finding.kind, finding.where, finding.detail))
+            for finding in intake: out.gaps.append(Gap(finding.kind, finding.where, finding.detail))
             continue
-
-        validation = validate_agent_clip_plan(_base(store), container_id)
-        for finding in validation:
-            out.gaps.append(Gap(finding.kind, finding.where, finding.detail))
-
+        validation = validate_agent_clip_plan(store, container_id, plan=plan, frames=frames, intake_findings=intake)
+        for finding in validation: out.gaps.append(Gap(finding.kind, finding.where, finding.detail))
         rows = plan.get("clips")
         if not isinstance(rows, list):
-            out.gaps.append(Gap(
-                "clip_rows_missing", container_id,
-                "video_prompt_plan.clips must be a list",
-            ))
-            continue
-
-        for row in rows:
-            if not isinstance(row, dict):
-                continue
-            frame_ids = [
-                str(value)
-                for value in _as_list(row.get("frame_ids") or row.get("frames_consumed"))
-                if isinstance(value, str)
-            ]
-            clip_id = str(row.get("clip_id") or "")
+            out.gaps.append(Gap("clip_rows_missing",container_id,"video_prompt_plan.clips must be a list")); continue
+        for index,row in enumerate(rows,start=1):
+            if not isinstance(row,dict):
+                out.gaps.append(Gap("clip_row_invalid",container_id,f"clips[{index-1}] is not an object")); continue
+            clip_id = str(row.get("clip_id") or f"{container_id}:{index}")
+            frame_ids=[str(v) for v in _as_list(row.get("frame_ids") or row.get("frames_consumed")) if isinstance(v,str)]
             if not frame_ids:
-                out.gaps.append(Gap(
-                    "clip_consumes_no_frame", clip_id or container_id,
-                    "authored clip owns no frame",
-                ))
-                continue
-
-            opener = _fields(store, f"video_{frame_ids[0]}")
-            authored_prompt = opener.get("video_prompt")
-            if not isinstance(authored_prompt, str) or not authored_prompt.strip():
-                out.gaps.append(Gap(
-                    "primary_prompt_missing", clip_id,
-                    f"video_{frame_ids[0]} carries no authored video_prompt",
-                ))
-                continue
-            extension_prompts = opener.get("video_extension_prompts")
-            if not isinstance(extension_prompts, list):
-                extension_prompts = []
-            extension_prompt = str(extension_prompts[0]) if extension_prompts else ""
-
-            dialogue_ids = _ids(
-                [authored_prompt, extension_prompt, row.get("timeline"), row.get("extension")],
-                "dlg_", "dlgx_",
-            )
-            dialogue: dict[str, str] = {}
-            speakers: list[str] = []
+                out.gaps.append(Gap("clip_consumes_no_frame",clip_id,"authored clip owns no frame")); continue
+            opener=_fields(store,f"video_{frame_ids[0]}"); authored=opener.get("video_prompt")
+            if not isinstance(authored,str) or not authored.strip():
+                out.gaps.append(Gap("primary_prompt_missing",clip_id,f"video_{frame_ids[0]} carries no authored video_prompt")); continue
+            extension_rows=opener.get("video_extension_prompts")
+            if extension_rows is None: extension_rows=[]
+            if not isinstance(extension_rows,list):
+                out.gaps.append(Gap("extension_prompts_invalid",clip_id,"video_extension_prompts must be a list")); extension_rows=[]
+            if len(extension_rows)>1:
+                out.gaps.append(Gap("extension_prompt_count",clip_id,f"{len(extension_rows)} authored extension prompts cannot be consumed by one declared extension"))
+            extension=str(extension_rows[0]) if extension_rows else ""
+            dialogue_ids=_ids([authored,extension,row.get("timeline"),row.get("extension")],"dlg_","dlgx_")
+            dialogue: dict[str,str]={}; dialogue_speakers: dict[str,str]={}
             for cid in dialogue_ids:
-                text, speaker = _dialogue_text(store, cid)
-                dialogue[cid] = text
-                if speaker and speaker not in speakers:
-                    speakers.append(speaker)
-
-            voices: dict[str, dict[str, str]] = {}
-            for voice in _as_list(row.get("voices")):
-                if not isinstance(voice, dict):
-                    continue
-                cast_id = str(voice.get("cast_id") or "")
-                if not cast_id:
-                    continue
-                card = {
-                    key: str(voice[key])
-                    for key in VOICE_FIELDS if voice.get(key)
-                }
-                if voice.get("age_id"):
-                    card["age_id"] = str(voice["age_id"])
-                voices[cast_id] = card
-
-            bindings = _clip_reference_bindings(store, frame_ids)
-            for speaker in speakers:
-                if speaker in voices:
-                    continue
-                binding = next(
-                    (row for row in bindings["cast"] if row["cast_id"] == speaker),
-                    None,
-                )
-                voices[speaker] = _voice_for(
-                    store, speaker, "" if binding is None else binding["age_id"]
-                )
-
+                text,speaker=_dialogue(store,cid); dialogue[cid]=text; dialogue_speakers[cid]=speaker
+            bindings, bindings_ready = _clip_bindings(store,frame_ids,out,clip_id)
+            voice_age={str(v.get("cast_id")):str(v.get("age_id") or "") for v in _as_list(row.get("voices")) if isinstance(v,dict) and v.get("cast_id")}
+            voices: dict[str,dict[str,str]]={}
+            for speaker in {value for value in dialogue_speakers.values() if value}:
+                binding=next((item for item in bindings["cast"] if item.get("cast_id")==speaker),None)
+                age_id=voice_age.get(speaker) or (str(binding.get("age_id") or "") if binding else "")
+                voices[speaker]=_voice_for(store,speaker,age_id)
             sequence += 1
-            package_row = dict(row)
-            package_row.setdefault("container_id", container_id)
-            package_row.setdefault("frame_ids", frame_ids)
-            package_row["speakers"] = speakers
-            package_row["reference_bindings"] = bindings
-            found = clip_package(
-                package_row,
-                sequence=sequence,
-                authored_prompt=authored_prompt,
-                extension_prompt=extension_prompt,
-                dialogue=dialogue,
-                voices=voices,
-                audio_fx=_clip_audio_fx(store, row, opener),
-            )
-            # Partition/timeline/tail/dialogue validation is container-global.
-            # A structurally invalid authored plan is inspectable, never ready.
-            if validation:
+            package_row=dict(row); package_row["clip_id"] = clip_id
+            package_row.setdefault("container_id",container_id); package_row.setdefault("frame_ids",frame_ids); package_row["reference_bindings"]=bindings
+            found=clip_package(package_row,sequence=sequence,authored_prompt=authored,extension_prompt=extension,
+                               dialogue=dialogue,dialogue_speakers=dialogue_speakers,voices=voices,
+                               audio_fx=_clip_audio_fx(store,row,opener))
+            if validation or len(extension_rows)>1 or not bindings_ready:
                 for package in found.packages:
-                    package["provider_ready"] = False
-                    package["prompt"] = None
-                    package["extension_prompt"] = None
-            out.packages.extend(found.packages)
-            out.gaps.extend(found.gaps)
+                    package["provider_ready"]=False; package["prompt"]=None; package["extension_prompt"]=None
+            out.packages.extend(found.packages); out.gaps.extend(found.gaps)
 
-
-# ---------------------------------------------------------------------------
-# Comic page packages: page -> panel, never page -> frame
-# ---------------------------------------------------------------------------
 
 def _panel_prompt(panel: dict[str, Any]) -> str:
-    visual = dict(panel)
-    if panel.get("description") and not visual.get("composition"):
-        visual["composition"] = panel["description"]
-    visual.pop("shot", None)
-    visual.pop("angle", None)
-    visual.pop("focus", None)
+    visual=dict(panel)
+    if panel.get("description") and not visual.get("composition"): visual["composition"]=panel["description"]
+    visual.pop("shot",None); visual.pop("angle",None); visual.pop("focus",None)
     return frame_prompt(visual)
 
 
-def _resolved_lettering(
-    store: Any, panel: dict[str, Any], out: PackageResult
-) -> tuple[list[dict[str, Any]], bool]:
-    resolved: list[dict[str, Any]] = []
-    ready = True
-    for item in _as_list(panel.get("dialogue")):
-        if isinstance(item, str):
-            cid, style = item, "balloon"
-        elif isinstance(item, dict):
-            cid = str(item.get("id") or item.get("dialogue_id") or "")
-            style = str(item.get("lettering") or "balloon")
+def _lettering(store: Any, panel: dict[str, Any], out: PackageResult) -> tuple[list[dict[str,Any]],bool]:
+    resolved=[]; ready=True; panel_id=str(panel.get("cid") or "")
+    for index,item in enumerate(_as_list(panel.get("dialogue"))):
+        if isinstance(item,str): cid=item; style="balloon"
+        elif isinstance(item,dict): cid=str(item.get("id") or item.get("dialogue_id") or ""); style=str(item.get("lettering") or "balloon")
         else:
-            continue
+            ready=False; out.gaps.append(Gap("comic_dialogue_invalid",panel_id,f"dialogue[{index}] is not a string/object")); continue
         if not cid:
-            continue
-        text, speaker = _dialogue_text(store, cid)
-        if not text:
-            out.gaps.append(Gap(
-                "comic_dialogue_missing", str(panel.get("cid") or ""),
-                f"{cid} resolves to no canonical text",
-            ))
-            ready = False
-        if not speaker:
-            out.gaps.append(Gap(
-                "comic_speaker_missing", str(panel.get("cid") or ""),
-                f"{cid} resolves to no canonical speaker",
-            ))
-            ready = False
-        resolved.append({
-            "id": cid,
-            "text": text,
-            "speaker": speaker,
-            "lettering": style,
-        })
-    return resolved, ready
+            ready=False; out.gaps.append(Gap("comic_dialogue_id_missing",panel_id,f"dialogue[{index}] has no id")); continue
+        text,speaker=_dialogue(store,cid)
+        if not text: ready=False; out.gaps.append(Gap("comic_dialogue_missing",panel_id,f"{cid} resolves to no canonical text"))
+        if not speaker: ready=False; out.gaps.append(Gap("comic_speaker_missing",panel_id,f"{cid} resolves to no canonical speaker"))
+        resolved.append({"id":cid,"text":text,"speaker":speaker,"lettering":style})
+    return resolved,ready
 
 
-def _panel_entry(
-    store: Any, panel: dict[str, Any], out: PackageResult
-) -> tuple[dict[str, Any], bool]:
-    dialogue, ready = _resolved_lettering(store, panel, out)
-    return ({
-        "panel_id": panel.get("cid", ""),
-        "page_id": panel.get("page_id", ""),
-        "delivery_order": panel.get("delivery_order"),
-        "size": panel.get("size"),
-        "shape": panel.get("shape"),
-        "source_events": list(_as_list(panel.get("source_events") or panel.get("events"))),
-        "location": panel.get("location", ""),
-        "cast_age_state": list(_as_list(panel.get("cast_age_state"))),
-        "presence": list(_as_list(panel.get("presence"))),
-        "prop_state": list(_as_list(panel.get("prop_state"))),
-        "reference_bindings": picture_reference_bindings(panel),
-        "movements": list(_as_list(panel.get("movements") or panel.get("movement"))),
-        "motion_phase": panel.get("motion_phase", ""),
-        "active_arc": list(_as_list(panel.get("active_arc") or panel.get("arc_ids"))),
-        "gutter_jump": panel.get("gutter_jump", ""),
-        "visual_prompt": _panel_prompt(panel),
-        "dialogue": dialogue,
-        "sfx_lettering": list(_as_list(panel.get("sfx_lettering"))),
-    }, ready)
+def _panel_entry(store: Any, panel: dict[str, Any], out: PackageResult) -> tuple[dict[str,Any],bool]:
+    enriched=_picture(store,panel); dialogue,ready=_lettering(store,enriched,out); prompt=_panel_prompt(enriched)
+    if not prompt.strip(): ready=False; out.gaps.append(Gap("panel_prompt_empty",str(panel.get("cid") or ""),"panel has no renderer-facing visual prompt"))
+    bindings=picture_reference_bindings(enriched); ready=_surface_gaps(enriched,bindings,out,kind="panel") and ready
+    return ({"panel_id":enriched.get("cid",""),"page_id":enriched.get("page_id",""),"delivery_order":enriched.get("delivery_order"),
+             "size":enriched.get("size"),"shape":enriched.get("shape"),
+             "source_events":list(_as_list(enriched.get("source_events") or enriched.get("events"))),
+             "location":enriched.get("location",""),"reference_bindings":bindings,
+             "movements":list(_as_list(enriched.get("movements") or enriched.get("movement"))),
+             "motion_phase":enriched.get("motion_phase",""),"active_arc":list(_as_list(enriched.get("active_arc") or enriched.get("arc_ids"))),
+             "gutter_jump":enriched.get("gutter_jump",""),"visual_prompt":prompt if prompt.strip() else None,
+             "dialogue":dialogue,"sfx_lettering":list(_as_list(enriched.get("sfx_lettering")))},ready)
 
 
-def _compile_comic(
-    store: Any, scope: str | None, frames: list[dict[str, Any]], out: PackageResult
-) -> None:
-    panels_by_page: dict[str, list[dict[str, Any]]] = {}
-    for panel in _rows(store, "panel_", scope):
-        panels_by_page.setdefault(str(panel.get("page_id") or ""), []).append(panel)
-
-    for page in _rows(store, "page_", scope):
-        page_id = str(page.get("cid") or "")
-        pictures = comic_pictures(
-            panels_by_page.get(page_id, []),
-            [
-                frame for frame in frames
-                if str(frame.get("cid", "")).startswith(f"frame_{page_id}_")
-            ],
-        )
-        out.gaps.extend(pictures.gaps)
-        found = comic_page_package(page, pictures.packages)
-        out.gaps.extend(found.gaps)
-        if not found.packages:
-            continue
-
-        package = found.packages[0]
-        ordered = sorted(
-            pictures.packages,
-            key=lambda panel: (_order(panel), str(panel.get("cid", ""))),
-        )
-        panel_entries: list[dict[str, Any]] = []
-        provider_ready = not bool(found.gaps or pictures.gaps)
+def _compile_comic(store: Any, frames: list[dict[str,Any]], out: PackageResult) -> None:
+    pages=_rows(store,"page_"); page_ids={str(p.get("cid") or "") for p in pages}; panels_by_page: dict[str,list[dict[str,Any]]]={}
+    for panel in _rows(store,"panel_"):
+        page_id=str(panel.get("page_id") or "")
+        if not page_id: out.gaps.append(Gap("panel_page_missing",str(panel.get("cid") or ""),"panel has no page_id")); continue
+        if page_id not in page_ids: out.gaps.append(Gap("panel_page_orphan",str(panel.get("cid") or ""),f"{page_id} does not resolve to a page")); continue
+        panels_by_page.setdefault(page_id,[]).append(panel)
+    for page in pages:
+        page_id=str(page.get("cid") or ""); panels=panels_by_page.get(page_id,[]); order_ready=True; seen:set[int]=set()
+        for panel in panels:
+            order=_order(panel)
+            if order is None: order_ready=False; out.gaps.append(Gap("panel_delivery_order_missing",str(panel.get("cid") or ""),"panel has no authored delivery_order"))
+            elif order in seen: order_ready=False; out.gaps.append(Gap("panel_delivery_order_duplicate",page_id,f"delivery_order {order} is duplicated"))
+            else: seen.add(order)
+        ordered=sorted([panel for panel in panels if _order(panel) is not None],key=lambda panel:_order(panel) or 0)
+        enriched=[_picture(store,panel) for panel in ordered]
+        legacy=[frame for frame in frames if str(frame.get("cid","")).startswith(f"frame_{page_id}_")]
+        pictures=comic_pictures(enriched,legacy); out.gaps.extend(pictures.gaps)
+        found=comic_page_package(page,pictures.packages); out.gaps.extend(found.gaps)
+        if not found.packages: continue
+        package=found.packages[0]; entries=[]; ready=bool(package.get("provider_ready")) and order_ready and not pictures.gaps
         for panel in ordered:
-            entry, ready = _panel_entry(store, panel, out)
-            panel_entries.append(entry)
-            provider_ready = provider_ready and ready
-
-        package.update({
-            "panel_budget": page.get("panel_budget"),
-            "balloon_budget": page.get("balloon_budget"),
-            "lettering_chars": page.get("lettering_chars"),
-            "turn_hook": page.get("turn_hook", ""),
-            "turn_payoff": page.get("turn_payoff", ""),
-            "events": list(_as_list(page.get("events"))),
-            "dialogue_ids": list(_as_list(page.get("dialogue"))),
-            "movements": list(_as_list(page.get("movements"))),
-            "disclosure": page.get("disclosure", ""),
-            "panels": panel_entries,
-            "provider_ready": provider_ready,
-        })
-        package["lettering"] = [
-            {"panel_id": entry["panel_id"], **line}
-            for entry in panel_entries for line in entry["dialogue"]
-        ]
+            entry,entry_ready=_panel_entry(store,panel,out); entries.append(entry); ready=ready and entry_ready
+        package.update({"panel_budget":page.get("panel_budget"),"balloon_budget":page.get("balloon_budget"),
+                        "lettering_chars":page.get("lettering_chars"),"turn_hook":page.get("turn_hook",""),
+                        "turn_payoff":page.get("turn_payoff",""),"events":list(_as_list(page.get("events"))),
+                        "dialogue_ids":list(_as_list(page.get("dialogue"))),"movements":list(_as_list(page.get("movements"))),
+                        "disclosure":page.get("disclosure",""),"panels":entries,"provider_ready":ready})
+        package["lettering"]=[{"panel_id":entry["panel_id"],**line} for entry in entries for line in entry["dialogue"]]
         out.packages.append(package)
 
 
-# ---------------------------------------------------------------------------
-# Public compile pass
-# ---------------------------------------------------------------------------
-
-def compile_packages(store: Any, *, scope: str | None = None) -> dict[str, Any]:
-    """Compile every confirmed package family and every unresolved dependency."""
-    out = PackageResult()
-    frames = _rows(store, "frame_", scope)
-    if frames:
-        found = frame_package(frames)
-        out.packages.extend(found.packages)
-        out.gaps.extend(found.gaps)
-
-    _compile_cast(store, scope, out)
-    _compile_clips(store, scope, out)
-    _compile_comic(store, scope, frames, out)
-
-    return {
-        "format": "storyatom.generation_packages.v1",
-        "package_count": len(out.packages),
-        "packages": out.packages,
-        "gaps": [
-            {"kind": gap.kind, "where": gap.where, "detail": gap.detail}
-            for gap in out.gaps
-        ],
-    }
+def compile_packages(store: Any, *, scope: str | None = None, families: set[str] | None = None) -> dict[str, Any]:
+    selected=set(_FAMILIES if families is None else families); unknown=selected-_FAMILIES
+    if unknown: raise ValueError("unknown package families: "+", ".join(sorted(unknown)))
+    view=_view(store,scope); out=PackageResult()
+    raw_frames=_rows(view,"frame_") if ({"frame","comic"} & selected) else []
+    frames=[_picture(view,frame) for frame in raw_frames]
+    if "frame" in selected and frames:
+        found=frame_package(frames)
+        # Primitive package checks prompt/age; the compiler additionally owns
+        # deterministic state-resolution completeness.
+        for package, picture in zip(found.packages, frames):
+            bindings=package.get("reference_bindings") or {}
+            if not _surface_gaps(picture,bindings,out,kind="frame"):
+                package["provider_ready"]=False; package["prompt"]=None
+        out.packages.extend(found.packages); out.gaps.extend(found.gaps)
+    if "cast" in selected: _compile_cast(view,out)
+    if "clip" in selected: _compile_clips(view,out)
+    if "comic" in selected: _compile_comic(view,frames,out)
+    return {"format":"storyatom.generation_packages.v1","families":sorted(selected),"package_count":len(out.packages),
+            "packages":out.packages,"gaps":[{"kind":gap.kind,"where":gap.where,"detail":gap.detail} for gap in out.gaps]}

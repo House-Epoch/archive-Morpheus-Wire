@@ -1,11 +1,13 @@
-"""Wave 8 — package. Mechanical, no LLM, and it corrects nothing.
+"""Wave 8 package surface.
 
-`rehydrate` is the join that turns a stored pointer back into text at render
-time; `render` writes the four views — the graph document, the document map, the
-wiki PDF and the report. Rehydration never writes back: the store keeps
-pointers, the views resolve them, and an id that resolves to nothing stays
-visible in every one of them.
+The wiki/media projections remain optional views. Generation package manifests
+are a service contract for Morpheuse Wire and are therefore written through an
+observable boundary whose failures propagate.
 """
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
 
 from storyatom.package.rehydrate import (
     DELIVERED_PREFIXES,
@@ -19,16 +21,8 @@ from storyatom.package.rehydrate import (
     rehydrate_graph,
     rehydrate_value,
 )
-from storyatom.package.render import (
-    GRAPH_JSON,
-    MAP_DIR,
-    REPORT_MD,
-    WIKI_PDF,
-    write_graph,
-    write_map,
-    write_report,
-    write_wiki,
-)
+from storyatom.package import render as _render
+from storyatom.package.handoff import write_generation_handoff
 from storyatom.package.comic_page import (
     LETTERING_CAP,
     assemble_comic_pages,
@@ -49,6 +43,34 @@ from storyatom.package.surface import (
     surface_for_frame,
     surface_for_roots,
 )
+
+GRAPH_JSON = _render.GRAPH_JSON
+MAP_DIR = _render.MAP_DIR
+REPORT_MD = _render.REPORT_MD
+WIKI_PDF = _render.WIKI_PDF
+write_map = _render.write_map
+write_report = _render.write_report
+write_wiki = _render.write_wiki
+
+# Keep the original projection writer private. It deliberately treats wiki/media
+# views as optional and catches their failures. The wrapper below adds the
+# generation handoff *after* that boundary, where a compiler/filesystem failure
+# must propagate because Morpheus cannot treat a missing manifest as an empty one.
+_projection_write_graph = _render.write_graph
+
+
+def write_graph(store: Any, out: Path, *, scope: str | None = None) -> Path:
+    """Write graph/views, then the mandatory deterministic generation handoff."""
+    dest = _projection_write_graph(store, out, scope=scope)
+    write_generation_handoff(store, Path(out), scope=scope)
+    return dest
+
+
+# CLI and other callers historically import directly from storyatom.package.render.
+# Package initialization completes before that submodule import is returned, so
+# publishing the same wrapper on the render module keeps the existing API while
+# making the production path observable instead of maintaining two entrypoints.
+_render.write_graph = write_graph
 
 __all__ = [
     "DELIVERED_PREFIXES",
