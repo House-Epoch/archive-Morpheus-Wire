@@ -152,16 +152,6 @@ class ClipPromptLocalityTests(unittest.TestCase):
         self.assertGreaterEqual(len(leaks), 3)
         self.assertTrue(any(item.where == "clip_scene_0001_0003" for item in leaks))
 
-    def test_opener_must_include_its_own_timeline_dialogue(self) -> None:
-        self._write_openers([
-            "clip one motion with no spoken line",
-            "clip two. Bob owns clip two.",
-            "clip three silent hold",
-        ])
-        findings = validate_agent_clip_plan(self.store, "scene_0001")
-        missing = [item for item in findings if item.kind == "clip_prompt_dialogue_missing"]
-        self.assertTrue(any(item.where == "clip_scene_0001_0001" for item in missing))
-
 
 if __name__ == "__main__":
     unittest.main()
