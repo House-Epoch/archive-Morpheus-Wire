@@ -31,7 +31,7 @@ Packaging consumes those outputs. It does not reimplement them.
 
 ## Reference-binding rule
 
-Provider prompts and reference metadata are separate concerns. Structured binding metadata is the canonical manifest Morpheuse Wire uses to resolve real production assets.
+Provider prompts and reference metadata are separate concerns. Structured binding metadata is the canonical manifest **Morpheuse Wire** uses to resolve real production assets.
 
 Picture/clip bindings may contain:
 
@@ -42,15 +42,11 @@ Picture/clip bindings may contain:
 - carried relationships;
 - canonical `chr_`, `mov_`, `arc_`, dialogue, and trace provenance.
 
-An empty `state_id` means no authored wardrobe state applies and the age/base reference is the visual binding. An empty `mode_id` means no authored event-level mode selection exists and Morpheus binds the base prop reference. Packaging never guesses either one.
+An empty `mode_id` means no authored event-level mode selection exists and Morpheuse Wire binds the base prop reference. Packaging never guesses a mode.
 
-The compiler derives picture/clip bindings only from **final authored manifestation**. It never walks raw Presence `applies[]` to resurrect a body Frame or Panel chose not to show.
+`state_tracker_agent` is retired. Appearance truth is authored by `states_agent` as canonical `state_` / `state_trigger_` nodes with event applicability. `storyatom.package.surface` resolves those authored states mechanically for all events represented by a picture. Missing or conflicting manifested character surface makes the package non-provider-ready rather than selecting a state silently.
 
-### Current appearance-resolution authority
-
-`state_tracker_agent` is retired. Appearance truth is authored by `states_agent` as canonical `state_` / `state_trigger_` nodes with event applicability. `storyatom.package.surface` resolves those authored states mechanically for a picture. Package compilation consumes that resolved surface; older nested `state` picture patches remain compatibility fallback only.
-
-Once a visual reference exists, entity construction prose is not mechanically expanded into frame, panel, or video prompts. A reference plate and a second textual reconstruction are competing truths.
+The compiler derives picture/clip bindings only from **final authored manifestation**. It never walks raw Presence applicability to resurrect a body Frame or Panel chose not to show.
 
 ## Frame / Image package
 
@@ -61,35 +57,17 @@ Provider-facing prompt is limited to renderer-facing authored visual prose:
 ```text
 Shot: ...
 Angle: ...
-
-<frame.composition>
-
-Focus:
-...
-
-Blocking:
-...
-
-Lighting:
-Hour: ...
-Light: ...
-Shadow: ...
-Temperature: ...
-Air: ...
-Mood: ...
-Palette shift: ...
-
-Weather:
-...
-
+<composition>
+Focus: ...
+Blocking: ...
+Lighting: Hour / Light / Shadow / Temperature / Air / Mood / Palette shift
+Weather: ...
 <scene_condition / progression when authored>
 ```
 
 Nested Atmosphere patches are unpacked field-by-field. Provenance such as `inherited_from` is never stringified into the provider prompt.
 
-State, age, presence, prop mode, Movement, Arc, Chrono, dialogue, voice, SFX, and other provenance remain metadata/reference binding unless an upstream renderer-facing field already authored them as visual prose.
-
-A frame with no usable renderer-facing prompt or no age binding for a manifested cast member remains inspectable but has `provider_ready: false`.
+State, age, presence, prop mode, Movement, Arc, Chrono, dialogue, voice, SFX, and trace remain metadata/reference binding unless an upstream renderer-facing field already authored them as visual prose.
 
 ## Cast Base + Variants
 
@@ -99,115 +77,51 @@ cast_base_package
        -> cast_variant_package(state)
 ```
 
-`cast_base_package` establishes root visual identity.
+Generated roots may carry canonical permanent construction truth. Supplied roots treat reference assets as physical truth and carry no competing reconstruction. Age variants contain authored age-stage visual deltas only. State variants derive from their authored age parent and contain only state-level visual delta.
 
-- `source_mode: generated` carries canonical permanent construction truth needed to establish the root image.
-- `source_mode: supplied` treats supplied reference assets as physical truth and carries no competing body/face/hair/color reconstruction.
-- voice is excluded from visual package deltas.
-
-Every declared `age_` becomes a stateless variant from the explicit base parent. Every canonical `state_` derives from its authored `age_id` variant and carries only state-level visual delta such as wardrobe, temporary condition, and carried objects.
-
-A missing age node or parent is a `Gap`, never an inferred variant.
+Missing/orphan age or state parentage is a `Gap`.
 
 ### Early deterministic cast checkpoint
 
-Cast packages use the same compiler as the final manifest:
+The same compiler powers the early entity checkpoint:
 
 ```python
 compile_packages(store, scope=scope, families={"cast"})
 ```
 
-`write_cast_checkpoint()` exposes this as an observable artifact once required entity/state truth is ready. This is a deterministic checkpoint, not a semantic wave or second compiler.
+`write_cast_checkpoint()` exposes it as an observable artifact. This is not a semantic wave or second compiler.
 
 ## Clip / Video package
 
-One package per **Video Agent-authored clip**. Packaging never chooses the partition.
+One package per **Video Agent-authored clip**. Packaging never chooses the partition. #44 remains authoritative for clip ownership, frame order, duration/extension, timeline, dialogue/performance timing, tail visibility and Arc/Movement/presence continuity.
 
-Issue `#44` remains authoritative for:
+The compiler only validates that authored plan, substitutes exact canonical dialogue, resolves canonical speaker/voice, appends authored Audio FX in authored order, and gathers reference bindings from consumed final Frames.
 
-- `frames_consumed[]`;
-- clip boundaries;
-- primary duration;
-- extension decision/duration;
-- unified timeline;
-- dialogue timing;
-- camera/performance timing;
-- tail-visible cast;
-- Arc/Movement/presence continuity context.
-
-The compiler only:
-
-1. validates the authored clip plan structurally;
-2. replaces `dlg_` / `dlgx_` tokens with exact canonical text;
-3. resolves every dialogue token to its canonical speaker;
-4. appends complete canonical `Speaker Voice Details`;
-5. appends already-authored Audio FX in authored order without deduplicating;
-6. gathers structured reference bindings from the clip's consumed final frames.
-
-```text
-<Video Agent-authored direction sheet with exact dialogue text>
-
-Speaker Voice Details
-<canonical pitch/timbre/tone/delivery>
-
-Audio FX
-<authored ordered FX / ambience>
-```
-
-If exact text, canonical speaker, complete voice, frame references, or the structural clip plan cannot be resolved, the package remains inspectable but has `provider_ready: false` and no provider prompt.
+If exact text, canonical speaker, complete voice, frame references, surface bindings, or structural clip truth cannot be resolved, the package remains inspectable but has `provider_ready: false` and no provider prompt.
 
 Scoped package compilation preserves the scoped store/view. Identical canonical ids in different media branches are never resolved by unscoped lookup.
 
 ## Comic Page package
 
-One `comic_page` package per authored `page_` in reading order.
+Public ontology:
 
 ```text
 page_
   -> panel_
 ```
 
-`panel_` is the comic picture unit. Legacy comic `frame_` compatibility nodes are never exposed as a second public picture hierarchy.
-
-Page metadata preserves number/side/spread, required `tiling`, budgets, lettering count, turn hook/payoff, event/dialogue/Movement/disclosure provenance, and the reference-binding union from final panels.
-
-Every panel entry carries authored `delivery_order`, size/shape, source events/place, final reference bindings, Movement/active Arc provenance, motion phase/gutter metadata, visual prompt, exact structured dialogue lettering, and visual `sfx_lettering[]`.
-
-Missing/duplicate panel order, orphan panels, malformed dialogue, missing canonical text/speaker, or an unusable panel prompt produce explicit gaps and keep the page non-provider-ready. Packaging never falls back to cid sorting as a substitute for authored order.
-
-The visual prompt is `panel.description` plus renderer-facing Blocking and Atmosphere only. Raw Arc, Movement, Chrono, dialogue, voice, state descriptions, and auditory SFX are not mechanically expanded into it.
+One `comic_page` package contains its authored Panels in explicit `delivery_order`. Missing/duplicate order, orphan panels, malformed dialogue, unresolved text/speaker/surface, or unusable visual prompt becomes a `Gap` and keeps the page non-provider-ready. Packaging never substitutes cid sorting for authored order.
 
 ## Compiler and handoff output
 
-The compiler supports the confirmed families:
-
-```text
-cast
-frame
-clip
-comic
-```
-
-Default aggregation returns:
-
-```json
-{
-  "format": "storyatom.generation_packages.v1",
-  "families": ["cast", "clip", "comic", "frame"],
-  "package_count": 0,
-  "packages": [],
-  "gaps": []
-}
-```
-
-Successful packages and unresolved gaps live together so a partial compile cannot masquerade as a complete production handoff.
+Confirmed families are `cast`, `frame`, `clip`, and `comic`. Default aggregation returns one `storyatom.generation_packages.v1` object containing `packages[]` beside `gaps[]`, so partial success cannot masquerade as a complete handoff.
 
 `storyatom.package.handoff` is the service-facing artifact API:
 
 - `write_cast_checkpoint(...)` → early cast package artifact;
 - `write_generation_handoff(...)` → final aggregate artifact.
 
-These writers do **not** swallow exceptions. A missing handoff file cannot silently stand in for an empty package set. Legacy wiki/media rendering may remain soft-failure for optional presentation artifacts; Morpheus must consume the explicit handoff API.
+Scope names are validated before path construction. Writes are atomic. Handoff failures propagate rather than disappearing inside optional wiki/media error handling. The production Wave-8 `write_graph` entrypoint invokes this mandatory handoff after optional projections.
 
 ## Explicitly deferred
 
