@@ -588,9 +588,36 @@ def test_legacy_media_retry_derives_exact_targets_from_durable_recovery(
     response = client.post("/api/projects/project-a/workers/frame_generation/retry")
 
     assert response.status_code == 200
-    assert ("authorize_spend", ("frames", ("frame-missing",))) in calls
+    assert [
+        payload for name, payload in calls if name == "authorize_spend"
+    ] == [("frames", ("frame-missing",))]
     spawn = next(payload for name, payload in calls if name == "spawn")
     assert spawn[2]["retry_targets"] == ("frame-missing",)
+
+
+def test_retry_prefers_fresh_failure_evidence_over_previous_retry_scope(tmp_path: Path) -> None:
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        failed_job={
+            "job_key": "frame_generation",
+            "target_phase": 5,
+            "payload": {
+                "retryTargets": ["frame-already-retried"],
+                "failedItems": [{"id": "frame-new-failure"}],
+            },
+        },
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/frame_generation/retry")
+
+    assert response.status_code == 200
+    assert [
+        payload for name, payload in calls if name == "authorize_spend"
+    ] == [("frames", ("frame-new-failure",))]
+    spawn = next(payload for name, payload in calls if name == "spawn")
+    assert spawn[2]["retry_targets"] == ("frame-new-failure",)
 
 
 def test_retry_of_an_unpaid_worker_records_no_spend(tmp_path: Path) -> None:

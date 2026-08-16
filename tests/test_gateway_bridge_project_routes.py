@@ -66,10 +66,17 @@ def test_workspace_worker_overlay_identifies_legacy_missing_media(
         {"id": "script_generation", "status": "error", "failedCount": 0},
     ]
 
-    gateway_bridge_projects._overlay_worker_recovery_targets(workers, tmp_path)
+    asyncio.run(gateway_bridge_projects._overlay_worker_recovery_targets(workers, tmp_path))
 
     assert workers[0]["retryTargets"] == ["frame-missing"]
-    assert workers[0]["failedItems"] == [{"id": "frame-missing", "kind": "media"}]
+    assert workers[0]["failedItems"] == [
+        {
+            "id": "frame-missing",
+            "kind": "media",
+            "status": "failed",
+            "errorType": "render failed",
+        }
+    ]
     assert workers[0]["failedCount"] == 1
     assert "retryTargets" not in workers[1]
 
@@ -101,7 +108,7 @@ def _deps(
     async def default_require_authenticated_user(_request):
         return {"id": "owner_1", "email": "owner@example.com"}
 
-    async def default_fetch_user_projects_rows(_owner_user_id: str):
+    async def default_fetch_user_projects_rows(_owner_user_id: str, **_kwargs: Any):
         return []
 
     async def default_resolve_authorized_project_dir(owner_user_id: str, project_id: str):
@@ -984,7 +991,8 @@ def test_bridge_project_workspace_overlays_durable_approvals_before_retry(
 
     monkeypatch.setattr(workspace_progress_storyatom, "derive_storyatom_status", derive)
 
-    async def fetch_rows(_owner_user_id: str):
+    async def fetch_rows(_owner_user_id: str, *, fresh: bool = False):
+        seen["fresh"] = fresh
         return [
             {
                 "id": "project_1",
@@ -1005,6 +1013,7 @@ def test_bridge_project_workspace_overlays_durable_approvals_before_retry(
         70,
     )
     assert seen["approvals"]["scriptApprovedAt"] == "s4"
+    assert seen["fresh"] is True
     assert result["workflow"]["approvals"] == seen["approvals"]
 
 

@@ -383,28 +383,35 @@ def job_ceiling_usd(
         return 0.0
     total = 0.0
     priced_any = False
-    known_complete = False
-    for stage, only in stage_scopes:
+    complete_stages = 0
+    for stage, stage_only in stage_scopes:
         try:
             plan = build_spend_plan(
                 None,
                 stage,
                 project_dir=project_dir,
-                only=only,
+                only=stage_only,
             )
         except SpendAuthorizationError:
-            items = expected_items(sa, stage, only=only)
-            known_complete = known_complete or (
-                stage == "pages" and bool(sa.pages())
+            # An unscoped comic page plan legitimately becomes empty after all
+            # authored pages are durable/current. Keep that completion local to
+            # this stage: carrying one shared boolean into a later failed stage
+            # could incorrectly price an unreadable/incomplete lane as free.
+            stage_complete = (
+                stage == "pages"
+                and stage_only is None
+                and bool(sa.pages())
+                and not expected_items(sa, stage, only=stage_only)
             )
-            if known_complete:
+            if stage_complete:
+                complete_stages += 1
                 continue
             return None
         total += float(plan.estimated_max_usd or 0.0)
         priced_any = True
     if priced_any:
         return round(total, 6)
-    return 0.0 if known_complete else None
+    return 0.0 if complete_stages == len(stage_scopes) else None
 
 
 __all__ = [

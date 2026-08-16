@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -178,7 +179,7 @@ def _promote_event_trace_fields(row: dict[str, Any]) -> dict[str, Any]:
 def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
     router = APIRouter()
 
-    def _retry_targets(
+    async def _retry_targets(
         row: dict[str, Any] | None,
         project_dir: Path,
         worker_id: str,
@@ -201,10 +202,10 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             else {}
         )
         candidates = (
-            payload.get("retryTargets"),
             payload.get("failedItems"),
             payload.get("failed_items"),
             result.get("failed"),
+            payload.get("retryTargets"),
         )
         for candidate in candidates:
             if not isinstance(candidate, list):
@@ -232,7 +233,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
         try:
             from pipeline.storyatom.recovery import reconcile_storyatom_production
 
-            recovery = reconcile_storyatom_production(project_dir)
+            recovery = await asyncio.to_thread(reconcile_storyatom_production, project_dir)
             recovered = tuple(
                 dict.fromkeys(
                     str(target).strip()
@@ -714,7 +715,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             # would place a credit hold for a job the worker was still going to
             # refuse at claim time -- which is exactly how 16 holds / 226
             # credits accumulated on interknotted.
-            retry_targets = _retry_targets(failed_job, project_dir, worker_id)
+            retry_targets = await _retry_targets(failed_job, project_dir, worker_id)
             await _clear_circuit_breaker_for_retry(project_id, worker_id, failed_job)
             await _authorize_retry_spend(project_dir, worker_id, retry_targets)
             return await deps.spawn_pipeline_phase_job(
@@ -767,7 +768,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                 status_code=409,
                 detail=f"Worker '{worker_id}' does not have a retryable target phase",
             )
-        retry_targets = _retry_targets(retry_job, project_dir, worker_id)
+        retry_targets = await _retry_targets(retry_job, project_dir, worker_id)
         await _authorize_retry_spend(project_dir, worker_id, retry_targets)
         return await deps.spawn_pipeline_phase_job(
             worker_id,

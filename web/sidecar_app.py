@@ -3199,6 +3199,9 @@ async def _spawn_pipeline_phase_job(
         )
     )
     retry_payload = {"retryTargets": list(retry_targets)} if retry_targets else {}
+    retry_payload_drop_keys = (
+        frozenset() if retry_targets else frozenset({"retryTargets"})
+    )
     requested_job_name = job_name
     phases = [int(phase_numbers)] if isinstance(phase_numbers, int) else [int(phase) for phase in phase_numbers]
     target_phase = max(phases)
@@ -3810,6 +3813,7 @@ async def _spawn_pipeline_phase_job(
                     "economy_hold_id": _economy_hold_id,
                     "legacy_takeover": bool(_legacy_takeover),
                 },
+                payload_drop_keys=retry_payload_drop_keys,
                 worker_name="",
                 owner_user_id=_owner_user_id,
                 owner_email=_owner_email,
@@ -3846,6 +3850,7 @@ async def _spawn_pipeline_phase_job(
                                 "worker_origin": _resolve_worker_origin(),
                                 "dispatch_revision": _service_build_revision(),
                             },
+                            payload_drop_keys=retry_payload_drop_keys,
                             worker_name="",
                             owner_user_id=_owner_user_id,
                             owner_email=_owner_email,
@@ -3898,6 +3903,7 @@ async def _spawn_pipeline_phase_job(
                             "economy_hold_id": _economy_hold_id,
                     "legacy_takeover": bool(_legacy_takeover),
                         },
+                        payload_drop_keys=retry_payload_drop_keys,
                         worker_name="",
                         owner_user_id=_owner_user_id,
                         owner_email=_owner_email,
@@ -3932,6 +3938,7 @@ async def _spawn_pipeline_phase_job(
                             "economy_hold_id": _economy_hold_id,
                     "legacy_takeover": bool(_legacy_takeover),
                         },
+                        payload_drop_keys=retry_payload_drop_keys,
                         worker_name="",
                         owner_user_id=_owner_user_id,
                         owner_email=_owner_email,
@@ -3991,6 +3998,7 @@ async def _spawn_pipeline_phase_job(
                     "economy_hold_id": _economy_hold_id,
                     "legacy_takeover": bool(_legacy_takeover),
                 },
+                payload_drop_keys=retry_payload_drop_keys,
                 worker_name="",
                 attempt_count=0,
                 next_eligible_at=None,

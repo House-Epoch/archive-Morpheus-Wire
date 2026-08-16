@@ -104,31 +104,37 @@ def _overlay_durable_workspace_checkpoint(
         snapshot["workflow"] = {**workflow, "approvals": approvals}
 
 
-def _overlay_worker_recovery_targets(
+async def _overlay_worker_recovery_targets(
     workers: list[dict[str, Any]],
     project_dir: Path,
 ) -> None:
     """Backfill exact media retry ids for terminal rows predating failedItems."""
+    lanes_by_worker = {
+        "reference_build": ("references",),
+        "frame_generation": ("frames",),
+        "video_generation": ("clips", "pages"),
+    }
+    candidates = [
+        worker
+        for worker in workers
+        if isinstance(worker, dict)
+        and str(worker.get("status") or "") == "error"
+        and not worker.get("retryTargets")
+        and str(worker.get("id") or "").strip() in lanes_by_worker
+    ]
+    if not candidates:
+        return
     try:
         from pipeline.storyatom.recovery import reconcile_storyatom_production
 
-        recovery = reconcile_storyatom_production(project_dir)
+        recovery = await asyncio.to_thread(reconcile_storyatom_production, project_dir)
     except Exception:
         logging.getLogger(__name__).warning(
             "workspace_retry_target_reconciliation_failed",
             exc_info=True,
         )
         return
-    lanes_by_worker = {
-        "reference_build": ("references",),
-        "frame_generation": ("frames",),
-        "video_generation": ("clips", "pages"),
-    }
-    for worker in workers:
-        if not isinstance(worker, dict) or str(worker.get("status") or "") != "error":
-            continue
-        if worker.get("retryTargets"):
-            continue
+    for worker in candidates:
         lanes = lanes_by_worker.get(str(worker.get("id") or "").strip(), ())
         targets = list(
             dict.fromkeys(
@@ -141,7 +147,15 @@ def _overlay_worker_recovery_targets(
         if not targets:
             continue
         worker["retryTargets"] = targets
-        worker["failedItems"] = [{"id": target, "kind": "media"} for target in targets]
+        worker["failedItems"] = [
+            {
+                "id": target,
+                "kind": "media",
+                "status": "failed",
+                "errorType": "render failed",
+            }
+            for target in targets
+        ]
         worker["failedCount"] = max(int(worker.get("failedCount") or 0), len(targets))
 
 
@@ -180,7 +194,7 @@ async def _default_project_workers_payload(project_id: str) -> list[dict[str, An
 class GatewayBridgeProjectDependencies:
     require_authenticated_user: Callable[[Request], Awaitable[dict[str, Any]]]
     resolve_authorized_project_dir: Callable[[str, str], Awaitable[Path]]
-    fetch_user_projects_rows: Callable[[str], Awaitable[list[dict[str, Any]]]]
+    fetch_user_projects_rows: Callable[..., Awaitable[list[dict[str, Any]]]]
     user_project_dir: Callable[[str, str], Path]
     hydrate_project_assets_for_replica: Callable[..., Awaitable[None]]
     build_project_summary_scoped: Callable[..., dict[str, Any]]
@@ -1291,7 +1305,10 @@ async def bridge_project_workspace(
     if not isinstance(snapshot, dict):
         return snapshot
     try:
-        rows = await deps.fetch_user_projects_rows(owner_user_id)
+        # Approval writes and workspace opens can be back-to-back. This status
+        # overlay must not reuse the directory listing's short cache or it can
+        # reopen the gate the operator just approved.
+        rows = await deps.fetch_user_projects_rows(owner_user_id, fresh=True)
         durable_row = next(
             (
                 row
@@ -1320,7 +1337,7 @@ async def bridge_project_workspace(
         )
         workers = []
     snapshot["workers"] = workers if isinstance(workers, list) else []
-    _overlay_worker_recovery_targets(snapshot["workers"], project_dir)
+    await _overlay_worker_recovery_targets(snapshot["workers"], project_dir)
     return snapshot
 
 

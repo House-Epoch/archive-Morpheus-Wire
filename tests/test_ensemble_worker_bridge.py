@@ -163,6 +163,41 @@ def test_targeted_clip_retry_executes_exact_prerequisites_before_clip(
     assert all("pipeline.storyatom" not in command for _label, command in plan)
 
 
+def test_targeted_mixed_phase_six_retry_splits_clip_and_page_children(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    from pipeline.media import items
+
+    monkeypatch.setattr(
+        items,
+        "paid_stage_scopes_for_job",
+        lambda *_args, **_kwargs: (
+            ("clips", ("clip-a",)),
+            ("pages", ("page-b",)),
+        ),
+    )
+
+    plan = build_command_plan(
+        _args(
+            "video_generation",
+            target_phase=6,
+            project_dir=tmp_path,
+            only=("clip-a", "page-b"),
+            comic_pages=True,
+            compat_export=True,
+        )
+    )
+
+    assert [label for label, _command in plan] == [
+        "Native_media_render_clips",
+        "Native_media_render_pages",
+    ]
+    assert [
+        _flag_value(command, "--only") for _label, command in plan
+    ] == ["clip-a", "page-b"]
+
+
 def test_comic_frame_operation_authors_panels_without_rendering_frames(
     tmp_path: Path,
 ) -> None:
