@@ -72,7 +72,8 @@ export default defineConfig(({ mode }) => {
   },
   server: {
     host: '0.0.0.0',
-    port: 5173,
+    port: Number(env.STUDIO_PORT || process.env.STUDIO_PORT || 5173),
+    strictPort: true,
     // Allow Docker bridge host (REP-Box browser sandbox reaches the dev
     // server via host.docker.internal) and any LAN IP a developer might
     // hit it from. Vite 7 default-rejects unknown Host headers as a
