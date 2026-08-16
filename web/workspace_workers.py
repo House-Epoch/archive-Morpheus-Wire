@@ -90,7 +90,11 @@ async def workspace_queue_workers(
         LOGGER.warning("workspace_queue_workers_import_failed", exc_info=True)
         return []
 
-    persistence = get_pipeline_jobs_persistence(http_client)
+    persistence = (
+        get_pipeline_jobs_persistence(http_client)
+        if http_client is not None
+        else get_pipeline_jobs_persistence()
+    )
     if persistence is None:
         return []
     try:

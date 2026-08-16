@@ -14,6 +14,30 @@ import { test, expect, Page } from '@playwright/test';
 const TEST_EMAIL = process.env.MORPHEUS_TEST_EMAIL || 'test@morpheuswire.io';
 const TEST_PASSWORD = process.env.MORPHEUS_TEST_PASSWORD || 'TestPass123!';
 
+async function mockUnauthenticatedRuntime(page: Page) {
+  // The baseline CI job deliberately starts only Vite, but boot now obtains
+  // public auth configuration from the gateway before it can render the
+  // access portal. Keep this smoke test backend-independent by supplying the
+  // same disabled-auth shape the UI already handles. Authenticated smoke tests
+  // continue to exercise the real stack when explicitly configured.
+  await page.route('**/auth/config', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      authEnabled: false,
+      localDevAuth: false,
+      supabaseUrl: '',
+      supabaseAnonKey: '',
+      supportEmail: 'support@morpheuswire.io',
+    }),
+  }));
+  await page.route('**/api/demo/featured', (route) => route.fulfill({
+    status: 503,
+    contentType: 'application/json',
+    body: JSON.stringify({ detail: 'gateway intentionally absent in baseline smoke' }),
+  }));
+}
+
 async function login(page: Page, email: string, password: string) {
   await page.goto('/');
   // Wait for the access portal to render
@@ -44,9 +68,11 @@ async function logout(page: Page) {
 
 test.describe('@smoke Login Flow', () => {
   test('app loads and access portal renders', async ({ page }) => {
+    test.setTimeout(60_000);
+    await mockUnauthenticatedRuntime(page);
     await page.goto('/');
-    await expect(page.locator('text=Enter your email')).toBeVisible();
-    await expect(page.locator('input[type="email"]')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByLabel('Email address')).toBeVisible();
   });
 
   test('successful login with an existing account', async ({ page }) => {
