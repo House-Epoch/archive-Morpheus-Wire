@@ -495,6 +495,70 @@ def test_timeline_gate_conflicts_for_empty_film_clip_plan_without_recording_appr
     assert recorded == []
 
 
+def test_clips_spend_plan_prices_authored_frames_before_wave9_packages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Timeline approval happens before wave 9 writes clip packages.
+
+    Live orchids gambit short (2026-08-16): stage-4 generation packages made
+    ``packages_available`` true, so the clips planner priced only clip
+    packages, found none, and the timeline gate 409'd with an empty plan.
+    """
+    from types import SimpleNamespace
+
+    from pipeline.ensemble import spend
+    from pipeline.storyatom.packages.reader import HANDOFF_FORMAT
+
+    project = tmp_path / "orchids_short"
+    source = project / "source_files"
+    source.mkdir(parents=True)
+    (source / "onboarding_config.json").write_text(
+        json.dumps({"projectScope": "short_story", "projectScopes": ["short_story"]}),
+        encoding="utf-8",
+    )
+    graph = project / "story_atom" / "handoff" / "graph"
+    graph.mkdir(parents=True)
+    (graph / "generation_packages.short-film.json").write_text(
+        json.dumps(
+            {
+                "format": HANDOFF_FORMAT,
+                "families": ["frame"],
+                "package_count": 1,
+                "gaps": [],
+                "packages": [
+                    {
+                        "package_kind": "frame",
+                        "frame_id": "frame_scene_0004_0011",
+                        "provider_ready": True,
+                        "prompt": "Mei at the sill.",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    class Graph:
+        ready = True
+        project_dir = project
+
+        def authoring_hash(self, _stage: str) -> str:
+            return "frames-only"
+
+        def pictures(self, kinds=None):
+            return [SimpleNamespace(cid="frame_scene_0004_0011", video_prompt="")]
+
+        def frames(self):
+            return [SimpleNamespace(cid="frame_scene_0004_0011", video_prompt="")]
+
+    monkeypatch.setattr(spend, "_open_story_atom_for_spend", lambda *_args, **_kwargs: Graph())
+
+    plan = build_spend_plan(None, "clips", project_dir=project)
+
+    assert plan.expected_items == ("clip:frame_scene_0004_0011",)
+    assert plan.estimated_max_usd > 0
+
+
 # --- durable spend records (live incident 2026-07-27) ------------------------
 #
 # frame_generation failed four times with SpendAuthorizationError on three
