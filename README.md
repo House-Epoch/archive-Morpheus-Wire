@@ -91,11 +91,13 @@ In VS Code, `Ctrl+Shift+B` runs the default **Morpheus Wire: Open local
 studio** task. It starts the sidecar, gateway, and Studio, waits for each
 service to become ready, and then opens the Studio in your browser. This safe
 UI loop does not start a queue worker. Use the full-stack task when you also
-need the worker; live queue claims remain opt-in.
+need the worker; live queue claims remain opt-in. The Windows launcher uses
+sidecar port `8002` by default so REP-Web can keep its standard port `8000`;
+override it with `-SidecarPort` or `SW_PORT` when needed.
 
-It starts the Supabase-backed sidecar, live queue worker, gateway, and Studio
-in order. Existing listeners are reused, and process logs are mirrored to the
-Central-Docs project log directory.
+The full-stack shell/batch launcher starts the Supabase-backed sidecar, live
+queue worker, gateway, and Studio in order. Existing listeners are reused, and
+process logs are mirrored to the Central-Docs project log directory.
 
 `bin/local-dev.sh` starts:
 

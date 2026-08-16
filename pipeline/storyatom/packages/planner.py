@@ -175,8 +175,8 @@ def package_scope_aliases(record: PackageRecord) -> frozenset[str]:
     }
     if record.identity:
         aliases.add(f"{record.kind}:{record.identity}")
-    for field in ("frames_consumed", "panel_ids"):
-        values = package.get(field)
+    for alias_field in ("frames_consumed", "panel_ids"):
+        values = package.get(alias_field)
         if isinstance(values, (list, tuple)):
             aliases.update(str(value).strip() for value in values if str(value or "").strip())
     return frozenset(aliases)

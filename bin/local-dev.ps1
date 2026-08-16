@@ -61,12 +61,26 @@ if ([string]::IsNullOrWhiteSpace($env:SUPABASE_URL) -or [string]::IsNullOrWhiteS
 $env:MORPHEUSWIRE_DOTENV_LOADED = '1'
 $env:MORPHEUSWIRE_LOCAL_DEV = '1'
 $env:SCREENWIRE_LOCAL_DEV = '1'
-if ([string]::IsNullOrWhiteSpace($env:MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS)) {
-    $env:MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS = if ($env:SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS) { $env:SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS } else { '0' }
+# MORPHEUSWIRE_* is canonical when both current and legacy aliases are set.
+# Normalize both names so no child process can read a conflicting value.
+$queueClaims = if (-not [string]::IsNullOrWhiteSpace($env:MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS)) {
+    $env:MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS
+} elseif (-not [string]::IsNullOrWhiteSpace($env:SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS)) {
+    $env:SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS
+} else {
+    '0'
 }
-if ([string]::IsNullOrWhiteSpace($env:SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS)) { $env:SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS = $env:MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS }
-if ([string]::IsNullOrWhiteSpace($env:MORPHEUSWIRE_WORKER_ORIGIN)) { $env:MORPHEUSWIRE_WORKER_ORIGIN = if ($env:SCREENWIRE_WORKER_ORIGIN) { $env:SCREENWIRE_WORKER_ORIGIN } else { 'local-dev' } }
-if ([string]::IsNullOrWhiteSpace($env:SCREENWIRE_WORKER_ORIGIN)) { $env:SCREENWIRE_WORKER_ORIGIN = $env:MORPHEUSWIRE_WORKER_ORIGIN }
+$env:MORPHEUSWIRE_LOCAL_ALLOW_QUEUE_CLAIMS = $queueClaims
+$env:SCREENWIRE_LOCAL_ALLOW_QUEUE_CLAIMS = $queueClaims
+$workerOrigin = if (-not [string]::IsNullOrWhiteSpace($env:MORPHEUSWIRE_WORKER_ORIGIN)) {
+    $env:MORPHEUSWIRE_WORKER_ORIGIN
+} elseif (-not [string]::IsNullOrWhiteSpace($env:SCREENWIRE_WORKER_ORIGIN)) {
+    $env:SCREENWIRE_WORKER_ORIGIN
+} else {
+    'local-dev'
+}
+$env:MORPHEUSWIRE_WORKER_ORIGIN = $workerOrigin
+$env:SCREENWIRE_WORKER_ORIGIN = $workerOrigin
 $env:MORPHEUSWIRE_WORKER_NAME = if ($env:MORPHEUSWIRE_WORKER_NAME) { $env:MORPHEUSWIRE_WORKER_NAME } else { "local-$env:USERNAME-$env:COMPUTERNAME-worker" }
 $env:SCREENWIRE_WORKER_NAME = $env:MORPHEUSWIRE_WORKER_NAME
 
