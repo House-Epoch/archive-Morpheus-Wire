@@ -2,6 +2,12 @@
 
 These adapters map a planned package item + resolved artifacts onto the
 existing provider handlers. They do not reconstruct Story Atom semantics.
+
+Package-driven and graph-driven production intentionally meet here. Story Atom
+packages creative generation units whose planning belongs upstream. Established
+Morpheus reference operations for extras/crowds, props and places read their
+already-authored fields directly from the canonical Story Atom graph through
+``graph_operations``; they do not require new package families or a v5 shadow.
 """
 
 from __future__ import annotations
@@ -19,6 +25,7 @@ from media.paths import (
 )
 from pipeline.ensemble.edit_presets import age_change_prompt, age_of_life_label, outfit_change_prompt
 from pipeline.handlers.models import CastImageInput, FrameInput, VideoClipInput
+from pipeline.storyatom.graph_operations import execute_graph_reference_operations
 from pipeline.storyatom.packages.instruction import enveloped_instruction
 from pipeline.storyatom.packages.planner import (
     COMPLETE,
@@ -37,6 +44,7 @@ from pipeline.storyatom.production_state import (
 LOGGER = logging.getLogger(__name__)
 
 GenerateFn = Callable[[str, Any], Awaitable[Any]]
+_CAST_KINDS = frozenset({"cast_base", "cast_variant"})
 
 
 @dataclass
@@ -46,6 +54,7 @@ class ExecutionReport:
     blocked: list[str] = field(default_factory=list)
     failed: list[str] = field(default_factory=list)
     planned: list[PlannedItem] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
 
 
 def _resolved_paths(project_dir: Path, item: PlannedItem, role: str | None = None) -> list[Path]:
@@ -105,6 +114,41 @@ def _stamp(
     )
 
 
+def _copy_verified_output(root: Path, source: Any, rel: str, *, kind: str) -> str:
+    """Copy one provider output to its canonical target and prove bytes exist.
+
+    A package is never stamped complete merely because a provider call returned.
+    The destination must exist and be non-empty before production_state can claim
+    the artifact is complete.
+    """
+
+    source_path = Path(source or "")
+    if not source_path.is_file() or source_path.stat().st_size <= 0:
+        raise RuntimeError(f"{kind} provider returned no usable artifact")
+    dest = root / rel
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if source_path != dest:
+        dest.write_bytes(source_path.read_bytes())
+    if not dest.is_file() or dest.stat().st_size <= 0:
+        raise RuntimeError(f"{kind} artifact was not materialized at {rel}")
+    return rel
+
+
+def _primary_clip_duration(package: dict[str, Any]) -> int:
+    """Return Story Atom's exact primary duration or fail closed.
+
+    Duration is authored pacing. Morpheus may enforce the provider window but may
+    not invent a default when the package is malformed.
+    """
+
+    raw = package.get("duration_s")
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        raise RuntimeError("clip duration_s must be an authored integer")
+    if not 2 <= raw <= 10:
+        raise RuntimeError(f"clip duration_s {raw} is outside Story Atom primary window 2..10")
+    return raw
+
+
 async def execute_planned_item(
     project_dir: Path | str,
     item: PlannedItem,
@@ -118,11 +162,19 @@ async def execute_planned_item(
     root = Path(project_dir)
     package = item.package
     kind = item.kind
-    if kind in {"cast_base", "cast_variant"}:
+    if kind in _CAST_KINDS:
         if kind == "cast_base" and str(package.get("source_mode") or "") == "supplied":
             asset = str((package.get("reference_assets") or [""])[0] or "")
+            supplied = root / asset if asset and not Path(asset).is_absolute() else Path(asset)
+            if not asset or not supplied.is_file() or supplied.stat().st_size <= 0:
+                raise RuntimeError("supplied cast root has no materialized reference asset")
             _stamp(state, item, status=COMPLETE, artifact=asset, extra={"source_mode": "supplied"})
             return asset
+
+        # Historical Morpheus execution contract is deliberately preserved:
+        # media_style -> fixed execution preset -> exact Story Atom delta.
+        # The preset tells an image editor *how* to perform the operation; the
+        # Story Atom package remains the sole authority for *what* changes.
         preset = ""
         if kind == "cast_variant" and package.get("variant_kind") == "age":
             preset = age_change_prompt(
@@ -143,11 +195,7 @@ async def execute_planned_item(
             output_path=root / output_rel,
         )
         output = await generate("cast_image", payload)
-        image = Path(getattr(output, "image_path", "") or "")
-        if image and image != root / output_rel and image.is_file():
-            dest = root / output_rel
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(image.read_bytes())
+        _copy_verified_output(root, getattr(output, "image_path", None), output_rel, kind=kind)
         _stamp(state, item, status=COMPLETE, artifact=output_rel)
         return output_rel
 
@@ -163,13 +211,8 @@ async def execute_planned_item(
             reference_mode="frame",
         )
         output = await generate("frame", payload)
-        image = Path(getattr(output, "image_path", "") or "")
         rel = frame_image_path(frame_id)
-        if image.is_file():
-            dest = root / rel
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            if image != dest:
-                dest.write_bytes(image.read_bytes())
+        _copy_verified_output(root, getattr(output, "image_path", None), rel, kind=kind)
         _stamp(state, item, status=COMPLETE, artifact=rel)
         return rel
 
@@ -185,13 +228,8 @@ async def execute_planned_item(
             reference_mode="page_panels",
         )
         output = await generate("frame", payload)
-        image = Path(getattr(output, "image_path", "") or "")
         rel = f"pages/{page_id}.png"
-        if image.is_file():
-            dest = root / rel
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            if image != dest:
-                dest.write_bytes(image.read_bytes())
+        _copy_verified_output(root, getattr(output, "image_path", None), rel, kind=kind)
         _stamp(state, item, status=COMPLETE, artifact=rel)
         return rel
 
@@ -199,12 +237,11 @@ async def execute_planned_item(
         frames = _resolved_paths(root, item, "frame")
         if not frames:
             raise RuntimeError(f"{item.identity} has no resolved frame artifacts")
-        duration = package.get("duration_s")
-        try:
-            seconds = int(duration) if duration is not None else 5
-        except (TypeError, ValueError):
-            seconds = 5
-        prompt = str(package.get("prompt") or package.get("authored_prompt") or "")
+        seconds = _primary_clip_duration(package)
+        # Video follows the same project-wide invariant as image generation:
+        # media_style leads the provider-facing instruction. There is no video-
+        # specific semantic rewrite here; the Story Atom clip prompt stays exact.
+        prompt = enveloped_instruction(package, style=style_prefix or style)
         payload = VideoClipInput(
             frame_id=str(package.get("clip_id") or item.identity),
             dialogue_text="",
@@ -215,13 +252,8 @@ async def execute_planned_item(
             output_dir=root,
         )
         output = await generate("video_clip", payload)
-        video = Path(getattr(output, "video_path", "") or "")
         rel = f"video/clips/{package.get('clip_id') or item.identity}.mp4"
-        if video.is_file():
-            dest = root / rel
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            if video != dest:
-                dest.write_bytes(video.read_bytes())
+        _copy_verified_output(root, getattr(output, "video_path", None), rel, kind=kind)
         _stamp(state, item, status=COMPLETE, artifact=rel, video=True)
         return rel
 
@@ -274,5 +306,40 @@ async def execute_packages(
             LOGGER.exception("package_execution_failed id=%s", item.identity)
             _stamp(state, item, status="failed", extra={"error": f"{type(exc).__name__}: {exc}"})
             report.failed.append(item.identity)
+
+    # Persist package results before graph-driven reference operations open the
+    # same production_state file. Never write the stale pre-bridge dict back on
+    # top of those subsequent stamps.
     save_production_state(root, state)
+
+    requested = set(kinds or [])
+    reference_operation = kinds is None or bool(requested & _CAST_KINDS)
+    if reference_operation:
+        try:
+            graph_report = await execute_graph_reference_operations(
+                root,
+                generate=generate,
+                force=force,
+            )
+            report.rendered.extend(graph_report.rendered)
+            report.skipped.extend(graph_report.skipped)
+            report.notes.extend(graph_report.notes)
+            for failure in graph_report.failed:
+                item_id = str(failure.get("id") or "").strip()
+                error = str(failure.get("error") or "").strip()
+                if item_id:
+                    report.failed.append(item_id)
+                if error:
+                    report.blocked.append(f"{item_id or 'graph_reference'}: {error}")
+            if graph_report.planned:
+                report.notes.append(
+                    "graph_native_references=" + ",".join(graph_report.planned)
+                )
+        except Exception as exc:  # noqa: BLE001 - expose graph lane failure in report
+            LOGGER.exception("graph_reference_execution_failed")
+            report.failed.append("graph_reference_operations")
+            report.blocked.append(
+                f"graph_reference_operations: {type(exc).__name__}: {exc}"
+            )
+
     return report
