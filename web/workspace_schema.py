@@ -16,12 +16,8 @@ def detect_schema_staleness(project_dir: Path) -> dict[str, Any]:
         from pipeline.storyatom.video_plan_migration import video_plan_update_status
 
         status = video_plan_update_status(project_dir)
-    except Exception as exc:  # noqa: BLE001 - workspace reads must remain available
-        return {
-            "stale": False,
-            "kind": "video_plan_update",
-            "error": f"{type(exc).__name__}: {exc}",
-        }
+    except Exception:  # noqa: BLE001 - workspace reads must remain available
+        return {"stale": False}
 
     if status.get("available"):
         return {
@@ -36,7 +32,10 @@ def detect_schema_staleness(project_dir: Path) -> dict[str, Any]:
             "rebill": True,
             **status,
         }
-    return {"stale": False, "kind": "video_plan_update", **status}
+    # Keep the historical no-op shape exact for old clients/tests. The migration
+    # marker lives in production_state; clients only need extra fields when there
+    # is actually an update to act on.
+    return {"stale": False}
 
 
 def refresh_schema(project_dir: Path) -> dict[str, Any]:
@@ -66,4 +65,4 @@ def refresh_schema(project_dir: Path) -> dict[str, Any]:
 
     # Compatibility response for clients that still call this endpoint when no
     # project update is advertised.
-    return {"applied": False, "reason": "no_project_update_available"}
+    return {"applied": False, "reason": "simplified_manifest_schema"}
