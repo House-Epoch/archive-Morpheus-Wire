@@ -8,8 +8,6 @@ Story Atom authors canonical graph truth. It does not generate media.
 
 When a package cannot be completed without choosing a creative fact, the compiler emits an explicit `Gap` and leaves that package non-provider-ready.
 
-The authority chain is already settled upstream:
-
 ```text
 DIALOGUE
    ↓
@@ -33,26 +31,32 @@ Packaging consumes those outputs. It does not reimplement them.
 
 ## Reference-binding rule
 
-Provider prompts and reference metadata are separate concerns.
+Provider prompts and reference metadata are separate concerns. Structured binding metadata is the canonical manifest Morpheuse Wire uses to resolve real production assets.
 
-For final pictures and clips, structured metadata preserves the exact authored bindings required by Morpheus or another execution service:
+Picture/clip bindings may contain:
 
-- `{cast_id, age_id, state_id}`;
+- `{cast_id, age_id, state_id, condition_state_ids[]}`;
 - manifested `xtr_` / `crd_`;
-- `{prop_id, mode_id}`;
+- `{prop_id, mode_id}` where an authored mode selection exists;
 - location / sublocation;
-- carried relationships where relevant;
+- carried relationships;
 - canonical `chr_`, `mov_`, `arc_`, dialogue, and trace provenance.
 
-The compiler derives picture/clip binding sets only from **final authored manifestation**. It never walks raw Presence `applies[]` to resurrect a body that Frame or Panel chose not to show.
+An empty `state_id` means no authored wardrobe state applies and the age/base reference is the visual binding. An empty `mode_id` means no authored event-level mode selection exists and Morpheus binds the base prop reference. Packaging never guesses either one.
+
+The compiler derives picture/clip bindings only from **final authored manifestation**. It never walks raw Presence `applies[]` to resurrect a body Frame or Panel chose not to show.
+
+### Current appearance-resolution authority
+
+`state_tracker_agent` is retired. Appearance truth is authored by `states_agent` as canonical `state_` / `state_trigger_` nodes with event applicability. `storyatom.package.surface` resolves those authored states mechanically for a picture. Package compilation consumes that resolved surface; older nested `state` picture patches remain compatibility fallback only.
 
 Once a visual reference exists, entity construction prose is not mechanically expanded into frame, panel, or video prompts. A reference plate and a second textual reconstruction are competing truths.
 
-## Confirmed package family: Frame / Image
+## Frame / Image package
 
 One package per authored `frame_`, globally sequenced while retaining canonical ids and graph relations.
 
-The provider-facing visual prompt is limited to authored renderer-facing visual prose:
+Provider-facing prompt is limited to renderer-facing authored visual prose:
 
 ```text
 Shot: ...
@@ -81,9 +85,13 @@ Weather:
 <scene_condition / progression when authored>
 ```
 
+Nested Atmosphere patches are unpacked field-by-field. Provenance such as `inherited_from` is never stringified into the provider prompt.
+
 State, age, presence, prop mode, Movement, Arc, Chrono, dialogue, voice, SFX, and other provenance remain metadata/reference binding unless an upstream renderer-facing field already authored them as visual prose.
 
-## Confirmed package family: Cast Base + Variants
+A frame with no usable renderer-facing prompt or no age binding for a manifested cast member remains inspectable but has `provider_ready: false`.
+
+## Cast Base + Variants
 
 ```text
 cast_base_package
@@ -91,29 +99,31 @@ cast_base_package
        -> cast_variant_package(state)
 ```
 
-### Base
-
 `cast_base_package` establishes root visual identity.
 
-- `source_mode: generated` may carry canonical permanent construction truth needed to establish the root image.
+- `source_mode: generated` carries canonical permanent construction truth needed to establish the root image.
 - `source_mode: supplied` treats supplied reference assets as physical truth and carries no competing body/face/hair/color reconstruction.
-- voice is not part of the visual package.
+- voice is excluded from visual package deltas.
 
-### Age variant
+Every declared `age_` becomes a stateless variant from the explicit base parent. Every canonical `state_` derives from its authored `age_id` variant and carries only state-level visual delta such as wardrobe, temporary condition, and carried objects.
 
-Every declared `age_` becomes a stateless variant from the explicit base parent. It carries only the authored age-stage visual delta. Canonical voice variation is not serialized into the visual delta.
+A missing age node or parent is a `Gap`, never an inferred variant.
 
-### State variant
+### Early deterministic cast checkpoint
 
-Every `state_` derives from its explicitly authored `age_id` variant, never directly from the base. It carries only state-level visual delta such as wardrobe, grooming/temporary condition, and carried objects where authored.
+Cast packages use the same compiler as the final manifest:
 
-A missing age node or missing parent relationship is a `Gap`, never an inferred variant.
+```python
+compile_packages(store, scope=scope, families={"cast"})
+```
 
-## Confirmed package family: Clip / Video
+`write_cast_checkpoint()` exposes this as an observable artifact once required entity/state truth is ready. This is a deterministic checkpoint, not a semantic wave or second compiler.
+
+## Clip / Video package
 
 One package per **Video Agent-authored clip**. Packaging never chooses the partition.
 
-#44 remains authoritative for:
+Issue `#44` remains authoritative for:
 
 - `frames_consumed[]`;
 - clip boundaries;
@@ -125,15 +135,14 @@ One package per **Video Agent-authored clip**. Packaging never chooses the parti
 - tail-visible cast;
 - Arc/Movement/presence continuity context.
 
-The package compiler only:
+The compiler only:
 
 1. validates the authored clip plan structurally;
 2. replaces `dlg_` / `dlgx_` tokens with exact canonical text;
-3. appends complete canonical `Speaker Voice Details`;
-4. appends already-authored Audio FX in authored order;
-5. gathers structured reference bindings from the clip's consumed final frames.
-
-Conceptual provider prompt:
+3. resolves every dialogue token to its canonical speaker;
+4. appends complete canonical `Speaker Voice Details`;
+5. appends already-authored Audio FX in authored order without deduplicating;
+6. gathers structured reference bindings from the clip's consumed final frames.
 
 ```text
 <Video Agent-authored direction sheet with exact dialogue text>
@@ -145,13 +154,13 @@ Audio FX
 <authored ordered FX / ambience>
 ```
 
-If exact dialogue, canonical voice identity, or the structural clip plan cannot be resolved, the package remains inspectable but is marked `provider_ready: false`; no provider prompt is emitted. Raw dialogue ids are never handed to a provider as if they were spoken words.
+If exact text, canonical speaker, complete voice, frame references, or the structural clip plan cannot be resolved, the package remains inspectable but has `provider_ready: false` and no provider prompt.
 
-## Confirmed package family: Comic Page
+Scoped package compilation preserves the scoped store/view. Identical canonical ids in different media branches are never resolved by unscoped lookup.
+
+## Comic Page package
 
 One `comic_page` package per authored `page_` in reading order.
-
-Public ontology:
 
 ```text
 page_
@@ -160,44 +169,31 @@ page_
 
 `panel_` is the comic picture unit. Legacy comic `frame_` compatibility nodes are never exposed as a second public picture hierarchy.
 
-### Page
+Page metadata preserves number/side/spread, required `tiling`, budgets, lettering count, turn hook/payoff, event/dialogue/Movement/disclosure provenance, and the reference-binding union from final panels.
 
-Page metadata preserves authored layout/rhythm truth including:
+Every panel entry carries authored `delivery_order`, size/shape, source events/place, final reference bindings, Movement/active Arc provenance, motion phase/gutter metadata, visual prompt, exact structured dialogue lettering, and visual `sfx_lettering[]`.
 
-- number / recto-verso / spread;
-- required `tiling`;
-- panel and balloon budgets;
-- lettering count;
-- turn hook/payoff;
-- events, dialogue, Movement, disclosure provenance;
-- structured reference-binding union derived from final panels.
+Missing/duplicate panel order, orphan panels, malformed dialogue, missing canonical text/speaker, or an unusable panel prompt produce explicit gaps and keep the page non-provider-ready. Packaging never falls back to cid sorting as a substitute for authored order.
 
-`tiling` is authored by Page. Packaging never reconstructs it from `panel_budget` because equal counts can represent different layouts.
+The visual prompt is `panel.description` plus renderer-facing Blocking and Atmosphere only. Raw Arc, Movement, Chrono, dialogue, voice, state descriptions, and auditory SFX are not mechanically expanded into it.
 
-### Panel
+## Compiler and handoff output
 
-Every ordered panel entry carries:
+The compiler supports the confirmed families:
 
-- id/order/size/shape;
-- source events and location;
-- exact final reference bindings;
-- Movement and active Arc provenance;
-- motion phase and gutter metadata;
-- visual prompt;
-- exact structured dialogue lettering;
-- visual `sfx_lettering[]`.
+```text
+cast
+frame
+clip
+comic
+```
 
-The visual prompt is `panel.description` plus renderer-facing Blocking and Atmosphere only. Raw Arc, Movement, Chrono, dialogue, voice, ids, state descriptions, and auditory SFX are not mechanically expanded into it.
-
-Comic dialogue is exact canonical lettering data, not audio. Missing text or speaker makes the page non-provider-ready and produces a `Gap`.
-
-## Compiler output
-
-The store-wide compiler emits one artifact:
+Default aggregation returns:
 
 ```json
 {
   "format": "storyatom.generation_packages.v1",
+  "families": ["cast", "clip", "comic", "frame"],
   "package_count": 0,
   "packages": [],
   "gaps": []
@@ -206,13 +202,19 @@ The store-wide compiler emits one artifact:
 
 Successful packages and unresolved gaps live together so a partial compile cannot masquerade as a complete production handoff.
 
+`storyatom.package.handoff` is the service-facing artifact API:
+
+- `write_cast_checkpoint(...)` → early cast package artifact;
+- `write_generation_handoff(...)` → final aggregate artifact.
+
+These writers do **not** swallow exceptions. A missing handoff file cannot silently stand in for an empty package set. Legacy wiki/media rendering may remain soft-failure for optional presentation artifacts; Morpheus must consume the explicit handoff API.
+
 ## Explicitly deferred
 
-Not defined by this PR:
+Not defined here:
 
 - standalone `sound_package`;
 - location base/variant package family;
-- prop base/variant package family;
-- generation manifest/index beyond the current aggregate package artifact.
+- prop base/variant package family.
 
-Do not invent these contracts inside the compiler merely because a downstream service may eventually want them.
+Do not invent those contracts inside the compiler merely because a downstream service may eventually want them.
