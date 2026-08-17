@@ -186,12 +186,7 @@ def speaker_voice_block(package: dict[str, Any]) -> str:
 
 
 def _looks_like_dialogue_line(line: str, *, speakers: set[str] | None = None) -> bool:
-    """True only for speaker-labelled spoken lines, not prompt headers.
-
-    ``CAMERA:`` / ``MOTION:`` / ``t=0.00-2.00s clip_s=2.00`` also contain a
-    colon. Stripping those deleted authored motion whenever the clip owned
-    any dialogue.
-    """
+    """True only for speaker-labelled spoken lines, not prompt headers."""
     if ":" not in line:
         return False
     speaker, spoken = line.split(":", 1)
@@ -213,14 +208,41 @@ def _looks_like_dialogue_line(line: str, *, speakers: set[str] | None = None) ->
     return False
 
 
-def clip_owned_prompt(package: dict[str, Any]) -> str:
-    """Provider prompt for this clip only: motion, owned lines, then voice.
+def _filter_authored_voice(block: str, speakers: set[str]) -> str:
+    """Keep only this clip's legacy voice cards; preserve non-voice audio FX.
 
-    A scene-wide opener ``video_prompt`` used to be copied onto every clip.
-    That put every spoken line (and every speaker's voice card) on every
-    take. Strip unowned speaker lines and append only this clip's voice
-    qualities at the end.
+    Old opener prompts could carry a scene-wide ``Speaker Voice Details`` tail.
+    If structured voice cards are unavailable, that tail is compatibility data,
+    not authority. Filter its speaker-labelled rows against the clip-owned
+    speaker set instead of restoring sibling voice identities wholesale.
     """
+    known = {item.casefold() for item in speakers if item}
+    kept: list[str] = []
+    filtering_voice_cards = True
+    for raw in block.splitlines():
+        stripped = raw.strip()
+        lowered = stripped.casefold()
+        if lowered.startswith("audio fx"):
+            filtering_voice_cards = False
+            kept.append(raw.rstrip())
+            continue
+        if lowered.startswith("speaker voice details"):
+            kept.append(raw.rstrip())
+            continue
+        if filtering_voice_cards and ":" in stripped:
+            label = stripped.split(":", 1)[0].strip()
+            if not known or label.casefold() not in known:
+                continue
+        elif filtering_voice_cards and stripped and not known:
+            # A silent clip owns no voice identity. Preserve only a later Audio
+            # FX section, not free-form scene-wide voice prose.
+            continue
+        kept.append(raw.rstrip())
+    return "\n".join(line for line in kept if line.strip()).strip()
+
+
+def clip_owned_prompt(package: dict[str, Any]) -> str:
+    """Provider prompt for this clip only: motion, owned lines, then voice."""
     body = _text(package.get("prompt") or package.get("authored_prompt"))
     owned = {
         line.casefold()
@@ -266,12 +288,14 @@ def clip_owned_prompt(package: dict[str, Any]) -> str:
         head = "\n".join(kept).rstrip()
 
     voices = speaker_voice_block(package)
-    parts = [part for part in (head, ) if part]
+    parts = [part for part in (head,) if part]
     if voices:
         parts.append("Speaker Voice Details")
         parts.append(voices)
     elif authored_voice:
-        parts.append(authored_voice)
+        filtered_voice = _filter_authored_voice(authored_voice, speakers)
+        if filtered_voice:
+            parts.append(filtered_voice)
     return "\n".join(parts).strip() + ("\n" if parts else "")
 
 
@@ -303,8 +327,7 @@ def clip_runtime_spec(package: dict[str, Any]) -> ClipRuntimeSpec:
             label="clip extension duration_s",
         )
     extension_prompt = _text(
-        package.get("extension_prompt") or package.get("authored_extension_prompt")
-    )
+        package.get("extension_prompt") or package.get("authored_extension_prompt"))
     records = _dialogue_records(package)
     speakers = tuple(
         dict.fromkeys(
@@ -331,11 +354,11 @@ def clip_runtime_spec(package: dict[str, Any]) -> ClipRuntimeSpec:
 
 
 def overlay_clip_plan_row(package: dict[str, Any], row: dict[str, Any] | None) -> dict[str, Any]:
-    """Merge the authored clip-plan row onto a compiled package.
+    """Merge missing clip-owned structure from the authored plan row.
 
-    Older handoffs dropped ``timeline`` / ``voices`` / ``dialogue``. The
-    container ``video_prompt_plan`` still has them. Overlay so consume can
-    honour clip-owned speech without waiting for a recompile.
+    Older handoffs could drop ``timeline``, ``voices``, ``dialogue`` or
+    ``speakers`` while the container plan retained them. Existing compiled
+    values always win; the plan row only fills missing compatibility fields.
     """
     if not isinstance(row, dict):
         return package
@@ -352,6 +375,10 @@ def overlay_clip_plan_row(package: dict[str, Any], row: dict[str, Any] | None) -
         merged["extension"] = ext
     if not _as_list(merged.get("voices")) and row.get("voices"):
         merged["voices"] = list(_as_list(row.get("voices")))
+    if not _as_list(merged.get("dialogue")) and row.get("dialogue"):
+        merged["dialogue"] = list(_as_list(row.get("dialogue")))
+    if not _as_list(merged.get("speakers")) and row.get("speakers"):
+        merged["speakers"] = list(_as_list(row.get("speakers")))
     if not _as_list(merged.get("frames_consumed")) and row.get("frame_ids"):
         merged["frames_consumed"] = list(_as_list(row.get("frame_ids")))
     return merged
