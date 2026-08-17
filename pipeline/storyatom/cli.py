@@ -73,6 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     }
     project_id = ""
     usage_before: set[str] = set()
+    video_migration_armed = False
     try:
         config = read_onboarding_config(project_dir)
         project_id = storyatom_project_id(project_dir, config)
@@ -89,7 +90,41 @@ def main(argv: list[str] | None = None) -> int:
         elif args.stage == 4:
             result = run_stage4(project_dir, engine)
         else:
+            # The opt-in legacy video-plan migration is deliberately executed
+            # inside the ordinary video_generation worker, never the web request.
+            # Durable migration state, rather than "how many leaves changed in
+            # this attempt", decides whether a failed run still owes a retry.
+            from pipeline.storyatom.video_plan_migration import (
+                complete_video_plan_update_for_worker,
+                ensure_native_video_planning_contract,
+                prepare_video_plan_update_for_worker,
+                video_plan_update_status,
+            )
+
+            ensure_native_video_planning_contract(project_dir)
+            video_migration_armed = bool(
+                video_plan_update_status(project_dir).get("inProgress")
+            )
+            try:
+                reset_count = prepare_video_plan_update_for_worker(project_dir)
+            except RuntimeError as exc:
+                # The migration marker remains durable, so the outer error path
+                # can correctly advertise PendingRetry even when Wave 9 was
+                # already cleared on a previous attempt and reset_count is zero.
+                video_migration_armed = bool(
+                    video_plan_update_status(project_dir).get("inProgress")
+                )
+                raise StoryAtomStageError(str(exc)) from exc
+            payload["videoPlanMigrationResetLeaves"] = reset_count
             result = run_stage_video(project_dir, engine)
+            if result.ok:
+                migrated = complete_video_plan_update_for_worker(project_dir)
+                payload["videoPlanMigrationCompleted"] = migrated
+                video_migration_armed = bool(
+                    video_plan_update_status(project_dir).get("inProgress")
+                )
+            elif video_migration_armed:
+                payload["videoPlanMigrationPendingRetry"] = True
         payload.update(
             {
                 "returncode": result.returncode,
@@ -128,6 +163,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     except StoryAtomError as exc:
         payload["error"] = str(exc)
+        if video_migration_armed:
+            payload["videoPlanMigrationPendingRetry"] = True
         print(json.dumps(payload, indent=2), file=sys.stderr)
         return 2
     finally:

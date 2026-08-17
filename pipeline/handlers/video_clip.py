@@ -598,21 +598,23 @@ class VideoClipHandler(BaseHandler):
         # R2V only needs these reference image classes:
         #   1. the composed frame (slot 0) — already shows the
         #      location, props, and cast in their final blocking
-        #   2. frame-owned cast state, prop state, and exact sublocation
-        #      references from the same contract used for frame generation
-        #   3. the prompt-sheet PNG (final slot) — encodes location +
-        #      prop + camera + blocking detail as legible text
-        # Identity composites, stitched cast groups, and previous composed
-        # frames are excluded as a defence-in-depth guard. The upstream
-        # collector owns exact sublocation validation because this handler
-        # only receives paths.
+        #   2. cast-state / prop / place plates from ``reference_images``
+        #   3. extra stills this clip owns, via ``owned_frame_images`` —
+        #      never guessed from frames/composed/, so a prior shot on
+        #      the legacy phase-6 path cannot leak in
+        #   4. the prompt-sheet PNG (final slot)
+        # Identity composites stay out.
         reference_paths: list[Path] = [prepared_frame]
         # Normalized scratch files we'll clean up at end of the request.
         scratch_normalized: list[Path] = []
-        conditioning_refs = [
-            p for p in inp.reference_images
-            if p.exists() and _is_video_conditioning_reference(p)
-        ]
+        seen_refs: set[Path] = set()
+        conditioning_refs: list[Path] = []
+        for path in list(inp.reference_images) + list(inp.owned_frame_images):
+            if not path.exists() or path in seen_refs:
+                continue
+            if path in inp.owned_frame_images or _is_video_conditioning_reference(path):
+                seen_refs.add(path)
+                conditioning_refs.append(path)
         middle_limit = R2V_REFERENCE_IMAGE_LIMIT - 1 - (1 if prompt_sheet_path else 0)
         for idx, ref_path in enumerate(conditioning_refs[:max(0, middle_limit)]):
             normalized = self._normalize_reference_to_16x9(

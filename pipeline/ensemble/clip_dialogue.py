@@ -241,7 +241,7 @@ def complete_clip_dialogue(
             except (TypeError, ValueError):
                 continue
             if seconds > 0:
-                authored_durations.append(min(10.0, seconds))
+                authored_durations.append(min(15.0, seconds))
         if authored_durations:
             plan["extension_durations"] = authored_durations
 
