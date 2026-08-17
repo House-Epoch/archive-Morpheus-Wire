@@ -143,11 +143,12 @@ _SECTION_RE = _re.compile(r"(?m)^([A-Z][A-Z /_-]+):\n")
 
 def _is_video_conditioning_reference(path: Path) -> bool:
     text = path.as_posix().replace("\\", "/").lstrip("/")
-    if "cast/composites/" in text or "frames/composed/" in text:
+    if "frames/composed/" in text:
         return False
     return any(
         marker in text
         for marker in (
+            "cast/composites/",
             "cast/variants/",
             "cast/states/",
             "props/variants/",
@@ -598,12 +599,15 @@ class VideoClipHandler(BaseHandler):
         # R2V only needs these reference image classes:
         #   1. the composed frame (slot 0) — already shows the
         #      location, props, and cast in their final blocking
-        #   2. cast-state / prop / place plates from ``reference_images``
+        #   2. exact cast identity/state, prop, and place plates from
+        #      ``reference_images``
         #   3. extra stills this clip owns, via ``owned_frame_images`` —
         #      never guessed from frames/composed/, so a prior shot on
         #      the legacy phase-6 path cannot leak in
         #   4. the prompt-sheet PNG (final slot)
-        # Identity composites stay out.
+        # Story Atom declares which cast/location bindings belong to the clip;
+        # Morpheus resolves and transports those concrete images rather than
+        # assuming the composed frame alone is sufficient identity evidence.
         reference_paths: list[Path] = [prepared_frame]
         # Normalized scratch files we'll clean up at end of the request.
         scratch_normalized: list[Path] = []
