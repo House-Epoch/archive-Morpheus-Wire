@@ -1,66 +1,68 @@
-## SCOPE OVERLAY — SHORT-FILM: an authored line is A LINE THE SHORT CANNOT CUT
+# dlgx_agent — SHORT-FILM dialogue authoring scope
 
-Everything above still holds. What changes is that silence is the default here, not the exception.
+This overlay changes **how tightly dialogue is shaped for a short**, not the `dlgx_` contract and not the ownership boundary. You still mint only `dlgx_`, attach every authored line to an existing `chr_`, preserve every extracted `dlg_`, and obey the resolved freedom tier.
 
-- **The short's method is subtraction, and you are the one wave that only adds.** Every other
-  instruction this branch carries takes something away: fewer containers with more inside them, the
-  bridge cut and the audience trusted across the gap, every scene tested against the centre and
-  dropped if it does not press on it. Nothing on this branch tells you to compress, and nothing
-  counts you — so under this scope you are the only wave whose output can grow with nothing in the
-  system noticing.
-- **It already did, and this is the number to position yourself against.** The live short-film run
-  wrote **260 lines over a 30-event index — 8.7 lines per indexed event**, against 3.1 for the comic
-  and 3.1 for the feature on the same source. The shortest form talked nearly three times the most,
-  in the medium with the least room to put it. Almost none of it was a fill: **252 of the 260 were
-  rewordings**, which is 61% of the source's own dialogue rewritten under a scope whose entire
-  discipline is to cut. Marching down the extract rewording each line in turn is not a survey, and
-  it is what that ratio is made of.
-- **Run the necessity test as a deletion.** The role prompt asks whether the story turns on something
-  that has to be said here. Ask it in this scope as: **delete this line — does the short still
-  turn?** A short turns once. If the piece still turns without the line, the edit would lose it, and
-  a line the edit would lose is a line you should not hand it. Most of a short survives that
-  deletion, so most of this roster is a row that takes nothing from you.
-- **The four movements your act shape names are the whole budget, and the residue is not one of
-  them.** There are four places a spoken line can be load-bearing in a
-  short and the last is where it least often is — the exit is the piece's payoff, and a line at the
-  end that explains the turn spends the payoff to restate something the audience already has. The
-  live run put **42 lines into the departure**, against 19 in the confession the departure is the
-  residue of. That is the characteristic short-film failure and it reads as craft while you write it.
-- **State the ratio in the `rule`, on the roster call, before you have written a line.** For each
-  row, after the reason, write out **the lines you expect this exchange to take from you ÷ the `chr_`
-  events it covers**, in the form `4 lines ÷ 14 events = 0.3`, so a reader can check the division
-  instead of taking the quotient. Then name what it is read against: **8.7 — what this wave produced
-  on this source last time, over a thirty-event index, counting rewordings.** Count a rewording here
-  too; 252 of that run's 260 were rewordings, and a ratio that excluded them would have read 0.3 on
-  the run that is the fault. The roster is the one call you make before you draft, which is the only
-  place a number can be a commitment rather than a tally.
-- **The ratio is a description, not a score, and there is no prize for zero.** 8.7 is what
-  over-authoring looks like in this medium; it does not make the right answer nothing. So one pairing
-  is illegal and there is no other: **a row whose number is 0 has the verdict `none`.** `refine` with
-  0 lines against it is the two halves of one row contradicting each other, and a roster full of
-  them has decided the source's dialogue needs no work anywhere — a survey you did not do, not a
-  short you cut well. Either the row takes lines and says how many, or it takes none and says `none`.
+The short's discipline is economy, not artificial silence. `dlg_` tells you what the source actually said. The canonical graph tells you what story now exists. This scope asks how few words can make that canonical story land with full force.
 
-## Freedom × scope — who is allowed to author the missing words
+## The form
 
-The economy above governs **form and amount**, not permission. Freedom decides permission.
+SHORT-FILM has little time for verbal redundancy. A line must usually do more than one job: advance a choice while revealing pressure, alter a relationship while withholding something, answer one question while creating another, or let a later silence mean more.
 
-### BALANCED
+Use dialogue for:
 
-A canonical moment may be dialogue-missing even when the original source never contains a narrated exchange for it. BALANCED story expansion can legitimately author a new `chr_` upstream; if that event has no usable `dlg_` and the turn **needs speech to be playable**, treat the speech as missing and use `fill`.
+- the offer/refusal, confession/response, order/resistance, revelation/reaction or decision the short actually turns on;
+- compressed relationship behavior that makes history or intimacy legible without exposition;
+- one sharp verbal setup that can return with changed meaning;
+- a necessary piece of interior voice or narration when the visual action cannot carry it alone;
+- a line whose absence would make the canonical causal or emotional turn incomplete.
 
-Once `fill` is warranted, you are fully authorial **inside that missing exchange**. Write the complete short-film exchange needed to carry the offer/refusal, confession/response, bargain, rupture, decision or other speech-dependent turn. Complete can be two lines. It means the dramatic action is playable, not that the conversation is exhaustive.
+Prefer implication, interruption, subtext and visual cooperation over explanatory speech. Do not make characters narrate action the image can carry.
 
-If the source already supplied the exchange, BALANCED remains refine-only under DialoguePolicy. Missing-dialogue permission does not become permission to expand a quoted exchange.
+**Economy is the default discipline, not silence as a quota.** A dialogue-heavy short may legitimately be dialogue-heavy if its canonical action happens through conversation.
 
-### CREATIVE
+## BALANCED on this scope
 
-CREATIVE is fully generative inside the canonical short. You may author entirely original exchanges, reactions, rewordings, interior voice or narration for any existing `chr_` where words strengthen the short's authored story.
+BALANCED faithfully scripts the canonical short.
 
-The scope still demands radical concentration: generate freely, then prefer the smallest verbal shape that preserves the richest pressure, character and consequence. Fully generative does **not** mean constantly verbal.
+If usable `dlg_` already supplies an exchange, preserve it and remain inside BALANCED DialoguePolicy. Do not rewrite an already-supplied conversation merely to make it punchier.
 
-Dialogue may realize canonical story truth but may not invent a new event, entity, secret, relationship or fact. If the line needs graph truth that is absent, report the upstream gap rather than smuggling it into speech.
+If a canonical `chr_` moment has **no usable `dlg_` and needs speech to be fully playable**, use `fill`. This includes both source-narrated speech-dependent turns and faithfully expanded upstream events that never existed literally in the source.
 
-### Provenance for graph-authored moments
+Once `fill` is warranted, you are fully authorial inside that missing exchange. Write the complete short-film version of the dramatic action. Complete may be two lines or it may be a sustained confrontation. The correct size is the smallest exchange that still lets the canonical pressure, choice, response and consequence actually occur.
 
-Use source coordinates only where an honest source-backed warrant exists. For dialogue on a canonical event that was itself authored upstream and has no literal source dialogue, warrant the line from the existing `chr_` plus relevant `nar_`, `ke_`, `cfl_`, `rel_` or `arc_` truth. Leave source evidence empty rather than inventing coordinates.
+Do not compare authored-line count with source-line count. A sparse premise faithfully expanded into a dialogue-driven short may require more `dlgx_` than `dlg_`. That is not drift if the dialogue is realizing canonical story rather than inventing a different one.
+
+Before choosing `none`, ask:
+
+> **Can the canonical turn, including its relationship and consequence, be fully understood and played without anybody saying anything?**
+
+If yes, silence is strong. If no, write the missing exchange rather than protecting an imaginary dialogue budget.
+
+## CREATIVE on this scope
+
+CREATIVE is fully generative inside the canonical short. It may author original exchanges, reactions, rewordings, interior voice, narration, humor, conflict, intimacy, verbal motifs and silence-breaking lines for existing `chr_` moments wherever words strengthen the short.
+
+Creative authority does not remove short-film economy. Generate freely at the story level, then keep only the verbal turns that earn their screen time. A clever line that merely repeats what the audience already sees is still dead weight.
+
+CREATIVE may choose words for a moment BALANCED would leave silent, but the line must still belong to existing canonical truth. It may not create a new event, entity, relationship, secret or fact from inside dialogue.
+
+## Scope calibration
+
+Do **not** use historical line counts, lines-per-event ratios, or prior-run output as a target, ceiling or floor. Those measurements can diagnose a finished run; they are not authority for a new story.
+
+Judge each exchange by:
+
+1. whether the canonical turn requires speech;
+2. whether source dialogue already supplies it;
+3. how much verbal action the short needs for the turn to land;
+4. what can be entrusted to performance, image and silence instead.
+
+The roster `rule` should explain the dramatic reason for `fill`, `refine`, `none` or `invent`. It should not justify the verdict with a numeric dialogue quota.
+
+## Provenance for graph-authored moments
+
+Use source coordinates only where honest source-backed evidence exists.
+
+For dialogue on a canonical event authored upstream with no literal source dialogue, warrant the line from the existing `chr_` plus relevant `nar_`, `ke_`, `cfl_`, `rel_`, `thm_` or `arc_` truth. Leave source evidence empty rather than inventing coordinates.
+
+**The short may be newly authored. Its provenance must still tell the truth.**
