@@ -19,7 +19,7 @@ from storyatom.agents.roles import (
 from storyatom.context.assembly import Payload
 from storyatom.llm.client import DEFAULT_RETRY, RetryPolicy, chat_json_with_retry
 from storyatom.store.db import LockedFieldError, Store
-from storyatom.waves.spec import PATCH_TARGETS, PATCHES, ROSTER_PLAN, AgentSpec
+from storyatom.waves.spec import PATCH_TARGETS, PATCHES, ROSTER_PLAN, VIDEO_AGENT_NAMES, AgentSpec
 
 __all__ = ["AgentResult", "MAX_TOKENS", "MintLedger", "TEMPERATURE", "TRUNCATED_FINISH_REASON", "call_agent"]
 
@@ -27,6 +27,11 @@ TRUNCATED_FINISH_REASON = "length"
 TEMPERATURE = 0.65
 MAX_TOKENS = 32_768
 _WAVE_TAG = "wave"; _KIND_TAG = "kind"; _AUTHOR_TAG = "authored_by"; _SCOPE_TAG = "scope"; _FREEDOM_TAG = "freedom"
+_VIDEO_PATCH_FIELDS = {
+    "clip_planner_agent": "video_clip_plan_v2",
+    "video_acting_agent": "video_acting_plan_v2",
+    "video_motion_agent": "video_motion_plan_v2",
+}
 
 
 class MintLedger:
@@ -171,7 +176,7 @@ def _write_edges(spec: AgentSpec, edges: Any, *, store: Store, run: str, owner: 
 
 def _patch_targets(spec: AgentSpec) -> tuple[str, ...]:
     if spec.name == "presence_agent": return ("xtr_", "crd_")
-    if spec.name == "video_prompt_agent": return ("video_",)
+    if spec.name == "video_prompt_agent" or spec.name in VIDEO_AGENT_NAMES: return ("video_",)
     return PATCH_TARGETS
 
 
@@ -196,6 +201,8 @@ def _write_patches(
     if not isinstance(patches, list):
         problems.append(f"{spec.name}: `{PATCHES_KEY}` is not a list"); return []
     owned = spec.patch_fields; allowed = _patch_targets(spec); written: list[str] = []; video_primary_targets: set[str] = set()
+    v2_expected_field = _VIDEO_PATCH_FIELDS.get(spec.name)
+    v2_targets: list[str] = []
     for index, item in enumerate(patches):
         if not isinstance(item, dict): problems.append(f"{spec.name}: patches[{index}] is not an object"); continue
         cid = item.get(CID_KEY); name = item.get("field")
@@ -221,6 +228,8 @@ def _write_patches(
         written.append(f"{cid}.{name}")
         if spec.name == "video_prompt_agent" and name == "video_prompt" and isinstance(item["value"], str) and item["value"].strip():
             video_primary_targets.add(cid)
+        if v2_expected_field and name == v2_expected_field:
+            v2_targets.append(cid)
 
     if spec.name == "video_prompt_agent" and subject:
         from storyatom.package.video_prompt import frames_for_container
@@ -235,6 +244,19 @@ def _write_patches(
             missing = sorted(expected - video_primary_targets)
             if missing:
                 problems.append("video_prompt_agent: no distinct video_prompt for " + ", ".join(missing))
+
+    if v2_expected_field and subject:
+        from storyatom.package.video_prompt import frames_for_container
+        frames = frames_for_container(store, subject)
+        expected = f"video_{frames[0].cid}" if frames else ""
+        if len(v2_targets) != 1:
+            problems.append(
+                f"{spec.name}: expected exactly one {v2_expected_field} patch for {subject}; got {len(v2_targets)}"
+            )
+        elif expected and v2_targets[0] != expected:
+            problems.append(
+                f"{spec.name}: {v2_expected_field} must live on canonical opener {expected}, got {v2_targets[0]}"
+            )
     return written
 
 
