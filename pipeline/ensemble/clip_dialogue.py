@@ -8,8 +8,9 @@ canonical clip, and only then uses Whisper to verify spoken coverage.
 
 Legacy clip extension prompts retain their historical meaning: they are motion
 preprompts available to the transcript-driven repair loop and run only when
-Whisper says canonical dialogue is still missing. The caller marks v2 semantic
-continuations explicitly with ``authored_extensions_required=True``.
+Whisper says canonical dialogue is still missing. V2 transport segments carry an
+explicit ``[CONTINUATION WINDOW]`` marker; callers may also force the same
+semantics with ``authored_extensions_required=True``.
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ from pipeline.runtime.streaming import _stream_subprocess
 DialogueExtensionContext = phase6_video_extension.DialogueExtensionContext
 
 _SKILLS_DIR = Path(__file__).resolve().parents[1] / "agent" / "skills"
+_V2_CONTINUATION_MARKER = "[CONTINUATION WINDOW]"
 
 
 def _default_log(message: str, *_args: Any) -> None:
@@ -235,8 +237,6 @@ def _run_authored_extensions(
         segments += 1
 
     if segments and not dry_run:
-        # Canonical clip must contain the semantic continuation even when later
-        # Whisper verification reports incomplete dialogue.
         shutil.copy2(current, clip_path)
     log(f"  {frame_id}: applied {segments} authored continuation segment(s)")
     return segments, ""
@@ -336,15 +336,7 @@ def complete_clip_dialogue(
     log: Callable[..., None] = _default_log,
     dry_run: bool = False,
 ) -> ClipDialogueOutcome:
-    """Complete one clip while keeping legacy and v2 extension semantics distinct.
-
-    With ``authored_extensions_required=True`` every supplied continuation is a
-    semantic obligation. Morpheus executes all of them first and Whisper is
-    verification-only afterward.
-
-    Otherwise supplied extension prompts remain legacy fallback motion used only
-    if transcript tracking says more canonical dialogue must be generated.
-    """
+    """Complete one clip while keeping legacy and v2 extension semantics distinct."""
     if not clip_path.exists() and not dry_run:
         return ClipDialogueOutcome("skipped:missing_clip", clip_path)
 
@@ -358,7 +350,10 @@ def complete_clip_dialogue(
         for prompt in extension_prompts
         if str(prompt or "").strip()
     ]
-    if authored_extensions_required and authored_extensions:
+    typed_v2_extensions = any(
+        _V2_CONTINUATION_MARKER in prompt for prompt in authored_extensions
+    )
+    if authored_extensions and (authored_extensions_required or typed_v2_extensions):
         segments, error = _run_authored_extensions(
             frame_id,
             clip_path,
@@ -383,7 +378,6 @@ def complete_clip_dialogue(
             dry_run=dry_run,
         )
 
-    # Legacy/no-mandatory-extension path: dialogue is the only reason to extend.
     if not whisper_check.clean_dialogue_for_tracking(dialogue_text):
         return ClipDialogueOutcome("skipped:no_dialogue", clip_path)
     if not base.dialogue_transcription_can_track(dry_run=dry_run):
