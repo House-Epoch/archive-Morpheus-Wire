@@ -35,9 +35,17 @@ def detect_schema_staleness(project_dir: Path) -> dict[str, Any]:
             "destructiveMediaRegeneration": True,
             "rebill": True,
         }
-    # Keep the historical no-op shape exact for old clients/tests. Migration
-    # lifecycle is durable server state; clients only need extra fields while
-    # there is actually an update to act on.
+    if status.get("inProgress"):
+        # No opt-in banner while already armed, but keep the durable recovery
+        # signal for POST /schema/refresh. That route uses it to re-authorize
+        # and requeue after a transient queue handoff failure.
+        return {
+            **status,
+            "stale": False,
+            "kind": "video_plan_update",
+        }
+    # Keep the historical no-op shape exact for old clients/tests when there is
+    # genuinely no update or migration recovery state to act on.
     return {"stale": False}
 
 
@@ -69,5 +77,6 @@ def refresh_schema(project_dir: Path) -> dict[str, Any]:
         }
 
     # Compatibility response for clients that still call this endpoint when no
-    # project update is advertised.
+    # project update is advertised. An already-armed migration is intentionally
+    # handled by the route's pre-read status and worker requeue path.
     return {"applied": False, "reason": "simplified_manifest_schema"}
