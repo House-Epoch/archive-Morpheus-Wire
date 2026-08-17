@@ -1,17 +1,28 @@
 """Focused regressions for layered Video-v2 review findings."""
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
 from storyatom.agents.roles import _patch_mandate
-from storyatom.agents.runner import _rendered_video_context
+from storyatom.agents.runner import _rendered_video_context, call_agent
+from storyatom.context.assembly import Payload
+from storyatom.llm.client import LlmResult
 from storyatom.package.video_contract import canonical_video_context, video_agent_intake_problems
 from storyatom.store.db import Store
 from storyatom.waves.spec import AGENTS
 
 
-def _write(store: Store, cid: str, *, wave: str, author: str, fields: dict | None = None, scope: str | None = None) -> None:
+def _write(
+    store: Store,
+    cid: str,
+    *,
+    wave: str,
+    author: str,
+    fields: dict | None = None,
+    scope: str | None = None,
+) -> None:
     store.write_node(
         cid=cid,
         type=cid.split("_", 1)[0],
@@ -129,75 +140,214 @@ def test_rendered_manifest_cannot_attach_file_outside_project(tmp_path) -> None:
         store.close()
 
 
+def _seed_two_dialogue_acting(store: Store, frame_id: str) -> tuple[str, dict]:
+    _write(
+        store,
+        "dlg_0001",
+        wave="2.5",
+        author="dialogue_agent",
+        fields={"speaker": "cast_a", "line": "A"},
+    )
+    _write(
+        store,
+        "dlg_0002",
+        wave="2.5",
+        author="dialogue_agent",
+        fields={"speaker": "cast_b", "line": "B"},
+    )
+    frame = store.node(frame_id)
+    assert frame is not None
+    store.write_node(
+        cid=frame.cid,
+        type=frame.type,
+        wave="6",
+        authored_by="frame_agent",
+        run="r",
+        fields={**dict(frame.fields or {}), "dialogue": ["dlg_0001", "dlg_0002"]},
+    )
+    opener = f"video_{frame_id}"
+    store.patch_field(
+        opener,
+        "video_clip_plan_v2",
+        {
+            "format": "storyatom.video_clip_plan.v2",
+            "container_id": "scene_0001",
+            "clip_count": 1,
+            "clips": [
+                {
+                    "clip_id": "clip_scene_0001_0001",
+                    "sequence": 1,
+                    "frames": [
+                        {"frame_id": frame_id, "role": "opening_anchor", "order": 1}
+                    ],
+                    "primary_duration_s": 6,
+                    "extension_budget_s": 0,
+                }
+            ],
+        },
+        author="clip_planner_agent",
+        run="r",
+    )
+    acting = {
+        "format": "storyatom.video_acting_plan.v2",
+        "container_id": "scene_0001",
+        "dialogue_ownership": [
+            {
+                "dialogue_id": "dlg_0001",
+                "clip_id": "clip_scene_0001_0001",
+                "segment": "primary",
+                "speaker_id": "cast_a",
+                "start_s": 1.0,
+                "end_s": 3.0,
+                "delivery": "",
+                "overlap_with": ["dlg_0002"],
+            },
+            {
+                "dialogue_id": "dlg_0002",
+                "clip_id": "clip_scene_0001_0001",
+                "segment": "primary",
+                "speaker_id": "cast_b",
+                "start_s": 2.0,
+                "end_s": 4.0,
+                "delivery": "",
+            },
+        ],
+    }
+    return opener, acting
+
+
 def test_acting_overlap_requires_explicit_authored_overlap_metadata(tmp_path) -> None:
     store = Store(tmp_path / "store.sqlite", "overlap-video")
     try:
         frame_id = _seed_scene(store)
-        _write(store, "dlg_0001", wave="2.5", author="dialogue_agent", fields={"speaker": "cast_a", "line": "A"})
-        _write(store, "dlg_0002", wave="2.5", author="dialogue_agent", fields={"speaker": "cast_b", "line": "B"})
-        frame = store.node(frame_id)
-        assert frame is not None
-        store.write_node(
-            cid=frame.cid,
-            type=frame.type,
-            wave="6",
-            authored_by="frame_agent",
-            run="r",
-            fields={**dict(frame.fields or {}), "dialogue": ["dlg_0001", "dlg_0002"]},
-        )
-        opener = f"video_{frame_id}"
+        opener, acting = _seed_two_dialogue_acting(store, frame_id)
         store.patch_field(
             opener,
-            "video_clip_plan_v2",
-            {
-                "format": "storyatom.video_clip_plan.v2",
-                "container_id": "scene_0001",
-                "clip_count": 1,
-                "clips": [
-                    {
-                        "clip_id": "clip_scene_0001_0001",
-                        "sequence": 1,
-                        "frames": [{"frame_id": frame_id, "role": "opening_anchor", "order": 1}],
-                        "primary_duration_s": 6,
-                        "extension_budget_s": 0,
-                    }
-                ],
-            },
-            author="clip_planner_agent",
+            "video_acting_plan_v2",
+            acting,
+            author="video_acting_agent",
             run="r",
         )
-        acting = {
-            "format": "storyatom.video_acting_plan.v2",
-            "container_id": "scene_0001",
-            "dialogue_ownership": [
-                {
-                    "dialogue_id": "dlg_0001",
-                    "clip_id": "clip_scene_0001_0001",
-                    "segment": "primary",
-                    "speaker_id": "cast_a",
-                    "start_s": 1.0,
-                    "end_s": 3.0,
-                    "delivery": "",
-                    "overlap_with": ["dlg_0002"],
-                },
-                {
-                    "dialogue_id": "dlg_0002",
-                    "clip_id": "clip_scene_0001_0001",
-                    "segment": "primary",
-                    "speaker_id": "cast_b",
-                    "start_s": 2.0,
-                    "end_s": 4.0,
-                    "delivery": "",
-                },
-            ],
-        }
-        store.patch_field(opener, "video_acting_plan_v2", acting, author="video_acting_agent", run="r")
-        problems = video_agent_intake_problems(store, "video_motion_agent", "scene_0001")
+        problems = video_agent_intake_problems(
+            store, "video_motion_agent", "scene_0001"
+        )
         assert not any("overlap in" in item for item in problems)
 
         acting["dialogue_ownership"][0].pop("overlap_with")
-        store.patch_field(opener, "video_acting_plan_v2", acting, author="video_acting_agent", run="r")
-        problems = video_agent_intake_problems(store, "video_motion_agent", "scene_0001")
+        store.patch_field(
+            opener,
+            "video_acting_plan_v2",
+            acting,
+            author="video_acting_agent",
+            run="r",
+        )
+        problems = video_agent_intake_problems(
+            store, "video_motion_agent", "scene_0001"
+        )
         assert any("overlap in" in item for item in problems)
+    finally:
+        store.close()
+
+
+def test_nonfinite_acting_timestamp_fails_closed_without_crashing(tmp_path) -> None:
+    store = Store(tmp_path / "store.sqlite", "nonfinite-video")
+    try:
+        frame_id = _seed_scene(store)
+        opener, acting = _seed_two_dialogue_acting(store, frame_id)
+        acting["dialogue_ownership"][0]["start_s"] = float("nan")
+        store.patch_field(
+            opener,
+            "video_acting_plan_v2",
+            acting,
+            author="video_acting_agent",
+            run="r",
+        )
+        problems = video_agent_intake_problems(
+            store, "video_motion_agent", "scene_0001"
+        )
+        assert any("finite authored JSON numbers" in item for item in problems)
+    finally:
+        store.close()
+
+
+class _PlannerClient:
+    def __init__(self, opener: str, frame_id: str) -> None:
+        self.opener = opener
+        self.frame_id = frame_id
+
+    async def chat_json(self, _system: str, _user: str, **_kwargs) -> LlmResult:
+        return LlmResult(
+            content=json.dumps(
+                {
+                    "patches": [
+                        {
+                            "cid": self.opener,
+                            "field": "video_clip_plan_v2",
+                            "value": {
+                                "format": "storyatom.video_clip_plan.v2",
+                                "container_id": "scene_0001",
+                                "clip_count": 1,
+                                "clips": [
+                                    {
+                                        "clip_id": "clip_scene_0001_0001",
+                                        "sequence": 1,
+                                        "frames": [
+                                            {
+                                                "frame_id": self.frame_id,
+                                                "role": "opening_anchor",
+                                                "order": 1,
+                                            }
+                                        ],
+                                        "primary_duration_s": 4,
+                                        "extension_budget_s": 0,
+                                    }
+                                ],
+                            },
+                        }
+                    ],
+                    "has_more": False,
+                }
+            ),
+            model="grok-test",
+            finish_reason="stop",
+            input_tokens=1,
+            output_tokens=1,
+            provider="xai",
+            usage_raw={},
+        )
+
+
+def test_video_usage_audits_actual_augmented_prompt_and_images(tmp_path) -> None:
+    sandbox = tmp_path / "sandbox"
+    sandbox.mkdir()
+    store = Store(sandbox / "store.sqlite", "audit-video")
+    try:
+        frame_id = _seed_scene(store)
+        opener = f"video_{frame_id}"
+        image = sandbox / "frame.png"
+        image.write_bytes(b"image")
+        _manifest(sandbox, scope="", frame_id=frame_id, artifact=image)
+        result = asyncio.run(
+            call_agent(
+                spec=AGENTS["clip_planner_agent"],
+                payload=Payload(
+                    system="system",
+                    user="base-user-prompt",
+                    segments=[],
+                    prefix_hash="hash",
+                    images=[],
+                ),
+                client=_PlannerClient(opener, frame_id),
+                store=store,
+                run="r",
+                subject="scene_0001",
+            )
+        )
+        assert result.parsed
+        assert "# VIDEO V2 CONTAINER CONTEXT" in result.usage["effective_user_text"]
+        assert "# RENDERED VIDEO ANCHORS" in result.usage["effective_user_text"]
+        assert result.usage["effective_images"] == [
+            {"path": str(image.resolve()), "mime": "image/png"}
+        ]
     finally:
         store.close()
