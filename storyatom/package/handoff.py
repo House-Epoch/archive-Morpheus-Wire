@@ -14,6 +14,7 @@ from typing import Any
 
 from storyatom.package.contracts import compile_packages
 from storyatom.package.scoped import scoped
+from storyatom.package.video_contract import frame_container_id
 from storyatom.package.video_v2 import compile_container_v2, has_video_v2_plan
 
 __all__ = ["write_cast_checkpoint", "write_generation_handoff"]
@@ -55,11 +56,16 @@ def _video_v2_manifest(store: Any, payload: dict[str, Any], scope: str | None) -
     The aggregate handoff format remains ``storyatom.generation_packages.v1`` so
     existing Morpheus readers can ingest mixed old/new package items. Individual
     v2 clips advertise their stronger contract through ``schema``.
+
+    Frame ownership is resolved from canonical frame identity as well as the
+    convenience ``container_id`` projection. A real owner-scoped frame such as
+    ``frame_scene_0003_0002`` must not disappear from Video v2 merely because a
+    package projection omitted a redundant scene field.
     """
     view = store if scope is None or getattr(store, "scope", None) == scope else scoped(getattr(store, "base", store), scope)
     groups: dict[str, list[Any]] = {}
     for frame in view.nodes(prefix="frame_"):
-        container_id = str((frame.fields or {}).get("container_id") or "")
+        container_id = frame_container_id(frame)
         if container_id:
             groups.setdefault(container_id, []).append(frame)
     for frames in groups.values():
