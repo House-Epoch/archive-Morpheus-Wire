@@ -105,8 +105,10 @@ class VideoV2IntakeTests(unittest.TestCase):
         }
 
     def _write_manifest(self) -> tuple[Path, Path]:
-        first = self.root / "first.png"; first.write_bytes(b"first")
-        second = self.root / "second.png"; second.write_bytes(b"second")
+        first = self.root / "first.png"
+        first.write_bytes(b"first")
+        second = self.root / "second.png"
+        second.write_bytes(b"second")
         manifest = self.root / "video_context" / "rendered_frames.json"
         manifest.parent.mkdir(parents=True, exist_ok=True)
         manifest.write_text(json.dumps({
@@ -189,9 +191,12 @@ class VideoV2IntakeTests(unittest.TestCase):
     def test_rendered_anchors_match_canonical_ids_order_and_planner_roles(self) -> None:
         opener = f"video_{self.frames[0]}"
         self.store.patch_field(opener, "video_clip_plan_v2", self._clip_plan(), author="clip_planner_agent", run="r")
-        first = self.root / "first.png"; first.write_bytes(b"first")
-        second = self.root / "second.png"; second.write_bytes(b"second")
-        extra = self.root / "extra.png"; extra.write_bytes(b"extra")
+        first = self.root / "first.png"
+        first.write_bytes(b"first")
+        second = self.root / "second.png"
+        second.write_bytes(b"second")
+        extra = self.root / "extra.png"
+        extra.write_bytes(b"extra")
         manifest = self.root / "video_context" / "rendered_frames.json"
         manifest.parent.mkdir(parents=True)
         manifest.write_text(json.dumps({
@@ -250,7 +255,8 @@ class VideoV2IntakeTests(unittest.TestCase):
 
     def test_predecessor_container_mismatch_blocks_paid_call(self) -> None:
         opener = f"video_{self.frames[0]}"
-        wrong = self._clip_plan(); wrong["container_id"] = "scene_0002"
+        wrong = self._clip_plan()
+        wrong["container_id"] = "scene_0002"
         self.store.patch_field(opener, "video_clip_plan_v2", wrong, author="clip_planner_agent", run="r")
         client = _NeverCalledClient()
         result = asyncio.run(call_agent(
