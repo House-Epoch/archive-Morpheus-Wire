@@ -478,54 +478,22 @@ def stage_spend_required(
     A comic-only mix legitimately has none for `clips` (no video deliverable)
     or `frames` (pages are drawn whole), so an empty plan for those is a skip
     rather than a misconfiguration.
+
+    Thin wrapper over :func:`classify_stage_spend` — see
+    :class:`StageSpendVerdict` for why this must not re-derive the answer.
+    A ``True`` here guarantees :func:`build_spend_plan` yields a non-empty plan
+    for the same inputs; a ``False`` guarantees it would skip. Only an
+    ``UNPRICEABLE`` verdict raises.
     """
-    if project_dir is not None:
-        sa = _open_story_atom_for_spend(project_dir)
-        if sa is not None:
-            if not _story_atom_stage_active(project_dir, stage):
-                return False
-            from pipeline.media.items import expected_items
-
-            if expected_items(sa, stage):
-                return True
-            if stage == "pages" and sa.pages():
-                # Authored pages with no pending items are a legitimate zero:
-                # the durable production overlay says the issue is already
-                # drawn. This is materially different from an active comic
-                # scope that authored no payable page units at all.
-                return False
-            if stage in {"frames", "clips"}:
-                # Docstring above: an empty frames/clips plan is a skip.
-                # Raising here turns a comic frame_generation row into
-                # `SpendAuthorizationError: frames plan has no payable items`
-                # (live 2026-08-12, comic_test on Railway).
-                return False
-            raise SpendAuthorizationError(f"{stage} plan has no payable items")
-
-    if graph is None:
-        raise SpendAuthorizationError(
-            f"{stage} cannot be priced: Story Atom and graph-v5 are unreadable"
-        )
-
-    if stage == "frames":
-        active = frame_render_scope_active(graph, project_dir)
-    elif stage == "clips":
-        active = video_render_scope_active(graph, project_dir)
-    elif stage == "pages":
-        active = comic_render_scope_active(graph, project_dir)
-    else:
-        active = True
-    if not active:
-        return False
-    if _expected(
+    verdict = classify_stage_spend(
         graph,
         stage,
         multi_frame_r2v_verified=multi_frame_r2v_verified,
         scopes=scopes,
         project_dir=project_dir,
-    ):
-        return True
-    raise SpendAuthorizationError(f"{stage} plan has no payable items")
+    )
+    verdict.raise_if_unpriceable(stage)
+    return verdict.required
 
 
 def _without_generated_media(value: Any) -> Any:
@@ -638,34 +606,42 @@ def build_spend_plan(
     Check :func:`stage_spend_required` first — a scope mix with no video
     deliverable has no payable clips and raises here.
     """
-    if project_dir is not None:
-        story_atom_plan = _story_atom_spend_plan(
-            project_dir,
-            stage,
-            only=only,
-        )
-        if story_atom_plan is not None:
-            return story_atom_plan
-    if graph is None:
-        raise SpendAuthorizationError(
-            f"{stage} cannot be priced: Story Atom and graph-v5 are unreadable"
-        )
-    graph = stamp_content_hash(graph)
-    items = _expected(
+    verdict = classify_stage_spend(
         graph,
         stage,
         multi_frame_r2v_verified=multi_frame_r2v_verified,
         scopes=scopes,
-        project_dir=None if _v5_full_stage_fallback else project_dir,
+        project_dir=project_dir,
         only=only,
+        _v5_full_stage_fallback=_v5_full_stage_fallback,
     )
-    if not items:
+    verdict.raise_if_unpriceable(stage)
+    if verdict.verdict == SKIP:
+        # Callers are contracted to check ``stage_spend_required`` first, which
+        # is now the same derivation. Reaching here means they did not, so
+        # refuse rather than invent a plan to price. The message is the one the
+        # HTTP plan route turns into a 409 detail and is matched by callers, so
+        # it stays byte-stable; the precise reason goes to the log instead.
+        LOGGER.info(
+            "stage_spend_skip stage=%s source=%s reason=%s",
+            stage,
+            verdict.source,
+            verdict.reason,
+        )
         raise SpendAuthorizationError(f"{stage} plan has no payable items")
+    if verdict.source.startswith("storyatom"):
+        return finalize_spend_plan(
+            project_id=Path(project_dir).name,  # type: ignore[arg-type]
+            stage=stage,
+            authoring_hash=verdict.authoring_hash,
+            items=verdict.items,
+        )
+    graph = stamp_content_hash(graph)  # type: ignore[arg-type]
     return finalize_spend_plan(
         project_id=graph.project.project_id,
         stage=stage,
         authoring_hash=_stage_authoring_hash(graph, stage),
-        items=items,
+        items=verdict.items,
         clip_seconds={beat.beat_id: _clip_seconds(beat) for beat in graph.beats},
     )
 
@@ -769,6 +745,213 @@ def finalize_spend_plan(
     )
 
 
+PRICE = "price"
+SKIP = "skip"
+UNPRICEABLE = "unpriceable"
+
+_PACKAGE_KINDS: dict[str, set[str]] = {
+    "references": {"cast_base", "cast_variant"},
+    "frames": {"frame"},
+    "pages": {"comic_page"},
+    "clips": {"clip"},
+}
+
+
+@dataclass(frozen=True)
+class StageSpendVerdict:
+    """The one answer to "what will this stage render, and what does it cost?".
+
+    ``stage_spend_required`` and ``build_spend_plan`` used to derive this
+    independently, and the two derivations drifted apart three times in five
+    weeks — each time surfacing as a gate that could not be approved:
+
+    * references, 2026-08-11: Story Atom had 13 authored units, the translated
+      v5 copy had none, and the entity gate 409'd.
+    * clips, 2026-08-16: wave 9 writes clip packages *inside* video_generation,
+      so timeline approval priced an empty package set (`orchids gambit short`).
+    * frames, 2026-08-17: same shape one lane over — wave 8 writes frame
+      packages inside frame_generation, so script approval 409'd with
+      "frames plan has no payable items" (`Brandon`).
+
+    Both callers now read this verdict instead of re-deriving it, so they can
+    no longer disagree about whether there is work to pay for.
+
+    ``PRICE``       there is payable work; ``items`` is what to charge for.
+    ``SKIP``        legitimately nothing to charge — an inactive lane, or every
+                    authored unit already complete/in flight. Never an error.
+    ``UNPRICEABLE`` the lane is active and owes work we cannot enumerate. This
+                    is the *only* verdict that may become a 409.
+    """
+
+    verdict: str
+    items: tuple[str, ...] = ()
+    authoring_hash: str = ""
+    source: str = ""
+    reason: str = ""
+
+    @property
+    def required(self) -> bool:
+        """Whether a caller must go on to build and authorize a plan."""
+        return self.verdict != SKIP
+
+    def raise_if_unpriceable(self, stage: MediaStage) -> None:
+        if self.verdict == UNPRICEABLE:
+            raise SpendAuthorizationError(self.reason or f"{stage} plan has no payable items")
+
+
+def _story_atom_verdict(
+    project_dir: Path | str,
+    stage: MediaStage,
+    *,
+    only: Sequence[str] | None = None,
+) -> StageSpendVerdict | None:
+    """Classify from Story Atom, or ``None`` when it is unreadable.
+
+    The package census, not the payable list, decides between the graph
+    enumeration and a zero. See :class:`PackageSpendCensus` — an empty payable
+    list means "nothing authored yet" or "everything already done", and those
+    two need opposite answers.
+    """
+    sa = _open_story_atom_for_spend(project_dir)
+    if sa is None:
+        return None
+    if not _story_atom_stage_active(project_dir, stage):
+        return StageSpendVerdict(
+            SKIP, source="storyatom", reason=f"{stage} is not rendered by this scope"
+        )
+
+    from pipeline.media.items import expected_items
+    from pipeline.storyatom.packages import packages_available
+    from pipeline.storyatom.packages.hashes import digest_text
+    from pipeline.storyatom.packages.spend import package_spend_census
+
+    graph_items = tuple(expected_items(sa, stage, only=only))
+    authoring_hash = sa.authoring_hash(stage)
+    package_kinds = _PACKAGE_KINDS.get(stage, set())
+
+    if package_kinds and packages_available(project_dir):
+        census = package_spend_census(project_dir, kinds=package_kinds, only=only)
+        # Location, prop and sub-location families have no package kind at all —
+        # they live only on the graph. They must survive every packages branch,
+        # including the settled one below, or a project whose cast plates are
+        # finished would skip locations it has never rendered.
+        unpackaged = (
+            tuple(
+                item
+                for item in graph_items
+                if item.startswith(("loc:", "location:", "prop:", "subloc:"))
+            )
+            if stage == "references"
+            else ()
+        )
+        if census.payable:
+            rows = census.payable
+            items = tuple(f"{row['kind']}:{row['id']}" for row in rows)
+            return StageSpendVerdict(
+                PRICE,
+                items=tuple(dict.fromkeys([*items, *unpackaged])),
+                authoring_hash=digest_text("|".join(row["package_hash"] for row in rows)),
+                source="storyatom.packages",
+            )
+        if unpackaged:
+            return StageSpendVerdict(
+                PRICE,
+                items=unpackaged,
+                authoring_hash=authoring_hash,
+                source="storyatom.graph",
+            )
+        if census.has_packages:
+            # Authored and settled: complete, or in flight under an existing
+            # authorization. Pricing the graph here would re-charge rendered
+            # media — which is exactly what the old clips special case did,
+            # because `_package_clip_ids` returns every record unfiltered.
+            return StageSpendVerdict(
+                SKIP,
+                authoring_hash=authoring_hash,
+                source="storyatom.packages",
+                reason=f"every authored {stage} package is complete or in flight",
+            )
+        # No packages of this kind written yet. This is the normal state at the
+        # gate that authorizes the very job which writes them, so the graph is
+        # the correct floor rather than an error.
+
+    if graph_items:
+        return StageSpendVerdict(
+            PRICE,
+            items=graph_items,
+            authoring_hash=authoring_hash,
+            source="storyatom.graph",
+        )
+    if stage == "pages" and sa.pages():
+        # Authored pages with no pending items are a legitimate zero: the
+        # durable production overlay says the issue is already drawn.
+        return StageSpendVerdict(
+            SKIP, source="storyatom.graph", reason="every authored page is already drawn"
+        )
+    if stage in {"frames", "clips"}:
+        # An active frames/clips lane that enumerated nothing is a skip, not a
+        # misconfiguration (live 2026-08-12, comic_test on Railway).
+        return StageSpendVerdict(
+            SKIP, source="storyatom.graph", reason=f"no {stage} units authored"
+        )
+    return StageSpendVerdict(
+        UNPRICEABLE,
+        source="storyatom.graph",
+        reason=f"{stage} plan has no payable items",
+    )
+
+
+def classify_stage_spend(
+    graph: NarrativeGraphV5 | None,
+    stage: MediaStage,
+    *,
+    multi_frame_r2v_verified: bool = False,
+    scopes: Sequence[str] | None = None,
+    project_dir: Path | str | None = None,
+    only: Sequence[str] | None = None,
+    _v5_full_stage_fallback: bool = False,
+) -> StageSpendVerdict:
+    """The single derivation of stage spend. Story Atom first, v5 as fallback."""
+    if project_dir is not None:
+        verdict = _story_atom_verdict(project_dir, stage, only=only)
+        if verdict is not None:
+            return verdict
+
+    if graph is None:
+        return StageSpendVerdict(
+            UNPRICEABLE,
+            source="none",
+            reason=f"{stage} cannot be priced: Story Atom and graph-v5 are unreadable",
+        )
+
+    if stage == "frames":
+        active = frame_render_scope_active(graph, project_dir)
+    elif stage == "clips":
+        active = video_render_scope_active(graph, project_dir)
+    elif stage == "pages":
+        active = comic_render_scope_active(graph, project_dir)
+    else:
+        active = True
+    if not active:
+        return StageSpendVerdict(
+            SKIP, source="graph_v5", reason=f"{stage} is not rendered by this scope"
+        )
+
+    items = _expected(
+        graph,
+        stage,
+        multi_frame_r2v_verified=multi_frame_r2v_verified,
+        scopes=scopes,
+        project_dir=None if _v5_full_stage_fallback else project_dir,
+        only=only,
+    )
+    if items:
+        return StageSpendVerdict(PRICE, items=tuple(items), source="graph_v5")
+    return StageSpendVerdict(
+        UNPRICEABLE, source="graph_v5", reason=f"{stage} plan has no payable items"
+    )
+
+
 def _open_story_atom_for_spend(project_dir: Path | str) -> Any | None:
     """Readable Story Atom graph, or ``None`` to permit the v5 fallback.
 
@@ -801,61 +984,11 @@ def _story_atom_stage_active(project_dir: Path | str, stage: MediaStage) -> bool
     )
 
 
-def _story_atom_spend_plan(
-    project_dir: Path | str,
-    stage: MediaStage,
-    *,
-    only: Sequence[str] | None = None,
-) -> MediaSpendPlan | None:
-    """Build from Story Atom, returning ``None`` only when it is unreadable."""
-    sa = _open_story_atom_for_spend(project_dir)
-    if sa is None:
-        return None
-    if not _story_atom_stage_active(project_dir, stage):
-        raise SpendAuthorizationError(f"{stage} plan has no payable items")
-
-    from pipeline.media.items import expected_items
-    from pipeline.storyatom.packages import packages_available
-    from pipeline.storyatom.packages.hashes import digest_text
-    from pipeline.storyatom.packages.spend import package_spend_items
-
-    package_kinds = {
-        "references": {"cast_base", "cast_variant"},
-        "frames": {"frame"},
-        "pages": {"comic_page"},
-        "clips": {"clip"},
-    }.get(stage, set())
-    items: tuple[str, ...]
-    authoring_hash = sa.authoring_hash(stage)
-    if package_kinds and packages_available(project_dir):
-        rows = package_spend_items(project_dir, kinds=package_kinds, only=only)
-        package_ids = tuple(f"{row['kind']}:{row['id']}" for row in rows)
-        if stage == "references":
-            # Location/prop families are not packaged yet; keep SA graph items.
-            extras = [
-                item
-                for item in expected_items(sa, stage, only=only)
-                if item.startswith(("loc:", "location:", "prop:", "subloc:"))
-            ]
-            items = tuple(dict.fromkeys([*package_ids, *extras]))
-        elif stage == "clips" and not package_ids:
-            # Wave 9 writes clip packages inside video_generation. Timeline
-            # approval happens first and must still price the forthcoming cut
-            # from authored frames, or the gate 409s with an empty clips plan
-            # (live orchids gambit short, 2026-08-16).
-            items = expected_items(sa, stage, only=only)
-        else:
-            items = package_ids
-        if rows:
-            authoring_hash = digest_text("|".join(row["package_hash"] for row in rows))
-    else:
-        items = expected_items(sa, stage, only=only)
-    return finalize_spend_plan(
-        project_id=Path(project_dir).name,
-        stage=stage,
-        authoring_hash=authoring_hash,
-        items=items,
-    )
+# ``_story_atom_spend_plan`` lived here. It carried a per-lane
+# ``elif stage == "clips" and not package_ids`` escape hatch that both shadowed
+# the general rule and re-priced finished work, because ``_package_clip_ids``
+# returns every clip record with no completion filter. The uniform census rule
+# in ``_story_atom_verdict`` replaces it for all four lanes.
 
 
 def paid_stages_for_job(
@@ -1345,6 +1478,11 @@ __all__ = [
     "authorization_database_row",
     "bind_spend_authorization_from_gate_approval",
     "build_spend_plan",
+    "classify_stage_spend",
+    "StageSpendVerdict",
+    "PRICE",
+    "SKIP",
+    "UNPRICEABLE",
     "job_spend_ceiling_usd",
     "job_spend_plans",
     "paid_stages_for_job",
