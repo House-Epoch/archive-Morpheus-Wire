@@ -130,6 +130,20 @@ class VideoV2ContractTests(unittest.TestCase):
             },
         )
 
+    def _mutate_clip_plan(self, mutate) -> None:
+        opener = self.store.node(f"video_{FRAMES[0]}")
+        assert opener is not None
+        fields = dict(opener.fields or {})
+        plan = dict(fields["video_clip_plan_v2"])
+        clips = [dict(row) for row in plan["clips"]]
+        mutate(clips[0])
+        plan["clips"] = clips
+        fields["video_clip_plan_v2"] = plan
+        self.store.write_node(
+            cid=opener.cid, type=opener.type, wave="11", authored_by="video_motion_agent", run="r",
+            fields=fields,
+        )
+
     def test_video_layers_are_real_ordered_waves(self) -> None:
         self.assertEqual(WAVE_ORDER[-3:], ("9", "10", "11"))
         self.assertEqual(AGENTS["clip_planner_agent"].patch_fields, ("video_clip_plan_v2",))
@@ -180,6 +194,31 @@ class VideoV2ContractTests(unittest.TestCase):
         result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
         self.assertIn("video_v2_motion_quotes_dialogue", gap_kinds(result))
         self.assertFalse(result.packages[0]["provider_ready"])
+
+    def test_string_duration_is_not_coerced_into_an_integer(self) -> None:
+        self._write_layers()
+        self._mutate_clip_plan(lambda clip: clip.__setitem__("primary_duration_s", "7"))
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertIn("video_v2_primary_duration", gap_kinds(result))
+        self.assertEqual(result.packages[0]["duration_s"], "7")
+        self.assertFalse(result.packages[0]["provider_ready"])
+
+    def test_missing_clip_id_is_not_synthesized(self) -> None:
+        self._write_layers()
+        self._mutate_clip_plan(lambda clip: clip.pop("clip_id"))
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertIn("video_v2_clip_id_missing", gap_kinds(result))
+        self.assertEqual(result.packages, [])
+
+    def test_missing_sequence_is_not_replaced_by_enumeration_order(self) -> None:
+        self._write_layers()
+        self._mutate_clip_plan(lambda clip: clip.pop("sequence"))
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertIn("video_v2_sequence_missing", gap_kinds(result))
+        self.assertEqual(result.packages, [])
 
 
 if __name__ == "__main__":
