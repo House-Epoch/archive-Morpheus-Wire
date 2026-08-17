@@ -8,6 +8,7 @@ import pytest
 from pipeline.storyatom.adapter import STAGE_VIDEO_WAVES
 from pipeline.storyatom.packages.clip_runtime import (
     VIDEO_V2_PROVIDER_PRESET,
+    acting_timeline_block,
     clip_owned_prompt,
     clip_runtime_spec,
     overlay_clip_plan_row,
@@ -115,6 +116,27 @@ def test_v2_runtime_rejects_missing_story_atom_voice_card_instead_of_looking_it_
     package["voices"] = [package["voices"][0]]
     with pytest.raises(RuntimeError, match="missing Story Atom voice card"):
         clip_runtime_spec(package)
+
+
+def test_v2_runtime_does_not_fallback_from_missing_clip_id_to_package_id() -> None:
+    package = _package()
+    package.pop("clip_id")
+    with pytest.raises(RuntimeError, match="clip_id"):
+        clip_runtime_spec(package)
+
+
+def test_v2_reference_role_is_never_synthesized_as_generic_anchor() -> None:
+    package = _package()
+    package["frames"][1].pop("role")
+    with pytest.raises(RuntimeError, match="frames\[1\]\.role"):
+        v2_reference_order_block(package)
+
+
+def test_v2_acting_timestamps_are_not_string_coerced() -> None:
+    package = _package()
+    package["acting"]["dialogue"][0]["start_s"] = "1.0"
+    with pytest.raises(RuntimeError, match="start_s"):
+        acting_timeline_block(package)
 
 
 def test_v2_package_never_uses_legacy_graph_overlay() -> None:
