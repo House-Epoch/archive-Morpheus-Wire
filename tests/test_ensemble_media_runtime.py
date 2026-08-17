@@ -320,6 +320,57 @@ def test_reference_render_triggers_project_cover_generation(tmp_path: Path, monk
     assert (pipeline.project_dir / "reports" / "project_cover.png").exists()
 
 
+def test_package_native_references_still_launch_cover(tmp_path: Path, monkeypatch) -> None:
+    """Generation-package projects used to return before the poster hook."""
+    from pipeline.ensemble.media_runtime import MediaRenderReport
+
+    pipeline = _built_pipeline(tmp_path)
+    runtime = _runtime(pipeline)
+    launched: list[str] = []
+
+    async def _packaged(*_args, **_kwargs):
+        return MediaRenderReport(operation="reference_build")
+
+    monkeypatch.setattr(runtime, "_render_packages", _packaged)
+    monkeypatch.setattr(
+        runtime,
+        "_ensure_project_cover_after_references",
+        lambda: launched.append("cover"),
+    )
+
+    report = asyncio.run(runtime.render_references())
+
+    assert report.operation == "reference_build"
+    assert launched == ["cover"]
+
+
+def test_package_native_clips_still_launch_cover(tmp_path: Path, monkeypatch) -> None:
+    from pipeline.ensemble.media_runtime import MediaRenderReport
+
+    pipeline = _built_pipeline(tmp_path)
+    runtime = _runtime(pipeline)
+    launched: list[str] = []
+
+    async def _packaged(*_args, **_kwargs):
+        return MediaRenderReport(operation="video_generation")
+
+    async def _no_recover(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(runtime, "_recover_package_dependencies", _no_recover)
+    monkeypatch.setattr(runtime, "_render_packages", _packaged)
+    monkeypatch.setattr(
+        runtime,
+        "_ensure_project_cover_after_references",
+        lambda: launched.append("cover"),
+    )
+
+    report = asyncio.run(runtime.render_clips())
+
+    assert report.operation == "video_generation"
+    assert launched == ["cover"]
+
+
 def test_reference_render_fills_v5_artifact_fields(tmp_path: Path) -> None:
     pipeline = _built_pipeline(tmp_path)
     import asyncio

@@ -122,6 +122,27 @@ def test_bridge_regenerate_project_cover_blocks_before_references_render(tmp_pat
     assert "touch" not in calls
 
 
+def test_bridge_regenerate_allowed_when_cover_meta_exists_without_phase4(tmp_path: Path) -> None:
+    import asyncio
+
+    calls: dict[str, Any] = {}
+    deps = _deps(tmp_path, calls)
+    project_dir = tmp_path / "owner_1" / "project_1"
+    reports = project_dir / "reports"
+    reports.mkdir(parents=True)
+    (reports / "project_cover_meta.json").write_text(
+        '{"generationStatus":"queued"}',
+        encoding="utf-8",
+    )
+
+    result = asyncio.run(
+        gateway_bridge_covers.bridge_regenerate_project_cover("project_1", object(), deps=deps)
+    )
+
+    assert result["applied"] is True
+    assert calls["regenerated"][0] == "project_1"
+
+
 def test_bridge_regenerate_allowed_once_phase_completion_reports_references(tmp_path: Path) -> None:
     """The gate also accepts the derived completion state, not just a manifest
     that happens to carry a phase_4 block."""
