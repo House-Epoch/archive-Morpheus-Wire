@@ -11,6 +11,7 @@ from pipeline.storyatom.packages.clip_runtime import (
     clip_owned_prompt,
     clip_runtime_spec,
     overlay_clip_plan_row,
+    v2_reference_order_block,
 )
 from pipeline.storyatom.packages.execute import (
     _v2_extension_transport,
@@ -32,6 +33,10 @@ def _package() -> dict:
             {"frame_id": "frame_003", "role": "terminal_anchor", "order": 3},
         ],
         "duration_s": 8,
+        "voices": [
+            {"cast_id": "cast_lyra", "age_id": "age_lyra_adult", "pitch": "mid", "timbre": "clear", "tone": "warm", "delivery": "measured"},
+            {"cast_id": "cast_lyron", "age_id": "age_lyron_adult", "pitch": "low", "timbre": "dry", "tone": "steady", "delivery": "restrained"},
+        ],
         "acting": {
             "dialogue": [
                 {
@@ -81,12 +86,35 @@ def test_v2_primary_request_contains_primary_dialogue_only() -> None:
     assert "Extension words only." not in spec.primary_dialogue
     assert "Extension words only." in spec.extension_dialogue
     assert set(spec.dialogue_ids) == {"dlg_001", "dlg_002"}
+    assert {card["cast_id"] for card in spec.voices} == {"cast_lyra", "cast_lyron"}
 
     motion = clip_owned_prompt(package)
     assert VIDEO_V2_PROVIDER_PRESET in motion
     assert "dlg_001" in motion
     assert "Primary words only." not in motion
     assert "Extension words only." not in motion
+    assert "cast_lyra: pitch mid" in motion
+
+
+def test_provider_prompt_spells_story_atom_anchor_roles_into_exact_reference_slots() -> None:
+    block = v2_reference_order_block(_package())
+    assert "Reference image 1 = OPENING_ANCHOR `frame_001`" in block
+    assert "Reference image 2 = INTERMEDIATE_ANCHOR `frame_002`" in block
+    assert "Reference image 3 = TERMINAL_ANCHOR `frame_003`" in block
+
+
+def test_v2_runtime_rejects_frame_order_disagreement_instead_of_replanning() -> None:
+    package = _package()
+    package["frames_consumed"] = ["frame_001", "frame_003", "frame_002"]
+    with pytest.raises(RuntimeError, match="frames_consumed"):
+        clip_runtime_spec(package)
+
+
+def test_v2_runtime_rejects_missing_story_atom_voice_card_instead_of_looking_it_up() -> None:
+    package = _package()
+    package["voices"] = [package["voices"][0]]
+    with pytest.raises(RuntimeError, match="missing Story Atom voice card"):
+        clip_runtime_spec(package)
 
 
 def test_v2_package_never_uses_legacy_graph_overlay() -> None:
