@@ -218,12 +218,12 @@ def test_worker_prepare_restarts_wave9_from_clean_projection(monkeypatch, tmp_pa
 
     monkeypatch.setattr(migration, "find_sandbox_dir", lambda _root: sandbox)
     calls: list[Path] = []
-    monkeypatch.setattr(migration, "_reset_wave9_fields", lambda path: calls.append(path) or 7)
+    monkeypatch.setattr(migration, "_reset_video_fields", lambda path: calls.append(path) or 7)
 
     assert prepare_video_plan_update_for_worker(tmp_path) == 7
     assert calls == [sandbox]
     lifecycle = _load_migration_state(tmp_path)
-    assert lifecycle["wave9_reset_count"] == 7
+    assert lifecycle["video_reset_count"] == 7
     assert lifecycle["migration_requested"] == VIDEO_PLANNING_CONTRACT
     assert lifecycle.get("current_contract") is None
 
@@ -233,7 +233,7 @@ def test_worker_retry_stays_armed_when_wave9_was_already_cleared(monkeypatch, tm
     _write_migration_state(
         tmp_path,
         migration_requested=VIDEO_PLANNING_CONTRACT,
-        wave9_reset_count=5,
+        video_reset_count=5,
     )
     sandbox = tmp_path / "story_atom" / "sa_project"
     sandbox.mkdir(parents=True)
@@ -241,7 +241,7 @@ def test_worker_retry_stays_armed_when_wave9_was_already_cleared(monkeypatch, tm
     import pipeline.storyatom.video_plan_migration as migration
 
     monkeypatch.setattr(migration, "find_sandbox_dir", lambda _root: sandbox)
-    monkeypatch.setattr(migration, "_reset_wave9_fields", lambda _path: 0)
+    monkeypatch.setattr(migration, "_reset_video_fields", lambda _path: 0)
 
     assert prepare_video_plan_update_for_worker(tmp_path) == 0
     status = video_plan_update_status(tmp_path)

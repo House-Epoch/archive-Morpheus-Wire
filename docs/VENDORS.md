@@ -110,7 +110,7 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Branch pin: **`main`** @ `b2894d99852c2f62bc88d82b47a0628aec7b7b02` (**#50 generation packages + #56 authored-handoff alignment** — `storyatom.generation_packages.v1` is the Morpheus handoff; body roster @ 2.2; thematic+choreography @ 2.7; arc @ 3.4)
+- Branch pin: **`main`** @ `384833a7b7dd0bc9ddc5a10cb9d5e5a0da6e7448` (**#58 layered video directing v2** — `storyatom.video_generation.v2` is the clip handoff; plus #50 generation packages + #56 authored-handoff alignment + #57 clip-local prompts)
   (*wave-9 fan-out* — `video_prompt_agent` writes the scene timed brief onto
   every `video_{frame}` leaf under the container so package export / MW handoff
   share one prompt; includes the prior cut-agent / beat-slot / state-provenance
