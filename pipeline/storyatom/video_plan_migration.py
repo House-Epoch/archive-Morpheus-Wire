@@ -1,23 +1,19 @@
-"""One-time opt-in migration from legacy Wave-9 video planning.
+"""One-time opt-in migration to the layered Story Atom Video v2 contract.
 
-The operator action is intentionally cheap and queue-native: it arms a migration,
-marks every old video/export stale, and rewinds phase 6. The existing
-``video_generation`` worker then performs the expensive work in its normal
-Story Atom Stage-5 child before media rendering:
+The operator action stays cheap and queue-native: it arms a migration, marks
+prior video/export artifacts stale, and rewinds phase 6. The ordinary
+``video_generation`` worker performs the expensive semantic work in its Story
+Atom Stage-5 child before paid media rendering:
 
-1. clear only the three fields owned by ``video_prompt_agent``;
-2. remove the old generation-package projection so readiness cannot see it;
-3. rerun Wave 9 with the currently pinned Story Atom/model;
-4. package and validate the new clip-local handoff;
-5. stamp the migration complete;
-6. continue into the ordinary paid clip renderer, whose spend plan now sees
-   every old clip as stale and therefore prices/regenerates the full set.
+1. clear legacy monolithic video fields and any partial layered-v2 fields;
+2. remove generation-package projections so readiness cannot observe stale clips;
+3. rerun Clip Planner (Wave 9), Acting (Wave 10), and Motion (Wave 11);
+4. package and validate self-contained ``storyatom.video_generation.v2`` clips;
+5. stamp the migration complete only when every clip is provider-ready v2;
+6. continue through ordinary paid rendering, which sees prior video artifacts as stale.
 
-Migration lifecycle is stored separately from ``production_state``. Render
-workers legitimately rewrite production state while clips land, so a stale
-render checkpoint must never be able to erase the one-time migration contract.
-The dedicated state file is serialized by one advisory lock. Production state
-continues to own only artifact readiness/staleness.
+Migration lifecycle is stored separately from ``production_state`` so concurrent
+render workers cannot erase it with an older production-state snapshot.
 """
 from __future__ import annotations
 
@@ -37,7 +33,7 @@ from pipeline.storyatom.production_state import load_production_state, save_prod
 from pipeline.storyatom.v15_graph import find_sandbox_dir
 from web.workspace_state import mark_pipeline_invalidation, rewind_manifest_phases
 
-VIDEO_PLANNING_CONTRACT = "clip-local-v2"
+VIDEO_PLANNING_CONTRACT = "layered-video-v2"
 _MIGRATION_REASON = "video_planning_contract_upgrade"
 _STATE_REL = Path("logs") / "video_plan_update_state.json"
 
@@ -62,12 +58,6 @@ def _state_path(root: Path) -> Path:
 
 
 def _load_migration_state(root: Path) -> dict[str, Any]:
-    """Read dedicated migration state, adopting pre-fix production metadata.
-
-    Earlier commits on this PR stored the lifecycle under ``production_state``
-    ``meta``. The fallback keeps an already-armed dev deployment recoverable,
-    while every new write lands in the dedicated state file.
-    """
     path = _state_path(root)
     if path.is_file():
         try:
@@ -77,6 +67,9 @@ def _load_migration_state(root: Path) -> dict[str, Any]:
         if isinstance(payload, dict):
             return dict(payload)
 
+    # Adopt lifecycle metadata written by older builds, including the previous
+    # clip-local-v2 contract. A rendered project on that contract is eligible for
+    # the new layered-video-v2 migration; an unrendered one is upgraded in place.
     production = load_production_state(root)
     meta = production.get("meta") if isinstance(production.get("meta"), dict) else {}
     current = str(meta.get("video_planning_contract") or "").strip()
@@ -90,19 +83,16 @@ def _load_migration_state(root: Path) -> dict[str, Any]:
         "requested_at": meta.get("video_planning_migration_requested_at"),
         "contract_at": meta.get("video_planning_contract_at"),
         "contract_reason": meta.get("video_planning_contract_reason"),
-        "wave9_reset_at": meta.get("video_planning_wave9_reset_at"),
-        "wave9_reset_count": meta.get("video_planning_wave9_reset_count"),
+        "video_reset_at": meta.get("video_planning_wave9_reset_at"),
+        "video_reset_count": meta.get("video_planning_wave9_reset_count"),
     }
 
 
 def _save_migration_state_unlocked(root: Path, state: dict[str, Any]) -> None:
-    """Atomically replace migration state. Caller must hold the migration lock."""
     path = _state_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(
-        dir=str(path.parent),
-        prefix="video_plan_update_",
-        suffix=".tmp",
+        dir=str(path.parent), prefix="video_plan_update_", suffix=".tmp"
     )
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
@@ -121,12 +111,7 @@ def _migration_requested(state: dict[str, Any]) -> bool:
 
 
 def ensure_native_video_planning_contract(project_dir: Path | str) -> bool:
-    """Stamp a new unrendered project on a write path, never on GET.
-
-    All migration decisions are re-read under the dedicated migration lock.
-    This prevents a simultaneous Update click and first native video run from
-    racing into contradictory ``current`` and ``requested`` states.
-    """
+    """Stamp/upgrade an unrendered project on a write path, never on GET."""
     root = Path(project_dir)
     with advisory_path_lock(_state_path(root)):
         lifecycle = _load_migration_state(root)
@@ -140,13 +125,14 @@ def ensure_native_video_planning_contract(project_dir: Path | str) -> bool:
         except Exception:
             scope = ""
         if (
-            current
-            or requested
+            requested
             or videos
             or sandbox is None
             or scope == "comic"
             or stage_video_complete(root)
         ):
+            return False
+        if current == VIDEO_PLANNING_CONTRACT:
             return False
         lifecycle.update(
             {
@@ -161,7 +147,6 @@ def ensure_native_video_planning_contract(project_dir: Path | str) -> bool:
 
 
 def video_plan_update_status(project_dir: Path | str) -> dict[str, Any]:
-    """Return whether this legacy rendered project should receive the opt-in."""
     root = Path(project_dir)
     lifecycle = _load_migration_state(root)
     current = str(lifecycle.get("current_contract") or "").strip()
@@ -189,17 +174,18 @@ def video_plan_update_status(project_dir: Path | str) -> dict[str, Any]:
         "existingVideoCount": len(videos),
         "storyAtomRef": STORY_ATOM_PINNED_REF,
         "summary": (
-            f"A newer clip-local video planner is available. Updating will re-author Wave 9 "
-            f"and regenerate all {len(videos)} existing video clip"
-            f"{'s' if len(videos) != 1 else ''} at normal video-generation cost."
+            "A newer layered Video v2 director is available. Updating will re-author "
+            "Clip Planner, Acting, and Motion and regenerate all "
+            f"{len(videos)} existing video clip{'s' if len(videos) != 1 else ''} "
+            "at normal video-generation cost."
             if available
             else ""
         ),
     }
 
 
-def _reset_wave9_fields(sandbox: Path) -> int:
-    """Clear video-agent fields and remove the obsolete package projection."""
+def _reset_video_fields(sandbox: Path) -> int:
+    """Clear legacy and layered video-agent fields and invalidate projections."""
     vendor = vendors_root() / STORY_SUBMODULE
     if not (vendor / "storyatom" / "__init__.py").is_file():
         raise RuntimeError(f"Story Atom vendor unavailable at {vendor}")
@@ -215,16 +201,28 @@ changed = 0
 with Store.open(sandbox, project_id) as store:
     for node in list(store.nodes(prefix="video_")):
         fields = node.fields or {}
-        owned = ("video_prompt", "video_extension_prompts", "video_prompt_plan")
+        owned = (
+            "video_prompt", "video_extension_prompts", "video_prompt_plan",
+            "video_clip_plan_v2", "video_acting_plan_v2", "video_motion_plan_v2",
+        )
         if not any(name in fields and fields.get(name) not in (None, [], "") for name in owned):
             continue
         scope = node.scope
-        store.patch_field(node.cid, "video_prompt", None,
-                          author="agent:video_plan_migration", run="clip-local-v2", scope=scope)
-        store.patch_field(node.cid, "video_extension_prompts", [],
-                          author="agent:video_plan_migration", run="clip-local-v2", scope=scope)
-        store.patch_field(node.cid, "video_prompt_plan", None,
-                          author="agent:video_plan_migration", run="clip-local-v2", scope=scope)
+        clears = {
+            "video_prompt": None,
+            "video_extension_prompts": [],
+            "video_prompt_plan": None,
+            "video_clip_plan_v2": None,
+            "video_acting_plan_v2": None,
+            "video_motion_plan_v2": None,
+        }
+        for name, value in clears.items():
+            store.patch_field(
+                node.cid, name, value,
+                author="agent:video_plan_migration",
+                run="layered-video-v2",
+                scope=scope,
+            )
         changed += 1
 print(json.dumps({"changed": changed}))
 '''
@@ -242,7 +240,7 @@ print(json.dumps({"changed": changed}))
     )
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "vendor reset failed").strip()[-2000:]
-        raise RuntimeError(f"Story Atom Wave-9 reset failed: {detail}")
+        raise RuntimeError(f"Story Atom Video v2 reset failed: {detail}")
 
     graph_dir = sandbox / "graph"
     try:
@@ -259,12 +257,6 @@ print(json.dumps({"changed": changed}))
 
 
 def _invalidate_all_video_outputs(project_dir: Path) -> tuple[int, int]:
-    """Make every prior clip/export non-current while retaining artifact ids.
-
-    ``save_production_state`` already serializes and merges artifact rows under
-    its own production-state lock, so concurrent render writes cannot be lost.
-    Migration lifecycle is deliberately not stored in that shared document.
-    """
     state = load_production_state(project_dir)
     artifacts = state.get("artifacts")
     if not isinstance(artifacts, dict):
@@ -280,7 +272,9 @@ def _invalidate_all_video_outputs(project_dir: Path) -> tuple[int, int]:
         is_video = bool(str(record.get("video_artifact_id") or "").strip()) or str(
             record.get("kind") or ""
         ).strip().lower() in {"video", "clip"}
-        is_export = str(cid).startswith("export_") or str(record.get("kind") or "").strip().lower() == "export"
+        is_export = str(cid).startswith("export_") or str(
+            record.get("kind") or ""
+        ).strip().lower() == "export"
         if not (is_video or is_export):
             continue
         record["status"] = "stale"
@@ -301,12 +295,14 @@ def _invalidate_all_video_outputs(project_dir: Path) -> tuple[int, int]:
         subject_id=VIDEO_PLANNING_CONTRACT,
         clear_approvals=("videoApprovedAt",),
     )
-    rewind_manifest_phases(project_dir, 6, _MIGRATION_REASON, source="video_plan_update")
+    rewind_manifest_phases(
+        project_dir, 6, _MIGRATION_REASON, source="video_plan_update"
+    )
     return videos, exports
 
 
 def apply_video_plan_update(project_dir: Path | str) -> dict[str, Any]:
-    """Arm the worker migration and force a full paid video rerender."""
+    """Arm layered-v2 re-authoring and force a full paid video rerender."""
     root = Path(project_dir)
     with advisory_path_lock(_state_path(root)):
         lifecycle = _load_migration_state(root)
@@ -321,7 +317,8 @@ def apply_video_plan_update(project_dir: Path | str) -> dict[str, Any]:
             videos
             and sandbox is not None
             and scope != "comic"
-            and str(lifecycle.get("current_contract") or "").strip() != VIDEO_PLANNING_CONTRACT
+            and str(lifecycle.get("current_contract") or "").strip()
+            != VIDEO_PLANNING_CONTRACT
             and not _migration_requested(lifecycle)
         )
         if not available:
@@ -339,11 +336,10 @@ def apply_video_plan_update(project_dir: Path | str) -> dict[str, Any]:
             }
 
         stale_videos, stale_exports = _invalidate_all_video_outputs(root)
-        now = datetime.now(timezone.utc).isoformat()
         lifecycle.update(
             {
                 "migration_requested": VIDEO_PLANNING_CONTRACT,
-                "requested_at": now,
+                "requested_at": datetime.now(timezone.utc).isoformat(),
                 "story_atom_ref": STORY_ATOM_PINNED_REF,
                 "force_full_regeneration": True,
             }
@@ -367,14 +363,15 @@ def apply_video_plan_update(project_dir: Path | str) -> dict[str, Any]:
             "project_manifest.json",
         ],
         "summary": (
-            f"Video-plan update armed. All {stale_videos} prior video outputs are stale; "
-            "the normal video_generation worker will rerun Wave 9 and regenerate the full set at normal cost."
+            f"Layered Video v2 update armed. All {stale_videos} prior video outputs "
+            "are stale; the normal video_generation worker will rerun Waves 9-11 "
+            "and regenerate the full set at normal cost."
         ),
     }
 
 
 def prepare_video_plan_update_for_worker(project_dir: Path | str) -> int:
-    """Reset Wave 9 at the start of video_generation when migration is armed."""
+    """Reset all video-directing fields when a layered-v2 migration is armed."""
     root = Path(project_dir)
     with advisory_path_lock(_state_path(root)):
         lifecycle = _load_migration_state(root)
@@ -382,16 +379,18 @@ def prepare_video_plan_update_for_worker(project_dir: Path | str) -> int:
             return 0
         sandbox = find_sandbox_dir(root)
         if sandbox is None:
-            raise RuntimeError("video-plan migration is armed but Story Atom sandbox is missing")
-        changed = _reset_wave9_fields(sandbox)
-        lifecycle["wave9_reset_at"] = datetime.now(timezone.utc).isoformat()
-        lifecycle["wave9_reset_count"] = changed
+            raise RuntimeError(
+                "video-plan migration is armed but Story Atom sandbox is missing"
+            )
+        changed = _reset_video_fields(sandbox)
+        lifecycle["video_reset_at"] = datetime.now(timezone.utc).isoformat()
+        lifecycle["video_reset_count"] = changed
         _save_migration_state_unlocked(root, lifecycle)
         return changed
 
 
 def complete_video_plan_update_for_worker(project_dir: Path | str) -> bool:
-    """Stamp the new contract only after Wave 9 packages provider-ready clips."""
+    """Stamp layered v2 only after provider-ready v2 clip packages exist."""
     root = Path(project_dir)
     with advisory_path_lock(_state_path(root)):
         lifecycle = _load_migration_state(root)
