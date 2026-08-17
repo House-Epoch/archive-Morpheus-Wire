@@ -1,93 +1,223 @@
-"""Agent prompt assembly facade with the layered Video-v2 patch contract.
+"""Assemble role, output-shape, and recency-anchor prompt segments.
 
-The generic v1.5 prompt assembler lives in :mod:`storyatom.agents._roles_base`.
-Layered Video agents are the one patch family whose target is a canonical
-``video_`` opener rather than a picture node, so this facade installs that
-explicit structural mandate before exposing the established public prompt API.
-
-This is instruction shaping only. It does not repair or reinterpret agent
-output: the agents author the complete values and the runner either accepts
-those values as structurally valid or reports/refuses them.
+The role files author semantic judgment. This module only assembles them and
+states the structural envelope an answer must use. Layered Video-v2 agents are
+a distinct patch family: each writes exactly one high-confidence authored plan
+to the canonical opening ``video_`` leaf for the complete container. No prompt
+or deterministic layer repairs that authored plan after the fact.
 """
 from __future__ import annotations
 
-from . import _roles_base as _core
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
 
-# The historical generic module contains one obsolete name in __all__ that was
-# never actually defined. Re-export only real bindings instead of making a
-# wildcard import turn that old bookkeeping bug into an import-time failure.
-__all__ = [name for name in _core.__all__ if hasattr(_core, name)]
-for _name in __all__:
-    globals()[_name] = getattr(_core, _name)
+from storyatom.config import WORKSPACE_ROOT
+from storyatom.context.standing import STANDING_INSTRUCTION
+from storyatom.waves.spec import (
+    AGENTS,
+    NODES,
+    PATCH_TARGETS,
+    PATCHES,
+    ROSTER_PLAN,
+    AgentSpec,
+)
 
+if TYPE_CHECKING:
+    from storyatom.policy import RunPolicy
+
+__all__ = [
+    "BODY_KEY",
+    "CID_KEY",
+    "EDGES_KEY",
+    "HAS_MORE_KEY",
+    "NODES_KEY",
+    "PATCHES_KEY",
+    "ROSTER_KEY",
+    "TAGS_KEY",
+    "MalformedExample",
+    "MissingRolePrompt",
+    "PromptSet",
+    "default_prompts",
+    "example_document",
+    "output_mandate",
+    "role_anchor",
+    "role_prompt",
+]
+
+NODES_KEY = "nodes"
+EDGES_KEY = "edges"
+PATCHES_KEY = "patches"
+HAS_MORE_KEY = "has_more"
+CID_KEY = "cid"
+BODY_KEY = "body"
+TAGS_KEY = "tags"
+ROSTER_KEY = "roster"
+_JOIN = "\n\n"
 _LAYERED_VIDEO_PATCHERS = frozenset(
     {"clip_planner_agent", "video_acting_agent", "video_motion_agent"}
 )
-_ORIGINAL_PATCH_TARGET_PREFIXES = _core._patch_target_prefixes
-_ORIGINAL_PATCH_MANDATE = _core._patch_mandate
-_ORIGINAL_NAMESPACE_CLAUSE = _core._namespace_clause
 
 
-def _patch_target_prefixes(spec):
-    """Return existing patch targets except layered Video targets ``video_``."""
-    if spec.name in _LAYERED_VIDEO_PATCHERS:
-        return ("video_",)
-    return _ORIGINAL_PATCH_TARGET_PREFIXES(spec)
+class MalformedExample(ValueError):
+    """A worked example exists but does not parse as JSON."""
 
 
-def _layered_video_patch_mandate(spec) -> str:
-    fields = ", ".join(f"`{name}`" for name in spec.patch_fields) or "your own field"
-    field = spec.patch_fields[0] if spec.patch_fields else "<your_field>"
-    return f"""# OUTPUT — layered Video v2 patch shape
-
-You mint nothing. You patch **exactly one existing `video_` node**: the canonical
-opener for the complete container, which is `video_{{first approved picture cid}}`.
-Do not patch a `frame_`, `panel_`, scene/page/cut container, or a later sibling
-`video_` leaf.
-
-Return one JSON object and nothing else:
-
-```json
-{{
-  "{_core.PATCHES_KEY}": [
-    {{
-      "{_core.CID_KEY}": "video_{{first approved picture cid}}",
-      "field": "{field}",
-      "value": {{ "...": "the complete authored object required by your role prompt" }}
-    }}
-  ],
-  "{_core.HAS_MORE_KEY}": false
-}}
-```
-
-{_core._VERBATIM}
-
-`cid` and `field` are required. `field` is one of {fields} and nothing else.
-There is one patch for this layer, on the canonical opener, because the complete
-container is one scene-wide directing decision. The exact keys and values inside
-`value` are the authored contract in your role prompt and its example output
-shape. Write them yourself. Nothing downstream fills a missing key, moves a
-line, invents motion, renumbers a clip, or changes an authored value.
-
-The next Video layer reads this same opener. A structurally invalid response is
-reported and **none of this layer's patch is written**; it is never repaired into
-a plausible answer.
-
-`{_core.HAS_MORE_KEY}` is a JSON boolean. `false` says you finished this one
-container-wide layer. `true` records that you did not finish; no second call is
-made.
-"""
+class MissingRolePrompt(FileNotFoundError):
+    """An agent's required role file is absent."""
 
 
-def _patch_mandate(spec) -> str:
-    if spec.name in _LAYERED_VIDEO_PATCHERS:
-        return _layered_video_patch_mandate(spec)
-    return _ORIGINAL_PATCH_MANDATE(spec)
+@dataclass(frozen=True)
+class PromptSet:
+    prompts_dir: Path
+
+    @property
+    def roles_dir(self) -> Path:
+        return self.prompts_dir / "roles"
+
+    @property
+    def examples_dir(self) -> Path:
+        return self.prompts_dir / "examples"
+
+    def role_path(self, agent: str) -> Path:
+        return self.roles_dir / f"{agent}.md"
+
+    def example_path(self, agent: str) -> Path:
+        return self.examples_dir / f"{agent}.json"
+
+    def overlay_path(self, agent: str, policy: "RunPolicy") -> Path:
+        return self.prompts_dir / "scope" / policy.scope.overlay_dir() / f"{agent}.md"
+
+    def freedom_path(self, policy: "RunPolicy") -> Path:
+        return self.prompts_dir / "creative" / f"{policy.freedom.tier}.md"
+
+    def role_prompt(self, agent: str, policy: "RunPolicy") -> str:
+        """Assemble the agent role, scope overlay, freedom text, and standing rule."""
+        role = _read(self.role_path(agent))
+        if role is None:
+            raise MissingRolePrompt(
+                f"segment 7 for {agent} is {self.role_path(agent)}, and that file is "
+                "not there. Nothing substitutes for it: a role prompt is the segment "
+                "that says what the agent is for."
+            )
+        parts: list[str] = [role]
+        overlay = _read(self.overlay_path(agent, policy))
+        if overlay:
+            parts.append(overlay)
+        freedom = _read(self.freedom_path(policy))
+        if freedom:
+            parts.append(freedom)
+        parts.append(
+            "# THE STANDING INSTRUCTION (identical for every agent in this system)\n\n"
+            + STANDING_INSTRUCTION
+        )
+        return _JOIN.join(part.strip() for part in parts if part.strip())
+
+    def example_document(self, agent: str) -> str | None:
+        raw = _read(self.example_path(agent))
+        if raw is None:
+            return None
+        try:
+            json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise MalformedExample(
+                f"{self.example_path(agent)} is the worked example embedded in "
+                f"{agent}'s output mandate, and it does not parse: {exc}."
+            ) from exc
+        return raw
+
+    def output_mandate(self, agent: str) -> str:
+        return _with_example(_mandate_body(agent), agent, self.example_document(agent))
+
+
+def default_prompts() -> PromptSet:
+    return PromptSet(prompts_dir=WORKSPACE_ROOT / "agent_prompts")
+
+
+def role_prompt(agent: str, policy: "RunPolicy") -> str:
+    return default_prompts().role_prompt(agent, policy)
+
+
+def example_document(agent: str) -> str | None:
+    return default_prompts().example_document(agent)
+
+
+FAILURE_HEADING = "## How you will go wrong"
+_JOB_LIMIT = 480
+_FAILURE_LIMIT = 620
+
+
+def role_anchor(agent: str, role_text: str) -> str:
+    """Restate this role's job/failure/ownership immediately before the ask."""
+    job = _clip(_opening_line(role_text), _JOB_LIMIT)
+    failure = _clip(_first_failure(role_text), _FAILURE_LIMIT)
+    namespace = _namespace_clause(agent)
+    if not job and not failure and not namespace:
+        return ""
+    lines = [
+        "Nothing new — this is segment 7 in three lines, put where the payload "
+        "actually ends. Where it and the role prompt differ, the role prompt is "
+        "the text and this is the summary.",
+        "",
+    ]
+    if job:
+        lines.extend([f"**What you answer.** {job}", ""])
+    if failure:
+        lines.extend([f"**How this goes wrong.** {failure}", ""])
+    if namespace:
+        lines.extend([f"**What is yours.** {namespace}", ""])
+    return "\n".join(lines).rstrip()
+
+
+def _opening_line(role_text: str) -> str:
+    collected: list[str] = []
+    for raw in role_text.splitlines():
+        line = raw.strip()
+        if not line:
+            if collected:
+                break
+            continue
+        if line.startswith("#"):
+            if collected:
+                break
+            continue
+        collected.append(line)
+    return " ".join(collected)
+
+
+def _first_failure(role_text: str) -> str:
+    start = role_text.find(FAILURE_HEADING)
+    if start < 0:
+        return ""
+    body = role_text[start + len(FAILURE_HEADING):]
+    title = ""
+    collected: list[str] = []
+    for raw in body.splitlines():
+        line = raw.strip()
+        if not line:
+            if collected:
+                break
+            continue
+        if line.startswith("####") or line.startswith("## "):
+            break
+        if line.startswith("###"):
+            if collected or title:
+                break
+            title = line.lstrip("#").strip()
+            continue
+        collected.append(line)
+    paragraph = " ".join(collected)
+    if title and paragraph:
+        return f"{title} — {paragraph}"
+    return title or paragraph
 
 
 def _namespace_clause(agent: str) -> str:
-    spec = _core.AGENTS.get(agent)
-    if spec is not None and spec.name in _LAYERED_VIDEO_PATCHERS:
+    spec = AGENTS.get(agent)
+    if spec is None:
+        return ""
+    if spec.name in _LAYERED_VIDEO_PATCHERS:
         fields = ", ".join(f"`{name}`" for name in spec.patch_fields)
         return (
             f"You mint nothing and you have no namespace. You patch {fields} exactly "
@@ -96,19 +226,259 @@ def _namespace_clause(agent: str) -> str:
             "Your authored value is high-confidence output: later code validates and "
             "serializes it but never repairs it."
         )
-    return _ORIGINAL_NAMESPACE_CLAUSE(agent)
+    if spec.emits == PATCHES:
+        fields = ", ".join(f"`{name}`" for name in spec.patch_fields)
+        targets = _patch_target_labels(spec)
+        if spec.name == "video_prompt_agent":
+            return (
+                f"You mint nothing and you have no prefix. You patch {fields} on every "
+                "`video_` leaf under your container, with a distinct frame-local plan "
+                "on each, and no other field or node."
+            )
+        return (
+            f"You mint nothing and you have no prefix. You patch {fields} on the "
+            f"{targets} nodes listed in your slice, and no other field and no other node."
+        )
+    minted = ", ".join(f"`{prefix}`" for prefix in spec.namespaces)
+    return (
+        f"You mint in {minted} and nowhere else. Every id in `{CID_KEY}`, on every "
+        "node. An id in another agent's prefix is not corrected."
+    )
 
 
-# PromptSet/output_mandate/role_anchor were defined in the generic module and
-# look up these helpers in that module's globals at call time. Install the
-# Video-v2 structural specialization there so every production caller gets one
-# coherent mandate without forking the generic prompt implementation.
-_core._patch_target_prefixes = _patch_target_prefixes
-_core._patch_mandate = _patch_mandate
-_core._namespace_clause = _namespace_clause
+def _clip(text: str, limit: int) -> str:
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    cut = text.rfind(". ", 0, limit + 1)
+    if cut <= 0:
+        end = text.find(". ")
+        return text if end < 0 else text[: end + 1]
+    return text[: cut + 1] + " …"
 
-# Focused tests/review tooling intentionally exercise the private structural
-# helpers through the public facade.
-PATCHES_KEY = _core.PATCHES_KEY
-CID_KEY = _core.CID_KEY
-HAS_MORE_KEY = _core.HAS_MORE_KEY
+
+def output_mandate(agent: str) -> str:
+    return _with_example(_mandate_body(agent), agent, example_document(agent))
+
+
+def _mandate_body(agent: str) -> str:
+    spec = AGENTS.get(agent)
+    if spec is None:
+        raise ValueError(
+            f"{agent!r} is not in the v1.5 roster, so there is no spec to write an "
+            "output mandate from."
+        )
+    if spec.emits == PATCHES:
+        return _patch_mandate(spec)
+    return _node_mandate(spec)
+
+
+_VERBATIM = (
+    "Everything you return is stored exactly as you wrote it. No code corrects an "
+    "id, coerces a shape, fills a default, dedupes a list or re-asks because an "
+    "answer looked wrong. A key nobody named below is kept verbatim; a key that is "
+    "missing stays missing."
+)
+
+
+def _node_mandate(spec: AgentSpec) -> str:
+    minted = ", ".join(f"`{prefix}`" for prefix in spec.namespaces) or "your own prefix"
+    wrong = ", ".join(f"`{prefix}id`" for prefix in spec.namespaces) or "`<prefix>_id`"
+    return f"""# OUTPUT — the shape (binding)
+
+Return **one** JSON object and nothing else: no markdown fence, no commentary, no
+prose outside the object.
+
+```json
+{{
+  "{NODES_KEY}": [ … ],
+  "{EDGES_KEY}": [ … ],
+  "{HAS_MORE_KEY}": false
+}}
+```
+
+{_VERBATIM}
+
+## `{CID_KEY}` — the one key that decides whether a node exists
+
+**Every object in `{NODES_KEY}[]` carries `{CID_KEY}`, spelled exactly that.** Not
+{wrong}, not `id`, not `name`.
+
+**A node with no `{CID_KEY}` is not written.** Nothing mints one for you, nothing
+re-asks you, and nothing repairs it.
+
+## `{NODES_KEY}[]`
+
+| key | |
+|---|---|
+| `{CID_KEY}` | **required.** The id you mint, in {minted}. |
+| `{BODY_KEY}` | optional prose. |
+| `{TAGS_KEY}` | optional tags object. |
+| `{EDGES_KEY}` | optional edge list. |
+| anything else | **yours.** Stored exactly as written. |
+
+Mint only in {minted}.
+
+## `{EDGES_KEY}[]`
+
+```json
+{{"from": "<cid>", "to": "<cid>", "type": "cites", "evidence": "why", "span": [412, 428]}}
+```
+
+## `{HAS_MORE_KEY}`
+
+**This is your only call.** It must be a JSON boolean. `false` says you finished.
+`true` records that you did not finish; no second call is made.
+{_roster_mandate(spec)}"""
+
+
+def _roster_mandate(spec: AgentSpec) -> str:
+    if spec.roster_emits == NODES:
+        return f"""
+## Your first call is the roster call, and its rows are nodes
+
+Those rows go in `{NODES_KEY}[]` in the shape above, each with the `{CID_KEY}` you mint.
+"""
+    if spec.roster_emits != ROSTER_PLAN:
+        return ""
+    unit = spec.roster_unit or "unit"
+    return f"""
+## Your first call is the roster call, and it does NOT return nodes
+
+A roster row is planning data, not a graph node. It goes under `{ROSTER_KEY}`:
+
+```json
+{{
+  "{ROSTER_KEY}": [ {{ "{unit}": 1, … }}, {{ "{unit}": 2, … }} ],
+  "{NODES_KEY}": [],
+  "{HAS_MORE_KEY}": false
+}}
+```
+
+`{unit}` is an integer and no roster row carries `{CID_KEY}`. The roster is
+recorded for fan-out planning and never stored as graph truth.
+"""
+
+
+def _patch_target_prefixes(spec: AgentSpec) -> tuple[str, ...]:
+    if spec.name == "video_prompt_agent" or spec.name in _LAYERED_VIDEO_PATCHERS:
+        return ("video_",)
+    return PATCH_TARGETS
+
+
+def _patch_target_labels(spec: AgentSpec) -> str:
+    return ", ".join(f"`{prefix}`" for prefix in _patch_target_prefixes(spec)) or "a node"
+
+
+def _layered_video_patch_mandate(spec: AgentSpec) -> str:
+    fields = ", ".join(f"`{name}`" for name in spec.patch_fields) or "your own field"
+    field = spec.patch_fields[0] if spec.patch_fields else "<your_field>"
+    return f"""# OUTPUT — layered Video v2 patch shape
+
+You mint nothing. You patch **exactly one existing `video_` node**: the canonical
+opener for the complete container, `video_{{first approved picture cid}}`.
+Do not patch a `frame_`, `panel_`, scene/page/cut container, or later sibling
+`video_` leaf.
+
+```json
+{{
+  "{PATCHES_KEY}": [
+    {{
+      "{CID_KEY}": "video_{{first approved picture cid}}",
+      "field": "{field}",
+      "value": {{ "...": "the complete authored object required by your role prompt" }}
+    }}
+  ],
+  "{HAS_MORE_KEY}": false
+}}
+```
+
+{_VERBATIM}
+
+`cid` and `field` are required. `field` is one of {fields} and nothing else.
+There is one patch for this layer because the complete container is one
+scene-wide directing decision. Author every value yourself. Nothing downstream
+fills a missing key, moves a line, invents motion, renumbers a clip, or changes
+an authored value.
+
+A structurally invalid response is reported and **none of this layer's patch is
+written**; it is never repaired into a plausible answer.
+"""
+
+
+def _patch_mandate(spec: AgentSpec) -> str:
+    if spec.name in _LAYERED_VIDEO_PATCHERS:
+        return _layered_video_patch_mandate(spec)
+
+    fields = ", ".join(f"`{name}`" for name in spec.patch_fields) or "your own field"
+    targets = _patch_target_labels(spec)
+    if spec.name == "video_prompt_agent":
+        return f"""# OUTPUT — the shape (binding)
+
+You patch fields on existing `video_` leaves and mint nothing.
+
+```json
+{{
+  "{PATCHES_KEY}": [
+    {{"{CID_KEY}": "video_frame_scene_0003_0001", "field": "video_prompt", "value": "<clip-local prompt>"}},
+    {{"{CID_KEY}": "video_frame_scene_0003_0001", "field": "video_extension_prompts", "value": []}},
+    {{"{CID_KEY}": "video_frame_scene_0003_0001", "field": "video_prompt_plan", "value": {{"format": "storyatom.video_prompt_plan.v2", "clip_count": 1, "clips": []}}}}
+  ],
+  "{HAS_MORE_KEY}": false
+}}
+```
+
+{_VERBATIM}
+
+`field` is one of {fields}; every target is a {targets} leaf already declared by
+wave 8. This compatibility agent is legacy authority only.
+"""
+
+    return f"""# OUTPUT — the shape (binding)
+
+You patch fields on nodes that already exist. You mint nothing.
+
+```json
+{{
+  "{PATCHES_KEY}": [
+    {{"{CID_KEY}": "frame_scene_0012_0003", "field": "position", "value": …}}
+  ],
+  "{HAS_MORE_KEY}": false
+}}
+```
+
+{_VERBATIM}
+
+**`{CID_KEY}` and `field` are required on every patch.** `field` is one of {fields}
+and the target is one of the {targets} nodes listed in the slice. You own {fields}
+and nothing else. A patch outside your field or target is refused and reported.
+"""
+
+
+def _with_example(mandate: str, agent: str, example: str | None) -> str:
+    if not example:
+        return mandate
+    spec = AGENTS.get(agent)
+    which = ""
+    if spec is not None and spec.roster_emits == ROSTER_PLAN:
+        unit = spec.roster_unit or "unit"
+        which = (
+            f" **It is the answer to one {unit} call**; the roster call uses "
+            f"`{ROSTER_KEY}` with `{NODES_KEY}` empty."
+        )
+    return mandate + f"""
+## A worked answer — `{agent}`
+
+Real, and in exactly the shape yours must arrive in.{which} Read the **keys**: the
+id on every node is `{CID_KEY}`. Content differs; shape does not.
+
+```json
+{example}
+```
+"""
+
+
+def _read(path: Path) -> str | None:
+    if not path.is_file():
+        return None
+    return path.read_text(encoding="utf-8").strip()
