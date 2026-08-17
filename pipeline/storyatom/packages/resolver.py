@@ -76,12 +76,17 @@ def _v2_requirements(package: dict[str, Any]) -> list[BindingRequirement]:
                     "state_id": str(row.get("state_id") or row.get("reference_id") or "") if role == "cast_state" else "",
                 })
                 reqs.append(BindingRequirement("cast", keys, required=declared_required))
+            elif role == "extra_identity":
+                keys["cid"] = str(row.get("entity_id") or row.get("reference_id") or "")
+                reqs.append(BindingRequirement("extra", keys, required=declared_required))
             elif role == "prop_reference":
                 keys.update({"prop_id": str(row.get("entity_id") or row.get("reference_id") or ""), "mode_id": str(row.get("mode_id") or "")})
                 reqs.append(BindingRequirement("prop", keys, required=declared_required))
             elif role == "location_reference":
                 keys["cid"] = str(row.get("entity_id") or row.get("reference_id") or "")
                 reqs.append(BindingRequirement("place", keys, required=declared_required))
+            elif declared_required:
+                reqs.append(BindingRequirement("unsupported_v2_reference", {**keys, "cid": str(row.get("reference_id") or "")}, required=True))
     return reqs
 
 
@@ -164,6 +169,8 @@ def resolve_bindings(project_dir: Path | str, package: dict[str, Any], *, state:
                 "digest": _file_digest(root / asset) if asset else "", "exists": bool(asset and (root / asset).is_file())}
         elif req.role == "cast":
             found = _artifact_pointer(root, production, _pick_cast_cid(req.keys)); pointer = {"role": "cast", **req.keys, **found}
+        elif req.role == "extra":
+            found = _artifact_pointer(root, production, req.keys.get("cid") or ""); pointer = {"role": "extra", **req.keys, **found}
         elif req.role == "prop":
             cid = str(req.keys.get("mode_id") or req.keys.get("prop_id") or ""); found = _artifact_pointer(root, production, cid); pointer = {"role": "prop", **req.keys, **found}
         elif req.role == "place":
