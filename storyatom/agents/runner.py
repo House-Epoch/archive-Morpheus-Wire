@@ -19,6 +19,11 @@ from storyatom.agents.roles import (
 )
 from storyatom.context.assembly import Payload
 from storyatom.llm.client import DEFAULT_RETRY, RetryPolicy, chat_json_with_retry
+from storyatom.package.video_contract import (
+    VIDEO_LAYER_FORMATS,
+    canonical_video_context,
+    video_agent_intake_problems,
+)
 from storyatom.store.db import LockedFieldError, Store
 from storyatom.waves.spec import PATCH_TARGETS, PATCHES, ROSTER_PLAN, VIDEO_AGENT_NAMES, AgentSpec
 
@@ -34,6 +39,7 @@ _VIDEO_PATCH_FIELDS = {
     "video_motion_agent": "video_motion_plan_v2",
 }
 _VIDEO_CONTEXT_REL = Path("video_context") / "rendered_frames.json"
+_VIDEO_CONTEXT_FORMAT = "morpheus.storyatom_video_context.v1"
 
 
 class MintLedger:
@@ -65,20 +71,11 @@ class AgentResult:
 
 
 def _video_graph_context(store: Store, subject: str | None, scope: str | None, user_text: str) -> str:
-    """Append the complete per-container video working set for layered video calls.
-
-    The generic wave runner historically special-cased the one monolithic
-    ``video_prompt_agent``. Keeping this v2 join here makes the three new layers
-    share exactly the same container truth without teaching generic wave
-    scheduling about cinematic semantics. The join is mechanical and per-call.
-    """
+    """Append the complete canonical container working set for Video v2."""
     if not subject:
         return user_text
     try:
-        from storyatom.package.scoped import scoped
-        from storyatom.package.video_prompt import frames_for_container
-        view: Any = store if scope is None else scoped(store, scope)
-        frames = frames_for_container(view, subject)
+        view, frames, _opener = canonical_video_context(store, subject, scope)
     except Exception as exc:
         return user_text + f"\n\n# VIDEO V2 CONTAINER CONTEXT\nCould not resolve container frames: {type(exc).__name__}: {exc}"
     lines = [
@@ -113,8 +110,49 @@ def _video_graph_context(store: Store, subject: str | None, scope: str | None, u
     return user_text + "\n\n" + "\n".join(lines)
 
 
-def _rendered_video_context(store: Store, subject: str | None, user_text: str) -> tuple[str, list[tuple[Path, str]]]:
-    """Late-video pixels from Morpheus, never intake/source images."""
+def _anchor_roles(opener: Any | None) -> dict[str, str]:
+    """Read Planner-authored frame roles from the canonical opener, if present."""
+    if opener is None:
+        return {}
+    fields = dict(opener.fields or {})
+    plan = fields.get("video_clip_plan_v2")
+    if not isinstance(plan, dict):
+        return {}
+    roles: dict[str, str] = {}
+    for clip in plan.get("clips") or []:
+        if not isinstance(clip, dict):
+            continue
+        for row in clip.get("frames") or []:
+            if not isinstance(row, dict):
+                continue
+            frame_id = str(row.get("frame_id") or "").strip()
+            role = str(row.get("role") or "").strip()
+            if frame_id and role:
+                roles[frame_id] = role
+    return roles
+
+
+def _rendered_video_context(
+    store: Store,
+    subject: str | None,
+    scope: str | None,
+    user_text: str,
+) -> tuple[str, list[tuple[Path, str]]]:
+    """Attach only current Morpheus renders for this canonical frame sequence.
+
+    The manifest is an artifact lookup, not an ordering authority. Frame identity
+    and order come from Story Atom's graph. Once Clip Planning has landed, each
+    attachment is also labelled with the exact authored anchor role so Acting and
+    Motion never have to infer which image is opening/intermediate/terminal from
+    attachment position alone.
+    """
+    try:
+        _view, frames, opener = canonical_video_context(store, subject, scope)
+    except Exception as exc:
+        return user_text + (
+            f"\n\n# RENDERED VIDEO ANCHORS\nCanonical frame lookup failed: "
+            f"{type(exc).__name__}: {exc}. Use graph metadata only."
+        ), []
     path = Path(store.path).parent / _VIDEO_CONTEXT_REL
     if not path.is_file():
         return user_text + (
@@ -125,28 +163,80 @@ def _rendered_video_context(store: Store, subject: str | None, user_text: str) -
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         return user_text + f"\n\n# RENDERED VIDEO ANCHORS\nManifest unreadable: {type(exc).__name__}. Use graph/frame metadata only.", []
-    raw = payload.get("frames") if isinstance(payload, dict) else None
+    if not isinstance(payload, dict) or str(payload.get("format") or "") != _VIDEO_CONTEXT_FORMAT:
+        return user_text + "\n\n# RENDERED VIDEO ANCHORS\nManifest format is not the Morpheus Video v2 context contract; use graph metadata only.", []
+    manifest_scope = str(payload.get("scope") or "").strip()
+    if scope and manifest_scope and manifest_scope != scope:
+        return user_text + (
+            f"\n\n# RENDERED VIDEO ANCHORS\nManifest scope {manifest_scope!r} does not match "
+            f"this call's scope {scope!r}; no pixels attached."
+        ), []
+    raw = payload.get("frames")
     rows = [row for row in raw if isinstance(row, dict)] if isinstance(raw, list) else []
-    if subject: rows = [row for row in rows if str(row.get("container_id") or "") == subject]
-    rows.sort(key=lambda row: (int(row.get("order") or 0), str(row.get("frame_id") or "")))
+    by_frame: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        frame_id = str(row.get("frame_id") or "").strip()
+        if not frame_id or frame_id in by_frame:
+            continue
+        by_frame[frame_id] = row
+
+    roles = _anchor_roles(opener)
     parts: list[tuple[Path, str]] = []
     lines = [
         "# RENDERED VIDEO ANCHORS — read-only Morpheus realization context",
-        "These images are approved frame renders, not new story evidence. Attachments "
-        "follow the exact canonical order below. Graph truth wins on conflict.",
+        "Attachment identity/order below comes from Story Atom's canonical frame list. "
+        "The Morpheus manifest supplies only the current file for that exact frame id. "
+        "Graph truth wins on conflict.",
     ]
-    for row in rows:
-        frame_id = str(row.get("frame_id") or ""); order = int(row.get("order") or 0)
-        mime = str(row.get("mime") or "image/png"); raw_path = str(row.get("artifact_path") or "")
+    for order, frame in enumerate(frames, start=1):
+        frame_id = frame.cid
+        role = roles.get(frame_id) or "approved_anchor"
+        row = by_frame.get(frame_id)
+        if row is None:
+            lines.append(f"- order {order}: `{frame_id}` role `{role}` — no manifest row; use graph metadata")
+            continue
+        manifest_container = str(row.get("container_id") or "").strip()
+        if subject and manifest_container and manifest_container != subject:
+            lines.append(
+                f"- order {order}: `{frame_id}` role `{role}` — manifest names container "
+                f"`{manifest_container}` instead of `{subject}`; pixel withheld"
+            )
+            continue
+        mime = str(row.get("mime") or "image/png")
+        raw_path = str(row.get("artifact_path") or "")
         artifact = Path(raw_path) if raw_path else Path()
-        if raw_path and not artifact.is_absolute(): artifact = Path(store.path).parent / artifact
-        if not frame_id or not raw_path or not artifact.is_file():
-            lines.append(f"- order {order}: {frame_id or '(missing frame id)'} — render unavailable; use graph metadata")
+        if raw_path and not artifact.is_absolute():
+            artifact = Path(store.path).parent / artifact
+        if not raw_path or not artifact.is_file():
+            lines.append(f"- order {order}: `{frame_id}` role `{role}` — current render unavailable; use graph metadata")
             continue
         parts.append((artifact, mime))
-        lines.append(f"- attachment {len(parts)}: order {order}, frame `{frame_id}`, mime `{mime}`")
-    if not parts: lines.append("No matching rendered image file is available; this is a graph-only video call.")
+        lines.append(
+            f"- attachment {len(parts)}: order {order}, frame `{frame_id}`, "
+            f"role `{role}`, mime `{mime}`"
+        )
+    canonical_ids = {frame.cid for frame in frames}
+    extras = sorted(frame_id for frame_id in by_frame if frame_id not in canonical_ids)
+    if extras:
+        lines.append("Manifest rows outside this canonical container were ignored: " + ", ".join(extras))
+    if not parts:
+        lines.append("No matching current rendered image file is available; this is a graph-only video call.")
     return user_text + "\n\n" + "\n".join(lines), parts
+
+
+def _preflight_usage(spec: AgentSpec, payload: Payload) -> dict[str, Any]:
+    return {
+        "agent": spec.name,
+        "wave": spec.wave,
+        "tier": spec.model,
+        "model": "",
+        "provider": "",
+        "finish_reason": "preflight_blocked",
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "prefix_hash": payload.prefix_hash,
+        "raw": {},
+    }
 
 
 async def call_agent(
@@ -158,8 +248,17 @@ async def call_agent(
 ) -> AgentResult:
     user_text = payload.user; images = payload.images or None
     if spec.name in VIDEO_AGENT_NAMES:
+        intake_problems = video_agent_intake_problems(store, spec.name, subject, scope)
+        if intake_problems:
+            return AgentResult(
+                [], {}, _preflight_usage(spec, payload), payload.prefix_hash, False,
+                parsed=False, problems=intake_problems,
+            )
         user_text = _video_graph_context(store, subject, scope, user_text)
-        user_text, video_images = _rendered_video_context(store, subject, user_text)
+        user_text, video_images = _rendered_video_context(store, subject, scope, user_text)
+        # Generic payload images are source images and are intentionally ignored
+        # for Video v2. Only the dedicated Morpheus rendered-anchor handoff may
+        # put pixels on these late calls.
         images = video_images or None
     result = await chat_json_with_retry(client, payload.system, user_text, temperature=temperature,
                                         max_tokens=max_tokens, images=images, retry=retry)
@@ -262,6 +361,23 @@ def _write_patches(spec: AgentSpec, raw: dict, *, store: Store, run: str, scope:
         if allowed and not cid.startswith(allowed): problems.append(f"{spec.name}: patch to {cid}.{name} refused; targets {', '.join(allowed)} only"); continue
         if "value" not in item: problems.append(f"{spec.name}: patch to {cid}.{name} has no value"); continue
         stored_name, stored_value = name, item["value"]
+        if v2_expected_field and name == v2_expected_field:
+            if not isinstance(stored_value, dict):
+                problems.append(f"{spec.name}: {cid}.{name} must be an object; patch refused")
+                continue
+            expected_format = VIDEO_LAYER_FORMATS.get(name)
+            actual_format = str(stored_value.get("format") or "").strip()
+            if expected_format and actual_format != expected_format:
+                problems.append(
+                    f"{spec.name}: {cid}.{name} format {actual_format!r} != {expected_format!r}; patch refused"
+                )
+                continue
+            authored_container = str(stored_value.get("container_id") or "").strip()
+            if subject and authored_container != subject:
+                problems.append(
+                    f"{spec.name}: {cid}.{name} container {authored_container or '(none)'} != {subject}; patch refused"
+                )
+                continue
         if spec.name == "presence_agent" and name == "applies": stored_name, stored_value = _presence_patch(store, cid, item["value"], scope)
         try: store.patch_field(cid, stored_name, stored_value, author=spec.name, run=run, kind="write", scope=scope)
         except KeyError: problems.append(f"{spec.name}: patch target {cid}.{name} has no declared node"); continue
@@ -280,10 +396,12 @@ def _write_patches(spec: AgentSpec, raw: dict, *, store: Store, run: str, scope:
             missing = sorted(expected - video_primary_targets)
             if missing: problems.append("video_prompt_agent: no distinct video_prompt for " + ", ".join(missing))
     if v2_expected_field and subject:
-        from storyatom.package.scoped import scoped
-        from storyatom.package.video_prompt import frames_for_container
-        view: Any = store if scope is None else scoped(store, scope)
-        frames = frames_for_container(view, subject); expected = f"video_{frames[0].cid}" if frames else ""
+        try:
+            _view, frames, _opener = canonical_video_context(store, subject, scope)
+        except Exception as exc:
+            problems.append(f"{spec.name}: could not resolve canonical opener for {subject}: {exc}")
+            frames = []
+        expected = f"video_{frames[0].cid}" if frames else ""
         if len(v2_targets) != 1: problems.append(f"{spec.name}: expected exactly one {v2_expected_field} patch for {subject}; got {len(v2_targets)}")
         elif expected and v2_targets[0] != expected: problems.append(f"{spec.name}: {v2_expected_field} must live on canonical opener {expected}, got {v2_targets[0]}")
     return written
