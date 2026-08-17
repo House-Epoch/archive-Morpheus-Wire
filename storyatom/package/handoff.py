@@ -50,18 +50,21 @@ def _write(path: Path, payload: dict[str, Any]) -> Path:
     return path
 
 
+def _frame_order(node: Any) -> tuple[bool, int, str]:
+    """The package/compiler ordering rule, safe for old malformed projections."""
+    fields = dict(getattr(node, "fields", None) or {})
+    value = fields.get("delivery_order")
+    if value is None:
+        value = fields.get("number")
+    try:
+        order = int(value) if value is not None else None
+    except (TypeError, ValueError):
+        order = None
+    return (order is None, order or 0, str(getattr(node, "cid", "")))
+
+
 def _video_v2_manifest(store: Any, payload: dict[str, Any], scope: str | None) -> dict[str, Any]:
-    """Replace legacy clip rows only for containers that carry a v2 plan.
-
-    The aggregate handoff format remains ``storyatom.generation_packages.v1`` so
-    existing Morpheus readers can ingest mixed old/new package items. Individual
-    v2 clips advertise their stronger contract through ``schema``.
-
-    Frame ownership is resolved from canonical frame identity as well as the
-    convenience ``container_id`` projection. A real owner-scoped frame such as
-    ``frame_scene_0003_0002`` must not disappear from Video v2 merely because a
-    package projection omitted a redundant scene field.
-    """
+    """Replace legacy clip rows/gaps only for containers that carry a v2 plan."""
     view = store if scope is None or getattr(store, "scope", None) == scope else scoped(getattr(store, "base", store), scope)
     groups: dict[str, list[Any]] = {}
     for frame in view.nodes(prefix="frame_"):
@@ -69,37 +72,48 @@ def _video_v2_manifest(store: Any, payload: dict[str, Any], scope: str | None) -
         if container_id:
             groups.setdefault(container_id, []).append(frame)
     for frames in groups.values():
-        frames.sort(key=lambda node: (
-            (node.fields or {}).get("delivery_order") is None,
-            int((node.fields or {}).get("delivery_order") or 0),
-            node.cid,
-        ))
+        frames.sort(key=_frame_order)
 
     v2_containers = {cid for cid, frames in groups.items() if has_video_v2_plan(view, frames)}
     if not v2_containers:
         return payload
 
+    original_packages = [row for row in payload.get("packages", []) if isinstance(row, dict)]
+    legacy_clip_to_container = {
+        str(row.get("clip_id") or row.get("package_id") or ""): str(row.get("container_id") or "")
+        for row in original_packages
+        if row.get("package_kind") == "clip"
+    }
     packages = [
-        row for row in payload.get("packages", [])
+        row for row in original_packages
         if not (
-            isinstance(row, dict)
-            and row.get("package_kind") == "clip"
+            row.get("package_kind") == "clip"
             and str(row.get("container_id") or "") in v2_containers
         )
     ]
-    # Legacy clip validation findings are not authoritative once the same
-    # container opted into v2. Keep unrelated family/container gaps.
-    gaps = [
-        row for row in payload.get("gaps", [])
-        if not (
-            isinstance(row, dict)
-            and str(row.get("where") or "") in v2_containers
-            and str(row.get("kind") or "").startswith(("clip_", "primary_prompt", "extension_prompt", "video_prompt"))
-        )
-    ]
-    sequence = max(
-        [int(row.get("sequence") or 0) for row in packages if isinstance(row, dict)] or [0]
-    )
+
+    # The v1 clip compiler can report a fault at either the container or clip
+    # id. Once that container has a layered v2 plan, none of those legacy clip
+    # findings remains authoritative. Keep frame/cast/comic gaps untouched.
+    gaps: list[dict[str, Any]] = []
+    for row in payload.get("gaps", []):
+        if not isinstance(row, dict):
+            continue
+        where = str(row.get("where") or "")
+        if where in v2_containers:
+            continue
+        if legacy_clip_to_container.get(where) in v2_containers:
+            continue
+        gaps.append(row)
+
+    sequence_values: list[int] = []
+    for row in packages:
+        try:
+            sequence_values.append(int(row.get("sequence") or 0))
+        except (TypeError, ValueError):
+            continue
+    sequence = max(sequence_values or [0])
+
     for container_id, frames in groups.items():
         if container_id not in v2_containers:
             continue
