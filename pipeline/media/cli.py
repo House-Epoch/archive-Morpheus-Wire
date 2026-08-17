@@ -65,15 +65,27 @@ async def _run(args: argparse.Namespace) -> dict[str, object]:
 
     if args.render == "export":
         from pipeline.media.export import run_native_export
-
         return (await run_native_export(args.project_dir)).to_dict()
 
+    # The paid clip executor must never be the thing that discovers Video v2 is
+    # unauthored. Production normally reaches here after the worker's dedicated
+    # Story Atom stage-5 child, but direct/local CLI calls historically skipped
+    # that child, checked packages too early, then fell through to Morpheus's
+    # legacy semantic clip packer. Make the boundary idempotent here as well:
+    # provider-ready v2 packages are an immediate no-op; otherwise run the full
+    # 9 -> 10 -> 11 directing bundle and package once before any clip plan read.
+    if args.render == "clips":
+        from pipeline.storyatom.adapter import run_stage_video
+
+        authored = await asyncio.to_thread(run_stage_video, args.project_dir)
+        if not authored.ok:
+            raise RuntimeError(
+                "Story Atom Video v2 authoring failed before paid clip execution: "
+                + (authored.stderr_tail or authored.stdout_tail or "unknown error")
+            )
+
     from pipeline.handlers import get_handler
-    from pipeline.media.workflow import (
-        run_clip_generation,
-        run_image_generation,
-        run_page_generation,
-    )
+    from pipeline.media.workflow import run_clip_generation, run_image_generation, run_page_generation
 
     handler_name = {
         "references": "cast_image",
@@ -87,22 +99,16 @@ async def _run(args: argparse.Namespace) -> dict[str, object]:
     )
     if args.render == "references":
         from pipeline.media.reference_workflow import run_reference_generation
-
         operation = run_reference_generation
     elif args.render == "restyle":
         from pipeline.media.restyle import run_media_restyle
-
-        report = await run_media_restyle(
-            args.project_dir,
-            handler=handler,
-            only=args.only or None,
-        )
+        report = await run_media_restyle(args.project_dir, handler=handler, only=args.only or None)
         return report.to_dict()
     else:
         operation = {
-        "frames": run_image_generation,
-        "clips": run_clip_generation,
-        "pages": run_page_generation,
+            "frames": run_image_generation,
+            "clips": run_clip_generation,
+            "pages": run_page_generation,
         }[args.render]
     report = await operation(
         args.project_dir,
@@ -122,11 +128,10 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         try:
             from core.usage_tracking import flush_usage_tracker_sync
-
             flushed = flush_usage_tracker_sync()
             if flushed:
                 print(f"[usage] flushed {flushed} pending cost row(s)", flush=True)
-        except Exception:  # noqa: BLE001 - usage flushing must not mask the operation
+        except Exception:
             pass
 
 
