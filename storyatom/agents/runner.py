@@ -1,47 +1,168 @@
-"""Agent-call facade adding the narrow rendered-frame Video-v2 boundary.
+"""Send one agent call, store exactly what it authored, and report structural faults.
 
-Generic store/write machinery remains in the private
-:mod:`storyatom.agents._runner_base`. This public module is the only supported
-call path and hardens the late-wave pixel boundary: exact scope, canonical
-picture identity, project-local files only, and an audit of the exact augmented
-prompt/images submitted to the provider.
+Semantic output is never repaired. Structurally unsafe writes are refused and
+reported. Presence applicability is the one representation transform here: a
+scope-sensitive `applies` patch is stored under `applies_by_scope[scope]` so
+shared body identity cannot lose or conflate another medium's Chrono mapping.
+
+Layered Video v2 has one narrow late-wave media exception: Clip Planner and
+Motion may inspect current Morpheus-rendered canonical pictures. Those files are
+read-only realization context, must match the exact scope/container/picture id,
+and must resolve inside the owning project. Acting remains graph-only.
 """
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from storyatom import canon
+from storyatom.agents.roles import (
+    BODY_KEY,
+    CID_KEY,
+    EDGES_KEY,
+    HAS_MORE_KEY,
+    NODES_KEY,
+    PATCHES_KEY,
+    ROSTER_KEY,
+    TAGS_KEY,
+)
 from storyatom.context.assembly import Payload
-from storyatom.llm.client import DEFAULT_RETRY, RetryPolicy
-from storyatom.package.video_contract import canonical_video_context, video_agent_intake_problems
-from storyatom.store.db import Store
-from storyatom.waves.spec import PATCHES, VIDEO_AGENT_NAMES, AgentSpec
+from storyatom.llm.client import DEFAULT_RETRY, RetryPolicy, chat_json_with_retry
+from storyatom.package.video_contract import (
+    VIDEO_LAYER_FORMATS,
+    canonical_video_context,
+    video_agent_intake_problems,
+)
+from storyatom.store.db import LockedFieldError, Store
+from storyatom.waves.spec import PATCH_TARGETS, PATCHES, ROSTER_PLAN, VIDEO_AGENT_NAMES, AgentSpec
 
-from . import _runner_base as _core
-from ._runner_base import *  # noqa: F401,F403 - preserve the established public API
+__all__ = [
+    "AgentResult",
+    "MAX_TOKENS",
+    "MintLedger",
+    "TEMPERATURE",
+    "TRUNCATED_FINISH_REASON",
+    "call_agent",
+]
 
+TRUNCATED_FINISH_REASON = "length"
+TEMPERATURE = 0.65
+MAX_TOKENS = 32_768
+_WAVE_TAG = "wave"
+_KIND_TAG = "kind"
+_AUTHOR_TAG = "authored_by"
+_SCOPE_TAG = "scope"
+_FREEDOM_TAG = "freedom"
+_VIDEO_PATCH_FIELDS = {
+    "clip_planner_agent": "video_clip_plan_v2",
+    "video_acting_agent": "video_acting_plan_v2",
+    "video_motion_agent": "video_motion_plan_v2",
+}
 _VIDEO_IMAGE_AGENT_NAMES = frozenset({"clip_planner_agent", "video_motion_agent"})
 _VIDEO_CONTEXT_REL = Path("video_context") / "rendered_frames.json"
 _VIDEO_CONTEXT_FORMAT = "morpheus.storyatom_video_context.v1"
 
 
-def __getattr__(name: str) -> Any:
-    """Keep focused tests/internal callers compatible with runner private helpers."""
-    return getattr(_core, name)
+class MintLedger:
+    """Record which fan-out call first claimed each authored cid."""
+
+    def __init__(self) -> None:
+        self._by_cid: dict[str, str] = {}
+
+    def claim(self, cid: str, call: str) -> str | None:
+        holder = self._by_cid.get(cid)
+        if holder is None:
+            self._by_cid[cid] = call
+            return None
+        return None if holder == call else holder
+
+
+def _may_supersede(cid: str, subject: str | None) -> bool:
+    return bool(subject and isinstance(cid, str) and (cid == subject or canon.is_owned_by(cid, subject)))
+
+
+@dataclass
+class AgentResult:
+    cid_writes: list[str]
+    raw: dict
+    usage: dict
+    prefix_hash: str
+    has_more: bool
+    text: str = ""
+    parsed: bool = True
+    problems: list[str] = field(default_factory=list)
+    edge_writes: int = 0
+    patch_writes: list[str] = field(default_factory=list)
+    roster: list = field(default_factory=list)
+    truncated: bool = False
+
+
+def _video_graph_context(store: Store, subject: str | None, scope: str | None, user_text: str) -> str:
+    """Append the complete canonical picture/package working set for Video v2."""
+    if not subject:
+        return user_text
+    try:
+        view, pictures, _opener = canonical_video_context(store, subject, scope)
+    except Exception as exc:
+        return user_text + (
+            "\n\n# VIDEO V2 CONTAINER CONTEXT\n"
+            f"Could not resolve container pictures: {type(exc).__name__}: {exc}"
+        )
+    lines = [
+        "# VIDEO V2 CONTAINER CONTEXT — complete, delivery ordered",
+        f"Container: `{subject}`. These are the approved pictures and package leaves "
+        "the layered video agents share. Later layers also see prior v2 plan fields "
+        "on the canonical opening video leaf.",
+    ]
+    for order, picture in enumerate(pictures, start=1):
+        lines.extend(
+            [
+                "",
+                f"## PICTURE {order}: {picture.cid}",
+                json.dumps(
+                    dict(picture.fields or {}),
+                    ensure_ascii=False,
+                    sort_keys=False,
+                    default=str,
+                ),
+            ]
+        )
+        for prefix in ("image_", "video_", "sound_"):
+            leaf = view.node(f"{prefix}{picture.cid}")
+            if leaf is None:
+                continue
+            fields = dict(leaf.fields or {})
+            if prefix == "video_":
+                for stale in ("video_prompt", "video_extension_prompts", "video_prompt_plan", "prompt"):
+                    fields.pop(stale, None)
+            lines.extend(
+                [
+                    f"### {leaf.cid}",
+                    json.dumps(fields, ensure_ascii=False, sort_keys=False, default=str),
+                ]
+            )
+    if not pictures:
+        lines.append(
+            "No approved frame/panel resolves under this container. "
+            "Author no v2 plan and report the absence."
+        )
+    return user_text + "\n\n" + "\n".join(lines)
 
 
 def _anchor_roles(opener: Any | None) -> dict[str, str]:
+    """Read Planner-authored picture roles from the canonical opener, if present."""
     if opener is None:
         return {}
     fields = dict(opener.fields or {})
     plan = fields.get("video_clip_plan_v2")
     if not isinstance(plan, dict):
         return {}
-    roles: dict[str, str] = {}
     clips = plan.get("clips")
     if not isinstance(clips, list):
-        return roles
+        return {}
+    roles: dict[str, str] = {}
     for clip in clips:
         if not isinstance(clip, dict):
             continue
@@ -58,50 +179,13 @@ def _anchor_roles(opener: Any | None) -> dict[str, str]:
     return roles
 
 
-def _video_graph_context(store: Store, subject: str | None, scope: str | None, user_text: str) -> str:
-    """Append the complete canonical picture/package working set for Video v2."""
-    if not subject:
-        return user_text
-    try:
-        view, pictures, _opener = canonical_video_context(store, subject, scope)
-    except Exception as exc:
-        return user_text + f"\n\n# VIDEO V2 CONTAINER CONTEXT\nCould not resolve container pictures: {type(exc).__name__}: {exc}"
-    lines = [
-        "# VIDEO V2 CONTAINER CONTEXT — complete, delivery ordered",
-        f"Container: `{subject}`. These are the approved pictures and package leaves "
-        "the layered video agents share. Later layers also see prior v2 plan fields "
-        "on the canonical opening video leaf.",
-    ]
-    for order, picture in enumerate(pictures, start=1):
-        lines.extend([
-            "",
-            f"## PICTURE {order}: {picture.cid}",
-            json.dumps(dict(picture.fields or {}), ensure_ascii=False, sort_keys=False, default=str),
-        ])
-        for prefix in ("image_", "video_", "sound_"):
-            leaf = view.node(f"{prefix}{picture.cid}")
-            if leaf is None:
-                continue
-            fields = dict(leaf.fields or {})
-            if prefix == "video_":
-                for stale in ("video_prompt", "video_extension_prompts", "video_prompt_plan", "prompt"):
-                    fields.pop(stale, None)
-            lines.extend([
-                f"### {leaf.cid}",
-                json.dumps(fields, ensure_ascii=False, sort_keys=False, default=str),
-            ])
-    if not pictures:
-        lines.append("No approved frame/panel resolves under this container. Author no v2 plan and report the absence.")
-    return user_text + "\n\n" + "\n".join(lines)
-
-
 def _trusted_project_root(store: Store) -> Path:
-    """Derive the Morpheus project root from the Story Atom sandbox location."""
+    """Derive the owning Morpheus project root from the Story Atom sandbox."""
     sandbox = Path(store.path).parent.resolve()
     if sandbox.parent.name == "story_atom":
         return sandbox.parent.parent.resolve()
-    # Unit tests and standalone Story Atom runs have no Morpheus project shell;
-    # in that shape only files beside the store are eligible.
+    # Standalone Story Atom/tests have no Morpheus project shell; only sibling
+    # files next to the store are eligible in that shape.
     return sandbox
 
 
@@ -119,6 +203,7 @@ def _rendered_video_context(
             f"\n\n# RENDERED VIDEO ANCHORS\nCanonical picture lookup failed: "
             f"{type(exc).__name__}: {exc}. Use graph metadata only."
         ), []
+
     manifest_path = Path(store.path).parent / _VIDEO_CONTEXT_REL
     if not manifest_path.is_file():
         return user_text + (
@@ -128,9 +213,15 @@ def _rendered_video_context(
     try:
         payload = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-        return user_text + f"\n\n# RENDERED VIDEO ANCHORS\nManifest unreadable: {type(exc).__name__}. Use graph/frame metadata only.", []
+        return user_text + (
+            f"\n\n# RENDERED VIDEO ANCHORS\nManifest unreadable: {type(exc).__name__}. "
+            "Use graph/frame metadata only."
+        ), []
     if not isinstance(payload, dict) or str(payload.get("format") or "") != _VIDEO_CONTEXT_FORMAT:
-        return user_text + "\n\n# RENDERED VIDEO ANCHORS\nManifest format is not the Morpheus Video v2 context contract; use graph metadata only.", []
+        return user_text + (
+            "\n\n# RENDERED VIDEO ANCHORS\nManifest format is not the Morpheus "
+            "Video v2 context contract; use graph metadata only."
+        ), []
 
     manifest_scope = str(payload.get("scope") or "").strip()
     expected_scope = str(scope or "").strip()
@@ -140,14 +231,13 @@ def _rendered_video_context(
             f"this call's scope {expected_scope!r}; no pixels attached."
         ), []
 
-    raw = payload.get("frames")
-    rows = [row for row in raw if isinstance(row, dict)] if isinstance(raw, list) else []
+    raw_rows = payload.get("frames")
+    rows = [row for row in raw_rows if isinstance(row, dict)] if isinstance(raw_rows, list) else []
     by_frame: dict[str, dict[str, Any]] = {}
     for row in rows:
         frame_id = str(row.get("frame_id") or "").strip()
-        if not frame_id or frame_id in by_frame:
-            continue
-        by_frame[frame_id] = row
+        if frame_id and frame_id not in by_frame:
+            by_frame[frame_id] = row
 
     roles = _anchor_roles(opener)
     parts: list[tuple[Path, str]] = []
@@ -163,7 +253,9 @@ def _rendered_video_context(
         role = roles.get(frame_id) or "approved_anchor"
         row = by_frame.get(frame_id)
         if row is None:
-            lines.append(f"- order {order}: `{frame_id}` role `{role}` — no manifest row; use graph metadata")
+            lines.append(
+                f"- order {order}: `{frame_id}` role `{role}` — no manifest row; use graph metadata"
+            )
             continue
         manifest_container = str(row.get("container_id") or "").strip()
         if subject and manifest_container and manifest_container != subject:
@@ -175,19 +267,30 @@ def _rendered_video_context(
         mime = str(row.get("mime") or "image/png")
         raw_path = str(row.get("artifact_path") or "").strip()
         if not raw_path:
-            lines.append(f"- order {order}: `{frame_id}` role `{role}` — current render unavailable; use graph metadata")
+            lines.append(
+                f"- order {order}: `{frame_id}` role `{role}` — current render unavailable; "
+                "use graph metadata"
+            )
             continue
         candidate = Path(raw_path)
-        artifact = candidate.resolve() if candidate.is_absolute() else (Path(store.path).parent / candidate).resolve()
+        artifact = (
+            candidate.resolve()
+            if candidate.is_absolute()
+            else (Path(store.path).parent / candidate).resolve()
+        )
         inside_project = artifact != allowed_root and allowed_root in artifact.parents
         if not inside_project or not artifact.is_file():
-            lines.append(f"- order {order}: `{frame_id}` role `{role}` — render path is unavailable or outside this project; pixel withheld")
+            lines.append(
+                f"- order {order}: `{frame_id}` role `{role}` — render path is unavailable "
+                "or outside this project; pixel withheld"
+            )
             continue
         parts.append((artifact, mime))
         lines.append(
             f"- attachment {len(parts)}: order {order}, frame `{frame_id}`, "
             f"role `{role}`, mime `{mime}`"
         )
+
     canonical_ids = {picture.cid for picture in pictures}
     extras = sorted(frame_id for frame_id in by_frame if frame_id not in canonical_ids)
     if extras:
@@ -197,32 +300,69 @@ def _rendered_video_context(
     return user_text + "\n\n" + "\n".join(lines), parts
 
 
+def _preflight_usage(spec: AgentSpec, payload: Payload) -> dict[str, Any]:
+    return {
+        "agent": spec.name,
+        "wave": spec.wave,
+        "tier": spec.model,
+        "model": "",
+        "provider": "",
+        "finish_reason": "preflight_blocked",
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "prefix_hash": payload.prefix_hash,
+        "raw": {},
+    }
+
+
 async def call_agent(
-    *, spec: AgentSpec, payload: Payload, client: Any, store: Store, run: str,
-    scope: str | None = None, freedom: str | None = None,
-    temperature: float = _core.TEMPERATURE, max_tokens: int | None = None,
-    retry: RetryPolicy = DEFAULT_RETRY, ledger: _core.MintLedger | None = None,
-    call: str = "", subject: str | None = None,
-) -> _core.AgentResult:
-    """Send one agent call; Video v2 adds only validated context and audit data."""
+    *,
+    spec: AgentSpec,
+    payload: Payload,
+    client: Any,
+    store: Store,
+    run: str,
+    scope: str | None = None,
+    freedom: str | None = None,
+    temperature: float = TEMPERATURE,
+    max_tokens: int | None = None,
+    retry: RetryPolicy = DEFAULT_RETRY,
+    ledger: MintLedger | None = None,
+    call: str = "",
+    subject: str | None = None,
+) -> AgentResult:
+    """Send one call and persist only structurally valid authored writes."""
     user_text = payload.user
     images = payload.images or None
     if spec.name in VIDEO_AGENT_NAMES:
         intake_problems = video_agent_intake_problems(store, spec.name, subject, scope)
         if intake_problems:
-            return _core.AgentResult(
-                [], {}, _core._preflight_usage(spec, payload), payload.prefix_hash, False,
-                parsed=False, problems=intake_problems,
+            return AgentResult(
+                [],
+                {},
+                _preflight_usage(spec, payload),
+                payload.prefix_hash,
+                False,
+                parsed=False,
+                problems=intake_problems,
             )
         user_text = _video_graph_context(store, subject, scope, user_text)
+        # Generic intake/source pixels never leak into late Video. Planner and
+        # Motion alone receive current rendered realization context; Acting is
+        # deliberately graph/metadata-only.
         images = None
         if spec.name in _VIDEO_IMAGE_AGENT_NAMES:
             user_text, video_images = _rendered_video_context(store, subject, scope, user_text)
             images = video_images or None
 
-    result = await _core.chat_json_with_retry(
-        client, payload.system, user_text, temperature=temperature,
-        max_tokens=max_tokens, images=images, retry=retry,
+    result = await chat_json_with_retry(
+        client,
+        payload.system,
+        user_text,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        images=images,
+        retry=retry,
     )
     usage = {
         "agent": spec.name,
@@ -237,16 +377,14 @@ async def call_agent(
         "raw": dict(result.usage_raw or {}),
     }
     if spec.name in VIDEO_AGENT_NAMES:
-        # This is the exact user message/images submitted after the late Video
-        # context append. WaveRunner persists usage verbatim beside output.json,
-        # so a directing decision is reproducible rather than audited against the
-        # shorter pre-augmentation Payload.
+        # Persist the actual post-augmentation provider input, not the shorter
+        # Payload that existed before canonical Video context was appended.
         usage["effective_user_text"] = user_text
         usage["effective_images"] = [
             {"path": str(path), "mime": mime} for path, mime in (images or [])
         ]
 
-    truncated = result.finish_reason == _core.TRUNCATED_FINISH_REASON
+    truncated = result.finish_reason == TRUNCATED_FINISH_REASON
     problems: list[str] = []
     try:
         raw = json.loads(result.content)
@@ -259,38 +397,61 @@ async def call_agent(
                 else f"response is not JSON ({exc}); text recorded verbatim and nothing written"
             )
         )
-        return _core.AgentResult([], {}, usage, payload.prefix_hash, truncated, result.content, False, problems, truncated=truncated)
+        return AgentResult(
+            [], {}, usage, payload.prefix_hash, truncated, result.content,
+            False, problems, truncated=truncated,
+        )
     if not isinstance(raw, dict):
         problems.append(f"{spec.name}: top-level JSON must be an object; nothing was written")
-        return _core.AgentResult([], {}, usage, payload.prefix_hash, truncated, result.content, False, problems, truncated=truncated)
+        return AgentResult(
+            [], {}, usage, payload.prefix_hash, truncated, result.content,
+            False, problems, truncated=truncated,
+        )
 
-    roster = _core._read_roster(spec, raw, problems=problems)
+    roster = _read_roster(spec, raw, problems=problems)
     cid_writes: list[str] = []
     patch_writes: list[str] = []
     edge_writes = 0
     if spec.emits == PATCHES:
         patch_writes.extend(
-            _core._write_patches(
-                spec, raw, store=store, run=run, scope=scope,
-                problems=problems, subject=subject,
+            _write_patches(
+                spec,
+                raw,
+                store=store,
+                run=run,
+                scope=scope,
+                problems=problems,
+                subject=subject,
             )
         )
     else:
-        cid_writes, edge_writes = _core._write_nodes(
-            spec, raw, store=store, run=run, scope=scope, freedom=freedom,
-            problems=problems, nodes_optional=roster is not None,
-            ledger=ledger, call=call or spec.name, subject=subject,
+        cid_writes, edge_writes = _write_nodes(
+            spec,
+            raw,
+            store=store,
+            run=run,
+            scope=scope,
+            freedom=freedom,
+            problems=problems,
+            nodes_optional=roster is not None,
+            ledger=ledger,
+            call=call or spec.name,
+            subject=subject,
         )
-    edge_writes += _core._write_edges(
-        spec, raw.get(_core.EDGES_KEY), store=store, run=run, owner=None,
+    edge_writes += _write_edges(
+        spec,
+        raw.get(EDGES_KEY),
+        store=store,
+        run=run,
+        owner=None,
         problems=problems,
     )
-    return _core.AgentResult(
+    return AgentResult(
         cid_writes,
         raw,
         usage,
         payload.prefix_hash,
-        _core._has_more(spec, raw, problems, truncated=truncated),
+        _has_more(spec, raw, problems, truncated=truncated),
         result.content,
         True,
         problems,
@@ -301,14 +462,396 @@ async def call_agent(
     )
 
 
-# Any internal reference that retains the private base after this facade loads
-# still gets the hardened Video path. The private module exists only to avoid a
-# risky whole-file rewrite of generic store/write code; it is not a second
-# runtime contract.
-_core.call_agent = call_agent
-_core._video_graph_context = _video_graph_context
-_core._rendered_video_context = _rendered_video_context
+def _write_nodes(
+    spec: AgentSpec,
+    raw: dict,
+    *,
+    store: Store,
+    run: str,
+    scope: str | None,
+    freedom: str | None,
+    problems: list[str],
+    nodes_optional: bool = False,
+    ledger: MintLedger | None = None,
+    call: str = "",
+    subject: str | None = None,
+) -> tuple[list[str], int]:
+    nodes = raw.get(NODES_KEY)
+    if nodes is None:
+        if nodes_optional:
+            return [], 0
+        problems.append(f"{spec.name}: response has no `{NODES_KEY}` key")
+        return [], 0
+    if not isinstance(nodes, list):
+        problems.append(f"{spec.name}: `{NODES_KEY}` is not a list")
+        return [], 0
 
-# Focused tests historically import these private helpers from this module.
-_write_patches = _core._write_patches
-_preflight_usage = _core._preflight_usage
+    written: list[str] = []
+    edges = 0
+    for index, item in enumerate(nodes):
+        if not isinstance(item, dict):
+            problems.append(f"{spec.name}: nodes[{index}] is not an object")
+            continue
+        cid = item.get(CID_KEY)
+        if not isinstance(cid, str) or not cid.strip():
+            problems.append(f"{spec.name}: nodes[{index}] has no usable cid")
+            continue
+        holder = None if ledger is None else ledger.claim(cid, call)
+        if holder is not None and _may_supersede(cid, subject):
+            holder = None
+        if holder is not None:
+            problems.append(
+                f"{spec.name}: {cid} already written by {holder}; refused rather than renamed or merged"
+            )
+            continue
+        body = item.get(BODY_KEY)
+        store.write_node(
+            cid=cid,
+            type=_type_of(cid),
+            wave=spec.wave,
+            authored_by=spec.name,
+            run=run,
+            fields=item,
+            body=body if isinstance(body, str) else "",
+            scope=scope,
+            tags=_tags(spec, item, scope, freedom),
+        )
+        written.append(cid)
+        for problem in canon.validate(cid):
+            problems.append(f"{spec.name}: {cid} — {problem}")
+        edges += _write_edges(
+            spec,
+            item.get(EDGES_KEY),
+            store=store,
+            run=run,
+            owner=cid,
+            problems=problems,
+        )
+    return written, edges
+
+
+def _write_edges(
+    spec: AgentSpec,
+    edges: Any,
+    *,
+    store: Store,
+    run: str,
+    owner: str | None,
+    problems: list[str],
+) -> int:
+    if edges is None:
+        return 0
+    if not isinstance(edges, list):
+        problems.append(f"{spec.name}: edges is not a list")
+        return 0
+    written = 0
+    for index, item in enumerate(edges):
+        if not isinstance(item, dict):
+            problems.append(f"{spec.name}: edges[{index}] is not an object")
+            continue
+        from_cid = item.get("from", owner)
+        to_cid = item.get("to")
+        edge_type = item.get("type")
+        if any(not isinstance(value, str) or not value.strip() for value in (from_cid, to_cid, edge_type)):
+            problems.append(f"{spec.name}: edges[{index}] is missing from/to/type")
+            continue
+        span, span_problem = _span(item.get("span"))
+        if span_problem:
+            problems.append(f"{spec.name}: edges[{index}] {span_problem}")
+        evidence = item.get("evidence")
+        store.write_edge(
+            from_cid=from_cid,
+            to_cid=to_cid,
+            type=edge_type,
+            authored_by=spec.name,
+            run=run,
+            evidence=evidence if isinstance(evidence, str) else "",
+            span=span,
+        )
+        written += 1
+    return written
+
+
+def _patch_targets(spec: AgentSpec) -> tuple[str, ...]:
+    if spec.name == "presence_agent":
+        return "xtr_", "crd_"
+    if spec.name == "video_prompt_agent" or spec.name in VIDEO_AGENT_NAMES:
+        return ("video_",)
+    return PATCH_TARGETS
+
+
+def _presence_patch(
+    store: Store,
+    cid: str,
+    value: Any,
+    scope: str | None,
+) -> tuple[str, Any]:
+    if scope is None:
+        return "applies", value
+    current = store.node(cid, scope=scope)
+    fields = {} if current is None else dict(current.fields or {})
+    by_scope = (
+        dict(fields.get("applies_by_scope") or {})
+        if isinstance(fields.get("applies_by_scope"), dict)
+        else {}
+    )
+    by_scope[scope] = value
+    return "applies_by_scope", by_scope
+
+
+def _validate_v2_patch_batch(
+    spec: AgentSpec,
+    patches: list[Any],
+    *,
+    store: Store,
+    scope: str | None,
+    subject: str | None,
+    expected_field: str,
+    problems: list[str],
+) -> bool:
+    """Validate one layered Video emit atomically before any patch is stored."""
+    candidates = [
+        item
+        for item in patches
+        if isinstance(item, dict) and item.get("field") == expected_field
+    ]
+    if len(candidates) != 1:
+        problems.append(
+            f"{spec.name}: expected exactly one {expected_field} patch for "
+            f"{subject or '(no container)'}; got {len(candidates)}"
+        )
+        return False
+    if not subject:
+        problems.append(f"{spec.name}: {expected_field} cannot be written without a container subject")
+        return False
+    try:
+        _view, pictures, _opener = canonical_video_context(store, subject, scope)
+    except Exception as exc:
+        problems.append(f"{spec.name}: could not resolve canonical opener for {subject}: {exc}")
+        return False
+    expected_cid = f"video_{pictures[0].cid}" if pictures else ""
+    item = candidates[0]
+    cid = item.get(CID_KEY)
+    if not isinstance(cid, str) or cid != expected_cid:
+        problems.append(
+            f"{spec.name}: {expected_field} must live on canonical opener "
+            f"{expected_cid or '(missing)'}, got {cid!r}"
+        )
+        return False
+    value = item.get("value")
+    if not isinstance(value, dict):
+        problems.append(f"{spec.name}: {cid}.{expected_field} must be an object; patch refused")
+        return False
+    expected_format = VIDEO_LAYER_FORMATS.get(expected_field)
+    actual_format = str(value.get("format") or "").strip()
+    if expected_format and actual_format != expected_format:
+        problems.append(
+            f"{spec.name}: {cid}.{expected_field} format {actual_format!r} != "
+            f"{expected_format!r}; patch refused"
+        )
+        return False
+    authored_container = str(value.get("container_id") or "").strip()
+    if authored_container != subject:
+        problems.append(
+            f"{spec.name}: {cid}.{expected_field} container "
+            f"{authored_container or '(none)'} != {subject}; patch refused"
+        )
+        return False
+    return True
+
+
+def _write_patches(
+    spec: AgentSpec,
+    raw: dict,
+    *,
+    store: Store,
+    run: str,
+    scope: str | None,
+    problems: list[str],
+    subject: str | None = None,
+) -> list[str]:
+    patches = raw.get(PATCHES_KEY)
+    if patches is None:
+        problems.append(f"{spec.name}: response has no `{PATCHES_KEY}` key")
+        return []
+    if not isinstance(patches, list):
+        problems.append(f"{spec.name}: `{PATCHES_KEY}` is not a list")
+        return []
+
+    owned = spec.patch_fields
+    allowed = _patch_targets(spec)
+    written: list[str] = []
+    video_primary_targets: set[str] = set()
+    v2_expected_field = _VIDEO_PATCH_FIELDS.get(spec.name)
+    v2_batch_valid = True
+    if v2_expected_field:
+        v2_batch_valid = _validate_v2_patch_batch(
+            spec,
+            patches,
+            store=store,
+            scope=scope,
+            subject=subject,
+            expected_field=v2_expected_field,
+            problems=problems,
+        )
+
+    for index, item in enumerate(patches):
+        if not isinstance(item, dict):
+            problems.append(f"{spec.name}: patches[{index}] is not an object")
+            continue
+        cid = item.get(CID_KEY)
+        name = item.get("field")
+        if not isinstance(cid, str) or not isinstance(name, str) or not name:
+            problems.append(f"{spec.name}: patches[{index}] needs cid and field")
+            continue
+        if owned and name not in owned:
+            problems.append(
+                f"{spec.name}: patch to {cid}.{name} refused; owns {', '.join(owned)}"
+            )
+            continue
+        if allowed and not cid.startswith(allowed):
+            problems.append(
+                f"{spec.name}: patch to {cid}.{name} refused; targets {', '.join(allowed)} only"
+            )
+            continue
+        if "value" not in item:
+            problems.append(f"{spec.name}: patch to {cid}.{name} has no value")
+            continue
+        if v2_expected_field and name == v2_expected_field and not v2_batch_valid:
+            continue
+
+        stored_name = name
+        stored_value = item["value"]
+        if spec.name == "presence_agent" and name == "applies":
+            stored_name, stored_value = _presence_patch(store, cid, item["value"], scope)
+        try:
+            store.patch_field(
+                cid,
+                stored_name,
+                stored_value,
+                author=spec.name,
+                run=run,
+                kind="write",
+                scope=scope,
+            )
+        except KeyError:
+            problems.append(f"{spec.name}: patch target {cid}.{name} has no declared node")
+            continue
+        except (LockedFieldError, TypeError) as exc:
+            problems.append(f"{spec.name}: {cid}.{name} — {exc}")
+            continue
+        written.append(f"{cid}.{name}")
+        if (
+            spec.name == "video_prompt_agent"
+            and name == "video_prompt"
+            and isinstance(item["value"], str)
+            and item["value"].strip()
+        ):
+            video_primary_targets.add(cid)
+
+    if spec.name == "video_prompt_agent" and subject:
+        from storyatom.package.video_prompt import frames_for_container
+
+        try:
+            expected = {
+                f"video_{frame.cid}"
+                for frame in frames_for_container(store, subject)
+                if store.node(f"video_{frame.cid}", scope=scope) is not None
+                or store.node(f"video_{frame.cid}") is not None
+            }
+        except Exception as exc:
+            problems.append(
+                f"video_prompt_agent: could not list video leaves under {subject}: {exc}"
+            )
+        else:
+            missing = sorted(expected - video_primary_targets)
+            if missing:
+                problems.append(
+                    "video_prompt_agent: no distinct video_prompt for " + ", ".join(missing)
+                )
+    return written
+
+
+def _read_roster(spec: AgentSpec, raw: dict, *, problems: list[str]) -> list | None:
+    given = raw.get(ROSTER_KEY)
+    if spec.roster_emits != ROSTER_PLAN:
+        if given is not None:
+            problems.append(f"{spec.name}: unexpected roster key")
+        return None
+    if given is None:
+        return None
+    if not isinstance(given, list):
+        problems.append(f"{spec.name}: roster is not a list")
+        return None
+    unit = spec.roster_unit or "unit"
+    for index, row in enumerate(given):
+        if not isinstance(row, dict):
+            problems.append(f"{spec.name}: roster[{index}] is not an object")
+            continue
+        if CID_KEY in row:
+            problems.append(f"{spec.name}: roster[{index}] carries cid; {unit} is not a graph node")
+        number = row.get(unit)
+        if not isinstance(number, int) or isinstance(number, bool):
+            problems.append(f"{spec.name}: roster[{index}] has invalid {unit}")
+    return given
+
+
+def _has_more(
+    spec: AgentSpec,
+    raw: dict,
+    problems: list[str],
+    *,
+    truncated: bool = False,
+) -> bool:
+    if truncated:
+        return True
+    if HAS_MORE_KEY not in raw:
+        return False
+    value = raw[HAS_MORE_KEY]
+    if isinstance(value, bool):
+        return value
+    problems.append(f"{spec.name}: has_more is not boolean")
+    return False
+
+
+def _tags(
+    spec: AgentSpec,
+    item: dict,
+    scope: str | None,
+    freedom: str | None,
+) -> dict[str, str]:
+    tags: dict[str, str] = {
+        _WAVE_TAG: spec.wave,
+        _KIND_TAG: spec.kind,
+        _AUTHOR_TAG: spec.name,
+    }
+    if scope:
+        tags[_SCOPE_TAG] = scope
+    if freedom:
+        tags[_FREEDOM_TAG] = freedom
+    given = item.get(TAGS_KEY)
+    if isinstance(given, dict):
+        for key, value in given.items():
+            tags[str(key)] = (
+                value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+            )
+    return tags
+
+
+def _span(value: Any) -> tuple[tuple[int, int] | None, str]:
+    if value is None:
+        return None, ""
+    if isinstance(value, (list, tuple)) and len(value) == 2:
+        try:
+            return (int(value[0]), int(value[1])), ""
+        except (TypeError, ValueError):
+            pass
+    return None, f"carries invalid span {value!r}; edge written without span"
+
+
+def _type_of(cid: str) -> str:
+    namespace = canon.namespace_for(cid)
+    if namespace is not None:
+        return namespace.prefix.rstrip("_")
+    head, sep, _rest = cid.partition("_")
+    return head if sep else cid
