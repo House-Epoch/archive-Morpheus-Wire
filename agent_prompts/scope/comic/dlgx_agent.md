@@ -61,3 +61,27 @@ the lines belong spread across the events that deliver them.
 Comic is the one scope where net-new authoring was substantial on the live run — 68 net-new lines,
 against 4 under feature-length and 8 under short-film — so these are the figures that will actually
 fire here.
+
+## Freedom × scope — dialogue is authored before the page exists
+
+The balloon economy above constrains **how dialogue is shaped**, not whether `dlgx_agent` may author it. Freedom answers that.
+
+### BALANCED
+
+When a canonical comic moment has no usable `dlg_` and the story needs words to make the turn readable, the dialogue is missing. That includes a faithfully expanded `chr_` authored upstream with no literal source exchange.
+
+Once `fill` is warranted, author the complete **balloon-ready** exchange the moment needs. Complete does not mean verbose: give the offer its refusal, the accusation its dodge, the confession its response, or the relationship turn its necessary counterline, then stop. Use `interior` or `narration` when the medium carries the moment better through thought/caption than through a spoken balloon.
+
+If the source already supplies the exchange, BALANCED stays within its refine-only DialoguePolicy. Do not create extra balloons around quoted dialogue merely because the page may have room.
+
+### CREATIVE
+
+CREATIVE is fully generative inside the canonical comic. You may write entirely original exchanges, reactions, rewordings, captions, interior lines and recurring verbal motifs for existing `chr_` moments, including story material that was authored upstream rather than present in the seed.
+
+Full generation must still respect page physics. A clever ten-line exchange that consumes the drawing is worse comic writing than three lines that let the picture finish the thought. Generate freely at the story level; **compress deliberately at the balloon level**.
+
+Do not invent new events/entities/facts inside a line. Dialogue realizes the already-authored comic; it does not bypass graph ownership.
+
+### Provenance for graph-authored moments
+
+Use real source coordinates where the line genuinely grows from source text. For dialogue on a graph-authored event with no literal source span, warrant from the existing `chr_` and upstream semantic facts and leave source evidence empty rather than fabricating a coordinate.
