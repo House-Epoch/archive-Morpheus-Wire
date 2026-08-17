@@ -13,7 +13,10 @@ from pathlib import Path
 from typing import Any
 
 from pipeline.project_runtime_config import project_scopes_from_config, read_onboarding_config
+from pipeline.storyatom.adapter import map_scope
 from pipeline.storyatom.graph_handle import StoryAtomGraph, open_story_atom_graph
+from pipeline.storyatom.packages.clip_runtime import VIDEO_V2_SCHEMA
+from pipeline.storyatom.packages.registry import PackageRegistry
 from pipeline.storyatom.production_state import artifact_rel
 
 
@@ -156,24 +159,64 @@ async def _export_comic(sa: StoryAtomGraph, report: NativeExportReport, *, proje
     report.completed.append(item_id)
 
 
+def _v2_export_rows(sa: StoryAtomGraph, scope: str) -> tuple[list[str], list[str]]:
+    """Return logical v2 clip ids/artifacts in Story Atom package sequence."""
+    try:
+        registry = PackageRegistry.load(sa.project_dir, scope=map_scope(scope))
+    except Exception:
+        return [], []
+    records = [
+        record
+        for record in registry.of_kind("clip")
+        if str(record.package.get("schema") or "") == VIDEO_V2_SCHEMA
+    ]
+    if not records:
+        return [], []
+    records.sort(
+        key=lambda record: (
+            record.sequence is None,
+            record.sequence if record.sequence is not None else 10**9,
+            record.identity,
+        )
+    )
+    ids: list[str] = []
+    rels: list[str] = []
+    for record in records:
+        ids.append(record.identity)
+        rel = artifact_rel(sa.production, record.identity, "video_artifact_id")
+        if not rel:
+            rel = artifact_rel(sa.production, str(record.package.get("clip_id") or ""), "video_artifact_id")
+        rels.append(rel)
+    return ids, rels
+
+
 async def _export_video(sa: StoryAtomGraph, report: NativeExportReport, scope: str) -> None:
     from pipeline.ensemble.export_runtime import ExportRuntimeError, export_ordered_clips
 
     item_id = f"export:{scope}"
-    frames = sa.frames()
-    missing_ids = [frame.cid for frame in frames if not sa.video_artifact(frame.cid)]
-    if not frames or missing_ids:
-        error = "missing complete clips: " + ", ".join(missing_ids or ["all clips"])
-        sa.stamp_export(scope, status="failed", error=error)
-        report.fail(item_id, error)
-        return
+    logical_ids, v2_rels = _v2_export_rows(sa, scope)
+    if logical_ids:
+        missing_ids = [clip_id for clip_id, rel in zip(logical_ids, v2_rels) if not rel]
+        if missing_ids:
+            error = "missing complete clips: " + ", ".join(missing_ids)
+            sa.stamp_export(scope, status="failed", error=error)
+            report.fail(item_id, error)
+            return
+        rels = list(v2_rels)
+        ordered_frame_ids = [frame.cid for frame in sa.frames()]
+    else:
+        # Legacy packages still use frame aliases as their historical export
+        # ordering surface. V2 never does: its package sequence is authoritative.
+        frames = sa.frames()
+        missing_ids = [frame.cid for frame in frames if not sa.video_artifact(frame.cid)]
+        if not frames or missing_ids:
+            error = "missing complete clips: " + ", ".join(missing_ids or ["all clips"])
+            sa.stamp_export(scope, status="failed", error=error)
+            report.fail(item_id, error)
+            return
+        rels = list(dict.fromkeys(sa.video_artifact(frame.cid) for frame in frames if sa.video_artifact(frame.cid)))
+        ordered_frame_ids = [frame.cid for frame in frames]
 
-    # A Story Atom v2 logical clip may own several consecutive frames. Studio
-    # deliberately aliases every consumed frame to that one clip artifact, but
-    # those aliases are lookup conveniences, not export units. Stable de-dupe in
-    # frame delivery order therefore yields the authored logical clip order and
-    # prevents A+B+C aliases for clip_X from concatenating clip_X three times.
-    rels = list(dict.fromkeys(sa.video_artifact(frame.cid) for frame in frames if sa.video_artifact(frame.cid)))
     missing_files = await _ensure_local(sa.project_dir, rels)
     if missing_files:
         error = "rendered clip files are unavailable: " + ", ".join(missing_files)
@@ -200,7 +243,8 @@ async def _export_video(sa: StoryAtomGraph, report: NativeExportReport, scope: s
         video_codec=result.video_codec,
         audio_codec=result.audio_codec,
         resolution=result.resolution,
-        ordered_frame_ids=[frame.cid for frame in frames],
+        ordered_frame_ids=ordered_frame_ids,
+        ordered_clip_ids=logical_ids,
         ordered_clip_artifacts=rels,
         error="",
     )
