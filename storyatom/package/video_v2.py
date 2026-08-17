@@ -103,6 +103,7 @@ def _frame_bindings(store: Any, frame: Any) -> dict[str, Any]:
 
 
 def _entities(store: Any, frame_ids: list[str], frame_by_id: dict[str, Any]) -> tuple[list[dict[str, Any]], list[Gap]]:
+    """Resolve clip entities while preserving the state/mode visible at each anchor."""
     rows: dict[tuple[str, str], dict[str, Any]] = {}; gaps: list[Gap] = []
     for frame_id in frame_ids:
         frame = frame_by_id.get(frame_id)
@@ -114,31 +115,46 @@ def _entities(store: Any, frame_ids: list[str], frame_by_id: dict[str, Any]) -> 
             if not cast_id: continue
             row = rows.setdefault(("cast", cast_id), {
                 "entity_id": cast_id, "kind": "cast", "age_ids": [],
-                "state_ids": [], "condition_state_ids": [], "frame_ids": [],
+                "state_ids": [], "condition_state_ids": [], "frame_ids": [], "appearances": [],
             })
             age_id = str(cast.get("age_id") or ""); state_id = str(cast.get("state_id") or "")
+            conditions = [str(cid) for cid in _as_list(cast.get("condition_state_ids")) if str(cid or "")]
             if age_id and age_id not in row["age_ids"]: row["age_ids"].append(age_id)
             if state_id and state_id not in row["state_ids"]: row["state_ids"].append(state_id)
-            for cid in _as_list(cast.get("condition_state_ids")):
-                cid = str(cid or "")
-                if cid and cid not in row["condition_state_ids"]: row["condition_state_ids"].append(cid)
+            for cid in conditions:
+                if cid not in row["condition_state_ids"]: row["condition_state_ids"].append(cid)
             if frame_id not in row["frame_ids"]: row["frame_ids"].append(frame_id)
+            row["appearances"].append({
+                "frame_id": frame_id,
+                "age_id": age_id,
+                "state_id": state_id,
+                "condition_state_ids": conditions,
+            })
             if not age_id: gaps.append(Gap("video_v2_cast_age_missing", frame_id, f"{cast_id} is visible but has no age binding"))
             if not state_id: gaps.append(Gap("video_v2_cast_state_missing", frame_id, f"{cast_id} is visible but has no canonical wardrobe/state binding"))
         for entity_id in bindings.get("presence", []):
             kind = "crowd" if str(entity_id).startswith("crd_") else "extra"
-            row = rows.setdefault((kind, str(entity_id)), {"entity_id": str(entity_id), "kind": kind, "frame_ids": []})
+            row = rows.setdefault((kind, str(entity_id)), {
+                "entity_id": str(entity_id), "kind": kind, "frame_ids": [], "appearances": [],
+            })
             if frame_id not in row["frame_ids"]: row["frame_ids"].append(frame_id)
+            row["appearances"].append({"frame_id": frame_id})
         for prop in bindings.get("props", []):
             prop_id = str(prop.get("prop_id") or "")
             if not prop_id: continue
-            row = rows.setdefault(("prop", prop_id), {"entity_id": prop_id, "kind": "prop", "mode_ids": [], "frame_ids": []})
+            row = rows.setdefault(("prop", prop_id), {
+                "entity_id": prop_id, "kind": "prop", "mode_ids": [], "frame_ids": [], "appearances": [],
+            })
             mode_id = str(prop.get("mode_id") or "")
             if mode_id and mode_id not in row["mode_ids"]: row["mode_ids"].append(mode_id)
             if frame_id not in row["frame_ids"]: row["frame_ids"].append(frame_id)
+            row["appearances"].append({"frame_id": frame_id, "mode_id": mode_id})
         for place in bindings.get("places", []):
-            row = rows.setdefault(("place", str(place)), {"entity_id": str(place), "kind": "place", "frame_ids": []})
+            row = rows.setdefault(("place", str(place)), {
+                "entity_id": str(place), "kind": "place", "frame_ids": [], "appearances": [],
+            })
             if frame_id not in row["frame_ids"]: row["frame_ids"].append(frame_id)
+            row["appearances"].append({"frame_id": frame_id})
     return list(rows.values()), gaps
 
 
@@ -171,11 +187,11 @@ def _voices_for_clip(
     entities: list[dict[str, Any]],
     clip_id: str,
 ) -> tuple[list[dict[str, str]], list[Gap]]:
-    """Resolve one canonical voice card for each speaking cast member."""
+    """Resolve one canonical voice card for each speaking featured-cast member."""
     speakers = list(dict.fromkeys(
         str(row.get("speaker_id") or "").strip()
         for row in owned_acting
-        if str(row.get("speaker_id") or "").strip()
+        if str(row.get("speaker_id") or "").strip().startswith("cast_")
     ))
     entities_by_id = {
         str(row.get("entity_id") or ""): row
@@ -190,16 +206,14 @@ def _voices_for_clip(
             gaps.append(Gap(
                 "video_v2_voice_age_ambiguous", clip_id,
                 f"{speaker} speaks while the clip spans multiple age baselines: {', '.join(age_ids)}",
-            ))
-            continue
+            )); continue
         card = _voice_for(store, speaker, age_ids[0] if age_ids else "")
         missing = [key for key in _VOICE_FIELDS if not card.get(key)]
         if missing:
             gaps.append(Gap(
                 "video_v2_voice_baseline_missing", clip_id,
                 f"{speaker} missing canonical voice field(s): {', '.join(missing)}",
-            ))
-            continue
+            )); continue
         cards.append(card)
     return cards, gaps
 
@@ -216,13 +230,28 @@ def _reference_rows(clip_frames: list[dict[str, Any]], entities: list[dict[str, 
     for entity in entities:
         kind = str(entity.get("kind") or ""); entity_id = str(entity.get("entity_id") or "")
         if kind == "cast":
-            for state_id in entity.get("state_ids") or []:
+            seen_states: set[tuple[str, str]] = set()
+            for appearance in _as_list(entity.get("appearances")):
+                if not isinstance(appearance, dict): continue
+                state_id = str(appearance.get("state_id") or ""); age_id = str(appearance.get("age_id") or "")
+                if not state_id or (state_id, age_id) in seen_states: continue
+                seen_states.add((state_id, age_id))
                 required.append({
-                    "reference_id": str(state_id), "role": "cast_state", "entity_id": entity_id,
-                    "state_id": str(state_id), "required": True, "priority": 80,
+                    "reference_id": state_id, "role": "cast_state", "entity_id": entity_id,
+                    "age_id": age_id, "state_id": state_id, "required": True, "priority": 80,
                 })
         elif kind == "prop":
-            optional.append({"reference_id": entity_id, "role": "prop_reference", "entity_id": entity_id, "required": False, "priority": 40})
+            seen_modes: set[str] = set()
+            for appearance in _as_list(entity.get("appearances")):
+                if not isinstance(appearance, dict): continue
+                mode_id = str(appearance.get("mode_id") or "")
+                key = mode_id or entity_id
+                if key in seen_modes: continue
+                seen_modes.add(key)
+                optional.append({
+                    "reference_id": key, "role": "prop_reference", "entity_id": entity_id,
+                    "mode_id": mode_id, "required": False, "priority": 40,
+                })
         elif kind == "place":
             optional.append({"reference_id": entity_id, "role": "location_reference", "entity_id": entity_id, "required": False, "priority": 35})
     return {"required": required, "optional": optional}
