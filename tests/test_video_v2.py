@@ -220,6 +220,14 @@ class VideoV2ContractTests(unittest.TestCase):
         self.assertIn("video_v2_sequence_missing", gap_kinds(result))
         self.assertEqual(result.packages, [])
 
+    def test_extension_budget_without_motion_fails_closed(self) -> None:
+        self._write_layers()
+        self._mutate_clip_plan(lambda clip: clip.__setitem__("extension_budget_s", 4))
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertIn("video_v2_extension_motion", gap_kinds(result))
+        self.assertFalse(result.packages[0]["provider_ready"])
+
 
 if __name__ == "__main__":
     unittest.main()

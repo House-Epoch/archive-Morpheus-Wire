@@ -162,7 +162,7 @@ _TABLE = (
           fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="light,weather"),
     _spec("sfx_agent","7","render",(),("frame_","panel_","mov_","dlg_","dlgx_","aes_"),
           fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="sound"),
-    _spec("package_agent","8","render",("media_","image_","sound_","video_"),("frame_","panel_","dlg_","dlgx_","mov_","state_","chr_")),
+    _spec("package_agent","8","render",("media_","image_","sound_","video_","comic_page_"),("frame_","panel_","dlg_","dlgx_","mov_","state_","chr_")),
 
     _spec("clip_planner_agent","9","render",(),_VIDEO_CONTEXT,
           fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="video_clip_plan_v2"),

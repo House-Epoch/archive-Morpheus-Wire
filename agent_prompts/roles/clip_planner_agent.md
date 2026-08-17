@@ -53,6 +53,8 @@ Primary duration is an integer `2..10` seconds.
 
 Logical extension budget is `0` or an integer `2..15` seconds. It is a Story Atom timing need, not a promise that one provider request supports the whole value; Morpheus may transport-segment it later while preserving one logical clip.
 
+A non-zero `extension_budget_s` is a declaration that Video Motion **must** author an `extension` object (`direction`, optional `timeline`) for that same clip. Set `0` unless the same continuous performance genuinely needs more generated time after the primary. Do not set a budget as a hedge or leave Motion to infer a continuation from silence.
+
 ## Example output shape
 
 Patch exactly one canonical `video_` leaf for this container: the leaf corresponding to the first frame in delivery order. Patch only `video_clip_plan_v2`.
@@ -101,6 +103,7 @@ Before emitting, prove to yourself:
 - later anchor roles are intentional;
 - duration is feasible for the authored action and dialogue density;
 - extension is used only when the same continuous performance needs more generated time;
+- every non-zero `extension_budget_s` is an explicit continuation you expect Motion to write; `0` otherwise;
 - no downstream acting/motion decision has been pre-authored here.
 
 ## How you will go wrong

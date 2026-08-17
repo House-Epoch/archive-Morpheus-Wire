@@ -36,7 +36,8 @@ The pixels are read-only realization context. Graph truth remains authoritative 
 6. Describe camera/framing progression only as needed to travel through the approved anchors: hold, pan, dolly, drift, track, rack focus, settle, reveal, etc.
 7. Explicitly progress toward intermediate/terminal anchors rather than treating all references as simultaneous style images.
 8. End in a tail state that supports the authored extension when one exists.
-9. Audit that every visible action is supported and every acting beat has physical room.
+9. If Clip Planner set `extension_budget_s` to an integer `>= 2` on a clip, you **must** author `extension` as an object with a non-empty `direction` (and optional `timeline`) for that clip. `extension: null` is valid **only** when that clip's budget is `0`. Do not leave a declared continuation as `null`; deterministic code will not invent the missing object.
+10. Audit that every visible action is supported and every acting beat has physical room.
 
 ## Dialogue firewall
 
@@ -107,6 +108,7 @@ Before emitting:
 - Acting timestamps have visible/reaction room;
 - exact dialogue text never appears in your authoritative motion prose;
 - primary/extension motion remains local to the correct invocation;
+- every clip with `extension_budget_s >= 2` has an authored `extension.direction`; every clip with budget `0` has `extension: null`;
 - tail state is usable for any authored continuation.
 
 ## How you will go wrong
