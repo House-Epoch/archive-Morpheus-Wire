@@ -1,14 +1,15 @@
 """Package execution facade for faithful Story Atom Video-v2 transport.
 
 The generic package executor remains in :mod:`execute_core`. This facade adds
-only transport mechanics that the v2 contract requires: submit the authored
-primary Motion timeline, partition authored extension Motion/Acting by provider
-window, and preserve the exact logical extension duration. No Story Atom
-semantic decision is repaired or re-authored here.
+only transport mechanics that the v2 contract requires: partition authored
+extension Motion/Acting by provider window and preserve the exact logical
+extension duration. Story Atom's primary Motion timeline is already serialized
+by ``clip_runtime.clip_owned_prompt``. No semantic decision is repaired here.
 """
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 from pipeline.storyatom.packages.clip_runtime import VIDEO_V2_PROVIDER_PRESET, is_video_v2
@@ -19,6 +20,7 @@ from .execute_core import *  # noqa: F401,F403 - preserve established executor A
 
 _ORIGINAL_CLIP_OWNED_PROMPT = _core.clip_owned_prompt
 _MIN_CONTINUATION_S = 2.0
+_PRIMARY_TIMELINE_MARKER = "[MOTION TIMELINE — STORY ATOM PRIMARY]"
 
 
 def __getattr__(name: str) -> Any:
@@ -28,6 +30,10 @@ def __getattr__(name: str) -> Any:
 def _number(value: Any, label: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise RuntimeError(f"v2 {label} must be an authored JSON number")
+    if isinstance(value, float) and not math.isfinite(value):
+        raise RuntimeError(f"v2 {label} must be finite")
+    if isinstance(value, int) and value.bit_length() > 1024:
+        raise RuntimeError(f"v2 {label} is too large for a provider clock")
     return float(value)
 
 
@@ -89,15 +95,15 @@ def _timeline_block(
 
 
 def clip_owned_prompt(package: dict[str, Any]) -> str:
-    """Format v2 Motion plus its authored primary timeline for the provider."""
+    """Use the runtime prompt and add a timeline only for older v2 runtime code."""
     prompt = _ORIGINAL_CLIP_OWNED_PROMPT(package)
-    if not is_video_v2(package):
+    if not is_video_v2(package) or _PRIMARY_TIMELINE_MARKER in prompt:
         return prompt
     motion = package.get("motion")
     if not isinstance(motion, dict):
         raise RuntimeError("v2 motion must be the authored Story Atom object")
     rows = _timeline_rows(motion.get("timeline"), "motion.timeline")
-    block = _timeline_block(rows, title="[MOTION TIMELINE — STORY ATOM PRIMARY]")
+    block = _timeline_block(rows, title=_PRIMARY_TIMELINE_MARKER)
     return prompt.rstrip() + ("\n\n" + block if block else "") + "\n"
 
 
@@ -135,15 +141,17 @@ def _format_v2_extension_segment(package: dict[str, Any], start_s: float, end_s:
         VIDEO_V2_PROVIDER_PRESET,
         f"[CONTINUATION WINDOW] Continue the same logical clip from authored extension t={start_s:.2f}s through t={end_s:.2f}s. Do not replay earlier dialogue or action.",
     ]
-    # The prose direction is useful global context once. For later provider
-    # windows the authored timeline is the only Motion instruction, preventing
-    # the beginning of the extension from being replayed in every segment.
+    # Overall prose establishes the extension once. Later windows are driven by
+    # their authored Motion timeline slice so the beginning is not replayed.
     if start_s == 0.0 or not motion_rows:
         lines.extend(["[CONTINUATION OVERALL MOTION — STORY ATOM]", direction.strip()])
     if timeline:
         lines.append(timeline)
     elif motion_rows:
-        lines.append("[CONTINUATION MOTION TIMELINE — THIS WINDOW ONLY]\nNo authored Motion row overlaps this provider window; do not invent a new event.")
+        lines.append(
+            "[CONTINUATION MOTION TIMELINE — THIS WINDOW ONLY]\n"
+            "No authored Motion row overlaps this provider window; do not invent a new event."
+        )
 
     dialogue_lines: list[str] = []
     for index, row in enumerate(_dialogue_rows(extension)):
@@ -166,10 +174,12 @@ def _format_v2_extension_segment(package: dict[str, Any], start_s: float, end_s:
         )
         dialogue_lines.append(f"{meta}\n\"{text}\"")
     if dialogue_lines:
-        lines.extend([
-            "[DIALOGUE / SPOKEN PERFORMANCE — THIS WINDOW ONLY]",
-            "\n".join(dialogue_lines),
-        ])
+        lines.extend(
+            [
+                "[DIALOGUE / SPOKEN PERFORMANCE — THIS WINDOW ONLY]",
+                "\n".join(dialogue_lines),
+            ]
+        )
     return "\n\n".join(part for part in lines if part).strip()
 
 
@@ -192,9 +202,13 @@ def _v2_extension_transport(
         start = _number(row.get("start_s"), f"extension.dialogue[{index}].start_s")
         end = _number(row.get("end_s"), f"extension.dialogue[{index}].end_s")
         if end > total:
-            raise RuntimeError(f"v2 extension dialogue {row.get('dialogue_id') or index} exceeds authored {total:g}s budget")
+            raise RuntimeError(
+                f"v2 extension dialogue {row.get('dialogue_id') or index} exceeds authored {total:g}s budget"
+            )
         if end - start > max_window:
-            raise RuntimeError(f"v2 extension dialogue {row.get('dialogue_id') or index} is longer than one provider continuation window")
+            raise RuntimeError(
+                f"v2 extension dialogue {row.get('dialogue_id') or index} is longer than one provider continuation window"
+            )
 
     motion_rows = _timeline_rows(extension.get("timeline"), "extension.timeline")
     for index, row in enumerate(motion_rows):
@@ -216,9 +230,9 @@ def _v2_extension_transport(
             end -= _MIN_CONTINUATION_S - remainder
 
         crossing: list[tuple[float, float]] = []
-        for row in dialogue:
-            start = float(row["start_s"])
-            stop = float(row["end_s"])
+        for index, row in enumerate(dialogue):
+            start = _number(row.get("start_s"), f"extension.dialogue[{index}].start_s")
+            stop = _number(row.get("end_s"), f"extension.dialogue[{index}].end_s")
             if start < end < stop:
                 crossing.append((start, stop))
         if crossing:
@@ -228,30 +242,36 @@ def _v2_extension_transport(
             if current_len >= _MIN_CONTINUATION_S and remaining >= _MIN_CONTINUATION_S:
                 end = candidate
         if end - cursor < _MIN_CONTINUATION_S or end - cursor > max_window:
-            raise RuntimeError(f"cannot transport Story Atom extension window {cursor:g}-{end:g}s without changing authored timing")
+            raise RuntimeError(
+                f"cannot transport Story Atom extension window {cursor:g}-{end:g}s without changing authored timing"
+            )
         windows.append((cursor, end))
         cursor = end
 
     final = total - cursor
     if final > 0:
         if final < _MIN_CONTINUATION_S or final > max_window:
-            raise RuntimeError(f"cannot transport final Story Atom extension window {cursor:g}-{total:g}s without changing authored timing")
+            raise RuntimeError(
+                f"cannot transport final Story Atom extension window {cursor:g}-{total:g}s without changing authored timing"
+            )
         windows.append((cursor, total))
 
     durations = tuple(end - start for start, end in windows)
     if abs(sum(durations) - total) > 1e-6:
-        raise RuntimeError("provider continuation partition drifted from Story Atom authored extension budget")
-    prompts = tuple(_format_v2_extension_segment(package, start, end) for start, end in windows)
+        raise RuntimeError(
+            "provider continuation partition drifted from Story Atom authored extension budget"
+        )
+    prompts = tuple(
+        _format_v2_extension_segment(package, start, end) for start, end in windows
+    )
     return prompts, durations
 
 
-# execute_core resolves these names dynamically when it runs a clip. Installing
-# the v2 transport functions here keeps the large generic executor unchanged.
+# The generic executor resolves these names dynamically when it runs a clip.
 _core.clip_owned_prompt = clip_owned_prompt
 _core._format_v2_extension_segment = _format_v2_extension_segment
 _core._v2_extension_transport = _v2_extension_transport
 
-# Private helpers are intentionally available for focused regression tests.
 __all__ = [name for name in globals() if not name.startswith("_")] + [
     "_format_v2_extension_segment",
     "_v2_extension_transport",
