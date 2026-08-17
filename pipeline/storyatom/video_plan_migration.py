@@ -13,8 +13,11 @@ Story Atom Stage-5 child before media rendering:
 6. continue into the ordinary paid clip renderer, whose spend plan now sees
    every old clip as stale and therefore prices/regenerates the full set.
 
-Old media files remain as inert history until replacements land. They cannot
-satisfy readiness because their production rows are stale.
+Migration lifecycle is stored separately from ``production_state``. Render
+workers legitimately rewrite production state while clips land, so a stale
+render checkpoint must never be able to erase the one-time migration contract.
+The dedicated state file is serialized by one advisory lock. Production state
+continues to own only artifact readiness/staleness.
 """
 from __future__ import annotations
 
@@ -22,6 +25,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -35,6 +39,7 @@ from web.workspace_state import mark_pipeline_invalidation, rewind_manifest_phas
 
 VIDEO_PLANNING_CONTRACT = "clip-local-v2"
 _MIGRATION_REASON = "video_planning_contract_upgrade"
+_STATE_REL = Path("logs") / "video_plan_update_state.json"
 
 
 def _video_records(state: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -52,62 +57,117 @@ def _video_records(state: dict[str, Any]) -> dict[str, dict[str, Any]]:
     }
 
 
-def _meta(state: dict[str, Any]) -> dict[str, Any]:
-    meta = state.get("meta")
-    if not isinstance(meta, dict):
-        meta = {}
-        state["meta"] = meta
-    return meta
+def _state_path(root: Path) -> Path:
+    return root / _STATE_REL
+
+
+def _load_migration_state(root: Path) -> dict[str, Any]:
+    """Read dedicated migration state, adopting pre-fix production metadata.
+
+    Earlier commits on this PR stored the lifecycle under ``production_state``
+    ``meta``. The fallback keeps an already-armed dev deployment recoverable,
+    while every new write lands in the dedicated state file.
+    """
+    path = _state_path(root)
+    if path.is_file():
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            payload = {}
+        if isinstance(payload, dict):
+            return dict(payload)
+
+    production = load_production_state(root)
+    meta = production.get("meta") if isinstance(production.get("meta"), dict) else {}
+    current = str(meta.get("video_planning_contract") or "").strip()
+    requested = str(meta.get("video_planning_migration_requested") or "").strip()
+    if not current and not requested:
+        return {}
+    return {
+        "current_contract": current or None,
+        "migration_requested": requested or None,
+        "story_atom_ref": str(meta.get("video_planning_story_atom_ref") or "").strip() or None,
+        "requested_at": meta.get("video_planning_migration_requested_at"),
+        "contract_at": meta.get("video_planning_contract_at"),
+        "contract_reason": meta.get("video_planning_contract_reason"),
+        "wave9_reset_at": meta.get("video_planning_wave9_reset_at"),
+        "wave9_reset_count": meta.get("video_planning_wave9_reset_count"),
+    }
+
+
+def _save_migration_state_unlocked(root: Path, state: dict[str, Any]) -> None:
+    """Atomically replace migration state. Caller must hold the migration lock."""
+    path = _state_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(
+        dir=str(path.parent),
+        prefix="video_plan_update_",
+        suffix=".tmp",
+    )
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            json.dump(state, stream, indent=2, ensure_ascii=False)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+
+def _migration_requested(state: dict[str, Any]) -> bool:
+    return str(state.get("migration_requested") or "").strip() == VIDEO_PLANNING_CONTRACT
 
 
 def ensure_native_video_planning_contract(project_dir: Path | str) -> bool:
     """Stamp a new unrendered project on a write path, never on GET.
 
-    New projects are encountered by workspace reads before they have a paid
-    clip. They must be blessed before their first render so they cannot later
-    look like a pre-existing rendered project. A GET staleness probe must not
-    be that write.
+    All migration decisions are re-read under the dedicated migration lock.
+    This prevents a simultaneous Update click and first native video run from
+    racing into contradictory ``current`` and ``requested`` states.
     """
     root = Path(project_dir)
-    state = load_production_state(root)
-    meta = _meta(state)
-    current = str(meta.get("video_planning_contract") or "").strip()
-    requested = str(meta.get("video_planning_migration_requested") or "").strip()
-    videos = _video_records(state)
-    sandbox = find_sandbox_dir(root)
-    try:
-        scope = project_scope(root)
-    except Exception:
-        scope = ""
-    if (
-        current
-        or requested
-        or videos
-        or sandbox is None
-        or scope == "comic"
-        or stage_video_complete(root)
-    ):
-        return False
-    meta["video_planning_contract"] = VIDEO_PLANNING_CONTRACT
-    meta["video_planning_story_atom_ref"] = STORY_ATOM_PINNED_REF
-    meta["video_planning_contract_reason"] = "native_unrendered_project"
-    meta["video_planning_contract_at"] = datetime.now(timezone.utc).isoformat()
-    save_production_state(root, state)
-    return True
+    with advisory_path_lock(_state_path(root)):
+        lifecycle = _load_migration_state(root)
+        current = str(lifecycle.get("current_contract") or "").strip()
+        requested = str(lifecycle.get("migration_requested") or "").strip()
+        production = load_production_state(root)
+        videos = _video_records(production)
+        sandbox = find_sandbox_dir(root)
+        try:
+            scope = project_scope(root)
+        except Exception:
+            scope = ""
+        if (
+            current
+            or requested
+            or videos
+            or sandbox is None
+            or scope == "comic"
+            or stage_video_complete(root)
+        ):
+            return False
+        lifecycle.update(
+            {
+                "current_contract": VIDEO_PLANNING_CONTRACT,
+                "story_atom_ref": STORY_ATOM_PINNED_REF,
+                "contract_reason": "native_unrendered_project",
+                "contract_at": datetime.now(timezone.utc).isoformat(),
+            }
+        )
+        _save_migration_state_unlocked(root, lifecycle)
+        return True
 
 
 def video_plan_update_status(project_dir: Path | str) -> dict[str, Any]:
-    """Return whether this legacy rendered project should receive the opt-in.
-
-    Read-only. Native unrendered projects are stamped by
-    :func:`ensure_native_video_planning_contract` on a write path.
-    """
+    """Return whether this legacy rendered project should receive the opt-in."""
     root = Path(project_dir)
-    state = load_production_state(root)
-    meta = _meta(state)
-    current = str(meta.get("video_planning_contract") or "").strip()
-    requested = str(meta.get("video_planning_migration_requested") or "").strip()
-    videos = _video_records(state)
+    lifecycle = _load_migration_state(root)
+    current = str(lifecycle.get("current_contract") or "").strip()
+    requested = str(lifecycle.get("migration_requested") or "").strip()
+    production = load_production_state(root)
+    videos = _video_records(production)
     sandbox = find_sandbox_dir(root)
     try:
         scope = project_scope(root)
@@ -184,11 +244,6 @@ print(json.dumps({"changed": changed}))
         detail = (proc.stderr or proc.stdout or "vendor reset failed").strip()[-2000:]
         raise RuntimeError(f"Story Atom Wave-9 reset failed: {detail}")
 
-    # ``stage_video_complete`` reads generation_packages*.json. Leaving the old
-    # provider-ready handoff beside the freshly-cleared Store makes Stage 5
-    # conclude that Wave 9 is already complete and skip the very migration the
-    # operator requested. The package is a projection, not canonical truth, so
-    # delete it and let the post-Wave-9 package command rebuild it.
     graph_dir = sandbox / "graph"
     try:
         for path in graph_dir.glob("generation_packages*.json"):
@@ -204,7 +259,12 @@ print(json.dumps({"changed": changed}))
 
 
 def _invalidate_all_video_outputs(project_dir: Path) -> tuple[int, int]:
-    """Make every prior clip/export non-current while retaining artifact ids."""
+    """Make every prior clip/export non-current while retaining artifact ids.
+
+    ``save_production_state`` already serializes and merges artifact rows under
+    its own production-state lock, so concurrent render writes cannot be lost.
+    Migration lifecycle is deliberately not stored in that shared document.
+    """
     state = load_production_state(project_dir)
     artifacts = state.get("artifacts")
     if not isinstance(artifacts, dict):
@@ -230,16 +290,8 @@ def _invalidate_all_video_outputs(project_dir: Path) -> tuple[int, int]:
             videos += 1
         if is_export:
             exports += 1
-
-    meta = _meta(state)
-    meta["video_planning_migration_requested"] = VIDEO_PLANNING_CONTRACT
-    meta["video_planning_migration_requested_at"] = stale_at
-    meta["video_planning_story_atom_ref"] = STORY_ATOM_PINNED_REF
-    meta["video_planning_forced_full_regeneration"] = True
     save_production_state(project_dir, state)
 
-    # Timeline approval is intentionally preserved. The operator is not changing
-    # the edit; they are replacing the video plan and every generated take.
     mark_pipeline_invalidation(
         project_dir,
         6,
@@ -254,24 +306,49 @@ def _invalidate_all_video_outputs(project_dir: Path) -> tuple[int, int]:
 
 
 def apply_video_plan_update(project_dir: Path | str) -> dict[str, Any]:
-    """Arm the one-time worker migration and force a full paid video rerender.
-
-    No LLM/provider work occurs in this HTTP-triggered path. The normal phase-6
-    queue owns that work, including retries, progress, spend authorization and
-    failure visibility.
-    """
+    """Arm the worker migration and force a full paid video rerender."""
     root = Path(project_dir)
-    lock_target = root / "logs" / "video_plan_update"
-    with advisory_path_lock(lock_target):
-        status = video_plan_update_status(root)
-        if not status.get("available"):
+    with advisory_path_lock(_state_path(root)):
+        lifecycle = _load_migration_state(root)
+        production = load_production_state(root)
+        videos = _video_records(production)
+        sandbox = find_sandbox_dir(root)
+        try:
+            scope = project_scope(root)
+        except Exception:
+            scope = ""
+        available = bool(
+            videos
+            and sandbox is not None
+            and scope != "comic"
+            and str(lifecycle.get("current_contract") or "").strip() != VIDEO_PLANNING_CONTRACT
+            and not _migration_requested(lifecycle)
+        )
+        if not available:
             return {
                 "applied": False,
                 "kind": "video_plan_update",
                 "reason": "already_updated_or_in_progress",
-                **status,
+                "available": False,
+                "inProgress": _migration_requested(lifecycle),
+                "contract": VIDEO_PLANNING_CONTRACT,
+                "currentContract": lifecycle.get("current_contract"),
+                "existingVideoCount": len(videos),
+                "storyAtomRef": STORY_ATOM_PINNED_REF,
+                "summary": "",
             }
+
         stale_videos, stale_exports = _invalidate_all_video_outputs(root)
+        now = datetime.now(timezone.utc).isoformat()
+        lifecycle.update(
+            {
+                "migration_requested": VIDEO_PLANNING_CONTRACT,
+                "requested_at": now,
+                "story_atom_ref": STORY_ATOM_PINNED_REF,
+                "force_full_regeneration": True,
+            }
+        )
+        _save_migration_state_unlocked(root, lifecycle)
 
     return {
         "applied": True,
@@ -286,6 +363,7 @@ def apply_video_plan_update(project_dir: Path | str) -> dict[str, Any]:
         "persistPaths": [
             "graph/production_state.json",
             "logs/ui_workspace_state.json",
+            "logs/video_plan_update_state.json",
             "project_manifest.json",
         ],
         "summary": (
@@ -298,37 +376,37 @@ def apply_video_plan_update(project_dir: Path | str) -> dict[str, Any]:
 def prepare_video_plan_update_for_worker(project_dir: Path | str) -> int:
     """Reset Wave 9 at the start of video_generation when migration is armed."""
     root = Path(project_dir)
-    state = load_production_state(root)
-    meta = _meta(state)
-    if str(meta.get("video_planning_migration_requested") or "") != VIDEO_PLANNING_CONTRACT:
-        return 0
-    sandbox = find_sandbox_dir(root)
-    if sandbox is None:
-        raise RuntimeError("video-plan migration is armed but Story Atom sandbox is missing")
-    changed = _reset_wave9_fields(sandbox)
-    meta["video_planning_wave9_reset_at"] = datetime.now(timezone.utc).isoformat()
-    meta["video_planning_wave9_reset_count"] = changed
-    save_production_state(root, state)
-    return changed
+    with advisory_path_lock(_state_path(root)):
+        lifecycle = _load_migration_state(root)
+        if not _migration_requested(lifecycle):
+            return 0
+        sandbox = find_sandbox_dir(root)
+        if sandbox is None:
+            raise RuntimeError("video-plan migration is armed but Story Atom sandbox is missing")
+        changed = _reset_wave9_fields(sandbox)
+        lifecycle["wave9_reset_at"] = datetime.now(timezone.utc).isoformat()
+        lifecycle["wave9_reset_count"] = changed
+        _save_migration_state_unlocked(root, lifecycle)
+        return changed
 
 
 def complete_video_plan_update_for_worker(project_dir: Path | str) -> bool:
     """Stamp the new contract only after Wave 9 packages provider-ready clips."""
     root = Path(project_dir)
-    state = load_production_state(root)
-    meta = _meta(state)
-    if str(meta.get("video_planning_migration_requested") or "") != VIDEO_PLANNING_CONTRACT:
-        return False
-    if not stage_video_complete(root):
-        return False
-    meta["video_planning_contract"] = VIDEO_PLANNING_CONTRACT
-    meta["video_planning_contract_at"] = datetime.now(timezone.utc).isoformat()
-    meta["video_planning_contract_reason"] = _MIGRATION_REASON
-    meta["video_planning_story_atom_ref"] = STORY_ATOM_PINNED_REF
-    meta.pop("video_planning_migration_requested", None)
-    meta.pop("video_planning_migration_requested_at", None)
-    save_production_state(root, state)
-    return True
+    with advisory_path_lock(_state_path(root)):
+        lifecycle = _load_migration_state(root)
+        if not _migration_requested(lifecycle):
+            return False
+        if not stage_video_complete(root):
+            return False
+        lifecycle["current_contract"] = VIDEO_PLANNING_CONTRACT
+        lifecycle["contract_at"] = datetime.now(timezone.utc).isoformat()
+        lifecycle["contract_reason"] = _MIGRATION_REASON
+        lifecycle["story_atom_ref"] = STORY_ATOM_PINNED_REF
+        lifecycle["migration_requested"] = None
+        lifecycle["completed_at"] = lifecycle["contract_at"]
+        _save_migration_state_unlocked(root, lifecycle)
+        return True
 
 
 __all__ = [
