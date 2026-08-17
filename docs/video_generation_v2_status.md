@@ -4,7 +4,9 @@ This branch contains the Morpheus handler boundary described in PR #458.
 
 ## Authority boundary
 
-Morpheus does not plan or reinterpret Story Atom Video v2. Story Atom supplies the complete semantic contract. Morpheus may only:
+Morpheus does not plan or reinterpret Story Atom Video v2. Story Atom supplies the complete high-confidence semantic contract. Morpheus never repairs Story Atom agent output and never decides what the clip *should have meant*. If required Story Atom data cannot be executed as authored, Morpheus reports a capability/contract block rather than substituting a different semantic answer.
+
+Morpheus may only:
 
 - materialize the exact Story Atom-declared media references;
 - express those references in provider transport syntax;
@@ -40,7 +42,7 @@ The only information Morpheus sends back into Story Atom Video authoring is the 
 - Silent Story Atom-authored continuations execute even when Whisper has no dialogue to repair; Whisper verifies rather than deciding whether the continuation exists.
 - Multi-frame clip aliases remain usable for UI lookup while final export de-duplicates logical clip artifacts.
 - Provider execution audit records the preset, Story Atom Motion/Acting, exact reference order, optional drops, and submitted request.
-- Explicit provider capability facts remain transport facts only. They do not authorize Morpheus to restage, repartition, rewrite, or otherwise reinterpret a Story Atom clip.
+- Explicit provider capability facts remain transport facts only. They do not authorize Morpheus to restage, repartition, rewrite, repair, or otherwise reinterpret a Story Atom clip.
 - Regressions cover dialogue isolation, Acting timing separation, voice self-containment, extension segmentation, reference roles/order/capacity, rendered-frame context, and unique logical clip export.
 
 ## Validation note
