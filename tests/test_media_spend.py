@@ -555,7 +555,14 @@ def test_clips_spend_plan_prices_authored_frames_before_wave9_packages(
 
     plan = build_spend_plan(None, "clips", project_dir=project)
 
-    assert plan.expected_items == ("clip:frame_scene_0004_0011",)
+    # `clip_ceiling:`, not `clip:`. Before wave 9 the cut does not exist, so
+    # this is a solvency ceiling for the gate rather than the clip set -- one
+    # entry per frame, which OVER-counts by the packing ratio because a clip
+    # consumes several frames. The distinct prefix stops anything downstream
+    # reading these as `clip_id`s, which is how "30 clips" for 30 frames reached
+    # the UI and sized an 823-credit hold on live `Brandon`.
+    assert plan.expected_items == ("clip_ceiling:frame_scene_0004_0011",)
+    assert not any(item.startswith("clip:") for item in plan.expected_items)
     assert plan.estimated_max_usd > 0
 
 

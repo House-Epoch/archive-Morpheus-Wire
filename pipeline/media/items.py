@@ -212,10 +212,22 @@ def expected_items(
         ]
         if prompted:
             return tuple(f"clip:{cid}" for cid in prompted)
-        # Wave 9 has not authored video leaves yet. Price one clip per
-        # authored frame so timeline approval can authorize the job that
-        # will write those packages and render them.
-        return tuple(f"clip:{unit.cid}" for unit in sa.frames() if keep(unit.cid))
+        # Wave 9 has not authored video leaves yet, so the clip set does not
+        # exist. These ids are a SOLVENCY CEILING for the timeline gate, not the
+        # cut: they let the gate authorize the job that will author the real
+        # clips. They are deliberately prefixed so nothing downstream can mistake
+        # them for `clip_id`s -- reading them as the cut is what reported "30
+        # clips" for 30 frames on live `Brandon` and sized an 823-credit hold
+        # against a job that settled at 14.
+        #
+        # A clip consumes several frames, so this OVER-counts by the packing
+        # ratio and is only ever safe as an upper bound. The execution and
+        # reporting paths refuse to invent a cut at all (see
+        # media_runtime._clip_packages_expected_but_absent and
+        # storyatom.recovery._clips); this one survives solely because the gate
+        # must price something before the thing being priced exists, and it
+        # retires with the hold itself (core/spend_guard.py).
+        return tuple(f"clip_ceiling:{unit.cid}" for unit in sa.frames() if keep(unit.cid))
 
     return ()
 
