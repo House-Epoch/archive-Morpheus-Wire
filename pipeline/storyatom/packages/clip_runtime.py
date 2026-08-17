@@ -1,8 +1,9 @@
 """Owned clip facts from Story Atom video packages.
 
-V2 is intentionally simpler than legacy compatibility: clip structure, exact
-Acting dialogue and Motion are already serialized by Story Atom, so Morpheus
-executes them without reopening the graph or mining prose for semantic facts.
+V2 is intentionally simple: Story Atom already serialized clip structure, exact
+Acting dialogue, canonical voice cards, frame-anchor roles and Motion. Morpheus
+only formats those facts for the media handler; it does not reopen the graph or
+mine prose for semantic decisions.
 """
 from __future__ import annotations
 
@@ -15,11 +16,11 @@ _VOICE_MARKERS = ("speaker voice details", "audio fx")
 
 VIDEO_V2_PROVIDER_PRESET = """[VIDEO CONDITIONING INSTRUCTION]
 Generate one continuous video clip.
-Treat OPENING_ANCHOR as the exact visual condition at the first moment of the clip.
-Treat INTERMEDIATE_ANCHOR and TERMINAL_ANCHOR images as ordered chronological visual destinations. Progress naturally toward their composition, subject state, blocking, framing, and visual relationships through continuous motion. Do not interpret later anchors as simultaneous reference images and do not restart the scene merely because another anchor is present.
+Treat the first authored reference image as the exact visual condition at the first moment of the clip.
+Treat later authored anchor images as ordered chronological visual destinations. Progress naturally toward their composition, subject state, blocking, framing, and visual relationships through continuous motion. Do not interpret later anchors as simultaneous reference images and do not restart the scene merely because another anchor is present.
 Identity and state reference images establish canonical appearance only. They are not additional chronological moments in the clip.
 Preserve character identity, wardrobe/state, props, location continuity, and authored spatial relationships.
-Follow the supplied Motion direction and Acting timeline as one coherent performance. Do not add, duplicate, paraphrase, or reassign dialogue."""
+Follow the supplied Story Atom Motion direction and Acting timeline as one coherent performance. Do not add, duplicate, paraphrase, or reassign dialogue."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,7 +52,9 @@ def is_video_v2(package: dict[str, Any]) -> bool:
     return str(package.get("schema") or "").strip() == VIDEO_V2_SCHEMA
 
 
-def _text(value: Any) -> str: return str(value or "").strip()
+def _text(value: Any) -> str:
+    return str(value or "").strip()
+
 
 def _as_list(value: Any) -> list[Any]:
     if value is None: return []
@@ -61,8 +64,10 @@ def _as_list(value: Any) -> list[Any]:
 
 
 def _int_in_window(value: Any, *, minimum: int, maximum: int, label: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int): raise RuntimeError(f"{label} must be an authored integer")
-    if not minimum <= value <= maximum: raise RuntimeError(f"{label} {value} is outside Story Atom window {minimum}..{maximum}")
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise RuntimeError(f"{label} must be an authored integer")
+    if not minimum <= value <= maximum:
+        raise RuntimeError(f"{label} {value} is outside Story Atom window {minimum}..{maximum}")
     return value
 
 
@@ -79,28 +84,37 @@ def _v2_records(package: dict[str, Any], segment: str) -> list[dict[str, Any]]:
 def _timeline_entries(package: dict[str, Any]) -> list[dict[str, Any]]:
     entries = [dict(row) for row in _as_list(package.get("timeline")) if isinstance(row, dict)]
     extension = package.get("extension")
-    if isinstance(extension, dict): entries.extend(dict(row) for row in _as_list(extension.get("timeline")) if isinstance(row, dict))
+    if isinstance(extension, dict):
+        entries.extend(dict(row) for row in _as_list(extension.get("timeline")) if isinstance(row, dict))
     return entries
 
 
 def _dialogue_records(package: dict[str, Any]) -> list[dict[str, Any]]:
-    if is_video_v2(package): return [*_v2_records(package, "primary"), *_v2_records(package, "extension")]
+    if is_video_v2(package):
+        return [*_v2_records(package, "primary"), *_v2_records(package, "extension")]
     records: list[dict[str, Any]] = []; seen: set[str] = set()
     def add(speaker: str, spoken: str, dialogue_id: str = "") -> None:
         spoken_text = _text(spoken)
         if not spoken_text: return
         key = f"{_text(speaker).casefold()}|{spoken_text.casefold()}"
         if key in seen: return
-        seen.add(key); records.append({"dialogue_id": _text(dialogue_id), "speaker_id": _text(speaker), "text": spoken_text})
+        seen.add(key)
+        records.append({"dialogue_id": _text(dialogue_id), "speaker_id": _text(speaker), "text": spoken_text})
     for entry in _timeline_entries(package):
-        if _text(entry.get("kind")).lower() == "dialogue": add(_text(entry.get("speaker")), _text(entry.get("text")), _text(entry.get("dialogue_id")))
+        if _text(entry.get("kind")).lower() == "dialogue":
+            add(_text(entry.get("speaker")), _text(entry.get("text")), _text(entry.get("dialogue_id")))
     for entry in _as_list(package.get("dialogue")):
-        if isinstance(entry, dict): add(_text(entry.get("speaker")), _text(entry.get("text") or entry.get("line")), _text(entry.get("id") or entry.get("dialogue_id")))
+        if isinstance(entry, dict):
+            add(_text(entry.get("speaker")), _text(entry.get("text") or entry.get("line")), _text(entry.get("id") or entry.get("dialogue_id")))
     return records
 
 
-def _record_id(row: dict[str, Any]) -> str: return _text(row.get("dialogue_id") or row.get("id"))
-def _record_speaker(row: dict[str, Any]) -> str: return _text(row.get("speaker_id") or row.get("speaker"))
+def _record_id(row: dict[str, Any]) -> str:
+    return _text(row.get("dialogue_id") or row.get("id"))
+
+
+def _record_speaker(row: dict[str, Any]) -> str:
+    return _text(row.get("speaker_id") or row.get("speaker"))
 
 
 def _format_records(records: list[dict[str, Any]], *, timed: bool) -> str:
@@ -132,11 +146,8 @@ def extension_dialogue_from_package(package: dict[str, Any]) -> str:
 
 
 def _voice_cards(package: dict[str, Any]) -> list[dict[str, str]]:
-    source = package.get("voices")
-    if is_video_v2(package):
-        source = package.get("voices") or []
     cards: list[dict[str, str]] = []; seen: set[str] = set()
-    for row in _as_list(source):
+    for row in _as_list(package.get("voices")):
         if not isinstance(row, dict): continue
         cast_id = _text(row.get("cast_id") or row.get("speaker"))
         if not cast_id or cast_id in seen: continue
@@ -161,16 +172,36 @@ def speaker_voice_block(package: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def v2_reference_order_block(package: dict[str, Any]) -> str:
+    """Spell Story Atom's anchor roles into the anonymous provider image slots."""
+    if not is_video_v2(package): return ""
+    frames = [row for row in _as_list(package.get("frames")) if isinstance(row, dict)]
+    if not frames: return ""
+    lines = ["[REFERENCE IMAGE ORDER — STORY ATOM AUTHORITY]"]
+    for index, row in enumerate(frames, start=1):
+        frame_id = _text(row.get("frame_id")); role = _text(row.get("role")) or "anchor"
+        lines.append(f"Reference image {index} = {role.upper()} `{frame_id}`.")
+    lines.append(
+        "Any provider reference images after these authored anchors are identity/state/prop/location conditioning only; they are not additional chronological moments."
+    )
+    return "\n".join(lines)
+
+
 def _v2_motion_prompt(package: dict[str, Any]) -> str:
     motion = package.get("motion") if isinstance(package.get("motion"), dict) else {}
     direction = _text(motion.get("direction"))
-    return f"{VIDEO_V2_PROVIDER_PRESET}\n\n[MOTION / VISIBLE PERFORMANCE]\n{direction}".strip() + "\n"
+    parts = [VIDEO_V2_PROVIDER_PRESET, v2_reference_order_block(package), "[MOTION / VISIBLE PERFORMANCE]", direction]
+    voices = speaker_voice_block(package)
+    if voices: parts.extend(["[SPEAKER VOICE DETAILS — STORY ATOM]", voices])
+    return "\n\n".join(part for part in parts if part).strip() + "\n"
 
 
 def _v2_extension_prompt(package: dict[str, Any]) -> str:
     extension = package.get("extension") if isinstance(package.get("extension"), dict) else {}
     direction = _text(extension.get("motion_direction")); dialogue = extension_dialogue_from_package(package)
     parts = [VIDEO_V2_PROVIDER_PRESET, "[CONTINUATION MOTION / VISIBLE PERFORMANCE]", direction]
+    voices = speaker_voice_block(package)
+    if voices: parts.extend(["[SPEAKER VOICE DETAILS — STORY ATOM]", voices])
     if dialogue: parts.extend(["[DIALOGUE / SPOKEN PERFORMANCE — EXTENSION ONLY]", dialogue])
     return "\n\n".join(part for part in parts if part).strip()
 
@@ -182,7 +213,8 @@ def _looks_like_dialogue_line(line: str, *, speakers: set[str] | None = None) ->
     compact = name.replace("_", "").replace(" ", "")
     if compact.isupper(): return False
     if name.startswith("cast_"): return True
-    known = {item.casefold() for item in (speakers or set()) if item}; return bool(known and name.casefold() in known)
+    known = {item.casefold() for item in (speakers or set()) if item}
+    return bool(known and name.casefold() in known)
 
 
 def _filter_authored_voice(block: str, speakers: set[str]) -> str:
@@ -240,19 +272,35 @@ def clip_runtime_spec(package: dict[str, Any]) -> ClipRuntimeSpec:
     clip_id = _text(package.get("clip_id") or package.get("package_id"))
     if not clip_id: raise RuntimeError("clip package is missing clip_id")
     frames = tuple(dict.fromkeys(_text(item) for item in (package.get("frames_consumed") or package.get("frame_ids") or []) if _text(item)))
+    if is_video_v2(package):
+        authored_frames = tuple(
+            _text(row.get("frame_id")) for row in _as_list(package.get("frames"))
+            if isinstance(row, dict) and _text(row.get("frame_id"))
+        )
+        if authored_frames and frames != authored_frames:
+            raise RuntimeError("v2 frames_consumed does not exactly match Story Atom frames[] order")
     duration_s = _int_in_window(package.get("duration_s"), minimum=2, maximum=10, label="clip duration_s")
     extension = package.get("extension") if isinstance(package.get("extension"), dict) else {}
     extension_required = bool(extension.get("required")); extension_duration_s = 0
     if extension_required:
-        extension_duration_s = _int_in_window(extension.get("budget_s") if is_video_v2(package) else extension.get("duration_s"), minimum=2, maximum=15, label="clip extension duration_s")
+        extension_duration_s = _int_in_window(
+            extension.get("budget_s") if is_video_v2(package) else extension.get("duration_s"),
+            minimum=2, maximum=15, label="clip extension duration_s",
+        )
     extension_prompt = _v2_extension_prompt(package) if is_video_v2(package) and extension_required else _text(package.get("extension_prompt") or package.get("authored_extension_prompt"))
     records = _dialogue_records(package); speakers = tuple(dict.fromkeys(_record_speaker(row) for row in records if _record_speaker(row)))
+    voices = tuple(_voice_cards(package))
+    if is_video_v2(package) and speakers:
+        voice_speakers = {card.get("cast_id") for card in voices if card.get("cast_id")}
+        missing = [speaker for speaker in speakers if speaker.startswith("cast_") and speaker not in voice_speakers]
+        if missing:
+            raise RuntimeError("v2 package is missing Story Atom voice card(s) for: " + ", ".join(missing))
     primary_dialogue = primary_dialogue_from_package(package); extension_dialogue = extension_dialogue_from_package(package)
     return ClipRuntimeSpec(
         clip_id=clip_id, frame_ids=frames, duration_s=duration_s,
         owned_dialogue=owned_dialogue_from_package(package), extension_required=extension_required,
         extension_duration_s=extension_duration_s, extension_prompt=extension_prompt,
-        speakers=speakers, voices=tuple(_voice_cards(package)), dialogue_ids=_owned_dialogue_ids(package),
+        speakers=speakers, voices=voices, dialogue_ids=_owned_dialogue_ids(package),
         primary_dialogue=primary_dialogue, extension_dialogue=extension_dialogue,
         schema=_text(package.get("schema")),
     )
@@ -279,5 +327,5 @@ __all__ = [
     "ClipRuntimeSpec", "VIDEO_V2_PROVIDER_PRESET", "VIDEO_V2_SCHEMA", "clip_owned_prompt",
     "clip_runtime_spec", "extension_dialogue_from_package", "is_video_v2",
     "overlay_clip_plan_row", "owned_dialogue_from_package", "primary_dialogue_from_package",
-    "speaker_voice_block",
+    "speaker_voice_block", "v2_reference_order_block",
 ]
