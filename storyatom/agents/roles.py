@@ -1,6 +1,6 @@
 """Agent prompt assembly facade with the layered Video-v2 patch contract.
 
-The generic v1.5 prompt assembler lives in :mod:`storyatom.agents.roles_generic`.
+The generic v1.5 prompt assembler lives in :mod:`storyatom.agents._roles_base`.
 Layered Video agents are the one patch family whose target is a canonical
 ``video_`` opener rather than a picture node, so this facade installs that
 explicit structural mandate before exposing the established public prompt API.
@@ -11,7 +11,7 @@ those values as structurally valid or reports/refuses them.
 """
 from __future__ import annotations
 
-from . import roles_generic as _core
+from . import _roles_base as _core
 
 # The historical generic module contains one obsolete name in __all__ that was
 # never actually defined. Re-export only real bindings instead of making a
