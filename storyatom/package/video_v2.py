@@ -23,6 +23,7 @@ PRIMARY_MIN_S = 2
 PRIMARY_MAX_S = 10
 EXTENSION_MIN_S = 2
 EXTENSION_MAX_S = 15
+_ANCHOR_ROLES = frozenset({"opening_anchor", "intermediate_anchor", "terminal_anchor"})
 
 __all__ = [
     "VIDEO_SCHEMA", "CLIP_PLAN_FIELD", "ACTING_PLAN_FIELD", "MOTION_PLAN_FIELD",
@@ -184,12 +185,12 @@ def _clip_frames(row: dict[str, Any]) -> list[dict[str, Any]]:
     return [dict(item) for item in frames if isinstance(item, dict)] if isinstance(frames, list) else []
 
 
-def _motion_rows(motion_plan: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    return {
-        str(row.get("clip_id") or ""): row
+def _motion_rows(motion_plan: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        dict(row)
         for row in _as_list(motion_plan.get("clips"))
-        if isinstance(row, dict) and row.get("clip_id")
-    }
+        if isinstance(row, dict)
+    ]
 
 
 def _acting_rows(acting_plan: dict[str, Any]) -> list[dict[str, Any]]:
@@ -205,7 +206,9 @@ def _reference_rows(clip_frames: list[dict[str, Any]], entities: list[dict[str, 
             "reference_id": str(frame.get("frame_id") or ""),
             "role": role,
             "frame_id": str(frame.get("frame_id") or ""),
-            "required": role in {"opening_anchor", "terminal_anchor"},
+            # Every authored chronological anchor is required. The priority is
+            # provider packing order, not permission to discard an intermediate.
+            "required": True,
             "priority": 100 if role == "opening_anchor" else 95 if role == "terminal_anchor" else 60,
         })
     for entity in entities:
@@ -260,6 +263,7 @@ def compile_container_v2(
 
     expected_frames = [frame.cid for frame in frames]
     frame_by_id = {frame.cid: frame for frame in frames}
+    frame_position = {frame_id: index for index, frame_id in enumerate(expected_frames)}
     clips = [dict(row) for row in _as_list(clip_plan.get("clips")) if isinstance(row, dict)]
     declared_count = _int(clip_plan.get("clip_count"))
     if declared_count is not None and declared_count != len(clips):
@@ -268,13 +272,28 @@ def compile_container_v2(
     all_owned: list[str] = []
     clip_ids: list[str] = []
     sequences: list[int] = []
+    rows_by_sequence: list[tuple[int, list[str]]] = []
     for row in clips:
-        clip_id = str(row.get("clip_id") or "")
+        clip_id = str(row.get("clip_id") or "").strip()
         clip_ids.append(clip_id)
+        if not clip_id:
+            out.gaps.append(Gap("video_v2_clip_id_missing", container_id, "every Planner clip must carry clip_id"))
         seq = _int(row.get("sequence"))
-        if seq is not None:
+        if seq is None or seq <= 0:
+            out.gaps.append(Gap("video_v2_sequence_missing", clip_id or container_id, "every Planner clip must carry a positive sequence"))
+        else:
             sequences.append(seq)
-        all_owned.extend(str(item.get("frame_id") or "") for item in _clip_frames(row) if item.get("frame_id"))
+        frame_ids = [str(item.get("frame_id") or "") for item in _clip_frames(row) if item.get("frame_id")]
+        all_owned.extend(frame_ids)
+        if seq is not None:
+            rows_by_sequence.append((seq, frame_ids))
+        positions = [frame_position.get(frame_id) for frame_id in frame_ids]
+        if frame_ids and all(position is not None for position in positions):
+            numeric = [int(position) for position in positions if position is not None]
+            if numeric != sorted(numeric):
+                out.gaps.append(Gap("video_v2_frame_order", clip_id or container_id, "clip frames are not in canonical delivery order"))
+            if numeric and numeric != list(range(numeric[0], numeric[0] + len(numeric))):
+                out.gaps.append(Gap("video_v2_frame_noncontiguous", clip_id or container_id, "one logical clip must own consecutive canonical frames"))
     counts = Counter(all_owned)
     for frame_id in expected_frames:
         if counts[frame_id] == 0:
@@ -288,10 +307,24 @@ def compile_container_v2(
         out.gaps.append(Gap("video_v2_clip_id_duplicate", container_id, "clip_id values must be unique"))
     if len(set(sequences)) != len(sequences):
         out.gaps.append(Gap("video_v2_sequence_duplicate", container_id, "clip sequence values must be unique"))
+    if rows_by_sequence:
+        flattened = [frame_id for _seq, frame_ids in sorted(rows_by_sequence) for frame_id in frame_ids]
+        if flattened != expected_frames:
+            out.gaps.append(Gap("video_v2_clip_partition_order", container_id, "Planner clip sequence does not reproduce the canonical frame order exactly"))
 
+    valid_clip_ids = {clip_id for clip_id in clip_ids if clip_id}
     canonical_dialogue = _container_dialogue_ids(store, container_id, frames)
     acting = _acting_rows(acting_plan)
     acting_counts = Counter(str(row.get("dialogue_id") or "") for row in acting if row.get("dialogue_id"))
+    for assignment in acting:
+        assigned_clip = str(assignment.get("clip_id") or "").strip()
+        cid = str(assignment.get("dialogue_id") or "").strip()
+        if assigned_clip not in valid_clip_ids:
+            out.gaps.append(Gap(
+                "video_v2_dialogue_clip_unknown",
+                container_id,
+                f"{cid or '(dialogue without id)'} is assigned to {assigned_clip or '(no clip)'}, which Clip Planner did not emit",
+            ))
     for cid in canonical_dialogue:
         if acting_counts[cid] == 0:
             out.gaps.append(Gap("video_v2_dialogue_unowned", container_id, f"{cid} is not assigned to any provider invocation"))
@@ -301,11 +334,26 @@ def compile_container_v2(
         if cid not in canonical_dialogue:
             out.gaps.append(Gap("video_v2_dialogue_outside_container", container_id, f"{cid} is assigned but not represented by this container"))
 
-    motion_by_clip = _motion_rows(motion_plan)
-    last_sequence = sequence_start
-    container_wide_gap_kinds = {
-        gap.kind for gap in out.gaps if gap.where == container_id
+    motion_rows = _motion_rows(motion_plan)
+    motion_counts = Counter(str(row.get("clip_id") or "").strip() for row in motion_rows)
+    for motion_clip, count in motion_counts.items():
+        if not motion_clip or motion_clip not in valid_clip_ids:
+            out.gaps.append(Gap(
+                "video_v2_motion_clip_unknown",
+                container_id,
+                f"Motion row targets {motion_clip or '(no clip)'}, which Clip Planner did not emit",
+            ))
+        if motion_clip and count > 1:
+            out.gaps.append(Gap("video_v2_motion_clip_duplicate", container_id, f"Motion authored {count} rows for {motion_clip}"))
+    motion_by_clip = {
+        str(row.get("clip_id") or "").strip(): row
+        for row in motion_rows
+        if str(row.get("clip_id") or "").strip()
     }
+
+    last_sequence = sequence_start
+    container_gaps = [gap for gap in out.gaps if gap.where == container_id]
+    container_wide_gap_kinds = {gap.kind for gap in container_gaps}
     for index, row in enumerate(clips, start=1):
         clip_id = str(row.get("clip_id") or f"clip_{container_id}_{index:04d}")
         sequence = _int(row.get("sequence")) or index
@@ -316,10 +364,15 @@ def compile_container_v2(
         if not frame_ids:
             local_gaps.append(Gap("video_v2_clip_empty", clip_id, "clip owns no frames"))
         roles = [str(item.get("role") or "") for item in frame_rows]
+        invalid_roles = [role for role in roles if role not in _ANCHOR_ROLES]
+        if invalid_roles:
+            local_gaps.append(Gap("video_v2_anchor_role", clip_id, f"unknown anchor role(s): {', '.join(invalid_roles)}"))
         if roles and roles[0] != "opening_anchor":
             local_gaps.append(Gap("video_v2_opening_anchor", clip_id, "first frame must be opening_anchor"))
         if len(frame_rows) > 1 and roles[-1] != "terminal_anchor":
             local_gaps.append(Gap("video_v2_terminal_anchor", clip_id, "multi-anchor clip must end on terminal_anchor"))
+        if len(frame_rows) > 2 and any(role != "intermediate_anchor" for role in roles[1:-1]):
+            local_gaps.append(Gap("video_v2_intermediate_anchor", clip_id, "interior clip frames must be intermediate_anchor"))
         primary_s = _int(row.get("primary_duration_s"))
         extension_s = _int(row.get("extension_budget_s")) or 0
         if primary_s is None or not PRIMARY_MIN_S <= primary_s <= PRIMARY_MAX_S:
@@ -343,7 +396,7 @@ def compile_container_v2(
             if canonical_speaker and planned_speaker != canonical_speaker:
                 local_gaps.append(Gap("video_v2_dialogue_speaker", clip_id, f"{cid} canonical speaker {canonical_speaker} != planned {planned_speaker}"))
             start_s = _float(assignment.get("start_s")); end_s = _float(assignment.get("end_s"))
-            budget = primary_s or 0 if segment == "primary" else extension_s
+            budget = (primary_s or 0) if segment == "primary" else extension_s
             if start_s is None or end_s is None or start_s < 0 or end_s <= start_s or end_s > budget:
                 local_gaps.append(Gap("video_v2_dialogue_timing", clip_id, f"{cid} timing must fit its {segment} budget"))
             owned_acting.append({
@@ -363,15 +416,23 @@ def compile_container_v2(
         primary_motion = motion_row.get("primary") if isinstance(motion_row.get("primary"), dict) else {}
         extension_motion = motion_row.get("extension") if isinstance(motion_row.get("extension"), dict) else {}
         direction = str(primary_motion.get("direction") or "").strip()
+        extension_direction = str(extension_motion.get("direction") or "").strip()
         if not direction:
             local_gaps.append(Gap("video_v2_motion_direction", clip_id, "primary motion direction is missing"))
-        # Exact words must enter only through Acting/canonical resolution. Reject a
-        # motion answer that reintroduced any non-trivial canonical line verbatim.
+        # Exact words must enter only through Acting/canonical resolution. Reject
+        # either Motion invocation if it reintroduces a non-trivial canonical line.
         for assignment in owned_acting:
             text = str(assignment.get("text") or "").strip()
-            if len(text) >= 4 and text.casefold() in direction.casefold():
-                local_gaps.append(Gap("video_v2_motion_quotes_dialogue", clip_id, f"motion direction independently repeats {assignment['dialogue_id']}"))
-        if extension_s and not str(extension_motion.get("direction") or "").strip():
+            if len(text) < 4:
+                continue
+            target = direction if assignment.get("segment") == "primary" else extension_direction
+            if text.casefold() in target.casefold():
+                local_gaps.append(Gap(
+                    "video_v2_motion_quotes_dialogue",
+                    clip_id,
+                    f"{assignment.get('segment')} motion independently repeats {assignment['dialogue_id']}",
+                ))
+        if extension_s and not extension_direction:
             local_gaps.append(Gap("video_v2_extension_motion", clip_id, "logical extension has no motion direction"))
 
         entities, entity_gaps = _entities(store, frame_ids, frame_by_id)
@@ -380,6 +441,7 @@ def compile_container_v2(
         primary_dialogue = [item for item in owned_acting if item["segment"] == "primary"]
         extension_dialogue = [item for item in owned_acting if item["segment"] == "extension"]
         provider_ready = not local_gaps and not container_wide_gap_kinds and bool(acting_plan) and bool(motion_plan)
+        blocking = [*container_gaps, *local_gaps]
         package = {
             "schema": VIDEO_SCHEMA,
             "package_kind": "clip",
@@ -403,7 +465,7 @@ def compile_container_v2(
                 "required": bool(extension_s),
                 "budget_s": extension_s,
                 "dialogue": extension_dialogue,
-                "motion_direction": str(extension_motion.get("direction") or ""),
+                "motion_direction": extension_direction,
                 "timeline": list(_as_list(extension_motion.get("timeline"))),
             },
             "references": references,
@@ -411,7 +473,7 @@ def compile_container_v2(
             "provider_ready": provider_ready,
             "blocking_findings": [
                 {"kind": gap.kind, "where": gap.where, "detail": gap.detail}
-                for gap in local_gaps
+                for gap in blocking
             ],
         }
         out.packages.append(package)
