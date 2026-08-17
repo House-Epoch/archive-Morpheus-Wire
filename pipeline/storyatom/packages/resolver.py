@@ -47,8 +47,7 @@ def _file_digest(path: Path) -> str:
 def _artifact_pointer(project_dir: Path, state: dict[str, Any], cid: str, *, field: str = "image_artifact_id") -> dict[str, str]:
     row = get_artifact(state, cid)
     rel = str(row.get(field) or row.get("image_artifact_id") or row.get("video_artifact_id") or "").strip()
-    if not rel:
-        rel = str(row.get("storage_object_path") or "").strip()
+    if not rel: rel = str(row.get("storage_object_path") or "").strip()
     abs_path = (project_dir / rel) if rel and not Path(rel).is_absolute() else Path(rel) if rel else None
     digest = _file_digest(abs_path) if abs_path is not None else ""
     exists = bool(abs_path is not None and abs_path.is_file())
@@ -65,31 +64,30 @@ def _v2_requirements(package: dict[str, Any]) -> list[BindingRequirement]:
     for required, source in ((True, refs.get("required")), (False, refs.get("optional"))):
         for row in source or []:
             if not isinstance(row, dict): continue
-            role = str(row.get("role") or "").strip()
-            keys = {"reference_role": role}
+            role = str(row.get("role") or "").strip(); keys = {"reference_role": role}
+            declared_required = required or bool(row.get("required"))
             if role in {"opening_anchor", "intermediate_anchor", "terminal_anchor"}:
                 keys["frame_id"] = str(row.get("frame_id") or row.get("reference_id") or "")
-                reqs.append(BindingRequirement("frame", keys, required=required or bool(row.get("required"))))
+                reqs.append(BindingRequirement("frame", keys, required=declared_required))
             elif role in {"cast_state", "cast_identity"}:
                 keys.update({
                     "cast_id": str(row.get("entity_id") or row.get("cast_id") or ""),
                     "age_id": str(row.get("age_id") or ""),
                     "state_id": str(row.get("state_id") or row.get("reference_id") or "") if role == "cast_state" else "",
                 })
-                reqs.append(BindingRequirement("cast", keys, required=required or bool(row.get("required"))))
+                reqs.append(BindingRequirement("cast", keys, required=declared_required))
             elif role == "prop_reference":
                 keys.update({"prop_id": str(row.get("entity_id") or row.get("reference_id") or ""), "mode_id": str(row.get("mode_id") or "")})
-                reqs.append(BindingRequirement("prop", keys, required=required or bool(row.get("required"))))
+                reqs.append(BindingRequirement("prop", keys, required=declared_required))
             elif role == "location_reference":
                 keys["cid"] = str(row.get("entity_id") or row.get("reference_id") or "")
-                reqs.append(BindingRequirement("place", keys, required=required or bool(row.get("required"))))
+                reqs.append(BindingRequirement("place", keys, required=declared_required))
     return reqs
 
 
 def binding_requirements(package: dict[str, Any]) -> list[BindingRequirement]:
     kind = str(package.get("package_kind") or "")
-    if kind == "clip" and str(package.get("schema") or "") == VIDEO_V2_SCHEMA:
-        return _v2_requirements(package)
+    if kind == "clip" and str(package.get("schema") or "") == VIDEO_V2_SCHEMA: return _v2_requirements(package)
     reqs: list[BindingRequirement] = []
     if kind == "cast_base":
         if str(package.get("source_mode") or "") == "supplied":
@@ -102,13 +100,11 @@ def binding_requirements(package: dict[str, Any]) -> list[BindingRequirement]:
     for row in bindings.get("cast") or []:
         if isinstance(row, dict) and row.get("cast_id"):
             reqs.append(BindingRequirement("cast", {"cast_id": str(row.get("cast_id") or ""), "age_id": str(row.get("age_id") or ""), "state_id": str(row.get("state_id") or "")}, True))
-    for cid in bindings.get("presence") or []:
-        reqs.append(BindingRequirement("presence", {"cid": str(cid)}, False))
+    for cid in bindings.get("presence") or []: reqs.append(BindingRequirement("presence", {"cid": str(cid)}, False))
     for row in bindings.get("props") or []:
         if isinstance(row, dict) and row.get("prop_id"):
             reqs.append(BindingRequirement("prop", {"prop_id": str(row.get("prop_id") or ""), "mode_id": str(row.get("mode_id") or "")}, True))
-    for cid in bindings.get("places") or []:
-        reqs.append(BindingRequirement("place", {"cid": str(cid)}, True))
+    for cid in bindings.get("places") or []: reqs.append(BindingRequirement("place", {"cid": str(cid)}, True))
     if kind == "clip":
         reqs = [BindingRequirement(req.role, req.keys, False) for req in reqs]
         for frame_id in package.get("frames_consumed") or []:
@@ -143,6 +139,7 @@ def resolve_bindings(project_dir: Path | str, package: dict[str, Any], *, state:
             found = _artifact_pointer(root, production, req.keys.get("frame_id") or ""); pointer = {"role": "frame", **req.keys, **found}
         else:
             pointer = {"role": req.role, **req.keys, "exists": False, "path": ""}
+        pointer["binding_required"] = bool(req.required)
         ok = bool(pointer.get("exists") and pointer.get("path"))
         if ok: resolved.items.append(pointer)
         elif req.required:
