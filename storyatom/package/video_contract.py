@@ -6,6 +6,7 @@ problem and blocks the next paid call rather than being rewritten into shape.
 """
 from __future__ import annotations
 
+import math
 from collections import Counter
 from typing import Any
 
@@ -36,7 +37,14 @@ def _text(value: Any) -> str:
 
 
 def _number(value: Any) -> float | int | None:
-    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    if isinstance(value, int) and not isinstance(value, bool):
+        # Extremely large JSON integers are valid Python ints but cannot be
+        # represented by provider/runtime clocks. Reject them as malformed
+        # authored timing rather than letting a later float conversion overflow.
+        return value if value.bit_length() <= 1024 else None
+    if isinstance(value, float) and math.isfinite(value):
+        return value
+    return None
 
 
 def _delivery_order(node: Any) -> tuple[bool, int, str]:
@@ -270,7 +278,7 @@ def _acting_plan_problems(
 
     canonical = _canonical_dialogue(view, subject, frames)
     counts: Counter[str] = Counter()
-    spans: dict[tuple[str, str], list[tuple[float, float, str, set[str]]]] = {}
+    spans: dict[tuple[str, str], list[tuple[float | int, float | int, str, set[str]]]] = {}
     for index, row in enumerate(rows):
         if not isinstance(row, dict):
             problems.append(f"video_acting_plan_v2.dialogue_ownership[{index}] is not an object")
@@ -297,13 +305,16 @@ def _acting_plan_problems(
         start = _number(row.get("start_s"))
         end = _number(row.get("end_s"))
         if start is None or end is None:
-            problems.append(f"{dialogue_id or f'acting row {index}'} timestamps must be authored JSON numbers")
+            problems.append(f"{dialogue_id or f'acting row {index}'} timestamps must be finite authored JSON numbers")
             continue
+        timing_valid = True
         if start < 0 or end <= start:
             problems.append(f"{dialogue_id or f'acting row {index}'} has non-positive timing span")
+            timing_valid = False
         budget = budgets.get(clip_id, {}).get(segment)
         if not isinstance(budget, int) or isinstance(budget, bool) or end > budget:
             problems.append(f"{dialogue_id or f'acting row {index}'} timing does not fit {segment} budget for {clip_id or '(no clip)'}")
+            timing_valid = False
 
         overlap_value = row.get("overlap_with")
         overlap_ids: set[str] = set()
@@ -312,14 +323,14 @@ def _acting_plan_problems(
                 problems.append(f"{dialogue_id or f'acting row {index}'} overlap_with must be an authored list of dialogue IDs")
             else:
                 overlap_ids = {value.strip() for value in overlap_value if value.strip()}
-        if clip_id and segment in {"primary", "extension"}:
-            spans.setdefault((clip_id, segment), []).append((float(start), float(end), dialogue_id, overlap_ids))
+        if timing_valid and clip_id and segment in {"primary", "extension"}:
+            spans.setdefault((clip_id, segment), []).append((start, end, dialogue_id, overlap_ids))
 
     for (clip_id, segment), clip_spans in spans.items():
         ordered = sorted(clip_spans, key=lambda item: (item[0], item[1], item[2]))
         for index, current in enumerate(ordered):
-            start, end, dialogue_id, overlaps = current
-            for other_start, other_end, other_id, other_overlaps in ordered[index + 1:]:
+            _start, end, dialogue_id, overlaps = current
+            for other_start, _other_end, other_id, other_overlaps in ordered[index + 1:]:
                 if other_start >= end:
                     break
                 if not dialogue_id or not other_id:
