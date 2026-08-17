@@ -1,14 +1,15 @@
 """Whisper verification and authored continuation transport for rendered clips.
 
 Story Atom Video v2 makes continuation a semantic part of the logical clip. An
-authored extension is therefore an obligation even when it contains no speech or
-when the primary request already spoke every line. Morpheus first executes those
-authored continuation segments exactly once, stitches them into the canonical
-clip, and only then uses Whisper to verify spoken coverage.
+authored v2 extension is therefore an obligation even when it contains no speech
+or when the primary request already spoke every line. Morpheus first executes
+those required continuation segments exactly once, stitches them into the
+canonical clip, and only then uses Whisper to verify spoken coverage.
 
-Legacy clips that have no authored continuation retain the historical
-transcript-driven repair loop: Whisper may request additional tail extensions
-only when canonical dialogue is still missing.
+Legacy clip extension prompts retain their historical meaning: they are motion
+preprompts available to the transcript-driven repair loop and run only when
+Whisper says canonical dialogue is still missing. The caller marks v2 semantic
+continuations explicitly with ``authored_extensions_required=True``.
 """
 
 from __future__ import annotations
@@ -191,20 +192,18 @@ def _run_authored_extensions(
     log: Callable[..., None],
     dry_run: bool,
 ) -> tuple[int, str]:
-    """Execute every authored continuation segment, regardless of dialogue state.
-
-    Each output already contains the prior source plus its new continuation. The
-    next segment extends that merged result, so a logical 14s continuation may
-    transport as 10s + 4s without replaying the first 10s. On success the final
-    merged artifact replaces ``clip_path`` before Whisper verification.
-    """
+    """Execute every required v2 continuation segment regardless of speech state."""
     authored = [str(prompt or "").strip() for prompt in prompts if str(prompt or "").strip()]
     if not authored:
         return 0, ""
     current = clip_path
     segments = 0
     for index, prompt in enumerate(authored):
-        duration_value: Any = durations[index] if index < len(durations) else whisper_check.VIDEO_EXTENSION_SEGMENT_SECONDS
+        duration_value: Any = (
+            durations[index]
+            if index < len(durations)
+            else whisper_check.VIDEO_EXTENSION_SEGMENT_SECONDS
+        )
         duration = _authored_extension_duration(duration_value)
         out_path = clip_path.with_name(
             f"{clip_path.stem}_authored_ext{index + 1:02d}{clip_path.suffix}"
@@ -218,18 +217,25 @@ def _run_authored_extensions(
                 out_path,
                 dry_run,
             )
-        except Exception as exc:  # noqa: BLE001 - caller reports without destroying primary
-            return segments, f"authored continuation {index + 1} errored: {type(exc).__name__}: {exc}"
+        except Exception as exc:  # noqa: BLE001
+            return (
+                segments,
+                f"authored continuation {index + 1} errored: {type(exc).__name__}: {exc}",
+            )
         if result is not None and result.returncode != 0:
             detail = str(getattr(result, "stderr", "") or "").strip()[:300]
-            return segments, f"authored continuation {index + 1} failed: {detail or f'exit {result.returncode}'}"
+            return (
+                segments,
+                f"authored continuation {index + 1} failed: "
+                f"{detail or f'exit {result.returncode}'}",
+            )
         if not dry_run and (not out_path.is_file() or out_path.stat().st_size <= 0):
             return segments, f"authored continuation {index + 1} produced no merged clip"
         current = out_path
         segments += 1
 
     if segments and not dry_run:
-        # Canonical clip must contain the authored continuation even if later
+        # Canonical clip must contain the semantic continuation even when later
         # Whisper verification reports incomplete dialogue.
         shutil.copy2(current, clip_path)
     log(f"  {frame_id}: applied {segments} authored continuation segment(s)")
@@ -246,10 +252,14 @@ def _verify_completed_dialogue(
     log: Callable[..., None],
     dry_run: bool,
 ) -> ClipDialogueOutcome:
-    """Verify the finished logical clip without authoring any further motion."""
+    """Verify a completed v2 logical clip without authoring further motion."""
     expected = whisper_check.clean_dialogue_for_tracking(dialogue_text)
     if not expected:
-        return ClipDialogueOutcome("extended" if segments else "skipped:no_dialogue", clip_path, segments=segments)
+        return ClipDialogueOutcome(
+            "extended" if segments else "skipped:no_dialogue",
+            clip_path,
+            segments=segments,
+        )
     if not context.dialogue_transcription_can_track(dry_run=dry_run):
         log(f"  {frame_id}: dialogue check skipped — transcription unavailable")
         return ClipDialogueOutcome(
@@ -262,12 +272,19 @@ def _verify_completed_dialogue(
         transcript = context.transcribe_video_audio(frame_id, clip_path, dry_run=dry_run)
     except Exception as exc:  # noqa: BLE001
         return ClipDialogueOutcome(
-            "unverified", clip_path, segments=segments,
-            detail=f"transcription errored after authored continuation: {type(exc).__name__}: {exc}",
+            "unverified",
+            clip_path,
+            segments=segments,
+            detail=(
+                "transcription errored after authored continuation: "
+                f"{type(exc).__name__}: {exc}"
+            ),
         )
     if transcript is None:
         return ClipDialogueOutcome(
-            "unverified", clip_path, segments=segments,
+            "unverified",
+            clip_path,
+            segments=segments,
             detail="transcription failed after authored continuation",
         )
     try:
@@ -278,17 +295,30 @@ def _verify_completed_dialogue(
         )
     except Exception as exc:  # noqa: BLE001
         return ClipDialogueOutcome(
-            "unverified", clip_path, segments=segments,
+            "unverified",
+            clip_path,
+            segments=segments,
             detail=f"dialogue comparison errored: {type(exc).__name__}: {exc}",
         )
     if bool(completion.get("is_green")):
-        log(f"  {frame_id}: authored continuation complete; dialogue verification green")
-        return ClipDialogueOutcome("extended" if segments else "complete", clip_path, segments=segments)
+        log(
+            f"  {frame_id}: authored continuation complete; dialogue verification green"
+        )
+        return ClipDialogueOutcome(
+            "extended" if segments else "complete",
+            clip_path,
+            segments=segments,
+        )
     status = str(completion.get("status") or "needs_extension")
     remaining = str(completion.get("remaining_dialogue") or "").strip()
     detail = status + (f": remaining={remaining}" if remaining else "")
-    log(f"  {frame_id}: authored continuation rendered but dialogue remains incomplete ({status})")
-    return ClipDialogueOutcome("incomplete", clip_path, segments=segments, detail=detail)
+    log(
+        f"  {frame_id}: authored continuation rendered but dialogue remains "
+        f"incomplete ({status})"
+    )
+    return ClipDialogueOutcome(
+        "incomplete", clip_path, segments=segments, detail=detail
+    )
 
 
 def complete_clip_dialogue(
@@ -301,18 +331,19 @@ def complete_clip_dialogue(
     extension_prompts: Sequence[str] = (),
     extension_durations: Sequence[float] = (),
     clip_seconds: float | None = None,
+    authored_extensions_required: bool = False,
     context: DialogueExtensionContext | None = None,
     log: Callable[..., None] = _default_log,
     dry_run: bool = False,
 ) -> ClipDialogueOutcome:
-    """Apply authored continuations, then verify/repair dialogue as appropriate.
+    """Complete one clip while keeping legacy and v2 extension semantics distinct.
 
-    Authored continuation prompts always run first and never depend on Whisper.
-    Once those semantic segments exist, Whisper is verification-only: it may mark
-    the completed logical clip incomplete but may not invent additional motion.
+    With ``authored_extensions_required=True`` every supplied continuation is a
+    semantic obligation. Morpheus executes all of them first and Whisper is
+    verification-only afterward.
 
-    When no authored continuation exists, preserve the legacy transcript-driven
-    dialogue repair behavior.
+    Otherwise supplied extension prompts remain legacy fallback motion used only
+    if transcript tracking says more canonical dialogue must be generated.
     """
     if not clip_path.exists() and not dry_run:
         return ClipDialogueOutcome("skipped:missing_clip", clip_path)
@@ -323,9 +354,11 @@ def complete_clip_dialogue(
         return ClipDialogueOutcome("failed", clip_path, detail=str(exc))
 
     authored_extensions = [
-        str(prompt or "").strip() for prompt in extension_prompts if str(prompt or "").strip()
+        str(prompt or "").strip()
+        for prompt in extension_prompts
+        if str(prompt or "").strip()
     ]
-    if authored_extensions:
+    if authored_extensions_required and authored_extensions:
         segments, error = _run_authored_extensions(
             frame_id,
             clip_path,
@@ -337,7 +370,9 @@ def complete_clip_dialogue(
         )
         if error:
             log(f"  {frame_id}: {error} — keeping the last canonical merged clip")
-            return ClipDialogueOutcome("failed", clip_path, segments=segments, detail=error)
+            return ClipDialogueOutcome(
+                "failed", clip_path, segments=segments, detail=error
+            )
         return _verify_completed_dialogue(
             frame_id,
             clip_path,
@@ -348,12 +383,14 @@ def complete_clip_dialogue(
             dry_run=dry_run,
         )
 
-    # Legacy/no-authored-extension path: dialogue is the only reason to extend.
+    # Legacy/no-mandatory-extension path: dialogue is the only reason to extend.
     if not whisper_check.clean_dialogue_for_tracking(dialogue_text):
         return ClipDialogueOutcome("skipped:no_dialogue", clip_path)
     if not base.dialogue_transcription_can_track(dry_run=dry_run):
         log(f"  {frame_id}: dialogue check skipped — transcription unavailable")
-        return ClipDialogueOutcome("unverified", clip_path, detail="transcription unavailable")
+        return ClipDialogueOutcome(
+            "unverified", clip_path, detail="transcription unavailable"
+        )
 
     try:
         plan = phase6_video_extension.build_transcript_dialogue_extension_plan(
@@ -364,6 +401,9 @@ def complete_clip_dialogue(
         )
         if not plan:
             return ClipDialogueOutcome("skipped:no_dialogue", clip_path)
+        if authored_extensions:
+            plan["extension_prompts"] = authored_extensions
+
         authored_durations: list[float] = []
         for duration in extension_durations:
             try:
@@ -388,6 +428,12 @@ def complete_clip_dialogue(
                 return None
             return shutil.copy2(source, destination)
 
+        max_segments = max(
+            1,
+            int(plan.get("extension_count") or 1),
+            len(authored_extensions),
+            len(authored_durations),
+        )
         result = phase6_video_extension.verify_and_extend_dialogue_clip(
             frame_id,
             clip_path,
@@ -404,15 +450,21 @@ def complete_clip_dialogue(
                 or whisper_check.VIDEO_EXTENSION_SEGMENT_SECONDS
             ),
             out_path=out_path,
-            max_segments_cap=whisper_check.VIDEO_DIALOGUE_EXTENSION_MAX_ITERATIONS,
+            max_segments_cap=max_segments,
             dry_run=dry_run,
         )
-    except Exception as exc:  # noqa: BLE001 - verification must preserve the render
-        log(f"  {frame_id}: dialogue check errored ({type(exc).__name__}) — keeping the rendered clip")
+    except Exception as exc:  # noqa: BLE001
+        log(
+            f"  {frame_id}: dialogue check errored ({type(exc).__name__}) — "
+            "keeping the rendered clip"
+        )
         return ClipDialogueOutcome("failed", clip_path, detail=str(exc))
 
     if result is not None and result.returncode != 0:
-        log(f"  {frame_id}: dialogue extension failed (exit={result.returncode}) — keeping the rendered clip")
+        log(
+            f"  {frame_id}: dialogue extension failed (exit={result.returncode}) — "
+            "keeping the rendered clip"
+        )
         return ClipDialogueOutcome(
             "failed",
             clip_path,
@@ -420,9 +472,15 @@ def complete_clip_dialogue(
             detail=str(getattr(result, "stderr", "") or "").strip()[:300],
         )
     if result is not None and getattr(result, "dialogue_complete", None) is False:
-        stop_reason = str(getattr(result, "dialogue_stop_reason", "") or "").strip()
+        stop_reason = str(
+            getattr(result, "dialogue_stop_reason", "") or ""
+        ).strip()
         completion = getattr(result, "dialogue_completion", None)
-        status = str(completion.get("status") or "") if isinstance(completion, dict) else ""
+        status = (
+            str(completion.get("status") or "")
+            if isinstance(completion, dict)
+            else ""
+        )
         detail = ": ".join(part for part in (stop_reason, status) if part)
         log(
             f"  {frame_id}: dialogue remains incomplete after {segments} extension "
@@ -437,8 +495,13 @@ def complete_clip_dialogue(
     if not segments:
         return ClipDialogueOutcome("complete", clip_path)
     if not out_path.exists() and not dry_run:
-        log(f"  {frame_id}: dialogue extension produced no merged clip — keeping the rendered clip")
-        return ClipDialogueOutcome("failed", clip_path, segments=segments, detail="merged clip missing")
+        log(
+            f"  {frame_id}: dialogue extension produced no merged clip — keeping "
+            "the rendered clip"
+        )
+        return ClipDialogueOutcome(
+            "failed", clip_path, segments=segments, detail="merged clip missing"
+        )
     log(f"  {frame_id}: dialogue completed across {segments} extension segment(s)")
     return ClipDialogueOutcome("extended", out_path, segments=segments)
 
