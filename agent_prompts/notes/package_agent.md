@@ -5,7 +5,7 @@ created: 2026-08-10
 updated: 2026-08-10
 wave: 8
 kind: render
-namespace: media_ image_ sound_ video_
+namespace: media_ image_ sound_ video_ comic_page_
 model: grok-4.3
 ---
 # package_agent

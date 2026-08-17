@@ -1,0 +1,233 @@
+"""Regression coverage for the layered Video v2 authoring/package contract."""
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from storyatom.package.video_v2 import VIDEO_SCHEMA, compile_container_v2
+from storyatom.store.db import Store
+from storyatom.waves.spec import AGENTS, WAVE_ORDER
+
+
+FRAMES = ("frame_scene_0001_0001", "frame_scene_0001_0002")
+
+
+def gap_kinds(result) -> set[str]:
+    return {gap.kind for gap in result.gaps}
+
+
+class VideoV2ContractTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.store = Store(Path(self.tmp.name) / "store.sqlite", "video-v2")
+        self.addCleanup(self.store.close)
+        self._seed()
+
+    def _seed(self) -> None:
+        s = self.store
+        s.write_node(
+            cid="scene_0001", type="scene", wave="4", authored_by="scene_agent", run="r",
+            fields={"events": ["evt_0001", "evt_0002"]},
+        )
+        for cast_id, voice in (
+            ("cast_lyra", {"pitch": "mid", "timbre": "clear", "tone": "warm", "delivery": "measured"}),
+            ("cast_lyron", {"pitch": "low", "timbre": "dry", "tone": "steady", "delivery": "restrained"}),
+        ):
+            s.write_node(
+                cid=cast_id, type="cast", wave="2", authored_by="cast_agent", run="r",
+                fields=voice,
+            )
+        s.write_node(
+            cid="dlg_0001", type="dlg", wave="2.5", authored_by="dialogue_agent", run="r",
+            fields={"speaker": "cast_lyra", "line": "First line."},
+        )
+        s.write_node(
+            cid="dlg_0002", type="dlg", wave="2.5", authored_by="dialogue_agent", run="r",
+            fields={"speaker": "cast_lyron", "line": "Second line."},
+        )
+        for index, (frame_id, dialogue_id) in enumerate(zip(FRAMES, ("dlg_0001", "dlg_0002")), start=1):
+            s.write_node(
+                cid=frame_id, type="frame", wave="6", authored_by="frame_agent", run="r",
+                fields={
+                    "container_id": "scene_0001",
+                    "delivery_order": index,
+                    "evt_id": f"evt_{index:04d}",
+                    "dialogue": [dialogue_id],
+                    "subjects": [],
+                },
+            )
+            s.write_node(
+                cid=f"video_{frame_id}", type="video", wave="8",
+                authored_by="package_agent", run="r", fields={},
+            )
+
+    def _write_layers(
+        self,
+        *,
+        duplicate_dialogue: bool = False,
+        quote_dialogue_in_motion: bool = False,
+        acting_clip_id: str = "clip_scene_0001_0001",
+        motion_clip_id: str = "clip_scene_0001_0001",
+    ) -> None:
+        dialogue = [
+            {
+                "dialogue_id": "dlg_0001", "clip_id": acting_clip_id,
+                "segment": "primary", "speaker_id": "cast_lyra",
+                "start_s": 1.0, "end_s": 2.0, "delivery": "quietly",
+            },
+            {
+                "dialogue_id": "dlg_0002", "clip_id": acting_clip_id,
+                "segment": "primary", "speaker_id": "cast_lyron",
+                "start_s": 4.0, "end_s": 5.2, "delivery": "gently",
+            },
+        ]
+        if duplicate_dialogue:
+            dialogue.append(dict(dialogue[0]))
+        motion = (
+            'Begin from the opening anchor. Lyra says "First line." Then travel toward the terminal anchor.'
+            if quote_dialogue_in_motion
+            else "Begin from the opening anchor. During dlg_0001 hold Lyra still; after dlg_0002 settle into the terminal anchor."
+        )
+        opener = self.store.node(f"video_{FRAMES[0]}")
+        assert opener is not None
+        self.store.write_node(
+            cid=opener.cid, type=opener.type, wave="11", authored_by="video_motion_agent", run="r",
+            fields={
+                "video_clip_plan_v2": {
+                    "format": "storyatom.video_clip_plan.v2",
+                    "container_id": "scene_0001",
+                    "clip_count": 1,
+                    "clips": [{
+                        "clip_id": "clip_scene_0001_0001",
+                        "sequence": 1,
+                        "frames": [
+                            {"frame_id": FRAMES[0], "role": "opening_anchor", "order": 1},
+                            {"frame_id": FRAMES[1], "role": "terminal_anchor", "order": 2},
+                        ],
+                        "event_ids": ["evt_0001", "evt_0002"],
+                        "movement_ids": [],
+                        "primary_duration_s": 7,
+                        "extension_budget_s": 0,
+                    }],
+                },
+                "video_acting_plan_v2": {
+                    "format": "storyatom.video_acting_plan.v2",
+                    "container_id": "scene_0001",
+                    "dialogue_ownership": dialogue,
+                    "findings": [],
+                },
+                "video_motion_plan_v2": {
+                    "format": "storyatom.video_motion_plan.v2",
+                    "container_id": "scene_0001",
+                    "clips": [{
+                        "clip_id": motion_clip_id,
+                        "primary": {"direction": motion, "timeline": []},
+                        "extension": None,
+                    }],
+                },
+            },
+        )
+
+    def _mutate_clip_plan(self, mutate) -> None:
+        opener = self.store.node(f"video_{FRAMES[0]}")
+        assert opener is not None
+        fields = dict(opener.fields or {})
+        plan = dict(fields["video_clip_plan_v2"])
+        clips = [dict(row) for row in plan["clips"]]
+        mutate(clips[0])
+        plan["clips"] = clips
+        fields["video_clip_plan_v2"] = plan
+        self.store.write_node(
+            cid=opener.cid, type=opener.type, wave="11", authored_by="video_motion_agent", run="r",
+            fields=fields,
+        )
+
+    def test_video_layers_are_real_ordered_waves(self) -> None:
+        self.assertEqual(WAVE_ORDER[-3:], ("9", "10", "11"))
+        self.assertEqual(AGENTS["clip_planner_agent"].patch_fields, ("video_clip_plan_v2",))
+        self.assertEqual(AGENTS["video_acting_agent"].patch_fields, ("video_acting_plan_v2",))
+        self.assertEqual(AGENTS["video_motion_agent"].patch_fields, ("video_motion_plan_v2",))
+
+    def test_v2_package_is_self_contained_and_exact_dialogue_is_compiled_once(self) -> None:
+        self._write_layers()
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertEqual(result.gaps, [])
+        self.assertEqual(len(result.packages), 1)
+        package = result.packages[0]
+        self.assertEqual(package["schema"], VIDEO_SCHEMA)
+        self.assertTrue(package["provider_ready"])
+        self.assertEqual(package["frames_consumed"], list(FRAMES))
+        self.assertEqual([row["text"] for row in package["acting"]["dialogue"]], ["First line.", "Second line."])
+        self.assertEqual([row["speaker_id"] for row in package["acting"]["dialogue"]], ["cast_lyra", "cast_lyron"])
+        self.assertEqual({row["cast_id"] for row in package["voices"]}, {"cast_lyra", "cast_lyron"})
+        self.assertTrue(all(all(row.get(field) for field in ("pitch", "timbre", "tone", "delivery")) for row in package["voices"]))
+        self.assertIn("dlg_0001", package["motion"]["direction"])
+        self.assertNotIn("First line.", package["motion"]["direction"])
+
+    def test_duplicate_dialogue_ownership_fails_closed(self) -> None:
+        self._write_layers(duplicate_dialogue=True)
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertIn("video_v2_dialogue_duplicated", gap_kinds(result))
+        self.assertFalse(result.packages[0]["provider_ready"])
+
+    def test_acting_cannot_target_clip_planner_never_emitted(self) -> None:
+        self._write_layers(acting_clip_id="clip_scene_9999_0001")
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertIn("video_v2_dialogue_clip_unknown", gap_kinds(result))
+        self.assertFalse(result.packages[0]["provider_ready"])
+
+    def test_motion_cannot_target_clip_planner_never_emitted(self) -> None:
+        self._write_layers(motion_clip_id="clip_scene_9999_0001")
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertIn("video_v2_motion_clip_unknown", gap_kinds(result))
+        self.assertFalse(result.packages[0]["provider_ready"])
+
+    def test_motion_cannot_become_a_second_dialogue_authority(self) -> None:
+        self._write_layers(quote_dialogue_in_motion=True)
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertIn("video_v2_motion_quotes_dialogue", gap_kinds(result))
+        self.assertFalse(result.packages[0]["provider_ready"])
+
+    def test_string_duration_is_not_coerced_into_an_integer(self) -> None:
+        self._write_layers()
+        self._mutate_clip_plan(lambda clip: clip.__setitem__("primary_duration_s", "7"))
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertIn("video_v2_primary_duration", gap_kinds(result))
+        self.assertEqual(result.packages[0]["duration_s"], "7")
+        self.assertFalse(result.packages[0]["provider_ready"])
+
+    def test_missing_clip_id_is_not_synthesized(self) -> None:
+        self._write_layers()
+        self._mutate_clip_plan(lambda clip: clip.pop("clip_id"))
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertIn("video_v2_clip_id_missing", gap_kinds(result))
+        self.assertEqual(result.packages, [])
+
+    def test_missing_sequence_is_not_replaced_by_enumeration_order(self) -> None:
+        self._write_layers()
+        self._mutate_clip_plan(lambda clip: clip.pop("sequence"))
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertIn("video_v2_sequence_missing", gap_kinds(result))
+        self.assertEqual(result.packages, [])
+
+    def test_extension_budget_without_motion_fails_closed(self) -> None:
+        self._write_layers()
+        self._mutate_clip_plan(lambda clip: clip.__setitem__("extension_budget_s", 4))
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertIn("video_v2_extension_motion", gap_kinds(result))
+        self.assertFalse(result.packages[0]["provider_ready"])
+
+
+if __name__ == "__main__":
+    unittest.main()

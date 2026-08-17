@@ -28,7 +28,12 @@ ROSTER_SHAPES = (NODES, ROSTER_PLAN)
 SOURCE = "source"
 SCOPE = "scope"
 DEEPSEEK_WAVES = ("5", "6")
+# Generic runner image loading is intake/source-image context only. Video v2
+# rendered anchors are supplied through agents.runner's dedicated Morpheus
+# manifest path, so they can never be confused with source artwork.
 IMAGE_WAVES = ("1", "2", "2.2")
+VIDEO_WAVES = ("9", "10", "11")
+VIDEO_AGENT_NAMES = ("clip_planner_agent", "video_acting_agent", "video_motion_agent")
 FRAME_WAVE = "6"
 PATCH_WAVE = "7"
 GATED_WAVE = "3.2"
@@ -92,6 +97,14 @@ def _spec(name, wave, kind, namespaces, load_bearing, *, fanout=FANOUT_NONE,
         chunk_handoff=chunk_handoff,
     )
 
+# Complete semantic intake needed by all three layered Video roles. Rendered
+# pixels remain a separate Morpheus handoff and are routed only by agents.runner.
+_VIDEO_CONTEXT = (
+    "video_","media_","image_","sound_","frame_","panel_","scene_","page_","cut_",
+    "evt_","chr_","lane_","rel_","mov_","dlg_","dlgx_","aes_","cast_","age_","arc_",
+    "state_","state_trigger_","loc_","subloc_","prop_","mode_","xtr_","crd_",
+)
+
 _TABLE = (
     _spec("synopsis_agent","1","interpret",("syn_",),(SOURCE,)),
     _spec("aesthetic_agent","1","interpret",("aes_",),(SOURCE,)),
@@ -103,8 +116,6 @@ _TABLE = (
     _spec("location_agent","2","declare",("loc_","subloc_"),(SOURCE,"cul_","aes_","vis_"),
           fanout=FANOUT_ROSTER_THEN_EACH,fanout_over="loc_",roster_emits=NODES),
     _spec("prop_agent","2","declare",("prop_","mode_"),(SOURCE,"cul_","aes_")),
-    # Real dependency barrier: body roster reads the completed featured cast as
-    # an exclusion set, so it runs after Wave 2 rather than beside cast_agent.
     _spec("body_roster_agent","2.2","declare",("xtr_","crd_"),
           (SOURCE,"cast_","spc_","cul_","aes_")),
 
@@ -151,16 +162,20 @@ _TABLE = (
           fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="light,weather"),
     _spec("sfx_agent","7","render",(),("frame_","panel_","mov_","dlg_","dlgx_","aes_"),
           fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="sound"),
-    _spec("package_agent","8","render",("media_","image_","sound_","video_"),("frame_","panel_","dlg_","dlgx_","mov_","state_","chr_")),
-    _spec("video_prompt_agent","9","render",(),
-          ("video_","media_","image_","sound_","frame_","panel_","scene_","page_","cut_","mov_","dlg_","dlgx_","aes_","cast_","age_","arc_","xtr_","crd_"),
-          fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="video_prompt,video_extension_prompts,video_prompt_plan"),
+    _spec("package_agent","8","render",("media_","image_","sound_","video_","comic_page_"),("frame_","panel_","dlg_","dlgx_","mov_","state_","chr_")),
+
+    _spec("clip_planner_agent","9","render",(),_VIDEO_CONTEXT,
+          fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="video_clip_plan_v2"),
+    _spec("video_acting_agent","10","render",(),_VIDEO_CONTEXT,
+          fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="video_acting_plan_v2"),
+    _spec("video_motion_agent","11","render",(),_VIDEO_CONTEXT,
+          fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="video_motion_plan_v2"),
 )
 
 AGENTS = {s.name:s for s in _TABLE}
 PATCH_TARGETS = ("frame_","panel_")
 PATCH_FIELDS = tuple(dict.fromkeys(f for s in _TABLE if s.wave == PATCH_WAVE for f in s.patch_fields))
-WAVE_ORDER = ("1","2","2.2","2.5","2.7","3","3.2","3.4","3.5","4","5","6","7","8","9")
+WAVE_ORDER = ("1","2","2.2","2.5","2.7","3","3.2","3.4","3.5","4","5","6","7","8","9","10","11")
 SCOPE_BRANCHING_WAVES = tuple(w for w in WAVE_ORDER if any(s.scope_sensitive for s in _TABLE if s.wave == w))
 SCOPE_SHARED_WAVES = tuple(w for w in WAVE_ORDER if w not in SCOPE_BRANCHING_WAVES and any(s.wave == w for s in _TABLE))
 
@@ -179,7 +194,7 @@ def _chunk_prefix(policy): return _wave4_spec(policy).namespaces[0]
 def fanout_over_for(spec, policy):
     if spec.fanout_over is not None: return spec.fanout_over
     if spec.fanout == FANOUT_NONE: return None
-    if spec.wave in (FRAME_WAVE,PATCH_WAVE,"9"): return _chunk_prefix(policy)
+    if spec.wave in (FRAME_WAVE,PATCH_WAVE,*VIDEO_WAVES): return _chunk_prefix(policy)
     return None
 
 def _resolved(spec, policy):
@@ -206,7 +221,7 @@ def picture_wave_for(policy): return "5" if policy.scope.wave5_agent == "panel_a
 def patch_targets_for(policy): return ("panel_",) if policy.scope.wave5_agent == "panel_agent" else ("frame_",)
 
 __all__ = [
-    "AgentSpec","AGENTS","WAVE_ORDER","SCOPE_BRANCHING_WAVES","SCOPE_SHARED_WAVES","DEEPSEEK_WAVES","IMAGE_WAVES",
+    "AgentSpec","AGENTS","WAVE_ORDER","SCOPE_BRANCHING_WAVES","SCOPE_SHARED_WAVES","DEEPSEEK_WAVES","IMAGE_WAVES","VIDEO_WAVES","VIDEO_AGENT_NAMES",
     "FRAME_WAVE","PATCH_WAVE","PATCH_TARGETS","PATCH_FIELDS","GATED_WAVE","NODES","PATCHES","HANDOFF_NONE",
     "HANDOFF_BOUNDARY_FRAME","HANDOFF_EXIT_STATE","CHUNK_HANDOFFS","CHAINED_HANDOFFS","FANOUT_NONE","FANOUT_ROSTER_THEN_EACH",
     "FANOUT_PER_ENTITY","FANOUT_PER_CHUNK","FANOUT_SHAPES","ROSTER_PLAN","ROSTER_SHAPES","SOURCE","SCOPE","PICTURE_NAMESPACES",

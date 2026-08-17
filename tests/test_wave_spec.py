@@ -10,8 +10,9 @@ from storyatom.waves.spec import (
     FANOUT_NONE, FANOUT_PER_CHUNK, FANOUT_PER_ENTITY, FANOUT_ROSTER_THEN_EACH,
     FANOUT_SHAPES, FRAME_WAVE, GATED_WAVE, HANDOFF_BOUNDARY_FRAME, IMAGE_WAVES,
     NODES, PATCHES, PATCH_FIELDS, ROSTER_PLAN, ROSTER_SHAPES, SCOPE,
-    SCOPE_SHARED_WAVES, SOURCE, WAVE_ORDER, agents_at, agents_for,
-    fanout_over_for, owner_of_namespace, patch_targets_for, picture_wave_for,
+    SCOPE_SHARED_WAVES, SOURCE, VIDEO_AGENT_NAMES, VIDEO_WAVES, WAVE_ORDER,
+    agents_at, agents_for, fanout_over_for, owner_of_namespace, patch_targets_for,
+    picture_wave_for,
 )
 
 GATED_AGENT = "dlgx_agent"
@@ -30,7 +31,17 @@ class TableShapeTests(unittest.TestCase):
         for name, spec in AGENTS.items():
             with self.subTest(agent=name):
                 self.assertIn(spec.wave, WAVE_ORDER)
-                self.assertIn(spec.wave, TAG_VOCABULARY["wave"])
+                # Canon's persisted node tag vocabulary does not need a new entry
+                # for patch-only Video v2 layers: they patch existing video_ leaves
+                # and do not mint tagged graph nodes. Earlier node-writing waves
+                # remain governed by canon's vocabulary.
+                if spec.emits == NODES:
+                    self.assertIn(spec.wave, TAG_VOCABULARY["wave"])
+                else:
+                    self.assertTrue(
+                        spec.wave in TAG_VOCABULARY["wave"] or spec.wave in VIDEO_WAVES,
+                        spec.wave,
+                    )
                 self.assertIn(spec.kind, TAG_VOCABULARY["kind"])
                 self.assertIn(spec.fanout, FANOUT_SHAPES)
                 self.assertIn(spec.emits, (NODES, PATCHES))
@@ -126,6 +137,8 @@ class ModelTierAndVisionTests(unittest.TestCase):
             self.assertEqual(spec.model, expected, name)
 
     def test_image_reading_is_declared_explicitly(self) -> None:
+        # This flag covers intake/source image loading only. Video v2 pixels are
+        # supplied later through the dedicated Morpheus rendered-anchor manifest.
         self.assertEqual(IMAGE_WAVES, ("1", "2", "2.2"))
         for name, spec in AGENTS.items():
             self.assertEqual(spec.reads_images, spec.wave in IMAGE_WAVES, name)
@@ -143,7 +156,7 @@ class ScopeSensitivityTests(unittest.TestCase):
         self.assertEqual(sensitive, {"chrono_agent"})
 
     def test_postchrono_semantic_agents_are_scope_sensitive(self) -> None:
-        for wave in ("3.2", "3.4", "3.5", "4", "5", "6", "7", "9"):
+        for wave in ("3.2", "3.4", "3.5", "4", "5", "6", "7", "9", "10", "11"):
             for spec in agents_at(wave):
                 self.assertTrue(spec.scope_sensitive, spec.name)
 
@@ -167,13 +180,23 @@ class PatchAuthorityTests(unittest.TestCase):
 
     def test_patchers_are_exactly_expected_agents(self) -> None:
         patchers = {spec.name for wave in WAVE_ORDER for spec in agents_at(wave) if spec.emits == PATCHES}
-        self.assertEqual(patchers, set(WAVE_7) | {"presence_agent", "video_prompt_agent"})
+        self.assertEqual(patchers, set(WAVE_7) | {"presence_agent", *VIDEO_AGENT_NAMES})
 
-    def test_video_is_terminal_and_does_not_read_choreo(self) -> None:
-        video = AGENTS["video_prompt_agent"]
-        self.assertEqual(video.wave, "9")
-        self.assertNotIn("cho_", video.load_bearing)
-        self.assertTrue({"frame_", "mov_", "arc_", "cast_", "age_"}.issubset(video.load_bearing))
+    def test_video_layers_are_terminal_and_do_not_read_choreo(self) -> None:
+        self.assertEqual(WAVE_ORDER[-3:], VIDEO_WAVES)
+        expected = {
+            "clip_planner_agent": "9",
+            "video_acting_agent": "10",
+            "video_motion_agent": "11",
+        }
+        for name, wave in expected.items():
+            video = AGENTS[name]
+            self.assertEqual(video.wave, wave)
+            self.assertNotIn("cho_", video.load_bearing)
+            self.assertTrue({"frame_", "mov_", "arc_", "cast_", "age_"}.issubset(video.load_bearing))
+        self.assertEqual(AGENTS["clip_planner_agent"].patch_fields, ("video_clip_plan_v2",))
+        self.assertEqual(AGENTS["video_acting_agent"].patch_fields, ("video_acting_plan_v2",))
+        self.assertEqual(AGENTS["video_motion_agent"].patch_fields, ("video_motion_plan_v2",))
 
     def test_no_chained_agent_remains(self) -> None:
         self.assertEqual({name for name, spec in AGENTS.items() if spec.runs_chained}, set())
@@ -202,10 +225,10 @@ class FanoutTests(unittest.TestCase):
         self.assertEqual(picture_wave_for(policy), "5")
         self.assertEqual(patch_targets_for(policy), ("panel_",))
 
-    def test_frame_and_wave7_resolve_same_scope_chunk(self) -> None:
+    def test_frame_and_video_waves_resolve_same_scope_chunk(self) -> None:
         for scope in SCOPE_KEYS:
             policy = resolve_policy(None, scope)
-            for wave in ("6", "7"):
+            for wave in ("6", "7", "9", "10", "11"):
                 for spec in agents_for(wave, policy):
                     self.assertEqual(spec.fanout_over, policy.scope.wave4_container + "_")
 
