@@ -133,3 +133,6 @@ media/__pycache__/
 # path creates a real ./C: tree on POSIX (e.g. CI). Ignore it so it can never be
 # committed. (.test-artifacts/ is already ignored under "Test artifacts" above.)
 /C:/
+
+# Local dev service logs (bin/dev.bat, bin/local-dev.ps1)
+.dev-logs/

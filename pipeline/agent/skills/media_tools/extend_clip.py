@@ -1,9 +1,9 @@
-"""extend_clip skill — mechanical wrapper around POST /internal/extend-video.
+"""extend_clip skill â€” mechanical wrapper around POST /internal/extend-video.
 
 Schema-first: caller fills ExtendClipInput, the skill validates, builds the
 ExtendVideoRequest, POSTs to the sidecar, returns a typed ExtendClipResult.
 Writes to a versioned sibling path so the source clip is preserved
-(additive — commit step is the caller's job).
+(additive â€” commit step is the caller's job).
 """
 
 from __future__ import annotations
@@ -13,6 +13,8 @@ import os
 import time
 from pathlib import Path
 from typing import Any
+
+from core.service_ports import sidecar_url as _default_sidecar_url
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
@@ -67,7 +69,7 @@ async def run_extend_clip(
     if inp.media_ref.kind != "video":
         raise ValueError(f"extend_clip requires a video MediaRef, got kind={inp.media_ref.kind!r}")
 
-    sidecar_url = (sidecar_url or os.environ.get("SW_SERVER_URL", "http://127.0.0.1:8000")).rstrip("/")
+    sidecar_url = (sidecar_url or _default_sidecar_url()).rstrip("/")
     project_dir_str = str(project_dir)
     input_path = await ensure_media_head_local(project_dir, inp.media_ref.rel_path)
     input_abs = str(input_path)

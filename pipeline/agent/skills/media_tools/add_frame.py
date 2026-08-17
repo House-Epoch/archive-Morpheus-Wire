@@ -1,4 +1,4 @@
-"""add_frame skill — generate a candidate image AND splice it into the
+"""add_frame skill â€” generate a candidate image AND splice it into the
 project manifest so the new frame shows up in the studio timeline at
 the chosen gap.
 
@@ -18,7 +18,7 @@ v2 scope:
    call re-materializes the timeline with the new frame in place.
 
 What stays out of scope: scene-pack graph nodes, cast/prop bibles,
-prompt-sheet generation, graph-side cast_visible declarations — the
+prompt-sheet generation, graph-side cast_visible declarations â€” the
 pipeline normally produces those during phase-3 graph build, and
 populating them here would replicate too much pipeline logic.
 The studio's frame resolver tolerates missing fields gracefully, so
@@ -34,6 +34,8 @@ import re
 import time
 from pathlib import Path
 from typing import Any
+
+from core.service_ports import sidecar_url as _default_sidecar_url
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
@@ -218,7 +220,7 @@ def _splice_into_graph(
     store = GraphStore(project_dir)
     if not store.exists():
         # Manifest-only / legacy project: no graph to keep in sync. Not a
-        # failure — the caller leaves the committed manifest entry in place.
+        # failure â€” the caller leaves the committed manifest entry in place.
         return False
     # From here the graph store exists, so any failure is a real
     # inconsistency risk and must propagate so the caller can roll the
@@ -291,7 +293,7 @@ async def run_add_frame(
     sidecar_url: str | None = None,
     http_client: httpx.AsyncClient | None = None,
 ) -> AddFrameResult:
-    sidecar_url = (sidecar_url or os.environ.get("SW_SERVER_URL", "http://127.0.0.1:8000")).rstrip("/")
+    sidecar_url = (sidecar_url or _default_sidecar_url()).rstrip("/")
     project_dir_str = str(project_dir)
 
     manifest_path = project_dir / "project_manifest.json"

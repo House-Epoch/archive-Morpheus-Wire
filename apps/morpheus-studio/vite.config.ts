@@ -12,15 +12,33 @@ const APP_COMMIT = (
   || "dev"
 ).slice(0, 12);
 
+// Every top-level segment the gateway serves, so a local browser sees the same
+// surface as app.morpheuswire.io. Derived by diffing this list against the
+// gateway's own /openapi.json (171 paths) rather than by guessing: the earlier
+// list carried `/healthz` and `/readyz` but not `/health` and `/ready`, and
+// omitted `/version`, so the studio footer read "v dev" locally and any
+// unproxied call silently received index.html instead of JSON — a 200 with the
+// wrong body, which is the worst shape of failure to debug.
+//
+// DELIBERATELY ABSENT: the gateway's `/{full_path}` SPA catch-all. In production
+// it serves the bundled index.html; locally that job belongs to Vite. Proxying
+// it would send every route to the gateway and the dev server would stop
+// serving the app at all.
 const PROXY_PATHS = [
   '/auth',
   '/bridge',
   '/runtime',
   '/api',
   '/ws',
+  '/health',
   '/healthz',
+  '/ready',
   '/readyz',
   '/ops',
+  '/diagnostics',
+  '/metrics',
+  '/share',
+  '/version',
 ];
 
 // https://vite.dev/config/
