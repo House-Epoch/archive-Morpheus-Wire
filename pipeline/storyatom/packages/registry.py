@@ -26,6 +26,25 @@ class PackageRecord:
     parent_package_id: str = ""
 
 
+def _active_scope(project_dir: Path | str) -> str | None:
+    """Resolve the project's selected Story Atom medium for package reads.
+
+    Story Atom intentionally writes both a combined package and one package per
+    authored medium. Morpheus executes the selected project medium, not the
+    combined book. Callers can still pass an explicit scope (or ``""`` for the
+    aggregate) when they deliberately need a different view.
+    """
+    try:
+        from pipeline.storyatom.adapter import project_scope
+
+        return project_scope(project_dir) or None
+    except Exception:
+        # Tests, migration utilities, and partially-created projects may not yet
+        # have onboarding config. Preserve the historical aggregate fallback in
+        # that case rather than inventing a scope.
+        return None
+
+
 @dataclass
 class PackageRegistry:
     manifest: PackageManifest
@@ -57,7 +76,8 @@ class PackageRegistry:
 
     @classmethod
     def load(cls, project_dir: Path | str, *, scope: str | None = None) -> "PackageRegistry":
-        return cls.from_manifest(load_project_manifest(project_dir, scope=scope))
+        resolved_scope = _active_scope(project_dir) if scope is None else scope
+        return cls.from_manifest(load_project_manifest(project_dir, scope=resolved_scope))
 
     def get(self, identity: str) -> PackageRecord:
         try:
