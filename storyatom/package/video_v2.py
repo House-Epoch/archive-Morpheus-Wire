@@ -558,7 +558,7 @@ def compile_container_v2(
                 local_gaps.append(Gap("video_v2_overlap_shape", clip_id, f"{cid} overlap_with must be a JSON list when present"))
             owned_acting.append({
                 "dialogue_id": cid,
-                "speaker_id": canonical_speaker or planned_speaker,
+                "speaker_id": planned_speaker,
                 "text": text,
                 "start_s": assignment.get("start_s"),
                 "end_s": assignment.get("end_s"),
