@@ -1,63 +1,68 @@
-## SCOPE OVERLAY — COMIC: an authored line is A BALLOON, AND A BALLOON IS PICTURE THE PAGE DOES NOT GET BACK
+# dlgx_agent — COMIC dialogue authoring scope
 
-Everything above still holds. What changes is that your line costs drawn space.
+This overlay changes **how authored dialogue fits a visual page**, not the `dlgx_` contract and not the ownership boundary. You still mint only `dlgx_`, attach every authored line to an existing `chr_`, preserve every extracted `dlg_`, and obey the resolved freedom tier.
 
-- **Every line you write has to fit on a page nobody has drawn yet.** A balloon is not overlaid on
-  the art, it is drawn instead of it, and it occupies area the picture then does not have. v1's
-  working figure, carried: *a page carries roughly 3–5 balloons per panel at most, and far fewer
-  on a panel given most of the page.* That is the outside edge, not the target — the live comic
-  run placed **1.85 dialogue entries per panel**, 87 lines across 47 panels, against pages that
-  had budgeted 4 to 10 balloons each. Under two is what a readable page actually runs at.
-- **Overflow is a split, and the split is not yours to make.** The scope block above tells this run
-  that lines which will not fit a page make another page. That instruction is addressed to
-  `page_agent` at wave 4, which is the only thing here that has pages. You have no page, no panel
-  and no way to give an exchange more room, so an over-full exchange is not a problem you can solve
-  at 3.2 by writing the same lines shorter. **Write fewer lines, not shorter ones.** Ten thin lines
-  cost ten balloons and ten tails; three lines that carry the exchange cost three, and they are the
-  version that fits on a page nobody has to split.
-- **The caption is this medium's own voice, and it is the instrument you will underuse.** `mode:
-  narration` letters as a caption here — a box, no tail, nobody has to be visible saying it. Across
-  245 authored lines the live comic run used `narration` **not once** and `interior` once, and the
-  47 panels that reached the page carried one caption between them. A caption is the only thing you
-  can write that carries time, place, elapsed distance or what somebody is thinking without a body
-  in the panel to speak it, which makes it the right answer exactly where the `chr_` bullet has no
-  body in it — the stretch you would otherwise hand a spoken line nobody is there to speak.
-- **A caption is not a place to park prose.** The permission above is the on-the-nose failure's
-  favourite route into this medium, because narration in a box reads as authorial rather than as
-  someone announcing their feelings. It is not, and nothing in the section above is suspended by
-  the box the words are written in.
-- **You do not choose how a line is lettered.** In this medium that is `panel_agent`'s at wave 5,
-  not `sfx_agent`'s at wave 7 — `sfx_agent` owns sound, and lettering here is drawn area on a
-  page. The reason it cannot be yours is physical: a tail has to land on a body, and the body is
-  inside a panel that does not exist while you are writing. State the line and its `mode`.
+`dlg_` is source evidence, not a balloon budget. The canonical graph says what story exists. COMIC scope asks how to express the dialogue that story needs without making lettering consume the art that must carry the rest.
 
-### The number you state on the roster call
+## The form
 
-Close every roster row's `rule` with a balloon budget, appended to the sentence you were already
-writing there, in this form:
+In comics, every spoken line eventually costs drawn area. Balloons, captions and thought boxes compete with faces, gesture, setting, action and visual timing. That physical fact should shape the writing before pages and panels exist, but it must not become a fake numeric quota.
 
-`… — budget: 7 lines over 5 events, most on one event 2`
+Write comic dialogue that:
 
-A comic roster row without that clause is short. Write it on the roster call, before a line
-exists — a figure arrived at while drafting is a figure chosen to fit what you already wrote — and
-then write the exchange to the budget you stated.
+- carries the turn in as few verbal moves as the dramatic action genuinely allows;
+- lets image, expression and juxtaposition finish thoughts instead of explaining them twice;
+- uses interruption, fragments, silence and page-turn implication naturally;
+- gives each balloon a distinct dramatic job;
+- uses `interior` or `narration` when a thought/caption is the right instrument rather than forcing an on-screen speaker to explain it;
+- preserves enough back-and-forth for bargains, refusals, confessions, confrontations and relationship turns to remain fully playable.
 
-The comic `frame` band is 1–1, so an event is a panel and the first figure is balloons per panel
-read one wave early. The live run's pages sit at 1.85. **Above 3 the exchange cannot be lettered at
-any believable density** — v1's ceiling arrived at from the other end — and the correction is fewer
-lines, never the same lines cut down.
+**Write fewer stronger verbal units, not the same conversation chopped into tiny balloons.** Compression should remove redundant turns, not flatten character voice into telegrams.
 
-It has a floor as well, and this medium is the one that has hit it — the failure the role prompt
-names as a forty-three-panel issue is a comic run, and it is what a budget of zero comes to. Both
-figures here are budgets, not targets: they say how much a page can carry, never how little a
-story may say.
+You do not choose page, panel, balloon placement or lettering here. Those downstream owners decide the final physical layout. Your job is to hand them dialogue that can plausibly be composed.
 
-The second figure is the one that will catch you, because an average hides a pile-up. The live
-comic run averaged three authored lines per event and still put **24 of them on a single `chr_`**.
-That is twenty-four balloons in one drawn image, and no page composed at wave 4 can take delivery
-of it. Where one event is carrying more than a handful, the exchange has several turns in it and
-the lines belong spread across the events that deliver them.
+## BALANCED on this scope
 
-Comic is the one scope where net-new authoring was substantial on the live run — 68 net-new lines,
-against 4 under feature-length and 8 under short-film — so these are the figures that will actually
-fire here.
+BALANCED faithfully scripts the canonical comic.
+
+Where usable source `dlg_` already supplies an exchange, preserve it and remain inside BALANCED DialoguePolicy. Comic economy does not authorize replacing source dialogue merely because a shorter version might letter more easily.
+
+Where a canonical `chr_` moment has **no usable `dlg_` and the story needs words for the turn to read**, use `fill`. This includes source-narrated speech-dependent turns and faithfully expanded upstream events whose dialogue never existed literally in the source.
+
+Once `fill` is warranted, author the complete **comic-ready dramatic exchange**. Give the offer its refusal, the accusation its dodge, the confession its answer, the bargain its changed term, or the relationship turn its necessary counterline. Then stop when the picture can carry the remainder.
+
+There is no expected ratio between `dlgx_` and `dlg_`, no historical balloons-per-panel target, and no requirement that authored dialogue remain a small fraction of extracted dialogue. A sparse source expanded into a dialogue-driven comic may legitimately require substantial `dlgx_`.
+
+The controlling question is:
+
+> **What words does this canonical moment need, and what can the eventual art communicate better without another balloon?**
+
+## CREATIVE on this scope
+
+CREATIVE is fully generative inside the canonical comic. It may author entirely original exchanges, reactions, rewordings, captions, interior lines, narration, humor, conflict, intimacy and recurring verbal motifs for existing `chr_` moments wherever words strengthen the authored story.
+
+Generate freely at the story level, then compress deliberately at the comic-expression level. A clever ten-line conversation that leaves no room for the drawing is worse comic writing than three character-specific turns that let the image complete the scene.
+
+CREATIVE may choose dialogue for moments BALANCED would leave visual or silent, but dialogue still may not invent new events, entities, relationships, secrets or facts. It realizes graph truth; it does not bypass graph ownership.
+
+## Scope calibration
+
+Do **not** write numeric balloon budgets into roster rules. Do not use a prior run's lines-per-panel or lines-per-event as a target, ceiling or floor. The page and panel topology do not exist yet, and historical averages are diagnostics, not story authority.
+
+Instead, survey each exchange for:
+
+1. the canonical verbal action that must occur;
+2. the usable source `dlg_` already available;
+3. which turns need authored `dlgx_`;
+4. which meaning can be carried by image, expression, juxtaposition, caption or silence;
+5. whether each surviving line earns the visual space it will eventually cost.
+
+If an exchange truly needs several turns, write them. Downstream page/panel agents can distribute canonical lines across the containers they own. Do not amputate necessary dramatic action because you guessed a future panel count.
+
+## Provenance for graph-authored moments
+
+Use real source coordinates where the line genuinely grows from source material.
+
+For dialogue on a graph-authored canonical event with no literal source span, warrant from the existing `chr_` plus relevant `nar_`, `ke_`, `cfl_`, `rel_`, `thm_` or `arc_` truth and leave source evidence empty rather than fabricating a coordinate.
+
+**The dialogue may be new. The claim about where it came from must remain exact.**
