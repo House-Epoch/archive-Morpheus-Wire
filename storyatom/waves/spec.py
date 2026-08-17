@@ -28,9 +28,10 @@ ROSTER_SHAPES = (NODES, ROSTER_PLAN)
 SOURCE = "source"
 SCOPE = "scope"
 DEEPSEEK_WAVES = ("5", "6")
-# Early waves read source images. Video waves read a separate, explicitly supplied
-# rendered-anchor manifest; the runner never substitutes source images for it.
-IMAGE_WAVES = ("1", "2", "2.2", "9", "10", "11")
+# Generic runner image loading is intake/source-image context only. Video v2
+# rendered anchors are supplied through agents.runner's dedicated Morpheus
+# manifest path, so they can never be confused with source artwork.
+IMAGE_WAVES = ("1", "2", "2.2")
 VIDEO_WAVES = ("9", "10", "11")
 VIDEO_AGENT_NAMES = ("clip_planner_agent", "video_acting_agent", "video_motion_agent")
 FRAME_WAVE = "6"
@@ -161,8 +162,6 @@ _TABLE = (
           fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="sound"),
     _spec("package_agent","8","render",("media_","image_","sound_","video_"),("frame_","panel_","dlg_","dlgx_","mov_","state_","chr_")),
 
-    # Video v2 is deliberately layered. Each call sees the previous layer's
-    # authored patch on the same container before it runs.
     _spec("clip_planner_agent","9","render",(),_VIDEO_CONTEXT,
           fanout=FANOUT_PER_CHUNK,scope_sensitive=True,patches_field="video_clip_plan_v2"),
     _spec("video_acting_agent","10","render",(),_VIDEO_CONTEXT,
