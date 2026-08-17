@@ -1066,6 +1066,26 @@ class EnsembleMediaRuntime:
 
     # ── references (R-REF-CAST / R-REF-PROP / R-REF-LOC) ────────────────
 
+    def _launch_project_cover_after_references(self) -> None:
+        """Start poster generation without failing the paid media operation.
+
+        Package-native reference/frame/clip renders return before the legacy
+        graph loop, so this hook has to run on those early exits too. Cover
+        art is cosmetic: swallow every failure here.
+        """
+        try:
+            emit_substage(
+                phase=4,
+                stage="4c",
+                label="Preparing the project cover",
+            )
+        except Exception:
+            pass
+        try:
+            self._ensure_project_cover_after_references()
+        except Exception:
+            pass
+
     def _ensure_project_cover_after_references(self) -> None:
         """Generate the project poster once entity reference media exists.
 
@@ -1523,6 +1543,7 @@ class EnsembleMediaRuntime:
             only=only,
         )
         if packaged is not None:
+            self._launch_project_cover_after_references()
             return packaged
         report = MediaRenderReport(operation="reference_build")
         graph = self._graph()
@@ -1630,20 +1651,7 @@ class EnsembleMediaRuntime:
         await self._flush_live_media()
         if degrade and report.complete:
             clear_legacy_rows(self.project_dir, "references")
-        # Project poster: first opportunity with cast/location/prop reference
-        # media. Cosmetic — must not fail the references operation.
-        try:
-            emit_substage(
-                phase=4,
-                stage="4c",
-                label="Preparing the project cover",
-            )
-        except Exception:
-            pass
-        try:
-            self._ensure_project_cover_after_references()
-        except Exception:
-            pass
+        self._launch_project_cover_after_references()
         return report
 
     # Northstar cast_reference_handler base preset (Morpheuswire.io.md).
@@ -4814,6 +4822,7 @@ class EnsembleMediaRuntime:
             only=only,
         )
         if packaged is not None:
+            self._launch_project_cover_after_references()
             return packaged
         report = MediaRenderReport(operation="frame_generation")
         scopes = self._active_scopes()
@@ -5417,6 +5426,7 @@ class EnsembleMediaRuntime:
             only=only,
         )
         if packaged is not None:
+            self._launch_project_cover_after_references()
             return packaged
         report = MediaRenderReport(operation="page_generation")
         graph = self._graph()
@@ -5948,7 +5958,12 @@ class EnsembleMediaRuntime:
             only=only,
         )
         if packaged is not None:
+            self._launch_project_cover_after_references()
             return packaged
+        # Live Story Atom jobs often have a generation handoff with no clip
+        # packages yet. They take this fallback and would otherwise skip the
+        # poster that package-native references also used to skip.
+        self._launch_project_cover_after_references()
         report = MediaRenderReport(operation="video_generation")
         # Wave 9 only fires on produce / video clips — not frame_generation.
         self._ensure_storyatom_video_prompts()

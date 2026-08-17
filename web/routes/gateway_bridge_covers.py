@@ -92,6 +92,21 @@ def bridge_cover_heal_allowed(project_dir: Path, *, deps: GatewayBridgeCoverDepe
             return True
     except Exception:  # noqa: bare-except-ok
         pass
+    # Story Atom package projects often never stamp phase_4 on the hydrate
+    # scaffold. A cover sidecar or packaged cast refs still means the poster
+    # is allowed to launch / heal instead of 204 / 409 forever.
+    meta = project_dir / "reports" / "project_cover_meta.json"
+    if meta.is_file():
+        return True
+    try:
+        from pipeline.storyatom.packages import PackageRegistry, packages_available
+
+        if packages_available(project_dir) and PackageRegistry.load(project_dir).of_kind(
+            "cast_base", "cast_variant"
+        ):
+            return True
+    except Exception:  # noqa: bare-except-ok
+        pass
     return False
 
 
