@@ -1,7 +1,11 @@
 """Reference-role regressions for Story Atom video_generation.v2."""
 from __future__ import annotations
 
-from pipeline.storyatom.packages.resolver import binding_requirements
+from pipeline.storyatom.packages.resolver import (
+    ResolvedBindings,
+    _apply_v2_capacity_guard,
+    binding_requirements,
+)
 
 
 def test_v2_reference_roles_do_not_collapse_chronology_into_identity_refs() -> None:
@@ -10,45 +14,14 @@ def test_v2_reference_roles_do_not_collapse_chronology_into_identity_refs() -> N
         "package_kind": "clip",
         "references": {
             "required": [
-                {
-                    "reference_id": "frame_001",
-                    "role": "opening_anchor",
-                    "frame_id": "frame_001",
-                    "required": True,
-                },
-                {
-                    "reference_id": "frame_002",
-                    "role": "intermediate_anchor",
-                    "frame_id": "frame_002",
-                    "required": False,
-                },
-                {
-                    "reference_id": "frame_003",
-                    "role": "terminal_anchor",
-                    "frame_id": "frame_003",
-                    "required": True,
-                },
-                {
-                    "reference_id": "state_lyra_uniform",
-                    "role": "cast_state",
-                    "entity_id": "cast_lyra",
-                    "state_id": "state_lyra_uniform",
-                    "required": True,
-                },
+                {"reference_id": "frame_001", "role": "opening_anchor", "frame_id": "frame_001", "required": True},
+                {"reference_id": "frame_002", "role": "intermediate_anchor", "frame_id": "frame_002", "required": False},
+                {"reference_id": "frame_003", "role": "terminal_anchor", "frame_id": "frame_003", "required": True},
+                {"reference_id": "state_lyra_uniform", "role": "cast_state", "entity_id": "cast_lyra", "state_id": "state_lyra_uniform", "required": True},
             ],
             "optional": [
-                {
-                    "reference_id": "prop_case",
-                    "role": "prop_reference",
-                    "entity_id": "prop_case",
-                    "required": False,
-                },
-                {
-                    "reference_id": "loc_bridge",
-                    "role": "location_reference",
-                    "entity_id": "loc_bridge",
-                    "required": False,
-                },
+                {"reference_id": "prop_case", "role": "prop_reference", "entity_id": "prop_case", "required": False},
+                {"reference_id": "loc_bridge", "role": "location_reference", "entity_id": "loc_bridge", "required": False},
             ],
         },
     }
@@ -60,7 +33,7 @@ def test_v2_reference_roles_do_not_collapse_chronology_into_identity_refs() -> N
         ("frame", "terminal_anchor"),
     ]
     assert reqs[0].required is True
-    assert reqs[1].required is True  # rows under the required collection fail closed
+    assert reqs[1].required is True  # collection authority wins over contradictory row flag
     assert reqs[2].required is True
 
     cast = reqs[3]
@@ -76,3 +49,41 @@ def test_v2_reference_roles_do_not_collapse_chronology_into_identity_refs() -> N
     assert reqs[5].role == "place"
     assert reqs[5].keys["reference_role"] == "location_reference"
     assert reqs[5].required is False
+
+
+def _resolved_item(index: int, *, required: bool) -> dict:
+    return {
+        "role": "frame" if index < 3 else "cast",
+        "reference_role": "opening_anchor" if index == 0 else "cast_state",
+        "path": f"frames/ref_{index}.png",
+        "exists": True,
+        "binding_required": required,
+    }
+
+
+def test_v2_capacity_guard_blocks_when_story_atom_requires_more_images_than_handler_can_carry() -> None:
+    package = {"schema": "storyatom.video_generation.v2", "package_kind": "clip"}
+    resolved = ResolvedBindings(items=[_resolved_item(index, required=True) for index in range(8)])
+
+    _apply_v2_capacity_guard(package, resolved)
+
+    assert len(resolved.missing) == 1
+    finding = resolved.missing[0]
+    assert finding["role"] == "provider_capacity"
+    assert finding["keys"]["required_reference_count"] == "8"
+    assert finding["keys"]["max_reference_images"] == "7"
+    assert "refuses to drop required Story Atom data" in finding["detail"]
+
+
+def test_v2_capacity_guard_allows_optional_refs_to_exceed_provider_ceiling() -> None:
+    package = {"schema": "storyatom.video_generation.v2", "package_kind": "clip"}
+    resolved = ResolvedBindings(
+        items=[
+            *[_resolved_item(index, required=True) for index in range(6)],
+            *[_resolved_item(index + 10, required=False) for index in range(6)],
+        ]
+    )
+
+    _apply_v2_capacity_guard(package, resolved)
+
+    assert resolved.missing == []
