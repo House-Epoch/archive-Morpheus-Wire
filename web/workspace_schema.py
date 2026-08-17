@@ -21,6 +21,10 @@ def detect_schema_staleness(project_dir: Path) -> dict[str, Any]:
 
     if status.get("available"):
         return {
+            **status,
+            # These are the workspace/UI contract, not producer-controlled
+            # fields. Keep them after the spread so a future status key cannot
+            # silently turn a destructive paid update into a benign banner.
             "stale": True,
             "kind": "video_plan_update",
             "title": "Video generation update available",
@@ -30,11 +34,10 @@ def detect_schema_staleness(project_dir: Path) -> dict[str, Any]:
             ),
             "destructiveMediaRegeneration": True,
             "rebill": True,
-            **status,
         }
-    # Keep the historical no-op shape exact for old clients/tests. The migration
-    # marker lives in production_state; clients only need extra fields when there
-    # is actually an update to act on.
+    # Keep the historical no-op shape exact for old clients/tests. Migration
+    # lifecycle is durable server state; clients only need extra fields while
+    # there is actually an update to act on.
     return {"stale": False}
 
 
