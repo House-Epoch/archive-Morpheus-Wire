@@ -37,14 +37,10 @@ _VIDEO_CONTEXT_REL = Path("video_context") / "rendered_frames.json"
 
 
 class MintLedger:
-    def __init__(self) -> None:
-        self._by_cid: dict[str, str] = {}
-
+    def __init__(self) -> None: self._by_cid: dict[str, str] = {}
     def claim(self, cid: str, call: str) -> str | None:
         holder = self._by_cid.get(cid)
-        if holder is None:
-            self._by_cid[cid] = call
-            return None
+        if holder is None: self._by_cid[cid] = call; return None
         return None if holder == call else holder
 
 
@@ -68,24 +64,62 @@ class AgentResult:
     truncated: bool = False
 
 
-def _rendered_video_context(
-    store: Store, subject: str | None, user_text: str
-) -> tuple[str, list[tuple[Path, str]]]:
-    """Late-video pixels from Morpheus, never intake/source images.
+def _video_graph_context(store: Store, subject: str | None, scope: str | None, user_text: str) -> str:
+    """Append the complete per-container video working set for layered video calls.
 
-    Morpheus writes a read-only manifest under the Story Atom sandbox. Every
-    attachment is named in text by canonical frame id and chronological order so
-    the model never has to infer image identity from attachment position alone.
-    Missing or stale paths are described in the prompt and omitted; video agents
-    then retain their graph-only fallback instead of receiving unrelated source
-    artwork.
+    The generic wave runner historically special-cased the one monolithic
+    ``video_prompt_agent``. Keeping this v2 join here makes the three new layers
+    share exactly the same container truth without teaching generic wave
+    scheduling about cinematic semantics. The join is mechanical and per-call.
     """
+    if not subject:
+        return user_text
+    try:
+        from storyatom.package.scoped import scoped
+        from storyatom.package.video_prompt import frames_for_container
+        view: Any = store if scope is None else scoped(store, scope)
+        frames = frames_for_container(view, subject)
+    except Exception as exc:
+        return user_text + f"\n\n# VIDEO V2 CONTAINER CONTEXT\nCould not resolve container frames: {type(exc).__name__}: {exc}"
+    lines = [
+        "# VIDEO V2 CONTAINER CONTEXT — complete, delivery ordered",
+        f"Container: `{subject}`. These are the approved pictures and package leaves "
+        "the layered video agents share. Later layers also see prior v2 plan fields "
+        "on the canonical opening video leaf.",
+    ]
+    for order, frame in enumerate(frames, start=1):
+        lines.extend([
+            "",
+            f"## FRAME {order}: {frame.cid}",
+            json.dumps(dict(frame.fields or {}), ensure_ascii=False, sort_keys=False, default=str),
+        ])
+        for prefix in ("image_", "video_", "sound_"):
+            leaf = view.node(f"{prefix}{frame.cid}")
+            if leaf is None:
+                continue
+            fields = dict(leaf.fields or {})
+            # Legacy provider prose is not a v2 authority. Preserve the layered
+            # fields and all upstream package truth while withholding stale v1
+            # answers that could bias a fresh v2 directing pass.
+            if prefix == "video_":
+                for stale in ("video_prompt", "video_extension_prompts", "video_prompt_plan", "prompt"):
+                    fields.pop(stale, None)
+            lines.extend([
+                f"### {leaf.cid}",
+                json.dumps(fields, ensure_ascii=False, sort_keys=False, default=str),
+            ])
+    if not frames:
+        lines.append("No frame/panel resolves under this container. Author no v2 plan and report the absence.")
+    return user_text + "\n\n" + "\n".join(lines)
+
+
+def _rendered_video_context(store: Store, subject: str | None, user_text: str) -> tuple[str, list[tuple[Path, str]]]:
+    """Late-video pixels from Morpheus, never intake/source images."""
     path = Path(store.path).parent / _VIDEO_CONTEXT_REL
     if not path.is_file():
         return user_text + (
-            "\n\n# RENDERED VIDEO ANCHORS\n"
-            "No Morpheus rendered-frame manifest is present for this call. Use the "
-            "complete graph/frame metadata in your slice; do not infer unseen pixels."
+            "\n\n# RENDERED VIDEO ANCHORS\nNo Morpheus rendered-frame manifest is present. "
+            "Use graph/frame metadata only; do not infer unseen pixels."
         ), []
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -93,30 +127,25 @@ def _rendered_video_context(
         return user_text + f"\n\n# RENDERED VIDEO ANCHORS\nManifest unreadable: {type(exc).__name__}. Use graph/frame metadata only.", []
     raw = payload.get("frames") if isinstance(payload, dict) else None
     rows = [row for row in raw if isinstance(row, dict)] if isinstance(raw, list) else []
-    if subject:
-        rows = [row for row in rows if str(row.get("container_id") or "") == subject]
+    if subject: rows = [row for row in rows if str(row.get("container_id") or "") == subject]
     rows.sort(key=lambda row: (int(row.get("order") or 0), str(row.get("frame_id") or "")))
     parts: list[tuple[Path, str]] = []
     lines = [
         "# RENDERED VIDEO ANCHORS — read-only Morpheus realization context",
-        "These images are approved frame renders, not new story evidence. The image "
-        "attachments follow the exact order listed below. Graph truth wins if a render "
-        "visually conflicts with canonical state.",
+        "These images are approved frame renders, not new story evidence. Attachments "
+        "follow the exact canonical order below. Graph truth wins on conflict.",
     ]
     for row in rows:
-        frame_id = str(row.get("frame_id") or "")
-        order = int(row.get("order") or 0)
-        mime = str(row.get("mime") or "image/png")
-        artifact = Path(str(row.get("artifact_path") or ""))
-        if artifact and not artifact.is_absolute():
-            artifact = Path(store.path).parent / artifact
-        if not frame_id or not artifact or not artifact.is_file():
+        frame_id = str(row.get("frame_id") or ""); order = int(row.get("order") or 0)
+        mime = str(row.get("mime") or "image/png"); raw_path = str(row.get("artifact_path") or "")
+        artifact = Path(raw_path) if raw_path else Path()
+        if raw_path and not artifact.is_absolute(): artifact = Path(store.path).parent / artifact
+        if not frame_id or not raw_path or not artifact.is_file():
             lines.append(f"- order {order}: {frame_id or '(missing frame id)'} — render unavailable; use graph metadata")
             continue
         parts.append((artifact, mime))
         lines.append(f"- attachment {len(parts)}: order {order}, frame `{frame_id}`, mime `{mime}`")
-    if not parts:
-        lines.append("No matching rendered image file is available; this remains a graph-only video call.")
+    if not parts: lines.append("No matching rendered image file is available; this is a graph-only video call.")
     return user_text + "\n\n" + "\n".join(lines), parts
 
 
@@ -127,15 +156,13 @@ async def call_agent(
     retry: RetryPolicy = DEFAULT_RETRY, ledger: MintLedger | None = None,
     call: str = "", subject: str | None = None,
 ) -> AgentResult:
-    user_text = payload.user
-    images = payload.images or None
+    user_text = payload.user; images = payload.images or None
     if spec.name in VIDEO_AGENT_NAMES:
+        user_text = _video_graph_context(store, subject, scope, user_text)
         user_text, video_images = _rendered_video_context(store, subject, user_text)
         images = video_images or None
-    result = await chat_json_with_retry(
-        client, payload.system, user_text, temperature=temperature,
-        max_tokens=max_tokens, images=images, retry=retry,
-    )
+    result = await chat_json_with_retry(client, payload.system, user_text, temperature=temperature,
+                                        max_tokens=max_tokens, images=images, retry=retry)
     usage = {
         "agent": spec.name, "wave": spec.wave, "tier": spec.model,
         "model": result.model, "provider": result.provider,
@@ -143,51 +170,36 @@ async def call_agent(
         "input_tokens": result.input_tokens, "output_tokens": result.output_tokens,
         "prefix_hash": payload.prefix_hash, "raw": dict(result.usage_raw or {}),
     }
-    truncated = result.finish_reason == TRUNCATED_FINISH_REASON
-    problems: list[str] = []
-    try:
-        raw = json.loads(result.content)
+    truncated = result.finish_reason == TRUNCATED_FINISH_REASON; problems: list[str] = []
+    try: raw = json.loads(result.content)
     except json.JSONDecodeError as exc:
-        problems.append(f"{spec.name}: " + (
-            "provider stopped at the output token ceiling; text recorded verbatim and nothing salvaged"
-            if truncated else f"response is not JSON ({exc}); text recorded verbatim and nothing written"
-        ))
+        problems.append(f"{spec.name}: " + ("provider stopped at the output token ceiling; text recorded verbatim and nothing salvaged" if truncated else f"response is not JSON ({exc}); text recorded verbatim and nothing written"))
         return AgentResult([], {}, usage, payload.prefix_hash, truncated, result.content, False, problems, truncated=truncated)
     if not isinstance(raw, dict):
         problems.append(f"{spec.name}: top-level JSON must be an object; nothing was written")
         return AgentResult([], {}, usage, payload.prefix_hash, truncated, result.content, False, problems, truncated=truncated)
-
     roster = _read_roster(spec, raw, problems=problems)
     cid_writes: list[str] = []; patch_writes: list[str] = []; edge_writes = 0
     if spec.emits == PATCHES:
         patch_writes.extend(_write_patches(spec, raw, store=store, run=run, scope=scope, problems=problems, subject=subject))
     else:
-        cid_writes, edge_writes = _write_nodes(
-            spec, raw, store=store, run=run, scope=scope, freedom=freedom,
-            problems=problems, nodes_optional=roster is not None,
-            ledger=ledger, call=call or spec.name, subject=subject,
-        )
+        cid_writes, edge_writes = _write_nodes(spec, raw, store=store, run=run, scope=scope, freedom=freedom,
+                                               problems=problems, nodes_optional=roster is not None,
+                                               ledger=ledger, call=call or spec.name, subject=subject)
     edge_writes += _write_edges(spec, raw.get(EDGES_KEY), store=store, run=run, owner=None, problems=problems)
-    return AgentResult(
-        cid_writes, raw, usage, payload.prefix_hash,
-        _has_more(spec, raw, problems, truncated=truncated), result.content, True,
-        problems, edge_writes, patch_writes, list(roster or []), truncated,
-    )
+    return AgentResult(cid_writes, raw, usage, payload.prefix_hash,
+                       _has_more(spec, raw, problems, truncated=truncated), result.content, True,
+                       problems, edge_writes, patch_writes, list(roster or []), truncated)
 
 
-def _write_nodes(
-    spec: AgentSpec, raw: dict, *, store: Store, run: str, scope: str | None,
-    freedom: str | None, problems: list[str], nodes_optional: bool = False,
-    ledger: MintLedger | None = None, call: str = "", subject: str | None = None,
-) -> tuple[list[str], int]:
+def _write_nodes(spec: AgentSpec, raw: dict, *, store: Store, run: str, scope: str | None,
+                 freedom: str | None, problems: list[str], nodes_optional: bool = False,
+                 ledger: MintLedger | None = None, call: str = "", subject: str | None = None) -> tuple[list[str], int]:
     nodes = raw.get(NODES_KEY)
     if nodes is None:
         if nodes_optional: return ([], 0)
-        problems.append(f"{spec.name}: response has no `{NODES_KEY}` key")
-        return ([], 0)
-    if not isinstance(nodes, list):
-        problems.append(f"{spec.name}: `{NODES_KEY}` is not a list")
-        return ([], 0)
+        problems.append(f"{spec.name}: response has no `{NODES_KEY}` key"); return ([], 0)
+    if not isinstance(nodes, list): problems.append(f"{spec.name}: `{NODES_KEY}` is not a list"); return ([], 0)
     written: list[str] = []; edges = 0
     for index, item in enumerate(nodes):
         if not isinstance(item, dict): problems.append(f"{spec.name}: nodes[{index}] is not an object"); continue
@@ -197,9 +209,8 @@ def _write_nodes(
         if holder is not None and _may_supersede(cid, subject): holder = None
         if holder is not None: problems.append(f"{spec.name}: {cid} already written by {holder}; refused rather than renamed or merged"); continue
         body = item.get(BODY_KEY)
-        store.write_node(cid=cid, type=_type_of(cid), wave=spec.wave, authored_by=spec.name, run=run,
-                         fields=item, body=body if isinstance(body, str) else "", scope=scope,
-                         tags=_tags(spec, item, scope, freedom))
+        store.write_node(cid=cid, type=_type_of(cid), wave=spec.wave, authored_by=spec.name, run=run, fields=item,
+                         body=body if isinstance(body, str) else "", scope=scope, tags=_tags(spec, item, scope, freedom))
         written.append(cid)
         for problem in canon.validate(cid): problems.append(f"{spec.name}: {cid} — {problem}")
         edges += _write_edges(spec, item.get(EDGES_KEY), store=store, run=run, owner=cid, problems=problems)
@@ -219,8 +230,7 @@ def _write_edges(spec: AgentSpec, edges: Any, *, store: Store, run: str, owner: 
         if span_problem: problems.append(f"{spec.name}: edges[{index}] {span_problem}")
         evidence = item.get("evidence")
         store.write_edge(from_cid=from_cid, to_cid=to_cid, type=edge_type, authored_by=spec.name, run=run,
-                         evidence=evidence if isinstance(evidence, str) else "", span=span)
-        written += 1
+                         evidence=evidence if isinstance(evidence, str) else "", span=span); written += 1
     return written
 
 
@@ -232,17 +242,13 @@ def _patch_targets(spec: AgentSpec) -> tuple[str, ...]:
 
 def _presence_patch(store: Store, cid: str, value: Any, scope: str | None) -> tuple[str, Any]:
     if scope is None: return "applies", value
-    current = store.node(cid, scope=scope)
-    fields = {} if current is None else dict(current.fields or {})
+    current = store.node(cid, scope=scope); fields = {} if current is None else dict(current.fields or {})
     by_scope = dict(fields.get("applies_by_scope") or {}) if isinstance(fields.get("applies_by_scope"), dict) else {}
-    by_scope[scope] = value
-    return "applies_by_scope", by_scope
+    by_scope[scope] = value; return "applies_by_scope", by_scope
 
 
-def _write_patches(
-    spec: AgentSpec, raw: dict, *, store: Store, run: str, scope: str | None,
-    problems: list[str], subject: str | None = None,
-) -> list[str]:
+def _write_patches(spec: AgentSpec, raw: dict, *, store: Store, run: str, scope: str | None,
+                   problems: list[str], subject: str | None = None) -> list[str]:
     patches = raw.get(PATCHES_KEY)
     if patches is None: problems.append(f"{spec.name}: response has no `{PATCHES_KEY}` key"); return []
     if not isinstance(patches, list): problems.append(f"{spec.name}: `{PATCHES_KEY}` is not a list"); return []
@@ -257,33 +263,29 @@ def _write_patches(
         if "value" not in item: problems.append(f"{spec.name}: patch to {cid}.{name} has no value"); continue
         stored_name, stored_value = name, item["value"]
         if spec.name == "presence_agent" and name == "applies": stored_name, stored_value = _presence_patch(store, cid, item["value"], scope)
-        try:
-            store.patch_field(cid, stored_name, stored_value, author=spec.name, run=run, kind="write", scope=scope)
+        try: store.patch_field(cid, stored_name, stored_value, author=spec.name, run=run, kind="write", scope=scope)
         except KeyError: problems.append(f"{spec.name}: patch target {cid}.{name} has no declared node"); continue
         except LockedFieldError as exc: problems.append(f"{spec.name}: {exc}"); continue
         except TypeError as exc: problems.append(f"{spec.name}: {cid}.{name} — {exc}"); continue
         written.append(f"{cid}.{name}")
         if spec.name == "video_prompt_agent" and name == "video_prompt" and isinstance(item["value"], str) and item["value"].strip(): video_primary_targets.add(cid)
         if v2_expected_field and name == v2_expected_field: v2_targets.append(cid)
-
     if spec.name == "video_prompt_agent" and subject:
         from storyatom.package.video_prompt import frames_for_container
         try:
             expected = {f"video_{frame.cid}" for frame in frames_for_container(store, subject)
                         if store.node(f"video_{frame.cid}", scope=scope) is not None or store.node(f"video_{frame.cid}") is not None}
-        except Exception as exc:
-            problems.append(f"video_prompt_agent: could not list video leaves under {subject}: {exc}")
+        except Exception as exc: problems.append(f"video_prompt_agent: could not list video leaves under {subject}: {exc}")
         else:
             missing = sorted(expected - video_primary_targets)
             if missing: problems.append("video_prompt_agent: no distinct video_prompt for " + ", ".join(missing))
     if v2_expected_field and subject:
+        from storyatom.package.scoped import scoped
         from storyatom.package.video_prompt import frames_for_container
-        frames = frames_for_container(store, subject)
-        expected = f"video_{frames[0].cid}" if frames else ""
-        if len(v2_targets) != 1:
-            problems.append(f"{spec.name}: expected exactly one {v2_expected_field} patch for {subject}; got {len(v2_targets)}")
-        elif expected and v2_targets[0] != expected:
-            problems.append(f"{spec.name}: {v2_expected_field} must live on canonical opener {expected}, got {v2_targets[0]}")
+        view: Any = store if scope is None else scoped(store, scope)
+        frames = frames_for_container(view, subject); expected = f"video_{frames[0].cid}" if frames else ""
+        if len(v2_targets) != 1: problems.append(f"{spec.name}: expected exactly one {v2_expected_field} patch for {subject}; got {len(v2_targets)}")
+        elif expected and v2_targets[0] != expected: problems.append(f"{spec.name}: {v2_expected_field} must live on canonical opener {expected}, got {v2_targets[0]}")
     return written
 
 
@@ -332,5 +334,4 @@ def _span(value: Any) -> tuple[tuple[int, int] | None, str]:
 def _type_of(cid: str) -> str:
     namespace = canon.namespace_for(cid)
     if namespace is not None: return namespace.prefix.rstrip("_")
-    head, sep, _rest = cid.partition("_")
-    return head if sep else cid
+    head, sep, _rest = cid.partition("_"); return head if sep else cid
