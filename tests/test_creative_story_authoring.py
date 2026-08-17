@@ -8,19 +8,33 @@ from storyatom.waves.spec import agents_for
 
 
 _STORY_WAVES = ("1", "2", "2.7", "3", "3.4", "4", "5")
+_DIALOGUE_SCOPES = (
+    "full-feature",
+    "feature-length",
+    "short-film",
+    "comic",
+    "trailer",
+)
+_DIALOGUE_SCOPE_MARKERS = {
+    "full-feature": "long-form dramatic architecture",
+    "feature-length": "schedulable and purposeful",
+    "short-film": "silence is the default here",
+    "comic": "a line costs drawn space",
+    "trailer": "an authored line is A STINGER",
+}
 
 
-def _policy(freedom: str):
+def _policy(freedom: str, scope: str = "short-film"):
     return resolve_policy(
         freedom,
-        "short-film",
+        scope,
         project="creative_story_authoring",
         run="test",
     )
 
 
-def _prompt(agent: str, freedom: str) -> str:
-    return default_prompts().role_prompt(agent, _policy(freedom))
+def _prompt(agent: str, freedom: str, scope: str = "short-film") -> str:
+    return default_prompts().role_prompt(agent, _policy(freedom, scope))
 
 
 def _shape(spec) -> tuple:
@@ -98,11 +112,62 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
         self.assertIn("Do not invent `dlg_` ids or source coordinates", text)
         self.assertIn("sole authority for `chr_` and `lane_`", text)
 
-    def test_balanced_dialogue_does_not_override_per_stretch_policy(self) -> None:
+    def test_balanced_dialogue_does_not_override_existing_source_exchange_policy(self) -> None:
         text = _prompt("dlgx_agent", "balanced")
         self.assertIn("per-stretch DialoguePolicy", text)
         self.assertIn("This file never widens that permission", text)
         self.assertIn("Where the source already supplies lines", text)
+        self.assertIn("BALANCED remains refine-only", text)
+
+    def test_balanced_dlgx_fully_authors_dialogue_that_is_missing(self) -> None:
+        for scope in _DIALOGUE_SCOPES:
+            with self.subTest(scope=scope):
+                text = _prompt("dlgx_agent", "balanced", scope)
+                self.assertIn(_DIALOGUE_SCOPE_MARKERS[scope], text)
+                self.assertIn("no usable `dlg_`", text)
+                self.assertIn("BALANCED", text)
+                self.assertIn("fill", text)
+                self.assertIn("canonical", text)
+                self.assertIn("upstream", text)
+
+    def test_creative_dlgx_is_fully_generative_but_scope_shaped(self) -> None:
+        for scope in _DIALOGUE_SCOPES:
+            with self.subTest(scope=scope):
+                text = _prompt("dlgx_agent", "creative", scope)
+                self.assertIn(_DIALOGUE_SCOPE_MARKERS[scope], text)
+                self.assertIn("CREATIVE", text)
+                self.assertTrue(
+                    "fully generative" in text
+                    or "entirely original" in text
+                    or "complete original" in text,
+                    f"{scope} must explicitly permit original dialogue authoring",
+                )
+                self.assertIn("existing `chr_`", text)
+                self.assertTrue(
+                    "Do not invent" in text or "may not invent" in text,
+                    f"{scope} must keep story-fact ownership upstream",
+                )
+
+    def test_dlgx_scope_overlays_preserve_provenance_honesty(self) -> None:
+        for scope in _DIALOGUE_SCOPES:
+            with self.subTest(scope=scope):
+                text = _prompt("dlgx_agent", "creative", scope)
+                self.assertTrue(
+                    "never forge" in text.lower()
+                    or "do not fabricate" in text.lower()
+                    or "leave source evidence empty" in text.lower(),
+                    f"{scope} must not fake source provenance for graph-authored dialogue",
+                )
+
+    def test_dlgx_emit_contract_is_identical_across_scope_and_non_strict_freedom(self) -> None:
+        baseline = _shape(agents_for("3.2", _policy("balanced", "short-film"))[0])
+        for freedom in ("balanced", "creative"):
+            for scope in _DIALOGUE_SCOPES:
+                with self.subTest(freedom=freedom, scope=scope):
+                    specs = agents_for("3.2", _policy(freedom, scope))
+                    self.assertEqual(len(specs), 1)
+                    self.assertEqual(_shape(specs[0]), baseline)
+                    self.assertEqual(specs[0].namespaces, ("dlgx_",))
 
     def test_freedom_changes_semantics_not_agent_emit_shapes(self) -> None:
         strict = _policy("strict")
@@ -120,15 +185,16 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
                 self.assertEqual(strict_shapes, balanced_shapes)
                 self.assertEqual(strict_shapes, creative_shapes)
 
-    def test_output_mandates_do_not_contain_freedom_semantics(self) -> None:
-        # The emit envelope is policy-independent. Freedom lives in segment 7's
-        # semantic role text and must never leak into the binding output mandate.
+    def test_output_mandates_do_not_contain_freedom_or_scope_authoring_semantics(self) -> None:
+        # The emit envelope is policy-independent. Freedom/scope authoring lives in
+        # segment 7 semantic text and must never leak into the binding mandate.
         for agent in (
             "synopsis_agent",
             "cast_agent",
             "thematic_agent",
             "chrono_agent",
             "relation_agent",
+            "dlgx_agent",
             "arc_agent",
         ):
             with self.subTest(agent=agent):
@@ -136,6 +202,7 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
                 self.assertNotIn("CREATIVE FREEDOM", mandate)
                 self.assertNotIn("How to make a story", mandate)
                 self.assertNotIn("story-architecture coauthor", mandate)
+                self.assertNotIn("Freedom × scope", mandate)
 
     def test_freedom_prompt_arrives_after_the_canonical_role(self) -> None:
         text = _prompt("chrono_agent", "creative")
