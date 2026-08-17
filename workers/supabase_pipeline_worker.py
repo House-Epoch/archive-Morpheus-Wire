@@ -243,9 +243,11 @@ CLAIM_PREREQUISITE_REPORT_INTERVAL_SECONDS = max(
     0.0,
     float(os.getenv("MORPHEUSWIRE_WORKER_CLAIM_PREREQUISITE_REPORT_INTERVAL_SECONDS") or "300"),
 )
-# Default 10 min for most phases. Phase 5 (script / scene-beat authoring) is a
-# long single LLM stretch — UI advertises ~10–30 min — so its default is 35 min
-# unless MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS overrides everything.
+# Default 10 min for most phases. Phase 5 includes Story Atom stage 4 (waves
+# 6-8 / package) before the still render, and that authoring pass has been
+# measured at ~51 min on a real film. The old 35 min default reaped a healthy
+# job short of pipeline.media.cli --render frames, so Replicate saw nothing.
+# Override with MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS_PHASE5.
 STUCK_PROGRESS_REQUEUE_SECONDS = max(
     0.0,
     float(os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS") or "600"),
@@ -255,7 +257,7 @@ STUCK_PROGRESS_REQUEUE_SECONDS_PHASE5 = max(
     float(
         os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS_PHASE5")
         or os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS")
-        or "2100"
+        or "7200"
     ),
 )
 STUCK_PROGRESS_PHASES = _parse_int_set_csv(
@@ -3603,6 +3605,59 @@ def _last_stderr_line_summary(
             if line.strip():
                 return line[:240]
     return ""
+
+
+_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
+    # Bearer / api-key headers and query params, plus the provider key shapes
+    # that actually appear in these tails (xAI `xai-`, Replicate `r8_`).
+    re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._\-]{8,}"),
+    re.compile(r"(?i)\b(api[-_]?key|apikey|authorization|token|secret|password)"
+               r"(\s*[:=]\s*|\"\s*:\s*\"?)([A-Za-z0-9._\-]{8,})"),
+    re.compile(r"\bxai-[A-Za-z0-9]{16,}"),
+    re.compile(r"\br8_[A-Za-z0-9]{16,}"),
+    re.compile(r"\bey[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"),
+)
+
+FAILURE_EXCERPT_MAX_LINES = 12
+FAILURE_EXCERPT_MAX_CHARS = 2000
+
+
+def _redact_secrets(text: str) -> str:
+    """Blank credential-shaped substrings so a tail can be persisted safely."""
+    cleaned = str(text or "")
+    for pattern in _SECRET_PATTERNS:
+        cleaned = pattern.sub(lambda m: m.group(0)[: m.start(0) - m.start(0)] + "[REDACTED]", cleaned)
+    return cleaned
+
+
+def _failure_excerpt(
+    stderr_tail: list[str] | None,
+    stdout_tail: list[str] | None = None,
+) -> str:
+    """A bounded, redacted tail to persist when the classifier says ``unknown``.
+
+    Subprocess output is normally reduced to a sha256 on purpose -- it can carry
+    authored story text or raw provider bodies, and `_stream_subprocess_output`
+    keeps the exact lines only in memory for mechanical classification.
+
+    That is right up until `_classify_failure_cause` returns ``unknown``, which
+    means no known marker matched and a human has to read it. At that point the
+    fingerprint is precisely the wrong artifact: it proves two failures are the
+    same without saying what either was. Live `Brandon` 2026-08-17 died with
+    `exit 2, unknown`, 30 clips reporting a generic "render failed", and a
+    stderr_signature -- and the provider's actual message existed only in a
+    process that had already exited. The same job had been quarantined on five
+    distinct signatures, every one `cause=unknown`.
+
+    So: only on ``unknown``, only the last few lines, redacted and capped.
+    """
+    lines: list[str] = []
+    for stream in (stderr_tail or [], stdout_tail or []):
+        lines.extend(str(line).rstrip() for line in stream[-FAILURE_EXCERPT_MAX_LINES:])
+    kept = [line for line in lines if line.strip()][-FAILURE_EXCERPT_MAX_LINES:]
+    if not kept:
+        return ""
+    return _redact_secrets("\n".join(kept))[:FAILURE_EXCERPT_MAX_CHARS]
 
 
 def _classify_failure_cause(
@@ -7239,8 +7294,28 @@ async def _run_claimed_job_body(
                 # the error class, where the tail heuristic can land on a bare
                 # "}" from a JSON tail and tell the operator nothing.
                 detail_summary = failed_items_summary or stderr_summary
+                # ...except when the classifier gave up. `unknown` means no
+                # known marker matched, and the per-item detail is often a
+                # generic class repeated per item ("render failed" x30 on live
+                # `Brandon`) which says nothing about the cause. Carry the
+                # stderr line as well so the message names something real.
+                if failure_cause == "unknown" and stderr_summary:
+                    detail_summary = (
+                        f"{failed_items_summary} | {stderr_summary}"
+                        if failed_items_summary
+                        else stderr_summary
+                    )
                 if detail_summary and detail_summary.strip(" {}[]()"):
                     failure_message = f"{failure_message}: {detail_summary}"
+                # An unclassified failure is the one case where the sha256
+                # fingerprints below cannot help anybody: they prove two
+                # failures match without saying what either was. Persist a
+                # bounded, redacted tail so the next one is diagnosable from
+                # the job row instead of needing a live reproduction.
+                if failure_cause == "unknown":
+                    excerpt = _failure_excerpt(stderr_tail, stdout_tail)
+                    if excerpt:
+                        failure_payload["stderr_excerpt"] = excerpt
             repeated_failure_alert = _should_alert_repeated_failure(new_signature, same_count)
             if repeated_failure_alert:
                 failure_payload["repeated_failure_alert"] = {
