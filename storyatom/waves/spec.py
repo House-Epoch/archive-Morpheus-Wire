@@ -97,10 +97,12 @@ def _spec(name, wave, kind, namespaces, load_bearing, *, fanout=FANOUT_NONE,
         chunk_handoff=chunk_handoff,
     )
 
+# Complete semantic intake needed by all three layered Video roles. Rendered
+# pixels remain a separate Morpheus handoff and are routed only by agents.runner.
 _VIDEO_CONTEXT = (
     "video_","media_","image_","sound_","frame_","panel_","scene_","page_","cut_",
-    "mov_","dlg_","dlgx_","aes_","cast_","age_","arc_","state_","state_trigger_",
-    "loc_","subloc_","prop_","mode_","xtr_","crd_",
+    "evt_","chr_","lane_","rel_","mov_","dlg_","dlgx_","aes_","cast_","age_","arc_",
+    "state_","state_trigger_","loc_","subloc_","prop_","mode_","xtr_","crd_",
 )
 
 _TABLE = (
