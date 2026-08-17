@@ -39,19 +39,50 @@ def _number(value: Any) -> float | int | None:
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
+def _delivery_order(node: Any) -> tuple[bool, int, str]:
+    fields = dict(getattr(node, "fields", None) or {})
+    raw = fields.get("delivery_order")
+    if raw is None:
+        raw = fields.get("number")
+    try:
+        order = int(raw) if raw is not None else None
+    except (TypeError, ValueError):
+        order = None
+    return (order is None, order or 0, str(getattr(node, "cid", "")))
+
+
 def frame_container_id(frame_or_cid: Any, fields: dict[str, Any] | None = None) -> str:
-    """Return the authored wave-4 owner of one frame without guessing."""
+    """Return the authored wave-4 owner of one picture without guessing."""
     cid = str(getattr(frame_or_cid, "cid", frame_or_cid) or "").strip()
     values = fields
     if values is None and hasattr(frame_or_cid, "fields"):
         raw = getattr(frame_or_cid, "fields")
         values = dict(raw or {}) if isinstance(raw, dict) else {}
     values = values or {}
-    explicit = values.get("container_id") or values.get("scene_id")
+    explicit = values.get("container_id") or values.get("scene_id") or values.get("page_id")
     if isinstance(explicit, str) and explicit.strip():
         return explicit.strip()
     parsed = canon.parse(cid)
     return str(getattr(parsed, "owner_cid", None) or "").strip() if parsed is not None else ""
+
+
+def _pictures_for_container(view: Any, subject: str) -> list[Any]:
+    """Return the approved picture sequence for a scene/cut/page container.
+
+    Film/trailer scopes use ``frame_`` nodes. Comic scope composes ``panel_``
+    nodes at wave 5 and intentionally skips wave 6, so a page must be able to
+    drive the same layered Video contract without inventing nonexistent frames.
+    """
+    frames = frames_for_container(view, subject)
+    if frames:
+        return frames
+    found: list[Any] = []
+    cid_prefix = f"panel_{subject}_"
+    for node in view.nodes(prefix="panel_"):
+        if frame_container_id(node) == subject or str(node.cid).startswith(cid_prefix):
+            found.append(node)
+    found.sort(key=_delivery_order)
+    return found
 
 
 def canonical_video_context(
@@ -59,13 +90,21 @@ def canonical_video_context(
     subject: str | None,
     scope: str | None = None,
 ) -> tuple[Any, list[Any], Any | None]:
-    """Return ``(scoped view, ordered frames, canonical opener video leaf)``."""
-    view: Any = store if scope is None else scoped(store, scope)
+    """Return ``(scoped view, ordered pictures, canonical opener video leaf)``.
+
+    Re-scoping always starts from the base store. Nesting two different
+    ``ScopedStore`` views intersects their filters and can silently erase the
+    requested branch.
+    """
+    if scope is None or getattr(store, "scope", None) == scope:
+        view: Any = store
+    else:
+        view = scoped(getattr(store, "base", store), scope)
     if not subject:
         return view, [], None
-    frames = frames_for_container(view, subject)
-    opener = view.node(f"video_{frames[0].cid}") if frames else None
-    return view, frames, opener
+    pictures = _pictures_for_container(view, subject)
+    opener = view.node(f"video_{pictures[0].cid}") if pictures else None
+    return view, pictures, opener
 
 
 def _ids(value: Any, *prefixes: str) -> list[str]:
@@ -156,7 +195,7 @@ def _clip_plan_problems(plan: dict[str, Any], frames: list[Any]) -> list[str]:
         if len(roles) > 1 and roles[-1] != "terminal_anchor":
             problems.append(f"{clip_id}: multi-frame clip must end on terminal_anchor")
         if len(roles) > 2 and any(role != "intermediate_anchor" for role in roles[1:-1]):
-            problems.append(f"{clip_id}: interior frames must be intermediate_anchor")
+            problems.append(f"{clip_id}: interior clip frames must be intermediate_anchor")
 
         primary = row.get("primary_duration_s")
         extension = row.get("extension_budget_s")
@@ -231,6 +270,7 @@ def _acting_plan_problems(
 
     canonical = _canonical_dialogue(view, subject, frames)
     counts: Counter[str] = Counter()
+    spans: dict[tuple[str, str], list[tuple[float, float, str, set[str]]]] = {}
     for index, row in enumerate(rows):
         if not isinstance(row, dict):
             problems.append(f"video_acting_plan_v2.dialogue_ownership[{index}] is not an object")
@@ -265,6 +305,30 @@ def _acting_plan_problems(
         if not isinstance(budget, int) or isinstance(budget, bool) or end > budget:
             problems.append(f"{dialogue_id or f'acting row {index}'} timing does not fit {segment} budget for {clip_id or '(no clip)'}")
 
+        overlap_value = row.get("overlap_with")
+        overlap_ids: set[str] = set()
+        if overlap_value is not None:
+            if not isinstance(overlap_value, list) or not all(isinstance(value, str) for value in overlap_value):
+                problems.append(f"{dialogue_id or f'acting row {index}'} overlap_with must be an authored list of dialogue IDs")
+            else:
+                overlap_ids = {value.strip() for value in overlap_value if value.strip()}
+        if clip_id and segment in {"primary", "extension"}:
+            spans.setdefault((clip_id, segment), []).append((float(start), float(end), dialogue_id, overlap_ids))
+
+    for (clip_id, segment), clip_spans in spans.items():
+        ordered = sorted(clip_spans, key=lambda item: (item[0], item[1], item[2]))
+        for index, current in enumerate(ordered):
+            start, end, dialogue_id, overlaps = current
+            for other_start, other_end, other_id, other_overlaps in ordered[index + 1:]:
+                if other_start >= end:
+                    break
+                if not dialogue_id or not other_id:
+                    continue
+                if other_id not in overlaps and dialogue_id not in other_overlaps:
+                    problems.append(
+                        f"{dialogue_id} and {other_id} overlap in {clip_id} {segment} without authored overlap_with metadata"
+                    )
+
     for dialogue_id in canonical:
         if counts[dialogue_id] == 0:
             problems.append(f"{dialogue_id} is missing from the Acting ownership ledger")
@@ -289,7 +353,7 @@ def video_agent_intake_problems(
     except Exception as exc:
         return [f"{agent_name}: could not resolve canonical video intake for {subject}: {type(exc).__name__}: {exc}"]
     if not frames:
-        return [f"{agent_name}: {subject} has no approved frames; no video agent call is valid"]
+        return [f"{agent_name}: {subject} has no approved pictures; no video agent call is valid"]
     if opener is None:
         return [f"{agent_name}: canonical opener video_{frames[0].cid} is missing; wave 8 package leaves must exist before layered Video"]
 
