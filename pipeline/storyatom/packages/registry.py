@@ -27,21 +27,26 @@ class PackageRecord:
 
 
 def _active_scope(project_dir: Path | str) -> str | None:
-    """Resolve the project's selected Story Atom medium for package reads.
+    """Read the project's recorded primary Story Atom medium, or no opinion.
 
     Story Atom intentionally writes both a combined package and one package per
-    authored medium. Morpheus executes the selected project medium, not the
-    combined book. Callers can still pass an explicit scope (or ``""`` for the
-    aggregate) when they deliberately need a different view.
+    authored medium. A real Morpheus project has its selection in
+    ``source_files/onboarding_config.json``; the handler follows that record and
+    does not invent a film scope when the config is absent (unit tests, migration
+    tools, partially-created projects).
     """
+    root = Path(project_dir)
+    config_path = root / "source_files" / "onboarding_config.json"
+    if not config_path.is_file():
+        return None
     try:
-        from pipeline.storyatom.adapter import project_scope
+        from pipeline.project_runtime_config import read_onboarding_config, project_scopes_from_config
+        from pipeline.storyatom.adapter import map_scope
 
-        return project_scope(project_dir) or None
+        config = read_onboarding_config(root)
+        scopes = project_scopes_from_config(config)
+        return map_scope(scopes[0]) if scopes else None
     except Exception:
-        # Tests, migration utilities, and partially-created projects may not yet
-        # have onboarding config. Preserve the historical aggregate fallback in
-        # that case rather than inventing a scope.
         return None
 
 
