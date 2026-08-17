@@ -23,7 +23,7 @@ from pipeline.storyatom.packages.execute import execute_packages
 from pipeline.storyatom.packages.instruction import package_instruction
 from pipeline.storyatom.production_state import empty_state, save_production_state, stamp_package_execution
 
-PIN = "b2894d99852c2f62bc88d82b47a0628aec7b7b02"
+PIN = "8ccce262e84e25589752c31b59474e1ccc6bcdb6"
 
 CAST_BASE = {
     "package_kind": "cast_base",
@@ -368,6 +368,31 @@ def test_clip_runtime_reads_duration_extension_and_owned_dialogue() -> None:
     assert spec.primary_frame_id == "frame_scene_0001_0001"
 
 
+def test_clip_runtime_ignores_non_dialogue_timeline_text() -> None:
+    from pipeline.storyatom.packages.clip_runtime import clip_runtime_spec
+
+    spec = clip_runtime_spec(
+        {
+            **CLIP,
+            "timeline": [
+                {
+                    "kind": "action",
+                    "text": "Ren sets the ledger down.",
+                    "dialogue_id": "dlg_0001",
+                },
+                {"kind": "", "text": "A beat of silence."},
+                {
+                    "kind": "dialogue",
+                    "speaker": "cast_ren",
+                    "text": "Stay.",
+                    "dialogue_id": "dlg_0001",
+                },
+            ],
+        }
+    )
+    assert spec.owned_dialogue == "cast_ren: Stay."
+
+
 def test_clip_runtime_does_not_copy_another_clips_dialogue() -> None:
     from pipeline.storyatom.packages.clip_runtime import (
         clip_owned_prompt,
@@ -401,6 +426,8 @@ def test_clip_runtime_does_not_copy_another_clips_dialogue() -> None:
             }
         ],
         "authored_prompt": (
+            "CAMERA: slow push in\n"
+            "MOTION: he turns toward the door\n"
             "cast_ren: Stay.\n"
             "cast_ren: Walk.\n"
             "cast_lyra: Not yours.\n"
@@ -409,6 +436,8 @@ def test_clip_runtime_does_not_copy_another_clips_dialogue() -> None:
             "cast_lyra: pitch high; timbre bright; tone sharp; delivery clipped\n"
         ),
         "prompt": (
+            "CAMERA: slow push in\n"
+            "MOTION: he turns toward the door\n"
             "cast_ren: Stay.\n"
             "cast_ren: Walk.\n"
             "cast_lyra: Not yours.\n"
@@ -426,6 +455,8 @@ def test_clip_runtime_does_not_copy_another_clips_dialogue() -> None:
     assert "Stay." not in prompt
     assert "Not yours." not in prompt
     assert "Walk." in prompt
+    assert "CAMERA: slow push in" in prompt
+    assert "MOTION: he turns toward the door" in prompt
     assert prompt.strip().endswith(
         "cast_ren: pitch low; timbre gravelled; tone level; delivery unhurried"
     )
@@ -459,6 +490,7 @@ async def test_clip_consumes_frames_in_authored_order(tmp_path: Path, monkeypatc
         seen["duration"] = payload.suggested_duration
         seen["first"] = payload.frame_image_path
         seen["rest"] = list(payload.reference_images)
+        seen["owned"] = list(payload.owned_frame_images)
         seen["prompt"] = payload.motion_prompt
         seen["dialogue"] = payload.dialogue_text
         out = project / "video" / "clips" / "clip_scene_0001_0001.mp4"
@@ -470,7 +502,7 @@ async def test_clip_consumes_frames_in_authored_order(tmp_path: Path, monkeypatc
     assert report.rendered
     assert seen["duration"] == 4
     assert seen["first"] == f1
-    assert seen["rest"] == [f2]
+    assert seen["owned"] == [f2]
     assert "Stay." in str(seen["prompt"])
     assert seen["dialogue"] == "cast_ren: Stay."
 
@@ -510,6 +542,7 @@ async def test_clip_passes_cast_state_references(tmp_path: Path, monkeypatch: py
 
     async def generate(name: str, payload: object) -> object:
         seen["refs"] = list(payload.reference_images)
+        seen["owned"] = list(payload.owned_frame_images)
         out = project / "video" / "clips" / "clip_scene_0001_0001.mp4"
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(b"mp4")
@@ -518,7 +551,7 @@ async def test_clip_passes_cast_state_references(tmp_path: Path, monkeypatch: py
     report = await execute_packages(project, generate=generate, kinds=["clip"], scope="short-film")
     assert report.rendered
     assert state_still in seen["refs"]
-    assert extra in seen["refs"]
+    assert extra in seen["owned"]
 
 
 def test_stale_when_package_hash_changes(tmp_path: Path) -> None:

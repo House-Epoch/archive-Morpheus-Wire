@@ -49,9 +49,11 @@ def refresh_schema(project_dir: Path) -> dict[str, Any]:
     try:
         from pipeline.storyatom.video_plan_migration import (
             apply_video_plan_update,
+            ensure_native_video_planning_contract,
             video_plan_update_status,
         )
 
+        ensure_native_video_planning_contract(project_dir)
         status = video_plan_update_status(project_dir)
         if status.get("available"):
             return apply_video_plan_update(project_dir)

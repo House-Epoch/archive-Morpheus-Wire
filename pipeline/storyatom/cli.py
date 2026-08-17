@@ -96,10 +96,15 @@ def main(argv: list[str] | None = None) -> int:
             # run_stage_video cannot hit its "already provider-ready" shortcut.
             from pipeline.storyatom.video_plan_migration import (
                 complete_video_plan_update_for_worker,
+                ensure_native_video_planning_contract,
                 prepare_video_plan_update_for_worker,
             )
 
-            reset_count = prepare_video_plan_update_for_worker(project_dir)
+            ensure_native_video_planning_contract(project_dir)
+            try:
+                reset_count = prepare_video_plan_update_for_worker(project_dir)
+            except RuntimeError as exc:
+                raise StoryAtomStageError(str(exc)) from exc
             video_migration_armed = reset_count > 0
             payload["videoPlanMigrationResetLeaves"] = reset_count
             result = run_stage_video(project_dir, engine)
@@ -107,6 +112,8 @@ def main(argv: list[str] | None = None) -> int:
                 migrated = complete_video_plan_update_for_worker(project_dir)
                 payload["videoPlanMigrationCompleted"] = migrated
                 video_migration_armed = video_migration_armed or migrated
+            elif video_migration_armed:
+                payload["videoPlanMigrationPendingRetry"] = True
         payload.update(
             {
                 "returncode": result.returncode,

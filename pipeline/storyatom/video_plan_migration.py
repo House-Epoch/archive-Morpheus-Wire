@@ -60,8 +60,14 @@ def _meta(state: dict[str, Any]) -> dict[str, Any]:
     return meta
 
 
-def video_plan_update_status(project_dir: Path | str) -> dict[str, Any]:
-    """Return whether this legacy rendered project should receive the opt-in."""
+def ensure_native_video_planning_contract(project_dir: Path | str) -> bool:
+    """Stamp a new unrendered project on a write path, never on GET.
+
+    New projects are encountered by workspace reads before they have a paid
+    clip. They must be blessed before their first render so they cannot later
+    look like a pre-existing rendered project. A GET staleness probe must not
+    be that write.
+    """
     root = Path(project_dir)
     state = load_production_state(root)
     meta = _meta(state)
@@ -73,28 +79,40 @@ def video_plan_update_status(project_dir: Path | str) -> dict[str, Any]:
         scope = project_scope(root)
     except Exception:
         scope = ""
-
-    # New projects are encountered by workspace reads before they have a paid
-    # clip. Stamp them while Wave 9 is still absent so only pre-existing rendered
-    # projects can ever qualify for this migration. A project that already has a
-    # provider-ready Wave 9 but no clip is deliberately not blessed here.
     if (
-        not current
-        and not requested
-        and not videos
-        and sandbox is not None
-        and scope != "comic"
-        and not stage_video_complete(root)
+        current
+        or requested
+        or videos
+        or sandbox is None
+        or scope == "comic"
+        or stage_video_complete(root)
     ):
-        try:
-            meta["video_planning_contract"] = VIDEO_PLANNING_CONTRACT
-            meta["video_planning_story_atom_ref"] = STORY_ATOM_PINNED_REF
-            meta["video_planning_contract_reason"] = "native_unrendered_project"
-            meta["video_planning_contract_at"] = datetime.now(timezone.utc).isoformat()
-            save_production_state(root, state)
-            current = VIDEO_PLANNING_CONTRACT
-        except OSError:
-            pass
+        return False
+    meta["video_planning_contract"] = VIDEO_PLANNING_CONTRACT
+    meta["video_planning_story_atom_ref"] = STORY_ATOM_PINNED_REF
+    meta["video_planning_contract_reason"] = "native_unrendered_project"
+    meta["video_planning_contract_at"] = datetime.now(timezone.utc).isoformat()
+    save_production_state(root, state)
+    return True
+
+
+def video_plan_update_status(project_dir: Path | str) -> dict[str, Any]:
+    """Return whether this legacy rendered project should receive the opt-in.
+
+    Read-only. Native unrendered projects are stamped by
+    :func:`ensure_native_video_planning_contract` on a write path.
+    """
+    root = Path(project_dir)
+    state = load_production_state(root)
+    meta = _meta(state)
+    current = str(meta.get("video_planning_contract") or "").strip()
+    requested = str(meta.get("video_planning_migration_requested") or "").strip()
+    videos = _video_records(state)
+    sandbox = find_sandbox_dir(root)
+    try:
+        scope = project_scope(root)
+    except Exception:
+        scope = ""
 
     available = bool(
         videos
@@ -317,6 +335,7 @@ __all__ = [
     "VIDEO_PLANNING_CONTRACT",
     "apply_video_plan_update",
     "complete_video_plan_update_for_worker",
+    "ensure_native_video_planning_contract",
     "prepare_video_plan_update_for_worker",
     "video_plan_update_status",
 ]

@@ -96,9 +96,8 @@ def _dialogue_records(package: dict[str, Any]) -> list[dict[str, str]]:
         )
 
     for entry in _timeline_entries(package):
-        if _text(entry.get("kind")).lower() not in {"", "dialogue"}:
-            if not _text(entry.get("dialogue_id")):
-                continue
+        if _text(entry.get("kind")).lower() != "dialogue":
+            continue
         add(
             _text(entry.get("speaker")),
             _text(entry.get("text")),
@@ -186,7 +185,13 @@ def speaker_voice_block(package: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _looks_like_dialogue_line(line: str) -> bool:
+def _looks_like_dialogue_line(line: str, *, speakers: set[str] | None = None) -> bool:
+    """True only for speaker-labelled spoken lines, not prompt headers.
+
+    ``CAMERA:`` / ``MOTION:`` / ``t=0.00-2.00s clip_s=2.00`` also contain a
+    colon. Stripping those deleted authored motion whenever the clip owned
+    any dialogue.
+    """
     if ":" not in line:
         return False
     speaker, spoken = line.split(":", 1)
@@ -195,7 +200,17 @@ def _looks_like_dialogue_line(line: str) -> bool:
     name = speaker.strip()
     if not name or len(name.split()) > 4:
         return False
-    return True
+    if name.lower().startswith("t="):
+        return False
+    compact = name.replace("_", "").replace(" ", "")
+    if compact.isupper():
+        return False
+    if name.startswith("cast_"):
+        return True
+    known = {item.casefold() for item in (speakers or set()) if item}
+    if known and name.casefold() in known:
+        return True
+    return False
 
 
 def clip_owned_prompt(package: dict[str, Any]) -> str:
@@ -229,12 +244,20 @@ def clip_owned_prompt(package: dict[str, Any]) -> str:
             authored_voice = body[idx:].strip()
             break
 
+    speakers = {
+        _text(item)
+        for item in (
+            *_as_list(package.get("speakers")),
+            *(record["speaker"] for record in _dialogue_records(package)),
+        )
+        if _text(item)
+    }
     if owned:
         kept: list[str] = []
         for raw in head.splitlines():
             line = raw.rstrip()
             stripped = line.strip()
-            if _looks_like_dialogue_line(stripped):
+            if _looks_like_dialogue_line(stripped, speakers=speakers):
                 speaker, spoken = stripped.split(":", 1)
                 formatted = f"{speaker.strip()}: {spoken.strip()}"
                 if formatted.casefold() not in owned and spoken.strip().casefold() not in owned_spoken:

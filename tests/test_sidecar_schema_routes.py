@@ -238,3 +238,43 @@ def test_in_progress_video_update_can_reauthorize_and_requeue_after_transient_sp
     assert response.status_code == 200
     assert events == ["authorize", "spawn"]
     assert response.json()["queued"] is True
+
+
+def test_video_update_does_not_authorize_or_queue_when_refresh_does_not_apply(
+    tmp_path: Path,
+) -> None:
+    project_dir = tmp_path / "project-a"
+    project_dir.mkdir(parents=True)
+    events: list[str] = []
+
+    async def authorize(_path: Path) -> None:
+        events.append("authorize")
+
+    async def spawn() -> dict[str, Any]:
+        events.append("spawn")
+        return {"id": "video_generation"}
+
+    client = _client_for(
+        _deps(
+            project_dir,
+            detect_schema_staleness=lambda _path: {
+                "stale": False,
+                "inProgress": False,
+                "kind": "video_plan_update",
+            },
+            refresh_schema=lambda _path: {
+                "applied": False,
+                "kind": "video_plan_update",
+                "reason": "video_plan_update_failed",
+            },
+            authorize_video_update_spend=authorize,
+            spawn_video_update_job=spawn,
+        )
+    )
+
+    response = client.post("/api/projects/project-a/schema/refresh")
+
+    assert response.status_code == 200
+    assert events == []
+    assert response.json()["applied"] is False
+    assert "queued" not in response.json()

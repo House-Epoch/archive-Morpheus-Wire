@@ -105,17 +105,24 @@ def create_schema_router(deps: SchemaRouteDependencies) -> APIRouter:
         # historical render's grant: the operator is buying a new generation pass.
         # The queue spawn below performs the normal wallet/economy preflight and
         # places the settleable hold against this fresh authorization.
-        if video_update:
+        will_queue = bool(video_update and (before.get("stale") or before.get("inProgress")))
+        # Spend authorization writes a gate voucher, not a wallet hold. The
+        # hold is placed when the job is spawned. Still: do not authorize a
+        # brand-new pass unless we are about to mutate-and-queue. An already
+        # armed retry (inProgress) authorizes so spawn can recover.
+        if video_update and will_queue:
             if authorize_video_update is None:
                 raise RuntimeError("video-plan update spend authorization is not configured")
             await authorize_video_update(project_dir)
 
         result = deps.refresh_schema(project_dir)
+        queued_this_request = bool(
+            video_update and (result.get("applied") or before.get("inProgress"))
+        )
         if not result.get("applied"):
             # An already-armed migration may reach this endpoint again after a
-            # transient queue failure. The fresh spend authorization above is
-            # still useful; allow the normal worker spawn below to recover it.
-            if not (video_update and before.get("inProgress")):
+            # transient queue failure. Recover it only when inProgress.
+            if not queued_this_request:
                 return result
 
         persistence = deps.get_persistence_bundle(deps.get_http_client())
@@ -178,7 +185,7 @@ def create_schema_router(deps: SchemaRouteDependencies) -> APIRouter:
                     f"snapshot_upsert_failed:{type(exc).__name__}"
                 )
 
-        if video_update:
+        if queued_this_request:
             if spawn_video_update is None:
                 raise RuntimeError("video-plan update worker spawn is not configured")
             job = await spawn_video_update()

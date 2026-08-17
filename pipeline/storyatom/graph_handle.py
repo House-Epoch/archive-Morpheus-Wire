@@ -106,6 +106,55 @@ class PictureUnit:
         return self.cid
 
 
+def _legacy_v2_follow_on_durations(plan: dict[str, Any] | None) -> tuple[float, ...]:
+    """Authored tail lengths from ``storyatom.video_prompt_plan.v2``.
+
+    Those rows look like ``{"index": 2, "duration_s": 2.0, "source":
+    "previous_clip_tail"}`` — no ``clip_id``, no ``frame_ids``. The first
+    row is the primary; later rows with a tail source are this frame's
+    continuations. Do not treat a current ``clip_plan.v1`` list this way:
+    those later rows are sibling primaries.
+    """
+    if not isinstance(plan, dict):
+        return ()
+    clips = plan.get("clips")
+    if not isinstance(clips, list) or len(clips) < 2:
+        return ()
+    opener = clips[0] if isinstance(clips[0], dict) else {}
+    looks_v2 = (
+        "video_prompt_plan.v2" in str(plan.get("format") or "")
+        or (
+            not opener.get("clip_id")
+            and not opener.get("frame_ids")
+            and not opener.get("frames_consumed")
+            and ("index" in opener or "source" in opener)
+        )
+    )
+    if not looks_v2:
+        return ()
+    durations: list[float] = []
+    for clip in clips[1:]:
+        if not isinstance(clip, dict):
+            continue
+        source = str(clip.get("source") or "").strip()
+        if source and source not in {"previous_clip_tail", "primary_tail", "extension"}:
+            continue
+        if not source:
+            try:
+                index = int(clip.get("index") or 0)
+            except (TypeError, ValueError):
+                index = 0
+            if index <= 1:
+                continue
+        try:
+            duration = float(clip.get("duration_s") or 0.0)
+        except (TypeError, ValueError):
+            continue
+        if duration > 0:
+            durations.append(min(10.0, duration))
+    return tuple(durations)
+
+
 @dataclass
 class StoryAtomGraph:
     """Loaded SA graph + production overlay for one Morpheus project."""
@@ -590,7 +639,13 @@ class StoryAtomGraph:
         )
 
     def clip_plan_row_for(self, picture_or_clip_id: str) -> dict[str, Any] | None:
-        """The authored clip-plan row that owns this picture or clip id."""
+        """The authored clip-local plan row that owns this picture or clip id.
+
+        Only matches the current ``storyatom.clip_plan.v1`` shape (``clip_id``
+        / ``frame_ids``). Legacy ``video_prompt_plan.v2`` rows have neither;
+        follow-on lengths for those plans are read by
+        :meth:`video_extension_generation_durations`.
+        """
         wanted = _text(picture_or_clip_id)
         if not wanted:
             return None
@@ -611,24 +666,26 @@ class StoryAtomGraph:
         return None
 
     def video_extension_generation_durations(self, picture: PictureUnit) -> tuple[float, ...]:
-        """This picture's own preplanned extension, never sibling primary clips.
+        """This picture's own preplanned continuation, never sibling primaries.
 
-        ``video_prompt_plan.clips`` is the container partition. Treating
-        ``clips[1:]`` as extensions of clip 0 copied every later clip's
-        duration onto the opener and kept generating after Stop-worthy
-        dialogue had already been spoken.
+        Current clip-local plans declare one ``extension`` block on the owning
+        row. Older ``storyatom.video_prompt_plan.v2`` plans have no
+        ``clip_id`` / ``frame_ids`` / ``extension``; their follow-on clips
+        (``clips[1:]`` with ``source=previous_clip_tail``) are this frame's
+        authored tail lengths and must still be honoured.
         """
         row = self.clip_plan_row_for(picture.cid)
-        extension = row.get("extension") if isinstance(row, dict) else None
-        if not isinstance(extension, dict) or not extension.get("required"):
+        if isinstance(row, dict):
+            extension = row.get("extension") if isinstance(row.get("extension"), dict) else None
+            if extension is not None and extension.get("required"):
+                try:
+                    duration = float(extension.get("duration_s") or 0.0)
+                except (TypeError, ValueError):
+                    duration = 0.0
+                if duration > 0:
+                    return (min(15.0, duration),)
             return ()
-        try:
-            duration = float(extension.get("duration_s") or 0.0)
-        except (TypeError, ValueError):
-            return ()
-        if duration <= 0:
-            return ()
-        return (min(15.0, duration),)
+        return _legacy_v2_follow_on_durations(picture.video_prompt_plan)
 
     def comic_page_generation_prompt(self, page_body: str, *, page_lead: str) -> str:
         """Page prompts: media style, page preset, then panel details."""

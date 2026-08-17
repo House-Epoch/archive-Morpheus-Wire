@@ -341,3 +341,37 @@ def test_clip_extension_duration_is_this_clip_only(tmp_path: Path) -> None:
     assert sa.clip_plan_row_for("frame_scene1_01")["clip_id"] == "clip_scene_0001_0001"
     assert sa.video_extension_generation_durations(first) == (8.0,)
     assert sa.video_extension_generation_durations(second) == ()
+
+
+def test_legacy_v2_follow_on_durations_are_honoured(tmp_path: Path) -> None:
+    project = tmp_path / "proj"
+    project.mkdir()
+    plan = {
+        "format": "storyatom.video_prompt_plan.v2",
+        "frame_id": "frame_scene1_01",
+        "total_duration_s": 6.0,
+        "clip_count": 2,
+        "clips": [
+            {"index": 1, "duration_s": 4.0, "source": "initial_frame"},
+            {"index": 2, "duration_s": 2.0, "source": "previous_clip_tail"},
+        ],
+    }
+    _write_sa_sandbox(
+        project,
+        [
+            {"cid": "frame_scene1_01", "fields": {"delivery_order": 1}},
+            {
+                "cid": "video_frame_scene1_01",
+                "fields": {
+                    "of": "frame_scene1_01",
+                    "video_prompt": "legacy v2",
+                    "video_extension_prompts": ["continue the chin lift"],
+                    "video_prompt_plan": plan,
+                },
+            },
+        ],
+    )
+    sa = open_story_atom_graph(project)
+    picture = sa.frames()[0]
+    assert sa.clip_plan_row_for(picture.cid) is None
+    assert sa.video_extension_generation_durations(picture) == (2.0,)

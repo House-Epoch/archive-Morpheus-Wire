@@ -8,6 +8,7 @@ from pipeline.storyatom.video_plan_migration import (
     VIDEO_PLANNING_CONTRACT,
     _invalidate_all_video_outputs,
     complete_video_plan_update_for_worker,
+    ensure_native_video_planning_contract,
     prepare_video_plan_update_for_worker,
     video_plan_update_status,
 )
@@ -151,6 +152,12 @@ def test_native_unrendered_project_is_stamped_and_never_offered_legacy_update(
     monkeypatch.setattr(migration, "project_scope", lambda _root: "short-film")
     monkeypatch.setattr(migration, "stage_video_complete", lambda _root: False)
 
+    unread = video_plan_update_status(tmp_path)
+    assert unread["available"] is False
+    assert unread["currentContract"] is None
+    assert load_production_state(tmp_path)["meta"].get("video_planning_contract") is None
+
+    assert ensure_native_video_planning_contract(tmp_path) is True
     status = video_plan_update_status(tmp_path)
     assert status["available"] is False
     assert status["currentContract"] == VIDEO_PLANNING_CONTRACT

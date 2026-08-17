@@ -170,7 +170,7 @@ def _enrich_clip_package(root: Path, package: dict[str, Any]) -> dict[str, Any]:
 
 
 def _clip_reference_images(root: Path, item: PlannedItem) -> list[Path]:
-    """Cast-state plates, then places, then additional owned frame stills."""
+    """Every resolved plate except owned frame stills (those are explicit)."""
     seen: set[Path] = set()
     ordered: list[Path] = []
     for role in ("cast", "place", "prop"):
@@ -179,6 +179,12 @@ def _clip_reference_images(root: Path, item: PlannedItem) -> list[Path]:
                 continue
             seen.add(path)
             ordered.append(path)
+    frame_paths = set(_resolved_paths(root, item, "frame"))
+    for path in _resolved_paths(root, item):
+        if path in seen or path in frame_paths:
+            continue
+        seen.add(path)
+        ordered.append(path)
     return ordered
 
 
@@ -302,24 +308,18 @@ async def execute_planned_item(
         if not frames:
             raise RuntimeError(f"{item.identity} has no resolved frame artifacts")
         spec = clip_runtime_spec(package)
-        # Clip-local prompt: owned dialogue + this clip's voice cards only.
-        # A scene-wide opener video_prompt used to be sent verbatim, so every
-        # take spoke every line in the container.
-        from pipeline.media_style import compose_generation_prompt
-
-        prompt = compose_generation_prompt(
-            style_prefix or style, "", clip_owned_prompt(package)
-        )
+        # Clip-local prompt, then the same package envelope cast/frame/page use.
+        sanitized = dict(package)
+        sanitized["prompt"] = clip_owned_prompt(package)
+        prompt = enveloped_instruction(sanitized, style=style_prefix or style)
         refs = _clip_reference_images(root, item)
-        for extra in frames[1:]:
-            if extra not in refs:
-                refs.append(extra)
         payload = VideoClipInput(
             frame_id=spec.primary_frame_id,
             dialogue_text=spec.owned_dialogue,
             motion_prompt=prompt,
             frame_image_path=frames[0],
             reference_images=refs,
+            owned_frame_images=frames[1:],
             suggested_duration=spec.duration_s,
             output_dir=root,
         )

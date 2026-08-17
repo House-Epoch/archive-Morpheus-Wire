@@ -118,6 +118,7 @@ def submodule_initialized(submodule_dir: Path) -> bool:
             return False
         if (directory / ".git").exists():
             return any(directory.iterdir())
+        # Vendored package tree without git metadata (image build).
         if (directory / "storyatom" / "__init__.py").is_file():
             return True
         if (directory / "package.json").is_file() or (directory / "pyproject.toml").is_file():
@@ -279,6 +280,8 @@ def story_vendor_status(app_dir: Path | None = None) -> dict[str, Any]:
         "head": installed,
         "installedRef": installed,
         "pinnedRef": STORY_ATOM_PINNED_REF,
+        # None when the ref cannot be read at all, which is not the same claim
+        # as "it matches" — an unknown vendor must never look aligned.
         "pinMatches": (installed == STORY_ATOM_PINNED_REF) if installed else None,
         "packagePresent": package_present,
         "promptLibraryPresent": (submodule / "agent_prompts").is_dir() if package_present else False,
@@ -295,10 +298,15 @@ def vendor_status(app_dir: Path | None = None) -> dict[str, Any]:
 
 
 def vendor_lineage_summary(app_dir: Path | None = None) -> tuple[bool, str]:
-    """(passed, detail) for per-run evidence checks. Never raises."""
+    """(passed, detail) for per-run evidence checks. Never raises.
+
+    Uninitialized submodules pass (fresh clones and cloud deploys run from the
+    inline boundary alone); an initialized submodule that disagrees with the
+    recorded pin or the inline artifacts fails so drift cannot go unnoticed.
+    """
     try:
         status = vendor_status(app_dir)
-    except Exception as exc:
+    except Exception as exc:  # noqa: bare-except-ok - folded into a failed check detail
         return False, f"vendor status unavailable: {type(exc).__name__}"
     spatial = status["spatialLang"]
     story = status["storyAtom"]
@@ -333,6 +341,8 @@ def vendor_lineage_summary(app_dir: Path | None = None) -> tuple[bool, str]:
     if story["packagePresent"]:
         installed = story.get("installedRef") or ""
         if story["pinMatches"] is False:
+            # A vendor older than the pin does not know the phases this wire
+            # sends it. Silence here is what let that ship for four days.
             passed = False
             parts.append(
                 "story_atom drift: installed=%s expected=%s"

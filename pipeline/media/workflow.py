@@ -646,7 +646,9 @@ async def _render_clips(
             extension_durations = sa.video_extension_generation_durations(unit)
             dialogue_text = _dialogue_text(sa, unit)
             plan_row = sa.clip_plan_row_for(unit.cid)
-            if isinstance(plan_row, dict):
+            if isinstance(plan_row, dict) and (
+                plan_row.get("clip_id") or plan_row.get("frame_ids") or plan_row.get("timeline")
+            ):
                 from pipeline.storyatom.packages.clip_runtime import (
                     clip_owned_prompt,
                     owned_dialogue_from_package,
@@ -665,9 +667,8 @@ async def _render_clips(
                         if isinstance(card, dict) and card.get("cast_id")
                     ],
                 }
-                planned_dialogue = owned_dialogue_from_package(planned)
-                if planned_dialogue:
-                    dialogue_text = planned_dialogue
+                # A matched clip-local row is authoritative even when silent.
+                dialogue_text = owned_dialogue_from_package(planned)
                 planned_prompt = clip_owned_prompt(planned)
                 if planned_prompt.strip():
                     motion = sa.style_led_prompt(planned_prompt)

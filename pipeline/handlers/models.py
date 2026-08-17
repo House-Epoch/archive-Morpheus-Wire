@@ -584,7 +584,8 @@ class VideoClipInput(BaseModel):
     dialogue_text: str  # Prefixed before motion prompt
     motion_prompt: str  # Motion/action description
     frame_image_path: Path  # Composed frame image to animate
-    reference_images: list[Path] = Field(default_factory=list)  # Cast reference images after frame slot
+    reference_images: list[Path] = Field(default_factory=list)  # Cast/place/prop plates after frame slot
+    owned_frame_images: list[Path] = Field(default_factory=list)  # Extra stills this clip owns, never prior shots
     prompt_sheet_video_text: str = ""  # Rendered as final R2V reference slot
     suggested_duration: int = 5  # Seconds, clamped 1-10
     output_dir: Path
