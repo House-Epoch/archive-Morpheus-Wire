@@ -112,6 +112,41 @@ def binding_requirements(package: dict[str, Any]) -> list[BindingRequirement]:
     return reqs
 
 
+def _apply_v2_capacity_guard(package: dict[str, Any], resolved: ResolvedBindings) -> None:
+    """Fail before generation if required Story Atom images cannot fit the handler.
+
+    This is transport validation, not planning. Story Atom chose every required
+    reference. Morpheus may omit optional plates, but it may not choose one
+    required anchor/state image to sacrifice for another.
+    """
+    if str(package.get("schema") or "") != VIDEO_V2_SCHEMA:
+        return
+    from pipeline.storyatom.packages.video_capabilities import default_video_capabilities
+
+    capabilities = default_video_capabilities()
+    required_paths = list(dict.fromkeys(
+        str(row.get("path") or "").strip()
+        for row in resolved.items
+        if row.get("binding_required") and row.get("exists") and str(row.get("path") or "").strip()
+    ))
+    if len(required_paths) <= capabilities.max_reference_images:
+        return
+    resolved.missing.append({
+        "role": "provider_capacity",
+        "keys": {
+            "provider": capabilities.provider,
+            "model": capabilities.model,
+            "required_reference_count": str(len(required_paths)),
+            "max_reference_images": str(capabilities.max_reference_images),
+        },
+        "detail": (
+            f"Story Atom requires {len(required_paths)} distinct video references, but "
+            f"{capabilities.provider}/{capabilities.model} accepts at most "
+            f"{capabilities.max_reference_images}; Morpheus refuses to drop required Story Atom data"
+        ),
+    })
+
+
 def resolve_bindings(project_dir: Path | str, package: dict[str, Any], *, state: dict[str, Any] | None = None,
                      package_artifacts: dict[str, str] | None = None) -> ResolvedBindings:
     root = Path(project_dir); production = state if state is not None else load_production_state(root)
@@ -146,6 +181,7 @@ def resolve_bindings(project_dir: Path | str, package: dict[str, Any], *, state:
             resolved.missing.append({"role": req.role, "keys": dict(req.keys), "detail": f"required {req.role} artifact is not resolved"})
         else:
             resolved.items.append({**pointer, "optional_missing": True})
+    _apply_v2_capacity_guard(package, resolved)
     resolved.digest = reference_binding_hash(resolved.payload()); return resolved
 
 
