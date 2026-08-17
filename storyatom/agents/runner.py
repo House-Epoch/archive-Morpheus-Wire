@@ -38,6 +38,7 @@ _VIDEO_PATCH_FIELDS = {
     "video_acting_agent": "video_acting_plan_v2",
     "video_motion_agent": "video_motion_plan_v2",
 }
+_VIDEO_IMAGE_AGENT_NAMES = frozenset({"clip_planner_agent", "video_motion_agent"})
 _VIDEO_CONTEXT_REL = Path("video_context") / "rendered_frames.json"
 _VIDEO_CONTEXT_FORMAT = "morpheus.storyatom_video_context.v1"
 
@@ -95,9 +96,6 @@ def _video_graph_context(store: Store, subject: str | None, scope: str | None, u
             if leaf is None:
                 continue
             fields = dict(leaf.fields or {})
-            # Legacy provider prose is not a v2 authority. Preserve the layered
-            # fields and all upstream package truth while withholding stale v1
-            # answers that could bias a fresh v2 directing pass.
             if prefix == "video_":
                 for stale in ("video_prompt", "video_extension_prompts", "video_prompt_plan", "prompt"):
                     fields.pop(stale, None)
@@ -142,9 +140,9 @@ def _rendered_video_context(
 
     The manifest is an artifact lookup, not an ordering authority. Frame identity
     and order come from Story Atom's graph. Once Clip Planning has landed, each
-    attachment is also labelled with the exact authored anchor role so Acting and
-    Motion never have to infer which image is opening/intermediate/terminal from
-    attachment position alone.
+    attachment is labelled with its exact authored anchor role so Motion does not
+    have to infer opening/intermediate/terminal identity from attachment order.
+    Clip Planner receives the same images before roles exist and authors those roles.
     """
     try:
         _view, frames, opener = canonical_video_context(store, subject, scope)
@@ -255,11 +253,14 @@ async def call_agent(
                 parsed=False, problems=intake_problems,
             )
         user_text = _video_graph_context(store, subject, scope, user_text)
-        user_text, video_images = _rendered_video_context(store, subject, scope, user_text)
-        # Generic payload images are source images and are intentionally ignored
-        # for Video v2. Only the dedicated Morpheus rendered-anchor handoff may
-        # put pixels on these late calls.
-        images = video_images or None
+        # Video v2 never receives generic intake/source pixels. Only the two
+        # visual reasoning layers get Morpheus-rendered frame realizations:
+        # Planner needs them to choose clip boundaries/roles; Motion needs them
+        # to connect the approved anchors. Acting is deliberately graph-only.
+        images = None
+        if spec.name in _VIDEO_IMAGE_AGENT_NAMES:
+            user_text, video_images = _rendered_video_context(store, subject, scope, user_text)
+            images = video_images or None
     result = await chat_json_with_retry(client, payload.system, user_text, temperature=temperature,
                                         max_tokens=max_tokens, images=images, retry=retry)
     usage = {
