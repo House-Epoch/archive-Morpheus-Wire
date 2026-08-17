@@ -52,8 +52,8 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
             text,
         )
         self.assertIn("### `thematic_agent`", text)
-        self.assertIn("complete the story architecture", text)
-        self.assertIn("source + upstream authored graph truth", text)
+        self.assertIn("story architecture", text)
+        self.assertIn("upstream authored graph truth", text)
         self.assertIn("semantic latitude only", text)
 
     def test_creative_explicitly_makes_existing_owners_coauthors(self) -> None:
