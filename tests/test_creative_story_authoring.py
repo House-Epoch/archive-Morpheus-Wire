@@ -17,10 +17,10 @@ _DIALOGUE_SCOPES = (
 )
 _DIALOGUE_SCOPE_MARKERS = {
     "full-feature": "long-form dramatic architecture",
-    "feature-length": "schedulable and purposeful",
-    "short-film": "silence is the default here",
-    "comic": "your line costs drawn space",
-    "trailer": "an authored line is A STINGER",
+    "feature-length": "purposeful and schedulable",
+    "short-film": "Economy is the default discipline",
+    "comic": "physical fact should shape the writing",
+    "trailer": "radically reduced context",
 }
 
 
@@ -74,7 +74,10 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
     def test_balanced_may_expand_substantially_without_replacing_identity(self) -> None:
         text = _prompt("chrono_agent", "balanced")
         self.assertIn("author substantial original material", text)
-        self.assertIn("BALANCED may enlarge the story without changing which story it fundamentally is", text)
+        self.assertIn(
+            "BALANCED may enlarge the story without changing which story it fundamentally is",
+            text,
+        )
         self.assertIn("Secondary-thread permission", text)
         self.assertIn("new canonical story events", text)
         self.assertIn("Source identity is the anchor; scope is the capacity", text)
@@ -83,7 +86,10 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
     def test_balanced_names_both_failure_modes(self) -> None:
         text = _prompt("thematic_agent", "balanced")
         self.assertIn("Failure 1: timid fidelity", text)
-        self.assertIn("What does this source imply, summarize, skip, or emotionally promise", text)
+        self.assertIn(
+            "What does this source imply, summarize, skip, or emotionally promise",
+            text,
+        )
         self.assertIn("Failure 2: faithful-looking drift", text)
         self.assertIn("is the source's original dramatic center more visible, or less", text)
 
@@ -112,12 +118,31 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
         self.assertIn("Do not invent `dlg_` ids or source coordinates", text)
         self.assertIn("sole authority for `chr_` and `lane_`", text)
 
+    def test_dialogue_agent_remains_source_extraction_only(self) -> None:
+        for freedom in ("balanced", "creative"):
+            with self.subTest(freedom=freedom):
+                text = _prompt("dialogue_agent", freedom)
+                self.assertIn("Extract every saying the source reports", text)
+                self.assertIn("You are the only agent that reads speech off the source", text)
+                self.assertIn("source's text verbatim", text)
+                self.assertIn("Do not pre-empt that by writing a plausible quotation", text)
+
+    def test_dlgx_owns_authored_dialogue_not_source_extraction(self) -> None:
+        text = _prompt("dlgx_agent", "balanced", "feature-length")
+        self.assertIn("There are two dialogue namespaces", text)
+        self.assertIn("`dialogue_agent` owns `dlg_`", text)
+        self.assertIn("It is an extractor", text)
+        self.assertIn("You own `dlgx_`", text)
+        self.assertIn("You are the only agent in the system that authors new words", text)
+        self.assertIn("`dlg_` is source truth. `dlgx_` is authored dialogue", text)
+
     def test_balanced_dialogue_does_not_override_existing_source_exchange_policy(self) -> None:
-        text = _prompt("dlgx_agent", "balanced")
+        text = _prompt("dlgx_agent", "balanced", "feature-length")
         self.assertIn("per-stretch DialoguePolicy", text)
         self.assertIn("This file never widens that permission", text)
         self.assertIn("Where the source already supplies lines", text)
-        self.assertIn("BALANCED remains refine-only", text)
+        self.assertIn("source-supplied quoted dialogue remains protected by DialoguePolicy", text)
+        self.assertIn("preserve every extracted `dlg_`", text)
 
     def test_balanced_dlgx_fully_authors_dialogue_that_is_missing(self) -> None:
         for scope in _DIALOGUE_SCOPES:
@@ -130,6 +155,17 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
                 self.assertIn("fill", text)
                 self.assertIn("canonical", text)
                 self.assertIn("upstream", text)
+                self.assertIn("complete", text)
+
+    def test_balanced_dlgx_volume_is_driven_by_canon_not_source_ratio(self) -> None:
+        text = _prompt("dlgx_agent", "balanced", "full-feature")
+        self.assertIn("There is **no expected ratio between `dlgx_` and `dlg_`**", text)
+        self.assertIn("canonical graph", text)
+        self.assertIn("complete playable exchange", text)
+        self.assertNotIn("expect to author a small fraction of what `dlg_` already holds", text)
+        self.assertNotIn("How much work you have is decided by the source, not by you", text)
+        self.assertNotIn("`none` is the most common verdict on most sources", text)
+        self.assertNotIn("You are transcribing a scene that happened. You are not writing one", text)
 
     def test_creative_dlgx_is_fully_generative_but_scope_shaped(self) -> None:
         for scope in _DIALOGUE_SCOPES:
@@ -145,9 +181,24 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
                 )
                 self.assertIn("existing `chr_`", text)
                 self.assertTrue(
-                    "Do not invent" in text or "may not invent" in text,
+                    "Do not invent" in text
+                    or "do not invent" in text
+                    or "may not invent" in text,
                     f"{scope} must keep story-fact ownership upstream",
                 )
+
+    def test_dlgx_scope_overlays_do_not_use_historical_output_as_authority(self) -> None:
+        forbidden = (
+            "8.7 lines per indexed event",
+            "1.85 dialogue entries per panel",
+            "three or four lines total",
+            "568 lines against a source holding 413",
+        )
+        for scope in _DIALOGUE_SCOPES:
+            with self.subTest(scope=scope):
+                text = _prompt("dlgx_agent", "balanced", scope)
+                for phrase in forbidden:
+                    self.assertNotIn(phrase, text)
 
     def test_dlgx_scope_overlays_preserve_provenance_honesty(self) -> None:
         for scope in _DIALOGUE_SCOPES:
@@ -156,9 +207,11 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
                 self.assertTrue(
                     "never forge" in text.lower()
                     or "do not fabricate" in text.lower()
-                    or "leave source evidence empty" in text.lower(),
+                    or "leave source evidence empty" in text.lower()
+                    or "manufacturing provenance" in text.lower(),
                     f"{scope} must not fake source provenance for graph-authored dialogue",
                 )
+                self.assertIn("warrant", text.lower())
 
     def test_dlgx_emit_contract_is_identical_across_scope_and_non_strict_freedom(self) -> None:
         baseline = _shape(agents_for("3.2", _policy("balanced", "short-film"))[0])
