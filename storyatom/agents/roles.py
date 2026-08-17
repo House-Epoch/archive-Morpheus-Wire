@@ -1,18 +1,24 @@
 """Agent prompt assembly facade with the layered Video-v2 patch contract.
 
-The generic v1.5 prompt assembler lives in :mod:`storyatom.agents.roles_core`.
+The generic v1.5 prompt assembler lives in :mod:`storyatom.agents.roles_generic`.
 Layered Video agents are the one patch family whose target is a canonical
 ``video_`` opener rather than a picture node, so this facade installs that
-explicit structural mandate before re-exporting the normal prompt API.
+explicit structural mandate before exposing the established public prompt API.
 
 This is instruction shaping only. It does not repair or reinterpret agent
-output: the agents still author the complete values and the runner either
-accepts those values as structurally valid or reports/refuses them.
+output: the agents author the complete values and the runner either accepts
+those values as structurally valid or reports/refuses them.
 """
 from __future__ import annotations
 
-from . import roles_core as _core
-from .roles_core import *  # noqa: F401,F403 - preserve the established public API
+from . import roles_generic as _core
+
+# The historical generic module contains one obsolete name in __all__ that was
+# never actually defined. Re-export only real bindings instead of making a
+# wildcard import turn that old bookkeeping bug into an import-time failure.
+__all__ = [name for name in _core.__all__ if hasattr(_core, name)]
+for _name in __all__:
+    globals()[_name] = getattr(_core, _name)
 
 _LAYERED_VIDEO_PATCHERS = frozenset(
     {"clip_planner_agent", "video_acting_agent", "video_motion_agent"}
@@ -23,7 +29,7 @@ _ORIGINAL_NAMESPACE_CLAUSE = _core._namespace_clause
 
 
 def _patch_target_prefixes(spec):
-    """Return the existing patch targets, except layered Video targets ``video_``."""
+    """Return existing patch targets except layered Video targets ``video_``."""
     if spec.name in _LAYERED_VIDEO_PATCHERS:
         return ("video_",)
     return _ORIGINAL_PATCH_TARGET_PREFIXES(spec)
@@ -93,15 +99,16 @@ def _namespace_clause(agent: str) -> str:
     return _ORIGINAL_NAMESPACE_CLAUSE(agent)
 
 
-# PromptSet/output_mandate/role_anchor were defined in the core module and look
-# up these helpers in that module's globals at call time. Install the Video-v2
-# structural specializations there so every existing import path gets one
+# PromptSet/output_mandate/role_anchor were defined in the generic module and
+# look up these helpers in that module's globals at call time. Install the
+# Video-v2 structural specialization there so every production caller gets one
 # coherent mandate without forking the generic prompt implementation.
 _core._patch_target_prefixes = _patch_target_prefixes
 _core._patch_mandate = _patch_mandate
 _core._namespace_clause = _namespace_clause
 
-# Make the private helpers available to focused tests/review tooling too.
+# Focused tests/review tooling intentionally exercise the private structural
+# helpers through the public facade.
 PATCHES_KEY = _core.PATCHES_KEY
 CID_KEY = _core.CID_KEY
 HAS_MORE_KEY = _core.HAS_MORE_KEY
