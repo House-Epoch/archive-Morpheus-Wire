@@ -86,7 +86,7 @@ class VideoV2ContractTests(unittest.TestCase):
         if duplicate_dialogue:
             dialogue.append(dict(dialogue[0]))
         motion = (
-            "Begin from the opening anchor. First line. Then travel toward the terminal anchor."
+            'Begin from the opening anchor. Lyra says "First line." Then travel toward the terminal anchor.'
             if quote_dialogue_in_motion
             else "Begin from the opening anchor. During dlg_0001 hold Lyra still; after dlg_0002 settle into the terminal anchor."
         )
