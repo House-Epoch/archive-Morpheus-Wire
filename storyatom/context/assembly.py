@@ -11,12 +11,12 @@ The role prompt is segment 7 in the user turn, the run policy is segment 2.5,
 and the role anchor is segment 9.5. `prefix_hash` covers segments 1..8 and
 `shared_prefix_hash` covers 1..6.
 
-Images have two deliberately separate sources. Early image-reading waves consume
-source images from intake. Video-directing waves 9/10/11 may consume approved
-rendered frame anchors supplied through the dedicated video-context handoff.
-Late video images are read-only realization evidence; they are never substituted
-for source images and never become canonical graph truth. Any other wave carrying
-pixels is a routing error and raises rather than silently dropping them.
+Generic image parts are intake/source-image context and are accepted only by the
+early image-reading waves. Video-directing waves 9/10/11 receive approved
+Morpheus-rendered anchors later in ``storyatom.agents.runner`` through the
+dedicated video-context manifest. Keeping that path outside this generic image
+slot makes source artwork and rendered anchors mechanically distinct. Late video
+pixels are read-only realization evidence and never become canonical graph truth.
 """
 
 from __future__ import annotations
@@ -62,9 +62,9 @@ SEGMENT_ORDER: tuple[float, ...] = (
 )
 PREFIX_THROUGH = SEG_MANDATE
 SHARED_THROUGH = SEG_CUT
-# 2.2 is included because the machine-readable roster already marks its body
-# roster as image-capable. 9..11 are a distinct rendered-anchor context path.
-IMAGE_WAVES: tuple[str, ...] = ("1", "2", "2.2", "9", "10", "11")
+# 2.2 is included because the machine-readable roster marks the body roster as
+# source-image-capable. Video rendered anchors use a distinct late transport.
+IMAGE_WAVES: tuple[str, ...] = ("1", "2", "2.2")
 _JOIN = "\n\n"
 
 
@@ -119,9 +119,10 @@ def build(
     allowed = {wave_number(w) for w in IMAGE_WAVES}
     if carried and now not in allowed:
         raise ValueError(
-            f"{agent.name} runs at wave {wave}, which does not accept image parts; "
-            f"{len(carried)} image(s) were passed. Early waves read intake images and "
-            "video waves 9/10/11 read only the dedicated rendered-anchor handoff."
+            f"{agent.name} runs at wave {wave}, which does not accept generic "
+            f"intake image parts; {len(carried)} image(s) were passed. Video waves "
+            "9/10/11 receive Morpheus rendered anchors only through their dedicated "
+            "late video-context handoff."
         )
 
     role, mandate = _role_and_mandate(agent, policy, role_prompt, output_mandate)
