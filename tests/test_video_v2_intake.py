@@ -164,6 +164,28 @@ class VideoV2IntakeTests(unittest.TestCase):
         assert node is not None
         self.assertNotIn("video_clip_plan_v2", node.fields or {})
 
+    def test_duplicate_layer_emit_writes_nothing(self) -> None:
+        problems: list[str] = []
+        opener = f"video_{self.frames[0]}"
+        plan = self._clip_plan()
+        written = _write_patches(
+            AGENTS["clip_planner_agent"],
+            {"patches": [
+                {"cid": opener, "field": "video_clip_plan_v2", "value": plan},
+                {"cid": opener, "field": "video_clip_plan_v2", "value": plan},
+            ]},
+            store=self.store,
+            run="r",
+            scope=None,
+            problems=problems,
+            subject="scene_0001",
+        )
+        self.assertEqual(written, [])
+        self.assertTrue(any("expected exactly one video_clip_plan_v2 patch" in item for item in problems))
+        node = self.store.node(opener)
+        assert node is not None
+        self.assertNotIn("video_clip_plan_v2", node.fields or {})
+
     def test_rendered_anchors_match_canonical_ids_order_and_planner_roles(self) -> None:
         opener = f"video_{self.frames[0]}"
         self.store.patch_field(opener, "video_clip_plan_v2", self._clip_plan(), author="clip_planner_agent", run="r")
