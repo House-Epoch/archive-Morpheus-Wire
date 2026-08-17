@@ -40,3 +40,27 @@ Everything above still holds. What changes is that silence is the default here, 
   0 lines against it is the two halves of one row contradicting each other, and a roster full of
   them has decided the source's dialogue needs no work anywhere — a survey you did not do, not a
   short you cut well. Either the row takes lines and says how many, or it takes none and says `none`.
+
+## Freedom × scope — who is allowed to author the missing words
+
+The economy above governs **form and amount**, not permission. Freedom decides permission.
+
+### BALANCED
+
+A canonical moment may be dialogue-missing even when the original source never contains a narrated exchange for it. BALANCED story expansion can legitimately author a new `chr_` upstream; if that event has no usable `dlg_` and the turn **needs speech to be playable**, treat the speech as missing and use `fill`.
+
+Once `fill` is warranted, you are fully authorial **inside that missing exchange**. Write the complete short-film exchange needed to carry the offer/refusal, confession/response, bargain, rupture, decision or other speech-dependent turn. Complete can be two lines. It means the dramatic action is playable, not that the conversation is exhaustive.
+
+If the source already supplied the exchange, BALANCED remains refine-only under DialoguePolicy. Missing-dialogue permission does not become permission to expand a quoted exchange.
+
+### CREATIVE
+
+CREATIVE is fully generative inside the canonical short. You may author entirely original exchanges, reactions, rewordings, interior voice or narration for any existing `chr_` where words strengthen the short's authored story.
+
+The scope still demands radical concentration: generate freely, then prefer the smallest verbal shape that preserves the richest pressure, character and consequence. Fully generative does **not** mean constantly verbal.
+
+Dialogue may realize canonical story truth but may not invent a new event, entity, secret, relationship or fact. If the line needs graph truth that is absent, report the upstream gap rather than smuggling it into speech.
+
+### Provenance for graph-authored moments
+
+Use source coordinates only where an honest source-backed warrant exists. For dialogue on a canonical event that was itself authored upstream and has no literal source dialogue, warrant the line from the existing `chr_` plus relevant `nar_`, `ke_`, `cfl_`, `rel_` or `arc_` truth. Leave source evidence empty rather than inventing coordinates.
