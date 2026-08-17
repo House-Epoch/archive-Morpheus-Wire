@@ -1,9 +1,10 @@
 """Agent-call facade adding the narrow rendered-frame Video-v2 boundary.
 
-The generic store/write machinery remains in :mod:`storyatom.agents.runner_core`.
-This module keeps the established import path while hardening the only late-wave
-pixel path: exact scope, canonical picture identity, project-local files only,
-and an audit of the exact augmented prompt/images submitted to the provider.
+Generic store/write machinery remains in the private
+:mod:`storyatom.agents._runner_base`. This public module is the only supported
+call path and hardens the late-wave pixel boundary: exact scope, canonical
+picture identity, project-local files only, and an audit of the exact augmented
+prompt/images submitted to the provider.
 """
 from __future__ import annotations
 
@@ -13,16 +14,12 @@ from typing import Any
 
 from storyatom.context.assembly import Payload
 from storyatom.llm.client import DEFAULT_RETRY, RetryPolicy
-from storyatom.package.video_contract import (
-    VIDEO_LAYER_FORMATS,
-    canonical_video_context,
-    video_agent_intake_problems,
-)
+from storyatom.package.video_contract import canonical_video_context, video_agent_intake_problems
 from storyatom.store.db import Store
-from storyatom.waves.spec import PATCHES, ROSTER_PLAN, VIDEO_AGENT_NAMES, AgentSpec
+from storyatom.waves.spec import PATCHES, VIDEO_AGENT_NAMES, AgentSpec
 
-from . import runner_core as _core
-from .runner_core import *  # noqa: F401,F403 - preserve the established public API
+from . import _runner_base as _core
+from ._runner_base import *  # noqa: F401,F403 - preserve the established public API
 
 _VIDEO_IMAGE_AGENT_NAMES = frozenset({"clip_planner_agent", "video_motion_agent"})
 _VIDEO_CONTEXT_REL = Path("video_context") / "rendered_frames.json"
@@ -303,6 +300,14 @@ async def call_agent(
         truncated,
     )
 
+
+# Any internal reference that retains the private base after this facade loads
+# still gets the hardened Video path. The private module exists only to avoid a
+# risky whole-file rewrite of generic store/write code; it is not a second
+# runtime contract.
+_core.call_agent = call_agent
+_core._video_graph_context = _video_graph_context
+_core._rendered_video_context = _rendered_video_context
 
 # Focused tests historically import these private helpers from this module.
 _write_patches = _core._write_patches
