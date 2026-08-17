@@ -31,6 +31,14 @@ class VideoV2ContractTests(unittest.TestCase):
             cid="scene_0001", type="scene", wave="4", authored_by="scene_agent", run="r",
             fields={"events": ["evt_0001", "evt_0002"]},
         )
+        for cast_id, voice in (
+            ("cast_lyra", {"pitch": "mid", "timbre": "clear", "tone": "warm", "delivery": "measured"}),
+            ("cast_lyron", {"pitch": "low", "timbre": "dry", "tone": "steady", "delivery": "restrained"}),
+        ):
+            s.write_node(
+                cid=cast_id, type="cast", wave="2", authored_by="cast_agent", run="r",
+                fields=voice,
+            )
         s.write_node(
             cid="dlg_0001", type="dlg", wave="2.5", authored_by="dialogue_agent", run="r",
             fields={"speaker": "cast_lyra", "line": "First line."},
@@ -55,15 +63,22 @@ class VideoV2ContractTests(unittest.TestCase):
                 authored_by="package_agent", run="r", fields={},
             )
 
-    def _write_layers(self, *, duplicate_dialogue: bool = False, quote_dialogue_in_motion: bool = False) -> None:
+    def _write_layers(
+        self,
+        *,
+        duplicate_dialogue: bool = False,
+        quote_dialogue_in_motion: bool = False,
+        acting_clip_id: str = "clip_scene_0001_0001",
+        motion_clip_id: str = "clip_scene_0001_0001",
+    ) -> None:
         dialogue = [
             {
-                "dialogue_id": "dlg_0001", "clip_id": "clip_scene_0001_0001",
+                "dialogue_id": "dlg_0001", "clip_id": acting_clip_id,
                 "segment": "primary", "speaker_id": "cast_lyra",
                 "start_s": 1.0, "end_s": 2.0, "delivery": "quietly",
             },
             {
-                "dialogue_id": "dlg_0002", "clip_id": "clip_scene_0001_0001",
+                "dialogue_id": "dlg_0002", "clip_id": acting_clip_id,
                 "segment": "primary", "speaker_id": "cast_lyron",
                 "start_s": 4.0, "end_s": 5.2, "delivery": "gently",
             },
@@ -107,7 +122,7 @@ class VideoV2ContractTests(unittest.TestCase):
                     "format": "storyatom.video_motion_plan.v2",
                     "container_id": "scene_0001",
                     "clips": [{
-                        "clip_id": "clip_scene_0001_0001",
+                        "clip_id": motion_clip_id,
                         "primary": {"direction": motion, "timeline": []},
                         "extension": None,
                     }],
@@ -133,6 +148,8 @@ class VideoV2ContractTests(unittest.TestCase):
         self.assertEqual(package["frames_consumed"], list(FRAMES))
         self.assertEqual([row["text"] for row in package["acting"]["dialogue"]], ["First line.", "Second line."])
         self.assertEqual([row["speaker_id"] for row in package["acting"]["dialogue"]], ["cast_lyra", "cast_lyron"])
+        self.assertEqual({row["cast_id"] for row in package["voices"]}, {"cast_lyra", "cast_lyron"})
+        self.assertTrue(all(all(row.get(field) for field in ("pitch", "timbre", "tone", "delivery")) for row in package["voices"]))
         self.assertIn("dlg_0001", package["motion"]["direction"])
         self.assertNotIn("First line.", package["motion"]["direction"])
 
@@ -141,6 +158,20 @@ class VideoV2ContractTests(unittest.TestCase):
         frames = [self.store.node(frame_id) for frame_id in FRAMES]
         result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
         self.assertIn("video_v2_dialogue_duplicated", gap_kinds(result))
+        self.assertFalse(result.packages[0]["provider_ready"])
+
+    def test_acting_cannot_target_clip_planner_never_emitted(self) -> None:
+        self._write_layers(acting_clip_id="clip_scene_9999_0001")
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertIn("video_v2_dialogue_clip_unknown", gap_kinds(result))
+        self.assertFalse(result.packages[0]["provider_ready"])
+
+    def test_motion_cannot_target_clip_planner_never_emitted(self) -> None:
+        self._write_layers(motion_clip_id="clip_scene_9999_0001")
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertIn("video_v2_motion_clip_unknown", gap_kinds(result))
         self.assertFalse(result.packages[0]["provider_ready"])
 
     def test_motion_cannot_become_a_second_dialogue_authority(self) -> None:
