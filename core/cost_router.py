@@ -235,10 +235,72 @@ def route_storyatom_usage(usage: dict[str, Any] | None) -> RoutedCharge:
     return route(calls if isinstance(calls, list) else [], rule="job")
 
 
+@dataclass(frozen=True)
+class IncrementalCharge:
+    """What to debit *now*, having already debited ``already_charged``."""
+
+    delta_credits: int
+    total_credits: int
+    already_charged: int
+    routed: RoutedCharge
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "deltaCredits": self.delta_credits,
+            "totalCredits": self.total_credits,
+            "alreadyCharged": self.already_charged,
+            **self.routed.as_dict(),
+        }
+
+
+def route_incremental(
+    rows_so_far: Iterable[Any],
+    *,
+    already_charged: int,
+    rule: str = "job",
+    image_count: int = 0,
+) -> IncrementalCharge:
+    """Charge progressively without breaking aggregate-then-convert.
+
+    Pay-as-you-go replaces the hold: a frame, a clip or a Story Atom wave is
+    charged as it completes, so cancelling simply stops paying. The naive form
+    of that -- route each completed unit on its own and debit the result -- is
+    wrong, and expensively so. :func:`route` sums provider cost, converts once,
+    then **ceils with a one-credit floor**. Applied per unit that floor lands
+    once per unit: 30 clips at 0.4 credits each bill 30 credits where the
+    aggregate is 12. ``docs/AGENT_READ_HERE_FIRST/FINANCIAL_RECONCILIATION.md``
+    forbids exactly this -- "Media and text settle from aggregate canonical job
+    cost. Per-request rounding is forbidden because it makes realized margin
+    drift from the model."
+
+    So ``rows_so_far`` is EVERY row for the job to date, not the new one. The
+    cumulative set is re-routed each time and the caller debits the difference.
+    Rounding therefore happens once, against the running total, and the sum of
+    the deltas equals what a single end-of-job settlement would have charged --
+    which is the property :mod:`tests.test_cost_router_incremental` pins.
+
+    The delta is clamped at zero. A later row can only add cost, but a
+    re-derived or corrected total must never hand credits back mid-run: refunds
+    are a settlement concern with an audit trail, not a side effect of the next
+    frame landing.
+    """
+    routed = route(rows_so_far, rule=rule, image_count=image_count)
+    charged = max(0, int(already_charged or 0))
+    delta = routed.credits - charged
+    return IncrementalCharge(
+        delta_credits=delta if delta > 0 else 0,
+        total_credits=routed.credits,
+        already_charged=charged,
+        routed=routed,
+    )
+
+
 __all__ = [
+    "IncrementalCharge",
     "ProviderCharge",
     "RoutedCharge",
     "CostBasis",
     "route",
+    "route_incremental",
     "route_storyatom_usage",
 ]
