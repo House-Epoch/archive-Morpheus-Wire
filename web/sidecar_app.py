@@ -4984,4 +4984,6 @@ if __name__ == "__main__":
         "on",
     )
     _bind_host = "0.0.0.0" if _bind_all else "127.0.0.1"  # noqa: S104 - 0.0.0.0 is opt-in only
-    uvicorn.run(app, host=_bind_host, port=int(os.getenv("SW_PORT", "8000")))
+    from core.service_ports import sidecar_port as _sidecar_port
+
+    uvicorn.run(app, host=_bind_host, port=_sidecar_port())

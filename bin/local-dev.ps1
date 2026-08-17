@@ -96,6 +96,16 @@ function Resolve-Port([int]$ParameterValue, [string]$EnvironmentValue, [int]$Def
     return $DefaultValue
 }
 
+# Sidecar runs on 8002 locally, NOT the 8000 that web/sidecar_app.py and
+# SW_SERVER_URL default to. 8000 is a popular port and something else usually
+# owns it on a developer box -- on this machine Docker Desktop
+# (com.docker.backend.exe) has held it since 2026-08-14 and answers /health with
+# a 200, so a health check "passes" while every sidecar call actually reaches
+# Docker. That is the confusing half of "dev servers won't connect"; the other
+# half was the gateway defaulting to 8000 too (see web/gateway.py).
+#
+# SW_SERVER_URL is set from this port below, so the 8000 default never applies
+# locally. Production is unaffected: Railway's worker sets SW_PORT=8000 itself.
 $env:SW_PORT = [string](Resolve-Port $SidecarPort $env:SW_PORT 8002)
 $env:WEB_PORT = [string](Resolve-Port $GatewayPort $env:WEB_PORT 3000)
 $env:STUDIO_PORT = [string](Resolve-Port $StudioPort $env:STUDIO_PORT 5173)
@@ -115,8 +125,23 @@ $env:TMP = $env:TMPDIR
 $env:TEMP = $env:TMPDIR
 New-Item -ItemType Directory -Force -Path $env:MORPHEUSWIRE_PROJECTS_ROOT, $env:MORPHEUSWIRE_LOG_DIR, $env:TMPDIR | Out-Null
 
-$centralLogDir = Join-Path $env:USERPROFILE 'Dropbox\01-Central-Docs\morpheus-wire\logs'
-New-Item -ItemType Directory -Force -Path $centralLogDir | Out-Null
+# Logs live beside the repo by default. They used to go only to a Dropbox
+# folder, which meant a machine without that path (or with the sync client
+# holding a handle) lost the one record of why a hidden service failed to boot.
+# Set MORPHEUSWIRE_DEV_LOG_DIR to override; the Dropbox path still works if you
+# point at it.
+$centralLogDir = if ($env:MORPHEUSWIRE_DEV_LOG_DIR) {
+    $env:MORPHEUSWIRE_DEV_LOG_DIR
+} else {
+    Join-Path $repo '.dev-logs'
+}
+try {
+    New-Item -ItemType Directory -Force -Path $centralLogDir -ErrorAction Stop | Out-Null
+} catch {
+    $centralLogDir = Join-Path $repo '.dev-logs'
+    New-Item -ItemType Directory -Force -Path $centralLogDir | Out-Null
+    Write-Warning "[local-dev] log dir unavailable; falling back to $centralLogDir"
+}
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmssfff'
 $pythonCandidates = @(
     (Join-Path $repo '.venv\Scripts\python.exe'),

@@ -1,4 +1,4 @@
-"""edit_media skill — mechanical wrapper around POST /internal/edit-image.
+"""edit_media skill â€” mechanical wrapper around POST /internal/edit-image.
 
 Schema-first: the LLM (or operation) form-fills EditMediaInput; the body
 validates the schema, builds an EditImageRequest, POSTs it to the per-
@@ -16,6 +16,8 @@ import time
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
+
+from core.service_ports import sidecar_url as _default_sidecar_url
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
@@ -83,11 +85,11 @@ def _build_enriched_prompt(user_prompt: str, enrichment_context: dict[str, Any])
 async def run_edit_media(
     *,
     inp: EditMediaInput,
-    project_dir,  # os.PathLike[str] | str — kept loose to avoid stringly typed Path conversion
+    project_dir,  # os.PathLike[str] | str â€” kept loose to avoid stringly typed Path conversion
     sidecar_url: str | None = None,
     http_client: httpx.AsyncClient | None = None,
 ) -> EditMediaResult:
-    sidecar_url = (sidecar_url or os.environ.get("SW_SERVER_URL", "http://127.0.0.1:8000")).rstrip("/")
+    sidecar_url = (sidecar_url or _default_sidecar_url()).rstrip("/")
 
     project_dir_str = str(project_dir)
     input_path = await ensure_media_head_local(Path(project_dir), inp.media_ref.rel_path)
@@ -132,7 +134,7 @@ async def run_edit_media(
             await client.aclose()
 
     # Always use the pre-computed output_rel rather than the sidecar's
-    # returned path — symlink resolution or non-canonical paths from the
+    # returned path â€” symlink resolution or non-canonical paths from the
     # sidecar can cause commit_chunk_edits to fail with FileNotFoundError.
     output_rel_resolved = output_rel
     output_path_from_result = result.get("path") or output_abs

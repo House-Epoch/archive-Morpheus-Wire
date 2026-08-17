@@ -1,11 +1,11 @@
-"""regenerate_media skill — prompt-guided re-run of a frame image.
+"""regenerate_media skill â€” prompt-guided re-run of a frame image.
 
 Schema-first wrapper around POST /internal/fresh-generation. Pulls the
 frame's current image head into the reference image list, adds the user's
 selected references, asks the Nano Banana 2 -> Nano Banana Pro fallback
 track for a fresh render, and writes to a versioned sibling path so the
 original head is preserved. The commit step (archive + promote) happens
-outside this skill — the caller decides.
+outside this skill â€” the caller decides.
 """
 
 from __future__ import annotations
@@ -16,6 +16,8 @@ import time
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
+
+from core.service_ports import sidecar_url as _default_sidecar_url
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
@@ -60,7 +62,7 @@ async def run_regenerate_media(
     sidecar_url: str | None = None,
     http_client: httpx.AsyncClient | None = None,
 ) -> EditMediaResult:
-    sidecar_url = (sidecar_url or os.environ.get("SW_SERVER_URL", "http://127.0.0.1:8000")).rstrip("/")
+    sidecar_url = (sidecar_url or _default_sidecar_url()).rstrip("/")
     project_dir_str = str(project_dir)
     input_path = await ensure_media_head_local(Path(project_dir), inp.media_ref.rel_path)
     output_rel = inp.output_rel_path or _derive_versioned_output(inp.media_ref.rel_path, inp.output_format)
@@ -102,7 +104,7 @@ async def run_regenerate_media(
             await client.aclose()
 
     # Always use the pre-computed output_rel rather than the sidecar's
-    # returned path — symlink resolution or non-canonical paths from the
+    # returned path â€” symlink resolution or non-canonical paths from the
     # sidecar can cause commit_chunk_edits to fail with FileNotFoundError.
     output_rel_resolved = output_rel
     output_path_from_result = result.get("path") or output_abs
