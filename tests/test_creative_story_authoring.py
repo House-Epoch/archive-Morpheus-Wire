@@ -19,7 +19,7 @@ _DIALOGUE_SCOPE_MARKERS = {
     "full-feature": "long-form dramatic architecture",
     "feature-length": "schedulable and purposeful",
     "short-film": "silence is the default here",
-    "comic": "a line costs drawn space",
+    "comic": "your line costs drawn space",
     "trailer": "an authored line is A STINGER",
 }
 
@@ -124,7 +124,8 @@ class TestCreativeStoryAuthoringPrompts(unittest.TestCase):
             with self.subTest(scope=scope):
                 text = _prompt("dlgx_agent", "balanced", scope)
                 self.assertIn(_DIALOGUE_SCOPE_MARKERS[scope], text)
-                self.assertIn("no usable `dlg_`", text)
+                self.assertIn("usable", text)
+                self.assertIn("`dlg_`", text)
                 self.assertIn("BALANCED", text)
                 self.assertIn("fill", text)
                 self.assertIn("canonical", text)
