@@ -5943,6 +5943,55 @@ class EnsembleMediaRuntime:
             )
         return plans
 
+    def _clip_packages_expected_but_absent(self) -> str | None:
+        """Why the legacy clip planner must not run, or ``None`` to allow it.
+
+        A cut is Story Atom's to shape. ``clip_id`` is the ship unit,
+        ``frames_consumed`` is a LIST, and ``sequence`` is the order — so how
+        many clips exist, which frames each carries, and what follows what are
+        all authored upstream. Morpheus materialises that; it does not decide
+        it.
+
+        The legacy planner decides it: one plan per beat, degraded to
+        ``mode="per_frame_fallback"`` whenever multi-frame R2V is unverified
+        (media_plan.build_phase5_plan). On a Story Atom project that silently
+        substitutes a one-clip-per-frame cut and bills for it — live `Brandon`
+        2026-08-17 rendered 30 "clips" for 30 frames, every one keyed by a
+        frame id, holding 823 credits to do it.
+
+        The boundary is the HANDOFF, not merely "is this Story Atom". A
+        canonical project with no handoff at all has no packaged cut to
+        contradict, and there a prompted frame genuinely IS a clip -- that is
+        the authored v1.5 model, and `gate_facts()["expected_clip_count"]`
+        counts it the same way. Refusing those would block a supported path
+        (see tests/test_storyatom_native_runtime.py::
+        test_partial_canonical_clips_advance_to_video_generation_but_not_review).
+
+        So: once Story Atom has written a handoff, the packages own the cut and
+        a missing clip set is a failure of waves 9-11 -- the answer is to run
+        them, never to substitute a different cut.
+        """
+        try:
+            from pipeline.storyatom.packages import PackageRegistry, packages_available
+
+            if not packages_available(self.project_dir):
+                return None
+            registry = PackageRegistry.load(self.project_dir)
+            if registry.clips_in_order():
+                return None
+            authored = sum(1 for _ in registry.iter_records())
+        except Exception:  # noqa: BLE001 - an unreadable registry is not a verdict
+            return None
+
+        return (
+            "Story Atom has authored no clip packages for this cut "
+            f"({authored} package(s) of other kinds are present). `clip_id` is "
+            "the unit a cut is built from and `sequence` is its order, so "
+            "Morpheus cannot decide how many clips there are or what follows "
+            "what. Re-run video generation so waves 9-11 author the clip "
+            "packages; a per-frame stand-in is not the same cut."
+        )
+
     async def render_clips(
         self,
         *,
@@ -5964,6 +6013,31 @@ class EnsembleMediaRuntime:
         # packages yet. They take this fallback and would otherwise skip the
         # poster that package-native references also used to skip.
         self._launch_project_cover_after_references()
+
+        # ...but a handoff that exists and carries NO clip packages is a
+        # different animal, and it must not reach the legacy planner.
+        #
+        # `clip_id` is the v2 ship unit and a clip may consume several frames
+        # (`frames_consumed`), so Story Atom decides how many clips a cut has.
+        # The legacy planner decides for itself: one plan per beat, degraded to
+        # `per_frame_fallback` whenever multi-frame R2V is unverified (see
+        # media_plan.build_phase5_plan). On a v2 project that silently invents a
+        # one-clip-per-frame cut and bills for it -- live `Brandon` 2026-08-17
+        # rendered 30 "clips" for 30 frames, every one keyed by a frame id, and
+        # held 823 credits to do it.
+        #
+        # If waves 9-11 packaged the cut, use it. If they packaged everything
+        # else and no clips, that is a failure of the video authoring waves and
+        # it should say so, not be papered over with a different cut. Projects
+        # with no handoff at all predate packages and keep the old path.
+        blocked = self._clip_packages_expected_but_absent()
+        if blocked is not None:
+            report = MediaRenderReport(operation="video_generation")
+            report.fail("clips", blocked)
+            report.notes.append(blocked)
+            LOGGER.error("clip_packages_absent project_dir=%s detail=%s", self.project_dir, blocked)
+            return report
+
         report = MediaRenderReport(operation="video_generation")
         # Wave 9 only fires on produce / video clips — not frame_generation.
         self._ensure_storyatom_video_prompts()

@@ -224,7 +224,10 @@ def _clips_from_packages(sa: StoryAtomGraph) -> ProductionSetStatus | None:
     try:
         if not packages_available(sa.project_dir):
             return None
-        records = PackageRegistry.load(sa.project_dir).of_kind("clip")
+        # Story Atom's declared order, not manifest array order -- a cut IS an
+        # ordering, and the lane's expected_ids are what Studio renders the
+        # timeline from.
+        records = PackageRegistry.load(sa.project_dir).clips_in_order()
     except Exception:
         return None
     if not records:
@@ -274,6 +277,32 @@ def _clips(sa: StoryAtomGraph) -> ProductionSetStatus:
     packaged = _clips_from_packages(sa)
     if packaged is not None:
         return packaged
+
+    # A handoff exists but carries no clip packages: this is a packaged project
+    # whose waves 9-11 have not shaped the cut, so the clip set is genuinely
+    # unknown. It used to be invented here -- one lane entry per prompted frame,
+    # keyed by the FRAME cid -- which is why live `Brandon` reported
+    # "clips 0/30" listing `frame_scene_0001_0001`. A packaged clip may consume
+    # several frames, so the frame count is not the clip count, and that number
+    # sized an 823-credit hold on a job that settled at 14.
+    #
+    # `ready` requires a non-empty expected set so an empty lane cannot read as
+    # finished, and `recoverable` stays False because there is nothing to retry:
+    # the answer is to run waves 9-11, not to re-attempt clips never authored.
+    if _has_generation_handoff(sa):
+        return ProductionSetStatus(
+            lane="clips",
+            source="storyatom.packages",
+            details={
+                "reason": "no clip packages authored; waves 9-11 have not shaped the cut",
+                "clipSetKnown": False,
+            },
+        )
+
+    # No handoff at all -- a canonical project. Here a prompted frame IS a clip:
+    # that is the authored v1.5 model, not a ratio Morpheus invented, and
+    # `gate_facts()["expected_clip_count"]` counts it the same way. Only a
+    # PACKAGED cut may override it.
     units: list[PictureUnit] = [
         picture for picture in sa.pictures() if picture.kind == "frame" and picture.video_prompt
     ]
@@ -302,7 +331,18 @@ def _clips(sa: StoryAtomGraph) -> ProductionSetStatus:
         missing_ids=tuple(missing),
         failed_ids=tuple(failed),
         stale_ids=tuple(stale),
+        source="storyatom.canonical",
     )
+
+
+def _has_generation_handoff(sa: StoryAtomGraph) -> bool:
+    """Whether Story Atom has written a generation handoff for this project."""
+    try:
+        from pipeline.storyatom.packages import packages_available
+
+        return bool(packages_available(sa.project_dir))
+    except Exception:  # noqa: BLE001 - unreadable means treat as canonical
+        return False
 
 
 _GATE_APPROVAL_KEYS = {

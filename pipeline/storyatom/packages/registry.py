@@ -94,6 +94,30 @@ class PackageRegistry:
         wanted = set(kinds)
         return [self.records[key] for key in self.order if self.records[key].kind in wanted]
 
+    def clips_in_order(self) -> list[PackageRecord]:
+        """Clip packages in Story Atom's declared order.
+
+        A cut IS an ordering: clip N follows clip N-1, and `sequence` is where
+        Story Atom records that. :meth:`of_kind` returns manifest array order
+        instead, which is only incidentally the same — nothing in the handoff
+        contract promises the array is sorted, and a merged manifest
+        (``merge_manifests`` unions by identity, later files winning) can
+        reorder it outright.
+
+        Records without a sequence sort last in manifest order rather than
+        being dropped or forced to the front, so a partially-sequenced handoff
+        degrades predictably instead of silently reshuffling the cut.
+        """
+        clips = self.of_kind("clip")
+        return sorted(
+            clips,
+            key=lambda record: (
+                record.sequence is None,
+                record.sequence if record.sequence is not None else 0,
+                self.order.index(record.identity),
+            ),
+        )
+
     def children_of(self, parent_id: str) -> list[PackageRecord]:
         return [
             self.records[key]

@@ -880,7 +880,13 @@ async def _run_clip_packages(
 
     report = WorkflowReport(kind="clip_generation", stage="clips")
     registry = PackageRegistry.load(sa.project_dir)
-    records = registry.of_kind("clip")
+    # Story Atom's declared order, not manifest array order. Generation is
+    # order-sensitive -- an extension continues the clip before it -- and
+    # `pipeline.media.export` already assembles by `sequence`, so reading the
+    # array here meant a cut could be generated in one order and exported in
+    # another whenever the manifest was not already sorted (a merged handoff
+    # unions by identity, later files winning, and need not preserve order).
+    records = registry.clips_in_order()
     wanted = {str(item).strip() for item in (only or []) if str(item).strip()}
     clip_seconds: dict[str, float] = {}
     pending: list[str] = []
