@@ -1,7 +1,7 @@
 """Story-Atom-native deliverable assembly.
 
 Provider work ends with rendered page and clip artifacts in Morpheus
-production state.  This module assembles those artifacts without consulting
+production state. This module assembles those artifacts without consulting
 the retired narrative graph v5.
 """
 
@@ -68,9 +68,8 @@ async def _ensure_local(project_dir: Path, rels: list[str]) -> list[str]:
     persistence = None
     try:
         from persistence import get_assets_persistence
-
         persistence = get_assets_persistence()
-    except Exception:  # noqa: BLE001 - local-only export remains supported
+    except Exception:
         persistence = None
 
     for rel in dict.fromkeys(item for item in rels if item):
@@ -81,9 +80,8 @@ async def _ensure_local(project_dir: Path, rels: list[str]) -> list[str]:
         if persistence is not None:
             try:
                 from pipeline.export_archives import read_project_export_asset
-
                 data = await read_project_export_asset(project_dir, rel, persistence)
-            except Exception:  # noqa: BLE001 - accounted as a named missing input
+            except Exception:
                 data = None
         if not data:
             missing.append(rel)
@@ -117,18 +115,8 @@ def _comic_pages(sa: StoryAtomGraph) -> list[ComicPageRecord]:
     return pages
 
 
-async def _export_comic(
-    sa: StoryAtomGraph,
-    report: NativeExportReport,
-    *,
-    project_name: str,
-) -> None:
-    from pipeline.export_archives import (
-        ExportArchiveError,
-        assemble_comic_pages_zip,
-        write_comic_pdf,
-        zip_safe_name,
-    )
+async def _export_comic(sa: StoryAtomGraph, report: NativeExportReport, *, project_name: str) -> None:
+    from pipeline.export_archives import ExportArchiveError, assemble_comic_pages_zip, write_comic_pdf, zip_safe_name
 
     item_id = "export:comic"
     pages = _comic_pages(sa)
@@ -150,13 +138,7 @@ async def _export_comic(
     zip_path = export_dir / f"project_{safe}_comic_pages.zip"
     pdf_path = export_dir / f"project_{safe}_comic.pdf"
     try:
-        await assemble_comic_pages_zip(
-            sa.project_dir,
-            pages,
-            zip_path,
-            project_id=sa.project_dir.name,
-            project_name=project_name,
-        )
+        await assemble_comic_pages_zip(sa.project_dir, pages, zip_path, project_id=sa.project_dir.name, project_name=project_name)
         write_comic_pdf(sa.project_dir, pages, pdf_path)
     except ExportArchiveError as exc:
         sa.stamp_export("comic", status="failed", error=str(exc)[:1000])
@@ -166,13 +148,9 @@ async def _export_comic(
     pdf_rel = _rel(sa.project_dir, pdf_path)
     zip_rel = _rel(sa.project_dir, zip_path)
     sa.stamp_export(
-        "comic",
-        artifact_id=pdf_rel,
-        archive_artifact_id=zip_rel,
-        content_hash=_hash(pdf_path),
-        size_bytes=pdf_path.stat().st_size,
-        page_ids=[page.page_id for page in pages],
-        error="",
+        "comic", artifact_id=pdf_rel, archive_artifact_id=zip_rel,
+        content_hash=_hash(pdf_path), size_bytes=pdf_path.stat().st_size,
+        page_ids=[page.page_id for page in pages], error="",
     )
     report.rendered.extend([zip_rel, pdf_rel])
     report.completed.append(item_id)
@@ -189,7 +167,13 @@ async def _export_video(sa: StoryAtomGraph, report: NativeExportReport, scope: s
         sa.stamp_export(scope, status="failed", error=error)
         report.fail(item_id, error)
         return
-    rels = [sa.video_artifact(frame.cid) for frame in frames]
+
+    # A Story Atom v2 logical clip may own several consecutive frames. Studio
+    # deliberately aliases every consumed frame to that one clip artifact, but
+    # those aliases are lookup conveniences, not export units. Stable de-dupe in
+    # frame delivery order therefore yields the authored logical clip order and
+    # prevents A+B+C aliases for clip_X from concatenating clip_X three times.
+    rels = list(dict.fromkeys(sa.video_artifact(frame.cid) for frame in frames if sa.video_artifact(frame.cid)))
     missing_files = await _ensure_local(sa.project_dir, rels)
     if missing_files:
         error = "rendered clip files are unavailable: " + ", ".join(missing_files)
@@ -217,6 +201,7 @@ async def _export_video(sa: StoryAtomGraph, report: NativeExportReport, scope: s
         audio_codec=result.audio_codec,
         resolution=result.resolution,
         ordered_frame_ids=[frame.cid for frame in frames],
+        ordered_clip_artifacts=rels,
         error="",
     )
     (report.skipped if result.reused else report.rendered).append(result.artifact_id)
