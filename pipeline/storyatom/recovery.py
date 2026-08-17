@@ -501,8 +501,23 @@ def compact_recovery(recovery: dict[str, dict[str, Any]]) -> dict[str, dict[str,
     return compact
 
 
+def gate_status(
+    project_dir: Path | str, approvals: dict[str, Any] | None = None
+) -> ProductionSetStatus:
+    """Gate fulfilment for one project, from ``approvals`` when supplied.
+
+    Public because a caller holding the DURABLE approvals (the gateway reads
+    them off the ``user_projects`` row) must be able to derive this lane without
+    them, rather than inheriting ``_load_approvals``' on-disk-only view. A cold
+    web pod has no workspace-state file, so that view reports every gate
+    unfulfilled on a project that has passed several.
+    """
+    return _gates(project_dir, approvals)
+
+
 __all__ = [
     "ProductionSetStatus",
     "compact_recovery",
+    "gate_status",
     "reconcile_storyatom_production",
 ]

@@ -103,6 +103,26 @@ def _overlay_durable_workspace_checkpoint(
     if isinstance(workflow, dict):
         snapshot["workflow"] = {**workflow, "approvals": approvals}
 
+    # `recovery.gates` is derived from the SAME durable approvals, but the
+    # snapshot computed it from the cold local scaffold before this overlay ran
+    # -- `pipeline.storyatom.recovery._load_approvals` only reads the on-disk
+    # workspace-state files. Patching `project.status` and `workflow.approvals`
+    # while leaving the gates lane behind is what let one payload disagree with
+    # itself: `Brandon` after the 2026-08-17 deploy carried three real approval
+    # timestamps in `workflow` and reported all six gates pending, so Studio
+    # offered the references gate on a project already past script authoring.
+    recovery = snapshot.get("recovery")
+    if isinstance(recovery, dict) and isinstance(recovery.get("gates"), dict):
+        try:
+            from pipeline.storyatom.recovery import compact_recovery, gate_status
+
+            gates = compact_recovery({"gates": gate_status(project_dir, approvals).as_dict()})
+            snapshot["recovery"] = {**recovery, "gates": gates["gates"]}
+        except Exception:  # noqa: BLE001 - keep the cold-scaffold lane rather than fail the read
+            logging.getLogger(__name__).warning(
+                "gateway_gate_overlay_failed dir=%s", project_dir, exc_info=True
+            )
+
 
 async def _overlay_worker_recovery_targets(
     workers: list[dict[str, Any]],
