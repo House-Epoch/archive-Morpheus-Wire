@@ -56,3 +56,29 @@ The second figure is the trailer's own, and it is the only self-check in this sy
 rewards inaction. Everywhere else you count what you wrote; here you also count what you
 declined to touch, because a strong source line left intact is the highest-value move
 available to this wave in this medium.
+
+## Freedom × scope — generative permission, trailer-sized output
+
+The stinger rules above decide what a trailer can **use**. Freedom decides what `dlgx_agent` may author before `cuts_agent` selects.
+
+### BALANCED
+
+If the faithfully expanded canonical story contains a speech-dependent `chr_` with no usable source `dlg_`, the dialogue is missing and BALANCED may `fill` it. That includes a new upstream-authored event whose words never existed in the literal source.
+
+Author the complete underlying exchange needed to make the canonical turn real, but remember that trailer scope is reading it for **stinger candidates**, not asking you to turn every missing exchange into a trailer monologue. The authored exchange belongs to the story; `cuts_agent` later decides whether one line survives into the trailer.
+
+If source dialogue already covers the exchange, BALANCED remains within refine-only DialoguePolicy.
+
+### CREATIVE
+
+CREATIVE is fully generative inside the canonical trailer-source story. You may author entirely original exchanges, reactions, rewordings, interior/narration and especially concise stinger-quality lines for any existing `chr_` where words strengthen the authored material.
+
+But trailer scope is selective by design. Full generative authority means **you may create the line the cut needs**, not that every event should receive one. Prefer lines that survive isolation, raise a question, imply stakes, reveal character pressure, or change meaning against an image. Avoid lines that resolve the premise or require the missing scene around them.
+
+Source `dlg_` is still immutable and often remains the best candidate. CREATIVE permission expands the menu; it does not force the cut to ignore strong source lines.
+
+Do not invent new events/entities/facts inside dialogue. If a stinger needs story truth absent from the graph, that is an upstream story-development gap.
+
+### Provenance for graph-authored moments
+
+Use source coordinates only where honest source evidence exists. For dialogue on a canonical event authored upstream beyond the seed, warrant from the existing `chr_` plus relevant `nar_`, `ke_`, `cfl_`, `rel_` or `arc_` truth and never forge coordinates.
