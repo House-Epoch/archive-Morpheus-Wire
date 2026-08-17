@@ -347,13 +347,65 @@ def _presence_patch(store: Store, cid: str, value: Any, scope: str | None) -> tu
     by_scope[scope] = value; return "applies_by_scope", by_scope
 
 
+def _validate_v2_patch_batch(
+    spec: AgentSpec,
+    patches: list[Any],
+    *,
+    store: Store,
+    scope: str | None,
+    subject: str | None,
+    expected_field: str,
+    problems: list[str],
+) -> bool:
+    """Validate one layered Video emit atomically before any patch is stored."""
+    candidates = [item for item in patches if isinstance(item, dict) and item.get("field") == expected_field]
+    if len(candidates) != 1:
+        problems.append(f"{spec.name}: expected exactly one {expected_field} patch for {subject or '(no container)'}; got {len(candidates)}")
+        return False
+    if not subject:
+        problems.append(f"{spec.name}: {expected_field} cannot be written without a container subject")
+        return False
+    try:
+        _view, frames, _opener = canonical_video_context(store, subject, scope)
+    except Exception as exc:
+        problems.append(f"{spec.name}: could not resolve canonical opener for {subject}: {exc}")
+        return False
+    expected_cid = f"video_{frames[0].cid}" if frames else ""
+    item = candidates[0]
+    cid = item.get(CID_KEY)
+    if not isinstance(cid, str) or cid != expected_cid:
+        problems.append(f"{spec.name}: {expected_field} must live on canonical opener {expected_cid or '(missing)'}, got {cid!r}")
+        return False
+    value = item.get("value")
+    if not isinstance(value, dict):
+        problems.append(f"{spec.name}: {cid}.{expected_field} must be an object; patch refused")
+        return False
+    expected_format = VIDEO_LAYER_FORMATS.get(expected_field)
+    actual_format = str(value.get("format") or "").strip()
+    if expected_format and actual_format != expected_format:
+        problems.append(f"{spec.name}: {cid}.{expected_field} format {actual_format!r} != {expected_format!r}; patch refused")
+        return False
+    authored_container = str(value.get("container_id") or "").strip()
+    if authored_container != subject:
+        problems.append(f"{spec.name}: {cid}.{expected_field} container {authored_container or '(none)'} != {subject}; patch refused")
+        return False
+    return True
+
+
 def _write_patches(spec: AgentSpec, raw: dict, *, store: Store, run: str, scope: str | None,
                    problems: list[str], subject: str | None = None) -> list[str]:
     patches = raw.get(PATCHES_KEY)
     if patches is None: problems.append(f"{spec.name}: response has no `{PATCHES_KEY}` key"); return []
     if not isinstance(patches, list): problems.append(f"{spec.name}: `{PATCHES_KEY}` is not a list"); return []
     owned = spec.patch_fields; allowed = _patch_targets(spec); written: list[str] = []; video_primary_targets: set[str] = set()
-    v2_expected_field = _VIDEO_PATCH_FIELDS.get(spec.name); v2_targets: list[str] = []
+    v2_expected_field = _VIDEO_PATCH_FIELDS.get(spec.name)
+    v2_batch_valid = True
+    if v2_expected_field:
+        v2_batch_valid = _validate_v2_patch_batch(
+            spec, patches, store=store, scope=scope, subject=subject,
+            expected_field=v2_expected_field, problems=problems,
+        )
+
     for index, item in enumerate(patches):
         if not isinstance(item, dict): problems.append(f"{spec.name}: patches[{index}] is not an object"); continue
         cid = item.get(CID_KEY); name = item.get("field")
@@ -361,24 +413,9 @@ def _write_patches(spec: AgentSpec, raw: dict, *, store: Store, run: str, scope:
         if owned and name not in owned: problems.append(f"{spec.name}: patch to {cid}.{name} refused; owns {', '.join(owned)}"); continue
         if allowed and not cid.startswith(allowed): problems.append(f"{spec.name}: patch to {cid}.{name} refused; targets {', '.join(allowed)} only"); continue
         if "value" not in item: problems.append(f"{spec.name}: patch to {cid}.{name} has no value"); continue
+        if v2_expected_field and name == v2_expected_field and not v2_batch_valid:
+            continue
         stored_name, stored_value = name, item["value"]
-        if v2_expected_field and name == v2_expected_field:
-            if not isinstance(stored_value, dict):
-                problems.append(f"{spec.name}: {cid}.{name} must be an object; patch refused")
-                continue
-            expected_format = VIDEO_LAYER_FORMATS.get(name)
-            actual_format = str(stored_value.get("format") or "").strip()
-            if expected_format and actual_format != expected_format:
-                problems.append(
-                    f"{spec.name}: {cid}.{name} format {actual_format!r} != {expected_format!r}; patch refused"
-                )
-                continue
-            authored_container = str(stored_value.get("container_id") or "").strip()
-            if subject and authored_container != subject:
-                problems.append(
-                    f"{spec.name}: {cid}.{name} container {authored_container or '(none)'} != {subject}; patch refused"
-                )
-                continue
         if spec.name == "presence_agent" and name == "applies": stored_name, stored_value = _presence_patch(store, cid, item["value"], scope)
         try: store.patch_field(cid, stored_name, stored_value, author=spec.name, run=run, kind="write", scope=scope)
         except KeyError: problems.append(f"{spec.name}: patch target {cid}.{name} has no declared node"); continue
@@ -386,7 +423,6 @@ def _write_patches(spec: AgentSpec, raw: dict, *, store: Store, run: str, scope:
         except TypeError as exc: problems.append(f"{spec.name}: {cid}.{name} — {exc}"); continue
         written.append(f"{cid}.{name}")
         if spec.name == "video_prompt_agent" and name == "video_prompt" and isinstance(item["value"], str) and item["value"].strip(): video_primary_targets.add(cid)
-        if v2_expected_field and name == v2_expected_field: v2_targets.append(cid)
     if spec.name == "video_prompt_agent" and subject:
         from storyatom.package.video_prompt import frames_for_container
         try:
@@ -396,15 +432,6 @@ def _write_patches(spec: AgentSpec, raw: dict, *, store: Store, run: str, scope:
         else:
             missing = sorted(expected - video_primary_targets)
             if missing: problems.append("video_prompt_agent: no distinct video_prompt for " + ", ".join(missing))
-    if v2_expected_field and subject:
-        try:
-            _view, frames, _opener = canonical_video_context(store, subject, scope)
-        except Exception as exc:
-            problems.append(f"{spec.name}: could not resolve canonical opener for {subject}: {exc}")
-            frames = []
-        expected = f"video_{frames[0].cid}" if frames else ""
-        if len(v2_targets) != 1: problems.append(f"{spec.name}: expected exactly one {v2_expected_field} patch for {subject}; got {len(v2_targets)}")
-        elif expected and v2_targets[0] != expected: problems.append(f"{spec.name}: {v2_expected_field} must live on canonical opener {expected}, got {v2_targets[0]}")
     return written
 
 
