@@ -1,0 +1,130 @@
+"""Focused regressions for Story Atom video_generation.v2 execution."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from pipeline.storyatom.adapter import STAGE_VIDEO_WAVES
+from pipeline.storyatom.packages.clip_runtime import (
+    VIDEO_V2_PROVIDER_PRESET,
+    clip_owned_prompt,
+    clip_runtime_spec,
+    overlay_clip_plan_row,
+)
+from pipeline.storyatom.packages.execute import (
+    _v2_extension_transport,
+    _v2_reference_inputs,
+)
+
+
+def _package() -> dict:
+    return {
+        "schema": "storyatom.video_generation.v2",
+        "package_kind": "clip",
+        "package_id": "clip_scene_0001_0001",
+        "clip_id": "clip_scene_0001_0001",
+        "container_id": "scene_0001",
+        "frames_consumed": ["frame_001", "frame_002", "frame_003"],
+        "frames": [
+            {"frame_id": "frame_001", "role": "opening_anchor", "order": 1},
+            {"frame_id": "frame_002", "role": "intermediate_anchor", "order": 2},
+            {"frame_id": "frame_003", "role": "terminal_anchor", "order": 3},
+        ],
+        "duration_s": 8,
+        "acting": {
+            "dialogue": [
+                {
+                    "dialogue_id": "dlg_001",
+                    "speaker_id": "cast_lyra",
+                    "text": "Primary words only.",
+                    "start_s": 1.0,
+                    "end_s": 2.5,
+                    "delivery": "quietly",
+                }
+            ]
+        },
+        "motion": {
+            "direction": "Begin from OPENING_ANCHOR. During dlg_001 hold, then travel toward TERMINAL_ANCHOR.",
+            "timeline": [],
+        },
+        "extension": {
+            "required": True,
+            "budget_s": 14,
+            "dialogue": [
+                {
+                    "dialogue_id": "dlg_002",
+                    "speaker_id": "cast_lyron",
+                    "text": "Extension words only.",
+                    "start_s": 11.0,
+                    "end_s": 12.5,
+                    "delivery": "gently",
+                }
+            ],
+            "motion_direction": "Continue the same performance without replaying the primary beat.",
+            "timeline": [],
+        },
+        "references": {"required": [], "optional": []},
+        "provider_ready": True,
+    }
+
+
+def test_video_stage_is_three_ordered_authoring_waves() -> None:
+    assert STAGE_VIDEO_WAVES == ("9", "10", "11")
+
+
+def test_v2_primary_request_contains_primary_dialogue_only() -> None:
+    package = _package()
+    spec = clip_runtime_spec(package)
+    assert spec.is_v2
+    assert "Primary words only." in spec.primary_dialogue
+    assert "Extension words only." not in spec.primary_dialogue
+    assert "Extension words only." in spec.extension_dialogue
+    assert set(spec.dialogue_ids) == {"dlg_001", "dlg_002"}
+
+    motion = clip_owned_prompt(package)
+    assert VIDEO_V2_PROVIDER_PRESET in motion
+    assert "dlg_001" in motion
+    assert "Primary words only." not in motion
+    assert "Extension words only." not in motion
+
+
+def test_v2_package_never_uses_legacy_graph_overlay() -> None:
+    package = _package()
+    poisoned_legacy_row = {
+        "timeline": [{"kind": "dialogue", "text": "WRONG"}],
+        "voices": [{"cast_id": "cast_wrong"}],
+        "frames_consumed": ["frame_wrong"],
+    }
+    assert overlay_clip_plan_row(package, poisoned_legacy_row) is package
+
+
+def test_logical_fourteen_second_extension_becomes_ten_plus_four_without_dialogue_duplication() -> None:
+    prompts, durations = _v2_extension_transport(_package(), 14)
+    assert durations == (10.0, 4.0)
+    assert len(prompts) == 2
+    assert "Extension words only." not in prompts[0]
+    assert "Extension words only." in prompts[1]
+    assert sum(prompt.count("Extension words only.") for prompt in prompts) == 1
+
+
+def test_chronological_anchors_are_packed_before_optional_plates() -> None:
+    opening = Path("opening.png")
+    middle = Path("middle.png")
+    terminal = Path("terminal.png")
+    state = Path("state.png")
+    location = Path("location.png")
+
+    refs, owned = _v2_reference_inputs(
+        [opening, middle, terminal],
+        [state, location],
+    )
+    assert owned == [middle, terminal]
+    assert refs[:2] == [middle, terminal]
+    assert refs[2:] == [state, location]
+
+
+def test_more_authored_anchors_than_provider_capacity_fails_instead_of_truncating() -> None:
+    frames = [Path(f"frame_{index}.png") for index in range(8)]
+    with pytest.raises(RuntimeError, match="Refuse rather than silently drop"):
+        _v2_reference_inputs(frames, [])
