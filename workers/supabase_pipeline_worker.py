@@ -4078,6 +4078,17 @@ async def _publish_completed_job_while_owned(
         listing_fields = {}
 
     complete_payload = dict(payload or {})
+    for stale_key in (
+        "failure_cause",
+        "failureCause",
+        "replanRequired",
+        "replan_required",
+        "resolutionAction",
+        "resolution_action",
+        "revisionState",
+        "revision_state",
+    ):
+        complete_payload.pop(stale_key, None)
     output_revision = ""
     with suppress(Exception):
         from pipeline.storyatom.adapter import current_authoring_revision
