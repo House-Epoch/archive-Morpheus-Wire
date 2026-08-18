@@ -265,12 +265,39 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             or ""
         ).strip()
 
-    def _current_retry_authoring_revision(project_dir: Path) -> str:
+    def _observed_authoring_revision(row: dict[str, Any] | None) -> str:
+        if not isinstance(row, dict):
+            return ""
+        payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+        return str(
+            payload.get("current_authoring_revision")
+            or payload.get("currentAuthoringRevision")
+            or payload.get("output_authoring_revision")
+            or payload.get("outputAuthoringRevision")
+            or ""
+        ).strip()
+
+    def _current_retry_authoring_revision(
+        project_dir: Path,
+        failed_job: dict[str, Any] | None = None,
+        *,
+        prefer_observed: bool = True,
+    ) -> str:
+        observed = _observed_authoring_revision(failed_job)
+        if prefer_observed and observed:
+            # The worker that failed the fence already hashed the hydrated
+            # project tree. A multi-pod web sidecar can still be sitting on a
+            # stale scaffold, so prefer that observed current over a local
+            # `storyatom revision` read that would re-stamp the stale digest
+            # and fail the same way again.
+            return observed
         try:
             from pipeline.storyatom.adapter import current_authoring_revision
 
             return str(current_authoring_revision(project_dir) or "").strip()
         except Exception as exc:  # noqa: BLE001 - paid retry fails closed
+            if observed:
+                return observed
             try:
                 from pipeline.storyatom.graph_handle import open_story_atom_graph
 
@@ -834,7 +861,9 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             # refuse at claim time -- which is exactly how 16 holds / 226
             # credits accumulated on interknotted.
             prior_revision = _job_expected_authoring_revision(failed_job)
-            current_revision = _current_retry_authoring_revision(project_dir)
+            current_revision = _current_retry_authoring_revision(
+                project_dir, failed_job
+            )
             revision_matches = bool(
                 not current_revision or prior_revision == current_revision
             )
@@ -852,8 +881,18 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                 retry_targets,
                 current_revision,
             )
-            revision_after_authorization = _current_retry_authoring_revision(project_dir)
-            if current_revision and revision_after_authorization != current_revision:
+            revision_after_authorization = _current_retry_authoring_revision(
+                project_dir, failed_job, prefer_observed=False
+            ) or current_revision
+            used_observed_revision = bool(
+                current_revision
+                and _observed_authoring_revision(failed_job) == current_revision
+            )
+            if (
+                current_revision
+                and revision_after_authorization != current_revision
+                and not used_observed_revision
+            ):
                 # The revision changed after the captured-A authorization.
                 # Compensate any reservation an injected authorizer may have
                 # created; an A authorization remains audit evidence but can
@@ -935,7 +974,9 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                 detail=f"Worker '{worker_id}' does not have a retryable target phase",
             )
         prior_revision = _job_expected_authoring_revision(retry_job)
-        current_revision = _current_retry_authoring_revision(project_dir)
+        current_revision = _current_retry_authoring_revision(
+            project_dir, retry_job
+        )
         revision_matches = bool(not current_revision or prior_revision == current_revision)
         retry_targets = await _retry_targets(
             retry_job,
@@ -950,8 +991,18 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             retry_targets,
             current_revision,
         )
-        revision_after_authorization = _current_retry_authoring_revision(project_dir)
-        if current_revision and revision_after_authorization != current_revision:
+        revision_after_authorization = _current_retry_authoring_revision(
+            project_dir, retry_job, prefer_observed=False
+        ) or current_revision
+        used_observed_revision = bool(
+            current_revision
+            and _observed_authoring_revision(retry_job) == current_revision
+        )
+        if (
+            current_revision
+            and revision_after_authorization != current_revision
+            and not used_observed_revision
+        ):
             await _release_stale_retry_hold(
                 project_id, worker_id, revision_after_authorization
             )

@@ -521,6 +521,46 @@ def test_local_retry_recovers_blocked_manifest_without_persistence(tmp_path: Pat
     ) in calls
 
 
+def test_retry_binds_the_worker_observed_revision_not_a_stale_web_scaffold(
+    tmp_path: Path,
+) -> None:
+    """A fence failure already hashed the hydrated tree. Retry must reuse it.
+
+    Live 2026-08-18: the web pod stamped expected=ed58… from a stale scaffold,
+    the worker hashed current=2648… after hydrate, and /retry recomputed
+    current from the same stale web tree and failed again immediately.
+    """
+    observed = "sha256:2648fdb685b425167098d099505799288327a5d7791ffe86708127d81e29e737"
+    stale = "sha256:ed58237dbdf7a09e11438d521dcc8a72fc9646c8bbf2efc24614ceeebb81747b"
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        failed_job={
+            "job_key": "preproduction_build",
+            "target_phase": 3,
+            "expected_authoring_revision": stale,
+            "payload": {
+                "failure_cause": "authoring_revision_mismatch",
+                "expected_authoring_revision": stale,
+                "current_authoring_revision": observed,
+                "replanRequired": True,
+                "resolutionAction": "retry_current_revision",
+            },
+        },
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/preproduction_build/retry")
+
+    assert response.status_code == 200, response.json()
+    spawn_calls = [payload for name, payload in calls if name == "spawn"]
+    assert spawn_calls
+    _job_name, _phase, kwargs = spawn_calls[0]
+    assert kwargs["expected_authoring_revision"] == observed
+    assert response.json()["expectedAuthoringRevision"] == observed
+    assert response.json()["revisionState"] == "replanned"
+
+
 def test_retry_of_a_paid_worker_records_spend_consent_before_spawning(tmp_path: Path) -> None:
     """Retry IS the spend yes for a paid stage, and it must be recorded server-side.
 

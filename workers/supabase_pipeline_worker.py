@@ -4077,6 +4077,18 @@ async def _publish_completed_job_while_owned(
         )
         listing_fields = {}
 
+    complete_payload = dict(payload or {})
+    output_revision = ""
+    with suppress(Exception):
+        from pipeline.storyatom.adapter import current_authoring_revision
+
+        output_revision = str(current_authoring_revision(project_dir) or "").strip()
+    if output_revision:
+        complete_payload["output_authoring_revision"] = output_revision
+        complete_payload["outputAuthoringRevision"] = output_revision
+        complete_payload["current_authoring_revision"] = output_revision
+        complete_payload["currentAuthoringRevision"] = output_revision
+
     for mark_attempt in range(1, WORKER_ERROR_MARK_RETRIES + 1):
         try:
             await _transition_claimed_job(
@@ -4089,7 +4101,8 @@ async def _publish_completed_job_while_owned(
                 message="Pipeline job completed",
                 active_phase=target_phase,
                 target_phase=target_phase,
-                payload=payload,
+                payload=complete_payload,
+                expected_authoring_revision=output_revision or None,
             )
             break
         except ProjectFenceOwnershipLost:

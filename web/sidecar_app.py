@@ -3413,10 +3413,11 @@ async def _spawn_pipeline_phase_job(
     started_at = datetime.now(timezone.utc)
     project_id = _current_project_id()
     project_dir = _assert_project(project_id)
-    if target_phase == 5:
-        # Resolve the authored fence only after the cloud-first scaffold is
-        # current; otherwise the queue can bind a revision from a stale pod.
-        await _refresh_project_scaffold(project_id, force=True)
+    # Resolve the authored fence only after the cloud-first scaffold is
+    # current. Binding from a stale web-pod tree stamps the previous
+    # fingerprint; the worker then hydrates the real tree and fails closed
+    # with authoring_revision_mismatch. This used to run only for phase 5.
+    await _refresh_project_scaffold(project_id, force=True)
 
     # Bind queue, retry planning, spend reservation and worker execution to one
     # authored Story Atom checkpoint. Legacy/non-Story-Atom projects have no
