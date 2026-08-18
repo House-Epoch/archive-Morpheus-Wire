@@ -71,10 +71,15 @@ def _package_item_ids(
     wanted: set[str] | None,
 ) -> tuple[str, ...] | None:
     """Current package identities, or ``None`` for an explicit legacy graph."""
-    from pipeline.storyatom.packages import resolve_package_authority
+    from pipeline.storyatom.packages import PackageReadError, resolve_package_authority
     from pipeline.storyatom.packages.planner import package_scope_aliases
 
-    authority = resolve_package_authority(sa.project_dir)
+    try:
+        authority = resolve_package_authority(sa.project_dir)
+    except PackageReadError:
+        # A stale web-pod handoff must not hide the graph units this gate
+        # still has to price. Callers fall back to frames/beats/pages.
+        return None
     if authority.registry is None:
         return None
     records = authority.registry.of_kind(kind)

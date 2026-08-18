@@ -935,62 +935,65 @@ def _story_atom_verdict(
     if package_kinds and packages_available(project_dir):
         try:
             authority = resolve_package_authority(project_dir)
-        except PackageReadError as exc:
-            raise SpendAuthorizationError(f"{exc.code}: {exc}") from exc
-        census = package_spend_census(
-            project_dir,
-            kinds=package_kinds,
-            only=only,
-            registry=authority.registry,
-        )
-        # Location, prop and sub-location families have no package kind at all —
-        # they live only on the graph. They must survive every packages branch,
-        # including the settled one below, or a project whose cast plates are
-        # finished would skip locations it has never rendered.
-        unpackaged = (
-            tuple(
-                item
-                for item in graph_items
-                if item.startswith(("loc:", "location:", "prop:", "subloc:"))
+        except PackageReadError:
+            # Same stale-handoff case as references: the Store/graph still
+            # knows the units, so price those instead of 409'ing the gate.
+            authority = None
+        if authority is not None and authority.registry is not None:
+            census = package_spend_census(
+                project_dir,
+                kinds=package_kinds,
+                only=only,
+                registry=authority.registry,
             )
-            if stage == "references"
-            else ()
-        )
-        if census.payable:
-            rows = census.payable
-            items = tuple(f"{row['kind']}:{row['id']}" for row in rows)
-            return StageSpendVerdict(
-                PRICE,
-                items=tuple(dict.fromkeys([*items, *unpackaged])),
-                authoring_hash=(
-                    census.authoring_revision
-                    or digest_text("|".join(row["package_hash"] for row in rows))
-                ),
-                authoring_revision=census.authoring_revision,
-                source="storyatom.packages",
+            # Location, prop and sub-location families have no package kind at all —
+            # they live only on the graph. They must survive every packages branch,
+            # including the settled one below, or a project whose cast plates are
+            # finished would skip locations it has never rendered.
+            unpackaged = (
+                tuple(
+                    item
+                    for item in graph_items
+                    if item.startswith(("loc:", "location:", "prop:", "subloc:"))
+                )
+                if stage == "references"
+                else ()
             )
-        if unpackaged:
-            return StageSpendVerdict(
-                PRICE,
-                items=unpackaged,
-                authoring_hash=census.authoring_revision or authoring_hash,
-                authoring_revision=census.authoring_revision,
-                source="storyatom.graph",
-            )
-        if census.has_packages:
-            # Authored but not newly chargeable: complete/in flight, or blocked
-            # on a prerequisite/user gate. Pricing the graph here would either
-            # re-charge rendered media or authorize work the executor refuses.
-            return StageSpendVerdict(
-                SKIP,
-                authoring_hash=census.authoring_revision or authoring_hash,
-                authoring_revision=census.authoring_revision,
-                source="storyatom.packages",
-                reason=f"no authored {stage} package is currently executable",
-            )
-        # No packages of this kind written yet. This is the normal state at the
-        # gate that authorizes the very job which writes them, so the graph is
-        # the correct floor rather than an error.
+            if census.payable:
+                rows = census.payable
+                items = tuple(f"{row['kind']}:{row['id']}" for row in rows)
+                return StageSpendVerdict(
+                    PRICE,
+                    items=tuple(dict.fromkeys([*items, *unpackaged])),
+                    authoring_hash=(
+                        census.authoring_revision
+                        or digest_text("|".join(row["package_hash"] for row in rows))
+                    ),
+                    authoring_revision=census.authoring_revision,
+                    source="storyatom.packages",
+                )
+            if unpackaged:
+                return StageSpendVerdict(
+                    PRICE,
+                    items=unpackaged,
+                    authoring_hash=census.authoring_revision or authoring_hash,
+                    authoring_revision=census.authoring_revision,
+                    source="storyatom.graph",
+                )
+            if census.has_packages:
+                # Authored but not newly chargeable: complete/in flight, or blocked
+                # on a prerequisite/user gate. Pricing the graph here would either
+                # re-charge rendered media or authorize work the executor refuses.
+                return StageSpendVerdict(
+                    SKIP,
+                    authoring_hash=census.authoring_revision or authoring_hash,
+                    authoring_revision=census.authoring_revision,
+                    source="storyatom.packages",
+                    reason=f"no authored {stage} package is currently executable",
+                )
+            # No packages of this kind written yet. This is the normal state at the
+            # gate that authorizes the very job which writes them, so the graph is
+            # the correct floor rather than an error.
 
     if graph_items:
         return StageSpendVerdict(
