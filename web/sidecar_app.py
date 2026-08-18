@@ -1387,11 +1387,29 @@ def _pipeline_spawn_kwargs(job_name: str, target_phase: int) -> dict[str, Any]:
     if job_name == "script_generation":
         return {}
     if job_name == "frame_generation" or target_phase == 5:
+        try:
+            from pipeline.storyatom.agent_edit import is_story_atom_project
+
+            if is_story_atom_project(PROJECT_DIR):
+                # Story Atom package execution does not use the legacy v5
+                # review prelaunch. Queuing that hook holds the job
+                # unclaimable (prelaunchPending) and then crashes on
+                # GraphSchemaDriftError, so no frames are ever drawn.
+                return {}
+        except Exception:
+            pass
         return {
             "prelaunch": _finalize_review_and_resume_phase4,
             "prelaunch_message": "Applying review updates before frame generation...",
         }
     if job_name == "video_generation" or target_phase == 6:
+        try:
+            from pipeline.storyatom.agent_edit import is_story_atom_project
+
+            if is_story_atom_project(PROJECT_DIR):
+                return {}
+        except Exception:
+            pass
         return {
             "prelaunch": _finalize_entity_edits_before_phase5,
             "prelaunch_message": "Rebuilding prompts before clip generation...",
