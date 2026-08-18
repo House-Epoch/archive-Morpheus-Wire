@@ -604,6 +604,7 @@ def test_retry_binds_completed_job_revision_over_web_pod_hash(
     assert spawn_calls
     _job_name, _phase, kwargs = spawn_calls[0]
     assert kwargs["expected_authoring_revision"] == inherited
+    assert kwargs.get("pin_dispatch_revision") is False
     assert response.json()["expectedAuthoringRevision"] == inherited
 
 

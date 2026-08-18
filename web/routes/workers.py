@@ -513,6 +513,10 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             kwargs["retry_scope_revision"] = expected_authoring_revision
         if target_phase == 6:
             kwargs["force_phase6_regeneration"] = True
+        # Operator retry must be claimable by the current worker fleet, not
+        # pinned to the web pod's deploy SHA. Rolling deploys otherwise leave
+        # the job queued until a watchdog marks it failed with no frames.
+        kwargs["pin_dispatch_revision"] = False
         return kwargs
 
     def _retry_revision_response(

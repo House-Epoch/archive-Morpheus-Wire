@@ -3461,6 +3461,7 @@ async def _spawn_pipeline_phase_job(
     expected_authoring_revision: str | None = None,
     retry_scope_revision: str | None = None,
     target_media_style: str | None = None,
+    pin_dispatch_revision: bool = True,
 ) -> dict[str, Any]:
     retry_targets = tuple(
         dict.fromkeys(
@@ -4367,7 +4368,9 @@ async def _spawn_pipeline_phase_job(
                     # stamp origin so prod workers don't drain local-dev
                     # queue rows (and vice versa).
                     "worker_origin": _resolve_worker_origin(),
-                    "dispatch_revision": _service_build_revision(),
+                    "dispatch_revision": (
+                        _service_build_revision() if pin_dispatch_revision else "dev"
+                    ),
                     "economy_hold_id": _economy_hold_id,
                     "legacy_takeover": bool(_legacy_takeover),
                 },
@@ -4574,7 +4577,9 @@ async def _spawn_pipeline_phase_job(
                                 "resolutionAction": "retry_current_revision",
                                 "prelaunchRevisionChanged": True,
                                 "worker_origin": _resolve_worker_origin(),
-                                "dispatch_revision": _service_build_revision(),
+                                "dispatch_revision": (
+                                    _service_build_revision() if pin_dispatch_revision else "dev"
+                                ),
                                 "economy_hold_id": _economy_hold_id,
                                 "legacy_takeover": bool(_legacy_takeover),
                             }
@@ -4618,7 +4623,9 @@ async def _spawn_pipeline_phase_job(
                             "prelaunchPending": False,
                             "prelaunch_pending": False,
                             "worker_origin": _resolve_worker_origin(),
-                            "dispatch_revision": _service_build_revision(),
+                            "dispatch_revision": (
+                                _service_build_revision() if pin_dispatch_revision else "dev"
+                            ),
                             "economy_hold_id": _economy_hold_id,
                             "legacy_takeover": bool(_legacy_takeover),
                         },
@@ -4677,7 +4684,9 @@ async def _spawn_pipeline_phase_job(
                             "prelaunch_pending": False,
                             "prelaunchError": prelaunch_detail,
                             "worker_origin": _resolve_worker_origin(),
-                            "dispatch_revision": _service_build_revision(),
+                            "dispatch_revision": (
+                                _service_build_revision() if pin_dispatch_revision else "dev"
+                            ),
                             "economy_hold_id": _economy_hold_id,
                             "legacy_takeover": bool(_legacy_takeover),
                         },
@@ -4777,7 +4786,9 @@ async def _spawn_pipeline_phase_job(
                     "skeletonOnly": bool(skeleton_only),
                     "forcePhase6Regeneration": force_phase6_regeneration,
                     "worker_origin": _resolve_worker_origin(),
-                    "dispatch_revision": _service_build_revision(),
+                    "dispatch_revision": (
+                        _service_build_revision() if pin_dispatch_revision else "dev"
+                    ),
                     "economy_hold_id": _economy_hold_id,
                     "legacy_takeover": bool(_legacy_takeover),
                 },
