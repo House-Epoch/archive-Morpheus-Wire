@@ -260,6 +260,35 @@ def test_resolver_hash_moves_only_when_artifacts_change(tmp_path: Path) -> None:
     assert second.digest != digest
 
 
+def test_cast_variant_accepts_cloud_parent_without_local_file(tmp_path: Path) -> None:
+    project = _project_with_handoff(tmp_path, _manifest(CAST_BASE, CAST_AGE))
+    state = empty_state()
+    stamp_package_execution(
+        state,
+        "pkg_cast_ren",
+        package_id="pkg_cast_ren",
+        package_kind="cast_base",
+        input_package_hash="abc",
+        status="complete",
+        artifact="cast/composites/cast_ren_ref.png",
+    )
+    artifacts = state["artifacts"]["pkg_cast_ren"]
+    artifacts["storage_bucket"] = "project-assets"
+    artifacts["storage_object_path"] = "owners/u/proj/cast/composites/cast_ren_ref.png"
+    save_production_state(project, state)
+
+    resolved = resolve_bindings(project, CAST_AGE, state=state)
+    assert any(row["role"] == "parent" and row["exists"] for row in resolved.items)
+    assert not resolved.missing
+
+    registry = PackageRegistry.load(project, scope="short-film")
+    planned = plan_packages(
+        project, registry, kinds={"cast_variant"}, state=state
+    )
+    age = next(item for item in planned if item.identity == "pkg_cast_ren_age_ren_adult")
+    assert age.readiness == "ready_for_generation"
+
+
 def test_cast_tree_waits_for_parent_then_executes(tmp_path: Path) -> None:
     project = _project_with_handoff(tmp_path, _manifest(CAST_BASE, CAST_AGE, CAST_STATE))
     registry = PackageRegistry.load(project, scope="short-film")

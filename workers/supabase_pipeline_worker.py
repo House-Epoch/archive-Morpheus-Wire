@@ -7012,6 +7012,19 @@ async def _hydrate_workspace_state_from_user_projects(
     )
 
 
+_ACTIVE_UPSTREAM_JOB_STATUSES = frozenset(
+    {
+        "queued",
+        "pending",
+        "claimed",
+        "running",
+        "in_progress",
+        "starting",
+    }
+)
+_TERMINAL_FAILURE_JOB_STATUSES = frozenset({"error", "failed"})
+
+
 async def _storyatom_job_prerequisite_issues(
     persistence: Any,
     project_id: str,
@@ -7023,8 +7036,13 @@ async def _storyatom_job_prerequisite_issues(
     Approval timestamps can be written before the worker started by that
     approval has reached its terminal sync.  Queue concurrency then lets two
     jobs mutate and compact the same project tree at once.  Check both halves
-    of readiness: the durable producer row must not be active/failed, and the
+    of readiness: the durable producer row must not be active, and the
     current Story Atom checkpoint must carry the fact that producer owes.
+
+    A leftover terminal error is not an active author.  If the Story Atom
+    fact is already true (references rendered, script authored, frames
+    present), downstream work may start.  A failed producer still blocks
+    when that fact is missing.
     Projects retained without historical queue rows are accepted when their
     graph fact is current.
     """
@@ -7054,6 +7072,8 @@ async def _storyatom_job_prerequisite_issues(
     else:
         return []
 
+    facts = story_atom.gate_facts()
+    fact_ready = bool(facts.get(required_fact))
     issues: list[str] = []
     get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
     if get_pipeline_job is not None:
@@ -7062,10 +7082,12 @@ async def _storyatom_job_prerequisite_issues(
             if row is None:
                 continue
             status = str(row.get("status") or "").strip().lower()
-            if status != "complete":
+            if status in _ACTIVE_UPSTREAM_JOB_STATUSES:
+                issues.append(f"{producer_key} status is {status or 'unknown'}")
+            elif status in _TERMINAL_FAILURE_JOB_STATUSES and not fact_ready:
                 issues.append(f"{producer_key} status is {status or 'unknown'}")
 
-    if not bool(story_atom.gate_facts().get(required_fact)):
+    if not fact_ready:
         issues.append(f"current Story Atom fact {required_fact} is false")
     return issues
 

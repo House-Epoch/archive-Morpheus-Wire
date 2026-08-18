@@ -44,6 +44,28 @@ def _file_digest(path: Path) -> str:
     return hasher.hexdigest()
 
 
+def _durable_artifact_exists(project_dir: Path, rel: str, row: dict[str, Any]) -> bool:
+    """True when the still is on disk or already uploaded to project storage."""
+    if rel:
+        candidate = project_dir / rel if not Path(rel).is_absolute() else Path(rel)
+        try:
+            if candidate.is_file():
+                return True
+        except OSError:
+            pass
+    if str(row.get("storage_bucket") or "").strip() and str(
+        row.get("storage_object_path") or ""
+    ).strip():
+        return True
+    storage_objects = row.get("storage_objects")
+    indexed = storage_objects.get(rel) if isinstance(storage_objects, dict) and rel else None
+    return bool(
+        isinstance(indexed, dict)
+        and str(indexed.get("storage_bucket") or "").strip()
+        and str(indexed.get("storage_object_path") or "").strip()
+    )
+
+
 def _artifact_pointer(project_dir: Path, state: dict[str, Any], cid: str, *, field: str = "image_artifact_id") -> dict[str, str]:
     row = get_artifact(state, cid)
     rel = str(row.get(field) or row.get("image_artifact_id") or row.get("video_artifact_id") or "").strip()
@@ -322,10 +344,12 @@ def resolve_bindings(project_dir: Path | str, package: dict[str, Any], *, state:
         pointer: dict[str, Any]
         if req.role == "parent":
             parent_id = req.keys.get("parent_package_id") or ""; rel = package_artifacts.get(parent_id) or ""
+            parent_row = get_artifact(production, parent_id)
             if not rel:
-                parent_row = get_artifact(production, parent_id); rel = str(parent_row.get("image_artifact_id") or "").strip()
+                rel = str(parent_row.get("image_artifact_id") or "").strip()
             pointer = {"role": "parent", "parent_package_id": parent_id, "path": rel,
-                       "digest": _file_digest(root / rel) if rel else "", "exists": bool(rel and (root / rel).is_file())}
+                       "digest": _file_digest(root / rel) if rel else "",
+                       "exists": bool(rel and package_artifacts.get(parent_id)) or _durable_artifact_exists(root, rel, parent_row)}
         elif req.role == "supplied_root":
             asset = req.keys.get("asset") or ""; pointer = {"role": "supplied_root", "path": asset,
                 "digest": _file_digest(root / asset) if asset else "", "exists": bool(asset and (root / asset).is_file())}
