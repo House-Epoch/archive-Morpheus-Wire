@@ -626,6 +626,91 @@ async def test_video_worker_accepts_a_current_comic_after_both_producers_finish(
 
 
 @pytest.mark.asyncio
+async def test_script_worker_accepts_leftover_reference_error_when_fact_is_true(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _write_storyatom_comic(tmp_path)
+
+    class _Ready:
+        ready = True
+
+        def gate_facts(self) -> dict[str, bool]:
+            return {"references_complete": True}
+
+    monkeypatch.setattr(
+        "pipeline.storyatom.graph_handle.open_story_atom_graph",
+        lambda _project_dir: _Ready(),
+    )
+
+    issues = await worker._storyatom_job_prerequisite_issues(
+        _ProducerRows({"reference_build": "error"}),
+        "proj",
+        "script_generation",
+        tmp_path,
+    )
+
+    assert issues == []
+
+
+@pytest.mark.asyncio
+async def test_script_worker_blocks_on_failed_references_when_fact_is_missing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _write_storyatom_comic(tmp_path)
+
+    class _NotReady:
+        ready = True
+
+        def gate_facts(self) -> dict[str, bool]:
+            return {"references_complete": False}
+
+    monkeypatch.setattr(
+        "pipeline.storyatom.graph_handle.open_story_atom_graph",
+        lambda _project_dir: _NotReady(),
+    )
+
+    issues = await worker._storyatom_job_prerequisite_issues(
+        _ProducerRows({"reference_build": "error"}),
+        "proj",
+        "script_generation",
+        tmp_path,
+    )
+
+    assert "reference_build status is error" in issues
+    assert "current Story Atom fact references_complete is false" in issues
+
+
+@pytest.mark.asyncio
+async def test_script_worker_still_blocks_while_references_are_running(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _write_storyatom_comic(tmp_path)
+
+    class _Ready:
+        ready = True
+
+        def gate_facts(self) -> dict[str, bool]:
+            return {"references_complete": True}
+
+    monkeypatch.setattr(
+        "pipeline.storyatom.graph_handle.open_story_atom_graph",
+        lambda _project_dir: _Ready(),
+    )
+
+    issues = await worker._storyatom_job_prerequisite_issues(
+        _ProducerRows({"reference_build": "running"}),
+        "proj",
+        "script_generation",
+        tmp_path,
+    )
+
+    assert issues == ["reference_build status is running"]
+
+
+@pytest.mark.asyncio
 async def test_cancelled_job_settles_durable_output_and_releases_unused_hold(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

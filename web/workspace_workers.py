@@ -241,6 +241,11 @@ def apply_worker_revision_overlay(
             # A finished job already executed against its expected revision.
             # A stale web-pod Story Atom tree must not reopen retry on it.
             revision_state = "current"
+        elif status in {"error", "failed"}:
+            # Keep the worker's recorded failure. Web-pod hash drift must not
+            # rewrite a leftover reference/script error into a fake
+            # "story changed" retry that outranks the real next step.
+            revision_state = "current"
         elif current:
             revision_state = "current" if current == expected else "stale"
         else:

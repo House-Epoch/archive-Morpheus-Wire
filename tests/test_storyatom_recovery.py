@@ -391,6 +391,35 @@ def test_current_revision_clears_superseded_replan_failure_evidence() -> None:
     assert "retryTargets" not in worker["execution"]
 
 
+def test_error_job_is_not_rewritten_as_story_change_when_web_pod_revision_lags() -> None:
+    workers = [
+        {
+            "id": "reference_build",
+            "status": "error",
+            "message": "This step stopped before it finished.",
+            "expectedAuthoringRevision": "revision-b",
+            "waitReason": "worker_prerequisite_incomplete",
+            "execution": {
+                "state": "failed",
+                "reasonCode": "worker_prerequisite_incomplete",
+                "displayMessage": "This step stopped before it finished.",
+                "action": "retry",
+                "retryable": True,
+            },
+        }
+    ]
+
+    apply_worker_revision_overlay(workers, current_revision="revision-a")
+
+    worker = workers[0]
+    assert worker["revisionState"] == "current"
+    assert worker["replanRequired"] is False
+    assert worker.get("resolutionAction") is None
+    assert worker["execution"]["state"] != "replanning"
+    assert worker["execution"]["reasonCode"] == "worker_prerequisite_incomplete"
+    assert worker["waitReason"] != "authoring_revision_mismatch"
+
+
 def test_complete_job_is_not_marked_stale_when_web_pod_revision_lags() -> None:
     workers = [
         {
