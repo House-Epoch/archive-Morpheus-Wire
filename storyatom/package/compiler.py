@@ -258,26 +258,25 @@ def _compile_cast(store: Any, out: PackageResult) -> None:
             complete = isinstance(cells, dict) and all(
                 isinstance(cells.get(key), str) and cells[key].strip() for key in expected
             )
-            description = "\n".join(
-                f"{key}: {cells[key]}" for key in expected
-            ) if complete else ""
-            variant = entity_variant_package(
-                location_id, entity_kind="location", variant_kind="view",
-                parent_package_id=f"pkg_{location_id}",
-                variant_id=f"{family}_tour", description=description,
-                view_family=family,
-            )
             if not complete:
-                variant.packages[0]["provider_ready"] = False
-                variant.gaps.append(Gap(
+                out.gaps.append(Gap(
                     "location_view_cells_incomplete", location_id,
                     f"{family} must contain exact authored 000/060/120/180/240/300 cells",
                 ))
-            out.packages.extend(variant.packages); out.gaps.extend(variant.gaps)
+                continue
+            prefix = "rad" if family == "radial" else "orb"
+            for key in expected:
+                variant = entity_variant_package(
+                    location_id, entity_kind="location", variant_kind="view",
+                    parent_package_id=f"pkg_{location_id}",
+                    variant_id=f"{prefix}_{key}", description=str(cells[key]),
+                    view_family=family,
+                )
+                out.packages.extend(variant.packages); out.gaps.extend(variant.gaps)
 
 
 def _merge_bindings(target: dict[str, Any], source: dict[str, Any]) -> None:
-    for key in ("cast","presence","props","places","carried"):
+    for key in ("cast","presence","props","places","place_views","carried"):
         for value in source.get(key, []):
             if value not in target[key]: target[key].append(value)
 
@@ -301,7 +300,7 @@ def _surface_gaps(picture: dict[str, Any], bindings: dict[str, Any], out: Packag
 
 
 def _clip_bindings(store: Any, frame_ids: list[str], out: PackageResult, where: str) -> tuple[dict[str, Any], bool]:
-    bindings = {"cast":[],"presence":[],"props":[],"places":[],"carried":[]}; ready = True
+    bindings = {"cast":[],"presence":[],"props":[],"places":[],"place_views":[],"carried":[]}; ready = True
     for frame_id in frame_ids:
         fields = _fields(store, frame_id)
         if not fields:

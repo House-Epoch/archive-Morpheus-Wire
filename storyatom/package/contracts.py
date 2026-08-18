@@ -281,11 +281,16 @@ def picture_reference_bindings(picture: dict[str, Any]) -> dict[str, Any]:
             for value in _as_list(row.get("carried")): _append_unique(carried, value)
     if not carried: carried.extend(_as_list(picture.get("carried")))
 
+    view_id = str(picture.get("view") or "")
     return {
         "cast": list(by_cast.values()),
         "presence": presence,
         "props": props,
         "places": places,
+        "place_views": [
+            {"location_id": place_id, "view_id": view_id}
+            for place_id in places if view_id
+        ],
         "carried": carried,
     }
 
