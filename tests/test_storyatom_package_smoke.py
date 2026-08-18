@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+import socket
+import subprocess
+from pathlib import Path
+
+from pipeline.storyatom.package_smoke import (
+    build_package_smoke_trace,
+    write_package_smoke_trace,
+)
+
+
+FIXTURE = (
+    Path(__file__).resolve().parent
+    / "fixtures"
+    / "storyatom_package_smoke"
+    / "orchid_wave4_20260818"
+)
+EXPECTED_TRACE_HASH = "15b8ad6c7778803b836e3c704314b29d0945720d913850ef001582c738af65c6"
+
+
+def test_orchid_package_trace_is_deterministic_and_media_free(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("package smoke must not use network, subprocesses, or providers")
+
+    monkeypatch.setattr(socket, "create_connection", forbidden)
+    monkeypatch.setattr(subprocess, "run", forbidden)
+    monkeypatch.setattr(subprocess, "Popen", forbidden)
+
+    first = write_package_smoke_trace(
+        FIXTURE,
+        tmp_path / "first",
+        scope="feature-length",
+    )
+    second = write_package_smoke_trace(
+        FIXTURE,
+        tmp_path / "second",
+        scope="feature-length",
+    )
+
+    assert first == second
+    assert first["report"]["traceHash"] == EXPECTED_TRACE_HASH
+    assert first["report"]["providerCalls"] == 0
+    assert first["report"]["mediaExecution"] == "disabled"
+    for name in ("report.json", "packages.jsonl", "gaps.jsonl", "summary.txt"):
+        assert (tmp_path / "first" / name).read_bytes() == (
+            tmp_path / "second" / name
+        ).read_bytes()
+    assert {path.suffix for path in (tmp_path / "first").iterdir()} <= {
+        ".json",
+        ".jsonl",
+        ".txt",
+    }
+
+
+def test_orchid_package_trace_exposes_the_exact_observed_drops() -> None:
+    trace = build_package_smoke_trace(FIXTURE, scope="feature-length")
+    report = trace["report"]
+
+    assert report["authority"] == {
+        "lane": "storyatom_package",
+        "packageNative": True,
+        "authoringRevision": "sha256:ae53902b32fc3a37356c54986df8c0a63cc143986d5c88d6181ef16e65f40f48",
+        "scope": "feature-length",
+        "handoffAvailable": True,
+    }
+    assert report["packages"]["declaredCount"] == 149
+    assert report["packages"]["consumedCount"] == 149
+    assert report["packages"]["byKind"] == {
+        "location_base": 17,
+        "location_variant": 108,
+        "prop_base": 9,
+        "prop_variant": 15,
+    }
+    assert report["gaps"] == {
+        "count": 10,
+        "byKind": {"state_cast_missing": 10},
+    }
+    assert report["coverage"]["propBases"]["complete"] is True
+    assert report["coverage"]["propModes"]["complete"] is True
+    assert report["coverage"]["locationBases"]["complete"] is True
+    assert report["coverage"]["castStates"]["authoredCount"] == 10
+    assert report["coverage"]["castStates"]["packagedCount"] == 0
+    assert report["drops"]["castStates"] == sorted(
+        {
+            "state_a_qiao_servant",
+            "state_commander_zhao_military",
+            "state_lin_working",
+            "state_madame_chou_mistress",
+            "state_mei_after_release",
+            "state_mei_bridal_red",
+            "state_mei_rehearsal_week",
+            "state_min_zhu_first_meetings",
+            "state_min_zhu_wager_night",
+            "state_sister_wan_chaperone",
+        }
+    )
+
+
+def test_orchid_package_trace_preserves_exact_package_order_and_authored_payload() -> None:
+    trace = build_package_smoke_trace(FIXTURE, scope="feature-length")
+    rows = trace["packages"]
+
+    assert [row["sequence"] for row in rows] == list(range(1, 150))
+    assert [row["packageId"] for row in rows] == trace["report"]["packages"][
+        "orderedIds"
+    ]
+    assert rows[0]["authoredPackage"]["package_id"] == rows[0]["packageId"]
+    assert all(row["packageHash"] for row in rows)
+    assert len({row["packageHash"] for row in rows}) == 149

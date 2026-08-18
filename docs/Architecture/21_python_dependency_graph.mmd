@@ -408,6 +408,7 @@ graph TD
     pipeline_storyatom_location_degree_views["pipeline.storyatom.location_degree_views"]
     pipeline_storyatom_observability["pipeline.storyatom.observability"]
     pipeline_storyatom_outline_artifacts["pipeline.storyatom.outline_artifacts"]
+    pipeline_storyatom_package_smoke["pipeline.storyatom.package_smoke"]
     pipeline_storyatom_packages["pipeline.storyatom.packages"]
     pipeline_storyatom_packages_authority["pipeline.storyatom.packages.authority"]
     pipeline_storyatom_packages_clip_runtime["pipeline.storyatom.packages.clip_runtime"]
@@ -935,6 +936,7 @@ graph TD
     tests_test_storyatom_native_runtime["tests.test_storyatom_native_runtime"]
     tests_test_storyatom_native_usage["tests.test_storyatom_native_usage"]
     tests_test_storyatom_orchid_florist_smoke["tests.test_storyatom_orchid_florist_smoke"]
+    tests_test_storyatom_package_smoke["tests.test_storyatom_package_smoke"]
     tests_test_storyatom_packages["tests.test_storyatom_packages"]
     tests_test_storyatom_panel_dialogue["tests.test_storyatom_panel_dialogue"]
     tests_test_storyatom_progression_contract["tests.test_storyatom_progression_contract"]
@@ -2515,6 +2517,10 @@ graph TD
     pipeline_storyatom_observability --> pipeline_storyatom_adapter
     pipeline_storyatom_outline_artifacts --> pipeline_graph_v5_models
     pipeline_storyatom_outline_artifacts --> pipeline_storyatom_adapter
+    pipeline_storyatom_package_smoke --> pipeline_storyatom_consumption
+    pipeline_storyatom_package_smoke --> pipeline_storyatom_packages_hashes
+    pipeline_storyatom_package_smoke --> pipeline_storyatom_packages_planner
+    pipeline_storyatom_package_smoke --> pipeline_storyatom_v15_graph
     pipeline_storyatom_packages --> pipeline_storyatom_packages_authority
     pipeline_storyatom_packages --> pipeline_storyatom_packages_hashes
     pipeline_storyatom_packages --> pipeline_storyatom_packages_planner
@@ -3951,6 +3957,7 @@ graph TD
     tests_test_storyatom_orchid_florist_smoke --> web_workspace_dialogue
     tests_test_storyatom_orchid_florist_smoke --> web_workspace_graph_v5
     tests_test_storyatom_orchid_florist_smoke --> web_workspace_outline
+    tests_test_storyatom_package_smoke --> pipeline_storyatom_package_smoke
     tests_test_storyatom_packages --> core_vendor_pins
     tests_test_storyatom_packages --> pipeline_ensemble_media_runtime
     tests_test_storyatom_packages --> pipeline_ensemble_runner
