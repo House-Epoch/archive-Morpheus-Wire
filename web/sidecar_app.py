@@ -1964,6 +1964,52 @@ _SCAFFOLD_REFRESH_TTL_SECONDS = _sidecar_scaffold_refresh.SCAFFOLD_REFRESH_TTL_S
 _scaffold_refresh_state = _sidecar_scaffold_refresh.ScaffoldRefreshState()
 
 
+_AUTHORING_REVISION_JOB_KEYS = (
+    "atom_outline",
+    "preproduction_build",
+    "reference_build",
+    "script_generation",
+    "frame_generation",
+    "video_generation",
+)
+
+
+async def _authoring_revision_from_completed_jobs(project_id: str) -> str:
+    """Use a worker-stamped fingerprint when the local vendor cannot hash."""
+    persistence = get_pipeline_jobs_persistence(supabase_http_client)
+    get_job = getattr(persistence, "get_pipeline_job", None) if persistence is not None else None
+    if get_job is None:
+        return ""
+    best = ""
+    best_updated = ""
+    for job_key in _AUTHORING_REVISION_JOB_KEYS:
+        try:
+            row = await get_job(project_id, job_key)
+        except Exception:  # noqa: BLE001
+            continue
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("status") or "").strip().lower() not in {
+            "complete",
+            "completed",
+            "success",
+            "succeeded",
+        }:
+            continue
+        payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+        revision = str(
+            payload.get("output_authoring_revision")
+            or payload.get("outputAuthoringRevision")
+            or payload.get("current_authoring_revision")
+            or payload.get("currentAuthoringRevision")
+            or ""
+        ).strip()
+        updated = str(row.get("updated_at") or "")
+        if revision and updated >= best_updated:
+            best, best_updated = revision, updated
+    return best
+
+
 async def _refresh_project_scaffold(project_id: str, *, force: bool = False) -> None:
     await _sidecar_scaffold_refresh.refresh_project_scaffold(
         project_id,
@@ -2651,7 +2697,8 @@ async def _authorize_paid_stage_spend(
                 exc_info=True,
             )
             raise SpendAuthorizationError(
-                f"{stage_name} cannot be priced from the Story Atom graph"
+                f"{stage_name} cannot be priced from the Story Atom graph "
+                f"({type(exc).__name__})"
             ) from exc
     # The timeline gate only requests clips spend when a video-render
     # scope is active (_video_render_scope_active) and pages spend when
@@ -3431,26 +3478,30 @@ async def _spawn_pipeline_phase_job(
             resolved_authoring_revision = str(
                 current_authoring_revision(project_dir) or ""
             ).strip()
-        except Exception as revision_exc:  # noqa: BLE001 - active vendor fails closed below
-            try:
-                from pipeline.storyatom.graph_handle import open_story_atom_graph
+        except Exception as revision_exc:  # noqa: BLE001 - try completed-job evidence
+            inherited = await _authoring_revision_from_completed_jobs(project_id)
+            if inherited:
+                resolved_authoring_revision = inherited
+            else:
+                try:
+                    from pipeline.storyatom.graph_handle import open_story_atom_graph
 
-                story_atom_active = bool(open_story_atom_graph(project_dir).ready)
-            except Exception:  # noqa: BLE001
-                story_atom_active = False
-            if story_atom_active:
-                raise HTTPException(
-                    status_code=409,
-                    detail={
-                        "error": "authoring_revision_unavailable",
-                        "projectId": project_id,
-                        "jobKey": job_name,
-                        "message": (
-                            "Story Atom could not provide a stable authored revision, "
-                            "so no work or credit hold was started."
-                        ),
-                    },
-                ) from revision_exc
+                    story_atom_active = bool(open_story_atom_graph(project_dir).ready)
+                except Exception:  # noqa: BLE001
+                    story_atom_active = False
+                if story_atom_active:
+                    raise HTTPException(
+                        status_code=409,
+                        detail={
+                            "error": "authoring_revision_unavailable",
+                            "projectId": project_id,
+                            "jobKey": job_name,
+                            "message": (
+                                "Story Atom could not provide a stable authored revision, "
+                                "so no work or credit hold was started."
+                            ),
+                        },
+                    ) from revision_exc
     resolved_retry_revision = str(retry_scope_revision or "").strip()
     if retry_targets and not resolved_retry_revision:
         resolved_retry_revision = resolved_authoring_revision
