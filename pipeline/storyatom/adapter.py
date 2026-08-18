@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from abc import ABC, abstractmethod
 from contextlib import suppress
 from dataclasses import dataclass, replace
@@ -393,12 +394,18 @@ def _spawn_streaming(command: Sequence[str], *, cwd: str, env: dict[str, str], t
         text=True, encoding="utf-8", errors="replace", bufsize=1,
     )
     captured: dict[str, list[str]] = {"stdout": [], "stderr": []}
+    last_output_at = time.monotonic()
+    output_lock = threading.Lock()
+    heartbeat_stop = threading.Event()
 
     def drain(stream: IO[str] | None, name: str, sink: IO[str]) -> None:
+        nonlocal last_output_at
         if stream is None:
             return
         try:
             for line in stream:
+                with output_lock:
+                    last_output_at = time.monotonic()
                 kept = captured[name]
                 kept.append(line)
                 if len(kept) > _STREAM_TAIL_LINES:
@@ -410,9 +417,40 @@ def _spawn_streaming(command: Sequence[str], *, cwd: str, env: dict[str, str], t
             with suppress(Exception):
                 stream.close()
 
+    def heartbeat() -> None:
+        """Keep the worker watchdog alive while the vendor is CPU-bound silent.
+
+        Wave 8 package can run for tens of minutes with no stdout. The worker's
+        StuckProgressWatchdog keys on semantic markers, so a silent-but-healthy
+        child is indistinguishable from a hang and gets reaped at the phase-5
+        threshold — which is how frame_generation never reached Replicate.
+        """
+        started = time.monotonic()
+        while not heartbeat_stop.wait(30):
+            if process.poll() is not None:
+                return
+            with output_lock:
+                idle = time.monotonic() - last_output_at
+            if idle < 30:
+                continue
+            elapsed = int(time.monotonic() - started)
+            marker = (
+                f"[ACTIVITY] kind=storyatom id=vendor action=running "
+                f"detail=elapsed_{elapsed}s\n"
+            )
+            with output_lock:
+                kept = captured["stdout"]
+                kept.append(marker)
+                if len(kept) > _STREAM_TAIL_LINES:
+                    del kept[: len(kept) - _STREAM_TAIL_LINES]
+            with suppress(Exception):
+                sys.stdout.write(marker)
+                sys.stdout.flush()
+
     pumps = [
         threading.Thread(target=drain, args=(process.stdout, "stdout", sys.stdout), name="storyatom-stdout", daemon=True),
         threading.Thread(target=drain, args=(process.stderr, "stderr", sys.stderr), name="storyatom-stderr", daemon=True),
+        threading.Thread(target=heartbeat, name="storyatom-heartbeat", daemon=True),
     ]
     for pump in pumps:
         pump.start()
@@ -422,9 +460,11 @@ def _spawn_streaming(command: Sequence[str], *, cwd: str, env: dict[str, str], t
         process.kill()
         with suppress(Exception):
             process.wait(timeout=10)
+        heartbeat_stop.set()
         for pump in pumps:
             pump.join(timeout=5)
         raise subprocess.TimeoutExpired(list(command), timeout, output="".join(captured["stdout"]), stderr="".join(captured["stderr"])) from None
+    heartbeat_stop.set()
     for pump in pumps:
         pump.join(timeout=30)
     return returncode, "".join(captured["stdout"]), "".join(captured["stderr"])

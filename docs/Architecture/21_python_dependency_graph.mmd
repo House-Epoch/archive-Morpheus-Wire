@@ -816,6 +816,7 @@ graph TD
     tests_test_reference_edit_hydrates_from_storage["tests.test_reference_edit_hydrates_from_storage"]
     tests_test_reference_image_lane["tests.test_reference_image_lane"]
     tests_test_reference_pack_send_order["tests.test_reference_pack_send_order"]
+    tests_test_reference_package_contract_v1["tests.test_reference_package_contract_v1"]
     tests_test_reference_plate_medium_neutral["tests.test_reference_plate_medium_neutral"]
     tests_test_reference_prompt_no_world_inject["tests.test_reference_prompt_no_world_inject"]
     tests_test_reframe_media["tests.test_reframe_media"]
@@ -3661,6 +3662,11 @@ graph TD
     tests_test_reference_image_lane --> tests_test_ensemble_media_runtime
     tests_test_reference_image_lane --> tests_test_ensemble_pipeline_v31
     tests_test_reference_pack_send_order --> pipeline_handlers_reference_pack
+    tests_test_reference_package_contract_v1 --> pipeline_storyatom_packages_execute
+    tests_test_reference_package_contract_v1 --> pipeline_storyatom_packages_planner
+    tests_test_reference_package_contract_v1 --> pipeline_storyatom_packages_registry
+    tests_test_reference_package_contract_v1 --> pipeline_storyatom_packages_resolver
+    tests_test_reference_package_contract_v1 --> pipeline_storyatom_production_state
     tests_test_reference_plate_medium_neutral --> pipeline_ensemble_media_runtime
     tests_test_reference_plate_medium_neutral --> pipeline_media_style
     tests_test_reference_prompt_no_world_inject --> media_paths

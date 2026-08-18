@@ -135,6 +135,44 @@ def test_pictures_read_image_and_video_leaves(tmp_path: Path) -> None:
     assert lead_with_media_style_prefix(motion, style) == motion  # already led
 
 
+def test_pictures_read_map_image_documents_when_json_dropped_the_leaves(
+    tmp_path: Path,
+) -> None:
+    """The render must see wave-8 map/image prompts, not just JSON image_ rows."""
+    project = tmp_path / "proj"
+    project.mkdir()
+    sandbox = _write_sa_sandbox(
+        project,
+        [
+            {
+                "cid": "frame_scene1_01",
+                "fields": {
+                    "composition": "wide dawn shore",
+                    "delivery_order": 1,
+                },
+            }
+        ],
+    )
+    image_dir = sandbox / "map" / "image"
+    image_dir.mkdir(parents=True)
+    (image_dir / "image_frame_scene1_01.md").write_text(
+        "---\n"
+        "id: image_frame_scene1_01\n"
+        "type: image\n"
+        "picture: [[frame_scene1_01]]\n"
+        "prompt: |-\n"
+        "  composition\n"
+        "  Lira kneels at the waterline holding brass.\n",
+        encoding="utf-8",
+    )
+    sa = open_story_atom_graph(project)
+    frames = sa.frames()
+    assert len(frames) == 1
+    pic = frames[0]
+    assert pic.image_cid == "image_frame_scene1_01"
+    assert "kneels at the waterline" in pic.image_prompt
+
+
 def test_production_state_stamp_and_gate_facts(tmp_path: Path) -> None:
     project = tmp_path / "proj"
     project.mkdir()

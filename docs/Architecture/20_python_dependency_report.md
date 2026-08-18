@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-08-18T22:47:47.629697+00:00`
+- Generated at: `2026-08-18T23:01:58.635954+00:00`
 - Repo root: `REPO_ROOT`
-- Python modules indexed: `1189`
-- Internal dependency edges: `3714`
+- Python modules indexed: `1190`
+- Internal dependency edges: `3719`
 - Standard-library modules referenced: `68`
 - Third-party packages referenced: `32`
 
@@ -19,17 +19,17 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.ensemble.media_runtime` -> `44` internal imports
 - `workers.supabase_pipeline_worker` -> `39` internal imports
 - `pipeline.llm.project_tools` -> `32` internal imports
-- `web.admin_console_api` -> `31` internal imports
-- `web.routes.media_tools` -> `31` internal imports
 - `pipeline.ensemble.runner` -> `31` internal imports
+- `web.routes.media_tools` -> `31` internal imports
+- `web.admin_console_api` -> `31` internal imports
 - `pipeline.phases.phase_6_video` -> `28` internal imports
 - `pipeline.spatial.worldform.worldform` -> `26` internal imports
-- `pipeline.phases.phase_3_graph` -> `22` internal imports
 - `web.workspace_api` -> `22` internal imports
+- `pipeline.phases.phase_3_graph` -> `22` internal imports
 - `web.workspace_snapshot` -> `22` internal imports
 - `pipeline.phases.phase_5_frames` -> `20` internal imports
-- `pipeline.llm.media_tools_agent` -> `19` internal imports
 - `tests.test_media_tools_review_regressions` -> `19` internal imports
+- `pipeline.llm.media_tools_agent` -> `19` internal imports
 - `pipeline.handlers.location_grid` -> `18` internal imports
 - `pipeline.graph.phase2_node_rep` -> `17` internal imports
 - `pipeline.phases.phase_1_outline` -> `17` internal imports
@@ -42,25 +42,25 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `pipeline.graph.schema` <- `54` internal dependents
 - `persistence` <- `52` internal dependents
 - `pipeline.graph.store` <- `50` internal dependents
-- `pipeline` <- `44` internal dependents
 - `pipeline.ensemble.spec` <- `44` internal dependents
+- `pipeline` <- `44` internal dependents
 - `pipeline.storyatom.adapter` <- `43` internal dependents
+- `pipeline.storyatom.production_state` <- `42` internal dependents
 - `pipeline.project_runtime_config` <- `41` internal dependents
-- `pipeline.storyatom.production_state` <- `41` internal dependents
 - `web.workspace_graph_v5` <- `40` internal dependents
 - `core.usage_tracking` <- `38` internal dependents
+- `pipeline.graph.schema_support` <- `37` internal dependents
 - `pipeline.storyatom.v15_graph` <- `37` internal dependents
 - `pipeline.ensemble.media_runtime` <- `37` internal dependents
-- `pipeline.graph.schema_support` <- `37` internal dependents
-- `web` <- `35` internal dependents
 - `pipeline.handlers.models` <- `35` internal dependents
+- `web` <- `35` internal dependents
 - `web.workspace_api` <- `33` internal dependents
 - `pipeline.llm.xai_client` <- `32` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `1100` time(s)
-- `pathlib` referenced `703` time(s)
+- `__future__` referenced `1101` time(s)
+- `pathlib` referenced `704` time(s)
 - `typing` referenced `626` time(s)
 - `json` referenced `418` time(s)
 - `os` referenced `241` time(s)
@@ -72,8 +72,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `collections` referenced `113` time(s)
 - `hashlib` referenced `104` time(s)
 - `sys` referenced `103` time(s)
-- `time` referenced `94` time(s)
-- `types` referenced `88` time(s)
+- `time` referenced `95` time(s)
+- `types` referenced `89` time(s)
 - `subprocess` referenced `58` time(s)
 - `argparse` referenced `55` time(s)
 - `math` referenced `48` time(s)
@@ -102,7 +102,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 
 ## Third-Party Packages
 
-- `pytest` referenced `227` time(s)
+- `pytest` referenced `228` time(s)
 - `fastapi` referenced `220` time(s)
 - `PIL` referenced `103` time(s)
 - `httpx` referenced `61` time(s)
@@ -954,6 +954,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_reference_edit_hydrates_from_storage` -> `tests/test_reference_edit_hydrates_from_storage.py`
 - `tests.test_reference_image_lane` -> `tests/test_reference_image_lane.py`
 - `tests.test_reference_pack_send_order` -> `tests/test_reference_pack_send_order.py`
+- `tests.test_reference_package_contract_v1` -> `tests/test_reference_package_contract_v1.py`
 - `tests.test_reference_plate_medium_neutral` -> `tests/test_reference_plate_medium_neutral.py`
 - `tests.test_reference_prompt_no_world_inject` -> `tests/test_reference_prompt_no_world_inject.py`
 - `tests.test_reframe_media` -> `tests/test_reframe_media.py`
@@ -3802,6 +3803,11 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_reference_image_lane` -> `tests.test_ensemble_media_runtime`
 - `tests.test_reference_image_lane` -> `tests.test_ensemble_pipeline_v31`
 - `tests.test_reference_pack_send_order` -> `pipeline.handlers.reference_pack`
+- `tests.test_reference_package_contract_v1` -> `pipeline.storyatom.packages.execute`
+- `tests.test_reference_package_contract_v1` -> `pipeline.storyatom.packages.planner`
+- `tests.test_reference_package_contract_v1` -> `pipeline.storyatom.packages.registry`
+- `tests.test_reference_package_contract_v1` -> `pipeline.storyatom.packages.resolver`
+- `tests.test_reference_package_contract_v1` -> `pipeline.storyatom.production_state`
 - `tests.test_reference_plate_medium_neutral` -> `pipeline.ensemble.media_runtime`
 - `tests.test_reference_plate_medium_neutral` -> `pipeline.media_style`
 - `tests.test_reference_prompt_no_world_inject` -> `media.paths`

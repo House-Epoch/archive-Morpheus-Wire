@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-18T22:47:47.521887+00:00`
+- Generated at: `2026-08-18T23:01:58.512995+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
-- Included files: `2027`
-- Text files embedded: `1984`
+- Included files: `2028`
+- Text files embedded: `1985`
 - Binary files summarized: `43`
-- Total bytes scanned: `31961969`
+- Total bytes scanned: `31978189`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -125526,7 +125526,12 @@ exit /b 0
 
 :status_core
 echo [dev] status
-call :probe "studio " "http://127.0.0.1:%STUDIO_PORT%/?surface=studio"
+rem Probe the studio at "/" with NO query string. `?surface=studio` survives the
+rem batch arg but not the trip through powershell -Command, so the request was
+rem malformed and a healthy Vite reported DOWN -- a status that lies, which is
+rem the exact failure this script exists to remove. The SPA serves the same
+rem index.html at "/", so the query buys the health check nothing.
+call :probe "studio " "http://127.0.0.1:%STUDIO_PORT%/"
 call :probe "gateway" "http://127.0.0.1:%WEB_PORT%/healthz"
 call :probe "sidecar" "http://127.0.0.1:%SW_PORT%/health"
 call :probe "worker " "http://127.0.0.1:%MORPHEUSWIRE_WORKER_HEALTH_PORT%/health"
@@ -386756,6 +386761,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from abc import ABC, abstractmethod
 from contextlib import suppress
 from dataclasses import dataclass, replace
@@ -387126,12 +387132,18 @@ def _spawn_streaming(command: Sequence[str], *, cwd: str, env: dict[str, str], t
         text=True, encoding="utf-8", errors="replace", bufsize=1,
     )
     captured: dict[str, list[str]] = {"stdout": [], "stderr": []}
+    last_output_at = time.monotonic()
+    output_lock = threading.Lock()
+    heartbeat_stop = threading.Event()
 
     def drain(stream: IO[str] | None, name: str, sink: IO[str]) -> None:
+        nonlocal last_output_at
         if stream is None:
             return
         try:
             for line in stream:
+                with output_lock:
+                    last_output_at = time.monotonic()
                 kept = captured[name]
                 kept.append(line)
                 if len(kept) > _STREAM_TAIL_LINES:
@@ -387143,9 +387155,40 @@ def _spawn_streaming(command: Sequence[str], *, cwd: str, env: dict[str, str], t
             with suppress(Exception):
                 stream.close()
 
+    def heartbeat() -> None:
+        """Keep the worker watchdog alive while the vendor is CPU-bound silent.
+
+        Wave 8 package can run for tens of minutes with no stdout. The worker's
+        StuckProgressWatchdog keys on semantic markers, so a silent-but-healthy
+        child is indistinguishable from a hang and gets reaped at the phase-5
+        threshold — which is how frame_generation never reached Replicate.
+        """
+        started = time.monotonic()
+        while not heartbeat_stop.wait(30):
+            if process.poll() is not None:
+                return
+            with output_lock:
+                idle = time.monotonic() - last_output_at
+            if idle < 30:
+                continue
+            elapsed = int(time.monotonic() - started)
+            marker = (
+                f"[ACTIVITY] kind=storyatom id=vendor action=running "
+                f"detail=elapsed_{elapsed}s\n"
+            )
+            with output_lock:
+                kept = captured["stdout"]
+                kept.append(marker)
+                if len(kept) > _STREAM_TAIL_LINES:
+                    del kept[: len(kept) - _STREAM_TAIL_LINES]
+            with suppress(Exception):
+                sys.stdout.write(marker)
+                sys.stdout.flush()
+
     pumps = [
         threading.Thread(target=drain, args=(process.stdout, "stdout", sys.stdout), name="storyatom-stdout", daemon=True),
         threading.Thread(target=drain, args=(process.stderr, "stderr", sys.stderr), name="storyatom-stderr", daemon=True),
+        threading.Thread(target=heartbeat, name="storyatom-heartbeat", daemon=True),
     ]
     for pump in pumps:
         pump.start()
@@ -387155,9 +387198,11 @@ def _spawn_streaming(command: Sequence[str], *, cwd: str, env: dict[str, str], t
         process.kill()
         with suppress(Exception):
             process.wait(timeout=10)
+        heartbeat_stop.set()
         for pump in pumps:
             pump.join(timeout=5)
         raise subprocess.TimeoutExpired(list(command), timeout, output="".join(captured["stdout"]), stderr="".join(captured["stderr"])) from None
+    heartbeat_stop.set()
     for pump in pumps:
         pump.join(timeout=30)
     return returncode, "".join(captured["stdout"]), "".join(captured["stderr"])
@@ -405794,6 +405839,136 @@ def refresh_project_graph_if_store_ahead(sandbox_dir: Path | str) -> dict[str, A
     return projected
 
 
+_WIKILINK_RE = re.compile(r"^\[\[(.+)\]\]$")
+_MAP_LEAF_KINDS = ("image", "video", "sound")
+
+
+def _unwrap_wikilink(value: str) -> str:
+    text = str(value or "").strip().strip('"')
+    match = _WIKILINK_RE.fullmatch(text)
+    return match.group(1).strip() if match else text
+
+
+def _parse_map_leaf_markdown(text: str) -> dict[str, Any] | None:
+    """Parse one wave-8 ``map/{image,video,sound}/*.md`` leaf into a graph node.
+
+    package_agent writes these documents even when ``project_graph.json`` later
+    drops the ``image_`` / ``video_`` / ``sound_`` rows. The still prompt lives
+    in the ``prompt: |-`` block; the picture cid is a wikilink on ``picture``.
+    """
+    raw = str(text or "").lstrip("\ufeff")
+    if raw.startswith("---"):
+        raw = raw[3:]
+    fields: dict[str, str] = {}
+    lines = raw.splitlines()
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        if line.strip() == "---":
+            break
+        if not line.strip() or line.lstrip().startswith("#") or ":" not in line:
+            index += 1
+            continue
+        key, _, rest = line.partition(":")
+        key = key.strip()
+        rest = rest.strip()
+        if not key:
+            index += 1
+            continue
+        if rest in ("|-", "|", ">"):
+            block: list[str] = []
+            index += 1
+            while index < len(lines):
+                nxt = lines[index]
+                if nxt.startswith("  "):
+                    block.append(nxt[2:])
+                    index += 1
+                    continue
+                if nxt.strip() == "" and block:
+                    block.append("")
+                    index += 1
+                    continue
+                break
+            fields[key] = "\n".join(block).strip("\n")
+            continue
+        fields[key] = _unwrap_wikilink(rest)
+        index += 1
+    cid = _unwrap_wikilink(fields.get("id") or fields.get("cid") or "")
+    if not cid:
+        return None
+    return {
+        "cid": cid,
+        "type": str(fields.get("type") or cid.split("_", 1)[0] or "").strip(),
+        "wave": str(fields.get("wave") or "").strip().strip('"'),
+        "fields": {
+            "prompt": str(fields.get("prompt") or "").strip(),
+            "picture": _unwrap_wikilink(fields.get("picture") or ""),
+            "of": _unwrap_wikilink(fields.get("of") or ""),
+            "kind": str(fields.get("kind") or fields.get("type") or "").strip(),
+        },
+    }
+
+
+def map_leaf_nodes(sandbox_dir: Path | str) -> list[dict[str, Any]]:
+    """Wave-8 media leaves that survive as ``map/*.md`` after the JSON export."""
+    root = Path(sandbox_dir)
+    nodes: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for kind in _MAP_LEAF_KINDS:
+        folder = root / "map" / kind
+        if not folder.is_dir():
+            continue
+        for path in sorted(folder.glob("*.md")):
+            try:
+                parsed = _parse_map_leaf_markdown(path.read_text(encoding="utf-8"))
+            except OSError:
+                continue
+            node = parsed
+            if node is None:
+                stem = path.stem.strip()
+                if not stem.startswith(("image_", "video_", "sound_")):
+                    continue
+                picture = stem.split("_", 1)[1] if "_" in stem else ""
+                node = {
+                    "cid": stem,
+                    "type": kind,
+                    "wave": "8",
+                    "fields": {
+                        "prompt": "",
+                        "picture": picture,
+                        "of": "",
+                        "kind": kind,
+                    },
+                }
+            cid = str(node.get("cid") or "").strip()
+            if not cid or cid in seen:
+                continue
+            seen.add(cid)
+            nodes.append(node)
+    return nodes
+
+
+def _with_map_leaves(
+    payload: dict[str, Any] | None, sandbox_dir: Path | str
+) -> dict[str, Any] | None:
+    """Append map-document leaves the JSON / store export dropped."""
+    extra = map_leaf_nodes(sandbox_dir)
+    if not extra or not isinstance(payload, dict):
+        return payload
+    existing = _node_cids(payload)
+    new = [
+        node
+        for node in extra
+        if str(node.get("cid") or "").strip()
+        and str(node.get("cid") or "").strip() not in existing
+    ]
+    if not new:
+        return payload
+    merged = dict(payload)
+    merged["nodes"] = list(payload.get("nodes") or []) + new
+    return merged
+
+
 def _load_packaged_graph_files(sandbox_dir: Path | str) -> dict[str, Any] | None:
     """Pick the richest packaged JSON: media leaves, else most authored nodes."""
     graph_dir = Path(sandbox_dir) / "graph"
@@ -405801,6 +405976,7 @@ def _load_packaged_graph_files(sandbox_dir: Path | str) -> dict[str, Any] | None
     candidates.extend(sorted(graph_dir.glob("project_graph.*.json")))
     fallback: dict[str, Any] | None = None
     fallback_score = -1
+    selected: dict[str, Any] | None = None
     for path in candidates:
         if not path.is_file():
             continue
@@ -405815,12 +405991,13 @@ def _load_packaged_graph_files(sandbox_dir: Path | str) -> dict[str, Any] | None
             for node in payload["nodes"]
             if isinstance(node, dict)
         ):
-            return payload
+            selected = payload
+            break
         score = sum(authored_prefix_counts(_node_cids(payload)).values())
         if fallback is None or score > fallback_score:
             fallback = payload
             fallback_score = score
-    return fallback
+    return _with_map_leaves(selected or fallback, sandbox_dir)
 
 
 def load_project_graph(sandbox_dir: Path | str) -> dict[str, Any] | None:
@@ -405838,6 +406015,10 @@ def load_project_graph(sandbox_dir: Path | str) -> dict[str, Any] | None:
     the most stage-3/4 authored nodes. When ``store.db`` is still ahead of
     every JSON sibling, project the checkpoint over the lagging export so
     gates cannot fail a wave that already landed.
+
+    Wave-8 ``map/image/*.md`` (and video/sound siblings) are merged last.
+    Live 2026-08-14: Orchids had 61 packaged stills on disk and zero ``image_``
+    rows in either JSON sibling, so stage 4 re-ran and the render never fired.
     """
     sandbox = Path(sandbox_dir)
     cache = _GRAPH_READ_SCOPE_CACHE.get()
@@ -405847,6 +406028,7 @@ def load_project_graph(sandbox_dir: Path | str) -> dict[str, Any] | None:
 
     refreshed = refresh_project_graph_if_store_ahead(sandbox)
     graph = refreshed if refreshed is not None else _load_packaged_graph_files(sandbox)
+    graph = _with_map_leaves(graph, sandbox)
     if cache is not None:
         cache[cache_key] = graph
     return graph
@@ -594248,6 +594430,155 @@ def test_location_slots_capped_and_recorded_never_silent(tmp_path: Path) -> None
     assert [item.get("dropped") for item in manifest].count(True) == 1
 ```
 
+## `tests/test_reference_package_contract_v1.py`
+
+```python
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from pipeline.storyatom.packages.execute import execute_planned_item
+from pipeline.storyatom.packages.planner import PlannedItem
+from pipeline.storyatom.packages.registry import LANE_STORYATOM_PACKAGE
+from pipeline.storyatom.packages.resolver import ResolvedBindings
+from pipeline.storyatom.production_state import empty_state
+
+
+def _item(package: dict, *, bindings: list[dict] | None = None) -> PlannedItem:
+    return PlannedItem(
+        identity=package["package_id"], kind=package["package_kind"],
+        package=package, package_hash="sha256:package", provider_ready=True,
+        readiness="ready_for_generation", reason="ready",
+        bindings=ResolvedBindings(items=list(bindings or []), digest="sha256:bindings"),
+        authoring_revision="sha256:authored", current_authoring_revision="sha256:authored",
+        execution_lane=LANE_STORYATOM_PACKAGE,
+    )
+
+
+@pytest.mark.asyncio
+async def test_generated_cast_description_parent_chain_and_frame_reference_are_exact(tmp_path: Path) -> None:
+    description = (
+        "White left eye; dark green right eye; three diagonal scars; silver waist-length braid; "
+        "prosthetic right forearm; unusually tall narrow build."
+    )
+    base = {
+        "package_kind": "cast_base", "package_id": "pkg_cast_lyra", "cast_id": "cast_lyra",
+        "entity_id": "cast_lyra", "entity_kind": "cast", "source_mode": "generated",
+        "reference_contract_type": "gen_reference", "primary_age_id": "age_lyra_adult",
+        "description": description, "provider_ready": True,
+        "reference_contract": {"schema": "storyatom.reference_contract.v1"},
+    }
+    captured: list[object] = []
+
+    async def generate(_name: str, payload: object) -> object:
+        captured.append(payload)
+        output = tmp_path / f"provider-{len(captured)}.png"
+        output.write_bytes(b"image")
+        return SimpleNamespace(image_path=output, provider="fixture", request_id=f"req-{len(captured)}")
+
+    state = empty_state()
+    base_rel = await execute_planned_item(tmp_path, _item(base), generate=generate, state=state)
+    assert description in captured[0].prompt
+    assert "genotype:" not in captured[0].prompt
+    assert state["artifacts"]["pkg_cast_lyra"]["exact_provider_prompt"] == captured[0].prompt
+
+    state_package = {
+        "package_kind": "cast_variant", "package_id": "pkg_cast_lyra_state_ceremony",
+        "cast_id": "cast_lyra", "parent_package_id": "pkg_cast_lyra",
+        "variant_kind": "state", "target_age_id": "age_lyra_adult",
+        "target_state_id": "state_lyra_ceremony",
+        "delta": {"wardrobe": "red ceremonial coat", "condition": "black gloves; gold collar"},
+        "provider_ready": True,
+    }
+    state_rel = await execute_planned_item(
+        tmp_path, _item(state_package, bindings=[{
+            "role": "parent", "parent_package_id": "pkg_cast_lyra", "path": base_rel,
+            "exists": True, "binding_required": True,
+        }]), generate=generate, state=state,
+    )
+    assert captured[1].base_image == tmp_path / base_rel
+    assert "red ceremonial coat" in captured[1].prompt
+
+    frame = {
+        "package_kind": "frame", "package_id": "frame_1", "frame_id": "frame_1",
+        "prompt": "Medium shot: Lyra lifts the orchid.", "provider_ready": True,
+    }
+    await execute_planned_item(
+        tmp_path, _item(frame, bindings=[{
+            "role": "cast", "cast_id": "cast_lyra", "age_id": "age_lyra_adult",
+            "state_id": "state_lyra_ceremony", "path": state_rel,
+            "exists": True, "binding_required": True,
+        }]), generate=generate, state=state,
+    )
+    assert captured[2].reference_images == [tmp_path / state_rel]
+
+
+@pytest.mark.asyncio
+async def test_supplied_cast_materializes_canonical_without_base_provider_call(tmp_path: Path) -> None:
+    upload = tmp_path / "uploads" / "lyra.png"
+    upload.parent.mkdir(parents=True); upload.write_bytes(b"supplied")
+    package = {
+        "package_kind": "cast_base", "package_id": "pkg_cast_lyra", "cast_id": "cast_lyra",
+        "entity_id": "cast_lyra", "entity_kind": "cast", "source_mode": "supplied",
+        "reference_contract_type": "supplied_reference", "primary_age_id": "age_lyra_adult",
+        "description": "Inspector-only authored alternative.", "reference_assets": ["uploads/lyra.png"],
+        "provider_ready": True, "reference_contract": {"schema": "storyatom.reference_contract.v1"},
+    }
+    called = False
+
+    async def generate(_name: str, _payload: object) -> object:
+        nonlocal called; called = True
+        raise AssertionError("supplied base must not call provider")
+
+    state = empty_state()
+    rel = await execute_planned_item(tmp_path, _item(package, bindings=[{
+        "role": "supplied_root", "path": "uploads/lyra.png", "exists": True,
+        "binding_required": True,
+    }]), generate=generate, state=state)
+    assert not called
+    assert rel == "cast/composites/cast_lyra_ref.png"
+    assert (tmp_path / rel).read_bytes() == b"supplied"
+    assert state["artifacts"]["pkg_cast_lyra"]["source_asset_id"] == "uploads/lyra.png"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "id_field", "entity_id", "expected_path", "aspect"),
+    [
+        ("prop_base", "prop_id", "prop_shears", "props/generated/prop_shears.png", "1:1"),
+        ("location_base", "location_id", "loc_shop", "locations/primary/loc_shop.png", "16:9"),
+    ],
+)
+async def test_prop_and_location_generated_bases_use_package_description(
+    tmp_path: Path, kind: str, id_field: str, entity_id: str,
+    expected_path: str, aspect: str,
+) -> None:
+    exact = f"Exact authored renderer identity for {entity_id}."
+    package = {
+        "package_kind": kind, "package_id": f"pkg_{entity_id}", id_field: entity_id,
+        "entity_id": entity_id, "entity_kind": kind.removesuffix("_base"),
+        "source_mode": "generated", "reference_contract_type": "gen_reference",
+        "description": exact, "provider_ready": True,
+        "reference_contract": {"schema": "storyatom.reference_contract.v1"},
+    }
+    seen: list[object] = []
+
+    async def generate(_name: str, payload: object) -> object:
+        seen.append(payload)
+        output = tmp_path / "provider.png"; output.write_bytes(b"image")
+        return SimpleNamespace(image_path=output)
+
+    rel = await execute_planned_item(
+        tmp_path, _item(package), generate=generate, state=empty_state()
+    )
+    assert rel == expected_path
+    assert exact in seen[0].prompt
+    assert seen[0].aspect_ratio == aspect
+```
+
 ## `tests/test_reference_plate_medium_neutral.py`
 
 ```python
@@ -617383,6 +617714,46 @@ def test_current_authoring_revision_uses_vendor_revision_contract(
     ]
 
 
+def test_stage4_complete_treats_map_image_documents_as_image_leaves(
+    tmp_path: Path,
+) -> None:
+    """Wave-8 stills can live in map/image even when the JSON export dropped them.
+
+    Live Orchids 2026-08-14: 61 frame_ rows, 61 map/image/*.md files, zero
+    image_ rows in project_graph.json. The old cid-only bar re-ran waves 6-8
+    and the render never reached Replicate.
+    """
+    from pipeline.storyatom.adapter import stage4_complete
+
+    project = _make_project(tmp_path)
+    sandbox = _stage4_ready_sandbox(project)
+    _write_graph_nodes(sandbox, ["beat_0001", "frame_0001", "frame_0002"])
+    image_dir = sandbox / "map" / "image"
+    image_dir.mkdir(parents=True)
+    (image_dir / "image_frame_0001.md").write_text(
+        "---\n"
+        "id: image_frame_0001\n"
+        "type: image\n"
+        "picture: [[frame_0001]]\n"
+        "prompt: |-\n"
+        "  composition\n"
+        "  A lantern on the stair.\n",
+        encoding="utf-8",
+    )
+    assert stage4_complete(sandbox, "film") is False
+    (image_dir / "image_frame_0002.md").write_text(
+        "---\n"
+        "id: image_frame_0002\n"
+        "type: image\n"
+        "picture: [[frame_0002]]\n"
+        "prompt: |-\n"
+        "  composition\n"
+        "  The same stair from the landing.\n",
+        encoding="utf-8",
+    )
+    assert stage4_complete(sandbox, "film") is True
+
+
 def test_run_stage4_skips_waves_when_the_pictures_are_already_authored(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -619691,6 +620062,44 @@ def test_pictures_read_image_and_video_leaves(tmp_path: Path) -> None:
 
     motion = sa.video_generation_prompt(pic)
     assert lead_with_media_style_prefix(motion, style) == motion  # already led
+
+
+def test_pictures_read_map_image_documents_when_json_dropped_the_leaves(
+    tmp_path: Path,
+) -> None:
+    """The render must see wave-8 map/image prompts, not just JSON image_ rows."""
+    project = tmp_path / "proj"
+    project.mkdir()
+    sandbox = _write_sa_sandbox(
+        project,
+        [
+            {
+                "cid": "frame_scene1_01",
+                "fields": {
+                    "composition": "wide dawn shore",
+                    "delivery_order": 1,
+                },
+            }
+        ],
+    )
+    image_dir = sandbox / "map" / "image"
+    image_dir.mkdir(parents=True)
+    (image_dir / "image_frame_scene1_01.md").write_text(
+        "---\n"
+        "id: image_frame_scene1_01\n"
+        "type: image\n"
+        "picture: [[frame_scene1_01]]\n"
+        "prompt: |-\n"
+        "  composition\n"
+        "  Lira kneels at the waterline holding brass.\n",
+        encoding="utf-8",
+    )
+    sa = open_story_atom_graph(project)
+    frames = sa.frames()
+    assert len(frames) == 1
+    pic = frames[0]
+    assert pic.image_cid == "image_frame_scene1_01"
+    assert "kneels at the waterline" in pic.image_prompt
 
 
 def test_production_state_stamp_and_gate_facts(tmp_path: Path) -> None:
