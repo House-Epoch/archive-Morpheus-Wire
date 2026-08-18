@@ -11,7 +11,8 @@ from typing import Any
 from storyatom import canon
 from storyatom.package.contracts import (
     Gap, PackageResult, cast_base_package, cast_variant_package, clip_package,
-    comic_page_package, comic_pictures, frame_package, frame_prompt,
+    comic_page_package, comic_pictures, entity_base_package,
+    entity_variant_package, frame_package, frame_prompt,
     picture_reference_bindings,
 )
 from storyatom.package.scoped import scoped
@@ -179,6 +180,13 @@ def _compile_cast(store: Any, out: PackageResult) -> None:
     for cast in casts:
         cast_id = str(cast.get("cid") or "")
         base = cast_base_package(cast, supplied=bool(cast.get("reference_assets")))
+        if base.packages:
+            plan = base.packages[0]["reference_contract"]["gen_reference"]["derivative_plan"]
+            plan["states"] = [
+                str(state.get("cid") or "")
+                for state in states_by_cast.get(cast_id, [])
+                if str(state.get("cid") or "")
+            ]
         out.packages.extend(base.packages); out.gaps.extend(base.gaps)
         declared = [str(value) for value in _as_list(cast.get("ages")) if isinstance(value, str)]
         produced: set[str] = set()
@@ -199,6 +207,73 @@ def _compile_cast(store: Any, out: PackageResult) -> None:
             found = cast_variant_package(cast_id, variant_kind="state", parent_package_id=f"pkg_{cast_id}_{age_id}",
                                          target_age_id=age_id, target_state_id=state_id, delta=_state_delta(state))
             out.packages.extend(found.packages); out.gaps.extend(found.gaps)
+
+    # Props and locations share the same explicit two-branch identity
+    # contract.  They live in the established reference/cast checkpoint so a
+    # second handoff family or reader is not introduced.
+    modes = {row["cid"]: row for row in _rows(store, "mode_")}
+    for prop in _rows(store, "prop_"):
+        prop_id = str(prop.get("cid") or "")
+        declared_modes = [
+            str(value) for value in _as_list(prop.get("modes"))
+            if isinstance(value, str)
+        ]
+        found = entity_base_package(
+            prop, entity_kind="prop",
+            derivative_plan={"modes": declared_modes},
+        )
+        out.packages.extend(found.packages); out.gaps.extend(found.gaps)
+        for mode_id in declared_modes:
+            mode = modes.get(mode_id)
+            if mode is None:
+                out.gaps.append(Gap("prop_mode_missing", prop_id, f"{mode_id} does not resolve")); continue
+            variant = entity_variant_package(
+                prop_id, entity_kind="prop", variant_kind="mode",
+                parent_package_id=f"pkg_{prop_id}", variant_id=mode_id,
+                description=str(mode.get("appearance") or ""),
+            )
+            out.packages.extend(variant.packages); out.gaps.extend(variant.gaps)
+
+    locations = [*_rows(store, "loc_"), *_rows(store, "subloc_")]
+    for location in locations:
+        location_id = str(location.get("cid") or "")
+        parent_id = next(
+            (cid for cid in _ids(location.get("edges"), "loc_") if cid != location_id),
+            "",
+        )
+        view_families = [
+            family for family in ("radial", "orbital")
+            if isinstance(location.get(family), dict) and location.get(family)
+        ]
+        found = entity_base_package(
+            location, entity_kind="location",
+            derivative_plan={"views": view_families},
+        )
+        if found.packages and parent_id:
+            found.packages[0]["parent_package_id"] = f"pkg_{parent_id}"
+        out.packages.extend(found.packages); out.gaps.extend(found.gaps)
+        for family in view_families:
+            cells = location.get(family)
+            expected = ("000", "060", "120", "180", "240", "300")
+            complete = isinstance(cells, dict) and all(
+                isinstance(cells.get(key), str) and cells[key].strip() for key in expected
+            )
+            description = "\n".join(
+                f"{key}: {cells[key]}" for key in expected
+            ) if complete else ""
+            variant = entity_variant_package(
+                location_id, entity_kind="location", variant_kind="view",
+                parent_package_id=f"pkg_{location_id}",
+                variant_id=f"{family}_tour", description=description,
+                view_family=family,
+            )
+            if not complete:
+                variant.packages[0]["provider_ready"] = False
+                variant.gaps.append(Gap(
+                    "location_view_cells_incomplete", location_id,
+                    f"{family} must contain exact authored 000/060/120/180/240/300 cells",
+                ))
+            out.packages.extend(variant.packages); out.gaps.extend(variant.gaps)
 
 
 def _merge_bindings(target: dict[str, Any], source: dict[str, Any]) -> None:

@@ -10,6 +10,7 @@ from storyatom.package.compiler import compile_packages
 from storyatom.package.contracts import (
     cast_base_package,
     cast_variant_package,
+    entity_base_package,
     clip_package,
     comic_page_package,
     frame_package,
@@ -147,6 +148,33 @@ class PrimitiveTests(unittest.TestCase):
         self.assertFalse(found.packages[0]["provider_ready"])
         self.assertIn("variant_without_renderer_fields", {gap.kind for gap in found.gaps})
 
+    def test_cast_base_exposes_both_reference_branches_with_exact_description(self) -> None:
+        description = "White left eye; dark green right eye; three diagonal scars; silver waist-length braid; prosthetic right forearm; unusually tall narrow build."
+        found = cast_base_package({
+            "cid": "cast_lyra", "ages": ["age_lyra_adult"],
+            "primary_age_id": "age_lyra_adult", "description": description,
+        })
+        package = found.packages[0]
+        contract = package["reference_contract"]
+        self.assertEqual(contract["gen_reference"]["generation"]["description"], description)
+        self.assertIn("supplied_reference", contract)
+        self.assertIsNone(contract["supplied_reference"]["asset_binding"])
+        self.assertEqual(package["selected_branch"], "gen_reference")
+        self.assertNotIn("construction", contract["gen_reference"])
+
+    def test_supplied_reference_is_explicit_and_disallows_silent_fallback(self) -> None:
+        found = entity_base_package({
+            "cid": "prop_orchid_shears",
+            "description": "Blackened steel florist shears with an ivory orchid inlay.",
+            "reference_assets": ["uploads/shears.png"],
+        }, entity_kind="prop")
+        contract = found.packages[0]["reference_contract"]
+        self.assertEqual(contract["fallback_policy"], "none")
+        self.assertEqual(
+            contract["supplied_reference"]["asset_binding"]["asset_id"],
+            "uploads/shears.png",
+        )
+
     def test_comic_page_requires_exact_authored_identity_number_and_side(self) -> None:
         base = {
             "tiling": "splash",
@@ -192,6 +220,7 @@ class CompilerTests(unittest.TestCase):
     def _write_graph(self) -> None:
         self.write("cast_ren", "cast", "2", "cast_agent", {
             "name": "Ren", "genotype": "spc_human", "color": {"eyes": "grey"},
+            "description": "A tall human adult with a long weathered face, grey eyes, and heavy shoulders.",
             "ages": ["age_ren_adult"], "primary_age_id": "age_ren_adult",
             "pitch": "low", "timbre": "gravelled",
             "tone": "level", "delivery": "unhurried",

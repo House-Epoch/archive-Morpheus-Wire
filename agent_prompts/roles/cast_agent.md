@@ -85,6 +85,7 @@ Prose that loosely said *kimono*, against a photograph showing a red crane-embro
 | `role` | narrative function — protagonist · antagonist · foil · mentor · catalyst · obstacle · witness · chorus |
 | `ages[]` | `age_` **ids**, one per life stage the source shows — each one a separate node in `nodes[]`, described below |
 | `primary_age_id` | **required whenever `ages[]` is non-empty** — the one authored age the base reference depicts. Packaging never picks the first age or infers one from an id |
+| `description` | **required renderer-facing base identity prose** — one complete description of the person at `primary_age_id`, including every permanent visual fact needed to generate the canonical identity. This is the exact semantic payload Morpheus receives; no downstream field picker rebuilds it |
 | `pitch` · `timbre` · `tone` · `delivery` | voice / sound baseline — speech for persons; bark, whinny, silence pattern for animals when the source gives it |
 | `disposition` · `under_pressure` · `wants` · `avoids` · `moral_line` · `humour` · `tells` · `contradiction` | personality / temperament; permanent character, not wardrobe |
 
@@ -143,6 +144,13 @@ does not exist.
 | `face` / `hair` | as **physical fact** — never dress, condition or mood, which are appearances. `hair` is cut, length, texture and hairline; the colour is `color.hair` on the person |
 | `marks` | permanent marks: scars, tattoos, what does not heal inside the stage |
 | `voice` | the four qualities **at this stage** — present only where you declare more than one `age_` for this person. See below |
+
+The cast `description` is deliberately redundant only as a renderer contract: you author it
+from your own canonical cast + primary-age truth in this same response. It is not a summary
+written by packaging code. Include species appearance, permanent colouring, build, height,
+face, hair, and marks. Do not include wardrobe or temporary condition. When a source image is
+bound, the image remains identity authority; the description is retained for inspectability
+and for the generated alternative, never used to redraw a supplied base.
 
 Everything on an `age_` is what does **not** change within the stage. The moment a field would
 have to be rewritten because someone got wet, got hit or got changed, it belongs on a state and

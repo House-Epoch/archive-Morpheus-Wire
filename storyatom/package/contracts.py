@@ -13,10 +13,118 @@ from storyatom import canon
 
 __all__ = [
     "TILINGS", "Gap", "PackageResult", "cast_base_package",
-    "cast_variant_package", "clip_package", "comic_page_package",
+    "cast_variant_package", "entity_base_package", "entity_variant_package",
+    "clip_package", "comic_page_package",
     "comic_pictures", "compile_packages", "frame_package", "frame_prompt",
     "picture_reference_bindings",
 ]
+
+
+def _reference_contract(
+    *, entity_id: str, entity_kind: str, description: str,
+    reference_assets: list[Any], primary_age_id: str = "",
+    derivative_plan: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Package both authored ways an identity may enter production.
+
+    The branches are data, not a runtime decision.  Morpheus selects the
+    supplied branch only when its exact asset binding resolves; otherwise it
+    executes the authored generation branch.  It must never reconstruct
+    ``description`` from graph fields.
+    """
+    assets = [str(value) for value in reference_assets if str(value or "").strip()]
+    common = {
+        "entity_id": entity_id,
+        "entity_kind": entity_kind,
+        "primary_age_id": primary_age_id or None,
+        "derivative_plan": dict(derivative_plan or {}),
+    }
+    return {
+        "schema": "storyatom.reference_contract.v1",
+        "supplied_reference": {
+            **common,
+            "asset_binding": {"asset_id": assets[0]} if assets else None,
+            "identity_authority": "supplied_image",
+        },
+        "gen_reference": {
+            **common,
+            "visual_identity": description,
+            "generation": {
+                "role": f"{entity_kind}_identity",
+                "description": description,
+            },
+        },
+        "fallback_policy": "none" if assets else "generated_when_no_supplied_binding",
+    }
+
+
+def entity_base_package(
+    entity: dict[str, Any], *, entity_kind: str, description_field: str = "description",
+    primary_age_id: str = "", derivative_plan: dict[str, Any] | None = None,
+) -> PackageResult:
+    """Serialize one complete Story Atom-authored visual identity."""
+    out = PackageResult(); cid = str(entity.get("cid") or "")
+    if not cid:
+        out.gaps.append(Gap(f"{entity_kind}_without_id", "", "entity has no cid")); return out
+    description = entity.get(description_field)
+    authored = description.strip() if isinstance(description, str) else ""
+    assets = list(_as_list(entity.get("reference_assets")))
+    contract = _reference_contract(
+        entity_id=cid, entity_kind=entity_kind, description=authored,
+        reference_assets=assets, primary_age_id=primary_age_id,
+        derivative_plan=derivative_plan,
+    )
+    ready = bool(assets or authored)
+    if not ready:
+        out.gaps.append(Gap(
+            f"{entity_kind}_reference_description_missing", cid,
+            f"no supplied asset and no exact agent-authored {description_field}",
+        ))
+    out.packages.append({
+        "package_kind": f"{entity_kind}_base",
+        "package_id": f"pkg_{cid}",
+        f"{entity_kind}_id": cid,
+        "entity_id": cid,
+        "entity_kind": entity_kind,
+        "reference_contract": contract,
+        "selected_branch": "supplied_reference" if assets else "gen_reference",
+        "reference_contract_type": "supplied_reference" if assets else "gen_reference",
+        "source_mode": "supplied" if assets else "generated",
+        "reference_assets": assets,
+        "description": authored,
+        "primary_age_id": primary_age_id or None,
+        "provider_ready": ready,
+    })
+    return out
+
+
+def entity_variant_package(
+    entity_id: str, *, entity_kind: str, variant_kind: str,
+    parent_package_id: str, variant_id: str, description: str,
+    age_id: str = "", view_family: str = "",
+) -> PackageResult:
+    out = PackageResult(); authored = description.strip() if isinstance(description, str) else ""
+    ready = bool(entity_id and parent_package_id and variant_id and authored)
+    if not authored:
+        out.gaps.append(Gap(
+            f"{entity_kind}_{variant_kind}_description_missing", variant_id or entity_id,
+            "variant has no exact agent-authored renderer description",
+        ))
+    out.packages.append({
+        "package_kind": f"{entity_kind}_variant",
+        "package_id": f"pkg_{entity_id}_{variant_id}",
+        f"{entity_kind}_id": entity_id,
+        "entity_id": entity_id,
+        "entity_kind": entity_kind,
+        "variant_kind": variant_kind,
+        "variant_id": variant_id,
+        "parent_package_id": parent_package_id,
+        "target_age_id": age_id or None,
+        "view_family": view_family or None,
+        "description": authored,
+        "provider_ready": ready,
+    })
+    return out
 
 TILINGS: dict[str, int] = {
     "spread": 1, "splash": 1, "two_stack": 2, "three_tier": 3,
@@ -271,24 +379,35 @@ def cast_base_package(cast: dict[str, Any], *, supplied: bool = False) -> Packag
             "cast_primary_age_undeclared", cid,
             f"primary_age_id {primary} is not present in the authored ages[]",
         ))
+    description = cast.get("description")
+    authored_description = description.strip() if isinstance(description, str) else ""
+    assets = list(_as_list(cast.get("reference_assets")))
+    contract = _reference_contract(
+        entity_id=cid, entity_kind="cast", description=authored_description,
+        reference_assets=assets, primary_age_id=primary,
+        derivative_plan={"ages": ages},
+    )
     package: dict[str, Any] = {
         "package_kind": "cast_base", "package_id": f"pkg_{cid}", "cast_id": cid,
         "name": cast.get("name", ""), "source_mode": "supplied" if supplied else "generated",
         "primary_age_id": primary, "age_variant_ids": [f"pkg_{cid}_{age}" for age in ages],
-        "reference_assets": list(_as_list(cast.get("reference_assets"))),
+        "reference_assets": assets, "entity_id": cid, "entity_kind": "cast",
+        "reference_contract": contract,
+        "selected_branch": "supplied_reference" if supplied else "gen_reference",
+        "reference_contract_type": "supplied_reference" if supplied else "gen_reference",
+        "description": authored_description,
     }
     if supplied:
         package["construction"] = None
         if not package["reference_assets"]:
             ready = False; out.gaps.append(Gap("supplied_cast_without_reference", cid, "supplied root has no reference asset"))
     else:
-        construction = {
-            key: cast[key] for key in ("genotype", "build", "face", "hair", "color", "coloration", "marks", "bearing")
-            if cast.get(key) not in (None, "", [], {})
-        }
-        package["construction"] = construction
-        if not construction:
-            ready = False; out.gaps.append(Gap("cast_base_has_no_construction", cid, "generated base has no authored visual construction truth"))
+        package["construction"] = None
+        if not authored_description:
+            ready = False; out.gaps.append(Gap(
+                "cast_base_description_missing", cid,
+                "generated base has no complete agent-authored renderer description",
+            ))
     package["provider_ready"] = ready; out.packages.append(package); return out
 
 

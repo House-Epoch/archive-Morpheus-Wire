@@ -81,6 +81,25 @@ Generated roots may carry canonical permanent construction truth. Supplied roots
 
 `cast_.primary_age_id` is required to identify the base depiction; packaging never chooses `ages[0]`. Variant `delta` contains exact renderer fields authored on the target `age_`/`state_` node. Missing renderer fields block the variant; ids are never humanized into generic transformation instructions.
 
+## Reference contract v1
+
+Every packaged cast, prop, and location base carries one
+`storyatom.reference_contract.v1` object with two machine-readable branches:
+`supplied_reference` and `gen_reference`. The supplied branch binds the exact
+authored asset and declares the supplied image as identity authority. The
+generated branch carries one complete renderer-facing `generation.description`
+authored by the responsible Story Atom agent. Packaging does not assemble that
+description from a field allow-list, and Morpheus must not reopen graph fields
+to repair it.
+
+When an asset binding is authored, `fallback_policy` is `none`: an unresolved
+asset is a closed failure, not permission to generate a replacement identity.
+With no supplied binding, Morpheus executes `gen_reference`. Both branches
+converge on the same canonical base, and derivative packages name their exact
+parent package. Cast bases also carry the authoritative `primary_age_id`;
+props package only authored modes; locations package only complete authored
+radial/orbital view cells.
+
 Missing/orphan age or state parentage is a `Gap`.
 
 ### Early deterministic cast checkpoint
