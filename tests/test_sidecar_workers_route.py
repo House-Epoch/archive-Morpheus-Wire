@@ -377,7 +377,13 @@ def test_retry_clears_the_circuit_breaker_before_authorizing_spend(tmp_path: Pat
             "job_key": "frame_generation",
             "target_phase": 5,
             "status": "error",
-            "payload": {"circuit_breaker": breaker, "worker_origin": "railway-prod"},
+            "payload": {
+                "circuit_breaker": breaker,
+                "failure_cause": "unknown",
+                "stderr_excerpt": "old failed attempt",
+                "output_fingerprints": {"stderr_sha256": "abc"},
+                "worker_origin": "railway-prod",
+            },
         },
         calls=calls,
     )
@@ -392,8 +398,50 @@ def test_retry_clears_the_circuit_breaker_before_authorizing_spend(tmp_path: Pat
         "5 distinct failure signatures"
     )
     assert payload["worker_origin"] == "railway-prod"
+    assert payload["prior_failure_cause"] == "unknown"
+    assert "failure_cause" not in payload
+    assert "stderr_excerpt" not in payload
+    assert "output_fingerprints" not in payload
+    assert {
+        "circuit_breaker",
+        "failure_cause",
+        "stderr_excerpt",
+        "output_fingerprints",
+    }.issubset(updates[0]["payload_drop_keys"])
     # The job still has to be spawned after the clear.
     assert any(name == "spawn" for name, _ in calls)
+
+
+def test_retry_clears_stale_failure_diagnostics_without_a_breaker(tmp_path: Path) -> None:
+    updates: list[dict[str, Any]] = []
+
+    class RecordingJobsPersistence(FakeJobsPersistence):
+        async def update_pipeline_job(self, **kwargs: Any) -> dict[str, Any]:
+            updates.append(kwargs)
+            return {"status": kwargs.get("status")}
+
+    client = _client_for(
+        tmp_path / "project-a",
+        jobs_persistence=RecordingJobsPersistence({"job_key": "atom_outline"}),
+        failed_job={
+            "job_key": "atom_outline",
+            "target_phase": 1,
+            "status": "error",
+            "payload": {
+                "failure_cause": "project_path_too_long",
+                "stderr_excerpt": "old traceback",
+            },
+        },
+    )
+
+    response = client.post("/api/projects/project-a/workers/atom_outline/retry")
+
+    assert response.status_code == 200
+    assert len(updates) == 1
+    payload = updates[0]["payload"]
+    assert payload["prior_failure_cause"] == "project_path_too_long"
+    assert "failure_cause" not in payload
+    assert "stderr_excerpt" not in payload
 
 
 def test_clear_failure_refuses_while_the_owning_worker_is_heartbeating(tmp_path: Path) -> None:

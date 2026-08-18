@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
@@ -366,11 +367,75 @@ _REASON_COPY = {
     "required_reference_missing": "Waiting for required reference media.",
     "parent_artifact_missing": "Waiting for an earlier generated item.",
     "execution_failed": "This step stopped before it finished.",
+    "project_path_too_long": (
+        "A generated project path exceeded the local Windows path limit. "
+        "Restart local development with a shorter data directory, then retry."
+    ),
+    "project_files_missing": (
+        "This operation could not find a required project file. Verify the "
+        "project's durable data, then retry."
+    ),
+    "project_files_unreadable": (
+        "The worker could not read required project files. Check file access, "
+        "then retry."
+    ),
+    "project_data_invalid": (
+        "A required project data file is invalid. Restore or re-author that "
+        "project data, then retry."
+    ),
+    "operation_timed_out": (
+        "This operation exceeded its execution time limit. Retry the operation; "
+        "if it repeats, inspect the worker activity log."
+    ),
     "job_cancelled": "Generation is paused.",
     "already_queued": "Waiting in the generation queue.",
     "already_generating": "Generation is in progress.",
     "complete": "This generation pass completed.",
 }
+
+
+_SAFE_FAILURE_CLASSES: dict[str, tuple[str, str]] = {
+    "FileNotFoundError": ("project_files_missing", _REASON_COPY["project_files_missing"]),
+    "NotADirectoryError": ("project_files_missing", _REASON_COPY["project_files_missing"]),
+    "PermissionError": ("project_files_unreadable", _REASON_COPY["project_files_unreadable"]),
+    "JSONDecodeError": ("project_data_invalid", _REASON_COPY["project_data_invalid"]),
+    "TimeoutError": ("operation_timed_out", _REASON_COPY["operation_timed_out"]),
+    "TimeoutExpired": ("operation_timed_out", _REASON_COPY["operation_timed_out"]),
+}
+
+
+def _safe_failure_diagnostic(
+    row: dict[str, Any], payload: dict[str, Any]
+) -> tuple[str, str, str] | None:
+    """Classify a terminal exception without returning paths or raw prose.
+
+    Queue ``message`` is operator evidence and can contain local paths,
+    provider bodies, or source excerpts. Studio receives only an allow-listed
+    exception class, stable reason code, and recovery copy.
+    """
+    declared = _row_payload_text(
+        row,
+        payload,
+        "failure_class",
+        "failureClass",
+        "error_type",
+        "errorType",
+    )
+    candidates = [declared] if declared else []
+    message = str(row.get("message") or "")[:4096]
+    candidates.extend(
+        match.group(1)
+        for match in re.finditer(
+            r"(?:^|[\s:(])([A-Z][A-Za-z0-9_]*(?:Error|Exception|Expired))(?=[:\s])",
+            message,
+        )
+    )
+    for failure_class in candidates:
+        mapped = _SAFE_FAILURE_CLASSES.get(failure_class)
+        if mapped is not None:
+            reason_code, display_message = mapped
+            return reason_code, display_message, failure_class
+    return None
 
 
 def _payload_text(payload: dict[str, Any], *keys: str) -> str:
@@ -450,6 +515,15 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
         state, reason_code = "generating", reason_code or "already_generating"
     else:
         state = "idle"
+
+    safe_failure = (
+        _safe_failure_diagnostic(row, payload)
+        if state == "failed"
+        and reason_code in {"", "unknown", "unclassified", "execution_failed"}
+        else None
+    )
+    if safe_failure is not None:
+        reason_code = safe_failure[0]
 
     retryable = bool(
         payload.get(
@@ -540,7 +614,7 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
         if fence_version is not None or fence_expires_at or blocked_by_job_key
         else None
     )
-    return {
+    projected = {
         "state": state,
         "readiness": _payload_text(payload, "package_readiness", "packageReadiness", "readiness")
         or ("stale" if state == "replanning" else None),
@@ -548,6 +622,8 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
         "displayMessage": (
             "Story changes were detected. Refresh the plan and try this step again."
             if revision_retry_required
+            else safe_failure[1]
+            if safe_failure is not None
             else _REASON_COPY.get(reason_code)
         )
         or {
@@ -577,6 +653,9 @@ def pipeline_execution_state_from_row(row: dict[str, Any] | None) -> dict[str, A
         "updatedAt": str(row.get("updated_at") or row.get("updatedAt") or "").strip()
         or None,
     }
+    if safe_failure is not None:
+        projected["failureClass"] = safe_failure[2]
+    return projected
 
 
 def pipeline_job_status_from_row(row: dict[str, Any] | None) -> dict[str, Any] | None:

@@ -5675,6 +5675,7 @@ def _classify_failure_cause(
     ``authoring_revision_replan_required`` |
     ``phase_4_references_blocked`` |
     ``phase_6_video_generation_blocked`` | ``pydantic_validation`` |
+    ``project_path_too_long`` | ``project_files_missing`` |
     ``media_path_validation`` | ``replicate_api`` | ``xai_api`` |
     ``oom`` | ``disk_full`` | ``supabase_timeout`` | ``graph_validation`` |
     ``pipeline_fail`` | ``unknown``.
@@ -5714,6 +5715,18 @@ def _classify_failure_cause(
         return "authoring_revision_replan_required"
     if "authoring_revision_mismatch" in joined_all:
         return "authoring_revision_mismatch"
+    # CPython on Windows can surface the legacy MAX_PATH ceiling as
+    # FileNotFoundError rather than WinError 206. Detect the operation's exact
+    # path from the unabridged in-memory tail before it is reduced to a UI-safe
+    # summary. This was observed when Story Atom successfully wrote three call
+    # artifacts at 256-258 characters and failed on main.problems.json at 260.
+    if "filenotfounderror" in joined_all:
+        windows_paths = re.findall(r"[a-z]:\\\\[^'\"\r\n]+", joined_all)
+        if any(len(path) >= 248 for path in windows_paths):
+            return "project_path_too_long"
+        return "project_files_missing"
+    if "notadirectoryerror" in joined_all:
+        return "project_files_missing"
     if any(marker in joined_all for marker in _FAILURE_PYDANTIC_MARKERS):
         return "pydantic_validation"
     if any(marker in joined_all for marker in _FAILURE_MEDIA_PATH_MARKERS):

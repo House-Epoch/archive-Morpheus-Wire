@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-08-18T23:01:58.512995+00:00`
+- Generated at: `2026-08-18T23:23:52.314751+00:00`
 - Repo root: `REPO_ROOT`
 - Part: `1` of `2`
 - Max part size: `26214400` bytes
 - Included files: `2028`
 - Text files embedded: `1985`
 - Binary files summarized: `43`
-- Total bytes scanned: `31978189`
+- Total bytes scanned: `31986776`
 
 ## `.agents/skills/local-dev-bringup/SKILL.md`
 
@@ -607645,6 +607645,51 @@ def test_pipeline_job_status_converts_authoring_revision_failure_to_replanning()
     }
 
 
+def test_pipeline_job_status_surfaces_safe_file_hydration_failure() -> None:
+    projected = pipeline_job_status_from_row(
+        {
+            "job_key": "atom_outline",
+            "status": "error",
+            "message": (
+                "Pipeline job failed (exit 1, unknown): FileNotFoundError: "
+                "[Errno 2] No such file or directory: "
+                "'C:\\private\\member\\project'"
+            ),
+            "payload": {"failure_cause": "unknown"},
+        }
+    )
+
+    assert projected is not None
+    execution = projected["execution"]
+    assert execution["state"] == "failed"
+    assert execution["reasonCode"] == "project_files_missing"
+    assert execution["failureClass"] == "FileNotFoundError"
+    assert execution["displayMessage"] == (
+        "This operation could not find a required project file. Verify the "
+        "project's durable data, then retry."
+    )
+    assert "C:\\private" not in repr(execution)
+
+
+def test_pipeline_job_status_explains_classified_windows_path_limit() -> None:
+    projected = pipeline_job_status_from_row(
+        {
+            "job_key": "atom_outline",
+            "status": "error",
+            "message": "Pipeline job failed (exit 1, project_path_too_long)",
+            "payload": {"failure_cause": "project_path_too_long"},
+        }
+    )
+
+    assert projected is not None
+    execution = projected["execution"]
+    assert execution["reasonCode"] == "project_path_too_long"
+    assert execution["displayMessage"] == (
+        "A generated project path exceeded the local Windows path limit. "
+        "Restart local development with a shorter data directory, then retry."
+    )
+
+
 def test_pipeline_job_status_keeps_automatic_revision_handoff_as_a_wait() -> None:
     projected = pipeline_job_status_from_row(
         {
@@ -613021,7 +613066,13 @@ def test_retry_clears_the_circuit_breaker_before_authorizing_spend(tmp_path: Pat
             "job_key": "frame_generation",
             "target_phase": 5,
             "status": "error",
-            "payload": {"circuit_breaker": breaker, "worker_origin": "railway-prod"},
+            "payload": {
+                "circuit_breaker": breaker,
+                "failure_cause": "unknown",
+                "stderr_excerpt": "old failed attempt",
+                "output_fingerprints": {"stderr_sha256": "abc"},
+                "worker_origin": "railway-prod",
+            },
         },
         calls=calls,
     )
@@ -613036,8 +613087,50 @@ def test_retry_clears_the_circuit_breaker_before_authorizing_spend(tmp_path: Pat
         "5 distinct failure signatures"
     )
     assert payload["worker_origin"] == "railway-prod"
+    assert payload["prior_failure_cause"] == "unknown"
+    assert "failure_cause" not in payload
+    assert "stderr_excerpt" not in payload
+    assert "output_fingerprints" not in payload
+    assert {
+        "circuit_breaker",
+        "failure_cause",
+        "stderr_excerpt",
+        "output_fingerprints",
+    }.issubset(updates[0]["payload_drop_keys"])
     # The job still has to be spawned after the clear.
     assert any(name == "spawn" for name, _ in calls)
+
+
+def test_retry_clears_stale_failure_diagnostics_without_a_breaker(tmp_path: Path) -> None:
+    updates: list[dict[str, Any]] = []
+
+    class RecordingJobsPersistence(FakeJobsPersistence):
+        async def update_pipeline_job(self, **kwargs: Any) -> dict[str, Any]:
+            updates.append(kwargs)
+            return {"status": kwargs.get("status")}
+
+    client = _client_for(
+        tmp_path / "project-a",
+        jobs_persistence=RecordingJobsPersistence({"job_key": "atom_outline"}),
+        failed_job={
+            "job_key": "atom_outline",
+            "target_phase": 1,
+            "status": "error",
+            "payload": {
+                "failure_cause": "project_path_too_long",
+                "stderr_excerpt": "old traceback",
+            },
+        },
+    )
+
+    response = client.post("/api/projects/project-a/workers/atom_outline/retry")
+
+    assert response.status_code == 200
+    assert len(updates) == 1
+    payload = updates[0]["payload"]
+    assert payload["prior_failure_cause"] == "project_path_too_long"
+    assert "failure_cause" not in payload
+    assert "stderr_excerpt" not in payload
 
 
 def test_clear_failure_refuses_while_the_owning_worker_is_heartbeating(tmp_path: Path) -> None:
@@ -636672,6 +636765,24 @@ def test_redaction_keeps_the_surrounding_diagnosis() -> None:
 def test_ordinary_text_is_left_alone() -> None:
     line = "RuntimeError: clip_scene_0001_0001 consumed 3 frames but 2 were durable"
     assert worker._redact_secrets(line) == line
+
+
+def test_windows_max_path_failure_is_classified_actionably() -> None:
+    path = "C:\\mw\\" + "p" * 250
+    stderr = [
+        "FileNotFoundError: [Errno 2] No such file or directory: " + repr(path)
+    ]
+
+    assert worker._classify_failure_cause(stderr, 1, []) == "project_path_too_long"
+
+
+def test_short_missing_path_remains_a_missing_project_file() -> None:
+    stderr = [
+        "FileNotFoundError: [Errno 2] No such file or directory: "
+        "'C:\\mw\\project\\graph.json'"
+    ]
+
+    assert worker._classify_failure_cause(stderr, 1, []) == "project_files_missing"
 ```
 
 ## `tests/test_worker_v5_graph_read_failure.py`
@@ -675829,6 +675940,11 @@ _CLEAR_FAILURE_DROP_KEYS: frozenset[str] = frozenset(
         "dead_lettered_at",
         "dead_lettered_by",
         "failure_cause",
+        "failure_detail",
+        "stderr_excerpt",
+        "failed_items_summary",
+        "output_fingerprints",
+        "repeated_failure_alert",
         "attempt_count",
         "last_claim_at",
         # Drop build-revision pins so a web-service retry after a worker
@@ -676263,7 +676379,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
     async def _clear_circuit_breaker_for_retry(
         project_id: str, worker_id: str, row: dict[str, Any]
     ) -> bool:
-        """Drop the circuit-breaker gate so an operator retry can actually run.
+        """Retire prior-attempt diagnostics before an operator retry runs.
 
         Retry IS an explicit operator reset, exactly like /clear-failure, and it
         has to clear the same gate. It did not: the breaker stayed in the
@@ -676278,13 +676394,25 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
         placed a fresh 9-credit hold for a job that never ran (16 holds / 226
         credits on that project alone).
 
-        Forensics are preserved as `prior_circuit_breaker`, matching
-        /clear-failure.
+        Forensics are preserved as `prior_circuit_breaker` and
+        `prior_failure_cause`, matching /clear-failure. Attempt-specific tails
+        and fingerprints must not describe the newly running attempt.
         """
         payload_raw = row.get("payload")
         payload = dict(payload_raw) if isinstance(payload_raw, dict) else {}
         breaker = payload.get("circuit_breaker")
-        if not isinstance(breaker, dict) or not breaker:
+        prior_failure_cause = str(payload.get("failure_cause") or "").strip()
+        attempt_diagnostics = {
+            "failure_cause",
+            "failure_detail",
+            "stderr_excerpt",
+            "failed_items_summary",
+            "output_fingerprints",
+            "repeated_failure_alert",
+        }
+        if (not isinstance(breaker, dict) or not breaker) and not any(
+            key in payload for key in attempt_diagnostics
+        ):
             return False
         persistence = deps.get_pipeline_jobs_persistence()
         if persistence is None:
@@ -676293,7 +676421,12 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
         if update_pipeline_job is None:
             return False
         payload.pop("circuit_breaker", None)
-        payload["prior_circuit_breaker"] = breaker
+        if isinstance(breaker, dict) and breaker:
+            payload["prior_circuit_breaker"] = breaker
+        for key in attempt_diagnostics:
+            payload.pop(key, None)
+        if prior_failure_cause:
+            payload["prior_failure_cause"] = prior_failure_cause
         payload["circuit_breaker_cleared_at"] = datetime.now(timezone.utc).isoformat()
         await update_pipeline_job(
             project_id=project_id,
@@ -676310,7 +676443,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             # back in and the next claim re-quarantines. Measured live
             # 2026-07-28: retry on the deploy carrying this fix still died in
             # 0.46s with the breaker intact and no `prior_circuit_breaker`.
-            payload_drop_keys=frozenset({"circuit_breaker"}),
+            payload_drop_keys=frozenset({"circuit_breaker"}) | attempt_diagnostics,
         )
         return True
 
