@@ -391,6 +391,31 @@ def test_current_revision_clears_superseded_replan_failure_evidence() -> None:
     assert "retryTargets" not in worker["execution"]
 
 
+def test_complete_job_is_not_marked_stale_when_web_pod_revision_lags() -> None:
+    workers = [
+        {
+            "id": "preproduction_build",
+            "status": "complete",
+            "expectedAuthoringRevision": "revision-b",
+            "execution": {
+                "state": "complete",
+                "reasonCode": "complete",
+                "displayMessage": "This generation pass completed.",
+                "action": "none",
+                "retryable": False,
+            },
+        }
+    ]
+
+    apply_worker_revision_overlay(workers, current_revision="revision-a")
+
+    worker = workers[0]
+    assert worker["revisionState"] == "current"
+    assert worker["replanRequired"] is False
+    assert worker["execution"]["state"] != "replanning"
+    assert worker["execution"]["revisionState"] == "current"
+
+
 def test_compact_recovery_keeps_stale_and_convertible_state() -> None:
     compact = compact_recovery(
         {

@@ -236,7 +236,12 @@ def apply_worker_revision_overlay(
             "expected": expected,
             "match": current == expected if current else None,
         }
-        if current:
+        status = str(worker.get("status") or "").strip().lower()
+        if status in {"complete", "completed", "success", "succeeded"}:
+            # A finished job already executed against its expected revision.
+            # A stale web-pod Story Atom tree must not reopen retry on it.
+            revision_state = "current"
+        elif current:
             revision_state = "current" if current == expected else "stale"
         else:
             revision_state = "missing" if revision_available else "unavailable"
