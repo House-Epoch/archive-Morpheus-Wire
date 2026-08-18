@@ -156,7 +156,12 @@ exit /b 0
 
 :status_core
 echo [dev] status
-call :probe "studio " "http://127.0.0.1:%STUDIO_PORT%/?surface=studio"
+rem Probe the studio at "/" with NO query string. `?surface=studio` survives the
+rem batch arg but not the trip through powershell -Command, so the request was
+rem malformed and a healthy Vite reported DOWN -- a status that lies, which is
+rem the exact failure this script exists to remove. The SPA serves the same
+rem index.html at "/", so the query buys the health check nothing.
+call :probe "studio " "http://127.0.0.1:%STUDIO_PORT%/"
 call :probe "gateway" "http://127.0.0.1:%WEB_PORT%/healthz"
 call :probe "sidecar" "http://127.0.0.1:%SW_PORT%/health"
 call :probe "worker " "http://127.0.0.1:%MORPHEUSWIRE_WORKER_HEALTH_PORT%/health"

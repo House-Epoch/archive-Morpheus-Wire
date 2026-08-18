@@ -381,6 +381,136 @@ def refresh_project_graph_if_store_ahead(sandbox_dir: Path | str) -> dict[str, A
     return projected
 
 
+_WIKILINK_RE = re.compile(r"^\[\[(.+)\]\]$")
+_MAP_LEAF_KINDS = ("image", "video", "sound")
+
+
+def _unwrap_wikilink(value: str) -> str:
+    text = str(value or "").strip().strip('"')
+    match = _WIKILINK_RE.fullmatch(text)
+    return match.group(1).strip() if match else text
+
+
+def _parse_map_leaf_markdown(text: str) -> dict[str, Any] | None:
+    """Parse one wave-8 ``map/{image,video,sound}/*.md`` leaf into a graph node.
+
+    package_agent writes these documents even when ``project_graph.json`` later
+    drops the ``image_`` / ``video_`` / ``sound_`` rows. The still prompt lives
+    in the ``prompt: |-`` block; the picture cid is a wikilink on ``picture``.
+    """
+    raw = str(text or "").lstrip("\ufeff")
+    if raw.startswith("---"):
+        raw = raw[3:]
+    fields: dict[str, str] = {}
+    lines = raw.splitlines()
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        if line.strip() == "---":
+            break
+        if not line.strip() or line.lstrip().startswith("#") or ":" not in line:
+            index += 1
+            continue
+        key, _, rest = line.partition(":")
+        key = key.strip()
+        rest = rest.strip()
+        if not key:
+            index += 1
+            continue
+        if rest in ("|-", "|", ">"):
+            block: list[str] = []
+            index += 1
+            while index < len(lines):
+                nxt = lines[index]
+                if nxt.startswith("  "):
+                    block.append(nxt[2:])
+                    index += 1
+                    continue
+                if nxt.strip() == "" and block:
+                    block.append("")
+                    index += 1
+                    continue
+                break
+            fields[key] = "\n".join(block).strip("\n")
+            continue
+        fields[key] = _unwrap_wikilink(rest)
+        index += 1
+    cid = _unwrap_wikilink(fields.get("id") or fields.get("cid") or "")
+    if not cid:
+        return None
+    return {
+        "cid": cid,
+        "type": str(fields.get("type") or cid.split("_", 1)[0] or "").strip(),
+        "wave": str(fields.get("wave") or "").strip().strip('"'),
+        "fields": {
+            "prompt": str(fields.get("prompt") or "").strip(),
+            "picture": _unwrap_wikilink(fields.get("picture") or ""),
+            "of": _unwrap_wikilink(fields.get("of") or ""),
+            "kind": str(fields.get("kind") or fields.get("type") or "").strip(),
+        },
+    }
+
+
+def map_leaf_nodes(sandbox_dir: Path | str) -> list[dict[str, Any]]:
+    """Wave-8 media leaves that survive as ``map/*.md`` after the JSON export."""
+    root = Path(sandbox_dir)
+    nodes: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for kind in _MAP_LEAF_KINDS:
+        folder = root / "map" / kind
+        if not folder.is_dir():
+            continue
+        for path in sorted(folder.glob("*.md")):
+            try:
+                parsed = _parse_map_leaf_markdown(path.read_text(encoding="utf-8"))
+            except OSError:
+                continue
+            node = parsed
+            if node is None:
+                stem = path.stem.strip()
+                if not stem.startswith(("image_", "video_", "sound_")):
+                    continue
+                picture = stem.split("_", 1)[1] if "_" in stem else ""
+                node = {
+                    "cid": stem,
+                    "type": kind,
+                    "wave": "8",
+                    "fields": {
+                        "prompt": "",
+                        "picture": picture,
+                        "of": "",
+                        "kind": kind,
+                    },
+                }
+            cid = str(node.get("cid") or "").strip()
+            if not cid or cid in seen:
+                continue
+            seen.add(cid)
+            nodes.append(node)
+    return nodes
+
+
+def _with_map_leaves(
+    payload: dict[str, Any] | None, sandbox_dir: Path | str
+) -> dict[str, Any] | None:
+    """Append map-document leaves the JSON / store export dropped."""
+    extra = map_leaf_nodes(sandbox_dir)
+    if not extra or not isinstance(payload, dict):
+        return payload
+    existing = _node_cids(payload)
+    new = [
+        node
+        for node in extra
+        if str(node.get("cid") or "").strip()
+        and str(node.get("cid") or "").strip() not in existing
+    ]
+    if not new:
+        return payload
+    merged = dict(payload)
+    merged["nodes"] = list(payload.get("nodes") or []) + new
+    return merged
+
+
 def _load_packaged_graph_files(sandbox_dir: Path | str) -> dict[str, Any] | None:
     """Pick the richest packaged JSON: media leaves, else most authored nodes."""
     graph_dir = Path(sandbox_dir) / "graph"
@@ -388,6 +518,7 @@ def _load_packaged_graph_files(sandbox_dir: Path | str) -> dict[str, Any] | None
     candidates.extend(sorted(graph_dir.glob("project_graph.*.json")))
     fallback: dict[str, Any] | None = None
     fallback_score = -1
+    selected: dict[str, Any] | None = None
     for path in candidates:
         if not path.is_file():
             continue
@@ -402,12 +533,13 @@ def _load_packaged_graph_files(sandbox_dir: Path | str) -> dict[str, Any] | None
             for node in payload["nodes"]
             if isinstance(node, dict)
         ):
-            return payload
+            selected = payload
+            break
         score = sum(authored_prefix_counts(_node_cids(payload)).values())
         if fallback is None or score > fallback_score:
             fallback = payload
             fallback_score = score
-    return fallback
+    return _with_map_leaves(selected or fallback, sandbox_dir)
 
 
 def load_project_graph(sandbox_dir: Path | str) -> dict[str, Any] | None:
@@ -425,6 +557,10 @@ def load_project_graph(sandbox_dir: Path | str) -> dict[str, Any] | None:
     the most stage-3/4 authored nodes. When ``store.db`` is still ahead of
     every JSON sibling, project the checkpoint over the lagging export so
     gates cannot fail a wave that already landed.
+
+    Wave-8 ``map/image/*.md`` (and video/sound siblings) are merged last.
+    Live 2026-08-14: Orchids had 61 packaged stills on disk and zero ``image_``
+    rows in either JSON sibling, so stage 4 re-ran and the render never fired.
     """
     sandbox = Path(sandbox_dir)
     cache = _GRAPH_READ_SCOPE_CACHE.get()
@@ -434,6 +570,7 @@ def load_project_graph(sandbox_dir: Path | str) -> dict[str, Any] | None:
 
     refreshed = refresh_project_graph_if_store_ahead(sandbox)
     graph = refreshed if refreshed is not None else _load_packaged_graph_files(sandbox)
+    graph = _with_map_leaves(graph, sandbox)
     if cache is not None:
         cache[cache_key] = graph
     return graph

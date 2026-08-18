@@ -745,6 +745,46 @@ def test_current_authoring_revision_uses_vendor_revision_contract(
     ]
 
 
+def test_stage4_complete_treats_map_image_documents_as_image_leaves(
+    tmp_path: Path,
+) -> None:
+    """Wave-8 stills can live in map/image even when the JSON export dropped them.
+
+    Live Orchids 2026-08-14: 61 frame_ rows, 61 map/image/*.md files, zero
+    image_ rows in project_graph.json. The old cid-only bar re-ran waves 6-8
+    and the render never reached Replicate.
+    """
+    from pipeline.storyatom.adapter import stage4_complete
+
+    project = _make_project(tmp_path)
+    sandbox = _stage4_ready_sandbox(project)
+    _write_graph_nodes(sandbox, ["beat_0001", "frame_0001", "frame_0002"])
+    image_dir = sandbox / "map" / "image"
+    image_dir.mkdir(parents=True)
+    (image_dir / "image_frame_0001.md").write_text(
+        "---\n"
+        "id: image_frame_0001\n"
+        "type: image\n"
+        "picture: [[frame_0001]]\n"
+        "prompt: |-\n"
+        "  composition\n"
+        "  A lantern on the stair.\n",
+        encoding="utf-8",
+    )
+    assert stage4_complete(sandbox, "film") is False
+    (image_dir / "image_frame_0002.md").write_text(
+        "---\n"
+        "id: image_frame_0002\n"
+        "type: image\n"
+        "picture: [[frame_0002]]\n"
+        "prompt: |-\n"
+        "  composition\n"
+        "  The same stair from the landing.\n",
+        encoding="utf-8",
+    )
+    assert stage4_complete(sandbox, "film") is True
+
+
 def test_run_stage4_skips_waves_when_the_pictures_are_already_authored(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
