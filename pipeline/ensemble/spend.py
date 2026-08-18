@@ -847,8 +847,29 @@ def _story_atom_verdict(
     from pipeline.storyatom.packages.hashes import digest_text
     from pipeline.storyatom.packages.spend import package_spend_census
 
-    graph_items = tuple(expected_items(sa, stage, only=only))
-    authoring_hash = sa.authoring_hash(stage)
+    try:
+        graph_items = tuple(expected_items(sa, stage, only=only))
+        authoring_hash = sa.authoring_hash(stage)
+    except PackageReadError:
+        # A stale web-pod handoff must not block pricing a live Store.
+        graph_items = tuple(
+            str(row.get("cid") or row.get("id") or "").strip()
+            for row in (
+                [*sa.cast(), *sa.props(), *sa.locations()]
+                if stage == "references"
+                else []
+            )
+            if str(row.get("cid") or row.get("id") or "").strip()
+        )
+        authoring_hash = ""
+        if stage == "references" and graph_items:
+            return StageSpendVerdict(
+                PRICE,
+                items=graph_items,
+                authoring_hash=authoring_hash,
+                source="storyatom.graph",
+            )
+        raise
     package_kinds = _PACKAGE_KINDS.get(stage, set())
 
     if stage == "references":
@@ -862,9 +883,9 @@ def _story_atom_verdict(
         if packages_available(project_dir):
             try:
                 authority = resolve_package_authority(project_dir)
-            except PackageReadError as exc:
-                raise SpendAuthorizationError(f"{exc.code}: {exc}") from exc
-            if authority.registry is not None:
+            except PackageReadError:
+                authority = None
+            if authority is not None and authority.registry is not None:
                 authoring_revision = authority.registry.authoring_revision
         else:
             # A current Store can legitimately precede its first package
