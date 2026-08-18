@@ -370,13 +370,13 @@ def cast_base_package(cast: dict[str, Any], *, supplied: bool = False) -> Packag
     primary = str(cast.get("primary_age_id") or ""); ready = bool(primary)
     if not primary:
         out.gaps.append(Gap(
-            "cast_without_primary_age", cid,
+            "primary_age_binding_missing", cid,
             "no agent-authored primary_age_id establishes the root visual identity",
         ))
     elif primary not in ages:
         ready = False
         out.gaps.append(Gap(
-            "cast_primary_age_undeclared", cid,
+            "primary_age_binding_missing", cid,
             f"primary_age_id {primary} is not present in the authored ages[]",
         ))
     description = cast.get("description")

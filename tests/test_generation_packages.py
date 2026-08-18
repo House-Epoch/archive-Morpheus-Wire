@@ -122,7 +122,7 @@ class PrimitiveTests(unittest.TestCase):
         })
         self.assertFalse(found.packages[0]["provider_ready"])
         self.assertEqual(found.packages[0]["primary_age_id"], "")
-        self.assertIn("cast_without_primary_age", {gap.kind for gap in found.gaps})
+        self.assertIn("primary_age_binding_missing", {gap.kind for gap in found.gaps})
 
     def test_cast_variant_carries_exact_authored_fields_without_instruction_prose(self) -> None:
         delta = {"build": "stooped", "hair": "silver at the temples"}
