@@ -2060,11 +2060,12 @@ _ABSORBABLE_SPEND_BLOCKS = {
     "insufficient_credits",
     "team_quota_exceeded",
     "economy_preflight_blocked",
+    "authoring_spend_binding_unavailable",
 }
 
 
 def _spend_block_reason(exc: HTTPException) -> str | None:
-    """The structured spend-block error behind a 402, or None.
+    """Structured spend/authority block behind a catch-up 402/409, or None.
 
     Status code alone is NOT enough: `_spawn_pipeline_phase_job` raises 402 for
     BOTH the wallet refusal and `team_quota_exceeded`. Treating every 402 as
@@ -2075,12 +2076,23 @@ def _spend_block_reason(exc: HTTPException) -> str | None:
     Catch-up is a background continuation invoked from ordinary reads
     (/workers, /workspace, entity PATCH), so an unaffordable auto-chain used to
     answer those requests with 402 and break the very panel the user needed to
-    see why nothing was progressing. Absorbing is right; absorbing blindly is
-    not.
+    see why nothing was progressing. A 409 from Story Atom pricing has the
+    same shape: it must not blank the workspace. Absorbing is right;
+    absorbing blindly is not.
 
     Anything else -- a queue outage, a bug, an unrecognised 402 -- returns None
     and keeps propagating.
     """
+    if exc.status_code == 409:
+        detail = exc.detail
+        text = (
+            str(detail.get("error") or detail.get("message") or "")
+            if isinstance(detail, dict)
+            else str(detail or "")
+        ).strip()
+        if "Cannot price the complete" in text or text in _ABSORBABLE_SPEND_BLOCKS:
+            return "storyatom_plan_unpriceable"
+        return None
     if exc.status_code != 402:
         return None
     detail = exc.detail if isinstance(exc.detail, dict) else {}

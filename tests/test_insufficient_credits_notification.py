@@ -128,6 +128,24 @@ def test_catchup_absorbs_only_recognised_spend_blocks() -> None:
     # And non-payment failures always propagate.
     assert server._spend_block_reason(HTTPException(status_code=503, detail="queue down")) is None
     assert server._spend_block_reason(HTTPException(status_code=500, detail="bug")) is None
+    assert (
+        server._spend_block_reason(
+            HTTPException(
+                status_code=409,
+                detail="Cannot price the complete frame_generation plan from Story Atom",
+            )
+        )
+        == "storyatom_plan_unpriceable"
+    )
+    assert (
+        server._spend_block_reason(
+            HTTPException(
+                status_code=409,
+                detail={"error": "authoring_spend_binding_unavailable"},
+            )
+        )
+        == "storyatom_plan_unpriceable"
+    )
 
 
 def test_a_hold_failure_is_not_reported_as_a_credit_shortfall(

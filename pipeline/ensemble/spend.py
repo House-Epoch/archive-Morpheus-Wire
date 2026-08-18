@@ -862,22 +862,26 @@ def _story_atom_verdict(
         authoring_hash = sa.authoring_hash(stage)
     except PackageReadError:
         # A stale web-pod handoff must not block pricing a live Store.
-        graph_items = tuple(
-            str(row.get("cid") or row.get("id") or "").strip()
-            for row in (
-                [*sa.cast(), *sa.props(), *sa.locations()]
-                if stage == "references"
-                else []
-            )
-            if str(row.get("cid") or row.get("id") or "").strip()
-        )
+        # Frames, clips and pages have the same contract as references:
+        # enumerate the authored graph units and charge those.
+        graph_items = tuple(expected_items(sa, stage, only=only, use_packages=False))
         authoring_hash = ""
-        if stage == "references" and graph_items:
+        try:
+            authoring_hash = sa.authoring_hash(stage)
+        except Exception:
+            authoring_hash = ""
+        if graph_items:
             return StageSpendVerdict(
                 PRICE,
                 items=graph_items,
                 authoring_hash=authoring_hash,
                 source="storyatom.graph",
+            )
+        if stage in {"references", "frames", "clips", "pages"}:
+            return StageSpendVerdict(
+                SKIP,
+                source="storyatom.graph",
+                reason=f"no {stage} units authored",
             )
         raise
     package_kinds = _PACKAGE_KINDS.get(stage, set())
