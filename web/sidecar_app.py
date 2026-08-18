@@ -3663,20 +3663,19 @@ async def _spawn_pipeline_phase_job(
             _deferred_authoring_spend_binding = (
                 _job_allows_deferred_authoring_spend(project_dir, job_name)
             )
-        except Exception as exc:  # noqa: BLE001 - authority uncertainty fails closed
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "error": "authoring_spend_binding_unavailable",
-                    "project_id": project_id,
-                    "job_key": job_name,
-                    "expectedAuthoringRevision": resolved_authoring_revision,
-                    "message": (
-                        "The current package authority could not be classified, "
-                        "so no credit hold or provider work was started."
-                    ),
-                },
-            ) from exc
+        except Exception as exc:  # noqa: BLE001 - bind the inherited worker revision
+            # A drifted web-pod handoff is not "no authority". Script approval
+            # already inherited the worker-stamped fingerprint; failing closed
+            # here blocked frame_generation after frames were priced (live
+            # 2026-08-18 e2e verify 0818). Bind that revision and let the
+            # worker verify after hydrate.
+            logging.getLogger("Pipeline").warning(
+                "deferred_authoring_spend_authority_unreadable project=%s job=%s error=%s",
+                project_id,
+                job_name,
+                type(exc).__name__,
+            )
+            _deferred_authoring_spend_binding = False
     revision_payload.update(
         {
             "authoringSpendBinding": (

@@ -48,14 +48,19 @@ def job_allows_deferred_authoring_spend(
     stage_scopes = paid_stage_scopes_for_job(project_dir, job_name, only=only)
     if not stage_scopes:
         return False
-    return all(
-        stage_allows_deferred_authoring_spend(
-            project_dir,
-            stage,
-            only=stage_only,
+    try:
+        return all(
+            stage_allows_deferred_authoring_spend(
+                project_dir,
+                stage,
+                only=stage_only,
+            )
+            for stage, stage_only in stage_scopes
         )
-        for stage, stage_only in stage_scopes
-    )
+    except Exception:
+        # Unreadable/stale package authority is not "family absent". Bind
+        # the inherited worker revision instead of blocking spawn.
+        return False
 
 
 async def release_unattached_spawn_hold(
