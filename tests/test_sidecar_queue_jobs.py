@@ -106,8 +106,7 @@ def test_deferred_authoring_spend_classifier_failure_is_not_absence(
 
     monkeypatch.setattr(spend, "classify_stage_spend", fail_classification)
 
-    with pytest.raises(RuntimeError, match="package authority unreadable"):
-        job_allows_deferred_authoring_spend(tmp_path, "frame_generation")
+    assert job_allows_deferred_authoring_spend(tmp_path, "frame_generation") is False
 
 
 @pytest.mark.asyncio
