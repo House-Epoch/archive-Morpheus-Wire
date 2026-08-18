@@ -135,7 +135,8 @@ export const PIPELINE_WORKER_NAMES = {
 
 /** Short labels for the typed execution axis; never inferred from prose. */
 export function executionStateLabel(execution?: ExecutionState | null): string | null {
-  switch (execution?.state) {
+  if (!execution) return null;
+  switch (execution.state) {
     case 'awaiting_user_gate': return 'Ready for review';
     case 'replanning': return 'Refreshing changes';
     case 'blocked':
@@ -145,11 +146,20 @@ export function executionStateLabel(execution?: ExecutionState | null): string |
       return 'Waiting';
     case 'queued': return 'Waiting in queue';
     case 'generating': return 'In progress';
-    case 'failed': return 'Needs attention';
+    case 'failed':
+      if (execution.statusClass === 'failed_nonblocking') return 'Earlier attempt failed';
+      if (execution.statusClass === 'credit_stop') return 'Out of credits';
+      if (execution.statusClass === 'cancelled') return 'Stopped';
+      if (execution.statusClass === 'degraded') return 'Continuing with a warning';
+      return 'Needs attention';
     case 'paused': return 'Paused';
     case 'complete': return 'Complete';
     case 'idle': return 'Ready to generate';
-    default: return null;
+    default:
+      if (execution.statusClass === 'credit_stop') return 'Out of credits';
+      if (execution.statusClass === 'cancelled') return 'Stopped';
+      if (execution.statusClass === 'failed_nonblocking') return 'Earlier attempt failed';
+      return null;
   }
 }
 

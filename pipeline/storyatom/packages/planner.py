@@ -13,7 +13,11 @@ from typing import Any, Iterable
 from pipeline.storyatom.packages.hashes import package_hash
 from pipeline.storyatom.packages.registry import PackageRecord, PackageRegistry
 from pipeline.storyatom.packages.resolver import ResolvedBindings, resolve_bindings
-from pipeline.storyatom.production_state import get_artifact, load_production_state
+from pipeline.storyatom.production_state import (
+    durable_artifact_exists,
+    get_artifact,
+    load_production_state,
+)
 
 WAITING_FOR_STORY_ATOM = "waiting_for_story_atom"
 WAITING_FOR_REFERENCE = "waiting_for_reference"
@@ -308,15 +312,11 @@ def _readiness(
     artifact = str(
         existing.get("image_artifact_id") or existing.get("video_artifact_id") or ""
     )
-    revisioned = bool(registry.authoring_revision)
+    revisioned = bool(registry.manifest.authoring_revision)
     if revisioned and not registry.is_current:
         return WAITING_FOR_STORY_ATOM, "package_authoring_revision_not_verified"
-    durable = bool(artifact) and (
-        (root / artifact).is_file()
-        or bool(
-            str(existing.get("storage_bucket") or "").strip()
-            and str(existing.get("storage_object_path") or "").strip()
-        )
+    durable = bool(artifact) and durable_artifact_exists(
+        root, existing, rel=artifact
     )
     # Explicit legacy packages retain their historical pointer-based adoption
     # rule. Current revisioned packages never inherit it.

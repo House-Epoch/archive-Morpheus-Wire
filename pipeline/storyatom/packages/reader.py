@@ -64,6 +64,68 @@ class PackageAmbiguousError(PackageReadError):
     code = "package_ambiguous"
 
 
+_PACKAGE_PRICING_RECOVERY = {
+    "package_revision_missing": (
+        "Story Atom wrote packages without a stable authored revision. "
+        "Re-run Story Atom packaging so the handoff includes authoring_revision, then retry."
+    ),
+    "package_missing": (
+        "This project has no generation-package handoff. Re-run Story Atom packaging."
+    ),
+    "package_stale": (
+        "The job revision does not match the current package handoff. "
+        "Refresh the project from Story Atom and retry."
+    ),
+    "package_corrupt": (
+        "The generation-package handoff is unreadable. Re-run Story Atom packaging."
+    ),
+    "package_ambiguous": (
+        "Story Atom wrote more than one equally current package file. "
+        "Re-package to a single handoff and retry."
+    ),
+    "package_schema_unsupported": (
+        "The package handoff uses an unsupported schema. Re-run Story Atom packaging."
+    ),
+    "package_current_revision_unavailable": (
+        "This paid step needs the exact package revision on the job. "
+        "Retry from Studio so the worker receives the current fingerprint."
+    ),
+}
+
+
+def pricing_failure_detail(stage: str, exc: BaseException) -> dict[str, str]:
+    """Operator-facing payload for a gate/spawn pricing failure.
+
+    The previous wrap kept only the exception class name
+    (``PackageLegacyRevisionError``), which hid the handoff diagnosis.
+    """
+    stage_name = str(stage or "this step").strip() or "this step"
+    code = str(getattr(exc, "code", "") or "").strip()
+    failure_class = type(exc).__name__
+    technical = str(exc).strip()
+    recovery = _PACKAGE_PRICING_RECOVERY.get(code)
+    if not recovery:
+        if failure_class.startswith("Package") or code.startswith("package_"):
+            recovery = "Re-run Story Atom packaging and retry this step."
+        else:
+            recovery = "Retry this step. If it persists, re-run Story Atom packaging."
+    display = (
+        f"{stage_name} cannot be priced: {technical}. {recovery}"
+        if technical
+        else f"{stage_name} cannot be priced ({failure_class}). {recovery}"
+    )
+    return {
+        "error": code or failure_class,
+        "code": code or "spend_unpriceable",
+        "message": display,
+        "displayMessage": display,
+        "detail": technical or failure_class,
+        "recovery": recovery,
+        "failureClass": failure_class,
+        "stage": stage_name,
+    }
+
+
 @dataclass(frozen=True)
 class PackageManifest:
     path: Path
@@ -298,6 +360,21 @@ def load_project_manifest(
     current = str(current_authoring_revision or "").strip()
     if current:
         matching = [m for m in candidates if m.authoring_revision == current]
+        if not matching:
+            from pipeline.storyatom.packages.hashes import derived_handoff_revision
+
+            matching = [
+                manifest
+                for manifest in candidates
+                if not manifest.authoring_revision
+                and derived_handoff_revision(
+                    format=manifest.format,
+                    scope=manifest.scope,
+                    packages=manifest.packages,
+                    gaps=manifest.gaps,
+                )
+                == current
+            ]
         if not matching:
             available = ", ".join(
                 sorted({m.authoring_revision or "<unversioned>" for m in candidates})

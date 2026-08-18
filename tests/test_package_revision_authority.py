@@ -78,7 +78,7 @@ def _v2_clip() -> dict:
     return {
         "schema": "storyatom.video_generation.v2",
         "package_kind": "clip",
-        "package_id": "pkg_clip_0001",
+        "package_id": "clip_0001",
         "clip_id": "clip_0001",
         "sequence": 1,
         "frames_consumed": ["frame_0001"],
@@ -158,32 +158,205 @@ def test_current_revision_outranks_an_old_exact_scope_file(tmp_path: Path) -> No
     assert selected.packages[0]["frame_id"] == "frame_current"
 
 
-def test_store_backed_project_rejects_unversioned_handoff(tmp_path: Path) -> None:
+def test_store_backed_unversioned_handoff_gets_a_derived_revision(tmp_path: Path) -> None:
     project, graph = _project(tmp_path)
     _write(graph, _manifest(_frame()))
     (graph.parent / "store.db").write_bytes(b"story-atom-store")
 
-    with pytest.raises(PackageLegacyRevisionError, match="authoring_revision"):
-        resolve_package_authority(project)
+    authority = resolve_package_authority(project)
+    assert authority.registry is not None
+    assert authority.authoring_revision.startswith("sha256:")
+    assert authority.file_authoring_revision == ""
+    assert authority.package_native is True
+    assert authority.registry.execution_lane == "legacy_package"
 
 
-def test_unversioned_video_v2_never_enters_a_legacy_lane(tmp_path: Path) -> None:
+def test_unversioned_handoff_consume_uses_derived_fingerprint(tmp_path: Path) -> None:
+    from pipeline.storyatom.consumption import (
+        REVISION_SOURCE_PACKAGE_FINGERPRINT,
+        consume_handoff,
+    )
+    from pipeline.storyatom.adapter import current_authoring_revision
+
+    project, graph = _project(tmp_path)
+    _write(graph, _manifest(_frame()))
+
+    consumed = consume_handoff(project)
+    authority = resolve_package_authority(project)
+
+    assert consumed.available is True
+    assert consumed.revision_source == REVISION_SOURCE_PACKAGE_FINGERPRINT
+    assert consumed.authoring_revision == authority.authoring_revision
+    assert consumed.authoring_revision.startswith("sha256:")
+    assert consumed.clip_set_known is False
+    assert current_authoring_revision(project) == consumed.authoring_revision
+    assert current_authoring_revision(project) == authority.authoring_revision
+
+
+def test_execute_accepts_derived_expected_revision_on_unversioned_handoff(
+    tmp_path: Path,
+) -> None:
+    project, graph = _project(tmp_path)
+    _write(graph, _manifest(_frame("frame_0001")))
+    revision = resolve_package_authority(project).authoring_revision
+    called = False
+
+    async def generate(_name: str, _payload: object) -> object:
+        nonlocal called
+        called = True
+        source = project / "provider.png"
+        source.write_bytes(b"frame")
+        return SimpleNamespace(image_path=source)
+
+    import asyncio
+
+    report = asyncio.run(
+        execute_packages(
+            project,
+            generate=generate,
+            kinds=["frame"],
+            scope="short-film",
+            expected_authoring_revision=revision,
+        )
+    )
+
+    assert called is True
+    assert report.failed == []
+    assert report.rendered
+
+
+def test_execute_generates_cast_variant_after_parent_in_same_run(
+    tmp_path: Path,
+) -> None:
+    project, graph = _project(tmp_path)
+    base = {
+        "package_kind": "cast_base",
+        "package_id": "pkg_cast_mei",
+        "cast_id": "cast_mei",
+        "source_mode": "generated",
+        "provider_ready": True,
+        "construction": {"genotype": "human", "color": "ink"},
+    }
+    variant = {
+        "package_kind": "cast_variant",
+        "package_id": "pkg_cast_mei_adult",
+        "cast_id": "cast_mei",
+        "parent_package_id": "pkg_cast_mei",
+        "variant_kind": "age",
+        "target_age_id": "age_mei_adult",
+        "provider_ready": True,
+        "delta": {"face": "adult"},
+    }
+    _write(graph, _manifest(base, variant))
+    revision = resolve_package_authority(project).authoring_revision
+    seen: list[str] = []
+
+    async def generate(_name: str, payload: object) -> object:
+        seen.append(str(getattr(payload, "cast_id", "")))
+        path = project / f"{getattr(payload, 'cast_id', 'out')}.png"
+        path.write_bytes(b"img")
+        return SimpleNamespace(image_path=path)
+
+    import asyncio
+
+    report = asyncio.run(
+        execute_packages(
+            project,
+            generate=generate,
+            kinds=["cast_base", "cast_variant"],
+            expected_authoring_revision=revision,
+            include_graph_references=False,
+        )
+    )
+
+    assert seen == ["cast_mei", "age_mei_adult"] or seen[0] == "cast_mei"
+    assert "pkg_cast_mei" in report.completed
+    assert "pkg_cast_mei_adult" in report.completed
+    assert report.failed == []
+
+
+def test_unversioned_cast_handoff_does_not_block_graph_frame_render(
+    tmp_path: Path,
+) -> None:
+    from pipeline.media import workflow as media_workflow
+
+    project, graph = _project(tmp_path)
+    _write(
+        graph,
+        _manifest(
+            {
+                "package_kind": "cast_base",
+                "package_id": "pkg_cast_mei",
+                "cast_id": "cast_mei",
+                "source_mode": "generated",
+                "provider_ready": True,
+                "construction": {"genotype": "human"},
+            }
+        ),
+    )
+    revision = resolve_package_authority(project).authoring_revision
+
+    import asyncio
+
+    try:
+        report = asyncio.run(
+            media_workflow.run_image_generation(
+                project,
+                handler=object(),
+                require_spend=False,
+                expected_authoring_revision=revision,
+            )
+        )
+    except media_workflow.MediaWorkflowError as exc:
+        assert "no frame packages" not in str(exc)
+        return
+
+    failed = " ".join(str(item) for item in report.failed)
+    assert "no frame packages" not in failed
+
+
+def test_pricing_failure_detail_keeps_legacy_revision_diagnosis() -> None:
+    from pipeline.storyatom.packages import (
+        PackageLegacyRevisionError,
+        pricing_failure_detail,
+    )
+
+    payload = pricing_failure_detail(
+        "references",
+        PackageLegacyRevisionError(
+            "package handoff has no authoring_revision; re-run Story Atom packaging"
+        ),
+    )
+
+    assert payload["code"] == "package_revision_missing"
+    assert payload["failureClass"] == "PackageLegacyRevisionError"
+    assert "no authoring_revision" in payload["displayMessage"]
+    assert "Re-run Story Atom packaging" in payload["recovery"]
+
+
+def test_unversioned_video_v2_stays_on_the_v2_lane_with_derived_revision(
+    tmp_path: Path,
+) -> None:
     project, graph = _project(tmp_path)
     _write(graph, _manifest(_v2_clip()))
 
-    with pytest.raises(PackageLegacyRevisionError, match="Video v2"):
-        resolve_package_authority(project)
+    authority = resolve_package_authority(project)
+    assert authority.registry is not None
+    assert authority.registry.execution_lane == "video_v2_package"
+    assert authority.authoring_revision.startswith("sha256:")
 
     called = False
 
     async def generate(_name: str, _payload: object) -> object:
         nonlocal called
         called = True
-        raise AssertionError("unversioned Video v2 must stop before provider work")
+        raise AssertionError("unversioned Video v2 must not run without a job revision")
 
     import asyncio
 
-    with pytest.raises(PackageLegacyRevisionError, match="Video v2"):
+    from pipeline.storyatom.packages.reader import PackageCurrentRevisionError
+
+    with pytest.raises(PackageCurrentRevisionError, match="expected_authoring_revision"):
         asyncio.run(
             execute_packages(
                 project,
@@ -373,6 +546,7 @@ def test_force_does_not_bypass_a_required_gate(tmp_path: Path) -> None:
 
     import asyncio
 
+    revision = resolve_package_authority(project).authoring_revision
     report = asyncio.run(
         execute_packages(
             project,
@@ -381,6 +555,8 @@ def test_force_does_not_bypass_a_required_gate(tmp_path: Path) -> None:
             scope="short-film",
             force=True,
             gate_required=True,
+            expected_authoring_revision=revision,
+            current_authoring_revision=revision,
         )
     )
 
@@ -445,12 +621,15 @@ def test_package_comic_page_uses_canonical_comic_pages_path(tmp_path: Path) -> N
 
     import asyncio
 
+    revision = resolve_package_authority(project).authoring_revision
     report = asyncio.run(
         execute_packages(
             project,
             generate=generate,
             kinds=["comic_page"],
             scope="short-film",
+            expected_authoring_revision=revision,
+            current_authoring_revision=revision,
         )
     )
 

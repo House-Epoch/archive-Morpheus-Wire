@@ -4,6 +4,11 @@ This document is the implementation northstar for fixing the remaining Story Ato
 
 ## Implementation status
 
+The remaining dual-authority hole — web pods calling `storyatom revision` and
+rewriting jobs — is closed by `pipeline.storyatom.consumption` and
+`pipeline.storyatom.progression`. The packaged fingerprint is authored truth.
+Queue rows are attempts. Durable completion facts outrank leftover errors.
+
 PR #467 implements the contract together with upstream Story Atom PR #60:
 
 - Story Atom packaging owns a deterministic scoped `sha256:` fingerprint of the canonical generation handoff; the wire field remains `authoring_revision`, but the digest identifies packaged agent-authored truth and does not deterministically author, infer, or complete story content.

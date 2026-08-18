@@ -962,7 +962,7 @@ async def execute_packages(
 ) -> ExecutionReport:
     root = Path(project_dir)
     expected = str(expected_authoring_revision or "").strip()
-    current = str(current_authoring_revision or "").strip()
+    current = str(current_authoring_revision or "").strip() or expected
     if expected or current:
         registry = PackageRegistry.load(
             root,
@@ -975,7 +975,7 @@ async def execute_packages(
         expected = expected or registry.authoring_revision
     else:
         registry = PackageRegistry.load(root, scope=scope)
-        if registry.execution_lane == LANE_VIDEO_V2_PACKAGE:
+        if registry.execution_lane == LANE_VIDEO_V2_PACKAGE and not registry.authoring_revision:
             raise PackageLegacyRevisionError(
                 "Video v2 package execution requires an authoring_revision; "
                 "re-run Story Atom packaging"
@@ -1058,6 +1058,61 @@ async def execute_packages(
             )
             report.failed.append(item.identity)
             save_production_state(root, state)
+
+    executed = set(report.completed) | set(report.skipped) | set(report.failed)
+    while True:
+        follow = [
+            item
+            for item in plan_packages(
+                root,
+                registry,
+                kinds=kinds,
+                only=only,
+                state=state,
+                gate_required=gate_required,
+                force=force,
+            )
+            if item.identity not in executed
+            and (
+                item.readiness == READY_FOR_GENERATION
+                or (not gate_required and item.readiness == STALE)
+                or (force and not gate_required and item.readiness == COMPLETE)
+            )
+        ]
+        if not follow:
+            break
+        item = follow[0]
+        executed.add(item.identity)
+        if item.identity in report.blocked_ids:
+            index = report.blocked_ids.index(item.identity)
+            report.blocked_ids.pop(index)
+            if index < len(report.blocked):
+                report.blocked.pop(index)
+        try:
+            artifact = await execute_planned_item(
+                root,
+                item,
+                generate=generate,
+                state=state,
+                style=style,
+                style_prefix=prefix,
+            )
+            report.rendered.append(artifact)
+            report.completed.append(item.identity)
+            save_production_state(root, state)
+        except Exception as exc:
+            if bool(getattr(exc, "fatal_execution_fence", False)):
+                raise
+            LOGGER.exception("package_execution_failed id=%s", item.identity)
+            _stamp(
+                state,
+                item,
+                status="failed",
+                extra={"error": f"{type(exc).__name__}: {exc}"},
+            )
+            report.failed.append(item.identity)
+            save_production_state(root, state)
+
     save_production_state(root, state)
 
     requested = set(kinds or [])
@@ -1066,7 +1121,11 @@ async def execute_packages(
     # are closed, package-native semantics; current non-cast graph references
     # run through reference_workflow's exact-field adapter instead of hitching
     # a raw graph pass onto cast execution.
-    if reference_operation and include_graph_references and not registry.authoring_revision:
+    if (
+        reference_operation
+        and include_graph_references
+        and not registry.manifest.authoring_revision
+    ):
         if gate_required:
             report.blocked.append(
                 "graph_reference_operations: awaiting_user_gate "

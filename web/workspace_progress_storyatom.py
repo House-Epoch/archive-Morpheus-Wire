@@ -87,6 +87,38 @@ def derive_storyatom_status(
     facts = sa.gate_facts()
     recovery = reconcile_storyatom_production(root, graph=sa)
     config = read_onboarding_config(root)
+    try:
+        primary_authors_pages = storyatom_authors_pages(root, config)
+    except Exception as exc:  # noqa: BLE001 - damaged scope config is unavailable
+        LOGGER.warning(
+            "Could not derive Story Atom primary scope for %s: %s",
+            root,
+            exc,
+        )
+        return None
+    try:
+        from pipeline.storyatom.consumption import consume_handoff
+        from pipeline.storyatom.progression import evaluate
+
+        scopes = set(project_scopes_from_config(config))
+        renders_comic = "comic" in scopes
+        renders_video = bool(scopes & {"film", "short_story", "trailer"})
+        consumed = consume_handoff(root)
+        snapshot = evaluate(
+            authoring_revision=consumed.authoring_revision,
+            revision_source=consumed.revision_source,
+            package_native=consumed.package_native,
+            approvals=approvals or {},
+            facts=facts,
+            recovery=recovery,
+            renders_comic=renders_comic,
+            renders_video=renders_video,
+            primary_authors_pages=primary_authors_pages,
+            consumed=consumed,
+        )
+        return snapshot.workspace_status, snapshot.progress
+    except Exception:
+        LOGGER.warning("derive_storyatom_status_progression_failed dir=%s", root, exc_info=True)
     scopes = set(project_scopes_from_config(config))
     renders_comic = "comic" in scopes
     renders_video = bool(scopes & {"film", "short_story", "trailer"})

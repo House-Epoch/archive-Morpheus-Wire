@@ -54,6 +54,19 @@ export type ExecutionTransportState =
   | 'complete'
   | 'paused';
 
+export type ExecutionStatusClass =
+  | 'complete'
+  | 'failed_blocking'
+  | 'failed_nonblocking'
+  | 'incomplete'
+  | 'waiting'
+  | 'degraded'
+  | 'cancelled'
+  | 'credit_stop'
+  | 'generating'
+  | 'queued'
+  | 'awaiting_user_gate';
+
 export type PackageReadiness =
   | 'waiting_for_story_atom'
   | 'waiting_for_reference'
@@ -102,6 +115,35 @@ export interface ExecutionState {
   retryTargets?: string[] | null;
   updatedAt?: string | null;
   source?: string | null;
+  statusClass?: ExecutionStatusClass | string | null;
+  blocking?: boolean;
+  diagnostic?: {
+    operation?: string;
+    stage?: string;
+    packageId?: string;
+    cid?: string;
+    authoringRevision?: string;
+    status?: string;
+    blocking?: boolean;
+    retryable?: boolean;
+    expectedInputs?: string[];
+    resolvedInputs?: string[];
+    missingInputs?: string[];
+    provider?: string;
+    providerRequestId?: string;
+    providerStatus?: string;
+    artifactStatus?: string;
+    storageStatus?: string;
+    providerCost?: string;
+    creditsCharged?: string;
+    rootError?: string;
+    failureClass?: string;
+    failureDetail?: string;
+    upstreamOperation?: string;
+    retryTarget?: string;
+    startedAt?: string;
+    completedAt?: string;
+  } | null;
 }
 
 export interface RecoveryLaneState extends ExecutionState {
@@ -1369,6 +1411,22 @@ export interface WorkspaceSnapshot {
   messages: AgentMessage[];
   workflow?: WorkflowState;
   recovery?: WorkspaceRecovery | null;
+  progression?: {
+    authority?: string[];
+    authoringRevision?: string | null;
+    revisionSource?: string | null;
+    packageNative?: boolean;
+    readable?: boolean;
+    machineState?: string | null;
+    nextOperation?: string | null;
+    nextStage?: string | null;
+    workspaceStatus?: string | null;
+    progress?: number;
+    stages?: Array<Record<string, unknown>>;
+    operations?: Array<Record<string, unknown>>;
+    diagnostic?: ExecutionState['diagnostic'];
+    consumed?: Record<string, unknown>;
+  } | null;
   executionState?: ExecutionState | null;
   pipelineBlocked?: PipelineBlockedRecord | null;
   schemaUpdate?: SchemaUpdateRecord | null;

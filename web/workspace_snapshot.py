@@ -102,6 +102,8 @@ def derive_workspace_execution_state(
             and isinstance(worker.get("execution"), dict)
             and str(worker["execution"].get("state") or "")
             not in {"idle", "complete"}
+            and worker["execution"].get("statusClass") != "failed_nonblocking"
+            and worker["execution"].get("blocking") is not False
         )
     ]
     priority = {
@@ -166,6 +168,30 @@ def derive_workspace_execution_state(
         "retryable": False,
         "source": "workspace",
     }
+
+
+def _workspace_progression(
+    project_dir: Path,
+    approvals: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Shared progression projection. Failures stay on the snapshot."""
+    try:
+        from pipeline.storyatom.progression import evaluate_progression
+
+        return evaluate_progression(project_dir, approvals=approvals).as_dict()
+    except Exception:
+        logger.warning("workspace_progression_failed dir=%s", project_dir, exc_info=True)
+        return {
+            "readable": True,
+            "workspaceStatus": None,
+            "diagnostic": {
+                "operation": "evaluate_progression",
+                "failureClass": "workspace_progression_failed",
+                "failureDetail": "Progression could not be fully evaluated.",
+                "blocking": False,
+                "retryable": True,
+            },
+        }
 
 
 def _compact_storyatom_recovery(
@@ -404,6 +430,12 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
                 recovery,
                 pipeline_blocked,
             ),
+            "progression": _workspace_progression(
+                project_dir,
+                (workspace_state or {}).get("approvals")
+                if isinstance(workspace_state, dict)
+                else None,
+            ),
             # AUDIT-2 follow-up: surface stale-schema notification so the
             # Morpheus chat / studio can render an "Update" callout. Empty
             # when the project is fully on-spec; carries counts + summary
@@ -453,6 +485,7 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             "workflow": None,
             "recovery": None,
             "pipelineBlocked": None,
+            "progression": None,
             "executionState": {
                 "state": "blocked",
                 "readiness": None,

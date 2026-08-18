@@ -115,6 +115,34 @@ def test_v2_reference_resolution_uses_only_exact_reference_id() -> None:
     assert "mode_id" not in requirement.keys
 
 
+def test_v2_opening_frame_only_clip_does_not_require_owned_siblings() -> None:
+    package = {
+        "schema": "storyatom.video_generation.v2",
+        "package_kind": "clip",
+        "frames": [
+            {"frame_id": "frame_001", "role": "opening_anchor"},
+            {"frame_id": "frame_002", "role": "intermediate_anchor"},
+            {"frame_id": "frame_003", "role": "terminal_anchor"},
+        ],
+        "references": {
+            "required": [
+                {
+                    "reference_id": "frame_001",
+                    "role": "opening_anchor",
+                    "required": True,
+                }
+            ],
+            "optional": [],
+        },
+    }
+
+    requirements = binding_requirements(package)
+
+    assert [row.required for row in requirements] == [True]
+    assert requirements[0].keys["reference_role"] == "opening_anchor"
+    assert all(row.role != "invalid_v2_reference_plan" for row in requirements)
+
+
 def test_v2_opening_anchor_must_be_first_required_reference() -> None:
     package = {
         "schema": "storyatom.video_generation.v2",

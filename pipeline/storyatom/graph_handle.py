@@ -20,6 +20,7 @@ from typing import Any, ClassVar, Iterable
 from pipeline.media_style import lead_with_media_style_prefix, resolve_media_style_prefix
 from pipeline.storyatom.production_state import (
     artifact_rel,
+    durable_artifact_exists,
     get_artifact,
     load_production_state,
     save_production_state,
@@ -703,20 +704,7 @@ class StoryAtomGraph:
         rel = _text(record.get(field))
         if not rel:
             return False
-        try:
-            if (self.project_dir / rel).is_file():
-                return True
-        except OSError:
-            pass
-        if _text(record.get("storage_bucket")) and _text(record.get("storage_object_path")):
-            return True
-        storage_objects = record.get("storage_objects")
-        indexed = storage_objects.get(rel) if isinstance(storage_objects, dict) else None
-        return bool(
-            isinstance(indexed, dict)
-            and _text(indexed.get("storage_bucket"))
-            and _text(indexed.get("storage_object_path"))
-        )
+        return durable_artifact_exists(self.project_dir, record, rel=rel, field=field)
 
     def image_available(self, picture_id: str) -> bool:
         return self._artifact_available(picture_id, "image_artifact_id")
@@ -1509,15 +1497,41 @@ class StoryAtomGraph:
         else:
             pages_rendered = bool(panels) and all(self.image_available(p.cid) for p in panels)
 
-        clip_units = [picture for picture in frames if picture.video_prompt]
-        rendered_clip_units = [
-            picture
-            for picture in clip_units
-            if self.video_available(picture.cid)
-            and self.unit_is_current(picture, video=True)
-        ]
-        clips_started = bool(rendered_clip_units)
-        clips_complete = bool(clip_units) and len(rendered_clip_units) == len(clip_units)
+        packaged_clip_ids: tuple[str, ...] | None = None
+        try:
+            from pipeline.storyatom.consumption import consume_handoff
+
+            consumed = consume_handoff(self.project_dir)
+            if consumed.clip_set_known:
+                packaged_clip_ids = consumed.clip_ids
+        except Exception:  # noqa: BLE001 - unpackaged projects keep the graph walk
+            packaged_clip_ids = None
+
+        if packaged_clip_ids is not None:
+            clip_units = list(packaged_clip_ids)
+            rendered_clip_units = [
+                clip_id
+                for clip_id in clip_units
+                if self.video_available(clip_id)
+            ]
+            clips_started = bool(rendered_clip_units)
+            clips_complete = bool(clip_units) and len(rendered_clip_units) == len(clip_units)
+            expected_clip_count = len(clip_units)
+            rendered_clip_count = len(rendered_clip_units)
+        else:
+            clip_units = [picture for picture in frames if picture.video_prompt]
+            rendered_clip_units = [
+                picture
+                for picture in clip_units
+                if self.video_available(picture.cid)
+                and self.unit_is_current(picture, video=True)
+            ]
+            clips_started = bool(rendered_clip_units)
+            clips_complete = bool(clip_units) and len(rendered_clip_units) == len(
+                clip_units
+            )
+            expected_clip_count = len(clip_units)
+            rendered_clip_count = len(rendered_clip_units)
 
         from media.paths import age_plate_is_base_alias
 
@@ -1587,8 +1601,8 @@ class StoryAtomGraph:
             "clips_done": clips_complete,
             "clips_started": clips_started,
             "clips_complete": clips_complete,
-            "expected_clip_count": len(clip_units),
-            "rendered_clip_count": len(rendered_clip_units),
+            "expected_clip_count": expected_clip_count,
+            "rendered_clip_count": rendered_clip_count,
             "references_complete": bool(reference_cids)
             and len(rendered_reference_cids) == len(reference_cids),
             "expected_reference_count": len(reference_cids),

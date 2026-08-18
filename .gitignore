@@ -48,6 +48,8 @@ docs/*
 !docs/morpheus_wire_v0.2.1.md
 !docs/VENDORS.md
 !docs/REBUILD_PLAN.md
+!docs/storyatom_consumption_and_progression.md
+!docs/storyatom_morpheus_revision_fence.md
 !docs/archive/
 docs/archive/*
 !docs/archive/*.md

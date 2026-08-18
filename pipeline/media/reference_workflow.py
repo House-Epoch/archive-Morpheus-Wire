@@ -1063,11 +1063,15 @@ def _package_cast_plan(
     its ``cast_base``/``cast_variant`` payloads even when every package is
     blocked. Raw graph cast prompts must never become a fallback permission.
     """
-    from pipeline.storyatom.packages import LANE_LEGACY_GRAPH, resolve_package_authority
+    from pipeline.storyatom.packages import (
+        LANE_LEGACY_GRAPH,
+        resolve_package_authority,
+    )
     from pipeline.storyatom.packages.planner import (
         COMPLETE,
         READY_FOR_GENERATION,
         STALE,
+        WAITING_FOR_PARENT,
         plan_packages,
     )
 
@@ -1091,6 +1095,18 @@ def _package_cast_plan(
             force and item.readiness == COMPLETE
         )
     ]
+    ready_ids = {item.identity for item in executable}
+    added = True
+    while added:
+        added = False
+        for item in planned:
+            if item.identity in ready_ids:
+                continue
+            parent = str(item.package.get("parent_package_id") or "")
+            if item.readiness == WAITING_FOR_PARENT and parent in ready_ids:
+                executable.append(item)
+                ready_ids.add(item.identity)
+                added = True
     return authority, planned, executable
 
 
@@ -1114,7 +1130,7 @@ def _select_reference_tasks(
     )
     strict_agent_authority = bool(
         package_authority is not None
-        and _text(getattr(package_authority, "authoring_revision", ""))
+        and _text(getattr(package_authority, "file_authoring_revision", ""))
     )
     scheduled = _tasks(
         sa,
@@ -1280,7 +1296,7 @@ async def run_reference_generation(
     )
     strict_agent_authority = bool(
         package_authority is not None
-        and _text(getattr(package_authority, "authoring_revision", ""))
+        and _text(getattr(package_authority, "file_authoring_revision", ""))
     )
     report.skipped.extend(skipped)
     report.planned = [
@@ -1294,6 +1310,8 @@ async def run_reference_generation(
                 continue
             if item.readiness == "complete":
                 report.skipped.append(item.identity)
+            elif item.readiness == "waiting_for_parent":
+                report.notes.append(item.why())
             else:
                 report.fail(item.identity, item.why())
     if not pending and not package_executable:

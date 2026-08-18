@@ -1000,10 +1000,19 @@ def _story_atom_verdict(
             # the correct floor rather than an error.
 
     if graph_items:
+        graph_revision = ""
+        if packages_available(project_dir):
+            try:
+                graph_authority = resolve_package_authority(project_dir)
+            except PackageReadError:
+                graph_authority = None
+            if graph_authority is not None and graph_authority.registry is not None:
+                graph_revision = graph_authority.registry.authoring_revision
         return StageSpendVerdict(
             PRICE,
             items=graph_items,
             authoring_hash=authoring_hash,
+            authoring_revision=graph_revision,
             source="storyatom.graph",
         )
     if stage == "pages" and sa.pages():

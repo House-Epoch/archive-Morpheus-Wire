@@ -116,10 +116,17 @@ def next_pipeline_target(
         if phase_blocked(manifest, blocked_phase):
             return None
 
+    from pipeline.storyatom.progression import next_pipeline_job
     from web.workspace_progress_storyatom import derive_storyatom_status
 
     native = derive_storyatom_status(project_dir, approvals)
     if native is not None:
+        try:
+            job = next_pipeline_job(project_dir, approvals)
+            if job is not None:
+                return job
+        except Exception:
+            pass
         return {
             "generating_references": ("reference_build", 4),
             "generating_script": ("script_generation", 5),

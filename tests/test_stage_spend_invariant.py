@@ -304,6 +304,7 @@ def test_frames_price_the_graph_when_wave8_has_not_packaged_them_yet(
     assert stage_spend_required(None, "frames", project_dir=project_dir) is True
     plan = build_spend_plan(None, "frames", project_dir=project_dir)
     assert len(plan.expected_items) == 30
+    assert str(plan.authoring_revision or "").startswith("sha256:")
 
 
 def test_finished_packages_price_zero_instead_of_recharging(tmp_path: Path) -> None:

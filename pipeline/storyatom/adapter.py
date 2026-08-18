@@ -485,6 +485,12 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
         env["STORYATOM_SANDBOX_ROOT"] = str(sandbox)
         env["PYTHONUTF8"] = "1"
         env["PYTHONIOENCODING"] = "utf-8"
+        # Story Atom reads DEEPSEEK_API. Local .env.local commonly stores
+        # DEEPSEEK_API_KEY. Forward the alias so waves 5-6 can run.
+        if not str(env.get("DEEPSEEK_API") or "").strip():
+            alias = str(env.get("DEEPSEEK_API_KEY") or env.get("DEEPSEEK_API_TOKEN") or "").strip()
+            if alias:
+                env["DEEPSEEK_API"] = alias
         command = [sys.executable, "-m", "storyatom", *[str(item) for item in args]]
         logger.info(
             "storyatom subprocess: %s (cwd=%s, sandbox env key STORYATOM_SANDBOX_ROOT, provider keys forwarded by name: XAI_API_KEY=%s DEEPSEEK_API=%s)",
@@ -577,6 +583,19 @@ def current_authoring_revision(
     that authoring itself was calculated or deterministic.
     """
     root = Path(project_dir).resolve()
+    # Packaged bytes are the fence. Never recompute a second hash via
+    # ``storyatom revision`` when a handoff (file revision or derived
+    # fingerprint) already names the contract. Web-pod CLI hashes drifted
+    # from worker Store hashes and blocked paid media.
+    if engine is None:
+        try:
+            from pipeline.storyatom.consumption import resolve_presentation_revision
+
+            packaged, _source, _available = resolve_presentation_revision(root)
+        except Exception:
+            packaged = ""
+        if packaged:
+            return packaged
     config = read_onboarding_config(root)
     selected = engine or SubprocessStoryAtomEngine()
     revision = selected.current_authoring_revision(

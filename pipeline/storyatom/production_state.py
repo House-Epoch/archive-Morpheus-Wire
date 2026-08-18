@@ -639,6 +639,54 @@ def get_artifact(state: dict[str, Any], cid: str) -> dict[str, Any]:
     return dict(row) if isinstance(row, dict) else {}
 
 
+def durable_artifact_exists(
+    project_dir: Path | str,
+    record: dict[str, Any] | None,
+    *,
+    rel: str = "",
+    field: str = "",
+) -> bool:
+    """True when the canonical artifact exists on disk or in object storage.
+
+    A missing local file is not proof of absence. Callers must not independently
+    ask "is this file on my current filesystem?"
+    """
+    row = record if isinstance(record, dict) else {}
+    pointer = str(rel or "").strip()
+    if not pointer:
+        pointer = str(
+            (row.get(field) if field else "")
+            or row.get("image_artifact_id")
+            or row.get("video_artifact_id")
+            or row.get("storage_object_path")
+            or ""
+        ).strip()
+    if pointer:
+        candidate = Path(pointer)
+        if not candidate.is_absolute():
+            candidate = Path(project_dir) / pointer
+        try:
+            if candidate.is_file():
+                return True
+        except OSError:
+            pass
+    if str(row.get("storage_bucket") or "").strip() and str(
+        row.get("storage_object_path") or ""
+    ).strip():
+        return True
+    storage_objects = row.get("storage_objects")
+    indexed = (
+        storage_objects.get(pointer)
+        if isinstance(storage_objects, dict) and pointer
+        else None
+    )
+    return bool(
+        isinstance(indexed, dict)
+        and str(indexed.get("storage_bucket") or "").strip()
+        and str(indexed.get("storage_object_path") or "").strip()
+    )
+
+
 def _occupancy_explicitly_cleared(row: dict[str, Any]) -> bool:
     """True when the live row asked to drop the still, not merely omitted it.
 
@@ -1234,6 +1282,7 @@ __all__ = [
     "save_production_state",
     "reconcile_dialogue_audits",
     "get_artifact",
+    "durable_artifact_exists",
     "stamp_artifact",
     "artifact_rel",
     "ensure_production_style",

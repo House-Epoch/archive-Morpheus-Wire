@@ -38,6 +38,12 @@ class PackageAuthority:
         return self.registry.authoring_revision if self.registry is not None else ""
 
     @property
+    def file_authoring_revision(self) -> str:
+        if self.registry is None:
+            return ""
+        return self.registry.file_authoring_revision
+
+    @property
     def package_native(self) -> bool:
         return self.registry is not None
 
@@ -108,6 +114,13 @@ def resolve_package_authority(
         if not requested_scope or manifest.scope in {"", requested_scope}
     ] or manifests
     if any(manifest.authoring_revision for manifest in relevant):
+        if not current and _has_store(root):
+            try:
+                from pipeline.storyatom.adapter import current_authoring_revision
+
+                current = str(current_authoring_revision(root) or "").strip()
+            except Exception:
+                current = ""
         registry = PackageRegistry.load(
             root,
             scope=scope,
@@ -123,27 +136,30 @@ def resolve_package_authority(
         )
 
     inspected = PackageRegistry.load(root, scope=scope, allow_legacy=True)
-    if not inspected.authoring_revision:
-        if inspected.execution_lane == LANE_VIDEO_V2_PACKAGE:
-            raise PackageLegacyRevisionError(
-                "Video v2 handoff has no authoring_revision; "
-                "re-run Story Atom packaging"
-            )
-        if expected:
+    if inspected.authoring_revision:
+        if expected and inspected.authoring_revision != expected:
             raise PackageStaleError(
-                f"job expects Story Atom revision {expected!r}, but handoff is unversioned"
-            )
-        if not _explicit_legacy_project(root):
-            raise PackageLegacyRevisionError(
-                "current Story Atom handoff has no authoring_revision; "
-                "re-run Story Atom packaging"
+                f"job expects Story Atom revision {expected!r}, but handoff is "
+                f"{inspected.authoring_revision!r}"
             )
         return PackageAuthority(
-            lane=LANE_LEGACY_PACKAGE,
+            lane=inspected.execution_lane,
             registry=inspected,
+            current_authoring_revision=inspected.current_authoring_revision,
         )
-
-    raise PackageLegacyRevisionError("package authority could not classify handoff revision")
+    if inspected.execution_lane == LANE_VIDEO_V2_PACKAGE:
+        raise PackageLegacyRevisionError(
+            "Video v2 handoff has no authoring_revision; "
+            "re-run Story Atom packaging"
+        )
+    if expected:
+        raise PackageStaleError(
+            f"job expects Story Atom revision {expected!r}, but handoff is unversioned"
+        )
+    return PackageAuthority(
+        lane=LANE_LEGACY_PACKAGE,
+        registry=inspected,
+    )
 
 
 __all__ = ["PackageAuthority", "resolve_package_authority"]
