@@ -84,6 +84,7 @@ Prose that loosely said *kimono*, against a photograph showing a red crane-embro
 | `station` | occupation or social position — harbormaster, physician, third daughter; for animals: *office dog*, *cart horse*, *ship's cat* |
 | `role` | narrative function — protagonist · antagonist · foil · mentor · catalyst · obstacle · witness · chorus |
 | `ages[]` | `age_` **ids**, one per life stage the source shows — each one a separate node in `nodes[]`, described below |
+| `primary_age_id` | **required whenever `ages[]` is non-empty** — the one authored age the base reference depicts. Packaging never picks the first age or infers one from an id |
 | `pitch` · `timbre` · `tone` · `delivery` | voice / sound baseline — speech for persons; bark, whinny, silence pattern for animals when the source gives it |
 | `disposition` · `under_pressure` · `wants` · `avoids` · `moral_line` · `humour` · `tells` · `contradiction` | personality / temperament; permanent character, not wardrobe |
 

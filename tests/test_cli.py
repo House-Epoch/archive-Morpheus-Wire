@@ -796,6 +796,37 @@ class ProjectionTest(_SandboxCase):
             cli.cmd_status(self.cfg, _Args(project_id=self.project.project_id)), 0
         )
 
+    def test_revision_prints_a_read_only_machine_package_fingerprint(self) -> None:
+        store = Store.open(self.project.root, self.project.project_id)
+        try:
+            before = json.dumps(
+                [[n.guid, n.cid, n.scope, n.version, n.fields] for n in store.nodes()],
+                ensure_ascii=False,
+                sort_keys=True,
+            )
+        finally:
+            store.close()
+        self.out.seek(0); self.out.truncate(0)
+        code = cli.cmd_revision(
+            self.cfg,
+            _Args(project_id=self.project.project_id, scope="short-film", json=True),
+        )
+        self.assertEqual(code, 0)
+        payload = json.loads(self.out.getvalue().splitlines()[-1])
+        self.assertEqual(payload["format"], "storyatom.package_fingerprint.v1")
+        self.assertEqual(payload["scope"], "short-film")
+        self.assertRegex(payload["package_fingerprint"], r"^sha256:[0-9a-f]{64}$")
+        store = Store.open(self.project.root, self.project.project_id)
+        try:
+            after = json.dumps(
+                [[n.guid, n.cid, n.scope, n.version, n.fields] for n in store.nodes()],
+                ensure_ascii=False,
+                sort_keys=True,
+            )
+        finally:
+            store.close()
+        self.assertEqual(before, after)
+
 
 # --------------------------------------------------------------------------- #
 # The parser
@@ -810,7 +841,7 @@ class ParserTest(unittest.TestCase):
         self.assertEqual(
             set(actions[0].choices),
             {"start", "intake", "run", "check", "gate", "ask", "apply", "map",
-             "package", "status", "usage", "serve"},
+             "package", "revision", "status", "usage", "serve"},
         )
 
     def test_run_takes_waves_not_phases(self) -> None:

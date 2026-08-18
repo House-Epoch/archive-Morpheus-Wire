@@ -7,8 +7,21 @@ import unittest
 from pathlib import Path
 
 from storyatom.package.compiler import compile_packages
-from storyatom.package.contracts import clip_package, frame_package, frame_prompt
-from storyatom.package.handoff import write_cast_checkpoint, write_generation_handoff
+from storyatom.package.contracts import (
+    cast_base_package,
+    cast_variant_package,
+    clip_package,
+    comic_page_package,
+    frame_package,
+    frame_prompt,
+)
+from storyatom.package.handoff import (
+    compile_generation_handoff,
+    current_authoring_revision,
+    write_cast_checkpoint,
+    write_generation_handoff,
+)
+from storyatom.package.render import write_graph
 from storyatom.store.db import Store
 
 
@@ -100,6 +113,71 @@ class PrimitiveTests(unittest.TestCase):
         self.assertIsNone(found.packages[0]["prompt"])
         self.assertIn("dialogue_speaker_missing", {gap.kind for gap in found.gaps})
 
+    def test_cast_base_does_not_choose_the_first_declared_age(self) -> None:
+        found = cast_base_package({
+            "cid": "cast_ren",
+            "ages": ["age_ren_young", "age_ren_old"],
+            "build": "lean",
+        })
+        self.assertFalse(found.packages[0]["provider_ready"])
+        self.assertEqual(found.packages[0]["primary_age_id"], "")
+        self.assertIn("cast_without_primary_age", {gap.kind for gap in found.gaps})
+
+    def test_cast_variant_carries_exact_authored_fields_without_instruction_prose(self) -> None:
+        delta = {"build": "stooped", "hair": "silver at the temples"}
+        found = cast_variant_package(
+            "cast_ren",
+            variant_kind="age",
+            parent_package_id="pkg_cast_ren",
+            target_age_id="age_ren_old",
+            delta=delta,
+        )
+        package = found.packages[0]
+        self.assertEqual(package["delta"], delta)
+        self.assertNotIn("instruction", package)
+
+    def test_cast_variant_without_renderer_fields_fails_closed(self) -> None:
+        found = cast_variant_package(
+            "cast_ren",
+            variant_kind="age",
+            parent_package_id="pkg_cast_ren",
+            target_age_id="age_ren_old",
+            delta={},
+        )
+        self.assertFalse(found.packages[0]["provider_ready"])
+        self.assertIn("variant_without_renderer_fields", {gap.kind for gap in found.gaps})
+
+    def test_comic_page_requires_exact_authored_identity_number_and_side(self) -> None:
+        base = {
+            "tiling": "splash",
+            "panel_budget": 1,
+            "spread": False,
+        }
+        for patch, kind in (
+            ({"cid": "", "number": 1, "recto_verso": "recto"}, "page_id_missing"),
+            ({"cid": "page_0001", "number": "1", "recto_verso": "recto"}, "page_number_missing"),
+            ({"cid": "page_0001", "number": 1, "recto_verso": "right"}, "page_recto_verso_invalid"),
+        ):
+            found = comic_page_package({**base, **patch}, [{"cid": "panel_0001"}])
+            self.assertFalse(found.packages[0]["provider_ready"])
+            self.assertIn(kind, {gap.kind for gap in found.gaps})
+
+    def test_comic_page_preserves_exact_valid_page_fields(self) -> None:
+        found = comic_page_package({
+            "cid": "page_0003",
+            "number": 3,
+            "recto_verso": "recto",
+            "tiling": "splash",
+            "panel_budget": 1,
+            "spread": False,
+        }, [{"cid": "panel_page_0003_0001"}])
+        package = found.packages[0]
+        self.assertTrue(package["provider_ready"])
+        self.assertEqual(
+            (package["page_id"], package["number"], package["recto_verso"]),
+            ("page_0003", 3, "recto"),
+        )
+
 
 class CompilerTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -114,7 +192,8 @@ class CompilerTests(unittest.TestCase):
     def _write_graph(self) -> None:
         self.write("cast_ren", "cast", "2", "cast_agent", {
             "name": "Ren", "genotype": "spc_human", "color": {"eyes": "grey"},
-            "ages": ["age_ren_adult"], "pitch": "low", "timbre": "gravelled",
+            "ages": ["age_ren_adult"], "primary_age_id": "age_ren_adult",
+            "pitch": "low", "timbre": "gravelled",
             "tone": "level", "delivery": "unhurried",
         })
         self.write("age_ren_adult", "age", "2", "cast_agent", {
@@ -129,6 +208,9 @@ class CompilerTests(unittest.TestCase):
         self.write("dlg_0001", "dlg", "2.5", "dialogue_agent", {"speaker": "cast_ren", "line": "Stay."})
         self.write("xtr_second_clerk", "xtr", "2.2", "body_roster_agent", {"label": "the second clerk"})
 
+        self.write("scene_0001", "scene", "4", "scene_agent", {"number": 1}, scope="short-film")
+        self.write("scene_0001", "scene", "4", "scene_agent", {"number": 1}, scope="full-feature")
+
         frame = dict(REAL_FRAME)
         self.write(frame["cid"], "frame", "6", "frame_agent", frame, scope="short-film")
         second = dict(REAL_FRAME)
@@ -142,6 +224,7 @@ class CompilerTests(unittest.TestCase):
             "format": "storyatom.clip_plan.v1", "clip_count": 1,
             "clips": [{
                 "clip_id": "clip_scene_0001_0001", "container_id": "scene_0001",
+                "sequence": 1,
                 "frame_ids": ["frame_scene_0001_0001", "frame_scene_0001_0002"],
                 "represented_chr": ["chr_0001"], "duration_s": 4,
                 "timeline": [
@@ -215,6 +298,57 @@ class CompilerTests(unittest.TestCase):
             self.assertTrue(path.is_file())
             payload = json.loads(path.read_text(encoding="utf-8"))
             self.assertIn("packages", payload); self.assertIn("gaps", payload)
+            self.assertEqual(payload["scope"], "short-film")
+            self.assertRegex(payload["authoring_revision"], r"^sha256:[0-9a-f]{64}$")
+
+    def test_unchanged_repackaging_keeps_one_revision(self) -> None:
+        first = compile_generation_handoff(self.store, scope="short-film")
+        second = compile_generation_handoff(self.store, scope="short-film")
+        self.assertEqual(first, second)
+        self.assertEqual(first["authoring_revision"], second["authoring_revision"])
+
+    def test_renderer_relevant_authored_change_moves_the_revision(self) -> None:
+        before = current_authoring_revision(self.store, scope="short-film")
+        changed = dict(REAL_FRAME)
+        changed["composition"] = "Ren opens the ledger under the clerk's fixed stare."
+        self.write(
+            changed["cid"], "frame", "6", "frame_agent", changed,
+            scope="short-film",
+        )
+        after = current_authoring_revision(self.store, scope="short-film")
+        self.assertNotEqual(before, after)
+
+    def test_cast_checkpoint_and_full_handoff_name_the_same_store_revision(self) -> None:
+        out = Path(self.tmp.name) / "out"
+        cast = json.loads(
+            write_cast_checkpoint(self.store, out, scope="short-film").read_text(encoding="utf-8")
+        )
+        full = json.loads(
+            write_generation_handoff(self.store, out, scope="short-film").read_text(encoding="utf-8")
+        )
+        self.assertEqual(cast["authoring_revision"], full["authoring_revision"])
+
+    def test_write_graph_uses_the_canonical_handoff_writer(self) -> None:
+        out = Path(self.tmp.name) / "rendered"
+        before = json.dumps(
+            [[n.guid, n.cid, n.scope, n.version, n.fields, n.body] for n in self.store.nodes()],
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        write_graph(self.store, out, scope="short-film")
+        after = json.dumps(
+            [[n.guid, n.cid, n.scope, n.version, n.fields, n.body] for n in self.store.nodes()],
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        self.assertEqual(before, after)
+        payload = json.loads(
+            (out / "graph" / "generation_packages.short-film.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            payload["authoring_revision"],
+            current_authoring_revision(self.store, scope="short-film"),
+        )
 
 
 class PageSchemaTests(unittest.TestCase):

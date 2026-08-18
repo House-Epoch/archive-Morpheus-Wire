@@ -248,13 +248,8 @@ class SpineTests(GraphCase):
         self.assertEqual([f.cid for f in page.children[0].children],
                          ["frame_page_0001_0001"])
 
-    def test_order_is_read_off_the_id_not_off_delivery_order(self) -> None:
-        """A field that disagrees with the id does not move the piece.
-
-        `delivery_order` is the fallback for an id that cannot answer, never an
-        override for one that can — a sort that preferred it would reorder the
-        cut around a value one fan-out call wrote oddly.
-        """
+    def test_order_is_read_from_the_agent_field_not_the_id(self) -> None:
+        """Identity may conflict with order, but it cannot override it."""
         self.store.patch_field(
             "evt_beat_scene_0001_0001_0001", "delivery_order", 99,
             author="human:test", run=RUN,
@@ -263,7 +258,7 @@ class SpineTests(GraphCase):
         beat = piece.containers[0].children[0]
         self.assertEqual(
             [e.cid for e in beat.children],
-            ["evt_beat_scene_0001_0001_0001", "evt_beat_scene_0001_0001_0002"],
+            ["evt_beat_scene_0001_0001_0002", "evt_beat_scene_0001_0001_0001"],
         )
         found = [f for f in ordering(self.store, scope=FEATURE) if f.kind == ORDER_DISAGREES]
         self.assertEqual([f.cid for f in found], ["evt_beat_scene_0001_0001_0001"])
@@ -300,8 +295,8 @@ class SpineTests(GraphCase):
         kinds = {f.kind: f for f in review(self.store, scope=FEATURE)}
         self.assertIn(UNATTACHED, kinds)
 
-    def test_a_cross_medium_parent_says_which_medium_holds_it(self) -> None:
-        """One ordinal counter, two cuts. The live run's own failure."""
+    def test_owner_shaped_cid_does_not_attach_across_media(self) -> None:
+        """An owner-looking identity is not an emitted relationship."""
         self.write(
             "beat_page_0001_0001", "beat", "5",
             {"cid": "beat_page_0001_0001", "delivery_order": 1},
@@ -309,8 +304,8 @@ class SpineTests(GraphCase):
         )
         piece = spine(self.store, scope=FEATURE)
         why = next(u.why for u in piece.unattached if u.cid == "beat_page_0001_0001")
-        self.assertIn("page_0001", why)
-        self.assertIn(COMIC, why)
+        self.assertIn("names no container", why)
+        self.assertNotIn(COMIC, why)
 
     def test_the_scoped_read_never_returns_another_medium(self) -> None:
         feature = spine(self.store, scope=FEATURE)

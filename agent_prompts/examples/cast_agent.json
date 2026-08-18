@@ -41,6 +41,7 @@
       "ages": [
         "age_ren_adult"
       ],
+      "primary_age_id": "age_ren_adult",
       "pitch": "low, and it does not move much",
       "timbre": "gravelled, with breath audible under it",
       "tone": "flat when nothing is pressing on it — not cold, just level",
@@ -129,6 +130,7 @@
         "age_bett_child",
         "age_bett_adult"
       ],
+      "primary_age_id": "age_bett_child",
       "pitch": "high and it moves a great deal",
       "timbre": "clear, with no rasp in it at any age",
       "tone": "quick and faintly amused, which does not leave her even at the guild",
@@ -240,6 +242,7 @@
       "ages": [
         "age_soot_adult"
       ],
+      "primary_age_id": "age_soot_adult",
       "pitch": "low bark, short",
       "timbre": "rough, chesty",
       "tone": "quiet in the office, sharp on the quay",

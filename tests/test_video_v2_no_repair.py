@@ -14,7 +14,7 @@ def test_wrong_acting_speaker_is_reported_but_not_replaced() -> None:
         try:
             store.write_node(
                 cid="scene_0001", type="scene", wave="4", authored_by="scene_agent", run="r",
-                fields={"events": ["evt_0001"]},
+                fields={"number": 1, "events": ["evt_0001"]},
             )
             store.write_node(
                 cid="cast_lyra", type="cast", wave="2", authored_by="cast_agent", run="r",
@@ -51,6 +51,14 @@ def test_wrong_acting_speaker_is_reported_but_not_replaced() -> None:
                             "clip_id": "clip_scene_0001_0001",
                             "sequence": 1,
                             "frames": [{"frame_id": frame_id, "role": "opening_anchor", "order": 1}],
+                            "references": {
+                                "required": [{
+                                    "reference_id": frame_id,
+                                    "role": "opening_anchor",
+                                    "required": True,
+                                }],
+                                "optional": [],
+                            },
                             "event_ids": ["evt_0001"],
                             "movement_ids": [],
                             "primary_duration_s": 6,

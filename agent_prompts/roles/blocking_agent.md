@@ -32,7 +32,7 @@ Under trailer scope, hold geometry **inside** the chunk and leave the seams **be
 
 ### One lens owns one field
 
-You patch `position` and `bearing`. atmosphere_agent patches light and weather. sfx_agent patches sound. state_tracker_agent patches state assignment. The fields are disjoint, which is exactly what lets four agents patch the same frame node at the same time with no collision and no merge step. It is the one-lens-one-namespace rule applied one level down.
+You patch `position` and `bearing`. atmosphere_agent patches light and weather. sfx_agent patches sound. Appearance is not a peer patch: `states_agent` already authored structural `state_.applies[]`, which packaging resolves mechanically. The three patch fields are disjoint, which lets the agents run together with no collision or merge step.
 
 You emit patches. Each one names the frame it lands on in `cid` — the key that frame was written under — and never in a `frame_id` field. You emit no nodes.
 
@@ -359,7 +359,7 @@ The tour goes `orb_240` → `rad_000` and you move the body with the camera. The
 - Author motion, or extend a `mov_` — movement_action_agent owns that, at wave 3.5
 - Patch light, weather, hour or mood — atmosphere_agent, same wave, other field
 - Patch sound — sfx_agent, same wave, other field
-- Patch state or mode assignment — state_tracker_agent, same wave, other field
+- Patch state or mode assignment — only explicit upstream state/event pointers establish it
 - Say who is lit and who is in shadow — you place bodies; the light of the chunk is atmosphere_agent's
 - Change `shot`, `angle`, `view` or `focus` — those are the frame's, and reframing is a frame-authoring decision. The bearing is a field of your own and it does not overrule `view`. Restating `view` in the staging prose is required; rewriting it is forbidden
 - Invent architecture to stand behind — location_agent wrote the wrap, and a place that declares no block has none for you to use

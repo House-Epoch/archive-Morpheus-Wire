@@ -79,8 +79,13 @@ def _chr_ids_from_fields(
     fields: dict[str, Any],
     seen: set[str] | None = None,
 ) -> list[str]:
-    """Every authored chr_ reachable from picture/event fields, cycle-safe."""
-    from storyatom import canon
+    """Every authored ``chr_`` reachable through explicit pointers, cycle-safe.
+
+    ``of`` and ``evt_id`` are agent-emitted links, so packaging may dereference
+    them.  The spelling of a linked cid is identity, not an ownership field;
+    parsing an ``evt_`` cid to discover an otherwise-unwritten beat would
+    manufacture a relationship and can pull the wrong surface into a picture.
+    """
 
     visited = set() if seen is None else seen
     found: list[str] = []
@@ -106,22 +111,7 @@ def _chr_ids_from_fields(
             if unit is not None:
                 for cid in _chr_ids_from_fields(store, dict(unit.fields or {}), visited):
                     add(cid)
-            parsed = canon.parse(link)
-            owner = getattr(parsed, "owner_cid", None) if parsed is not None else None
-            if isinstance(owner, str) and owner.startswith("beat_") and owner not in visited:
-                visited.add(owner)
-                beat = store.node(owner)
-                if beat is not None:
-                    for cid in _chr_ids_from_fields(store, dict(beat.fields or {}), visited):
-                        add(cid)
 
-    # Prose scanning is fallback only. When structural fields gave an answer,
-    # unrelated chr_ mentions in summaries must not widen the picture surface.
-    if not found:
-        for _, text in _iter_field_strings(fields):
-            for _, _, cid in canon.find_cids(text):
-                if cid.startswith("chr_"):
-                    add(cid)
     return found
 
 
@@ -216,20 +206,3 @@ def surface_for_roots(store: Store, roots: list[str]) -> dict[str, Any]:
                 if isinstance(item, str) and item.startswith("chr_"):
                     by_chr[item] = surface_for_chr(store, item)
     return {"by_chr": by_chr, "by_picture": by_picture}
-
-
-def _iter_field_strings(fields: dict) -> list[tuple[str, str]]:
-    rows: list[tuple[str, str]] = []
-
-    def walk(value: Any, path: str) -> None:
-        if isinstance(value, str):
-            rows.append((path, value))
-        elif isinstance(value, dict):
-            for key, item in value.items():
-                walk(item, f"{path}.{key}" if path else str(key))
-        elif isinstance(value, (list, tuple)):
-            for index, item in enumerate(value):
-                walk(item, f"{path}[{index}]")
-
-    walk(fields, "")
-    return rows

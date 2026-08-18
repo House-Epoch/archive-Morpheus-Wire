@@ -206,16 +206,16 @@ def frame_prompt(frame: dict[str, Any]) -> str:
     if blocking: lines.extend(["", "Blocking:", str(blocking)])
 
     light, weather, chunk_text = _visual_patch(frame)
-    if light:
+    if isinstance(frame.get("light"), dict):
         rendered = [
             f"{name.replace('_', ' ').capitalize()}: {light[name]}"
             for name in ATMOSPHERE_FIELDS if light.get(name)
         ]
     else:
-        # Build the flat compatibility view first, then iterate the one canonical
-        # order. This keeps Light before Shadow even when Hour is absent.
+        # Preserve every exact authored flat atmosphere field in its canonical
+        # serialization order. A string `light` does not erase its flat sibling
+        # `shadow`, and no value is copied into or inferred from another field.
         flat = dict(frame)
-        if not isinstance(frame.get("light"), str): flat.pop("light", None)
         rendered = [
             f"{name.replace('_', ' ').capitalize()}: {flat[name]}"
             for name in ATMOSPHERE_FIELDS if flat.get(name)
@@ -228,7 +228,7 @@ def frame_prompt(frame: dict[str, Any]) -> str:
 
 def frame_package(frames: list[dict[str, Any]]) -> PackageResult:
     out = PackageResult()
-    for sequence, frame in enumerate(frames, start=1):
+    for frame in frames:
         cid = str(frame.get("cid") or "")
         if not cid:
             out.gaps.append(Gap("frame_without_id", "", "a picture has no cid")); continue
@@ -240,7 +240,7 @@ def frame_package(frames: list[dict[str, Any]]) -> PackageResult:
                 ready = False
                 out.gaps.append(Gap("frame_cast_age_missing", cid, f"{binding['cast_id']} is manifested but has no age binding"))
         out.packages.append({
-            "package_kind": "frame", "sequence": sequence, "frame_id": cid,
+            "package_kind": "frame", "sequence": frame.get("delivery_order"), "frame_id": cid,
             "container_id": frame.get("container_id", ""), "scene_id": frame.get("scene_id", ""),
             "beat_id": frame.get("beat_id", ""), "evt_id": frame.get("evt_id", ""),
             "chr_ids": list(_as_list(frame.get("chr_ids"))),
@@ -259,8 +259,18 @@ def cast_base_package(cast: dict[str, Any], *, supplied: bool = False) -> Packag
     if not cid:
         out.gaps.append(Gap("cast_without_id", "", "a cast entry has no cid")); return out
     ages = [str(value) for value in _as_list(cast.get("ages")) if isinstance(value, str)]
-    primary = str(cast.get("primary_age_id") or (ages[0] if ages else "")); ready = bool(primary)
-    if not primary: out.gaps.append(Gap("cast_without_primary_age", cid, "no authored age establishes the root visual identity"))
+    primary = str(cast.get("primary_age_id") or ""); ready = bool(primary)
+    if not primary:
+        out.gaps.append(Gap(
+            "cast_without_primary_age", cid,
+            "no agent-authored primary_age_id establishes the root visual identity",
+        ))
+    elif primary not in ages:
+        ready = False
+        out.gaps.append(Gap(
+            "cast_primary_age_undeclared", cid,
+            f"primary_age_id {primary} is not present in the authored ages[]",
+        ))
     package: dict[str, Any] = {
         "package_kind": "cast_base", "package_id": f"pkg_{cid}", "cast_id": cid,
         "name": cast.get("name", ""), "source_mode": "supplied" if supplied else "generated",
@@ -296,12 +306,19 @@ def cast_variant_package(
         ready = False; out.gaps.append(Gap("variant_without_age", cast_id, "variant has no target age"))
     if variant_kind == "state" and not target_state_id:
         ready = False; out.gaps.append(Gap("state_variant_without_state", cast_id, "state variant has no target state"))
+    authored_delta = dict(delta or {})
+    if not authored_delta:
+        ready = False
+        out.gaps.append(Gap(
+            "variant_without_renderer_fields", target_state_id or target_age_id or cast_id,
+            "variant has no exact agent-authored renderer fields; packaging will not synthesize an instruction from its ids",
+        ))
     suffix = target_state_id or target_age_id
     out.packages.append({
         "package_kind": "cast_variant", "package_id": package_id or f"pkg_{cast_id}_{suffix}",
         "variant_kind": variant_kind, "cast_id": cast_id, "parent_package_id": parent_package_id,
         "target_age_id": target_age_id, "target_state_id": target_state_id or None,
-        "delta": dict(delta or {}), "provider_ready": ready,
+        "delta": authored_delta, "provider_ready": ready,
     })
     return out
 
@@ -366,7 +383,27 @@ def clip_package(
 
 
 def comic_page_package(page: dict[str, Any], panels: list[dict[str, Any]]) -> PackageResult:
-    out = PackageResult(); page_id = str(page.get("cid") or ""); tiling = page.get("tiling"); ready = True
+    out = PackageResult(); raw_page_id = page.get("cid"); page_id = raw_page_id if isinstance(raw_page_id, str) else ""; tiling = page.get("tiling"); ready = True
+    if not page_id.strip():
+        ready = False
+        out.gaps.append(Gap(
+            "page_id_missing", page_id,
+            "page has no agent-authored non-empty page_id",
+        ))
+    number = page.get("number")
+    if not isinstance(number, int) or isinstance(number, bool) or number <= 0:
+        ready = False
+        out.gaps.append(Gap(
+            "page_number_missing", page_id,
+            "page has no agent-authored positive integer number",
+        ))
+    recto_verso = page.get("recto_verso")
+    if recto_verso not in {"recto", "verso"}:
+        ready = False
+        out.gaps.append(Gap(
+            "page_recto_verso_invalid", page_id,
+            "page recto_verso must be exactly 'recto' or 'verso'",
+        ))
     if not tiling:
         ready = False; out.gaps.append(Gap("page_without_tiling", page_id, "page layout has no authored tiling name"))
     elif tiling not in TILINGS:
@@ -384,9 +421,16 @@ def comic_page_package(page: dict[str, Any], panels: list[dict[str, Any]]) -> Pa
         current = picture_reference_bindings(panel)
         for key in bindings:
             for value in current[key]: _append_unique(bindings[key], value)
+    spread = page.get("spread")
+    if not isinstance(spread, bool):
+        ready = False
+        out.gaps.append(Gap(
+            "page_spread_missing", page_id,
+            "page has no agent-authored boolean spread value",
+        ))
     out.packages.append({
-        "package_kind": "comic_page", "page_id": page_id, "number": page.get("number"),
-        "recto_verso": page.get("recto_verso", ""), "tiling": tiling, "spread": bool(page.get("spread")),
+        "package_kind": "comic_page", "page_id": raw_page_id, "number": number,
+        "recto_verso": recto_verso, "tiling": tiling, "spread": spread,
         "panel_ids": [panel.get("cid", "") for panel in panels], "reference_bindings": bindings,
         "provider_ready": ready,
     })

@@ -29,7 +29,7 @@ class VideoV2ContractTests(unittest.TestCase):
         s = self.store
         s.write_node(
             cid="scene_0001", type="scene", wave="4", authored_by="scene_agent", run="r",
-            fields={"events": ["evt_0001", "evt_0002"]},
+            fields={"number": 1, "events": ["evt_0001", "evt_0002"]},
         )
         for cast_id, voice in (
             ("cast_lyra", {"pitch": "mid", "timbre": "clear", "tone": "warm", "delivery": "measured"}),
@@ -106,6 +106,13 @@ class VideoV2ContractTests(unittest.TestCase):
                             {"frame_id": FRAMES[0], "role": "opening_anchor", "order": 1},
                             {"frame_id": FRAMES[1], "role": "terminal_anchor", "order": 2},
                         ],
+                        "references": {
+                            "required": [
+                                {"reference_id": FRAMES[0], "role": "opening_anchor", "required": True},
+                                {"reference_id": FRAMES[1], "role": "terminal_anchor", "required": True},
+                            ],
+                            "optional": [],
+                        },
                         "event_ids": ["evt_0001", "evt_0002"],
                         "movement_ids": [],
                         "primary_duration_s": 7,
@@ -150,6 +157,15 @@ class VideoV2ContractTests(unittest.TestCase):
         self.assertEqual(AGENTS["video_acting_agent"].patch_fields, ("video_acting_plan_v2",))
         self.assertEqual(AGENTS["video_motion_agent"].patch_fields, ("video_motion_plan_v2",))
 
+    def test_clip_planner_prompt_owns_primary_and_ordered_reference_wire(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        prompt = (root / "agent_prompts" / "roles" / "clip_planner_agent.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("`references.required[0]` must be the one `opening_anchor`", prompt)
+        self.assertIn("The closed role vocabulary is", prompt)
+        self.assertIn("do not emit a numeric priority", prompt)
+
     def test_v2_package_is_self_contained_and_exact_dialogue_is_compiled_once(self) -> None:
         self._write_layers()
         frames = [self.store.node(frame_id) for frame_id in FRAMES]
@@ -188,12 +204,80 @@ class VideoV2ContractTests(unittest.TestCase):
         self.assertIn("video_v2_motion_clip_unknown", gap_kinds(result))
         self.assertFalse(result.packages[0]["provider_ready"])
 
-    def test_motion_cannot_become_a_second_dialogue_authority(self) -> None:
+    def test_packaging_does_not_infer_dialogue_reuse_from_motion_prose(self) -> None:
         self._write_layers(quote_dialogue_in_motion=True)
         frames = [self.store.node(frame_id) for frame_id in FRAMES]
         result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
-        self.assertIn("video_v2_motion_quotes_dialogue", gap_kinds(result))
+        self.assertNotIn("video_v2_motion_quotes_dialogue", gap_kinds(result))
+        self.assertTrue(result.packages[0]["provider_ready"])
+        self.assertIn('Lyra says "First line."', result.packages[0]["motion"]["direction"])
+
+    def test_reference_buckets_and_order_are_preserved_without_priority(self) -> None:
+        self._write_layers()
+        authored = {
+            "required": [
+                {"reference_id": FRAMES[0], "role": "opening_anchor", "required": True},
+                {"reference_id": FRAMES[1], "role": "terminal_anchor", "required": True},
+            ],
+            "optional": [],
+        }
+        self._mutate_clip_plan(lambda clip: clip.__setitem__("references", authored))
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertEqual(result.packages[0]["references"], authored)
+        self.assertFalse(any("priority" in row for row in result.packages[0]["references"]["required"]))
+
+    def test_empty_reference_lists_block_instead_of_selecting_anchors(self) -> None:
+        self._write_layers()
+        self._mutate_clip_plan(lambda clip: clip.__setitem__(
+            "references", {"required": [], "optional": []},
+        ))
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertIn("video_v2_frame_reference_coverage", gap_kinds(result))
+        self.assertIn("video_v2_primary_reference", gap_kinds(result))
         self.assertFalse(result.packages[0]["provider_ready"])
+
+    def test_swapped_frame_reference_roles_block_without_repair(self) -> None:
+        self._write_layers()
+        authored = {
+            "required": [
+                {"reference_id": FRAMES[0], "role": "terminal_anchor", "required": True},
+                {"reference_id": FRAMES[1], "role": "opening_anchor", "required": True},
+            ],
+            "optional": [],
+        }
+        self._mutate_clip_plan(lambda clip: clip.__setitem__("references", authored))
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertIn("video_v2_frame_reference_role", gap_kinds(result))
+        self.assertEqual(result.packages[0]["references"], authored)
+        self.assertFalse(result.packages[0]["provider_ready"])
+
+    def test_unknown_reference_role_blocks_without_coercion(self) -> None:
+        self._write_layers()
+        authored = {
+            "required": [
+                {"reference_id": FRAMES[0], "role": "primary", "required": True},
+                {"reference_id": FRAMES[1], "role": "terminal_anchor", "required": True},
+            ],
+            "optional": [],
+        }
+        self._mutate_clip_plan(lambda clip: clip.__setitem__("references", authored))
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertIn("video_v2_reference_role_unknown", gap_kinds(result))
+        self.assertEqual(result.packages[0]["references"], authored)
+        self.assertFalse(result.packages[0]["provider_ready"])
+
+    def test_missing_agent_reference_plan_blocks_instead_of_defaulting(self) -> None:
+        self._write_layers()
+        self._mutate_clip_plan(lambda clip: clip.pop("references"))
+        frames = [self.store.node(frame_id) for frame_id in FRAMES]
+        result, _sequence = compile_container_v2(self.store, "scene_0001", frames)
+        self.assertIn("video_v2_references_shape", gap_kinds(result))
+        self.assertFalse(result.packages[0]["provider_ready"])
+        self.assertNotIn("priority", str(result.packages[0].get("references")))
 
     def test_string_duration_is_not_coerced_into_an_integer(self) -> None:
         self._write_layers()

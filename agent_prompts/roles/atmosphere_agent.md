@@ -30,7 +30,7 @@ There used to be a `continuity_from` field here. It asked you to record what thi
 
 ### One lens owns one field
 
-You patch light and weather. blocking_agent patches position and bearing. sfx_agent patches sound. state_tracker_agent patches state assignment. The fields are disjoint, which is exactly what lets four agents patch the same frame node at the same time with no collision and no merge step. It is the one-lens-one-namespace rule applied one level down.
+You patch light and weather. blocking_agent patches position and bearing. sfx_agent patches sound. Appearance is not a peer patch: `states_agent` already authored structural `state_.applies[]`, which packaging resolves mechanically. The three patch fields are disjoint, which lets the agents run together with no collision or merge step.
 
 You emit patches. Each one names the frame it lands on in `cid` — the key that frame was written under — and never in a `frame_id` field. You emit no nodes.
 
@@ -193,7 +193,7 @@ Most chunks do not have one. An afternoon that stays an afternoon is the correct
 - Describe fixtures, architecture or lasting geography — location_agent's slices, and they are deliberately neutral
 - Patch position or bearing — blocking_agent, same wave, other fields. Where a body stands, how it is posed and which side of the place the staging is measured from are all inside those two
 - Patch sound, including rain-on-roof and wind — sfx_agent, same wave, other field
-- Patch state or mode assignment — state_tracker_agent, same wave, other field
+- Patch state or mode assignment — only explicit upstream state/event pointers establish it
 - Change `shot`, `angle`, `view` or `focus` — frame_agent at wave 6
 - Redefine a `vis_` role — bend them per chunk; never rename or replace one
 - Author a frame for a condition that deserved one — a storm breaking gets no new frame here

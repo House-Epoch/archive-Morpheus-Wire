@@ -5,10 +5,12 @@ places those ids. This module **assembles** `comic_page_{page}`:
 
 - collects the page claim and every panel on it
 - delivers the spoken line onto each panel slot
-- injects any page-claimed id that no panel placed, so the sheet is not mute
 - exposes one `prompt` a host can send, plus structured `panels[]` / `lettering[]`
 
-Nothing invents speech. Missing ids stay visible.
+Panel placement, lettering mode, delivery order, and visual description are
+Panel-agent authority. Packaging dereferences and serializes those exact values;
+it never injects an unplaced line, chooses a lettering default, or mints order.
+Missing authored values stay visible as blocking findings.
 """
 
 from __future__ import annotations
@@ -45,69 +47,116 @@ def package_comic_page(
         resolve = build_resolver(base, mode=DELIVERY)
     fields = dict(node.fields or {})
     page_id = node.cid
-    claimed = _dialogue_placements(fields.get("dialogue"))
-    claimed_ids = [item["id"] for item in claimed]
+    claimed_ids = _dialogue_claim_ids(fields.get("dialogue"))
     panels = _panels_for_page(base, page_id)
     placed: set[str] = set()
     panel_rows: list[dict[str, Any]] = []
+    findings: list[dict[str, str]] = []
+    orders: list[int] = []
 
-    for index, panel in enumerate(panels, start=1):
+    for panel in panels:
         pfields = dict(panel.fields or {})
-        refs = _dialogue_placements(pfields.get("dialogue"))
-        if not refs:
-            refs = []
+        raw_order = pfields.get("delivery_order")
+        if not isinstance(raw_order, int) or isinstance(raw_order, bool) or raw_order <= 0:
+            findings.append({
+                "kind": "panel_delivery_order_missing",
+                "where": panel.cid,
+                "detail": "panel has no agent-authored positive integer delivery_order",
+            })
+        else:
+            orders.append(raw_order)
+        description = pfields.get("description")
+        if not isinstance(description, str) or not description.strip():
+            findings.append({
+                "kind": "panel_description_missing",
+                "where": panel.cid,
+                "detail": "panel has no exact agent-authored description renderer field",
+            })
+        refs, placement_findings = _dialogue_placements(pfields.get("dialogue"), panel.cid)
+        findings.extend(placement_findings)
         delivered = []
         for ref in refs:
             did = ref["id"]
             line = _one_delivered(base, did, resolve)
-            line["lettering"] = ref.get("lettering") or "balloon"
+            line["lettering"] = ref["lettering"]
+            if line.get("missing") or not str(line.get("text") or "").strip():
+                findings.append({
+                    "kind": "comic_dialogue_missing",
+                    "where": panel.cid,
+                    "detail": f"{did} resolves to no canonical dialogue text",
+                })
             delivered.append(line)
             placed.add(did)
         panel_rows.append(
             {
                 "cid": panel.cid,
-                "index": index,
-                "delivery_order": pfields.get("delivery_order") or index,
-                "size": pfields.get("size") or "",
-                "shape": pfields.get("shape") or "",
-                "description": str(
-                    pfields.get("description")
-                    or pfields.get("composition")
-                    or ""
-                ).strip(),
+                "delivery_order": raw_order,
+                "size": pfields.get("size"),
+                "shape": pfields.get("shape"),
+                "description": description,
                 "dialogue": delivered,
             }
         )
 
     leftovers = [did for did in claimed_ids if did not in placed]
-    if leftovers and panel_rows:
-        target = panel_rows[-1]
-        for did in leftovers:
-            line = _one_delivered(base, did, resolve)
-            line["lettering"] = "balloon"
-            line["injected"] = True
-            target["dialogue"].append(line)
-            placed.add(did)
+    if leftovers:
+        findings.append({
+            "kind": "comic_dialogue_unplaced",
+            "where": page_id,
+            "detail": "Panel did not place claimed dialogue: " + ", ".join(leftovers),
+        })
+    duplicates = sorted({order for order in orders if orders.count(order) > 1})
+    for order in duplicates:
+        findings.append({
+            "kind": "panel_delivery_order_duplicate",
+            "where": page_id,
+            "detail": f"delivery_order {order} is duplicated",
+        })
+    if len(orders) == len(panels) and sorted(orders) != list(range(1, len(panels) + 1)):
+        findings.append({
+            "kind": "panel_delivery_order_sequence",
+            "where": page_id,
+            "detail": "panel delivery_order must be the authored contiguous sequence 1..N",
+        })
 
-    all_ids = list(dict.fromkeys([*claimed_ids, *placed]))
-    page_lines = _deliver_lines(base, all_ids, resolve)
+    page_lines = _deliver_lines(base, claimed_ids, resolve)
     lettering_chars = sum(len(str(row.get("text") or "")) for row in page_lines)
     lettering = _lettering_rows(panel_rows)
-    prompt = _format_page_prompt(node, fields, panel_rows, lettering)
+    balloon_budget = fields.get("balloon_budget")
+    if not isinstance(balloon_budget, int) or isinstance(balloon_budget, bool) or balloon_budget < 0:
+        findings.append({
+            "kind": "comic_balloon_budget_missing",
+            "where": page_id,
+            "detail": "page has no agent-authored non-negative integer balloon_budget",
+        })
+        over_budget: bool | None = None
+    else:
+        over_budget = lettering_chars > balloon_budget
+        if over_budget:
+            findings.append({
+                "kind": "comic_balloon_budget_exceeded",
+                "where": page_id,
+                "detail": f"authored dialogue uses {lettering_chars} characters against budget {balloon_budget}",
+            })
+    provider_ready = not findings
+    prompt = _format_page_prompt(node, fields, panel_rows, lettering) if provider_ready else None
 
     leaf = {
         "of": page_id,
         "page": page_id,
-        "number": fields.get("number") or fields.get("ordinal"),
-        "recto_verso": fields.get("recto_verso") or "",
+        "number": fields.get("number"),
+        "recto_verso": fields.get("recto_verso"),
         "events": list(fields.get("events") or []),
         "dialogue": claimed_ids,
-        "balloon_budget": LETTERING_CAP,
+        "balloon_budget": balloon_budget,
         "lettering_chars": lettering_chars,
-        "over_budget": lettering_chars > LETTERING_CAP,
+        "over_budget": over_budget,
         "panels": panel_rows,
         "lettering": lettering,
         "prompt": prompt,
+        "unplaced_dialogue_ids": leftovers,
+        "provider_ready": provider_ready,
+        "blocking_findings": findings,
     }
     return {
         "page_id": page_id,
@@ -163,40 +212,85 @@ def _panels_for_page(store: Store, page_id: str) -> list[Node]:
     for panel in store.nodes(prefix="panel_"):
         fields = panel.fields or {}
         owner = str(fields.get("page_id") or "").strip()
-        if owner == page_id or panel.cid.startswith(f"panel_{page_id}_"):
+        if owner == page_id:
             rows.append(panel)
     rows.sort(
         key=lambda node: (
-            (node.fields or {}).get("delivery_order") is None,
-            (node.fields or {}).get("delivery_order") or 10**9,
+            not isinstance((node.fields or {}).get("delivery_order"), int)
+            or isinstance((node.fields or {}).get("delivery_order"), bool)
+            or (node.fields or {}).get("delivery_order") <= 0,
+            (node.fields or {}).get("delivery_order")
+            if isinstance((node.fields or {}).get("delivery_order"), int)
+            and not isinstance((node.fields or {}).get("delivery_order"), bool)
+            else 0,
             node.cid,
         )
     )
     return rows
 
 
-def _dialogue_placements(value: Any) -> list[dict[str, str]]:
-    """Accept `["dlg_1"]` or `[{"id": "dlg_1", "lettering": "burst"}]`."""
+def _dialogue_claim_ids(value: Any) -> list[str]:
+    items = value if isinstance(value, list) else []
+    return list(dict.fromkeys(
+        item.strip()
+        for item in items
+        if isinstance(item, str) and item.strip().startswith(("dlg_", "dlgx_"))
+    ))
+
+
+def _dialogue_placements(
+    value: Any,
+    panel_id: str,
+) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    """Preserve only explicit Panel-authored id + lettering placements."""
     if value in (None, "", [], {}):
-        return []
-    items = value if isinstance(value, (list, tuple)) else [value]
+        return [], []
+    if not isinstance(value, list):
+        return [], [{
+            "kind": "comic_dialogue_structure_missing",
+            "where": panel_id,
+            "detail": "panel dialogue must be an authored JSON list",
+        }]
+    items = value
     out: list[dict[str, str]] = []
+    findings: list[dict[str, str]] = []
     seen: set[str] = set()
-    for item in items:
-        did = ""
-        style = "balloon"
-        if isinstance(item, str):
-            did = item.strip()
-        elif isinstance(item, dict):
-            did = str(item.get("id") or item.get("cid") or item.get("dialogue_id") or "").strip()
-            style = str(item.get("lettering") or item.get("style") or "balloon").strip() or "balloon"
-        if not did or did in seen:
+    for index, item in enumerate(items):
+        if not isinstance(item, dict):
+            findings.append({
+                "kind": "comic_dialogue_structure_missing",
+                "where": panel_id,
+                "detail": f"dialogue[{index}] must explicitly author id and lettering",
+            })
             continue
+        did = item.get("id") if isinstance(item.get("id"), str) else ""
+        style = item.get("lettering") if isinstance(item.get("lettering"), str) else ""
+        did = did.strip()
+        style = style.strip()
         if not (did.startswith("dlg_") or did.startswith("dlgx_")):
+            findings.append({
+                "kind": "comic_dialogue_id_missing",
+                "where": panel_id,
+                "detail": f"dialogue[{index}] has no canonical authored id",
+            })
+            continue
+        if not style:
+            findings.append({
+                "kind": "comic_dialogue_lettering_missing",
+                "where": panel_id,
+                "detail": f"dialogue[{index}] has no agent-authored lettering mode",
+            })
+            continue
+        if did in seen:
+            findings.append({
+                "kind": "comic_dialogue_duplicate",
+                "where": panel_id,
+                "detail": f"{did} is placed more than once on this panel",
+            })
             continue
         seen.add(did)
         out.append({"id": did, "lettering": style})
-    return out
+    return out, findings
 
 
 def _one_delivered(store: Store, dialogue_id: str, resolve: Any) -> dict[str, Any]:
@@ -214,14 +308,13 @@ def _lettering_rows(panels: list[dict[str, Any]]) -> list[dict[str, Any]]:
             speaker = str(line.get("speaker_name") or line.get("speaker") or "").strip()
             rows.append(
                 {
-                    "panel": panel.get("index"),
+                    "panel": panel.get("delivery_order"),
                     "panel_id": panel.get("cid"),
                     "id": line.get("id"),
                     "speaker": speaker,
-                    "lettering": line.get("lettering") or "balloon",
+                    "lettering": line.get("lettering"),
                     "text": text,
                     "chars": len(text),
-                    "injected": bool(line.get("injected")),
                 }
             )
     return rows
@@ -233,20 +326,20 @@ def _format_page_prompt(
     panels: list[dict[str, Any]],
     lettering: list[dict[str, Any]],
 ) -> str:
-    number = fields.get("number") or fields.get("ordinal") or ""
+    number = fields.get("number")
     parts = [
         "Create one finished comic-book page, fully orchestrated as a single image."
     ]
     if number != "":
         parts[0] = f"{parts[0]} Page {number}."
     for panel in panels:
-        body = str(panel.get("description") or "").strip() or str(panel.get("cid"))
+        body = str(panel.get("description") or "").strip()
         layout = "; ".join(
             f"{key}={panel.get(key)}"
             for key in ("size", "shape")
             if str(panel.get(key) or "").strip()
         )
-        head = f"Panel {panel.get('index')}"
+        head = f"Panel {panel.get('delivery_order')}"
         if layout:
             head = f"{head} ({layout})"
         parts.append(f"{head}: {body}")
@@ -254,7 +347,7 @@ def _format_page_prompt(
         bits = []
         for row in lettering:
             speaker = str(row.get("speaker") or "").strip()
-            style = str(row.get("lettering") or "balloon")
+            style = str(row.get("lettering") or "")
             direction = f"{speaker}, {style}" if speaker else style
             bits.append(f"Panel {row.get('panel')} — {direction}: {row.get('text')}")
         parts.append(

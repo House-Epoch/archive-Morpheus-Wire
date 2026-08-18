@@ -6,9 +6,6 @@ observable boundary whose failures propagate.
 """
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Any
-
 from storyatom.package.rehydrate import (
     DELIVERED_PREFIXES,
     DELIVERY,
@@ -22,7 +19,6 @@ from storyatom.package.rehydrate import (
     rehydrate_value,
 )
 from storyatom.package import render as _render
-from storyatom.package.handoff import write_generation_handoff
 from storyatom.package.comic_page import (
     LETTERING_CAP,
     assemble_comic_pages,
@@ -52,25 +48,9 @@ write_map = _render.write_map
 write_report = _render.write_report
 write_wiki = _render.write_wiki
 
-# Keep the original projection writer private. It deliberately treats wiki/media
-# views as optional and catches their failures. The wrapper below adds the
-# generation handoff *after* that boundary, where a compiler/filesystem failure
-# must propagate because Morpheus cannot treat a missing manifest as an empty one.
-_projection_write_graph = _render.write_graph
-
-
-def write_graph(store: Any, out: Path, *, scope: str | None = None) -> Path:
-    """Write graph/views, then the mandatory deterministic generation handoff."""
-    dest = _projection_write_graph(store, out, scope=scope)
-    write_generation_handoff(store, Path(out), scope=scope)
-    return dest
-
-
-# CLI and other callers historically import directly from storyatom.package.render.
-# Package initialization completes before that submodule import is returned, so
-# publishing the same wrapper on the render module keeps the existing API while
-# making the production path observable instead of maintaining two entrypoints.
-_render.write_graph = write_graph
+# ``render.write_graph`` owns the one mandatory handoff call.  Re-wrapping and
+# monkey-patching it here used to compile/write the same contract twice.
+write_graph = _render.write_graph
 
 __all__ = [
     "DELIVERED_PREFIXES",

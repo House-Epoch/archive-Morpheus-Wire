@@ -50,7 +50,7 @@ The compiler derives picture/clip bindings only from **final authored manifestat
 
 ## Frame / Image package
 
-One package per authored `frame_`, globally sequenced while retaining canonical ids and graph relations.
+One package per authored `frame_`, preserving its explicit container-local `delivery_order` and the explicit authored order of its container. Missing/duplicate/non-contiguous positions block readiness; packaging does not make a scope-wide sequence.
 
 Provider-facing prompt is limited to renderer-facing authored visual prose:
 
@@ -79,6 +79,8 @@ cast_base_package
 
 Generated roots may carry canonical permanent construction truth. Supplied roots treat reference assets as physical truth and carry no competing reconstruction. Age variants contain authored age-stage visual deltas only. State variants derive from their authored age parent and contain only state-level visual delta.
 
+`cast_.primary_age_id` is required to identify the base depiction; packaging never chooses `ages[0]`. Variant `delta` contains exact renderer fields authored on the target `age_`/`state_` node. Missing renderer fields block the variant; ids are never humanized into generic transformation instructions.
+
 Missing/orphan age or state parentage is a `Gap`.
 
 ### Early deterministic cast checkpoint
@@ -95,7 +97,9 @@ compile_packages(store, scope=scope, families={"cast"})
 
 One package per **Video Agent-authored clip**. Packaging never chooses the partition. #44 remains authoritative for clip ownership, frame order, duration/extension, timeline, dialogue/performance timing, tail visibility and Arc/Movement/presence continuity.
 
-The compiler only validates that authored plan, substitutes exact canonical dialogue, resolves canonical speaker/voice, appends authored Audio FX in authored order, and gathers reference bindings from consumed final Frames.
+The compiler only validates that authored plan, substitutes exact canonical dialogue, resolves canonical speaker/voice, appends authored Audio FX in authored order, and mechanically resolves graph bindings explicitly named by consumed final Frames.
+
+For Video v2, Clip Planner authors `references.required[]` and `references.optional[]` completely. `required[0]` is the one `opening_anchor` frame and therefore the provider primary input. Every owned frame occurs exactly once in `required` with the same anchor role as `frames[]`; remaining required rows followed by optional rows are exact transport order. Each row is exactly `{reference_id, role, required}` using the closed role vocabulary. Packaging preserves bucket membership/list order and never selects, ranks, assigns numeric priority, or fills a missing row.
 
 If exact text, canonical speaker, complete voice, frame references, surface bindings, or structural clip truth cannot be resolved, the package remains inspectable but has `provider_ready: false` and no provider prompt.
 
@@ -110,7 +114,7 @@ page_
   -> panel_
 ```
 
-One `comic_page` package contains its authored Panels in explicit `delivery_order`. Missing/duplicate order, orphan panels, malformed dialogue, unresolved text/speaker/surface, or unusable visual prompt becomes a `Gap` and keeps the page non-provider-ready. Packaging never substitutes cid sorting for authored order.
+One `comic_page` package contains its authored Panels in explicit `delivery_order`. Panel `description` is the exact renderer field. Dialogue placement and lettering mode must be explicitly authored on that Panel. Missing/duplicate order, unplaced page dialogue, malformed lettering, unresolved text/speaker/surface, or unusable visual prompt becomes a `Gap` and keeps the page non-provider-ready. Packaging never substitutes cid/index sorting, injects a line into another panel, chooses `balloon`, or promotes another field into `description`.
 
 ## Compiler and handoff output
 
@@ -121,7 +125,11 @@ Confirmed families are `cast`, `frame`, `clip`, and `comic`. Default aggregation
 - `write_cast_checkpoint(...)` → early cast package artifact;
 - `write_generation_handoff(...)` → final aggregate artifact.
 
-Scope names are validated before path construction. Writes are atomic. Handoff failures propagate rather than disappearing inside optional wiki/media error handling. The production Wave-8 `write_graph` entrypoint invokes this mandatory handoff after optional projections.
+Scope names are validated before path construction. Writes are atomic. Handoff failures propagate rather than disappearing inside optional wiki/media error handling. The production Wave-8 `write_graph` entrypoint is read-only against the Store and invokes this mandatory handoff exactly once after optional projections.
+
+`packages[]` list order is the executable wire order. For clips, it mechanically composes explicit authored container position with each Clip Planner's container-local sequence; package `sequence` is never renumbered into a compiler-owned global cut.
+
+Graph-native renderer references expose exact authored fields: `prop_` / `loc_` / `subloc_` use `description`, `mode_` uses `appearance`, and a location tour uses the exact authored `radial[view]` or `orbital[view]` value. Missing fields are blockers. Packaging and Morpheus do not join aliases or synthesize cross-node prose.
 
 ## Explicitly deferred
 

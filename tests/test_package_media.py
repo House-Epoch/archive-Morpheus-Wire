@@ -46,7 +46,7 @@ class MediaPackageTests(unittest.TestCase):
         )
         s.write_node(
             cid="scene_0001", type="scene", wave="4", authored_by="scene_agent", run=RUN,
-            scope="film", fields={"title": "the dock", "delivery_order": 1},
+            scope="short-film", fields={"title": "the dock", "delivery_order": 1},
         )
         s.write_node(
             cid="chr_0001", type="chr", wave="3", authored_by="chrono_agent", run=RUN,
@@ -71,7 +71,7 @@ class MediaPackageTests(unittest.TestCase):
         )
         s.write_node(
             cid="beat_scene_0001_0001", type="beat", wave="5", authored_by="beat_agent",
-            run=RUN, scope="film",
+            run=RUN, scope="short-film",
             fields={
                 "scene_id": "scene_0001",
                 "delivery_order": 1,
@@ -82,12 +82,12 @@ class MediaPackageTests(unittest.TestCase):
         )
         s.write_node(
             cid="evt_beat_scene_0001_0001_0001", type="evt", wave="5",
-            authored_by="beat_agent", run=RUN, scope="film",
+            authored_by="beat_agent", run=RUN, scope="short-film",
             fields={"description": "Ren sets a hand on the ledger.", "delivery_order": 1},
         )
         s.write_node(
             cid="frame_scene_0001_0001", type="frame", wave="6", authored_by="frame_agent",
-            run=RUN, scope="film",
+            run=RUN, scope="short-film",
             fields={
                 "container_id": "scene_0001",
                 "evt_id": "evt_beat_scene_0001_0001_0001",
@@ -126,8 +126,10 @@ class MediaPackageTests(unittest.TestCase):
         video = media["video"]["fields"]
         self.assertEqual(video.get("motion"), "hand settles on the cover")
         movements = video.get("movements") or []
-        self.assertTrue(movements)
-        self.assertEqual(movements[0].get("cid"), "mov_chr_0001_0001")
+        # The event cid happens to contain the beat cid, but packaging cannot
+        # use that spelling to manufacture event→beat ownership and inherit the
+        # beat's movement bag. The authored frame motion remains exact.
+        self.assertEqual(movements, [])
 
     def test_package_all_media_does_not_write_the_store(self) -> None:
         before = len(list(self.store.nodes()))
@@ -146,17 +148,23 @@ class MediaPackageTests(unittest.TestCase):
             self.assertIsNotNone(self.store.node(cid))
 
     def test_write_graph_emits_media_index_without_inventing_video_plan(self) -> None:
-        write_graph(self.store, self.dir, scope="film")
-        path = self.dir / "graph" / "media_by_frame.film.json"
+        before = json.dumps(
+            [[n.guid, n.cid, n.scope, n.version, n.fields] for n in self.store.nodes()],
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        write_graph(self.store, self.dir, scope="short-film")
+        path = self.dir / "graph" / "media_by_frame.short-film.json"
         self.assertTrue(path.is_file())
         data = json.loads(path.read_text(encoding="utf-8"))
         self.assertIn("frame_scene_0001_0001", data["by_picture"])
-
-        video = self.store.node("video_frame_scene_0001_0001")
-        self.assertIsNotNone(video)
-        assert video is not None
-        self.assertNotIn("video_prompt_plan", video.fields or {})
-        self.assertNotIn("video_prompt", video.fields or {})
+        after = json.dumps(
+            [[n.guid, n.cid, n.scope, n.version, n.fields] for n in self.store.nodes()],
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        self.assertEqual(before, after)
+        self.assertIsNone(self.store.node("video_frame_scene_0001_0001", scope="short-film"))
 
     def test_agent_authored_plan_is_validated_not_replanned(self) -> None:
         assemble(self.store, run=RUN)

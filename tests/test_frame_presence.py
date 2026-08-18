@@ -60,6 +60,9 @@ class TestAppliesFields(unittest.TestCase):
         self.assertEqual(applies_fields("xtr_", into="chr_"), ("applies",))
         self.assertEqual(applies_fields("crd_", into="chr_"), ("applies",))
 
+    def test_state_cause_prose_is_not_an_applicability_field(self) -> None:
+        self.assertEqual(applies_fields("state_", into="chr_"), ("applies",))
+
     def test_a_namespace_that_declares_no_such_field_gets_nothing(self) -> None:
         for prefix in ("frame_", "beat_", "mov_", "loc_", "dlg_"):
             with self.subTest(prefix=prefix):
@@ -187,11 +190,11 @@ class TestApplicableHop(unittest.TestCase):
         self.assertIn("crd_quay", cids)
 
     def test_an_event_reached_by_prose_is_not_an_event_presence_anchors_on(self) -> None:
-        """The same asymmetry the forward hop already has, one relation over.
+        """Generic citations stay navigable but do not become applicability.
 
-        A `state_` names in prose the `chr_` that caused it, and resolving that
-        event is following a pointer the agent wrote. Treating it as somewhere
-        this chunk *is* would hand the scene the crowd standing there.
+        A `state_` may mention a `chr_` in cause prose. The working-set reader
+        can still show that cited node, but only structural `applies[]` creates
+        the `applies_over` relation used by surface/package binding.
         """
         self.store.write_node(
             cid="state_ren_oilskin", type="state", wave="3.5",
@@ -201,7 +204,7 @@ class TestApplicableHop(unittest.TestCase):
         found = self.resolve("state_", "chr_", *PRESENCE)
         cids = [node.cid for node in found.nodes]
         self.assertIn("state_ren_oilskin", cids)   # owned by a cast_ this scene has
-        self.assertIn("chr_0044", cids)            # named in prose, so resolved
+        self.assertIn("chr_0044", cids)            # generic citation remains readable
         self.assertNotIn("crd_ballroom", cids)     # but never stood in by this scene
         self.assertNotIn("xtr_ferryman", cids)
 

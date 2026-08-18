@@ -8,7 +8,7 @@ Malformed authored values remain malformed findings and fail closed.
 """
 from __future__ import annotations
 
-import re
+from copy import deepcopy
 from collections import Counter
 from typing import Any
 
@@ -25,6 +25,13 @@ PRIMARY_MAX_S = 10
 EXTENSION_MIN_S = 2
 EXTENSION_MAX_S = 15
 _ANCHOR_ROLES = frozenset({"opening_anchor", "intermediate_anchor", "terminal_anchor"})
+_REFERENCE_ROLES = _ANCHOR_ROLES | frozenset({
+    "cast_state",
+    "cast_identity",
+    "extra_identity",
+    "prop_reference",
+    "location_reference",
+})
 _VOICE_FIELDS = ("pitch", "timbre", "tone", "delivery")
 
 __all__ = [
@@ -97,8 +104,17 @@ def _canonical_opener(store: Any, frames: list[Any]) -> tuple[str, dict[str, Any
 
 
 def has_video_v2_plan(store: Any, frames: list[Any]) -> bool:
-    _cid, opener = _canonical_opener(store, frames)
-    return isinstance(opener.get(CLIP_PLAN_FIELD), dict)
+    """Whether any Video-v2 agent field claims this container.
+
+    Intent is presence, not successful parsing on whichever frame a fallback
+    sort happened to put first.  Once any layer has authored a v2 field the
+    container must never silently execute a legacy v1 package.
+    """
+    for frame in frames:
+        fields = _fields(store, f"video_{frame.cid}")
+        if any(key in fields for key in (CLIP_PLAN_FIELD, ACTING_PLAN_FIELD, MOTION_PLAN_FIELD)):
+            return True
+    return False
 
 
 def _dialogue(store: Any, cid: str) -> tuple[str, str]:
@@ -110,8 +126,15 @@ def _dialogue(store: Any, cid: str) -> tuple[str, str]:
 
 
 def _container_dialogue_ids(store: Any, container_id: str, frames: list[Any]) -> list[str]:
-    values: list[Any] = [_fields(store, container_id)]
-    values.extend(dict(frame.fields or {}) for frame in frames)
+    """Dialogue explicitly assigned to this container/picture sequence.
+
+    Scanning every prose field for a ``dlg_`` token would turn a mention into an
+    ownership claim.  Only the fields whose contract declares dialogue are
+    mechanical graph pointers.
+    """
+    values: list[Any] = []
+    for fields in [_fields(store, container_id), *(dict(frame.fields or {}) for frame in frames)]:
+        values.extend((fields.get("dialogue"), fields.get("dialogue_ids")))
     return _ids(values, "dlg_", "dlgx_")
 
 
@@ -270,86 +293,135 @@ def _voices_for_clip(
     return cards, gaps
 
 
-def _reference_rows(
-    clip_frames: list[dict[str, Any]],
-    entities: list[dict[str, Any]],
-) -> dict[str, list[dict[str, Any]]]:
-    """Serialize declared chronological anchors and canonical reference bindings."""
-    required: list[dict[str, Any]] = []
-    optional: list[dict[str, Any]] = []
-    # Every authored frame is a chronological anchor. None may be silently
-    # downgraded just because a provider later has a small reference limit.
-    for frame in clip_frames:
-        required.append({
-            "reference_id": frame.get("frame_id"),
-            "role": frame.get("role"),
-            "frame_id": frame.get("frame_id"),
-            "required": True,
-            "priority": 100 if frame.get("role") == "opening_anchor" else 95 if frame.get("role") == "terminal_anchor" else 60,
-        })
+def _reference_ids(frame_ids: list[str], entities: list[dict[str, Any]]) -> set[str]:
+    """Canonical ids Clip Planner may select, without selecting any of them."""
+    found = set(frame_ids)
     for entity in entities:
-        kind = str(entity.get("kind") or "")
-        entity_id = str(entity.get("entity_id") or "")
-        if kind == "cast":
-            seen_states: set[tuple[str, str]] = set()
-            for appearance in _graph_list(entity.get("appearances")):
-                if not isinstance(appearance, dict):
-                    continue
-                state_id = str(appearance.get("state_id") or "")
-                age_id = str(appearance.get("age_id") or "")
-                if not state_id or (state_id, age_id) in seen_states:
-                    continue
-                seen_states.add((state_id, age_id))
-                required.append({
-                    "reference_id": state_id,
-                    "role": "cast_state",
-                    "entity_id": entity_id,
-                    "age_id": age_id,
-                    "state_id": state_id,
-                    "required": True,
-                    "priority": 80,
-                })
-        elif kind == "prop":
-            seen_modes: set[str] = set()
-            for appearance in _graph_list(entity.get("appearances")):
-                if not isinstance(appearance, dict):
-                    continue
-                mode_id = str(appearance.get("mode_id") or "")
-                key = mode_id or entity_id
-                if key in seen_modes:
-                    continue
-                seen_modes.add(key)
-                optional.append({
-                    "reference_id": key,
-                    "role": "prop_reference",
-                    "entity_id": entity_id,
-                    "mode_id": mode_id,
-                    "required": False,
-                    "priority": 40,
-                })
-        elif kind == "place":
-            optional.append({
-                "reference_id": entity_id,
-                "role": "location_reference",
-                "entity_id": entity_id,
-                "required": False,
-                "priority": 35,
-            })
-    return {"required": required, "optional": optional}
+        if not isinstance(entity, dict):
+            continue
+        for key in (
+            "entity_id", "age_ids", "state_ids", "condition_state_ids",
+            "mode_ids", "frame_ids",
+        ):
+            for item in _graph_list(entity.get(key)):
+                if isinstance(item, str) and item:
+                    found.add(item)
+        for appearance in _graph_list(entity.get("appearances")):
+            if not isinstance(appearance, dict):
+                continue
+            for key in ("frame_id", "age_id", "state_id", "mode_id"):
+                item = appearance.get(key)
+                if isinstance(item, str) and item:
+                    found.add(item)
+            for item in _graph_list(appearance.get("condition_state_ids")):
+                if isinstance(item, str) and item:
+                    found.add(item)
+    return found
 
 
-def _motion_quotes_dialogue(text: str, direction: str) -> bool:
-    """Detect clear verbatim dialogue reuse without treating short action words as speech."""
-    line = text.strip()
-    if not line or not direction:
-        return False
-    folded = line.casefold()
-    target = direction.casefold()
-    if f'"{folded}"' in target or f"'{folded}'" in target:
-        return True
-    if len(line) < 12:
-        return False
-    return re.search(rf"(?<!\w){re.escape(folded)}(?!\w)", target) is not None
+def _authored_references(
+    value: Any,
+    *,
+    clip_id: str,
+    allowed_ids: set[str],
+    frame_roles: dict[str, str],
+) -> tuple[Any, list[Gap]]:
+    """Validate and preserve Clip Planner's ordered reference plan verbatim.
+
+    Requiredness, role, and ordering affect provider execution.  They are agent
+    decisions, not values packaging may derive from anchor or entity kind.
+    Missing/malformed plans therefore remain visible and block readiness.
+    """
+    preserved = deepcopy(value)
+    if not isinstance(value, dict):
+        return preserved, [Gap(
+            "video_v2_references_shape", clip_id,
+            "references must be an agent-authored object with required and optional lists",
+        )]
+
+    gaps: list[Gap] = []
+    seen: set[str] = set()
+    required_frame_counts: Counter[str] = Counter()
+    required_rows = value.get("required")
+    for bucket, required in (("required", True), ("optional", False)):
+        rows = value.get(bucket)
+        if not isinstance(rows, list):
+            gaps.append(Gap(
+                "video_v2_references_shape", clip_id,
+                f"references.{bucket} must be an agent-authored JSON list",
+            ))
+            continue
+        for index, item in enumerate(rows):
+            where = f"references.{bucket}[{index}]"
+            if not isinstance(item, dict):
+                gaps.append(Gap(
+                    "video_v2_reference_row_shape", clip_id, f"{where} must be an object",
+                ))
+                continue
+            reference_id = _strict_text(item.get("reference_id"))
+            role = _strict_text(item.get("role"))
+            authored_required = item.get("required")
+            if not reference_id:
+                gaps.append(Gap(
+                    "video_v2_reference_id_missing", clip_id,
+                    f"{where} must carry an authored string reference_id",
+                ))
+            elif reference_id not in allowed_ids:
+                gaps.append(Gap(
+                    "video_v2_reference_outside_clip", clip_id,
+                    f"{where} names {reference_id}, which is not bound to this clip",
+                ))
+            elif reference_id in seen:
+                gaps.append(Gap(
+                    "video_v2_reference_duplicate", clip_id,
+                    f"{reference_id} appears more than once in the authored reference plan",
+                ))
+            else:
+                seen.add(reference_id)
+            if not role:
+                gaps.append(Gap(
+                    "video_v2_reference_role_missing", clip_id,
+                    f"{where} must carry an authored string role",
+                ))
+            elif role not in _REFERENCE_ROLES:
+                gaps.append(Gap(
+                    "video_v2_reference_role_unknown", clip_id,
+                    f"{where} carries unknown reference role {role!r}",
+                ))
+            if reference_id in frame_roles:
+                if bucket != "required":
+                    gaps.append(Gap(
+                        "video_v2_frame_reference_optional", clip_id,
+                        f"{reference_id} is an owned frame and must appear in references.required",
+                    ))
+                else:
+                    required_frame_counts[reference_id] += 1
+                if role and role != frame_roles[reference_id]:
+                    gaps.append(Gap(
+                        "video_v2_frame_reference_role", clip_id,
+                        f"{reference_id} reference role {role!r} does not match its authored clip role {frame_roles[reference_id]!r}",
+                    ))
+            if not isinstance(authored_required, bool) or authored_required is not required:
+                gaps.append(Gap(
+                    "video_v2_reference_requirement", clip_id,
+                    f"{where}.required must be the authored boolean {str(required).lower()}",
+                ))
+    for frame_id in frame_roles:
+        if required_frame_counts[frame_id] != 1:
+            gaps.append(Gap(
+                "video_v2_frame_reference_coverage", clip_id,
+                f"{frame_id} must appear exactly once in references.required; got {required_frame_counts[frame_id]}",
+            ))
+    opening_ids = [frame_id for frame_id, role in frame_roles.items() if role == "opening_anchor"]
+    first_required_id = ""
+    if isinstance(required_rows, list) and required_rows and isinstance(required_rows[0], dict):
+        first_required_id = _strict_text(required_rows[0].get("reference_id"))
+    if len(opening_ids) != 1 or first_required_id != (opening_ids[0] if opening_ids else ""):
+        gaps.append(Gap(
+            "video_v2_primary_reference", clip_id,
+            "references.required[0] must be the clip's one opening_anchor frame for provider primary input",
+        ))
+    return preserved, gaps
 
 
 def compile_container_v2(
@@ -360,11 +432,74 @@ def compile_container_v2(
     sequence_start: int = 0,
 ) -> tuple[PackageResult, int]:
     """Validate and serialize one authored Video v2 container without repair."""
+    # ``sequence_start`` is retained for source compatibility only.  A previous
+    # compiler used it to mint a scope-wide clip sequence.  Clip Planner cannot
+    # see sibling containers, so that number was never agent-authored.  Manifest
+    # list order now composes authored container order with each Planner-local
+    # sequence; the package field itself preserves the latter exactly.
+    del sequence_start
     out = PackageResult()
+    frames = sorted(
+        frames,
+        key=lambda frame: (
+            _strict_int(dict(frame.fields or {}).get("delivery_order")) is None,
+            _strict_int(dict(frame.fields or {}).get("delivery_order")) or 0,
+            frame.cid,
+        ),
+    )
     opener_id, opener = _canonical_opener(store, frames)
+    intent_leaves: list[tuple[str, tuple[str, ...]]] = []
+    for frame in frames:
+        video_id = f"video_{frame.cid}"
+        fields = _fields(store, video_id)
+        present = tuple(
+            key for key in (CLIP_PLAN_FIELD, ACTING_PLAN_FIELD, MOTION_PLAN_FIELD)
+            if key in fields
+        )
+        if present:
+            intent_leaves.append((video_id, present))
+    for video_id, present in intent_leaves:
+        if video_id == opener_id:
+            continue
+        out.gaps.append(Gap(
+            "video_v2_field_on_non_opener", container_id,
+            f"{video_id} carries {', '.join(present)}; all v2 layers must be authored on explicit opener {opener_id}",
+        ))
+
+    expected_frames = [frame.cid for frame in frames]
+    frame_by_id = {frame.cid: frame for frame in frames}
+    frame_position = {frame_id: index for index, frame_id in enumerate(expected_frames)}
+    frame_orders: dict[str, int] = {}
+    seen_frame_orders: set[int] = set()
+    for frame in frames:
+        order = _strict_int(dict(frame.fields or {}).get("delivery_order"))
+        if order is None or order <= 0:
+            out.gaps.append(Gap(
+                "video_v2_frame_delivery_order", container_id,
+                f"{frame.cid} must carry an authored positive integer delivery_order",
+            ))
+            continue
+        if order in seen_frame_orders:
+            out.gaps.append(Gap(
+                "video_v2_frame_delivery_order_duplicate", container_id,
+                f"delivery_order {order} is duplicated in this container",
+            ))
+        seen_frame_orders.add(order)
+        frame_orders[frame.cid] = order
+    if frame_orders and sorted(frame_orders.values()) != list(range(1, len(frames) + 1)):
+        out.gaps.append(Gap(
+            "video_v2_frame_delivery_order_sequence", container_id,
+            "Frame delivery_order must be the authored contiguous sequence 1..N",
+        ))
+
     clip_plan = opener.get(CLIP_PLAN_FIELD)
     if not isinstance(clip_plan, dict) or not clip_plan:
-        return out, sequence_start
+        if intent_leaves:
+            out.gaps.append(Gap(
+                "video_v2_clip_plan_shape", container_id,
+                f"{opener_id} must carry a non-empty agent-authored {CLIP_PLAN_FIELD} object",
+            ))
+        return out, 0
 
     acting_plan = opener.get(ACTING_PLAN_FIELD)
     motion_plan = opener.get(MOTION_PLAN_FIELD)
@@ -374,10 +509,6 @@ def compile_container_v2(
     if not isinstance(motion_plan, dict) or not motion_plan:
         out.gaps.append(Gap("video_v2_motion_missing", container_id, f"{opener_id} has no usable {MOTION_PLAN_FIELD}"))
         motion_plan = {}
-
-    expected_frames = [frame.cid for frame in frames]
-    frame_by_id = {frame.cid: frame for frame in frames}
-    frame_position = {frame_id: index for index, frame_id in enumerate(expected_frames)}
 
     clips_value = clip_plan.get("clips")
     clips = [dict(row) for row in clips_value if isinstance(row, dict)] if isinstance(clips_value, list) else []
@@ -416,6 +547,7 @@ def compile_container_v2(
         for frame_index, item in enumerate(frame_rows):
             frame_id = _strict_text(item.get("frame_id"))
             role = _strict_text(item.get("role"))
+            authored_order = _strict_int(item.get("order"))
             if not frame_id:
                 out.gaps.append(Gap("video_v2_frame_id_missing", clip_id or container_id, f"frames[{frame_index}] has no authored string frame_id"))
                 continue
@@ -424,6 +556,16 @@ def compile_container_v2(
             roles.append(role)
             if frame_id not in frame_by_id:
                 out.gaps.append(Gap("video_v2_frame_outside_container", container_id, f"{frame_id} is not an approved frame in this container"))
+            elif authored_order is None or authored_order <= 0:
+                out.gaps.append(Gap(
+                    "video_v2_frame_order_missing", clip_id or container_id,
+                    f"{frame_id} must carry an authored positive integer order",
+                ))
+            elif frame_orders.get(frame_id) != authored_order:
+                out.gaps.append(Gap(
+                    "video_v2_frame_order_mismatch", clip_id or container_id,
+                    f"{frame_id} order {authored_order} != authored Frame delivery_order {frame_orders.get(frame_id)!r}",
+                ))
             if role not in _ANCHOR_ROLES:
                 out.gaps.append(Gap("video_v2_anchor_role", clip_id or container_id, f"{frame_id} has invalid authored role {role!r}"))
 
@@ -461,6 +603,11 @@ def compile_container_v2(
         out.gaps.append(Gap("video_v2_clip_id_duplicate", container_id, "clip_id values must be unique"))
     if len(sequences) != len(set(sequences)):
         out.gaps.append(Gap("video_v2_sequence_duplicate", container_id, "sequence values must be unique"))
+    if sequences and sorted(sequences) != list(range(1, len(clips) + 1)):
+        out.gaps.append(Gap(
+            "video_v2_sequence_range", container_id,
+            "Planner sequence must be the authored contiguous sequence 1..N",
+        ))
     if rows_by_sequence:
         flattened = [frame_id for _seq, frame_ids in sorted(rows_by_sequence) for frame_id in frame_ids]
         if flattened != expected_frames:
@@ -517,10 +664,10 @@ def compile_container_v2(
 
     container_gaps = [gap for gap in out.gaps if gap.where == container_id]
     container_wide_gap_kinds = {gap.kind for gap in container_gaps}
-    last_sequence = sequence_start
+    last_sequence = 0
 
-    for row, clip_id, logical_sequence in valid_rows:
-        last_sequence += 1
+    for row, clip_id, logical_sequence in sorted(valid_rows, key=lambda item: item[2]):
+        last_sequence = logical_sequence
         frame_rows_value = row.get("frames")
         frame_rows = [dict(item) for item in frame_rows_value if isinstance(item, dict)] if isinstance(frame_rows_value, list) else []
         frame_ids = [item["frame_id"] for item in frame_rows if isinstance(item.get("frame_id"), str) and item.get("frame_id")]
@@ -598,21 +745,21 @@ def compile_container_v2(
                 if extension_timeline is not None and not isinstance(extension_timeline, list):
                     local_gaps.append(Gap("video_v2_extension_timeline_shape", clip_id, "extension motion timeline must be a JSON list when present"))
 
-        for assignment in owned_acting:
-            text = str(assignment.get("text") or "").strip()
-            target = direction if assignment.get("segment") == "primary" else extension_direction
-            if _motion_quotes_dialogue(text, target):
-                local_gaps.append(Gap(
-                    "video_v2_motion_quotes_dialogue",
-                    clip_id,
-                    f"{assignment.get('segment')} motion independently repeats {assignment['dialogue_id']}",
-                ))
-
         entities, entity_gaps = _entities(store, frame_ids, frame_by_id)
         local_gaps.extend(entity_gaps)
         voices, voice_gaps = _voices_for_clip(store, owned_acting, entities, clip_id)
         local_gaps.extend(voice_gaps)
-        references = _reference_rows(frame_rows, entities)
+        references, reference_gaps = _authored_references(
+            row.get("references"),
+            clip_id=clip_id,
+            allowed_ids=_reference_ids(frame_ids, entities),
+            frame_roles={
+                _strict_text(item.get("frame_id")): _strict_text(item.get("role"))
+                for item in frame_rows
+                if _strict_text(item.get("frame_id"))
+            },
+        )
+        local_gaps.extend(reference_gaps)
         primary_dialogue = [item for item in owned_acting if item["segment"] == "primary"]
         extension_dialogue = [item for item in owned_acting if item["segment"] == "extension"]
 
@@ -649,7 +796,6 @@ def compile_container_v2(
                 "timeline": primary_timeline,
             },
             "extension": {
-                "required": (extension_s > 0) if extension_s is not None else None,
                 "budget_s": row.get("extension_budget_s"),
                 "dialogue": extension_dialogue,
                 "motion_direction": extension_motion.get("direction") if isinstance(extension_motion, dict) else None,

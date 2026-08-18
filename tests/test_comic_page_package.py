@@ -116,7 +116,7 @@ class ComicPagePackageTests(unittest.TestCase):
             },
         )
 
-    def test_package_delivers_claimed_lines_onto_panels(self) -> None:
+    def test_package_reports_unplaced_line_without_injecting_or_defaulting(self) -> None:
         pack = package_comic_page(self.store, "page_0001")
         leaf = pack["comic_page"]["fields"]
         self.assertEqual(leaf["balloon_budget"], LETTERING_CAP)
@@ -125,13 +125,54 @@ class ComicPagePackageTests(unittest.TestCase):
         first = leaf["panels"][0]["dialogue"]
         self.assertEqual(first[0]["id"], "dlg_0001")
         self.assertIn("High Forest", first[0]["text"])
-        # page claimed dlg_0002; panel 2 was empty — inject so the sheet is not mute
-        injected = leaf["panels"][1]["dialogue"]
-        self.assertEqual(injected[0]["id"], "dlg_0002")
-        self.assertTrue(injected[0].get("injected"))
-        self.assertEqual(injected[0]["text"], "Yeah!")
-        self.assertIn("Yeah!", leaf["prompt"])
-        self.assertIn("Panel 1 —", leaf["prompt"])
+        self.assertEqual(leaf["panels"][1]["dialogue"], [])
+        self.assertEqual(leaf["unplaced_dialogue_ids"], ["dlg_0002"])
+        self.assertFalse(leaf["provider_ready"])
+        self.assertIsNone(leaf["prompt"])
+        self.assertIn(
+            "comic_dialogue_unplaced",
+            {row["kind"] for row in leaf["blocking_findings"]},
+        )
+
+    def test_exact_panel_placement_and_lettering_compile_without_repair(self) -> None:
+        panel = self.store.node("panel_page_0001_0002", scope="comic")
+        assert panel is not None
+        self.store.write_node(
+            cid=panel.cid,
+            type=panel.type,
+            wave=panel.wave,
+            authored_by=panel.authored_by,
+            run=RUN,
+            scope=panel.scope,
+            fields={
+                **dict(panel.fields or {}),
+                "dialogue": [{"id": "dlg_0002", "lettering": "shout"}],
+            },
+        )
+        leaf = package_comic_page(self.store, "page_0001")["comic_page"]["fields"]
+        self.assertTrue(leaf["provider_ready"])
+        self.assertEqual(leaf["panels"][1]["dialogue"][0]["lettering"], "shout")
+        self.assertEqual(leaf["unplaced_dialogue_ids"], [])
+        self.assertIn("Panel 2 —", leaf["prompt"])
+
+    def test_bare_dialogue_id_does_not_receive_balloon_default(self) -> None:
+        panel = self.store.node("panel_page_0001_0001", scope="comic")
+        assert panel is not None
+        self.store.write_node(
+            cid=panel.cid,
+            type=panel.type,
+            wave=panel.wave,
+            authored_by=panel.authored_by,
+            run=RUN,
+            scope=panel.scope,
+            fields={**dict(panel.fields or {}), "dialogue": ["dlg_0001"]},
+        )
+        leaf = package_comic_page(self.store, "page_0001")["comic_page"]["fields"]
+        self.assertEqual(leaf["panels"][0]["dialogue"], [])
+        self.assertIn(
+            "comic_dialogue_structure_missing",
+            {row["kind"] for row in leaf["blocking_findings"]},
+        )
 
     def test_assemble_mints_comic_page_node(self) -> None:
         result = assemble_comic_pages(self.store, run=RUN)

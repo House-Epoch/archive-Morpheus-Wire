@@ -30,6 +30,13 @@ VIDEO_LAYER_REQUIRES: dict[str, tuple[str, ...]] = {
     "video_motion_agent": ("video_clip_plan_v2", "video_acting_plan_v2"),
 }
 _ANCHOR_ROLES = frozenset({"opening_anchor", "intermediate_anchor", "terminal_anchor"})
+_REFERENCE_ROLES = _ANCHOR_ROLES | frozenset({
+    "cast_state",
+    "cast_identity",
+    "extra_identity",
+    "prop_reference",
+    "location_reference",
+})
 
 
 def _text(value: Any) -> str:
@@ -50,18 +57,12 @@ def _number(value: Any) -> float | int | None:
 def _delivery_order(node: Any) -> tuple[bool, int, str]:
     fields = dict(getattr(node, "fields", None) or {})
     raw = fields.get("delivery_order")
-    if raw is None:
-        raw = fields.get("number")
-    try:
-        order = int(raw) if raw is not None else None
-    except (TypeError, ValueError):
-        order = None
+    order = raw if isinstance(raw, int) and not isinstance(raw, bool) else None
     return (order is None, order or 0, str(getattr(node, "cid", "")))
 
 
 def frame_container_id(frame_or_cid: Any, fields: dict[str, Any] | None = None) -> str:
-    """Return the authored wave-4 owner of one picture without guessing."""
-    cid = str(getattr(frame_or_cid, "cid", frame_or_cid) or "").strip()
+    """Return a picture's explicitly authored wave-4 owner, or no answer."""
     values = fields
     if values is None and hasattr(frame_or_cid, "fields"):
         raw = getattr(frame_or_cid, "fields")
@@ -70,8 +71,7 @@ def frame_container_id(frame_or_cid: Any, fields: dict[str, Any] | None = None) 
     explicit = values.get("container_id") or values.get("scene_id") or values.get("page_id")
     if isinstance(explicit, str) and explicit.strip():
         return explicit.strip()
-    parsed = canon.parse(cid)
-    return str(getattr(parsed, "owner_cid", None) or "").strip() if parsed is not None else ""
+    return ""
 
 
 def _pictures_for_container(view: Any, subject: str) -> list[Any]:
@@ -85,9 +85,8 @@ def _pictures_for_container(view: Any, subject: str) -> list[Any]:
     if frames:
         return frames
     found: list[Any] = []
-    cid_prefix = f"panel_{subject}_"
     for node in view.nodes(prefix="panel_"):
-        if frame_container_id(node) == subject or str(node.cid).startswith(cid_prefix):
+        if frame_container_id(node) == subject:
             found.append(node)
     found.sort(key=_delivery_order)
     return found
@@ -142,6 +141,28 @@ def _clip_plan_problems(plan: dict[str, Any], frames: list[Any]) -> list[str]:
 
     expected = [frame.cid for frame in frames]
     position = {cid: index for index, cid in enumerate(expected)}
+    declared_container = _text(plan.get("container_id"))
+    frame_orders: dict[str, int] = {}
+    order_counts: Counter[int] = Counter()
+    for frame in frames:
+        owner = frame_container_id(frame)
+        if not owner:
+            problems.append(f"{frame.cid} has no agent-authored container_id/scene_id/page_id")
+        elif declared_container and owner != declared_container:
+            problems.append(
+                f"{frame.cid} declares owner {owner}, not Planner container {declared_container}"
+            )
+        value = dict(frame.fields or {}).get("delivery_order")
+        if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+            problems.append(f"{frame.cid} must carry an authored positive integer delivery_order")
+            continue
+        frame_orders[frame.cid] = value
+        order_counts[value] += 1
+    for order, count in order_counts.items():
+        if count > 1:
+            problems.append(f"Frame delivery_order {order} is duplicated {count} times")
+    if frame_orders and sorted(frame_orders.values()) != list(range(1, len(frames) + 1)):
+        problems.append("Frame delivery_order must be the authored contiguous sequence 1..N")
     declared_count = plan.get("clip_count")
     if not isinstance(declared_count, int) or isinstance(declared_count, bool):
         problems.append("video_clip_plan_v2.clip_count must be an authored integer")
@@ -184,6 +205,7 @@ def _clip_plan_problems(plan: dict[str, Any], frames: list[Any]) -> list[str]:
                 continue
             frame_id = _text(item.get("frame_id"))
             role = _text(item.get("role"))
+            authored_order = item.get("order")
             if not frame_id:
                 problems.append(f"{clip_id or f'clips[{index}]'} frames[{frame_index}] has no authored string frame_id")
                 continue
@@ -192,8 +214,83 @@ def _clip_plan_problems(plan: dict[str, Any], frames: list[Any]) -> list[str]:
             owned.append(frame_id)
             if frame_id not in position:
                 problems.append(f"{clip_id}: {frame_id} is outside the canonical container")
+            if not isinstance(authored_order, int) or isinstance(authored_order, bool) or authored_order <= 0:
+                problems.append(f"{clip_id}: {frame_id} has no authored positive integer order")
+            elif frame_id in frame_orders and authored_order != frame_orders[frame_id]:
+                problems.append(
+                    f"{clip_id}: {frame_id} order {authored_order} does not match "
+                    f"Frame delivery_order {frame_orders[frame_id]}"
+                )
             if role not in _ANCHOR_ROLES:
                 problems.append(f"{clip_id}: {role or '(missing role)'} is not a legal anchor role")
+
+        references = row.get("references")
+        if not isinstance(references, dict):
+            problems.append(f"{clip_id}: references must be an agent-authored object")
+        else:
+            frame_roles = dict(zip(frame_ids, roles))
+            required_frame_counts: Counter[str] = Counter()
+            seen_references: set[str] = set()
+            for bucket, required in (("required", True), ("optional", False)):
+                reference_rows = references.get(bucket)
+                if not isinstance(reference_rows, list):
+                    problems.append(f"{clip_id}: references.{bucket} must be an authored JSON list")
+                    continue
+                for reference_index, reference in enumerate(reference_rows):
+                    label = f"{clip_id}: references.{bucket}[{reference_index}]"
+                    if not isinstance(reference, dict):
+                        problems.append(f"{label} must be an object")
+                        continue
+                    reference_id = _text(reference.get("reference_id"))
+                    role = _text(reference.get("role"))
+                    if not reference_id:
+                        problems.append(f"{label} has no authored string reference_id")
+                    elif reference_id in seen_references:
+                        problems.append(f"{label} duplicates reference_id {reference_id}")
+                    else:
+                        seen_references.add(reference_id)
+                    if not role:
+                        problems.append(f"{label} has no authored string role")
+                    elif role not in _REFERENCE_ROLES:
+                        problems.append(f"{label} carries unknown reference role {role!r}")
+                    if reference_id in frame_roles:
+                        if bucket != "required":
+                            problems.append(
+                                f"{label} names an owned frame and must be in references.required"
+                            )
+                        else:
+                            required_frame_counts[reference_id] += 1
+                        if role and role != frame_roles[reference_id]:
+                            problems.append(
+                                f"{label} role {role!r} does not match authored clip role "
+                                f"{frame_roles[reference_id]!r}"
+                            )
+                    if reference.get("required") is not required:
+                        problems.append(
+                            f"{label}.required must be the authored boolean {str(required).lower()}"
+                        )
+            for frame_id in frame_roles:
+                if required_frame_counts[frame_id] != 1:
+                    problems.append(
+                        f"{clip_id}: {frame_id} must appear exactly once in references.required; "
+                        f"got {required_frame_counts[frame_id]}"
+                    )
+            opening_ids = [
+                frame_id for frame_id, role in frame_roles.items()
+                if role == "opening_anchor"
+            ]
+            required_rows = references.get("required")
+            first_required_id = ""
+            if (
+                isinstance(required_rows, list)
+                and required_rows
+                and isinstance(required_rows[0], dict)
+            ):
+                first_required_id = _text(required_rows[0].get("reference_id"))
+            if len(opening_ids) != 1 or first_required_id != (opening_ids[0] if opening_ids else ""):
+                problems.append(
+                    f"{clip_id}: references.required[0] must be the one opening_anchor frame"
+                )
 
         valid_positions = [position[cid] for cid in frame_ids if cid in position]
         if valid_positions and valid_positions != list(range(valid_positions[0], valid_positions[0] + len(valid_positions))):
@@ -219,6 +316,8 @@ def _clip_plan_problems(plan: dict[str, Any], frames: list[Any]) -> list[str]:
         problems.append("video_clip_plan_v2 clip_id values are duplicated")
     if len(sequences) != len(set(sequences)):
         problems.append("video_clip_plan_v2 sequence values are duplicated")
+    if sequences and sorted(sequences) != list(range(1, len(rows) + 1)):
+        problems.append("video_clip_plan_v2 sequence must be the authored contiguous sequence 1..N")
 
     counts = Counter(owned)
     for frame_id in expected:
@@ -236,8 +335,11 @@ def _canonical_dialogue(view: Any, subject: str, frames: list[Any]) -> dict[str,
     values: list[Any] = []
     container = view.node(subject)
     if container is not None:
-        values.append(dict(container.fields or {}))
-    values.extend(dict(frame.fields or {}) for frame in frames)
+        fields = dict(container.fields or {})
+        values.extend((fields.get("dialogue"), fields.get("dialogue_ids")))
+    for frame in frames:
+        fields = dict(frame.fields or {})
+        values.extend((fields.get("dialogue"), fields.get("dialogue_ids")))
     out: dict[str, str] = {}
     for cid in _ids(values, "dlg_", "dlgx_"):
         node = view.node(cid)

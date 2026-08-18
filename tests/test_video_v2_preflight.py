@@ -29,7 +29,7 @@ def test_motion_preflight_rejects_acting_that_omits_canonical_dialogue() -> None
             opener = f"video_{frame}"
             store.write_node(
                 cid=scene, type="scene", wave="4", authored_by="scene_agent", run="r",
-                fields={"dialogue": ["dlg_0001"]},
+                fields={"number": 1, "dialogue": ["dlg_0001"]},
             )
             store.write_node(
                 cid="cast_lyra", type="cast", wave="2", authored_by="cast_agent", run="r",
@@ -41,7 +41,11 @@ def test_motion_preflight_rejects_acting_that_omits_canonical_dialogue() -> None
             )
             store.write_node(
                 cid=frame, type="frame", wave="6", authored_by="frame_agent", run="r",
-                fields={"delivery_order": 1, "dialogue": ["dlg_0001"]},
+                fields={
+                    "container_id": scene,
+                    "delivery_order": 1,
+                    "dialogue": ["dlg_0001"],
+                },
             )
             store.write_node(
                 cid=opener, type="video", wave="8", authored_by="package_agent", run="r",
@@ -54,6 +58,14 @@ def test_motion_preflight_rejects_acting_that_omits_canonical_dialogue() -> None
                             "clip_id": "clip_scene_0001_0001",
                             "sequence": 1,
                             "frames": [{"frame_id": frame, "role": "opening_anchor", "order": 1}],
+                            "references": {
+                                "required": [{
+                                    "reference_id": frame,
+                                    "role": "opening_anchor",
+                                    "required": True,
+                                }],
+                                "optional": [],
+                            },
                             "primary_duration_s": 5,
                             "extension_budget_s": 0,
                         }],
