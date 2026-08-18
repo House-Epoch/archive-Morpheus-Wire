@@ -115,6 +115,9 @@ class WorkerRouteDependencies:
     authorize_paid_stage_spend: (
         Callable[[Path, str, Sequence[str] | None, str], Awaitable[None]] | None
     ) = None
+    authoring_revision_from_completed_jobs: (
+        Callable[[str], Awaitable[str]] | None
+    ) = None
 
 
 def _cancel_row_owner(row: dict[str, Any], payload: dict[str, Any]) -> str:
@@ -276,6 +279,28 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             or payload.get("outputAuthoringRevision")
             or ""
         ).strip()
+
+    async def _authoritative_retry_revision(
+        project_id: str,
+        project_dir: Path,
+        failed_job: dict[str, Any] | None,
+    ) -> tuple[str, str]:
+        """Bind retry to the worker-stamped completed revision.
+
+        The web pod's ``storyatom revision`` hash can drift from the hydrated
+        worker tree. Completed authoring jobs already recorded the fingerprint
+        the worker will see again. That value is the project authority.
+        """
+        inherited = ""
+        getter = deps.authoring_revision_from_completed_jobs
+        if getter is not None:
+            try:
+                inherited = str(await getter(project_id) or "").strip()
+            except Exception:
+                inherited = ""
+        if inherited:
+            return inherited, "inherited"
+        return _current_retry_authoring_revision(project_dir, failed_job), "local"
 
     def _current_retry_authoring_revision(
         project_dir: Path,
@@ -861,8 +886,8 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             # refuse at claim time -- which is exactly how 16 holds / 226
             # credits accumulated on interknotted.
             prior_revision = _job_expected_authoring_revision(failed_job)
-            current_revision = _current_retry_authoring_revision(
-                project_dir, failed_job
+            current_revision, revision_source = await _authoritative_retry_revision(
+                project_id, project_dir, failed_job
             )
             revision_matches = bool(
                 not current_revision or prior_revision == current_revision
@@ -884,14 +909,10 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             revision_after_authorization = _current_retry_authoring_revision(
                 project_dir, failed_job, prefer_observed=False
             ) or current_revision
-            used_observed_revision = bool(
-                current_revision
-                and _observed_authoring_revision(failed_job) == current_revision
-            )
             if (
-                current_revision
+                revision_source == "local"
+                and current_revision
                 and revision_after_authorization != current_revision
-                and not used_observed_revision
             ):
                 # The revision changed after the captured-A authorization.
                 # Compensate any reservation an injected authorizer may have
@@ -974,8 +995,8 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                 detail=f"Worker '{worker_id}' does not have a retryable target phase",
             )
         prior_revision = _job_expected_authoring_revision(retry_job)
-        current_revision = _current_retry_authoring_revision(
-            project_dir, retry_job
+        current_revision, revision_source = await _authoritative_retry_revision(
+            project_id, project_dir, retry_job
         )
         revision_matches = bool(not current_revision or prior_revision == current_revision)
         retry_targets = await _retry_targets(
@@ -994,14 +1015,10 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
         revision_after_authorization = _current_retry_authoring_revision(
             project_dir, retry_job, prefer_observed=False
         ) or current_revision
-        used_observed_revision = bool(
-            current_revision
-            and _observed_authoring_revision(retry_job) == current_revision
-        )
         if (
-            current_revision
+            revision_source == "local"
+            and current_revision
             and revision_after_authorization != current_revision
-            and not used_observed_revision
         ):
             await _release_stale_retry_hold(
                 project_id, worker_id, revision_after_authorization

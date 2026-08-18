@@ -5375,6 +5375,7 @@ app.include_router(
                 only=only,
                 expected_authoring_revision=expected_revision,
             ),
+            authoring_revision_from_completed_jobs=_authoring_revision_from_completed_jobs,
         )
     )
 )
