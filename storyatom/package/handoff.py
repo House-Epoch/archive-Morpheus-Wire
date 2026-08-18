@@ -6,6 +6,7 @@ are atomic so a crash cannot leave corrupt canonical JSON behind.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -17,7 +18,12 @@ from storyatom.package.scoped import scoped
 from storyatom.package.video_contract import frame_container_id
 from storyatom.package.video_v2 import compile_container_v2, has_video_v2_plan
 
-__all__ = ["write_cast_checkpoint", "write_generation_handoff"]
+__all__ = [
+    "compile_generation_handoff",
+    "current_authoring_revision",
+    "write_cast_checkpoint",
+    "write_generation_handoff",
+]
 
 _ALLOWED_SCOPES = frozenset({
     "full-feature", "feature-length", "short-film", "comic", "trailer",
@@ -123,14 +129,61 @@ def _video_v2_manifest(store: Any, payload: dict[str, Any], scope: str | None) -
     return {**payload, "packages": packages, "gaps": gaps, "package_count": len(packages)}
 
 
+def _stamp_authoring_revision(
+    payload: dict[str, Any],
+    *,
+    scope: str | None,
+    authoring_revision: str | None = None,
+) -> dict[str, Any]:
+    """Attach the Story Atom-owned identity of one renderer-relevant checkpoint.
+
+    The digest is deliberately over the final consumer contract, after Video-v2
+    replacement and scope projection.  Store row ids, database bytes, mtimes and
+    run ids are not authored truth and therefore never enter the revision.
+    """
+    stamped = {**payload, "scope": scope}
+    if authoring_revision is None:
+        canonical = json.dumps(
+            stamped,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        authoring_revision = f"sha256:{hashlib.sha256(canonical).hexdigest()}"
+    return {**stamped, "authoring_revision": authoring_revision}
+
+
+def compile_generation_handoff(
+    store: Any,
+    *,
+    scope: str | None = None,
+) -> dict[str, Any]:
+    """Compile the single canonical handoff Morpheus is allowed to execute."""
+    payload = compile_packages(store, scope=scope)
+    payload = _video_v2_manifest(store, payload, scope)
+    return _stamp_authoring_revision(payload, scope=scope)
+
+
+def current_authoring_revision(store: Any, *, scope: str | None = None) -> str:
+    """Return the deterministic revision of current scoped authored truth."""
+    return str(compile_generation_handoff(store, scope=scope)["authoring_revision"])
+
+
 def write_cast_checkpoint(store: Any, out: Path, *, scope: str | None = None) -> Path:
+    aggregate = compile_generation_handoff(store, scope=scope)
+    checkpoint = _stamp_authoring_revision(
+        compile_packages(store, scope=scope, families={"cast"}),
+        scope=scope,
+        authoring_revision=str(aggregate["authoring_revision"]),
+    )
     return _write(
         _destination(out, "generation_packages.cast", scope),
-        compile_packages(store, scope=scope, families={"cast"}),
+        checkpoint,
     )
 
 
 def write_generation_handoff(store: Any, out: Path, *, scope: str | None = None) -> Path:
-    payload = compile_packages(store, scope=scope)
-    payload = _video_v2_manifest(store, payload, scope)
-    return _write(_destination(out, "generation_packages", scope), payload)
+    return _write(
+        _destination(out, "generation_packages", scope),
+        compile_generation_handoff(store, scope=scope),
+    )

@@ -760,12 +760,23 @@ def _build_video_leaf(
         "sound": sound_block,
         "dialogue": dialogue,
     }
-    # Scene-level video_prompt (wave 9) if already written on this leaf
-    existing = store.node(f"video_{picture.cid}")
+    # Video authoring owns the plan.  Packaging may add delivery fields to the
+    # same leaf, but it must never erase the plan and silently downgrade the
+    # canonical handoff to the legacy clip compiler.
+    existing = store.node(f"video_{picture.cid}", scope=picture.scope)
     if existing is not None:
-        vp = (existing.fields or {}).get("video_prompt")
-        if isinstance(vp, str) and vp.strip():
-            out["video_prompt"] = vp
+        authored = dict(existing.fields or {})
+        for key in (
+            "video_prompt",
+            "video_prompt_plan",
+            "video_extension_prompts",
+            "video_clip_plan_v2",
+            "video_acting_plan_v2",
+            "video_motion_plan_v2",
+        ):
+            value = authored.get(key)
+            if value not in (None, "", [], {}):
+                out[key] = value
     return out
 
 

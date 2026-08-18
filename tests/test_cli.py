@@ -796,6 +796,18 @@ class ProjectionTest(_SandboxCase):
             cli.cmd_status(self.cfg, _Args(project_id=self.project.project_id)), 0
         )
 
+    def test_revision_prints_the_machine_readable_current_checkpoint(self) -> None:
+        self.out.seek(0); self.out.truncate(0)
+        code = cli.cmd_revision(
+            self.cfg,
+            _Args(project_id=self.project.project_id, scope="short-film", json=True),
+        )
+        self.assertEqual(code, 0)
+        payload = json.loads(self.out.getvalue().splitlines()[-1])
+        self.assertEqual(payload["format"], "storyatom.authoring_revision.v1")
+        self.assertEqual(payload["scope"], "short-film")
+        self.assertRegex(payload["authoring_revision"], r"^sha256:[0-9a-f]{64}$")
+
 
 # --------------------------------------------------------------------------- #
 # The parser
@@ -810,7 +822,7 @@ class ParserTest(unittest.TestCase):
         self.assertEqual(
             set(actions[0].choices),
             {"start", "intake", "run", "check", "gate", "ask", "apply", "map",
-             "package", "status", "usage", "serve"},
+             "package", "revision", "status", "usage", "serve"},
         )
 
     def test_run_takes_waves_not_phases(self) -> None:

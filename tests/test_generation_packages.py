@@ -8,7 +8,13 @@ from pathlib import Path
 
 from storyatom.package.compiler import compile_packages
 from storyatom.package.contracts import clip_package, frame_package, frame_prompt
-from storyatom.package.handoff import write_cast_checkpoint, write_generation_handoff
+from storyatom.package.handoff import (
+    compile_generation_handoff,
+    current_authoring_revision,
+    write_cast_checkpoint,
+    write_generation_handoff,
+)
+from storyatom.package.render import write_graph
 from storyatom.store.db import Store
 
 
@@ -215,6 +221,46 @@ class CompilerTests(unittest.TestCase):
             self.assertTrue(path.is_file())
             payload = json.loads(path.read_text(encoding="utf-8"))
             self.assertIn("packages", payload); self.assertIn("gaps", payload)
+            self.assertEqual(payload["scope"], "short-film")
+            self.assertRegex(payload["authoring_revision"], r"^sha256:[0-9a-f]{64}$")
+
+    def test_unchanged_repackaging_keeps_one_revision(self) -> None:
+        first = compile_generation_handoff(self.store, scope="short-film")
+        second = compile_generation_handoff(self.store, scope="short-film")
+        self.assertEqual(first, second)
+        self.assertEqual(first["authoring_revision"], second["authoring_revision"])
+
+    def test_renderer_relevant_authored_change_moves_the_revision(self) -> None:
+        before = current_authoring_revision(self.store, scope="short-film")
+        changed = dict(REAL_FRAME)
+        changed["composition"] = "Ren opens the ledger under the clerk's fixed stare."
+        self.write(
+            changed["cid"], "frame", "6", "frame_agent", changed,
+            scope="short-film",
+        )
+        after = current_authoring_revision(self.store, scope="short-film")
+        self.assertNotEqual(before, after)
+
+    def test_cast_checkpoint_and_full_handoff_name_the_same_store_revision(self) -> None:
+        out = Path(self.tmp.name) / "out"
+        cast = json.loads(
+            write_cast_checkpoint(self.store, out, scope="short-film").read_text(encoding="utf-8")
+        )
+        full = json.loads(
+            write_generation_handoff(self.store, out, scope="short-film").read_text(encoding="utf-8")
+        )
+        self.assertEqual(cast["authoring_revision"], full["authoring_revision"])
+
+    def test_write_graph_uses_the_canonical_handoff_writer(self) -> None:
+        out = Path(self.tmp.name) / "rendered"
+        write_graph(self.store, out, scope="short-film")
+        payload = json.loads(
+            (out / "graph" / "generation_packages.short-film.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            payload["authoring_revision"],
+            current_authoring_revision(self.store, scope="short-film"),
+        )
 
 
 class PageSchemaTests(unittest.TestCase):

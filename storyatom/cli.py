@@ -92,6 +92,7 @@ def main(argv: list[str] | None = None) -> int:
         "apply": cmd_apply,
         "map": cmd_map,
         "package": cmd_package,
+        "revision": cmd_revision,
         "status": cmd_status,
         "usage": cmd_usage,
         "serve": cmd_serve,
@@ -268,6 +269,14 @@ def _parser() -> argparse.ArgumentParser:
     p_pkg.add_argument(
         "--frame-budget", type=int, default=None, metavar="N", help=FRAME_BUDGET_HELP
     )
+
+    p_revision = sub.add_parser(
+        "revision",
+        help="Print the current deterministic generation-handoff revision. No writes",
+    )
+    _project_arg(p_revision)
+    p_revision.add_argument("--scope", default=None, choices=list(SCOPE_CHOICES))
+    p_revision.add_argument("--json", action="store_true", help="Print the wire contract as JSON")
 
     p_status = sub.add_parser("status", help="Print project status, store counts and open gates")
     _project_arg(p_status)
@@ -1198,6 +1207,30 @@ def cmd_package(cfg: Config, args: Any) -> int:
         project.update_status(status="completed", phase="8", progress_pct=100)
     finally:
         store.close()
+    return 0
+
+
+def cmd_revision(cfg: Config, args: Any) -> int:
+    """Read current authored truth and print its generation contract identity."""
+    from storyatom.package.handoff import current_authoring_revision
+
+    project = SandboxProject.open(cfg.sandbox_root, args.project_id)
+    scope = getattr(args, "scope", None)
+    store = _store(project)
+    try:
+        revision = current_authoring_revision(store, scope=scope)
+    finally:
+        store.close()
+    payload = {
+        "format": "storyatom.authoring_revision.v1",
+        "project_id": project.project_id,
+        "scope": scope,
+        "authoring_revision": revision,
+    }
+    if getattr(args, "json", False):
+        print(json.dumps(payload, ensure_ascii=False, sort_keys=True))
+    else:
+        print(revision)
     return 0
 
 
